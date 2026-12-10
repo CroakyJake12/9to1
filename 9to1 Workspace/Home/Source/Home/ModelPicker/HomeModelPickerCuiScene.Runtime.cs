@@ -1,3 +1,4 @@
+using Dulche.Runtime;
 using Haven.Core;
 using HavenOS.Home.Core;
 
@@ -40,6 +41,40 @@ public sealed partial class HomeModelPickerCuiSurface
             (int)Math.Round(100.0 * effective / (choices.Count - 1)));
     }
 
+    /// <summary>Applies a V7 0–100 step-10 requested percentage onto the effective model's actual
+    /// advertised levels. The requested position is retained per role even when it maps to a different
+    /// supported level, and a no-op selection still records the request. Returns false when no
+    /// interactive slider is available; otherwise a null selection means the mapped level is already
+    /// the current effective selection and no commit is required.</summary>
+    public bool TryGetRequestedReasoningSelection(double value, out HomeModelPickerReasoningLevelSelection? selection)
+    {
+        selection = null;
+        if (!HasCompactReasoningSlider || !CanSetCompactRequestedReasoning) return false;
+        if (!ReasoningRequestMapping.TrySnapRequestedPercentage(value, out var requested)) return false;
+        var mapping = ReasoningRequestMapping.Map(requested, EffectiveAdvertisedReasoningIds);
+        if (!mapping.HasEffectiveLevel || mapping.EffectiveLevelId is not { } levelId) return false;
+        if (EffectiveProviderId is not { } providerId || EffectiveModelId is not { } modelId) return false;
+
+        _requestedReasoningPercentages[CompactRole] = requested;
+        NotifyChanged();
+        if (string.Equals(levelId, EffectiveSelectedReasoningId, StringComparison.Ordinal)) return true;
+        selection = new HomeModelPickerReasoningLevelSelection(providerId, modelId, EffectiveArtifactRevision, levelId);
+        return true;
+    }
+
+    /// <summary>The retained requested percentage's exact supported level for a newly chosen model,
+    /// or null when there is no request, the mapping is unavailable/fixed, or the mapped level is
+    /// already the effective selection. The controller uses this only to revalidate a model change.</summary>
+    internal HomeModelPickerReasoningLevelSelection? RetainedRequestedAlignment()
+    {
+        if (!HasCompactReasoningSlider ||
+            RequestedReasoningMapping is not { HasEffectiveLevel: true, EffectiveLevelId: { } levelId })
+            return null;
+        if (string.Equals(levelId, EffectiveSelectedReasoningId, StringComparison.Ordinal)) return null;
+        if (EffectiveProviderId is not { } providerId || EffectiveModelId is not { } modelId) return null;
+        return new HomeModelPickerReasoningLevelSelection(providerId, modelId, EffectiveArtifactRevision, levelId);
+    }
+
     public bool SetModelQuery(string? query)
     {
         var next = query ?? "";
@@ -58,11 +93,70 @@ public sealed partial class HomeModelPickerCuiSurface
         selected.ProviderId == entry.ProviderId && selected.ModelId == entry.ModelId &&
         selected.ArtifactRevision == entry.ArtifactRevision;
 
+    /// <summary>The V7 picker visibility choice saved in Model Hub for each configured profile.
+    /// Keyed by exact model stable identity; a missing entry means no profile is saved yet.</summary>
+    private readonly Dictionary<string, bool> _savedProfileVisibility = new(StringComparer.Ordinal);
+
+    /// <summary>Applies the authenticated profile's saved model profiles. A profile with
+    /// Show in picker off is hidden from the compact list while staying editable in Model
+    /// Hub; an unconfigured downloaded model keeps its existing setup visibility.</summary>
+    internal void ApplyModelProfiles(IReadOnlyList<HomeModelProfileRecord>? profiles)
+    {
+        var records = profiles ?? Array.Empty<HomeModelProfileRecord>();
+        var changed = records.Count != _savedProfileVisibility.Count;
+        if (!changed)
+        {
+            foreach (var profile in records)
+            {
+                if (!_savedProfileVisibility.TryGetValue(profile.ModelStableKey, out var visible) ||
+                    visible != profile.ShowInPicker)
+                {
+                    changed = true;
+                    break;
+                }
+            }
+        }
+        if (!changed) return;
+        _savedProfileVisibility.Clear();
+        foreach (var profile in records)
+            _savedProfileVisibility[profile.ModelStableKey] = profile.ShowInPicker;
+        NotifyChanged();
+    }
+
+    /// <summary>The V7 compact selection list shows only newly downloaded local models and model
+    /// profiles the user has actually saved. A general remote catalogue entry is not picker-visible.
+    /// A saved profile is identified by an exact provider/model (and pinned revision) candidate in
+    /// the real current route snapshot; unknown locality alone never makes an entry visible. A saved
+    /// profile is shown only when its Show in picker choice is on.</summary>
+    internal bool IsPickerVisible(HomeModelPickerCatalogueEntry entry) =>
+        IsSavedProfileVisible(entry) ?? (entry.IsLocal == true || IsSavedPickerProfile(entry));
+
+    /// <summary>The saved Model Hub visibility for this exact model, or null when no profile
+    /// has been configured for it yet.</summary>
+    internal bool? IsSavedProfileVisible(HomeModelPickerCatalogueEntry entry) =>
+        entry.ProviderId is { Length: > 0 } provider && entry.ModelId is { Length: > 0 } model &&
+        _savedProfileVisibility.TryGetValue(new ModelIdentity(provider, model).StableKey, out var visible)
+            ? visible : null;
+
+    private bool IsSavedPickerProfile(HomeModelPickerCatalogueEntry entry) =>
+        State.Snapshot?.Routes.Any(route => route.Candidates.Any(candidate =>
+            StringComparer.Ordinal.Equals(candidate.ProviderId, entry.ProviderId)
+            && StringComparer.Ordinal.Equals(candidate.ModelId, entry.ModelId)
+            && (string.IsNullOrWhiteSpace(entry.ArtifactRevision)
+                || string.IsNullOrWhiteSpace(candidate.ArtifactRevision)
+                || StringComparer.Ordinal.Equals(candidate.ArtifactRevision, entry.ArtifactRevision)))) == true;
+
     private HomeModelPickerRuntimeSnapshot? CurrentRuntime => _runtimeState is { } runtime &&
         CompactIdentity is { } selected && runtime.ProviderId == selected.ProviderId &&
         runtime.ModelId == selected.ModelId ? runtime : null;
 
     internal HomeModelPickerCatalogueEntry? SelectedCatalogueModel => CompactCatalogueModel;
+
+    /// <summary>The exact catalogue model whose first-time context policy is being configured or
+    /// read. Null when no real picker-visible model is selected; the setup is then never exposed.</summary>
+    internal HomeModelPickerCatalogueEntry? FirstTimeContextModel => CompactCatalogueModel;
+
+    internal HomeModelPickerFirstTimeContext? FirstTimeContextSetup => _firstTimeContext;
     // The saved identity remains visible and can be observed even while the current
     // provider catalogue cannot admit it. It is never treated as a selectable entry.
     internal HomeModelPickerCatalogueEntry? SelectedRuntimeModel => CompactCatalogueModel ??
@@ -71,7 +165,8 @@ public sealed partial class HomeModelPickerCuiSurface
 
     private HomeModelPickerCatalogueRow[] CompactCatalogueRows()
     {
-        var rows = Catalogue.Where(entry => MatchesCompactCapability(entry, CompactRole) && MatchesModelQuery(entry))
+        var rows = Catalogue.Where(entry => MatchesCompactCapability(entry, CompactRole)
+                && MatchesModelQuery(entry) && IsPickerVisible(entry))
             .Select(entry => new HomeModelPickerCatalogueRow(entry, CompactRole, IsSelected(entry),
                 canChoose: CanEditCompactRoute && !_preparationWaiting)).ToList();
         if (CompactCatalogueModel is null && SelectedRuntimeModel is { } saved && MatchesModelQuery(saved))

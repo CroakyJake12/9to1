@@ -65,6 +65,10 @@
     <Compile Include="FilesNativeBrowserMutationTests.cs;FilesNativeBoardOpenTests.cs" />
     <Compile Include="BoardsCreateDestinationRoutingTests.cs" />
     <Compile Include="NativeHomeFilesBoardCreationIntegrationTests.cs" />
+    <Compile Include="BuildStackVirtualReadAdmissionTests.cs" />
+    <Compile Include="NativeHomeRegisteredStackIdentitySourceTests.cs" />
+    <Compile Include="HomeRegisteredProjectInlineApprovalTests.cs" />
+    <Compile Include="HomeNativeApprovalDecisionContinuationTests.cs" />
     <Compile Include="TaskObservationAuthorizationTests.cs" />
     <Compile Include="UserPreferencesServiceTaskScopeTests.cs" />
     <Compile Include="HavenUiAppearanceTests.cs;HavenStartupExperiencePolicyTests.cs" />
@@ -93,13 +97,17 @@
     <Compile Include="UnifiedHomeContentTests.cs;UnifiedHomeContentTests.AtlasApps.cs;UnifiedHomeContentTests.ExploreRoutes.cs;HomeDulcheIntegrationTests.cs;DulcheSocketModelProviderTests.cs;DulcheMigrationProviderTests.cs;UnifiedHomeContentTests.Accent.cs;UnifiedHomeContentTests.ThemeOptions.cs;DesktopOriginalShutdownSequenceTests.cs" />
     <Compile Include="HomeDulchePresentationTests.cs" />
     <Compile Include="TrainWorkspaceTests.cs" />
-    <Compile Include="GamesNativeGraphTests.cs;GamesGraphCanvasTests.cs" />
-    <Compile Include="GamesNativeGameplayGraphProbe.cs" />
-    <Compile Include="GamesAuthoringLayoutTests.cs" />
+    <Compile Include="GamesNativeGraphTests.cs;GamesGraphCanvasTests.cs;GamesNativeHostClipTests.cs;GamesAssetImportTests.cs" />
+    <Compile Include="GamesSceneTreePopupTests.cs" />
+    <Compile Include="ScopedFileBrowserTests.cs" />
+    <Compile Include="GamesNativeGameplayGraphProbe.cs;GamesGodotQualificationTests.cs" />
+    <Compile Include="GamesCsharpPlayAcceptanceTests.cs" />
+    <Compile Include="GamesAuthoringLayoutTests.cs;GamesLevelRuntimeTests.cs;GamesLevelRuntimeMaterialTests.cs;GamesTransformFieldDensityTests.cs;GamesTransformInspectorGroupingTests.cs;GamesEditorDensityTests.cs" />
+    <Compile Include="GamesFooterLayoutTests.cs" />
     <Compile Include="GamesAssetPickerAdmissionTests.cs" />
-    <Compile Include="GamesGraphAttachmentTests.cs" />
+    <Compile Include="GamesGraphAttachmentTests.cs;GamesBuildScriptHandoffTests.cs" />
     <Compile Include="GamesNativeGameplayAttachmentProbe.cs" />
-    <Compile Include="GamesWorkspaceTests.cs;GamesWorkspaceSprintTests.cs;GamesChatDraftServiceTests.cs;GamesPreferencesTests.cs;GamesNativeWorkflowProbe.cs;GamesEmbeddedWindowEvidence.cs;GamesNativeAuthoringTests.cs;GamesNativeAuthoringSafetyTests.cs;GamesSceneViewportTests.cs;GamesHudEditorTests.cs;GamesNativeAssetAssignmentTests.cs;GamesCodeEditorTests.cs;GamesNativeUiDesignerTests.cs;GamesAuthoringProjectionTests.cs;GamesNativeAuthoringProbe.cs;GamesAuthoringCameraTests.cs;GamesAuthoringControlGeometryTests.cs;GamesUiPlacementSafetyTests.cs;GamesAuthoringViewStateTests.cs;GamesAuthoringCompatibilityTests.cs;GamesSceneCreationTests.cs;GamesNativeEmptyProjectProbe.cs" />
+    <Compile Include="GamesWorkspaceTests.cs;GamesWorkspaceSprintTests.cs;GamesLevelDocumentTests.cs;GamesLevelMediaTests.cs;GamesCodeDocumentTests.cs;GamesPictureDocumentTests.cs;GamesChatDraftServiceTests.cs;GamesPreferencesTests.cs;GamesNativeWorkflowProbe.cs;GamesEmbeddedWindowEvidence.cs;GamesNativeAuthoringTests.cs;GamesNativeAuthoringSafetyTests.cs;GamesSceneViewportTests.cs;GamesHudEditorTests.cs;GamesNativeAssetAssignmentTests.cs;GamesCodeEditorTests.cs;GamesNativeUiDesignerTests.cs;GamesAuthoringProjectionTests.cs;GamesNativeAuthoringProbe.cs;GamesAuthoringCameraTests.cs;GamesAuthoringControlGeometryTests.cs;GamesUiPlacementSafetyTests.cs;GamesAuthoringViewStateTests.cs;GamesAuthoringShortcutTests.cs;GamesAuthoringCompatibilityTests.cs;GamesSceneCreationTests.cs;GamesNativeEmptyProjectProbe.cs;GamesProjectSettingsTests.cs;GamesDialogPointerTests.cs" />
     <Compile Include="SpacesUnavailableConversationTests.cs" />
     <Compile Include="HomeDulcheGpuSettingsTests.cs" />
     <Compile Include="HomeDulcheCommandCustodyTests.cs;HomeDulcheDraftTests.cs" />
@@ -130,6 +138,17 @@
     <Compile Include="HomeDashboardAttentionTests.cs;HomeNativeApprovalWindowOwnerTests.cs" />
     <Compile Include="HomeModelBookmarkTests.cs" />
     <Compile Include="HomeModelPickerConversationTests.cs;NewChatModelPickerCustodyTests.cs;NewChatModelPresentationTests.cs" />
+    <Compile Include="HomeModelProfileEditorTests.cs" />
+    <Compile Include="HomeModelHubNavigationTests.cs" />
+    <Compile Include="HomeModelProviderSetupEditorTests.cs" />
+    <Compile Include="HomeModelMeshPreferenceEditorTests.cs" />
+    <Compile Include="HomeModelResponsePreferenceEditorTests.cs" />
+    <Compile Include="HomeModelAdvancedRoleSettingsTests.cs" />
+    <Compile Include="HomeModelInferenceSettingsEditorTests.cs" />
+    <Compile Include="HomeModelAdvancedInferenceSettingsEditorTests.cs" />
+    <Compile Include="HomeModelPermissionSettingsEditorTests.cs" />
+    <Compile Include="HomeModelResponseSettingsEditorTests.cs" />
+    <Compile Include="ModelPickerFailureSinkTests.cs" />
     <Compile Include="HomeDulcheModelPickerRuntimeTests.cs" />
     <Compile Include="ChatSpacePageAcceptanceTests.cs" />
     <Compile Include="ChatSpaceCollaborativeRosterTests.cs;AssistantTeamStoreTests.cs;AssistantTeamsPanelTests.cs;HavenChatSpaceExecutorToolsTests.cs" />
@@ -200,6 +219,8 @@
     <Compile Include="FilesDeveloperOriginalDirectorySetupProducerTests.cs" />
     <!-- Genuine Home/Files manual source CREATE/EDIT and native publication controls. -->
     <Compile Include="FilesDeveloperOriginalSourcePublicationTests.cs" />
+    <Compile Include="FilesDeveloperOriginalSourcePublicationTests.GitEnrollment.cs" />
+    <Compile Include="FilesOriginalFolderBindingPinTests.cs" />
     <!-- SAME existing Task current-project native controls and their unchanged partial helper
          closure. Their synthetic READ is kernel compatibility evidence, not Home acceptance. -->
     <Compile Include="FilesDeveloperOriginalCurrentProjectNativeTests.cs;FilesDeveloperOriginalExecutionPinTests.cs;FilesDeveloperOriginalWorkspaceMetadataSetupProducerTests.cs;FilesDeveloperOriginalProjectRegistrationProducerTests.cs" />
@@ -263,6 +284,8 @@
     <Compile Include="AppStartupTransitionCloseReplannerTests.cs" />
     <Compile Include="SpacesBrowseAppContentSessionRetirementTests.cs" />
     <Compile Include="SpacesHomePageTests.cs" />
+    <Compile Include="SpacesSelectorPreferencesTests.cs" />
+    <Compile Include="SpacesSelectorPersistenceTests.cs" />
     <Compile Include="StudyWorkspaceProjectionTests.cs" />
     <Compile Include="StudyWorkspaceTopicEditingTests.cs" />
     <Compile Include="../Haven.Infrastructure.Tests/StudyTopicRepositoryTests.cs" Link="StudyTopicRepositoryTests.cs" />
@@ -277,6 +300,7 @@
     <Compile Include="../../../Dev/Tests/DeveloperTaskWorkspaceServiceTests.cs" Link="Dev/DeveloperTaskWorkspaceServiceTests.cs" />
     <Compile Include="DeveloperWorkbenchSearchPublicationTests.cs" />
     <Compile Include="DeveloperLiveReloadWorkbenchTests.cs;TerminalPageLifecycleTests.cs;DataChartInsertionTests.cs" />
+    <Compile Include="DeveloperReloadPresentationWorkbenchTests.cs" />
     <Compile Include="DeveloperProjectSourceObservationWorkbenchTests.cs" />
     <Compile Include="BuildManualProjectAddressSessionTests.cs" />
     <Compile Include="SitesNativeAuthoringSessionTests.cs;PowerShellTerminalSessionCancellationTests.cs" />

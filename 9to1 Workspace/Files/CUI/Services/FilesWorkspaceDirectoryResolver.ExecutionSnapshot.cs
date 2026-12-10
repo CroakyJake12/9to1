@@ -1,3 +1,4 @@
+using Haven.Application;
 using System.Text.Json;
 
 namespace HavenOS.Files;
@@ -12,12 +13,16 @@ public sealed partial class FilesWorkspaceDirectoryResolver
     public sealed class OriginalExecutionRegistrationSnapshot
     {
         internal OriginalExecutionRegistrationSnapshot(FilesWorkspaceDirectoryResolver owner,
-            FilesWorkspaceDirectoryBinding binding, string statePath, string stateJson)
-        { Owner = owner; Binding = binding; StatePath = statePath; StateJson = stateJson; }
+            FilesWorkspaceDirectoryBinding binding, string statePath, string stateJson,
+            DeveloperRootPublication? rootPublication = null, string? exactStagedRootRowJson = null)
+        { Owner = owner; Binding = binding; StatePath = statePath; StateJson = stateJson;
+            RootPublication = rootPublication; ExactStagedRootRowJson = exactStagedRootRowJson; }
         internal FilesWorkspaceDirectoryResolver Owner { get; }
         public FilesWorkspaceDirectoryBinding Binding { get; }
         public string StatePath { get; }
         public string StateJson { get; }
+        public DeveloperRootPublication? RootPublication { get; }
+        public string? ExactStagedRootRowJson { get; }
     }
 
     public async Task<OriginalExecutionRegistrationSnapshot> ObserveOriginalExecutionRegistrationAsync(

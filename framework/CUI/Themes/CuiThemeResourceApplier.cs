@@ -304,24 +304,21 @@ public static class CuiThemeResourceApplier
             : CuiThemeExpression.BaseControlRadius * expression.ControlRadiusScale * settings.DisplayScale);
         resources["CuiChromeMaterial"] = resources["CuiPanelBrush"];
         resources["CuiWorkspaceBrush"] = new SolidColorBrush(professional ? palette.TideColour : palette.TideBase);
-        var material = professional && !settings.HighContrast;
         var dark = Luminance(palette.Text) > Luminance(palette.Panel);
-        var floating = Color.FromRgb(
-            (byte)Math.Round(palette.Panel3.R + (255 - palette.Panel3.R) * (dark ? .055 : .70)),
-            (byte)Math.Round(palette.Panel3.G + (255 - palette.Panel3.G) * (dark ? .055 : .70)),
-            (byte)Math.Round(palette.Panel3.B + (255 - palette.Panel3.B) * (dark ? .055 : .70)));
-        resources["CuiWorkspaceMaterial"] = material
-            ? new CuiMaterialBrush(palette.TideColour, 1, 0, .022, tonalBase: true) : resources["CuiWorkspaceBrush"];
-        resources["CuiShellMaterial"] = material
-            ? new CuiMaterialBrush(palette.TideBase, 1, 0, .015, tonalBase: true) : resources["CuiBackgroundBrush"];
-        resources["CuiSurfaceMaterial"] = material
-            ? new CuiMaterialBrush(palette.Panel, .94, 8, .015) : resources["CuiPanelBrush"];
-        resources["CuiFloatingSurfaceMaterial"] = material
-            ? new CuiMaterialBrush(floating, .96, 8, .012) : resources["CuiPanel2Brush"];
-        // Popup structure and menu rows belong to CUI, including scaling and
-        // accessibility. Professional uses its strongly tinted backdrop surface;
-        // other themes and high contrast retain the existing opaque material.
-        resources["CuiPopupSurfaceBrush"] = material ? resources["CuiFloatingSurfaceMaterial"] : new SolidColorBrush(WithAlpha(palette.Panel2, 255));
+        // A scene viewport is an editing surface, not page chrome. Derive one
+        // quiet neutral from the active light/dark appearance so the themed
+        // workspace tint never colours geometry, grid or selection judgement;
+        // high contrast keeps the palette's own extreme surface.
+        resources["CuiSceneViewportBrush"] = new SolidColorBrush(settings.HighContrast ? WithAlpha(palette.TideBase, 255) :
+            dark ? Color.FromRgb(0x15, 0x17, 0x1B) : Color.FromRgb(0xF5, 0xF7, 0xF9));
+        // Professional uses crisp, opaque Atlas surfaces by default. The
+        // material roles remain as tokens; only an explicit theme experiment
+        // should opt them into backdrop sampling.
+        resources["CuiWorkspaceMaterial"] = resources["CuiWorkspaceBrush"];
+        resources["CuiShellMaterial"] = resources["CuiBackgroundBrush"];
+        resources["CuiSurfaceMaterial"] = resources["CuiPanelBrush"];
+        resources["CuiFloatingSurfaceMaterial"] = resources["CuiPanel2Brush"];
+        resources["CuiPopupSurfaceBrush"] = new SolidColorBrush(WithAlpha(palette.Panel2, 255));
         // Distinct guaranteed-opaque semantic fallback for transparency negotiation. This is a plain
         // opaque solid brush, never the material surface (whose ISolidColorBrush.Color is Transparent);
         // TopLevel paints it only when per-pixel alpha cannot be negotiated.
@@ -331,6 +328,14 @@ public static class CuiThemeResourceApplier
         resources["CuiMenuItemPadding"] = new Thickness(10 * spacing, 7 * spacing);
         resources["CuiMenuItemBorderWidth"] = new Thickness(0);
         resources["CuiMenuItemRadius"] = new CornerRadius(8 * settings.DisplayScale);
+        // A list row is a dense desktop row, not a menu command. Editor panes
+        // (scene hierarchy, contents, settings) need many rows on screen; the
+        // menu metrics above used to be applied to every ListBoxItem and made
+        // each 25 px hierarchy row occupy nearly 40 px. The two roles are now
+        // independent, and these defaults preserve the existing list rhythm for
+        // every app that has not asked for a denser editor row.
+        resources["CuiListRowPadding"] = resources["CuiMenuItemPadding"];
+        resources["CuiListRowMinHeight"] = resources["CuiControlMinHeight"];
         resources["CuiFloatingMenuItemMinHeight"] = (professional ? 40d : 40d * expression.ControlHeightScale) * settings.DisplayScale;
         resources["CuiFloatingMenuItemPadding"] = new Thickness(10 * spacing, (professional ? 10 : 7) * spacing);
         resources["CuiMenuSelectionBrush"] = new SolidColorBrush(professional && !settings.HighContrast ? palette.PanelHover : palette.AccentSoft);
@@ -404,6 +409,24 @@ public static class CuiThemeResourceApplier
         resources["CuiSelectionIndicatorRadius"] = new CornerRadius(2);
         CuiPresetSurfaceResources.Apply(resources, palette, settings);
         ApplyGlowSurfaceResources(resources, palette, settings);
+        var atlasProfessionalDark = palette.IsAtlasProfessionalDark && !settings.HighContrast &&
+            settings.Brightness == 50 && settings.ColourContrast == 50;
+        ApplyApplicationSurfaceRoles(resources, atlasProfessionalDark,
+            atlasProfessionalDark && !palette.HasExplicitAccent);
+    }
+
+    // Consumer roles, not a replacement palette: other appearances and explicit
+    // appearance/contrast/accent choices keep their original semantic resources.
+    internal static void ApplyApplicationSurfaceRoles(IResourceDictionary resources, bool atlasSearch, bool atlasNavigation)
+    {
+        resources["CuiSearchSurfaceBrush"] = atlasSearch
+            ? new SolidColorBrush(Color.Parse("#FF242529")) : resources["CuiPanelBrush"];
+        var navigationFill = Color.Parse("#FF0020AF");
+        resources["CuiNavigationSelectionBrush"] = atlasNavigation
+            ? new SolidColorBrush(navigationFill) : resources["CuiSelectionBrush"];
+        resources["CuiNavigationSelectionForegroundBrush"] = atlasNavigation &&
+            resources["CuiTextBrush"] is ISolidColorBrush text
+            ? new SolidColorBrush(CuiContrast.EnsureForegroundContrast(text.Color, navigationFill, 4.5)) : null;
     }
 
     private static void ApplyGlowSurfaceResources(IResourceDictionary resources, CuiPalette palette, CuiAccessibilitySettings settings)

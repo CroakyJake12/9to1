@@ -8,10 +8,13 @@ public sealed partial class GodotSceneDocument
 
     /// <summary>Assigns an already admitted project file to a supported built-in property
     /// in this exact format-3 scene snapshot. Sprite2D/TextureRect accept PNG/JPEG/WebP
-    /// textures; explicitly typed, registered nodes accept a GDScript file. This method
-    /// performs no I/O, executes no code and does not verify script-base compatibility.
-    /// The caller must admit file existence/type, project containment and symlink policy
-    /// through the workspace before invoking it, then use the workspace's conflict-safe save.</summary>
+    /// textures; explicitly typed, registered nodes accept a C# gameplay script. An
+    /// existing GDScript file is still admitted here so imported projects keep working,
+    /// but it is not a Games gameplay script and the user-facing route refuses it.
+    /// This method performs no I/O, executes no code and does not verify script-base
+    /// compatibility. The caller must admit file existence/type, project containment
+    /// and symlink policy through the workspace before invoking it, then use the
+    /// workspace's conflict-safe save.</summary>
     public string AssignExternalResource(string currentSourceText, GodotSceneNodeIdentity identity,
         string expectedSourceSha256, string projectRelativePath)
     {
@@ -34,9 +37,9 @@ public sealed partial class GodotSceneDocument
         if (GodotDiagnostics.SafeProjectRelativePath(relative) != relative || string.IsNullOrWhiteSpace(relative))
             throw new InvalidDataException("Choose a canonical project-relative resource path without traversal or generated directories.");
         var extension = Path.GetExtension(relative).ToLowerInvariant();
-        var script = extension == ".gd";
+        var script = extension is ".cs" or ".gd";
         if (!script && extension is not (".png" or ".jpg" or ".jpeg" or ".webp"))
-            throw new InvalidDataException("Choose a GDScript .gd file or a PNG, JPEG or WebP texture.");
+            throw new InvalidDataException("Choose a C# .cs script file or a PNG, JPEG or WebP texture.");
         if (!script && node.Type is not ("Sprite2D" or "TextureRect"))
             throw new InvalidDataException("Texture assignment is supported on Sprite2D.texture and TextureRect.texture.");
         var propertyName = script ? "script" : "texture";

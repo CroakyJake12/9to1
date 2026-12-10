@@ -329,7 +329,7 @@ func _state_error(message: Dictionary) -> String:
 	for key in message:
 		if key not in ["type", "sequence", "revision", "sceneId", "view", "canvas", "selected", "tool", "camera", "theme", "nodes"]:
 			return "Unsupported state field: " + str(key).left(128)
-	if message.get("view") not in ["2d", "ui"] or message.get("tool", "select") not in ["select", "move", "resize"]:
+	if message.get("view") not in ["2d", "ui"] or message.get("tool", "select") not in ["select", "move", "resize", "pan", "rotate", "scale"]:
 		return "Unsupported authoring view or tool."
 	if not _numbers(message.get("canvas"), 2, 1, 8192):
 		return "The canvas dimensions are outside the supported bounds."
@@ -831,11 +831,16 @@ func _pick(point: Vector2) -> Variant:
 func _input(event: InputEvent) -> void:
 	if _revision < 0 or _closing:
 		return
+	if event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_MIDDLE, MOUSE_BUTTON_RIGHT]:
+		_send({"type": "pointer-down", "sceneId": _scene_id, "sequence": _sequence, "revision": _revision})
 	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
 		_cancel_drag()
 		_overlay.queue_redraw()
 		return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+		if _tool == "pan" and _view == "2d":
+			_finish_camera_drag()
+			return
 		if _pending_sequence != 0 and not _drag.is_empty():
 			_release_pending = true
 		else:
@@ -856,7 +861,7 @@ func _input(event: InputEvent) -> void:
 				var offset: Vector2 = point - (point - _camera_offset) * (zoom / _camera_zoom)
 				_propose_camera(offset, zoom)
 			return
-		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_MIDDLE and event.pressed:
+		if event is InputEventMouseButton and (event.button_index == MOUSE_BUTTON_MIDDLE or (_tool == "pan" and event.button_index == MOUSE_BUTTON_LEFT)) and event.pressed:
 			var point: Variant = _canvas_point(event.position)
 			if point != null:
 				_restore_drag()
@@ -880,7 +885,7 @@ func _input(event: InputEvent) -> void:
 		if _selected != _admitted_selected:
 			_send({"type": "select", "sceneId": _scene_id, "id": _selected, "revision": _revision, "sequence": _sequence})
 		_overlay.queue_redraw()
-		if _selected != null and _tool in ["move", "resize"] and _records[_selected].get("editable", false):
+		if _selected != null and _tool in ["move", "resize", "rotate", "scale"] and _records[_selected].get("editable", false):
 			_start_drag(_selected, point)
 	elif event is InputEventMouseMotion and not _drag.is_empty() and not _release_pending:
 		var point: Variant = _canvas_point(event.position)
@@ -893,6 +898,9 @@ func _start_drag(id: String, point: Vector2) -> void:
 		return
 	if _tool == "resize" and not node is Control:
 		return
+	var basis_tool := _tool in ["rotate", "scale"]
+	if basis_tool and (_view != "2d" or not node is Node2D):
+		return
 	var parent_transform := node.get_canvas_transform()
 	if not node.is_set_as_top_level() and node.get_parent() is CanvasItem:
 		parent_transform = node.get_parent().get_global_transform_with_canvas()
@@ -900,6 +908,11 @@ func _start_drag(id: String, point: Vector2) -> void:
 		return
 	_drag = {"id": id, "sceneId": _scene_id, "revision": _revision, "sequence": _sequence, "operation": _tool, "start": point,
 		"inverse": parent_transform.affine_inverse(), "position": node.position, "changed": false}
+	if basis_tool:
+		var node2d := node as Node2D
+		_drag["basis"] = node2d.transform
+		_drag["arm"] = parent_transform.affine_inverse() * point - node2d.position
+		_drag["basis_value"] = 0.0 if _tool == "rotate" else 1.0
 	if node is Control:
 		_drag["offsets"] = [node.offset_left, node.offset_top, node.offset_right, node.offset_bottom]
 		_drag["size"] = node.size
@@ -907,6 +920,10 @@ func _start_drag(id: String, point: Vector2) -> void:
 func _move_drag(point: Vector2) -> void:
 	var delta: Vector2 = _drag.inverse.basis_xform(point - _drag.start)
 	var node: CanvasItem = _instances[_drag.id]
+	if node is Node2D and _drag.operation in ["rotate", "scale"]:
+		_move_basis_drag(node, point)
+		_overlay.queue_redraw()
+		return
 	if node is Control and _drag.operation == "resize":
 		_resize_control_drag(node, delta)
 		_overlay.queue_redraw()
@@ -924,6 +941,39 @@ func _move_drag(point: Vector2) -> void:
 		node.position = position
 	_drag.changed = delta.length_squared() > 0.000001
 	_overlay.queue_redraw()
+
+func _move_basis_drag(node: Node2D, point: Vector2) -> void:
+	var inverse: Transform2D = _drag.inverse
+	var baseline: Transform2D = _drag.basis
+	var arm: Vector2 = _drag.arm
+	var next_arm: Vector2 = inverse * point - baseline.origin
+	# A centre click lacks a direction. Let the pointer acquire an arm without
+	# jumping or producing an edit until the cursor moves away from the pivot.
+	if arm.length_squared() < 4.0:
+		if next_arm.length_squared() >= 4.0:
+			_drag.arm = next_arm
+		return
+	var changed := baseline
+	var value: float
+	if _drag.operation == "rotate":
+		if next_arm.length_squared() < 4.0:
+			return
+		var delta := arm.angle_to(next_arm)
+		changed = baseline.rotated(delta)
+		value = clampf(rad_to_deg(delta), -180.0, 180.0)
+		_drag.changed = absf(value) > 0.01
+	else:
+		value = clampf(next_arm.length() / arm.length(), 0.05, 20.0)
+		changed.x *= value
+		changed.y *= value
+		_drag.changed = absf(value - 1.0) > 0.001
+	changed.origin = baseline.origin
+	if not _numbers([changed.x.x, changed.x.y, changed.y.x, changed.y.y], 4):
+		_drag.changed = false
+		node.transform = baseline
+		return
+	_drag.basis_value = value
+	node.transform = changed
 
 func _resize_control_drag(node: Control, delta: Vector2) -> void:
 	var baseline_size: Vector2 = _drag.size
@@ -968,7 +1018,10 @@ func _finish_drag() -> void:
 		return
 	var node: CanvasItem = _instances[_drag.id]
 	var proposal := {"type": "edit", "sceneId": _drag.sceneId, "nodeId": _drag.id, "revision": _drag.revision, "sequence": _drag.sequence, "operation": _drag.operation}
-	if node is Control:
+	if _drag.operation in ["rotate", "scale"]:
+		proposal["property"] = "degrees" if _drag.operation == "rotate" else "factor"
+		proposal["value"] = [_drag.basis_value]
+	elif node is Control:
 		proposal["property"] = "offsets"
 		proposal["value"] = [node.offset_left, node.offset_top, node.offset_right, node.offset_bottom]
 	else:
@@ -990,7 +1043,10 @@ func _restore_drag() -> void:
 		if node is Control:
 			_set_offsets(node, _drag.offsets)
 		elif node is Node2D:
-			node.position = _drag.position
+			if _drag.has("basis"):
+				node.transform = _drag.basis
+			else:
+				node.position = _drag.position
 	_drag.clear()
 	_release_pending = false
 

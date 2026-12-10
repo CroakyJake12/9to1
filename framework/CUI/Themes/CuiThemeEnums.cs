@@ -36,6 +36,13 @@ public enum CuiAppearance
     SuperDark = 3
 }
 
+/// <summary>The semantic purpose of a selected button. Default preserves ordinary selection.</summary>
+public enum CuiSelectionRole
+{
+    Default = 0,
+    Navigation = 1,
+}
+
 /// <summary>
 /// Semantic accent colour families offered by personalisation. Each id expands
 /// to a full anchor set (primary/secondary/strong/soft) resolved through the

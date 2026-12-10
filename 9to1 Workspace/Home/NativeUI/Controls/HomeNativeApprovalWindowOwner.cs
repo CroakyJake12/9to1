@@ -22,11 +22,16 @@ public sealed class HomeNativeApprovalDecisionObservation
     public bool DecisionRecorded { get; }
     public string Code { get; }
     public string Message { get; }
+
+    /// <summary>Only the exact actor’s settled, one-time Accept, not trust or an execution grant.</summary>
+    public bool IsRecordedAcceptFor(string requestId, AuthenticatedResourceActor actor) =>
+        RequestId == requestId && Actor == actor && DecisionRecorded &&
+        State == HomePermissionRequestState.Approved && Code == "HOME_PERMISSION_ACCEPTED";
 }
 
 /// <summary>HOME-process-only native review windows over the original owner components.
 /// This creates no Home graph, app identity, permission policy or presentation receipt.</summary>
-public sealed class HomeNativeApprovalWindowOwner(
+public sealed partial class HomeNativeApprovalWindowOwner(
     HomeCoreRuntime originalRuntime, HomeLocalProfileIdentity originalProfiles,
     HomePermissionTrustService originalPermissions,
     HomeApprovalOriginalWarningPresentationSource? originalPresentation = null)
@@ -115,7 +120,7 @@ public sealed class HomeNativeApprovalWindowOwner(
             }
             review = new Review(cancellationToken);
             _current = review;
-            review.Open = OpenCoreAsync(start.Task, review, requestId, cancellationToken, expectedActor);
+            review.Open = OpenCoreAsync(start.Task, review, requestId, cancellationToken, observeDecision, expectedActor);
             _reviews.Add(review); // Actual frame/task custody before native acquisition.
             _work.Add(review.Open);
         }
@@ -230,7 +235,7 @@ public sealed class HomeNativeApprovalWindowOwner(
     }
 
     private async Task OpenCoreAsync(Task start, Review review, string? requestId, CancellationToken caller,
-        AuthenticatedResourceActor? expectedActor)
+        bool observeDecision, AuthenticatedResourceActor? expectedActor)
     {
         await start.ConfigureAwait(false);
         using var originalScope = CloudflareOriginalExecutionGuard.EnterOriginal(this);
@@ -253,6 +258,7 @@ public sealed class HomeNativeApprovalWindowOwner(
                 };
                 window.Closing += review.Closing;
                 DemandOpen(review, caller);
+                surface.SelectOriginalDecisionPresentation(observeDecision ? requestId : null);
                 return review.Initialization = surface.InitializeAsync(review.Lifetime.Token);
             }, errors).ConfigureAwait(false);
             if (errors.Count != 0) Throw(errors);
@@ -335,6 +341,7 @@ public sealed class HomeNativeApprovalWindowOwner(
                     review.Window is { IsVisible: true } && review.Surface is { } surface &&
                     ReferenceEquals(review.Window.Content, surface) && surface.HasOriginalDecisionSource(requestId)))
                     throw new InvalidOperationException("The exact canonical Home request is no longer reviewable.");
+                review.Surface!.SelectOriginalDecisionPresentation(observeDecision ? requestId : null);
                 review.Window!.Activate();
                 DemandOpen(review, caller);
                 return true;
@@ -394,8 +401,15 @@ public sealed class HomeNativeApprovalWindowOwner(
         await start.ConfigureAwait(false);
         using var originalScope = CloudflareOriginalExecutionGuard.EnterOriginal(this);
         Review[] reviews;
-        lock (_sync) reviews = _reviews.ToArray();
+        Task? inline;
+        lock (_sync) { reviews = _reviews.ToArray(); inline = _inlineApproval; }
         List<Exception> errors = [];
+        try { _inlineLifetime.Cancel(); } catch (Exception error) { Add(errors, error); }
+        if (inline is not null && !inline.IsCanceled)
+            try { await inline.ConfigureAwait(false); }
+            catch (OperationCanceledException) when (_inlineLifetime.IsCancellationRequested && inline.IsCanceled) { }
+            catch (Exception error) { Add(errors, error); }
+        _inlineLifetime.Dispose();
         // Start every actual owner stop before joining any acquisition that may need it to settle.
         foreach (var review in reviews)
             try { _ = CloseReviewOriginal(review); } catch (Exception error) { Add(errors, error); }

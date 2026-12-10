@@ -27,49 +27,64 @@ public sealed partial class JsonFileStackProjectStore
         internal bool Matches(RawPair other) => Manifest.AsSpan().SequenceEqual(other.Manifest) && Roots.AsSpan().SequenceEqual(other.Roots);
     }
     private sealed class OriginalRevision(JsonFileStackProjectStore owner, Guid projectId, RawPair raw,
-        JsonNode knownManifest, JsonNode knownRoots) : IStackOriginalSourceRevision
+        JsonNode knownManifest, JsonNode knownRoots, BorrowedFenceIdentity? borrowed = null) : IStackOriginalSourceRevision
     {
         internal JsonFileStackProjectStore Owner { get; } = owner;
         internal Guid ProjectId { get; } = projectId;
         internal RawPair Raw { get; } = raw;
         internal JsonNode KnownManifest { get; } = knownManifest;
         internal JsonNode KnownRoots { get; } = knownRoots;
+        internal BorrowedFenceIdentity? Borrowed { get; } = borrowed;
         internal bool Consumed;
     }
     private sealed record JournalIntent(Guid OperationId, Guid ProjectId, string BeforeManifest,
         string BeforeRoots, string AfterManifest, string AfterRoots, Guid? PreviousOperationId);
 
     public Task<StackOriginalSourceLoad> LoadOriginalAsync(CancellationToken cancellationToken = default)
-        => WithinOriginalFenceAsync(async () =>
-        {
-            DemandSettledJournals();
-            var before = await ReadOriginalPairAsync(cancellationToken).ConfigureAwait(false);
-            var manifest = await LoadValidatedLegacyAsync(cancellationToken).ConfigureAwait(false);
-            if (_originalJournalProjectId is { } journalProject && journalProject != manifest.ProjectId) throw OriginalRecovery("The retained source journal belongs to another project.");
-            var after = await ReadOriginalPairAsync(cancellationToken).ConfigureAwait(false);
-            if (!before.Matches(after)) throw OriginalConflict("The complete source changed while opening this project.");
-            var receipt = IssueOriginal(manifest, after);
+        => WithinOriginalFenceAsync(() => LoadOriginalCoreAsync(null, cancellationToken), cancellationToken);
+
+    public Task<StackOriginalSourceLoad> LoadBorrowedOriginalAsync(CancellationToken cancellationToken = default)
+        => WithinBorrowedFenceAsync(null, fence => LoadOriginalCoreAsync(fence, cancellationToken), cancellationToken);
+
+    private async Task<StackOriginalSourceLoad> LoadOriginalCoreAsync(BorrowedFenceIdentity? borrowed,
+        CancellationToken cancellationToken)
+    {
+        DemandSettledJournals();
+        var before = await ReadOriginalPairAsync(cancellationToken).ConfigureAwait(false);
+        var manifest = await LoadValidatedLegacyAsync(cancellationToken).ConfigureAwait(false);
+        if (_originalJournalProjectId is { } journalProject && journalProject != manifest.ProjectId)
+            throw OriginalRecovery("The retained source journal belongs to another project.");
+        var after = await ReadOriginalPairAsync(cancellationToken).ConfigureAwait(false);
+        if (!before.Matches(after)) throw OriginalConflict("The complete source changed while opening this project.");
+        var receipt = IssueOriginal(manifest, after, borrowed);
+        // Borrowed observations never enter the legacy authoring receipt cache.
+        if (borrowed is null)
             lock (_originalReceiptsGate) _legacyOriginalReceipts.Add(manifest, new(receipt));
-            return new StackOriginalSourceLoad(manifest, receipt);
-        }, cancellationToken);
+        return new StackOriginalSourceLoad(manifest, receipt);
+    }
 
     public async Task ValidateOriginalRevisionAsync(IStackOriginalSourceRevision originalRevision, CancellationToken cancellationToken = default)
     {
         if (originalRevision is not OriginalRevision source || !ReferenceEquals(source.Owner, this)) throw OriginalConflict("The original source belongs to another store.");
-        _ = await WithinOriginalFenceAsync(async () =>
+        async Task<bool> ValidateAsync()
         {
             DemandSettledJournals();
             var actual = await ReadOriginalPairAsync(cancellationToken).ConfigureAwait(false);
             if (source.Consumed || !actual.Matches(source.Raw)) throw OriginalConflict("The complete source changed. Reopen this project before continuing.");
             return true;
-        }, cancellationToken).ConfigureAwait(false);
+        }
+        if (source.Borrowed is { } borrowed)
+            _ = await WithinBorrowedFenceAsync(borrowed, _ => ValidateAsync(), cancellationToken).ConfigureAwait(false);
+        else
+            _ = await WithinOriginalFenceAsync(ValidateAsync, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task ValidateOriginalRevisionPairAsync(IStackOriginalSourceRevision current,
         IStackOriginalSourceRevision observed, CancellationToken cancellationToken = default)
     {
         if (current is not OriginalRevision session || observed is not OriginalRevision view ||
-            !ReferenceEquals(session.Owner, this) || !ReferenceEquals(view.Owner, this))
+            !ReferenceEquals(session.Owner, this) || !ReferenceEquals(view.Owner, this) ||
+            session.Borrowed is not null || view.Borrowed is not null)
             throw OriginalConflict("The source receipts belong to another store.");
         _ = await WithinOriginalFenceAsync(async () =>
         {
@@ -81,8 +96,35 @@ public sealed partial class JsonFileStackProjectStore
         }, cancellationToken).ConfigureAwait(false);
     }
 
+    public async Task ValidateBorrowedOriginalRevisionPairAsync(IStackOriginalSourceRevision current,
+        IStackOriginalSourceRevision observed, CancellationToken cancellationToken = default)
+    {
+        if (current is not OriginalRevision fresh || observed is not OriginalRevision exact ||
+            !ReferenceEquals(fresh.Owner, this) || !ReferenceEquals(exact.Owner, this) ||
+            fresh.ProjectId != exact.ProjectId || fresh.Borrowed is not { } fence || exact.Borrowed != fence)
+            throw OriginalConflict("The observations did not come from the same borrowed source.");
+        _ = await WithinBorrowedFenceAsync(fence, async _ =>
+        {
+            DemandSettledJournals();
+            var actual = await ReadOriginalPairAsync(cancellationToken).ConfigureAwait(false);
+            if (fresh.Consumed || exact.Consumed || !actual.Matches(fresh.Raw) || !actual.Matches(exact.Raw))
+                throw OriginalConflict("The observed project changed. Reopen the selected file before reviewing a draft.");
+            return true;
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
     public Task<IStackOriginalSourceRevision> SaveOriginalAsync(StackManifest manifest,
         IStackOriginalSourceRevision originalRevision, CancellationToken cancellationToken = default)
+        => SaveOriginalCoreAsync(manifest, originalRevision, cancellationToken);
+
+    internal Task<IStackOriginalSourceRevision> SaveReviewedBranchWorkingEditAsync(StackManifest manifest,
+        IStackOriginalSourceRevision originalRevision, StackVirtualBranchDeltaReview approved,
+        Func<CancellationToken, ValueTask> demandOwnedWrite, CancellationToken cancellationToken)
+        => SaveOriginalCoreAsync(manifest, originalRevision, cancellationToken, approved, demandOwnedWrite);
+
+    private Task<IStackOriginalSourceRevision> SaveOriginalCoreAsync(StackManifest manifest,
+        IStackOriginalSourceRevision originalRevision, CancellationToken cancellationToken,
+        StackVirtualBranchDeltaReview? approved = null, Func<CancellationToken, ValueTask>? demandOwnedWrite = null, StackPhysicalBuildWorktreeLinkReview? approvedLink = null)
     {
         ArgumentNullException.ThrowIfNull(manifest); ArgumentNullException.ThrowIfNull(originalRevision);
         // Capture the actual proposal before the first asynchronous gate/read. Later caller
@@ -93,7 +135,7 @@ public sealed partial class JsonFileStackProjectStore
         ValidateManifest(proposed);
         var knownManifest = Node(proposedBytes); var knownRoots = Node(SerializeRoots(proposed));
         var proposedProjectId = proposed.ProjectId;
-        if (originalRevision is not OriginalRevision source || !ReferenceEquals(source.Owner, this) || source.ProjectId != proposedProjectId)
+        if (originalRevision is not OriginalRevision source || !ReferenceEquals(source.Owner, this) || source.ProjectId != proposedProjectId || source.Borrowed is not null)
             return Task.FromException<IStackOriginalSourceRevision>(OriginalConflict("The project source receipt belongs to another store or project."));
         return WithinOriginalFenceAsync<IStackOriginalSourceRevision>(async () =>
         {
@@ -103,8 +145,22 @@ public sealed partial class JsonFileStackProjectStore
             // This comparison includes all raw metadata, unknown fields, working changes and active selection.
             if (!actual.Matches(source.Raw)) throw OriginalConflict("The project source changed in another session. Reopen it before applying this change.");
             if (JsonNode.DeepEquals(source.KnownManifest, knownManifest) && JsonNode.DeepEquals(source.KnownRoots, knownRoots)) return source;
-            var next = new RawPair(Bytes(ApplyKnownDelta(Node(actual.Manifest), source.KnownManifest, knownManifest)),
-                Bytes(ApplyKnownDelta(Node(actual.Roots), source.KnownRoots, knownRoots)));
+            var nextRoots = Bytes(ApplyKnownDelta(Node(actual.Roots), source.KnownRoots, knownRoots));
+            if (approved is not null || approvedLink is not null)
+            {
+                if (!JsonNode.DeepEquals(source.KnownRoots, knownRoots))
+                    throw OriginalConflict("The reviewed Stacks edit attempted to change Roots.");
+                nextRoots = actual.Roots;
+            }
+            var next = new RawPair(Bytes(ApplyKnownDelta(Node(actual.Manifest), source.KnownManifest, knownManifest)), nextRoots);
+            if (approved is not null && (approved.ProjectId != proposedProjectId || demandOwnedWrite is null ||
+                approved.OriginalManifestSha256 != actual.ManifestHash || approved.PreservedRootsSha256 != actual.RootsHash ||
+                approved.ProjectedManifestSha256 != next.ManifestHash || approved.PreservedRootsSha256 != next.RootsHash))
+                throw OriginalConflict("The exact before/after source hashes no longer match the approved branch edit.");
+            if (approvedLink is not null && (approvedLink.Link.StackProjectId != proposedProjectId || demandOwnedWrite is null ||
+                approvedLink.OriginalManifestSha256 != actual.ManifestHash || approvedLink.ProjectedManifestSha256 != next.ManifestHash ||
+                approvedLink.PreservedRootsSha256 != actual.RootsHash || approvedLink.PreservedRootsSha256 != next.RootsHash))
+                throw OriginalConflict("The exact source changed after review of the physical Build worktree.");
             DemandBound(next.Manifest); DemandBound(next.Roots);
             if (actual.Matches(next)) return source; // Actual complete byte equality under the SAME writer fence.
 
@@ -114,6 +170,9 @@ public sealed partial class JsonFileStackProjectStore
                 throw new StackFailureException(StackFailureCode.MaterialisationFailed,
                     "The source journal needs additional storage before more changes can be saved. All accepted versions are preserved.", OriginalJournalRelativePath, recoverable: true);
             DemandOriginalStorageReserve(actual, next);
+            if (demandOwnedWrite is not null)
+                await demandOwnedWrite(cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
             var operation = Guid.NewGuid(); var journal = Path.Combine(journalRoot, operation.ToString("N"));
             var intent = new JournalIntent(operation, proposedProjectId, actual.ManifestHash, actual.RootsHash, next.ManifestHash, next.RootsHash, _lastCompletedOriginalOperation);
             // All accepted predecessor bytes are retained before either live metadata file changes.
@@ -125,10 +184,20 @@ public sealed partial class JsonFileStackProjectStore
             if (!stillActual.Matches(actual)) throw OriginalConflict("The source changed after its predecessor was preserved; publication was refused.");
 
             // Keep partial outputs/journal on any failure. Never replay a partially accepted publication.
+            if (demandOwnedWrite is not null)
+                await demandOwnedWrite(cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
             if (!actual.Roots.AsSpan().SequenceEqual(next.Roots))
                 await PublishOriginalFileAsync(journal, "roots.after.json", RootsPath, next.Roots, cancellationToken).ConfigureAwait(false);
             if (!actual.Manifest.AsSpan().SequenceEqual(next.Manifest))
-                await PublishOriginalFileAsync(journal, "manifest.after.json", ManifestPath, next.Manifest, cancellationToken).ConfigureAwait(false);
+                await PublishOriginalFileAsync(journal, "manifest.after.json", ManifestPath, next.Manifest, cancellationToken,
+                    demandOwnedWrite is null ? null : async commitToken =>
+                    {
+                        await demandOwnedWrite(commitToken).ConfigureAwait(false);
+                        ValidateManagedLayout();
+                        if (!(await ReadOriginalPairAsync(commitToken).ConfigureAwait(false)).Matches(actual))
+                            throw OriginalConflict("The source changed before the approved Stacks branch edit reached publication.");
+                    }).ConfigureAwait(false);
             var observed = await ReadOriginalPairAsync(cancellationToken).ConfigureAwait(false);
             if (!observed.Matches(next)) throw OriginalRecovery("The actual publication differs from its retained output. Source recovery is required.");
             await WriteOriginalNewAsync(Path.Combine(journal, "completed.json"), JsonSerializer.SerializeToUtf8Bytes(intent), cancellationToken).ConfigureAwait(false);
@@ -138,8 +207,8 @@ public sealed partial class JsonFileStackProjectStore
         }, cancellationToken);
     }
 
-    private OriginalRevision IssueOriginal(StackManifest manifest, RawPair actual)
-        => new(this, manifest.ProjectId, actual, Node(Serialize(manifest)), Node(SerializeRoots(manifest)));
+    private OriginalRevision IssueOriginal(StackManifest manifest, RawPair actual, BorrowedFenceIdentity? borrowed = null)
+        => new(this, manifest.ProjectId, actual, Node(Serialize(manifest)), Node(SerializeRoots(manifest)), borrowed);
     private static byte[] SerializeRoots(StackManifest manifest) => JsonSerializer.SerializeToUtf8Bytes(new StackRootsDocument
     { SchemaVersion = StackManifest.CurrentSchemaVersion, Roots = manifest.Roots.ToList() }, JsonOptions);
     private static JsonNode Node(byte[] bytes) => JsonNode.Parse(bytes, documentOptions: new JsonDocumentOptions { MaxDepth = 128 })
@@ -268,12 +337,14 @@ public sealed partial class JsonFileStackProjectStore
         if (failures.Count == 1) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failures[0]).Throw();
         if (failures.Count > 1) throw new AggregateException("Stacks retains original file publication and physical close failures.", failures);
     }
-    private async Task PublishOriginalFileAsync(string journal, string leaf, string destination, byte[] bytes, CancellationToken token)
+    private async Task PublishOriginalFileAsync(string journal, string leaf, string destination, byte[] bytes, CancellationToken token,
+        Func<CancellationToken, ValueTask>? demandAtPublication = null)
     {
         var retainedOutput = Path.Combine(journal, leaf);
         await WriteOriginalNewAsync(retainedOutput, bytes, token).ConfigureAwait(false);
         var publication = Path.Combine(journal, leaf + ".publish");
         await WriteOriginalNewAsync(publication, bytes, token).ConfigureAwait(false);
+        if (demandAtPublication is not null) await demandAtPublication(token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested(); File.Move(publication, destination, overwrite: true);
     }
     private async Task<T> WithinOriginalFenceAsync<T>(Func<Task<T>> body, CancellationToken token)

@@ -19,7 +19,7 @@ public sealed partial class HomeModelPickerCuiControllerTests
     private sealed class StubProvider(HomeModelPickerSnapshot snapshot) : IHomeModelPickerOriginalActorFeatureProvider
     {
         public HomeModelPickerSnapshot Snapshot { get; private set; } = snapshot;
-        public HomeModelCataloguePage Catalogue { get; init; } = new([], 0, 20, false, 1);
+        public HomeModelCataloguePage Catalogue { get; set; } = new([], 0, 20, false, 1);
         public HomeModelRouteEdit? LastEdit { get; private set; }
         public HomeModelPickerSnapshot? VoiceSnapshot { get; init; }
         public List<string> RequestedCategories { get; } = [];
@@ -320,6 +320,84 @@ public sealed partial class HomeModelPickerCuiControllerTests
     }
 
     [Fact]
+    public async Task Compact_catalogue_shows_only_downloaded_and_saved_picker_visible_profiles()
+    {
+        var route = Route("chat.active", new HomeModelRouteCandidate("p", "saved", null, true, 0));
+        var provider = new StubProvider(new HomeModelPickerSnapshot(4, "User", "chat", [route]))
+        {
+            Catalogue = new([
+                Model("local", "Text"),
+                Model("remote", false, "Text"),
+                Model("saved", false, "Text"),
+            ], 0, 3, false, 1),
+        };
+        var controller = new HomeModelPickerCuiController(new HomeModelPickerRouteEditor(provider),
+            new HomeModelPickerCuiSurface(new CuiRichParser().Parse("<Cui><Page/></Cui>")));
+        await controller.OpenAsync("User", "chat");
+
+        var rows = Value<HomeModelPickerCatalogueRow[]>(controller.Surface, "CompactCatalogue");
+        Assert.Equal(new[] { "local", "saved" }, rows.Select(row => Value<string>(row, "ModelId")));
+        Assert.True(Value<bool>(Assert.Single(rows, row => Value<string>(row, "ModelId") == "saved"), "CanChoose"));
+        Assert.True(Value<bool>(Assert.Single(rows, row => Value<string>(row, "ModelId") == "local"), "CanChoose"));
+
+        var refused = await controller.ExecuteAsync(new(HomeModelPickerAction.ChooseCompactModel,
+            Category: "chat", ProviderId: "p", ModelId: "remote"));
+        Assert.False(refused.Succeeded);
+        Assert.Equal("CatalogueEntryUnavailable", refused.Code);
+
+        var saved = await controller.ExecuteAsync(new(HomeModelPickerAction.ChooseCompactModel,
+            Category: "chat", ProviderId: "p", ModelId: "saved"));
+        Assert.True(saved.Succeeded);
+    }
+
+    [Fact]
+    public async Task Compact_catalogue_honours_the_saved_Show_in_picker_choice()
+    {
+        var route = Route("chat.active", new HomeModelRouteCandidate("p", "saved-hidden", null, true, 0));
+        var provider = new StubProvider(new HomeModelPickerSnapshot(4, "User", "chat", [route]))
+        {
+            Catalogue = new([
+                Model("local-hidden", "Text"),
+                Model("saved-hidden", false, "Text"),
+                Model("remote-shown", false, "Text"),
+                Model("plain-local", "Text"),
+            ], 0, 4, false, 1),
+        };
+        var path = Path.Combine(Path.GetTempPath(), $"home-picker-visibility-{Guid.NewGuid():N}.json");
+        try
+        {
+            var repository = new HomeModelProfileRepository(new FileHomeCoreStateStore(path));
+            foreach (var (modelId, show) in new[] { ("local-hidden", false), ("remote-shown", true) })
+            {
+                var modelKey = new ModelIdentity("p", modelId).StableKey;
+                Assert.NotNull(await repository.SaveAsync(new(
+                    HomeModelProfileRepository.ProfileKey(TestActor.ProfileId!, modelKey), TestActor.ProfileId!,
+                    modelKey, modelId, "", "", ShowInPicker: show, Revision: 1), 0));
+            }
+            // A saved profile hiding a route candidate must not leak it into the list either.
+            var savedHiddenKey = new ModelIdentity("p", "saved-hidden").StableKey;
+            Assert.NotNull(await repository.SaveAsync(new(
+                HomeModelProfileRepository.ProfileKey(TestActor.ProfileId!, savedHiddenKey), TestActor.ProfileId!,
+                savedHiddenKey, "saved-hidden", "", "", ShowInPicker: false, Revision: 1), 0));
+
+            var controller = new HomeModelPickerCuiController(new HomeModelPickerRouteEditor(provider),
+                new HomeModelPickerCuiSurface(new CuiRichParser().Parse("<Cui><Page/></Cui>")),
+                actor: TestActor, modelProfileRepository: repository);
+            await controller.OpenAsync("User", "chat");
+
+            var rows = Value<HomeModelPickerCatalogueRow[]>(controller.Surface, "CompactCatalogue");
+            Assert.Equal(new[] { "plain-local", "remote-shown" },
+                rows.Select(row => Value<string>(row, "ModelId")).OrderBy(id => id));
+
+            var refused = await controller.ExecuteAsync(new(HomeModelPickerAction.ChooseCompactModel,
+                Category: "chat", ProviderId: "p", ModelId: "local-hidden"));
+            Assert.False(refused.Succeeded);
+            Assert.Equal("CatalogueEntryUnavailable", refused.Code);
+        }
+        finally { if (File.Exists(path)) File.Delete(path); }
+    }
+
+    [Fact]
     public async Task Failed_compact_model_commit_stays_pending_and_keeps_the_saved_route()
     {
         var route = Route("chat.active", new HomeModelRouteCandidate("p", "current", null, true, 0));
@@ -488,9 +566,12 @@ public sealed partial class HomeModelPickerCuiControllerTests
         Assert.False(Value<bool>(surface, "RouteRefreshRequired"));
         Assert.True((await controller.ExecuteAsync(select)).Succeeded);
         Assert.False(surface.State.HasUnsavedChanges);
-        Assert.Equal(5, provider.LastEdit.ExpectedRevision);
-        Assert.Equal(6, provider.Snapshot.Revision);
+        // Choosing the model revalidates the retained requested 70%, so the model save is followed
+        // by the guarded reasoning alignment at the next route revision.
+        Assert.Equal(6, provider.LastEdit.ExpectedRevision);
+        Assert.Equal(7, provider.Snapshot.Revision);
         Assert.Equal("next", provider.LastEdit.Route.Candidates[0].ModelId);
+        Assert.Equal("medium", provider.LastEdit.Route.Candidates[0].ReasoningLevelId);
         Assert.Equal("medium", provider.LastEdit.Route.Candidates[1].ReasoningLevelId);
 
         ConfiguredModelRoute ReadCanonicalRoute()
@@ -501,6 +582,259 @@ public sealed partial class HomeModelPickerCuiControllerTests
                     new ModelIdentity(candidate.ProviderId, candidate.ModelId, candidate.ArtifactRevision),
                     candidate.Enabled, candidate.Order, candidate.ReasoningLevelId)).ToArray(), new ProviderPolicy());
         }
+    }
+
+    [Fact]
+    public async Task Changing_model_reapplies_the_retained_requested_reasoning_level()
+    {
+        var actor = new AuthenticatedResourceActor("actor", "profile", null, null, "auth-1");
+        var routeId = HomeModelPickerFeatureProvider.RouteId(actor.ProfileId, ModelCapabilityCategory.Chat);
+        var route = Route(routeId, new HomeModelRouteCandidate("p", "current", null, true, 0)) with { ScopeId = actor.ProfileId };
+        var provider = new StubProvider(new HomeModelPickerSnapshot(4, "User", "chat", [route]))
+        {
+            Catalogue = new([Model("current", "Text"), Model("next", "Text")], 0, 2, false, 1),
+        };
+        var source = new HomeModelSelectionSource(new ModelProviderRegistry([new ReasoningCatalogueProvider()]),
+            new InMemoryModelRouteRepository(),
+            (category, _) => Task.FromResult(category == ModelCapabilityCategory.Chat ? ReadCanonicalRoute() : null),
+            _ => Task.FromResult<AuthenticatedResourceActor?>(actor),
+            (_, _, _) => Task.FromResult<IReadOnlyList<string>?>(["low", "medium", "high"]),
+            routeProvider: provider);
+        var surface = new HomeModelPickerCuiSurface(new CuiRichParser().Parse("<Cui><Page/></Cui>"));
+        var controller = new HomeModelPickerCuiController(new HomeModelPickerRouteEditor(provider), surface, source, actor);
+        Assert.True((await controller.OpenAsync("User", "chat")).Succeeded);
+
+        Assert.True(surface.TryGetRequestedReasoningSelection(90, out var requested));
+        Assert.Equal("high", requested!.ReasoningLevelId);
+        var save = await controller.ExecuteAsync(new(HomeModelPickerAction.CommitReasoningLevel,
+            ProviderId: "p", ModelId: "current", ReasoningLevelId: requested.ReasoningLevelId));
+        Assert.True(save.Succeeded);
+        Assert.Equal("high", provider.Snapshot.Routes.Single().Candidates.Single().ReasoningLevelId);
+
+        var chosen = await controller.ExecuteAsync(new(HomeModelPickerAction.ChooseCompactModel,
+            Category: "chat", ProviderId: "p", ModelId: "next"));
+
+        Assert.True(chosen.Succeeded);
+        Assert.Equal(6, provider.LastEdit!.ExpectedRevision);
+        Assert.Equal(7, provider.Snapshot.Revision);
+        Assert.Equal("next", provider.LastEdit.Route.Candidates[0].ModelId);
+        Assert.Equal("high", provider.LastEdit.Route.Candidates[0].ReasoningLevelId);
+        Assert.Equal("high", surface.EffectiveSelectedReasoningId);
+        Assert.Equal("90%", Value<string>(surface, "CompactRequestedReasoning"));
+        Assert.Equal("100%", Value<string>(surface, "CompactEffectiveReasoning"));
+
+        ConfiguredModelRoute ReadCanonicalRoute()
+        {
+            var current = provider.Snapshot.Routes.Single();
+            return new(routeId, current.Version, ModelRouteScope.User, actor.ProfileId, ModelCapabilityCategory.Chat,
+                current.Candidates.Select(candidate => new ModelRouteCandidate(
+                    new ModelIdentity(candidate.ProviderId, candidate.ModelId, candidate.ArtifactRevision),
+                    candidate.Enabled, candidate.Order, candidate.ReasoningLevelId)).ToArray(), new ProviderPolicy());
+        }
+    }
+
+    [Fact]
+    public async Task First_time_context_setup_saves_auto_policy_and_never_repeats_for_a_configured_profile()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"home-context-controller-{Guid.NewGuid():N}.json");
+        try
+        {
+            var route = Route("chat.active", new HomeModelRouteCandidate("p", "model", null, true, 0));
+            var provider = new StubProvider(new HomeModelPickerSnapshot(4, "User", "chat", [route]))
+            {
+                Catalogue = new([ContextModel("model", 262_144, "Text")], 0, 1, false, 1),
+            };
+            var surface = new HomeModelPickerCuiSurface(new CuiRichParser().Parse("<Cui><Page/></Cui>"));
+            var controller = new HomeModelPickerCuiController(new HomeModelPickerRouteEditor(provider), surface,
+                contextPolicyRepository: new HomeModelContextPolicyRepository(new FileHomeCoreStateStore(path)),
+                actor: TestActor, modelProfileRepository: new HomeModelProfileRepository(new FileHomeCoreStateStore(path)));
+            await controller.OpenAsync("User", "chat");
+
+            Assert.True(Value<bool>(surface, "HasFirstTimeContextSetup"));
+            Assert.False(Value<bool>(surface, "HasCompactContextPolicy"));
+
+            var chosen = await controller.ExecuteAsync(new(HomeModelPickerAction.ChooseCompactModel,
+                Category: "chat", ProviderId: "p", ModelId: "model"));
+
+            Assert.True(chosen.Succeeded);
+            Assert.True(Value<bool>(surface, "HasFirstTimeContextSetup"));
+            Assert.False(Value<bool>(surface, "IsFirstTimeContextManual"));
+            Assert.False(Value<bool>(surface, "CanSaveFirstTimeContextPolicy"));
+            Assert.Equal("Not chosen", Value<string>(surface, "FirstTimeContextEffective"));
+
+            var auto = await controller.ExecuteAsync(new(HomeModelPickerAction.SelectFirstTimeContextPolicy,
+                ContextPolicy: "auto"));
+
+            Assert.True(auto.Succeeded);
+            Assert.Equal("128,000 tokens", Value<string>(surface, "FirstTimeContextEffective"));
+            Assert.True(Value<bool>(surface, "CanSaveFirstTimeContextPolicy"));
+
+            var saved = await controller.ExecuteAsync(new(HomeModelPickerAction.SaveFirstTimeContextPolicy));
+
+            Assert.True(saved.Succeeded);
+            Assert.False(Value<bool>(surface, "HasFirstTimeContextSetup"));
+            Assert.True(Value<bool>(surface, "HasCompactContextPolicy"));
+            Assert.Equal("Context policy: 128,000 tokens (Auto).", Value<string>(surface, "CompactContextPolicy"));
+            Assert.Equal("Context policy saved to this model profile.", Value<string>(surface, "ContextPolicyStatus"));
+
+            // V7 s13.C: the first selection creates a default profile after setup.
+            var modelKey = new ModelIdentity("p", "model").StableKey;
+            var defaultProfile = await new HomeModelProfileRepository(new FileHomeCoreStateStore(path))
+                .GetAsync(HomeModelProfileRepository.ProfileKey(TestActor.ProfileId!, modelKey));
+            Assert.NotNull(defaultProfile);
+            Assert.Equal("Friendly model", defaultProfile!.DisplayName);
+            Assert.True(defaultProfile.ShowInPicker);
+            Assert.Equal(1, defaultProfile.Revision);
+
+            // Reopening the picker with the durable store must not repeat first-time setup for the
+            // configured profile; it shows the confirmed policy reading instead.
+            var reopenedSurface = new HomeModelPickerCuiSurface(new CuiRichParser().Parse("<Cui><Page/></Cui>"));
+            var reopened = new HomeModelPickerCuiController(new HomeModelPickerRouteEditor(provider), reopenedSurface,
+                contextPolicyRepository: new HomeModelContextPolicyRepository(new FileHomeCoreStateStore(path)), actor: TestActor);
+            await reopened.OpenAsync("User", "chat");
+
+            Assert.False(Value<bool>(reopenedSurface, "HasFirstTimeContextSetup"));
+            Assert.True(Value<bool>(reopenedSurface, "HasCompactContextPolicy"));
+            Assert.Equal("Context policy: 128,000 tokens (Auto).", Value<string>(reopenedSurface, "CompactContextPolicy"));
+            Assert.Single(await new HomeModelProfileRepository(new FileHomeCoreStateStore(path))
+                .ListAsync(TestActor.ProfileId!));
+        }
+        finally { if (File.Exists(path)) File.Delete(path); }
+    }
+
+    [Fact]
+    public async Task First_time_setup_never_overwrites_an_existing_saved_profile()
+    {
+        var route = Route("chat.active", new HomeModelRouteCandidate("p", "model", null, true, 0));
+        var provider = new StubProvider(new HomeModelPickerSnapshot(4, "User", "chat", [route]))
+        {
+            Catalogue = new([ContextModel("model", 32_768, "Text")], 0, 1, false, 1),
+        };
+        var path = Path.Combine(Path.GetTempPath(), $"home-context-controller-{Guid.NewGuid():N}.json");
+        try
+        {
+            var profiles = new HomeModelProfileRepository(new FileHomeCoreStateStore(path));
+            var modelKey = new ModelIdentity("p", "model").StableKey;
+            var profileKey = HomeModelProfileRepository.ProfileKey(TestActor.ProfileId!, modelKey);
+            Assert.NotNull(await profiles.SaveAsync(new(profileKey, TestActor.ProfileId!, modelKey,
+                "Curated profile", "Kept", "review", ShowInPicker: true, Revision: 1), 0));
+
+            var surface = new HomeModelPickerCuiSurface(new CuiRichParser().Parse("<Cui><Page/></Cui>"));
+            var controller = new HomeModelPickerCuiController(new HomeModelPickerRouteEditor(provider), surface,
+                contextPolicyRepository: new HomeModelContextPolicyRepository(new FileHomeCoreStateStore(path)),
+                actor: TestActor, modelProfileRepository: profiles);
+            await controller.OpenAsync("User", "chat");
+            Assert.True((await controller.ExecuteAsync(new(HomeModelPickerAction.ChooseCompactModel,
+                Category: "chat", ProviderId: "p", ModelId: "model"))).Succeeded);
+            Assert.True((await controller.ExecuteAsync(new(HomeModelPickerAction.SelectFirstTimeContextPolicy,
+                ContextPolicy: "auto"))).Succeeded);
+            Assert.True((await controller.ExecuteAsync(new(HomeModelPickerAction.SaveFirstTimeContextPolicy))).Succeeded);
+
+            var retained = await profiles.GetAsync(profileKey);
+            Assert.NotNull(retained);
+            Assert.Equal("Curated profile", retained!.DisplayName);
+            Assert.True(retained.ShowInPicker);
+            Assert.Equal(1, retained.Revision);
+            Assert.Single(Value<HomeModelPickerCatalogueRow[]>(surface, "CompactCatalogue"));
+        }
+        finally { if (File.Exists(path)) File.Delete(path); }
+    }
+
+    [Fact]
+    public async Task First_time_manual_context_rejects_an_unsupported_allocation_and_steps_common_levels()
+    {
+        var route = Route("chat.active", new HomeModelRouteCandidate("p", "model", null, true, 0));
+        var provider = new StubProvider(new HomeModelPickerSnapshot(4, "User", "chat", [route]))
+        {
+            Catalogue = new([ContextModel("model", 32_768, "Text")], 0, 1, false, 1),
+        };
+        var path = Path.Combine(Path.GetTempPath(), $"home-context-controller-{Guid.NewGuid():N}.json");
+        try
+        {
+            var surface = new HomeModelPickerCuiSurface(new CuiRichParser().Parse("<Cui><Page/></Cui>"));
+            var controller = new HomeModelPickerCuiController(new HomeModelPickerRouteEditor(provider), surface,
+                contextPolicyRepository: new HomeModelContextPolicyRepository(new FileHomeCoreStateStore(path)), actor: TestActor);
+            await controller.OpenAsync("User", "chat");
+            Assert.True((await controller.ExecuteAsync(new(HomeModelPickerAction.ChooseCompactModel,
+                Category: "chat", ProviderId: "p", ModelId: "model"))).Succeeded);
+
+            Assert.True((await controller.ExecuteAsync(new(HomeModelPickerAction.SelectFirstTimeContextPolicy,
+                ContextPolicy: "manual"))).Succeeded);
+            Assert.Equal(32_000, Value<int>(surface, "FirstTimeContextTokens"));
+            Assert.True(Value<bool>(surface, "CanStepFirstTimeContextDown"));
+            Assert.False(Value<bool>(surface, "CanStepFirstTimeContextUp"));
+
+            var tooLarge = await controller.ExecuteAsync(new(HomeModelPickerAction.SetFirstTimeContextTokens,
+                ContextTokens: 65_536));
+
+            Assert.False(tooLarge.Succeeded);
+            Assert.Equal("ContextTokensUnsupported", tooLarge.Code);
+            Assert.True(Value<bool>(surface, "HasFirstTimeContextSetup"));
+            Assert.False(Value<bool>(surface, "CanSaveFirstTimeContextPolicy"));
+            Assert.Contains("32,768", Value<string>(surface, "FirstTimeContextExplanation"));
+
+            Assert.True((await controller.ExecuteAsync(new(HomeModelPickerAction.SetFirstTimeContextTokens,
+                ContextTokens: 12_345))).Succeeded);
+            Assert.Equal("12,345 tokens", Value<string>(surface, "FirstTimeContextEffective"));
+
+            Assert.True((await controller.ExecuteAsync(new(HomeModelPickerAction.StepFirstTimeContextTokens,
+                StepDirection: 1))).Succeeded);
+            Assert.Equal(16_000, Value<int>(surface, "FirstTimeContextTokens"));
+
+            Assert.True((await controller.ExecuteAsync(new(HomeModelPickerAction.SaveFirstTimeContextPolicy))).Succeeded);
+            Assert.Equal("Context policy: 16,000 tokens (Set manually).", Value<string>(surface, "CompactContextPolicy"));
+        }
+        finally { if (File.Exists(path)) File.Delete(path); }
+    }
+
+    [Fact]
+    public async Task Reduced_model_capacity_reopens_context_setup_and_replaces_the_stale_policy()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"home-context-controller-{Guid.NewGuid():N}.json");
+        try
+        {
+            var route = Route("chat.active", new HomeModelRouteCandidate("p", "model", null, true, 0));
+            var provider = new StubProvider(new HomeModelPickerSnapshot(4, "User", "chat", [route]))
+            {
+                Catalogue = new([ContextModel("model", 32_768, "Text")], 0, 1, false, 1),
+            };
+            var store = new HomeModelContextPolicyRepository(new FileHomeCoreStateStore(path));
+            var surface = new HomeModelPickerCuiSurface(new CuiRichParser().Parse("<Cui><Page/></Cui>"));
+            var controller = new HomeModelPickerCuiController(new HomeModelPickerRouteEditor(provider), surface,
+                contextPolicyRepository: store, actor: TestActor);
+            await controller.OpenAsync("User", "chat");
+            Assert.True((await controller.ExecuteAsync(new(HomeModelPickerAction.ChooseCompactModel,
+                Category: "chat", ProviderId: "p", ModelId: "model"))).Succeeded);
+            Assert.True((await controller.ExecuteAsync(new(HomeModelPickerAction.SelectFirstTimeContextPolicy,
+                ContextPolicy: "manual"))).Succeeded);
+            Assert.True((await controller.ExecuteAsync(new(HomeModelPickerAction.SetFirstTimeContextTokens,
+                ContextTokens: 32_000))).Succeeded);
+            Assert.True((await controller.ExecuteAsync(new(HomeModelPickerAction.SaveFirstTimeContextPolicy))).Succeeded);
+
+            // Reopening after the model's reported capacity shrank must not confirm the stale
+            // allocation; the setup returns with a correction and its real revision.
+            provider.Catalogue = new([ContextModel("model", 16_000, "Text")], 0, 1, false, 1);
+            var reducedSurface = new HomeModelPickerCuiSurface(new CuiRichParser().Parse("<Cui><Page/></Cui>"));
+            var reduced = new HomeModelPickerCuiController(new HomeModelPickerRouteEditor(provider), reducedSurface,
+                contextPolicyRepository: store, actor: TestActor);
+            await reduced.OpenAsync("User", "chat");
+
+            Assert.True(Value<bool>(reducedSurface, "HasFirstTimeContextSetup"));
+            Assert.False(Value<bool>(reducedSurface, "HasCompactContextPolicy"));
+            Assert.Contains("exceeds", Value<string>(reducedSurface, "FirstTimeContextExplanation"));
+            Assert.True(Value<bool>(reducedSurface, "CanChooseFirstTimeContextPolicy"));
+
+            Assert.True((await reduced.ExecuteAsync(new(HomeModelPickerAction.SelectFirstTimeContextPolicy,
+                ContextPolicy: "auto"))).Succeeded);
+            Assert.True((await reduced.ExecuteAsync(new(HomeModelPickerAction.SaveFirstTimeContextPolicy))).Succeeded);
+            Assert.Equal("Context policy: 16,000 tokens (Auto).", Value<string>(reducedSurface, "CompactContextPolicy"));
+            var stored = await store.GetAsync(HomeModelContextPolicyRepository.ProfileKey("profile",
+                new ModelIdentity("p", "model").StableKey));
+            Assert.NotNull(stored);
+            Assert.Equal(16_000, stored!.EffectiveTokens);
+            Assert.Equal(2, stored.Revision);
+        }
+        finally { if (File.Exists(path)) File.Delete(path); }
     }
 
     private sealed class ReasoningCatalogueProvider : IModelProvider
@@ -524,9 +858,19 @@ public sealed partial class HomeModelPickerCuiControllerTests
             throw new InvalidOperationException("Picker actions must not start inference.");
     }
 
+    private static readonly AuthenticatedResourceActor TestActor =
+        new("actor", "profile", null, null, "auth-1");
+
     private static HomeModelPickerCatalogueEntry Model(string id, params string[] capabilities) =>
-        new("p", id, null, "Friendly " + id, "Provider", true,
+        Model(id, true, capabilities);
+
+    private static HomeModelPickerCatalogueEntry Model(string id, bool isLocal, params string[] capabilities) =>
+        new("p", id, null, "Friendly " + id, "Provider", isLocal,
             capabilities.ToHashSet(StringComparer.Ordinal), 4096, null, null, null);
+
+    private static HomeModelPickerCatalogueEntry ContextModel(string id, int capacity, params string[] capabilities) =>
+        new("p", id, null, "Friendly " + id, "Provider", true,
+            capabilities.ToHashSet(StringComparer.Ordinal), capacity, null, null, null);
 
     private static HomeModelRouteContract Route(string id, params HomeModelRouteCandidate[] candidates) =>
         new(id, 4, "User", "chat", null, null, candidates, JsonSerializer.SerializeToElement(new { }));

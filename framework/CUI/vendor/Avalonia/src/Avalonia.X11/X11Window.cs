@@ -38,6 +38,8 @@ namespace Avalonia.X11
     {
         private readonly AvaloniaX11Platform _platform;
         private readonly bool _popup;
+        private bool _focusAboveNativeChild;
+        private IntPtr _focusBeforeNativePopup;
         private readonly bool _overrideRedirect;
         private readonly X11Info _x11;
         private XConfigureEvent? _configure;
@@ -1203,7 +1205,11 @@ namespace Avalonia.X11
             }
         }
 
-        public void Hide() => _mode.Hide();
+        public void Hide()
+        {
+            RestoreFocusBeforeNativePopup();
+            _mode.Hide();
+        }
 
         public Point PointToClient(PixelPoint point) => _mode.PointToClient(point);
 
@@ -1352,7 +1358,56 @@ namespace Avalonia.X11
         public TouchDevice TouchDevice => _touch;
 
         public IPopupImpl? CreatePopup() 
-            => _platform.Options.OverlayPopups ? null : new X11Window(_platform, this);
+            // A native popup may have no Avalonia overlay layer. Keep its child
+            // menus native as well without changing the normal top-level policy.
+            => _focusAboveNativeChild ? CreatePopupAboveNativeChild()
+                : _platform.Options.OverlayPopups ? null : new X11Window(_platform, this);
+
+        public IPopupImpl CreatePopupAboveNativeChild() =>
+            new X11Window(_platform, this) { _focusAboveNativeChild = true };
+
+        public bool TrySetRoundedClip(PixelRect bounds, int radius)
+        {
+            if (!_popup || _handle == IntPtr.Zero || bounds.Width <= 0 || bounds.Height <= 0
+                || bounds.X < 0 || bounds.Y < 0 || bounds.Right > short.MaxValue || bounds.Bottom > short.MaxValue)
+                return false;
+
+            try
+            {
+                if (XShapeQueryPopupExtension(_x11.Display, out _, out _) == 0) return false;
+                radius = Math.Clamp(radius, 0, Math.Min(bounds.Width, bounds.Height) / 2);
+                var scanlines = new PopupShapeRectangle[bounds.Height];
+                for (int y = 0; y < bounds.Height; y++)
+                {
+                    var edge = Math.Min(y, bounds.Height - y - 1) + .5;
+                    var dy = Math.Max(0d, radius - edge);
+                    var inset = (int)Math.Floor(radius - Math.Sqrt(Math.Max(0, radius * radius - dy * dy)));
+                    scanlines[y] = new((short)(bounds.X + inset), (short)(bounds.Y + y),
+                        (ushort)(bounds.Width - 2 * inset), 1);
+                }
+                // ShapeBounding also constrains the default input region. The transparent
+                // shadow reserve must not make an opaque, click-catching rectangle on X11.
+                XShapeClipPopupRectangles(_x11.Display, _handle, 0, 0, 0, scanlines, scanlines.Length, 0, 3);
+                XFlush(_x11.Display);
+                return true;
+            }
+            catch (DllNotFoundException) { return false; }
+            catch (EntryPointNotFoundException) { return false; }
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private readonly struct PopupShapeRectangle(short x, short y, ushort width, ushort height)
+        {
+            public readonly short X = x, Y = y;
+            public readonly ushort Width = width, Height = height;
+        }
+
+        [DllImport("libXext.so.6", EntryPoint = "XShapeQueryExtension")]
+        private static extern int XShapeQueryPopupExtension(IntPtr display, out int eventBase, out int errorBase);
+
+        [DllImport("libXext.so.6", EntryPoint = "XShapeCombineRectangles")]
+        private static extern void XShapeClipPopupRectangles(IntPtr display, IntPtr window, int kind, int xOffset,
+            int yOffset, [In] PopupShapeRectangle[] rectangles, int count, int operation, int ordering);
 
         public void Activate() => _mode.Activate();
 
@@ -1689,7 +1744,34 @@ namespace Avalonia.X11
 
         public void TakeFocus()
         {
-            // TODO: Not yet implemented: need to check if this is required on X11 or not.
+            // The regular desktop popup policy is unchanged. The opt-in popup is an
+            // override-redirect sibling of a native child that can itself hold X focus.
+            if (!_focusAboveNativeChild || _handle == IntPtr.Zero || !IsNativeFocusViewable(_handle)) return;
+            XGetNativePopupInputFocus(_x11.Display, out var previouslyFocused, out _);
+            if (previouslyFocused == _handle) return;
+            _focusBeforeNativePopup = previouslyFocused;
+            XSetInputFocus(_x11.Display, _handle, RevertTo.Parent, IntPtr.Zero);
+            XFlush(_x11.Display);
         }
+
+        private void RestoreFocusBeforeNativePopup()
+        {
+            var previous = _focusBeforeNativePopup;
+            _focusBeforeNativePopup = IntPtr.Zero;
+            if (!_focusAboveNativeChild || previous == IntPtr.Zero || previous == (IntPtr)1) return;
+            XGetNativePopupInputFocus(_x11.Display, out var focused, out _);
+            if (focused == _handle && IsNativeFocusViewable(previous))
+                XSetInputFocus(_x11.Display, previous, RevertTo.Parent, IntPtr.Zero);
+        }
+
+        private bool IsNativeFocusViewable(IntPtr window)
+        {
+            var attributes = default(XWindowAttributes);
+            return XGetWindowAttributes(_x11.Display, window, ref attributes) != 0
+                && attributes.map_state == MapState.IsViewable;
+        }
+
+        [DllImport("libX11.so.6", EntryPoint = "XGetInputFocus")]
+        private static extern int XGetNativePopupInputFocus(IntPtr display, out IntPtr focus, out int revertTo);
     }
 }

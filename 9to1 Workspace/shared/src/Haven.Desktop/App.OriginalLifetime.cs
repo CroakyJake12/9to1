@@ -10,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 #if !ANDROID
 using Haven.Desktop.Accounts;
 using HavenOS.Apps.Browse;
+using HavenOS.Home.NativeUI;
 #endif
 
 namespace Haven.Desktop;
@@ -358,6 +359,9 @@ public sealed partial class App
         if (!ReferenceEquals(actualWindow, _actualPrimaryWindow))
             throw new InvalidOperationException("Only the actual primary window can request this user close.");
         if (_actualWindowClosure is not null) return;
+#if !ANDROID
+        if (HomeNativeApprovalWindowOwner.TryDeferCloseForPendingStacksRead(actualWindow)) return;
+#endif
         _dulcheUserCloseRequested = true;
         WriteOriginalCloseDiagnostic("authored-caption user-close requested; preflight starts");
         RequestOriginalDocumentClosePreflight();
@@ -368,6 +372,10 @@ public sealed partial class App
         if (_actualWindowClosure is not null) return; // Privately issued native-close original AFTER resource owners joined, never a clean-authority boolean.
         _dulcheUserCloseRequested = args.CloseReason == Avalonia.Controls.WindowCloseReason.WindowClosing && !args.IsProgrammatic;
         args.Cancel = true;
+#if !ANDROID
+        if (_dulcheUserCloseRequested && sender is Avalonia.Controls.Window actualWindow &&
+            HomeNativeApprovalWindowOwner.TryDeferCloseForPendingStacksRead(actualWindow)) return;
+#endif
         // The window silently refusing to close is the owner-reported symptom; without a
         // durable record of every preflight stage nobody can tell whether a hosted owner
         // (Unified preflight, shell preflight, or model routing) stalled. This writer is

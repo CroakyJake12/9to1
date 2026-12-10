@@ -6,10 +6,23 @@ using Avalonia.Controls.Presenters;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Haven.Application.Games;
+using HavenOS.Home.NativeUI;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 
 namespace Haven.Desktop.Views.Pages.Games;
+
+/// <summary>Reasons a CUI surface cannot be drawn over the raised native game
+/// child. They are independent, so a menu closing as it opens a dialog must not
+/// restore the engine surface between the two.</summary>
+[Flags]
+internal enum SurfaceOcclusionReason
+{
+    None = 0,
+    Modal = 1,
+    Menu = 2,
+    HomeApproval = 4
+}
 
 /// <summary>
 /// Owns a genuine platform child window for Godot's --wid game renderer. A run
@@ -25,10 +38,26 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
     private nint _clipDisplay, _clippedHolder;
     private PixelRect? _lastClip;
     private bool _shapeUnavailable;
+    private SurfaceOcclusionReason _surfaceOcclusion;
+    private IDisposable? _homeReviewVisibility;
+    private nint _hiddenHolder;
+    private bool _inputTransparent, _clippedInputTransparent;
 
     public event EventHandler? StateChanged;
     public event EventHandler? StopRequested;
     public bool HasRunLease => _run is not null;
+    internal bool IsSurfaceOccluded => _surfaceOcclusion != SurfaceOcclusionReason.None;
+
+    /// <summary>The raised native engine child is drawn over the authoring
+    /// viewport and accepts pointer input across the same area, so a CUI drag
+    /// cannot track a release there. While a drag is armed this removes only
+    /// that child's input region; it keeps rendering and the same input region
+    /// returns when the drag ends.</summary>
+    internal bool IsSurfaceInputTransparent => _inputTransparent;
+
+    /// <summary>The platform shape extension could not confine the native
+    /// surface. Its raised child then owns pointer input across the window.</summary>
+    internal bool IsSurfaceShapeUnavailable => _shapeUnavailable;
     public bool IsReady => EmbeddedWindow is not null;
     public bool HasAttachedGame => _run?.Attachment?.IsAttached == true;
 
@@ -114,6 +143,34 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
         }
     }
 
+    /// <summary>The native engine surface is a raised X11 child window, so a CUI
+    /// dialog or menu drawn in the page is behind it and cannot be read or clicked.
+    /// Shape the holder and the engine child away while any such surface is open,
+    /// and restore the same visible clip when the last reason closes. The process
+    /// keeps running; this only removes the native surface from display and input.</summary>
+    public void SetSurfaceOccluded(SurfaceOcclusionReason reason, bool occluded)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        var next = occluded ? _surfaceOcclusion | reason : _surfaceOcclusion & ~reason;
+        if (_surfaceOcclusion == next) return;
+        _surfaceOcclusion = next;
+        _lastClip = null;
+        UpdateNativeClip();
+    }
+
+    /// <summary>Removes only the native engine child's pointer input region,
+    /// independently of its paint clip, so the page can follow a drag across
+    /// the viewport and receive the release. The engine keeps rendering and
+    /// the surface keeps the same visible paint area.</summary>
+    public void SetSurfaceInputTransparent(bool transparent)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (_inputTransparent == transparent) return;
+        _inputTransparent = transparent;
+        _lastClip = null;
+        UpdateNativeClip();
+    }
+
     /// <summary>Call only from an explicit user focus gesture; attaching a game never steals focus.</summary>
     public void FocusGame()
     {
@@ -127,13 +184,24 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         _attached = true;
+        _lastClip = null;
         base.OnAttachedToVisualTree(e);
+        if (OperatingSystem.IsLinux() && TopLevel.GetTopLevel(this) is Window window)
+        {
+            var observe = HomeNativeApprovalWindowOwner.ObserveInlineReviewVisibility(window, visible =>
+            {
+                if (!_disposed && _attached && ReferenceEquals(TopLevel.GetTopLevel(this), window))
+                    SetSurfaceOccluded(SurfaceOcclusionReason.HomeApproval, visible);
+            });
+            _homeReviewVisibility = observe;
+        }
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         _attached = false;
+        StopObservingHomeReview();
         if (_run is not null) StopRequested?.Invoke(this, EventArgs.Empty);
         CloseNativeClip();
         base.OnDetachedFromVisualTree(e);
@@ -144,6 +212,10 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
     {
         var handle = base.CreateNativeControlCore(parent);
         _handle = handle;
+        // A newly created native holder has no children yet; do not let the
+        // previous clip cache suppress the first shape pass over the engine
+        // child window that Godot creates immediately afterwards.
+        _lastClip = null;
         return handle;
     }
 
@@ -219,15 +291,75 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
         var holder = GetClipParent(handle.Handle);
         if (holder == 0 || holder == topHandle.Handle || GetClipParent(holder) != topHandle.Handle)
             return;
+        if (_surfaceOcclusion != SurfaceOcclusionReason.None)
+        {
+            // A CUI modal or menu is drawn in the page under this raised child.
+            // Shaping the child away leaves the page's pixels behind it
+            // unpainted, so the modal is still invisible. Unmap the holder
+            // instead: the engine child stays alive under an unmapped parent
+            // and the page genuinely repaints where it was.
+            if (_hiddenHolder != holder)
+            {
+                XUnmapWindowForClip(_clipDisplay, holder);
+                _hiddenHolder = holder;
+                _clippedHolder = 0; _lastClip = null;
+                XFlushForClip(_clipDisplay);
+            }
+            return;
+        }
         var clip = PixelClip(GetViewportClip(), top.RenderScaling);
-        if (_clippedHolder == holder && _lastClip == clip) return;
-        var rectangles = clip.Width > 0 && clip.Height > 0
-            ? new[] { new XShapeRectangle((short)clip.X, (short)clip.Y, (ushort)clip.Width, (ushort)clip.Height) }
-            : Array.Empty<XShapeRectangle>();
-        XShapeCombineRectangles(_clipDisplay, holder, 0 /* ShapeBounding */, 0, 0,
-            rectangles, rectangles.Length, 0 /* ShapeSet */, 0 /* Unsorted */);
+        if (_hiddenHolder != 0)
+        {
+            _hiddenHolder = 0;
+            XMapWindowForClip(_clipDisplay, holder);
+            XRaiseWindowForClip(_clipDisplay, holder);
+        }
+        if (_clippedHolder == holder && _lastClip == clip
+            && _clippedInputTransparent == _inputTransparent) return;
+        var shapes = SurfaceShapes(clip, _inputTransparent);
+        // Keep the native holder and the engine child inside the visible
+        // drawing area. Input follows the paint clip unless a page drag owns
+        // the pointer; the child then cannot accept clicks outside it either
+        // way. The Godot process keeps running.
+        ShapeSubtree(holder, shapes.Bounding, shapes.Input);
         XFlushForClip(_clipDisplay);
-        _clippedHolder = holder; _lastClip = clip;
+        _clippedHolder = holder; _lastClip = clip; _clippedInputTransparent = _inputTransparent;
+    }
+
+    /// <summary>The bounding region always follows the visible clip; the input
+    /// region is empty only while a page drag claims the pointer. An empty
+    /// visible clip leaves both regions empty, so no child covers chrome.</summary>
+    internal static (XShapeRectangle[] Bounding, XShapeRectangle[] Input) SurfaceShapes(
+        PixelRect clip, bool inputTransparent)
+    {
+        if (clip.Width <= 0 || clip.Height <= 0) return ([], []);
+        var bounding = new[]
+        {
+            new XShapeRectangle((short)clip.X, (short)clip.Y, (ushort)clip.Width, (ushort)clip.Height)
+        };
+        return (bounding, inputTransparent ? [] : bounding);
+    }
+
+    // X11/extensions/shapeconst.h: ShapeClip (1) only clips paint and does
+    // not affect hit testing; ShapeInput (2) is the pointer hit region.
+    internal const int ShapeBounding = 0, ShapeClip = 1, ShapeInput = 2;
+
+    private void ShapeSubtree(nint window, XShapeRectangle[] bounding, XShapeRectangle[] input, int depth = 0)
+    {
+        if (window == 0 || depth > 4) return;
+        XShapeCombineRectangles(_clipDisplay, window, ShapeBounding, 0, 0,
+            bounding, bounding.Length, 0 /* ShapeSet */, 0 /* Unsorted */);
+        XShapeCombineRectangles(_clipDisplay, window, ShapeInput, 0, 0,
+            input, input.Length, 0 /* ShapeSet */, 0 /* Unsorted */);
+        if (XQueryTreeForClip(_clipDisplay, window, out _, out _, out var children, out var count) == 0 || children == 0)
+            return;
+        try
+        {
+            var handles = new nint[(int)Math.Min(count, 32)];
+            System.Runtime.InteropServices.Marshal.Copy(children, handles, 0, handles.Length);
+            foreach (var child in handles) ShapeSubtree(child, bounding, input, depth + 1);
+        }
+        finally { XFreeForClip(children); }
     }
 
     private nint GetClipParent(nint window)
@@ -244,10 +376,10 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private readonly struct XShapeRectangle(short x, short y, ushort width, ushort height)
+    internal readonly struct XShapeRectangle(short x, short y, ushort width, ushort height)
     {
-        private readonly short X = x, Y = y;
-        private readonly ushort Width = width, Height = height;
+        internal readonly short X = x, Y = y;
+        internal readonly ushort Width = width, Height = height;
     }
     [DllImport("libX11.so.6", EntryPoint = "XOpenDisplay")] private static extern nint XOpenDisplayForClip(nint display);
     [DllImport("libX11.so.6", EntryPoint = "XCloseDisplay")] private static extern int XCloseDisplayForClip(nint display);
@@ -255,6 +387,9 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
         out nint root, out nint parent, out nint children, out uint count);
     [DllImport("libX11.so.6", EntryPoint = "XFree")] private static extern int XFreeForClip(nint value);
     [DllImport("libX11.so.6", EntryPoint = "XFlush")] private static extern int XFlushForClip(nint display);
+    [DllImport("libX11.so.6", EntryPoint = "XMapWindow")] private static extern int XMapWindowForClip(nint display, nint window);
+    [DllImport("libX11.so.6", EntryPoint = "XUnmapWindow")] private static extern int XUnmapWindowForClip(nint display, nint window);
+    [DllImport("libX11.so.6", EntryPoint = "XRaiseWindow")] private static extern int XRaiseWindowForClip(nint display, nint window);
     [DllImport("libXext.so.6")] private static extern int XShapeQueryExtension(nint display, out int eventBase, out int errorBase);
     [DllImport("libXext.so.6")] private static extern void XShapeCombineRectangles(nint display, nint window, int kind,
         int xOffset, int yOffset, [In] XShapeRectangle[] rectangles, int count, int operation, int ordering);
@@ -275,12 +410,22 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
+    private void StopObservingHomeReview()
+    {
+        _homeReviewVisibility?.Dispose();
+        _homeReviewVisibility = null;
+        // Call only after detachment or disposal, so clearing a bit cannot
+        // remap a retired holder or affect a different Window.
+        SetSurfaceOccluded(SurfaceOcclusionReason.HomeApproval, false);
+    }
+
     public void Dispose()
     {
         Dispatcher.UIThread.VerifyAccess();
         if (_disposed) return;
         if (_run is not null) throw new InvalidOperationException("Observe the owned game's exit before disposing its embedded window.");
         _disposed = true;
+        StopObservingHomeReview();
         CloseNativeClip();
         // NativeControlHost retains the handle until visual detachment; destroying
         // it here would leave its live platform attachment with a stale handle.

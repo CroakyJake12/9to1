@@ -10,3 +10,9 @@
 using System.Runtime.CompilerServices;
 
 [assembly: InternalsVisibleTo("Haven.Infrastructure.Tests")]
+// The bounded game-project manifest and its publication seam are exercised by the
+// application-level Games tests that also own the real local workspace fixtures.
+[assembly: InternalsVisibleTo("Haven.Application.Tests")]
+// Native Games acceptance verifies the exact generated level-runtime text and
+// that only a previous generated copy is upgraded, never an owner-authored one.
+[assembly: InternalsVisibleTo("Haven.Desktop.Tests")]

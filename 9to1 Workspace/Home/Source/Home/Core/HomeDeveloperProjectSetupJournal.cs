@@ -255,6 +255,9 @@ public sealed partial class HomeDeveloperProjectSetupJournal(
     {
         if (record.RecordType != RecordType || record.SchemaVersion != 1 || record.Scope != HomeDataScope.DeviceLocal ||
             record.Authority != HomeRecordAuthority.LocalCanonical) throw new InvalidDataException("The Home setup record contract changed.");
+        // New root-only recovery records must have unambiguous raw shape before
+        // System.Text.Json can collapse duplicate properties into one apparent intent.
+        DeveloperProjectSetupJournalPayloadSchema.ValidateRootOnlyIfPresent(record.Payload);
         var value = record.Payload.Deserialize<DeveloperProjectSetupCheckpoint>() ?? throw new InvalidDataException("The setup journal is empty.");
         if (value.Intent.Validate() is { } invalid) throw new InvalidDataException(invalid);
         if (value.Revision != record.Revision || record.RecordId != RecordId(value.Intent.OriginalActor, value.Intent.SetupId) ||

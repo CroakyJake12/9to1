@@ -93,7 +93,7 @@ public sealed class CuiOwnedTemplateTests
             Assert.Equal(palette.TideColour, Assert.IsAssignableFrom<ISolidColorBrush>(resources["CuiWorkspaceBrush"]).Color);
             Assert.Equal(palette.TideBase, Assert.IsType<SolidColorBrush>(resources["CuiShellBrush"]).Color);
             Assert.Equal(palette.Panel, Assert.IsType<SolidColorBrush>(resources["CuiChromeMaterial"]).Color);
-            Assert.Equal(palette.Panel, Assert.IsType<CuiMaterialBrush>(resources["CuiSurfaceMaterial"]).Tint);
+            Assert.Equal(palette.Panel, Assert.IsType<SolidColorBrush>(resources["CuiSurfaceMaterial"]).Color);
             Assert.NotEqual(palette.TideBase, palette.TideColour);
             Assert.True(CuiContrast.Ratio(palette.Text, palette.Panel) >= 4.5);
             Assert.True(CuiContrast.Ratio(palette.TextSoft, palette.Panel) >= 4.5);
@@ -416,7 +416,7 @@ public sealed class CuiOwnedTemplateTests
     }
 
     [Fact]
-    public async Task Floating_menu_uses_scoped_material_and_opaque_accessibility_fallback_without_replacing_items()
+    public async Task Floating_menu_uses_opaque_scoped_surface_and_accessibility_fallback_without_replacing_items()
     {
         await using var session = HeadlessUnitTestSession.StartNew(typeof(CuiBundledFontTestApplication));
         await session.Dispatch(() =>
@@ -438,8 +438,11 @@ public sealed class CuiOwnedTemplateTests
                 owner.IsSubMenuOpen = true; Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
                 var item = owner.Items.OfType<CuiMenuItem>().First();
                 var frame = item.GetVisualAncestors().OfType<Border>().First(border => border.BoxShadow.Count > 0);
-                var material = Assert.IsType<CuiMaterialBrush>(frame.Background);
-                Assert.Equal(8, material.BlurRadius); Assert.Equal(.96, material.TintOpacity);
+                var popupPalette = CuiSurfacePaletteCatalog.For("Home", CuiAppearance.Dark, CuiTheme.Professional);
+                var surface = Assert.IsAssignableFrom<ISolidColorBrush>(frame.Background);
+                Assert.Equal(255, surface.Color.A);
+                Assert.Equal(popupPalette.Panel2, surface.Color);
+                Assert.IsNotType<CuiMaterialBrush>(frame.Background);
                 Assert.Equal(CuiSurfacePaletteCatalog.For("Home", CuiAppearance.Dark, CuiTheme.Professional).Text,
                     Assert.IsAssignableFrom<ISolidColorBrush>(item.Foreground).Color);
                 Assert.Equal(new CornerRadius(24), frame.CornerRadius);

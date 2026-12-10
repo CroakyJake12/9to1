@@ -37,11 +37,12 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
     { _originalFolders = originalFolders ?? throw new ArgumentNullException(nameof(originalFolders)); }
 
     public bool HasOriginalStacksSelection(FilesNativeBrowserPage originalPage, HostedItemMetadata originalRow,
-        AuthenticatedResourceActor originalActor)
+        AuthenticatedResourceActor originalActor, bool directChildOnly = false)
         => _originalFolders is not null && _originalPages.TryGetValue(originalPage, out var retained) &&
             retained.Actor == originalActor && retained.Workspace.Configuration.StoreId == originalPage.StoreID &&
             retained.Workspace.Configuration.AppFolders.TryGetValue("stacks", out var root) && root.Value != Guid.Empty &&
-            originalRow.Kind == HostedItemKind.Folder && originalRow.Id != root && originalRow.CurrentRevisionId is not null &&
+            (!directChildOnly || originalPage.ParentID == root.Value && originalRow.ParentId == root) &&
+            !originalPage.IsTrash && originalRow.Kind == HostedItemKind.Folder && originalRow.Id != root && originalRow.CurrentRevisionId is not null &&
             originalPage.Items.Any(row => ReferenceEquals(row, originalRow));
 
     public async Task<FilesNativeFolderReadLease> ReadOriginalStacksSelectionAsync(FilesNativeBrowserPage originalPage,

@@ -4,6 +4,9 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Media;
+using Avalonia.Platform;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Haven.Desktop.Views.Pages.Games;
 using Vector = Avalonia.Vector;
@@ -12,6 +15,51 @@ namespace Haven.Desktop.Tests;
 
 public sealed class GamesSceneViewportTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Constrained_move_reaches_ground_or_world_axis_in_both_projections(bool orthographic)
+    {
+        var bounds = new Rect(15, 25, 640, 480);
+        var pan = new Vector(12, -6);
+        var origin = new Vector3(0, 1, 0);
+        var projection = Matrix4x4.CreateLookAt(new Vector3(6, 5, 7), origin, Vector3.UnitY) *
+            (orthographic ? Matrix4x4.CreateOrthographic(8, 6, .1f, 100)
+            : Matrix4x4.CreatePerspectiveFieldOfView(1, 4f / 3, .1f, 100));
+
+        Point ToScreen(Vector3 world)
+        {
+            var clip = Vector4.Transform(new Vector4(world, 1), projection);
+            return bounds.Center + pan + new Vector(clip.X / clip.W * bounds.Width / 2, -clip.Y / clip.W * bounds.Height / 2);
+        }
+
+        foreach (var (space, expected) in new[]
+        {
+            (GamesSceneViewport.MoveSpace.Ground, new Vector3(2, 0, -1)),
+            (GamesSceneViewport.MoveSpace.X, new Vector3(2, 0, 0)),
+            (GamesSceneViewport.MoveSpace.Y, new Vector3(0, 2, 0)),
+            (GamesSceneViewport.MoveSpace.Z, new Vector3(0, 0, 2))
+        })
+        {
+            Assert.True(GamesSceneViewport.TryConstrainedMove(space, projection, bounds, pan, origin,
+                ToScreen(origin + expected) - ToScreen(origin), out var rendered));
+            Assert.InRange((rendered - expected).Length(), 0f, .001f);
+        }
+    }
+
+    [Fact]
+    public void Constrained_move_rejects_axis_along_view_and_edge_on_ground()
+    {
+        var view = Matrix4x4.CreateLookAt(new Vector3(0, 0, 5), Vector3.Zero, Vector3.UnitY);
+        var projection = view * Matrix4x4.CreateOrthographic(8, 6, .1f, 100);
+        foreach (var space in new[] { GamesSceneViewport.MoveSpace.Z, GamesSceneViewport.MoveSpace.Ground })
+        {
+            Assert.False(GamesSceneViewport.TryConstrainedMove(space, projection, new Rect(0, 0, 640, 480),
+                default, Vector3.Zero, new Vector(30, 0), out var delta));
+            Assert.Equal(Vector3.Zero, delta);
+        }
+    }
+
     private static GamesViewportNode Node(string path, Vector3 position, Matrix4x4? parent = null)
     {
         var parentWorld = parent ?? Matrix4x4.Identity;
@@ -136,6 +184,29 @@ public sealed class GamesSceneViewportTests
     }
 
     [AvaloniaFact]
+    public void Idle_viewport_escape_bubbles_and_active_drag_consumes_it()
+    {
+        using var host = new Mounted(Node("Box", Vector3.Zero));
+        host.Viewport.Tool = GamesSceneTool.Move;
+        Assert.True(host.Viewport.Focus());
+        var bubbled = 0;
+        var edits = new List<GamesViewportTransformEventArgs>();
+        host.Window.KeyDown += (_, e) => { if (e.Key == Key.Escape) bubbled++; };
+        host.Viewport.TransformProposed += (_, e) => edits.Add(e);
+        host.Key(Key.Escape);
+        Assert.Equal(1, bubbled);
+        var start = host.WindowPoint("Box");
+        var end = start + new Vector(40, 0);
+        host.Window.MouseMove(start);
+        host.Window.MouseDown(start, MouseButton.Left);
+        host.Window.MouseMove(end);
+        host.Key(Key.Escape);
+        host.Window.MouseUp(end, MouseButton.Left);
+        Assert.Equal(1, bubbled);
+        Assert.Empty(edits);
+    }
+
+    [AvaloniaFact]
     public void Keyboard_selection_and_nudge_use_stable_scene_identity()
     {
         using var host = new Mounted(Node("Root/A", new(-2, 0, 0)), Node("Root/B", new(2, 0, 0)));
@@ -201,5 +272,113 @@ public sealed class GamesSceneViewportTests
         host.Viewport.TransformProposed += (_, e) => edit = e;
         host.Key(Key.Right, RawInputModifiers.Shift);
         Assert.Equal(new Rect(21, 20, 60, 30), edit!.HudBounds);
+    }
+
+    [AvaloniaFact]
+    public void Scene_surface_is_neutral_and_the_grid_covers_the_whole_drawing_area()
+    {
+        using var host = new Mounted(Node("Root/Box", new(0.15f, 0.0f, -0.2f)));
+        // A strongly tinted themed workspace behind the scene must not tint
+        // the actual scene surface.
+        var workspace = Color.FromRgb(0x0B, 0x33, 0x6B);
+        host.Window.Resources["CuiWorkspaceBrush"] = new SolidColorBrush(workspace);
+        static double Luma(Color c) => (.2126 * c.R + .7152 * c.G + .0722 * c.B) / 255d;
+        var dark = Assert.IsAssignableFrom<ISolidColorBrush>(host.Viewport.ResolveSurfaceBrush(ThemeVariant.Dark));
+        var light = Assert.IsAssignableFrom<ISolidColorBrush>(host.Viewport.ResolveSurfaceBrush(ThemeVariant.Light));
+        foreach (var surface in new[] { dark.Color, light.Color })
+        {
+            var spread = Math.Max(surface.R, Math.Max(surface.G, surface.B))
+                - Math.Min(surface.R, Math.Min(surface.G, surface.B));
+            Assert.InRange(spread, 0, 8);
+            Assert.True(Math.Abs(surface.R - workspace.R) + Math.Abs(surface.G - workspace.G)
+                + Math.Abs(surface.B - workspace.B) > 40, "The scene surface adopted the themed workspace tint " + surface + ".");
+        }
+        Assert.True(Luma(dark.Color) < 0.2, "The dark scene surface is not neutral-dark.");
+        Assert.True(Luma(light.Color) > 0.85, "The light scene surface is not neutral-light.");
+        // The same surface and grid are checked in actual rendered pixels when
+        // the Skia capture platform is enabled, which normal suites do not use.
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("HAVEN_VISUAL_CAPTURE_DIR")))
+            Assert.Skip("Rendered-pixel verification needs the Skia capture platform (HAVEN_VISUAL_CAPTURE_DIR).");
+        host.Pump(); host.Viewport.FitToScene(); host.Pump();
+
+        (byte R, byte G, byte B)[] Capture(out int width, out int height, out int stride)
+        {
+            using var frame = host.Window.CaptureRenderedFrame()
+                ?? throw new InvalidOperationException("The viewport did not render a frame.");
+            using var locked = frame.Lock();
+            width = locked.Size.Width; height = locked.Size.Height; stride = locked.RowBytes;
+            var bytes = new byte[stride * height];
+            System.Runtime.InteropServices.Marshal.Copy(locked.Address, bytes, 0, bytes.Length);
+            var colours = new (byte, byte, byte)[width * height];
+            var bgra = locked.Format == PixelFormat.Bgra8888;
+            for (var y = 0; y < height; y++)
+            for (var x = 0; x < width; x++)
+            {
+                var offset = y * stride + x * 4;
+                colours[y * width + x] = bgra
+                    ? (bytes[offset + 2], bytes[offset + 1], bytes[offset])
+                    : (bytes[offset], bytes[offset + 1], bytes[offset + 2]);
+            }
+            return colours;
+        }
+
+        var first = Capture(out var width, out var height, out _);
+        Assert.True(width >= 900 && height >= 600, "The headless frame is smaller than the mounted window.");
+        var origin = host.Viewport.TranslatePoint(default(Point), host.Window)!.Value;
+        var left = (int)origin.X + 12; var top = (int)origin.Y + 42;
+        var right = (int)origin.X + (int)host.Viewport.Bounds.Width - 12;
+        var bottom = (int)origin.Y + (int)host.Viewport.Bounds.Height - 34;
+        (byte, byte, byte) At((byte R, byte G, byte B)[] frame, int x, int y) => frame[y * width + x];
+        // The modal colour is the surface: grid lines and one small node are sparse.
+        var counts = new Dictionary<(byte, byte, byte), int>();
+        for (var y = top + 8; y < bottom - 8; y += 3)
+        for (var x = left + 8; x < right - 8; x += 3)
+        { var colour = At(first, x, y); counts[colour] = counts.GetValueOrDefault(colour) + 1; }
+        var shown = counts.MaxBy(pair => pair.Value).Key;
+        var shownSpread = Math.Max(shown.Item1, Math.Max(shown.Item2, shown.Item3))
+            - Math.Min(shown.Item1, Math.Min(shown.Item2, shown.Item3));
+        var shownLuma = (.2126 * shown.Item1 + .7152 * shown.Item2 + .0722 * shown.Item3) / 255d;
+        Assert.InRange(shownSpread, 0, 8);
+        Assert.True(shownLuma < 0.2 || shownLuma > 0.85, "The rendered scene surface is not neutral: " + shown);
+
+        // The grid must reach the far edge of the drawing area rather than
+        // occupying a small square in the middle of the viewport. Give the grid
+        // a known high-contrast pen so this checks geometry, not theme colour.
+        host.Viewport.Background = new SolidColorBrush(Color.FromRgb(0x15, 0x17, 0x1B));
+        host.Viewport.GridBrush = Brushes.White;
+        host.Viewport.FitToScene(); host.Pump();
+        var second = Capture(out _, out _, out _);
+        var offSurface = 0;
+        var strip = right - 6;
+        for (var y = top + 2; y < bottom - 2; y++)
+        for (var x = strip - 60; x < strip; x++)
+            if ((.2126 * At(second, x, y).Item1 + .7152 * At(second, x, y).Item2 + .0722 * At(second, x, y).Item3) / 255d > 0.25)
+                offSurface++;
+        Assert.True(offSurface >= 100, "The grid reached only " + offSurface
+            + " pixels at the drawing area's far edge; it does not fill the viewport.");
+
+        // Keyboard focus is a compact rule under the view title, not a box
+        // around the drawing area. The box looked like an unexplained camera
+        // frame; use a known accent and a plain surface so the check is about
+        // geometry rather than the current theme.
+        host.Viewport.Accent = Brushes.Red;
+        host.Viewport.GridBrush = Brushes.Transparent;
+        host.Viewport.Background = new SolidColorBrush(Color.FromRgb(0x15, 0x17, 0x1B));
+        Assert.True(host.Viewport.Focus());
+        host.Pump();
+        var third = Capture(out _, out _, out _);
+        static bool Red((byte R, byte G, byte B) colour) => colour.R > 160 && colour.G < 90 && colour.B < 90;
+        var edgeRed = 0;
+        for (var y = top + 4; y < bottom - 4; y++)
+        for (var x = right - 5; x < right; x++)
+            if (Red(At(third, x, y))) edgeRed++;
+        Assert.Equal(0, edgeRed);
+        var indicator = 0;
+        var indicatorTop = (int)origin.Y + 33;
+        for (var y = indicatorTop; y < indicatorTop + 2; y++)
+        for (var x = (int)origin.X + 14; x < (int)origin.X + 44; x++)
+            if (Red(At(third, x, y))) indicator++;
+        Assert.True(indicator >= 40, "The focused viewport shows only " + indicator
+            + " accent pixels in its compact title rule; focus is not visible.");
     }
 }

@@ -39,6 +39,7 @@ using Haven.Desktop.Views.Pages.Training;
 using Haven.Desktop.Views.Pages.WorkspaceEditor;
 using Haven.Desktop.Views.Shell.TopRail;
 using Haven.Infrastructure;
+using HavenOS.Home;
 using HavenOS.Home.Core;
 using HavenOS.Apps.Assistants.Contracts;
 using HomeDiscoverPage = Haven.Desktop.Views.Pages.Home.HomeDiscoverPage;
@@ -948,7 +949,26 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
             var sources = _modelProviders.Providers.Select(provider =>
                 new HavenOS.Home.Discover.HomeRegisteredModelCatalogueSource(
                     _modelProviders, provider.Id, () => !_privacy.Current.LocalOnlyMode, new HomeDulchePackagedModelEvidenceSource()));
-            _homeDiscoverPage = new HomeDiscoverPage(new HavenOS.Home.Discover.HomeDiscoverCatalog(sources), _huggingFaceModels, _discoverProfiles);
+            var homeState = Haven.Desktop.App.Services?.GetService(typeof(IHomeCoreStateStore)) as IHomeCoreStateStore;
+            _homeDiscoverPage = new HomeDiscoverPage(new HavenOS.Home.Discover.HomeDiscoverCatalog(sources), _huggingFaceModels, _discoverProfiles,
+                dulche: null,
+                modelProfiles: homeState is null ? null : new HomeModelProfileRepository(homeState),
+                contextPolicies: homeState is null ? null : new HomeModelContextPolicyRepository(homeState),
+                providerSetups: homeState is null ? null : new HomeModelProviderSetupRepository(homeState),
+                localArtifactValidator: path => !string.IsNullOrWhiteSpace(path) && System.IO.File.Exists(path),
+                meshPreferences: homeState is null ? null : new HomeModelMeshPreferenceRepository(homeState),
+                responsePreferences: homeState is null ? null : new HomeModelResponsePreferenceRepository(homeState),
+                roleSettings: homeState is null ? null : new HomeModelRoleSettingsRepository(homeState),
+                inferenceSettings: homeState is null ? null : new HomeModelInferenceSettingsRepository(homeState),
+                inferenceDevicePool: async token => Haven.Desktop.Services.HomeInferenceDevicePoolSource.Read(
+                    await new Haven.Infrastructure.LocalModelHardwareProbe().ReadAsync(token)),
+                responseSettings: homeState is null ? null : new HomeModelResponseSettingsRepository(homeState),
+                advancedInferenceSettings: homeState is null ? null : new HomeModelAdvancedInferenceSettingsRepository(homeState),
+                permissionSettings: homeState is null ? null : new HomeModelPermissionSettingsRepository(homeState),
+                modelApplications: homeState is null ? null : new HomeModelApplicationRepository(homeState),
+                // This build has no connected inference-runtime session source. Application state is
+                // therefore explicitly unavailable instead of inventing an affected session.
+                applicationSessions: null);
             _homeDiscoverPage.ManageProvidersRequested += (_, _) => StartOriginalShellEvent(original =>
             {
                 AcquireOriginalShellSynchronous(original, () => { OpenApplicationSettings(); return true; });

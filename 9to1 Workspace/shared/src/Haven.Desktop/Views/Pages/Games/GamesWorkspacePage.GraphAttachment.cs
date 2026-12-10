@@ -77,8 +77,10 @@ internal sealed partial class GamesWorkspacePage
         if (_generatedGraphExport is null && _graphAttachmentNoticeRoot != _project?.Root)
         { _graphAttachmentNotice = null; _graphAttachmentNoticeRoot = null; }
         var export = _generatedGraphExport;
-        var visible = !_disposed && !_retiring && !IsPreview && _project is not null
+        var graphContext = IsGraphPath(_source?.RelativePath) || IsSceneSource && IsAuthoring;
+        var visible = !_disposed && !_retiring && !IsPreview && _project is not null && graphContext
             && (export is not null || _graphAttachmentNotice is not null);
+        _bindings.Set("Games.GraphAttachmentStatusVisible", visible);
         _bindings.Set("Games.GraphAttachment", visible);
         var ready = _initialized && !_busy && !_loadingProject && !_retiring && !_disposed && !IsPreview;
         _presentingGraphAttachment = true;
@@ -116,7 +118,7 @@ internal sealed partial class GamesWorkspacePage
                 + (HasDirtySource ? ". Review the scene and save explicitly. No game was started." : ". Execution remains an explicit Play action.")
             : export is not null ? "Created " + export.Script.RelativePath + " from " + export.Graph.Source.RelativePath
                 + " revision " + export.Graph.Graph.Graph.Revision + ". Select a scene and object to prepare an attachment; export alone did not attach or execute it."
-            : _graphAttachmentNotice ?? "Create and verify a generated script from the intended saved graph first.");
+            : _graphAttachmentNotice ?? "");
     }
 
     private GraphAttachmentRequest? CaptureGraphAttachmentAction(string action)

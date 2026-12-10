@@ -1,7 +1,7 @@
 namespace Haven.Application.Games;
 
 public enum GodotAuthoringView { TwoD, Ui }
-public enum GodotAuthoringTool { Select, Move, Resize }
+public enum GodotAuthoringTool { Select, Move, Resize, Pan, Rotate, Scale }
 public enum GodotAuthoringNodeKind { Node, Node2D, Sprite2D, Control, Label, Button, TextureRect, ColorRect, Panel, TextEdit, CanvasLayer, CollisionShape2D }
 public enum GodotAuthoringShape2DKind { Rectangle, Circle, Capsule }
 
@@ -95,9 +95,19 @@ public sealed record GodotAuthoringResizeProposal(string SceneId, long Sequence,
     GodotAuthoringEdges Offsets)
     : GodotAuthoringProposal(SceneId, Sequence, Revision);
 
+/// <summary>A relative 2D angle or uniform scale factor, applied to the admitted source node.</summary>
+public sealed record GodotAuthoringRotateProposal(string SceneId, long Sequence, long Revision, string NodeId, double Degrees)
+    : GodotAuthoringProposal(SceneId, Sequence, Revision);
+public sealed record GodotAuthoringScaleProposal(string SceneId, long Sequence, long Revision, string NodeId, double Factor)
+    : GodotAuthoringProposal(SceneId, Sequence, Revision);
+
 /// <summary>Two-dimensional editor camera only; accepting this proposal never changes authored scene data.</summary>
 public sealed record GodotAuthoringCameraProposal(string SceneId, long Sequence, long Revision,
     GodotAuthoringVector Offset, double Zoom)
+    : GodotAuthoringProposal(SceneId, Sequence, Revision);
+
+/// <summary>Viewport input for transient chrome, not a scene edit.</summary>
+public sealed record GodotAuthoringPointerDownProposal(string SceneId, long Sequence, long Revision)
     : GodotAuthoringProposal(SceneId, Sequence, Revision);
 
 /// <summary>Actual donor canvas-space corners after layout. Arrays returned by the bridge are immutable snapshots.</summary>

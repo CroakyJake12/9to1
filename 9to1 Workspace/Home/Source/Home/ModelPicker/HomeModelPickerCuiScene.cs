@@ -4,6 +4,7 @@ using CakeOS.Cui;
 using CakeOS.Cui.Language;
 using Dulche.Runtime;
 using Haven.Application;
+using Haven.Core;
 using Haven.Application.Haven;
 using HavenOS.Home.Core;
 
@@ -33,6 +34,12 @@ public enum HomeModelPickerAction
     ChooseCompactSpecialist,
     RetryModelPreparation,
     StopModelPreparationWait,
+    SelectFirstTimeContextPolicy,
+    SetFirstTimeContextTokens,
+    StepFirstTimeContextTokens,
+    SaveFirstTimeContextPolicy,
+    BeginContextPolicyEdit,
+    CancelContextPolicyEdit,
 }
 
 public sealed record HomeModelPickerActionRequest(
@@ -50,7 +57,24 @@ public sealed record HomeModelPickerActionRequest(
     string? ReasoningLevelId = null,
     JsonElement? Context = null,
     string? FamilyKey = null,
-    HomeModelPickerSpecialistSelection? SpecialistSelection = null);
+    HomeModelPickerSpecialistSelection? SpecialistSelection = null,
+    string? ContextPolicy = null,
+    int? ContextTokens = null,
+    int? StepDirection = null);
+
+/// <summary>V7 first-time context setup for one newly chosen unconfigured model. The choice is not
+/// preselected; Auto/Set Manually are explicit. A saved policy is loaded from the durable default
+/// profile and hides this setup rather than repeating it.</summary>
+public sealed record HomeModelPickerFirstTimeContext(
+    string StableKey,
+    string DisplayName,
+    long ModelCapacity,
+    HomeModelContextPolicyMode Mode,
+    int? RequestedTokens,
+    int? EffectiveTokens,
+    string? Explanation,
+    bool HasChoice,
+    long? ExpectedRevision = null);
 
 /// <summary>Owns the authored Home model-picker CUI document and the typed action queue for its host.</summary>
 public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INotifyPropertyChanged
@@ -64,7 +88,12 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
     private HomeModelRouteContract? _mainRoute;
     private HomeModelRouteContract? _voiceRoute;
     private readonly HashSet<(string Role, string Section)> _compactSections = new();
+    private readonly Dictionary<string, int> _requestedReasoningPercentages = new(StringComparer.Ordinal);
     private string? _compactStatus;
+    private HomeModelPickerFirstTimeContext? _firstTimeContext;
+    private HomeModelContextPolicyRecord? _savedContextPolicy;
+    private bool _editingContextPolicy;
+    private string? _contextPolicyStatus;
 
     internal const string MainRole = "chat";
     internal const string VoiceRole = "voice";
@@ -136,9 +165,7 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
                     ? new HomeModelPickerCatalogueRow(entry).TryGetValue("HardwareFit", out var fit) ? fit : "Not reported"
                     : "Not checked";
                 return true;
-            case "CanCommitReasoningLevel":
-                value = !_preparationWaiting && State is { IsBusy: false, HasUnsavedChanges: false, RouteRefreshRequired: false, PendingAuditRequestId: null };
-                return true;
+            case "CanCommitReasoningLevel": value = CanCommitCompactReasoningLevel; return true;
             case "CompactMainAccent": value = CompactRole == MainRole ? "Secondary" : "None"; return true;
             case "CompactVoiceAccent": value = CompactRole == VoiceRole ? "Secondary" : "None"; return true;
             case "CompactVisionAccent": value = CompactRole == VisionRole ? "Secondary" : "None"; return true;
@@ -149,8 +176,8 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
             case "CompactModelChevron": value = SectionChevron("model"); return true;
             case "CompactParticipantChevron": value = SectionChevron("participant"); return true;
             case "CompactContextDisclosureName": value = SectionName("context", "Context"); return true;
-            case "CompactModelDisclosureName": value = SectionName("model", "Model"); return true;
-            case "CompactParticipantDisclosureName": value = SectionName("participant", "Default Assistant or Specialist"); return true;
+            case "CompactModelDisclosureName": value = SectionName("model", (CompactRouteIsDraft ? "Pending: " : "") + (CompactCatalogueModel?.DisplayName ?? CompactIdentity?.ModelId ?? "Choose a model")); return true;
+            case "CompactParticipantDisclosureName": value = SectionName("participant", "Default assistant"); return true;
             case "CompactModelName":
                 value = (CompactRouteIsDraft ? "Pending: " : "") + (CompactCatalogueModel?.DisplayName ?? CompactIdentity?.ModelId ?? "Choose a model");
                 return true;
@@ -170,6 +197,18 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
                 return true;
             case "CompactReasoningChoices": value = CompactReasoningChoices; return true;
             case "HasCompactReasoningChoices": value = CompactReasoningChoices.Count > 0; return true;
+            // V7 requested/effective reasoning mapping. The requested value is the 0–100 step-10
+            // Quick-to-Deep scale; the effective value is the model's actual supported level.
+            case "CompactRequestedReasoning": value = CompactRequestedReasoningLabel; return true;
+            case "CompactRequestedReasoningPercentage": value = CompactRequestedReasoningPercentageValue; return true;
+            case "HasCompactReasoningControl": value = HasCompactReasoningControl; return true;
+            case "HasCompactReasoningSlider": value = HasCompactReasoningSlider; return true;
+            case "IsCompactReasoningFixed": value = IsCompactReasoningFixed; return true;
+            case "HasCompactReasoningUnavailable": value = HasCompactReasoningUnavailable; return true;
+            case "CompactEffectiveReasoning": value = CompactEffectiveReasoningLabel; return true;
+            case "HasCompactEffectiveReasoning": value = HasCompactEffectiveReasoning; return true;
+            case "CompactReasoningExplanation": value = CompactReasoningExplanation; return true;
+            case "CanSetCompactRequestedReasoning": value = CanSetCompactRequestedReasoning; return true;
             case "CompactContextCapacity":
                 value = CompactCatalogueModel?.ContextWindow is { } capacity && capacity > 0 ? $"{capacity:N0} tokens" : "Capacity unknown";
                 return true;
@@ -178,6 +217,53 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
                     ? $"Reported model context capacity: {reported:N0} tokens."
                     : "The selected model reports no context capacity.";
                 return true;
+            // V7 first-time context policy (Auto / Set Manually). The setup is only exposed while a
+            // real durable policy is absent for the selected model; a saved policy is read back and
+            // shown without repeating setup.
+            case "HasFirstTimeContextSetup": value = _firstTimeContext is not null; return true;
+            case "FirstTimeContextHeading": value = _editingContextPolicy ? "Edit context" : "Set up context"; return true;
+            case "FirstTimeContextName": value = _firstTimeContext?.DisplayName ?? ""; return true;
+            case "FirstTimeContextCapacity": value = FirstTimeContextCapacityLabel; return true;
+            case "FirstTimeContextChoiceMessage":
+                value = _editingContextPolicy
+                    ? "Changing the policy applies to the next request; retained conversation is unchanged."
+                    : "Choose how much conversation context this model should use.";
+                return true;
+            case "FirstTimeContextSaveLabel": value = _editingContextPolicy ? "Save context changes" : "Save context policy"; return true;
+            case "CanCancelFirstTimeContextPolicy": value = _editingContextPolicy; return true;
+            case "CanChooseFirstTimeContextPolicy": value = CanChooseFirstTimeContextPolicy; return true;
+            case "IsFirstTimeContextAuto":
+                value = _firstTimeContext is { Mode: HomeModelContextPolicyMode.Auto }; return true;
+            case "IsFirstTimeContextManual":
+                value = _firstTimeContext is { Mode: HomeModelContextPolicyMode.Manual }; return true;
+            case "FirstTimeContextAutoAccent":
+                value = _firstTimeContext is { Mode: HomeModelContextPolicyMode.Auto, HasChoice: true } ? "Secondary" : "None";
+                return true;
+            case "FirstTimeContextManualAccent":
+                value = _firstTimeContext is { Mode: HomeModelContextPolicyMode.Manual, HasChoice: true } ? "Secondary" : "None";
+                return true;
+            case "FirstTimeContextTokens": value = FirstTimeContextTokensValue; return true;
+            case "CanEditFirstTimeContextTokens": value = CanEditFirstTimeContextTokens; return true;
+            case "CanStepFirstTimeContextUp": value = CanStepFirstTimeContextTokens(1); return true;
+            case "CanStepFirstTimeContextDown": value = CanStepFirstTimeContextTokens(-1); return true;
+            case "FirstTimeContextEffective": value = FirstTimeContextEffectiveLabel; return true;
+            case "HasFirstTimeContextExplanation": value = !string.IsNullOrWhiteSpace(FirstTimeContextExplanation); return true;
+            case "FirstTimeContextExplanation": value = FirstTimeContextExplanation; return true;
+            case "CanSaveFirstTimeContextPolicy": value = CanSaveFirstTimeContextPolicy; return true;
+            case "HasCompactContextPolicy": value = _savedContextPolicy is not null && !_editingContextPolicy; return true;
+            case "HasSavedContextPolicyEdit": value = _savedContextPolicy is not null && _firstTimeContext is null; return true;
+            case "CompactContextPolicy":
+                value = _savedContextPolicy is { } saved
+                    ? $"Context policy: {saved.EffectiveTokens:N0} tokens ({saved.Mode switch
+                    {
+                        HomeModelContextPolicyMode.Auto => "Auto",
+                        HomeModelContextPolicyMode.Manual => "Set manually",
+                        _ => "Unknown"
+                    }})."
+                    : "";
+                return true;
+            case "HasContextPolicyStatus": value = !string.IsNullOrWhiteSpace(_contextPolicyStatus); return true;
+            case "ContextPolicyStatus": value = _contextPolicyStatus; return true;
             case "CompactCatalogue":
                 value = CompactCatalogueRows();
                 return true;
@@ -248,6 +334,76 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
     private string SettingsModelStateValue =>
         CompactModelStateValue is { Length: > 0 } state ? state : "Not configured";
 
+    private bool HasEffectiveReasoningModel =>
+        !string.IsNullOrWhiteSpace(EffectiveProviderId) && !string.IsNullOrWhiteSpace(EffectiveModelId);
+
+    /// <summary>The per-role V7 requested percentage. Each role keeps its own position, so choosing a
+    /// model in another role never moves the requested value of this one.</summary>
+    private int? RequestedReasoningPercentage =>
+        _requestedReasoningPercentages.TryGetValue(CompactRole, out var value) ? value : null;
+
+    /// <summary>The requested percentage mapped onto this model's actual advertised levels. Null when
+    /// no request exists yet; an unavailable/fixed model is still reported through the state bindings.</summary>
+    private ReasoningRequestMapping? RequestedReasoningMapping =>
+        HasEffectiveReasoningModel && RequestedReasoningPercentage is { } requested &&
+        EffectiveAdvertisedReasoningIds.Count > 0
+            ? ReasoningRequestMapping.Map(requested, EffectiveAdvertisedReasoningIds)
+            : null;
+
+    private bool IsCompactVoiceNotConfigured => CompactRole == VoiceRole && !HasEffectiveReasoningModel;
+
+    private string CompactRequestedReasoningLabel =>
+        IsCompactVoiceNotConfigured ? "Not configured"
+        : !HasEffectiveReasoningModel || EffectiveAdvertisedReasoningIds.Count == 0 ? "Unavailable"
+        : EffectiveAdvertisedReasoningIds.Count == 1 ? "Fixed"
+        : RequestedReasoningPercentage is { } requested ? $"{requested}%"
+        : "Provider default";
+
+    private double CompactRequestedReasoningPercentageValue => RequestedReasoningPercentage ?? 50;
+
+    private bool HasCompactReasoningControl =>
+        HasEffectiveReasoningModel && EffectiveAdvertisedReasoningIds.Count > 0;
+
+    private bool HasCompactReasoningSlider =>
+        HasEffectiveReasoningModel && EffectiveAdvertisedReasoningIds.Count > 1;
+
+    private bool IsCompactReasoningFixed =>
+        HasEffectiveReasoningModel && EffectiveAdvertisedReasoningIds.Count == 1;
+
+    private bool HasCompactReasoningUnavailable =>
+        IsCompactVoiceNotConfigured || (HasEffectiveReasoningModel && EffectiveAdvertisedReasoningIds.Count == 0);
+
+    private string CompactEffectiveReasoningLabel => IsCompactVoiceNotConfigured ? "Not configured"
+        : RequestedReasoningMapping switch
+        {
+            { State: ReasoningRequestState.Mapped } mapping => $"{mapping.EffectivePercentage}%",
+            { State: ReasoningRequestState.Fixed } => "Fixed",
+            { State: ReasoningRequestState.Off } => "Off",
+            { State: ReasoningRequestState.Unavailable } => "Unavailable",
+            _ when !HasEffectiveReasoningModel => "Not confirmed",
+            _ when EffectiveAdvertisedReasoningIds.Count == 1 => "Fixed",
+            _ when EffectiveAdvertisedReasoningIds.Count == 0 => "Unavailable",
+            _ => "Provider default"
+        };
+
+    private bool HasCompactEffectiveReasoning => HasEffectiveReasoningModel;
+
+    private string CompactReasoningExplanation => IsCompactVoiceNotConfigured
+        ? "Not configured. Choose a voice model to set reasoning."
+        : RequestedReasoningMapping?.Explanation
+        ?? (!HasEffectiveReasoningModel ? "No current model route is selected."
+            : EffectiveAdvertisedReasoningIds.Count == 0
+                ? "This model does not advertise reasoning levels."
+                : EffectiveAdvertisedReasoningIds.Count == 1
+                    ? "This model has one supported reasoning level, so the request is fixed."
+                    : "Move the slider to request a reasoning level for this model.");
+
+    private bool CanCommitCompactReasoningLevel => !_preparationWaiting &&
+        State is { IsBusy: false, HasUnsavedChanges: false, RouteRefreshRequired: false, PendingAuditRequestId: null };
+
+    private bool CanSetCompactRequestedReasoning =>
+        HasCompactReasoningSlider && CanCommitCompactReasoningLevel;
+
     private IReadOnlyList<HomeModelPickerReasoningChoice> CompactReasoningChoices =>
         IsCompactModelResolved && MatchesRole(Category) && !CompactRouteIsDraft &&
         CompactIdentity is { } candidate && _compactModel is { } model
@@ -272,6 +428,11 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
     internal void SetCompactRole(string role)
     {
         CompactRole = role;
+        // A first-time context policy is owned by one exact role/model. Never let an Inference
+        // setup leak into Voice/Vision (or vice versa); the controller reloads it for the role.
+        _firstTimeContext = null;
+        _savedContextPolicy = null;
+        _contextPolicyStatus = null;
         NotifyChanged();
     }
 
@@ -292,6 +453,183 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
     {
         if (string.Equals(_compactStatus, status, StringComparison.Ordinal)) return;
         _compactStatus = status;
+        NotifyChanged();
+    }
+
+    private bool CanChooseFirstTimeContextPolicy => _firstTimeContext is { ModelCapacity: > 0 };
+
+    private string FirstTimeContextCapacityLabel => _firstTimeContext is { } setup
+        ? setup.ModelCapacity > 0 ? $"Reported capacity: {setup.ModelCapacity:N0} tokens" : "Capacity unknown"
+        : "";
+
+    private int FirstTimeContextTokensValue => _firstTimeContext is { } setup
+        ? setup.RequestedTokens ?? HomeModelContextPolicy.InitialManualTokens(setup.ModelCapacity) ?? 0
+        : 0;
+
+    private bool CanEditFirstTimeContextTokens => _firstTimeContext is
+        { HasChoice: true, ModelCapacity: > 0, Mode: HomeModelContextPolicyMode.Manual };
+
+    private bool CanStepFirstTimeContextTokens(int direction) =>
+        CanEditFirstTimeContextTokens && _firstTimeContext is { } setup
+        && HomeModelContextPolicy.CanStep(FirstTimeContextTokensValue, setup.ModelCapacity, direction);
+
+    private string FirstTimeContextEffectiveLabel => _firstTimeContext?.EffectiveTokens is { } tokens
+        ? $"{tokens:N0} tokens" : "Not chosen";
+
+    private string FirstTimeContextExplanation => _firstTimeContext?.Explanation ?? "";
+
+    private bool CanSaveFirstTimeContextPolicy => _firstTimeContext is { HasChoice: true, EffectiveTokens: > 0 };
+
+    /// <summary>Applies a durable policy read for one exact model. A saved policy hides the setup so
+    /// an already configured profile never repeats first-time selection; a missing policy exposes the
+    /// real choice with its reported capacity, or an explicit unavailable explanation.</summary>
+    public void ApplyFirstTimeContext(string stableKey, string displayName, long modelCapacity,
+        HomeModelContextPolicyRecord? existing)
+    {
+        _editingContextPolicy = false;
+        // A saved policy is only confirmed when the current model capacity can still admit it.
+        // A reduced/unknown capacity exposes a correction setup with its real revision so a save
+        // replaces the stale record through the same CAS owner instead of pretending it is usable.
+        if (existing is not null && modelCapacity > 0 && existing.EffectiveTokens <= modelCapacity)
+        {
+            _savedContextPolicy = existing;
+            _firstTimeContext = null;
+            _contextPolicyStatus = null;
+            NotifyChanged();
+            return;
+        }
+        if (existing is not null)
+        {
+            _savedContextPolicy = null;
+            var requested = existing.Mode == HomeModelContextPolicyMode.Manual
+                ? existing.EffectiveTokens
+                : HomeModelContextPolicy.InitialManualTokens(modelCapacity);
+            _firstTimeContext = new(stableKey, displayName, modelCapacity, existing.Mode, requested, null,
+                modelCapacity <= 0
+                    ? "The selected model reports no usable context capacity, so the saved policy cannot be confirmed."
+                    : $"The saved {existing.EffectiveTokens:N0}-token policy exceeds this model's reported {modelCapacity:N0}-token capacity; choose a supported allocation.",
+                HasChoice: true, ExpectedRevision: existing.Revision);
+            _contextPolicyStatus = null;
+            NotifyChanged();
+            return;
+        }
+        _savedContextPolicy = null;
+        _firstTimeContext = new(stableKey, displayName, modelCapacity, HomeModelContextPolicyMode.Auto,
+            HomeModelContextPolicy.InitialManualTokens(modelCapacity), null,
+            modelCapacity > 0 ? null : "The selected model reports no usable context capacity, so a policy cannot be saved.",
+            HasChoice: false);
+        _contextPolicyStatus = null;
+        NotifyChanged();
+    }
+
+    public bool SelectFirstTimeContextPolicy(string? policy)
+    {
+        if (_firstTimeContext is not { ModelCapacity: > 0 } setup) return false;
+        HomeModelContextPolicyMode mode;
+        if (string.Equals(policy, "auto", StringComparison.OrdinalIgnoreCase)) mode = HomeModelContextPolicyMode.Auto;
+        else if (string.Equals(policy, "manual", StringComparison.OrdinalIgnoreCase)) mode = HomeModelContextPolicyMode.Manual;
+        else return false;
+
+        var requested = mode == HomeModelContextPolicyMode.Manual
+            ? setup.RequestedTokens ?? HomeModelContextPolicy.InitialManualTokens(setup.ModelCapacity)
+            : null;
+        var decision = HomeModelContextPolicy.Evaluate(new(mode, requested), setup.ModelCapacity);
+        _firstTimeContext = setup with
+        {
+            Mode = mode,
+            HasChoice = true,
+            RequestedTokens = requested,
+            EffectiveTokens = decision.Succeeded ? decision.EffectiveTokens : null,
+            Explanation = decision.Explanation
+        };
+        NotifyChanged();
+        return true;
+    }
+
+    public bool SetFirstTimeContextTokens(int? tokens)
+    {
+        if (_firstTimeContext is not { HasChoice: true, Mode: HomeModelContextPolicyMode.Manual } setup) return false;
+        // Preserve the typed value even when it is invalid so the inline explanation stays attached
+        // to the same input rather than silently replacing the user's entry.
+        var requested = tokens ?? 0;
+        var decision = HomeModelContextPolicy.Evaluate(
+            new(HomeModelContextPolicyMode.Manual, requested), setup.ModelCapacity);
+        _firstTimeContext = setup with
+        {
+            RequestedTokens = requested,
+            EffectiveTokens = decision.Succeeded ? decision.EffectiveTokens : null,
+            Explanation = decision.Explanation
+        };
+        NotifyChanged();
+        return true;
+    }
+
+    public bool StepFirstTimeContextTokens(int direction)
+    {
+        if (_firstTimeContext is not { HasChoice: true, Mode: HomeModelContextPolicyMode.Manual } setup) return false;
+        var current = FirstTimeContextTokensValue;
+        if (!HomeModelContextPolicy.TryStep(current, setup.ModelCapacity, direction, out var next)) return false;
+        return SetFirstTimeContextTokens(next);
+    }
+
+    public HomeModelContextPolicyDecision? EvaluateFirstTimeContextPolicy()
+    {
+        if (_firstTimeContext is not { HasChoice: true } setup) return null;
+        return HomeModelContextPolicy.Evaluate(new(setup.Mode,
+            setup.Mode == HomeModelContextPolicyMode.Manual ? FirstTimeContextTokensValue : null), setup.ModelCapacity);
+    }
+
+    public void ApplySavedContextPolicy(HomeModelContextPolicyRecord? record)
+    {
+        _savedContextPolicy = record;
+        _editingContextPolicy = false;
+        if (record is not null) _firstTimeContext = null;
+        NotifyChanged();
+    }
+
+    /// <summary>Opens the SAME Auto/Set Manually editor for an already saved policy so context can
+    /// be changed later without repeating setup. The editor is seeded with the saved mode and
+    /// effective allocation and retains the saved revision for its compare-and-swap save. A model
+    /// without a confirmed saved policy exposes no edit action.</summary>
+    public bool BeginContextPolicyEdit()
+    {
+        if (_savedContextPolicy is not { } saved || _firstTimeContext is not null) return false;
+        var requested = saved.Mode == HomeModelContextPolicyMode.Manual
+            ? saved.EffectiveTokens
+            : HomeModelContextPolicy.InitialManualTokens(saved.ModelCapacity);
+        _firstTimeContext = new(saved.StableKey,
+            CompactCatalogueModel?.DisplayName ?? SelectedRuntimeModel?.DisplayName ?? "",
+            saved.ModelCapacity, saved.Mode, requested, saved.EffectiveTokens, null,
+            HasChoice: true, saved.Revision);
+        _editingContextPolicy = true;
+        _contextPolicyStatus = null;
+        NotifyChanged();
+        return true;
+    }
+
+    /// <summary>Cancels a saved-policy edit and restores the confirmed reading. The durable record
+    /// is never touched until the explicit save succeeds.</summary>
+    public bool CancelContextPolicyEdit()
+    {
+        if (!_editingContextPolicy) return false;
+        _editingContextPolicy = false;
+        _firstTimeContext = null;
+        _contextPolicyStatus = null;
+        NotifyChanged();
+        return true;
+    }
+
+    internal void ClearFirstTimeContext(string? status)
+    {
+        _firstTimeContext = null;
+        _contextPolicyStatus = status;
+        NotifyChanged();
+    }
+
+    public void SetContextPolicyStatus(string? status)
+    {
+        if (string.Equals(_contextPolicyStatus, status, StringComparison.Ordinal)) return;
+        _contextPolicyStatus = status;
         NotifyChanged();
     }
 
@@ -351,6 +689,13 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
         EffectiveModelId = modelId;
         EffectiveArtifactRevision = artifactRevision;
         EffectiveSelectedReasoningId = selectedReasoningId;
+        // A first genuine selected level establishes the requested position for this role. Once the
+        // user has moved the requested slider, it is retained verbatim across model changes and only
+        // revalidated against the new model's actual advertised levels.
+        if (advertisedReasoningIds is { Count: > 1 } advertised && !string.IsNullOrWhiteSpace(selectedReasoningId)
+            && !_requestedReasoningPercentages.ContainsKey(CompactRole)
+            && HomeModelPickerReasoningLabels.TryTierPercentage(advertised, selectedReasoningId, out var tier))
+            _requestedReasoningPercentages[CompactRole] = tier;
         RebuildProjection();
     }
 
@@ -389,6 +734,12 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
             return false;
         if (request.Action == HomeModelPickerAction.SetReasoningLevel && request.ReasoningLevelId is not null && string.IsNullOrWhiteSpace(request.ReasoningLevelId))
             return false;
+        if (request.Action == HomeModelPickerAction.SelectFirstTimeContextPolicy && string.IsNullOrWhiteSpace(request.ContextPolicy))
+            return false;
+        if (request.Action == HomeModelPickerAction.SetFirstTimeContextTokens && request.ContextTokens is null)
+            return false;
+        if (request.Action == HomeModelPickerAction.StepFirstTimeContextTokens && request.StepDirection is not (1 or -1))
+            return false;
 
         _actions.Enqueue(request);
         return true;
@@ -418,7 +769,10 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
 public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEditor editor, HomeModelPickerCuiSurface? surface = null,
     HomeModelSelectionSource? source = null, AuthenticatedResourceActor? actor = null,
     IHomeModelPickerConversationSource? conversationSource = null,
-    IHomeModelPickerRuntimeSource? runtimeSource = null)
+    IHomeModelPickerRuntimeSource? runtimeSource = null,
+    IHomeModelContextPolicyRepository? contextPolicyRepository = null,
+    IHomeModelPickerFailureSink? failureSink = null,
+    IHomeModelProfileRepository? modelProfileRepository = null)
 {
     private readonly HomeModelPickerRouteEditor _editor = editor ?? throw new ArgumentNullException(nameof(editor));
     private readonly HomeModelSelectionSource? _source = source;
@@ -426,6 +780,9 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
     private readonly IHomeModelPickerConversationSource? _conversationSource = conversationSource;
     private readonly SemaphoreSlim _actionGate = new(1, 1);
     private long _generation;
+    private readonly IHomeModelContextPolicyRepository? _contextPolicyRepository = contextPolicyRepository;
+    private readonly IHomeModelPickerFailureSink? _failureSink = failureSink;
+    private readonly IHomeModelProfileRepository? _modelProfileRepository = modelProfileRepository;
 
     public HomeModelPickerCuiSurface Surface { get; } = surface ?? HomeModelPickerCuiSurface.LoadDefault();
 
@@ -447,6 +804,7 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
             Surface.ApplyState(_editor.Current);
             await ApplyEffectiveReasoningAsync(cancellationToken).ConfigureAwait(false);
             if (result.Succeeded && CanPublish()) await LoadCatalogueAsync(cancellationToken).ConfigureAwait(false);
+            if (result.Succeeded && CanPublish()) await RefreshContextPolicyAsync(cancellationToken).ConfigureAwait(false);
             if (result.Succeeded && CanPublish() && _conversationSource is not null)
                 await RefreshConversationAsync(cancellationToken).ConfigureAwait(false);
             if (result.Succeeded && CanPublish()) await ObserveRuntimeAsync(cancellationToken).ConfigureAwait(false);
@@ -489,7 +847,16 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
         HomeCoreOperationResult<object> result;
         try
         {
-            if (action.Action == HomeModelPickerAction.CommitReasoningLevel)
+            if (action.Action is HomeModelPickerAction.SelectFirstTimeContextPolicy
+                or HomeModelPickerAction.SetFirstTimeContextTokens
+                or HomeModelPickerAction.StepFirstTimeContextTokens
+                or HomeModelPickerAction.SaveFirstTimeContextPolicy
+                or HomeModelPickerAction.BeginContextPolicyEdit
+                or HomeModelPickerAction.CancelContextPolicyEdit)
+            {
+                result = await ExecuteFirstTimeContextAsync(action, cancellationToken).ConfigureAwait(false);
+            }
+            else if (action.Action == HomeModelPickerAction.CommitReasoningLevel)
             {
                 result = await CommitReasoningLevelAsync(action, cancellationToken).ConfigureAwait(false);
             }
@@ -553,12 +920,188 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
                 Surface.SetCompactStatus(result.Code == "ObservationStopped" ? result.Message
                     : result.Succeeded || action.Action == HomeModelPickerAction.RefreshCatalogue ? null : result.Message);
             await ApplyEffectiveReasoningAsync(cancellationToken).ConfigureAwait(false);
+            // A model change revalidates the retained requested percentage against the new
+            // model's actual levels. When that maps to a different supported level, persist the
+            // mapped level through the same guarded reasoning commit so the effective row and the
+            // requested value cannot silently disagree. A refusal stays a separate visible status.
+            if (result.Succeeded && action.Action == HomeModelPickerAction.ChooseCompactModel && CanPublish()
+                && Surface.RetainedRequestedAlignment() is { } alignment)
+            {
+                var aligned = await CommitReasoningLevelAsync(new HomeModelPickerActionRequest(
+                    HomeModelPickerAction.CommitReasoningLevel, ProviderId: alignment.ProviderId, ModelId: alignment.ModelId,
+                    ArtifactRevision: alignment.ArtifactRevision, ReasoningLevelId: alignment.ReasoningLevelId),
+                    cancellationToken).ConfigureAwait(false);
+                if (CanPublish()) await ApplyEffectiveReasoningAsync(cancellationToken).ConfigureAwait(false);
+                if (CanPublish() && !aligned.Succeeded) Surface.SetCompactStatus(aligned.Message);
+            }
             if (result.Succeeded && _conversationSource is not null && CanPublish() && action.Action is
                 (HomeModelPickerAction.ChooseCompactModel or HomeModelPickerAction.SaveRoute or
                  HomeModelPickerAction.CommitReasoningLevel or HomeModelPickerAction.Refresh or HomeModelPickerAction.RefreshCatalogue))
                 await RefreshConversationAsync(cancellationToken).ConfigureAwait(false);
         }
+        if (!result.Succeeded)
+            await PublishFailureAsync(action, result, cancellationToken).ConfigureAwait(false);
         return result;
+    }
+
+    /// <summary>Publishes a consequential picker failure through the shared Home notification owner.
+    /// Delivery is best effort: a missing owner, a refused publication or a cancelled delivery never
+    /// changes the owning result, and routine validation refusals are filtered by the bridge.</summary>
+    private async Task PublishFailureAsync(HomeModelPickerActionRequest request,
+        HomeCoreOperationResult<object> result, CancellationToken cancellationToken)
+    {
+        if (_failureSink is null || !CanPublish()) return;
+        if (HomeModelPickerFailureBridge.TryCreate(request, result, Surface.Scope, Surface.Category) is not { } failure) return;
+        try { await _failureSink.PublishAsync(failure, cancellationToken).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+        catch { /* A notification delivery must never fail or replace the owning operation. */ }
+    }
+
+    private async Task<HomeCoreOperationResult<object>> ExecuteFirstTimeContextAsync(
+        HomeModelPickerActionRequest action, CancellationToken cancellationToken)
+    {
+        switch (action.Action)
+        {
+            case HomeModelPickerAction.SelectFirstTimeContextPolicy:
+                return CanPublish() && Surface.SelectFirstTimeContextPolicy(action.ContextPolicy)
+                    ? new(true, "ContextPolicySelected", "Context policy choice updated.")
+                    : Failure<object>("ContextPolicyUnavailable", "Choose Auto or Set Manually for the selected model.");
+            case HomeModelPickerAction.SetFirstTimeContextTokens:
+                if (!CanPublish() || !Surface.SetFirstTimeContextTokens(action.ContextTokens))
+                    return Failure<object>("ContextTokensUnavailable", "Choose Set Manually before entering a token allocation.");
+                return Surface.EvaluateFirstTimeContextPolicy() is { Succeeded: true }
+                    ? new(true, "ContextTokensUpdated", "Context allocation updated.")
+                    : Failure<object>(Surface.EvaluateFirstTimeContextPolicy()?.Code ?? "ContextTokensUnsupported",
+                        Surface.EvaluateFirstTimeContextPolicy()?.Explanation ?? "This model does not support that allocation.");
+            case HomeModelPickerAction.StepFirstTimeContextTokens:
+                return CanPublish() && Surface.StepFirstTimeContextTokens(action.StepDirection ?? 0)
+                    ? new(true, "ContextTokensStepped", "Context allocation moved to the next supported level.")
+                    : Failure<object>("ContextTokensUnavailable", "No supported common context level exists in that direction.");
+            case HomeModelPickerAction.SaveFirstTimeContextPolicy:
+                return await SaveFirstTimeContextPolicyAsync(cancellationToken).ConfigureAwait(false);
+            case HomeModelPickerAction.BeginContextPolicyEdit:
+                return CanPublish() && Surface.BeginContextPolicyEdit()
+                    ? new(true, "ContextPolicyEditStarted", "Saved context policy is ready to edit.")
+                    : Failure<object>("ContextPolicyEditUnavailable", "No confirmed saved context policy is available to edit.");
+            case HomeModelPickerAction.CancelContextPolicyEdit:
+                return CanPublish() && Surface.CancelContextPolicyEdit()
+                    ? new(true, "ContextPolicyEditCancelled", "The saved context policy was left unchanged.")
+                    : Failure<object>("ContextPolicyEditNotOpen", "No saved context-policy edit is open.");
+            default:
+                return Failure<object>("UnsupportedAction", "This context-policy action is not supported.");
+        }
+    }
+
+    /// <summary>Reads the durable default-profile context policy for the currently selected model.
+    /// A saved policy hides first-time setup; a missing policy exposes the real choice. A store fault
+    /// or invalid record is surfaced as a concrete status, never silently presented as configured.</summary>
+    private async Task RefreshContextPolicyAsync(CancellationToken cancellationToken)
+    {
+        if (_contextPolicyRepository is null || !CanPublish()) return;
+        if (_actor is not { ProfileId: { Length: > 0 } profileId }) return;
+        if (Surface.FirstTimeContextModel is not { } model
+            || string.IsNullOrWhiteSpace(model.ProviderId) || string.IsNullOrWhiteSpace(model.ModelId))
+            return;
+        var stableKey = HomeModelContextPolicyRepository.ProfileKey(profileId,
+            new ModelIdentity(model.ProviderId, model.ModelId).StableKey);
+        var capacity = model.ContextWindow is > 0 ? (long)model.ContextWindow.Value : 0;
+        try
+        {
+            var existing = await _contextPolicyRepository.GetAsync(stableKey, cancellationToken).ConfigureAwait(false);
+            if (!CanPublish()) return;
+            // Revalidate the exact model after the awaited read: a role/model switch during the read
+            // must not publish a policy for the previous selection.
+            if (Surface.FirstTimeContextModel is not { } current
+                || !string.Equals(current.ProviderId, model.ProviderId, StringComparison.Ordinal)
+                || !string.Equals(current.ModelId, model.ModelId, StringComparison.Ordinal))
+                return;
+            Surface.ApplyFirstTimeContext(stableKey, model.DisplayName, capacity, existing);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (InvalidDataException)
+        {
+            if (CanPublish()) Surface.SetContextPolicyStatus(
+                "The saved context policy could not be read and was left unchanged. Set it again.");
+        }
+        catch (InvalidOperationException)
+        {
+            if (CanPublish()) Surface.SetContextPolicyStatus(
+                "The saved context policy is unavailable right now. Retry when Home state is reachable.");
+        }
+    }
+
+    private async Task<HomeCoreOperationResult<object>> SaveFirstTimeContextPolicyAsync(CancellationToken cancellationToken)
+    {
+        if (_contextPolicyRepository is null || !CanPublish())
+            return Failure<object>("ContextPolicyUnavailable", "This host cannot save a model context policy.");
+        if (Surface.FirstTimeContextSetup is not { } setup)
+            return Failure<object>("ContextPolicyNotOffered", "No unconfigured model is awaiting context setup.");
+        var model = Surface.FirstTimeContextModel;
+        var decision = Surface.EvaluateFirstTimeContextPolicy();
+        if (decision is null)
+            return Failure<object>("ContextPolicyChoiceRequired", "Choose Auto or Set Manually before saving.");
+        if (!decision.Succeeded || decision.EffectiveTokens is not { } effective)
+            return Failure<object>(decision.Code, decision.Explanation);
+
+        var record = new HomeModelContextPolicyRecord(setup.StableKey, decision.Mode,
+            effective, setup.ModelCapacity, (setup.ExpectedRevision ?? 0) + 1);
+        HomeModelContextPolicyRecord? saved;
+        try
+        {
+            saved = await _contextPolicyRepository.SaveAsync(record, expectedRevision: setup.ExpectedRevision ?? 0,
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (InvalidDataException)
+        {
+            return Failure<object>("ContextPolicyInvalid", "The saved context policy is invalid and was left unchanged.");
+        }
+        catch (InvalidOperationException)
+        {
+            return Failure<object>("ContextPolicyUnavailable", "The context-policy store is unavailable right now.");
+        }
+        if (!CanPublish()) return Failure<object>("PickerUnavailable", "The model picker is no longer current.");
+        if (saved is null)
+            return Failure<object>("ContextPolicyConflict",
+                "The saved context policy changed. Reopen the picker and try again.");
+
+        Surface.ApplySavedContextPolicy(saved);
+        Surface.SetContextPolicyStatus("Context policy saved to this model profile.");
+        // V7 s13.C: the first selection of a newly downloaded model creates a default
+        // profile after setup. The context policy is the setup step; an existing profile is
+        // never overwritten. Failure to create the profile does not undo the saved policy.
+        if (model is not null &&
+            (await EnsureDefaultModelProfileAsync(model, cancellationToken).ConfigureAwait(false)) is
+                HomeDefaultProfileOutcome.Created)
+            await LoadModelProfilesAsync(cancellationToken).ConfigureAwait(false);
+        return new(true, "ContextPolicySaved", "Context policy saved to this model profile.");
+    }
+
+    private enum HomeDefaultProfileOutcome { Created, AlreadyConfigured, Unavailable }
+
+    /// <summary>Creates the default model profile after first-time setup. A saved profile is
+    /// retained untouched; a missing profile repository or store fault reports unavailable rather
+    /// than claiming a profile exists.</summary>
+    private async Task<HomeDefaultProfileOutcome> EnsureDefaultModelProfileAsync(
+        HomeModelPickerCatalogueEntry model, CancellationToken cancellationToken)
+    {
+        if (_modelProfileRepository is null || _actor?.ProfileId is not { Length: > 0 } profileId
+            || string.IsNullOrWhiteSpace(model.ProviderId) || string.IsNullOrWhiteSpace(model.ModelId))
+            return HomeDefaultProfileOutcome.Unavailable;
+        var modelKey = new ModelIdentity(model.ProviderId, model.ModelId).StableKey;
+        var stableKey = HomeModelProfileRepository.ProfileKey(profileId, modelKey);
+        try
+        {
+            if (await _modelProfileRepository.GetAsync(stableKey, cancellationToken).ConfigureAwait(false) is not null)
+                return HomeDefaultProfileOutcome.AlreadyConfigured;
+            var displayName = string.IsNullOrWhiteSpace(model.DisplayName) ? model.ModelId : model.DisplayName;
+            var saved = await _modelProfileRepository.SaveAsync(new(stableKey, profileId, modelKey,
+                displayName, string.Empty, string.Empty, ShowInPicker: true, Revision: 1),
+                expectedRevision: 0, cancellationToken).ConfigureAwait(false);
+            return saved is null ? HomeDefaultProfileOutcome.Unavailable : HomeDefaultProfileOutcome.Created;
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception) { return HomeDefaultProfileOutcome.Unavailable; }
     }
 
     private async Task<HomeCoreOperationResult<object>> SelectCompactRoleAsync(string? role, CancellationToken cancellationToken)
@@ -576,7 +1119,11 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
         var result = role == HomeModelPickerCuiSurface.VisionRole || Surface.CompactRole == role && Surface.CanEditCompactRoute
             ? new HomeCoreOperationResult<object>(true, "RoleSelected", "Picker role updated.")
             : Box(await _editor.RefreshAsync(Surface.Scope, role, cancellationToken: cancellationToken).ConfigureAwait(false));
-        if (result.Succeeded && CanPublish()) Surface.SetCompactRole(role);
+        if (result.Succeeded && CanPublish())
+        {
+            Surface.SetCompactRole(role);
+            await RefreshContextPolicyAsync(cancellationToken).ConfigureAwait(false);
+        }
         return result;
     }
 
@@ -584,7 +1131,31 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
     {
         var result = await _editor.GetCatalogueAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
         if (CanPublish()) Surface.ApplyCatalogue(result.Value, result.Message);
+        if (CanPublish()) await LoadModelProfilesAsync(cancellationToken).ConfigureAwait(false);
         return result;
+    }
+
+    /// <summary>Reads the authenticated profile's saved Model Hub profiles so the compact list
+    /// honours each profile's Show in picker choice. A read fault keeps the retained visibility
+    /// and says so, rather than silently showing a profile the user hid.</summary>
+    private async Task LoadModelProfilesAsync(CancellationToken cancellationToken)
+    {
+        if (_modelProfileRepository is null || _actor?.ProfileId is not { Length: > 0 } profileId)
+        {
+            if (CanPublish()) Surface.ApplyModelProfiles(null);
+            return;
+        }
+        try
+        {
+            var profiles = await _modelProfileRepository.ListAsync(profileId, cancellationToken).ConfigureAwait(false);
+            if (CanPublish()) Surface.ApplyModelProfiles(profiles);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception)
+        {
+            if (CanPublish())
+                Surface.SetCompactStatus("Saved picker visibility is unavailable; showing the retained entries.");
+        }
     }
 
     private HomeCoreOperationResult<HomeModelRouteContract> AddCatalogueCandidate(HomeModelPickerActionRequest action)
@@ -602,8 +1173,10 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
             return Failure<object>("RouteUnavailable", "Open the corresponding route before choosing a model.");
 
         var entry = FindCatalogueEntry(action);
-        if (entry is null || !HomeModelPickerCuiSurface.MatchesCompactCapability(entry, Surface.CompactRole))
-            return Failure<object>("CatalogueEntryUnavailable", "Choose a current catalogue model for this role.");
+        if (entry is null || !HomeModelPickerCuiSurface.MatchesCompactCapability(entry, Surface.CompactRole)
+            || !Surface.IsPickerVisible(entry))
+            return Failure<object>("CatalogueEntryUnavailable",
+                "Choose a downloaded model or a saved picker-visible profile for this role.");
         // The compact picker chooses one exact model. Persist through the same
         // guarded route owner; advanced route editing retains its explicit Save.
         Surface.SetPreparationWaiting(true, "Saving model selection…");
@@ -619,7 +1192,9 @@ public sealed partial class HomeModelPickerCuiController(HomeModelPickerRouteEdi
             if (CanPublish()) Surface.ApplyState(_editor.Current);
         }
         finally { if (CanPublish()) Surface.SetPreparationWaiting(false); }
-        return await PrepareSelectedModelAsync(cancellationToken).ConfigureAwait(false);
+        var prepared = await PrepareSelectedModelAsync(cancellationToken).ConfigureAwait(false);
+        if (CanPublish()) await RefreshContextPolicyAsync(cancellationToken).ConfigureAwait(false);
+        return prepared;
     }
 
     private HomeModelPickerCatalogueEntry? FindCatalogueEntry(HomeModelPickerActionRequest action) =>

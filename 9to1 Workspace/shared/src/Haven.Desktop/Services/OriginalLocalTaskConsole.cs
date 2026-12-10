@@ -192,14 +192,15 @@ public static partial class OriginalLocalTaskConsole
                 PrepareOriginalUcmlOwners();
                 _registration = CloudflareLocalDomainRegistration.CreateOriginal(store, new OperatingSystemPrincipalSource(), _paths,
                     originalResolvers: ProjectConfigurationRequested
-                        ? [new HomeColdProjectReadResourceResolver(RequireCapturedOriginalProjectSource), _setupReadResolver!, _setupDestinationResolver!, _setupEditResolver!, _setupManualRunResolver!, _currentExecutionResolver!, _strataArtifactResolver, _basaltArtifactResolver, _ucmlWriteResolver!]
-                        : [_setupReadResolver!, _setupDestinationResolver!, _setupEditResolver!, _setupManualRunResolver!, _strataArtifactResolver, _basaltArtifactResolver, _ucmlWriteResolver!],
+                        ? [new HomeColdProjectReadResourceResolver(RequireCapturedOriginalProjectSource), _setupReadResolver!, _setupDestinationResolver!, _setupEditResolver!, _setupManualRunResolver!, _currentExecutionResolver!, _strataArtifactResolver, _basaltArtifactResolver, _ucmlWriteResolver!, .. _setupRootReviewChannels]
+                        : [_setupReadResolver!, _setupDestinationResolver!, _setupEditResolver!, _setupManualRunResolver!, _strataArtifactResolver, _basaltArtifactResolver, _ucmlWriteResolver!, .. _setupRootReviewChannels],
                     originalPolicies: ProjectConfigurationRequested
-                        ? [new HomeColdProjectReadActionPolicySource(), _setupReadPolicy!, _setupPolicy!, _setupEditPolicy!, _setupManualRunPolicy!, _currentExecutionPolicy!, new HomeStrataDeveloperArtifactActionPolicySource(), new HomeBasaltDeveloperArtifactActionPolicySource(), _ucmlWritePolicy!, new LocalStoreImportPolicy(), new HomeUcmlContextActionPolicy()]
-                        : [_setupReadPolicy!, _setupPolicy!, _setupEditPolicy!, _setupManualRunPolicy!, new HomeStrataDeveloperArtifactActionPolicySource(), new HomeBasaltDeveloperArtifactActionPolicySource(), _ucmlWritePolicy!, new LocalStoreImportPolicy(), new HomeUcmlContextActionPolicy()],
+                        ? [new HomeColdProjectReadActionPolicySource(), _setupReadPolicy!, _setupPolicy!, _setupEditPolicy!, _setupManualRunPolicy!, _currentExecutionPolicy!, new HomeStrataDeveloperArtifactActionPolicySource(), new HomeBasaltDeveloperArtifactActionPolicySource(), _ucmlWritePolicy!, new LocalStoreImportPolicy(), new HomeUcmlContextActionPolicy(), .. _setupRootReviewChannels]
+                        : [_setupReadPolicy!, _setupPolicy!, _setupEditPolicy!, _setupManualRunPolicy!, new HomeStrataDeveloperArtifactActionPolicySource(), new HomeBasaltDeveloperArtifactActionPolicySource(), _ucmlWritePolicy!, new LocalStoreImportPolicy(), new HomeUcmlContextActionPolicy(), .. _setupRootReviewChannels],
                     configureOriginalStores: identity =>
                     {
-                        _nativeFiles = new NativeFilesWorkspaceService(identity.StateStore, identity.Profiles);
+                        _nativeFiles = new NativeFilesWorkspaceService(identity.StateStore, identity.Profiles,
+                            () => _setupJournal ?? throw new InvalidOperationException("The same original Home registration journal is not ready."));
                         return new HomeLocalDomainStoreRegistrations([_nativeFiles, .. CaptureOriginalUcmlStores(identity)], new Dictionary<Type, object>
                         { [typeof(NativeFilesWorkspaceService)] = _nativeFiles });
                     },

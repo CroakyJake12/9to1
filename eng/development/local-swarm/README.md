@@ -10,6 +10,67 @@ The local dispatcher runs through the installed Dulche API and follows the missi
 
 The 22:00 publisher integrates only reviewed, test-passing owned commits on `swarm/2026-11-24-local`, checks changed paths, runs both Python verification suites and the combined owning SDK tests, then verifies the pushed Git revision. New candidates are not full native UI acceptance or full specification completion.
 
+## Preparing a cold isolated worktree offline
+
+A newly linked worktree can have empty Avalonia gitlink directories. If a Desktop
+build reports CS0246 for XamlX in Avalonia.Build.Tasks, check these directories
+before retrying. The local swarm already calls
+[`build_dependencies.ensure()`](build_dependencies.py) before using the SDK.
+Other workers can opt in to the same local preparation without starting the
+swarm or taking the SDK lock.
+
+Set `TARGET_WORKTREE` to a new, exclusively owned disposable linked worktree
+and `CANONICAL_REPO` to its trusted local canonical checkout, using absolute
+paths. The canonical checkout must have both clean donors at the reviewed pins.
+This cold-start recipe refuses either partially populated target rather than
+overwriting it. It does not fetch or change repository pins.
+
+```sh
+python3 -I -B - "$TARGET_WORKTREE" "$CANONICAL_REPO" <<'PY'
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+target, canonical = (Path(value) for value in sys.argv[1:])
+for directory in (target, canonical):
+    if not directory.is_absolute() or directory.resolve(strict=True) != directory:
+        raise SystemExit("Use an absolute, unlinked checkout path: " + str(directory))
+
+def git(directory, *args):
+    return subprocess.check_output(
+        ["git", "-C", str(directory), *args], text=True).strip()
+
+for directory in (target, canonical):
+    if Path(git(directory, "rev-parse", "--show-toplevel")) != directory:
+        raise SystemExit("Expected an explicit checkout root: " + str(directory))
+target_git, target_common = git(
+    target, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir").splitlines()
+canonical_common = git(canonical, "rev-parse", "--path-format=absolute", "--git-common-dir")
+if (target == canonical or target_git == target_common or target_common != canonical_common
+        or git(target, "branch", "--show-current") == "main"):
+    raise SystemExit("Target must be an isolated, non-main linked worktree of the given checkout.")
+
+sys.path.insert(0, str(canonical / "eng/development/local-swarm"))
+import build_dependencies
+
+for relative in build_dependencies.PINS:
+    source, destination = canonical / relative, target / relative
+    if source.resolve(strict=True) != source or destination.resolve() != destination:
+        raise SystemExit("Refusing a symlinked or redirected dependency path: " + relative)
+    if destination.exists() and (not destination.is_dir() or any(destination.iterdir())):
+        raise SystemExit("Expected an empty cold dependency directory: " + str(destination))
+print(json.dumps(build_dependencies.ensure(target, canonical), indent=2))
+PY
+```
+
+Keep the JSON receipt with the worktree’s development evidence. It reports the
+two exact source commits, their initialization status and whether shared Git
+config remained unchanged. If local Git data is incomplete or the helper
+refuses a path, preserve the checkout and raise the exact error with the shared
+development tooling/CUI donor owners. Do not auto-fetch or substitute a donor
+revision. Any later build still needs the ordinary SDK lock and low-memory guard.
+
 ## Native Inkling
 
 `inkling-runtime/` records the deployed runtime patch, ownership/thermal checks, installation and baseline qualification receipts. The native model uses the existing verified Inkling GGUF, dedicated signed Strata Inkling engine and verified DSpark drafter. It has its own Dulche identity, owned systemd unit, authenticated loopback endpoint, tokenization and cancellation.

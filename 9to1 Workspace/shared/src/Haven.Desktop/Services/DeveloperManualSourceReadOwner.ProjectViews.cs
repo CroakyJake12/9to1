@@ -32,7 +32,20 @@ public sealed partial class DeveloperManualSourceReadOwner
     /// Caller paths and returned observations never become identity or permission grants.
     /// </summary>
     public async Task<DeveloperProjectViewRead> CaptureProjectViewsAsync(DeveloperResolvedProject project,
-        IReadOnlyCollection<string> requestedTextPaths, CancellationToken token)
+        IReadOnlyCollection<string> requestedTextPaths, CancellationToken token, Func<string, CancellationToken, Task>? presentReview = null) =>
+        await CaptureProjectViewsCoreAsync(project, requestedTextPaths, token, presentReview).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("The required project READ returned no source observation.");
+
+    internal Task<DeveloperProjectViewRead?> TryCaptureRestoredExplorerAsync(DeveloperResolvedProject project,
+        CancellationToken token, Func<string, CancellationToken, Task> presentReview)
+    {
+        ArgumentNullException.ThrowIfNull(presentReview);
+        return CaptureProjectViewsCoreAsync(project, Array.Empty<string>(), token, presentReview, restoredExplorer: true);
+    }
+
+    private async Task<DeveloperProjectViewRead?> CaptureProjectViewsCoreAsync(DeveloperResolvedProject project,
+        IReadOnlyCollection<string> requestedTextPaths, CancellationToken token, Func<string, CancellationToken, Task>? presentReview,
+        bool restoredExplorer = false)
     {
         ArgumentNullException.ThrowIfNull(project);
         var requested = DeveloperProjectViewSourceObservation.CopyRequestedTextPaths(requestedTextPaths, token);
@@ -41,7 +54,14 @@ public sealed partial class DeveloperManualSourceReadOwner
         var errors = new List<Exception>();
         try
         {
-            lease = await AcquireAsync(project, token).ConfigureAwait(false);
+            lease = restoredExplorer
+                ? await TryAcquireRestoredExplorerAsync(project, token, presentReview!).ConfigureAwait(false)
+                : await AcquireAsync(project, token, presentReview).ConfigureAwait(false);
+            if (lease is null)
+            {
+                token.ThrowIfCancellationRequested();
+                return null; // Exact terminal denial produced no usable admission or physical capture.
+            }
             var descriptor = selections.GetOriginalRegisteredDescriptor(lease.Selection);
             var reference = project.Reference;
             if (!selections.IsIssuedOriginalRegisteredDescriptor(lease.Selection, descriptor) ||

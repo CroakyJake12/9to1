@@ -177,7 +177,17 @@ internal sealed partial class GamesWorkspacePage
             Executable = local.Executable != baseline.Executable ? local.Executable : current.Executable ?? local.Executable,
             Projects = order.Where(retained.Contains).Select(x => projects[x]).ToArray(),
             SelectedRoot = selectedRoot,
-            SelectedFile = selectionChanged ? local.SelectedFile : current.SelectedFile
+            SelectedFile = selectionChanged ? local.SelectedFile : current.SelectedFile,
+            // Layout is a page preference rather than a project selection. A value the
+            // owner adjusted in this page is published; otherwise the latest saved layout wins.
+            HierarchyWidth = local.HierarchyWidth != baseline.HierarchyWidth ? local.HierarchyWidth : current.HierarchyWidth,
+            InspectorWidth = local.InspectorWidth != baseline.InspectorWidth ? local.InspectorWidth : current.InspectorWidth,
+            AssetDrawerHeight = local.AssetDrawerHeight != baseline.AssetDrawerHeight ? local.AssetDrawerHeight : current.AssetDrawerHeight,
+            AssetDrawer = local.AssetDrawer != baseline.AssetDrawer ? local.AssetDrawer : current.AssetDrawer,
+            // The floating tree's pin and side are page preferences too. A side the owner
+            // snapped this page to is published; otherwise the latest saved side wins.
+            TreePinned = local.TreePinned != baseline.TreePinned ? local.TreePinned : current.TreePinned,
+            TreeSide = local.TreeSide != baseline.TreeSide ? local.TreeSide : current.TreeSide
         };
     }
 
@@ -193,12 +203,17 @@ internal sealed partial class GamesWorkspacePage
             || preferences.SelectedRoot is { } root && (!Path.IsPathFullyQualified(root) || root.Contains('\0'))
             || preferences.SelectedFile is { } file && (preferences.SelectedRoot is null || GodotDiagnostics.SafeProjectRelativePath(file) != file))
             throw new InvalidDataException("The Games workspace contains an invalid runtime or selected-project path. Its contents were preserved.");
+        foreach (var size in new[] { preferences.HierarchyWidth, preferences.InspectorWidth, preferences.AssetDrawerHeight })
+            if (size is { } value && (!double.IsFinite(value) || value is < 100 or > 800))
+                throw new InvalidDataException("The Games workspace contains an invalid panel size. Its contents were preserved.");
+        if (preferences.TreeSide is { } side && side is not ("left" or "right"))
+            throw new InvalidDataException("The Games workspace contains an invalid floating tree side. Its contents were preserved.");
         var seen = new HashSet<string>(PreferencePathComparer);
         foreach (var project in preferences.Projects ?? [])
         {
             if (project is null || string.IsNullOrWhiteSpace(project.Root) || !Path.IsPathFullyQualified(project.Root)
                 || project.Root.Contains('\0') || project.Name is null || !seen.Add(PreferenceRootKey(project.Root))
-                || project.View is not ("auto" or "projects" or "3d" or "2d" or "ui" or "development")
+                || project.View is not ("auto" or "projects" or "3d" or "2d" or "ui" or "development" or "assets" or "settings")
                 || project.Scene is { } scene && (GodotDiagnostics.SafeProjectRelativePath(scene) != scene || !scene.EndsWith(".tscn", StringComparison.OrdinalIgnoreCase))
                 || project.Node is { } node && (node.Length > 4096 || node.Any(char.IsControl)))
                 throw new InvalidDataException("The Games workspace contains an invalid or duplicate project entry. Its contents were preserved.");

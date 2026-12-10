@@ -46,12 +46,12 @@ public static class LocalWorkspaceFolders
     /// root when the user moves it, which is what makes re-registration possible.</summary>
     public const string MetadataFolderName = ".9to1-files";
 
-    /// <summary>App id to folder name. Order is the order folders are created in, and the set is the
-    /// same one Files setup has always created, so adopting an older root adds nothing new.</summary>
+    /// <summary>Canonical app folder names for initial Files setup. Existing registered workspaces
+    /// retain their own registration set when re-located.</summary>
     public static readonly (string AppId, string FolderName)[] KnownAppFolders =
     [
         ("write", "Write"), ("present", "Present"), ("canvas", "Canvas"), ("picture", "Picture"),
-        ("media", "Media"), ("sites", "Sites"), ("boards", "Boards"), ("games", "Games"),
+        ("media", "Media"), ("sites", "Sites"), ("boards", "Boards"), ("games", "Games"), ("stacks", "Stacks"),
     ];
 
     /// <summary>Resolves the user's Documents directory. Windows and macOS answer through the shell
@@ -156,7 +156,7 @@ public static class LocalWorkspaceFolders
     /// override it. inspect what's already there and add any missing directories. if it's already
     /// populated with a bunch of user-chosen directories that aren't app names, it should create a
     /// separate apps folder and put the app directories in there."</summary>
-    public static LocalWorkspacePlacement Provision(string rootDirectory)
+    public static LocalWorkspacePlacement Provision(string rootDirectory, bool includeStacks = true)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(rootDirectory);
         var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(rootDirectory));
@@ -183,8 +183,9 @@ public static class LocalWorkspaceFolders
             if (Directory.Exists(apps)) existing.Add(apps); else if (EnsureDirectory(apps) is null) created.Add(apps);
         }
 
-        foreach (var (_, folderName) in KnownAppFolders)
+        foreach (var (appId, folderName) in KnownAppFolders)
         {
+            if (!includeStacks && appId == "stacks") continue;
             var path = Path.Combine(apps, folderName);
             if (Directory.Exists(path)) { existing.Add(path); continue; }
             if (File.Exists(path))

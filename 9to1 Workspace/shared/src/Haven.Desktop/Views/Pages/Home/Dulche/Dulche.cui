@@ -12,7 +12,7 @@
         <Text id="dulche-message" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" AccessibleName="Dulche run status" IsVisible="{Binding HasRunStatus, fallback=false}" />
         <Container id="dulche-library" Type="Vertical Stack" CellGap="15" IsVisible="{Binding LibraryVisible, fallback=true}" AccessibleName="Configured local models">
           <Container Type="Wrap" CellGap="12">
-            <Text Text="Dulche on this device" FontSize="20" FontWeight="750" VerticalAlignment="Center" />
+            <Text Text="Dulche on this device" FontSize="20" FontRole="SectionTitle" VerticalAlignment="Center" />
             <Text Text="{Binding LocalModelCount}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
           </Container>
           <Input id="dulche-library-search" Type="Text" AccessibleName="Search your local models" PlaceholderText="Search your models" HorizontalAlignment="Stretch" MinHeight="40" />
@@ -60,7 +60,7 @@
             </Container>
             <Container id="dulche-performance-section" Type="Vertical Stack" CellGap="15" IsVisible="{Binding PerformanceVisible, fallback=false}" AccessibleName="Inference performance">
               <Container id="dulche-inference-gpus" Type="Vertical Stack" CellGap="10" Padding="16" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}" AccessibleName="Inference Settings: connected GPUs">
-                <Text Text="Inference Settings · Connected GPUs" FontSize="17" FontWeight="750" />
+                <Text Text="Inference Settings · Connected GPUs" FontSize="17" FontRole="SectionTitle" />
                 <Text Text="Select one or more GPUs for inference, then choose how each connects. Each runtime checks compatibility before using the selected pool." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                 <Repeat Source="{Binding GpuDevices}" As="gpu" Key="{Binding gpu.id}" Panel="Vertical Stack">
                   <Container Type="Vertical Stack" CellGap="7" Padding="0 8" AccessibleName="{Binding gpu.name}">
@@ -85,7 +85,7 @@
                 </Container>
               </Container>
               <Container Type="Vertical Stack" CellGap="10" Padding="16" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}">
-                <Text Text="Current profile and context" FontSize="17" FontWeight="750" />
+                <Text Text="Current profile and context" FontSize="17" FontRole="SectionTitle" />
                 <Text id="dulche-profile-status" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" AccessibleName="Observed inference profile" />
                 <Container Type="Wrap" CellGap="8">
                   <Input id="dulche-profiles" Type="Select" Width="220" AccessibleName="Inference profiles" />
@@ -149,7 +149,7 @@
                 </Container>
               </Container>
               <Container Type="Vertical Stack" CellGap="9" Padding="16" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}">
-                <Text Text="Runtime resources" FontSize="17" FontWeight="750" />
+                <Text Text="Runtime resources" FontSize="17" FontRole="SectionTitle" />
                 <Text id="dulche-resources" Text="GPU and memory telemetry has not been reported." TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" AccessibleName="Observed GPU and memory resources" />
                 <Text id="dulche-metrics" Text="No recorded timing observation for this model." TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" AccessibleName="Measured inference timings" />
                 <Container Type="Wrap" CellGap="8">
@@ -161,7 +161,7 @@
                 <Text id="dulche-benchmark-results" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
               </Container>
               <Container Type="Vertical Stack" CellGap="9" Padding="16" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}">
-                <Text Text="Optimise inference" FontSize="17" FontWeight="750" />
+                <Text Text="Optimise inference" FontSize="17" FontRole="SectionTitle" />
                 <Text id="dulche-inference-support" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" AccessibleName="Inference management availability" />
                 <Text Text="Measure and apply qualified settings at the current context. The service keeps the previous settings for rollback." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                 <Container Type="Wrap" CellGap="8">
@@ -173,7 +173,7 @@
               </Container>
             </Container>
             <Container id="dulche-adapters-section" Type="Vertical Stack" CellGap="12" Padding="16" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}" IsVisible="{Binding AdaptersVisible, fallback=false}" AccessibleName="Model and Specialist adapters">
-              <Text Text="LoRA adapters" FontSize="18" FontWeight="750" />
+              <Text Text="LoRA adapters" FontSize="18" FontRole="SectionTitle" />
               <Text Text="{Binding AdapterCapability}" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
               <Text id="dulche-adapter-status" TextWrapping="Wrap" FontSize="12" AccessibleName="LoRA adapter runtime status" Foreground="{Resource CuiTextSoftBrush}" />
               <Input id="dulche-adapters" Type="Select" HorizontalAlignment="Stretch" AccessibleName="Attached LoRA adapters" />
@@ -201,7 +201,7 @@
               <Button id="dulche-adapter-attach" Content="Attach adapter" HorizontalAlignment="Left" AccentRole="Primary" />
             </Container>
             <Container id="dulche-management" Type="Vertical Stack" CellGap="12" Padding="16" CornerRadius="{Resource CuiCardRadius}" Background="{Resource CuiPanelBrush}" IsVisible="{Binding Manage, fallback=false}" AccessibleName="Advanced model controls">
-              <Text Text="Runtime and recovery" FontSize="18" FontWeight="750" />
+              <Text Text="Runtime and recovery" FontSize="18" FontRole="SectionTitle" />
               <Text id="dulche-route" TextWrapping="Wrap" FontSize="12" AccessibleName="Selected model engine and devices" />
               <Text id="dulche-detail" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
               <Text id="dulche-recovery" TextWrapping="Wrap" FontSize="12" AccessibleName="Observed automatic recovery state" Foreground="{Resource CuiTextSoftBrush}" />
@@ -245,7 +245,7 @@
           </Container>
         </Container>
         <Container id="dulche-catalogue-manager" Type="Vertical Stack" CellGap="12" IsVisible="{Binding CatalogueVisible, fallback=false}" AccessibleName="Dulche catalogue and transfers">
-          <Text Text="Dulche catalogue" FontSize="20" FontWeight="750" />
+          <Text Text="Dulche catalogue" FontSize="20" FontRole="SectionTitle" />
           <Text id="dulche-search-label" Text="Search models" FontSize="12" TextWrapping="Wrap" />
           <Container Type="Wrap" CellGap="8">
             <Input id="dulche-search" Type="Text" PlaceholderText="Model name or repository" AccessibleName="Find local or downloadable models" Width="255" />
@@ -283,7 +283,7 @@
           <Text id="dulche-files-status" Text="{Binding CatalogueFilesStatus}" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
           <Input id="dulche-files" Type="Select" HorizontalAlignment="Stretch" AccessibleName="Repository file" IsVisible="{Binding CatalogueHasFiles, fallback=false}" />
           <Button id="dulche-download" Content="Download selected file" HorizontalAlignment="Left" />
-          <Text Text="Import from this device" FontSize="16" FontWeight="750" Margin="0 8 0 0" />
+          <Text Text="Import from this device" FontSize="16" FontRole="SectionTitle" Margin="0 8 0 0" />
           <Text id="dulche-import-path-label" Text="Model file or directory path" FontSize="12" TextWrapping="Wrap" />
           <Input id="dulche-import-path" Type="Text" PlaceholderText="Absolute file or model directory path" AccessibleName="Local model path" HorizontalAlignment="Stretch" />
           <Text id="dulche-import-base-label" Text="Base model for an adapter (optional)" FontSize="12" TextWrapping="Wrap" />
@@ -291,7 +291,7 @@
             <Input id="dulche-import-base" Type="Text" Width="220" PlaceholderText="Base model for an adapter" AccessibleName="Adapter base model" />
             <Button id="dulche-import" Content="Import local model" />
           </Container>
-          <Text Text="Transfers" FontSize="16" FontWeight="750" Margin="0 8 0 0" />
+          <Text Text="Transfers" FontSize="16" FontRole="SectionTitle" Margin="0 8 0 0" />
           <Text id="dulche-transfers-status" Text="{Binding CatalogueTransfersStatus}" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" />
           <Input id="dulche-jobs" Type="Select" HorizontalAlignment="Stretch" AccessibleName="Model transfers" IsVisible="{Binding CatalogueHasTransfers, fallback=false}" />
           <Container Type="Wrap" CellGap="8">

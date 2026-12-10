@@ -24,6 +24,7 @@ public sealed class SpacesHomeCuiBindings : ICuiWritableBindingContext, ICuiActi
         "spaces.edit-extensions", "spaces.edit-graph", "spaces.edit-details",
         "spaces.new-chat", "spaces.open-conversation", "spaces.open-sidebar-item", "spaces.open-groups", "spaces.open-specialists",
         "spaces.toggle-sidebar", "spaces.toggle-space-switcher", "spaces.toggle-space-overflow",
+        "spaces.toggle-selector-presentation",
         "spaces.close-space-switcher", "spaces.close-space-overflow",
         "spaces.manage", "spaces.open-manager", "spaces.set-conversation-query", "spaces.search-conversations", "spaces.clear-conversation-search"
     };
@@ -164,6 +165,15 @@ public sealed class SpacesHomeCuiBindings : ICuiWritableBindingContext, ICuiActi
             "spaces.sidebarCollapsed" => snapshot.SidebarCollapsed,
             "spaces.sidebarExpanded" => !snapshot.SidebarCollapsed,
             "spaces.spaceSwitcherOpen" => snapshot.SpaceSwitcherOpen,
+            // V7 exclusive Space selector presentation. Sidebar mode renders the icon rail as the
+            // only selector; Dropdown mode renders the title selector as the only selector.
+            "spaces.sidebarSelector" => snapshot.SelectorPresentation == SpacesSelectorPresentation.Sidebar,
+            "spaces.dropdownSelector" => snapshot.SelectorPresentation == SpacesSelectorPresentation.Dropdown,
+            "spaces.selectorModeLabel" => snapshot.SelectorPresentation == SpacesSelectorPresentation.Sidebar
+                ? "Use dropdown Space selector" : "Use sidebar Space selector",
+            "spaces.selectorModeDescription" => snapshot.SelectorPresentation == SpacesSelectorPresentation.Sidebar
+                ? "Switch Spaces from the title dropdown instead of the rail."
+                : "Switch Spaces from the rail instead of the title dropdown.",
             "spaces.spaceOverflowOpen" => snapshot.SpaceOverflowOpen,
             // Manager visibility is presentation-only: the authored space-details management surface
             // shows over a mounted workspace when IsManaging is true, and returns to the SAME mounted
@@ -172,10 +182,17 @@ public sealed class SpacesHomeCuiBindings : ICuiWritableBindingContext, ICuiActi
             "spaces.isManaging" => snapshot.IsManaging,
             "spaces.showWorkspace" => false,
             "spaces.showSummary" => true,
-            "spaces.layoutColumns" => snapshot.SidebarCollapsed ? "60 0 1fr" : "60 232 1fr",
-            "spaces.railPadding" => "7 15",
+            // Dropdown mode omits the Space rail, so its column collapses and the title selector
+            // takes the rail's place above the ordinary contextual sidebar.
+            "spaces.layoutColumns" => snapshot.SelectorPresentation == SpacesSelectorPresentation.Dropdown
+                ? snapshot.SidebarCollapsed ? "0 0 1fr" : "0 232 1fr"
+                : snapshot.SidebarCollapsed ? "60 0 1fr" : "60 232 1fr",
+            // The 60 DIP rail holds a 44 DIP button plus the 12 DIP scrollbar gutter, so the
+            // rail keeps vertical breathing room only; horizontal padding would clip the
+            // authored 44 DIP touch target inside the rail's scroll viewport.
+            "spaces.railPadding" => "0 15",
             "spaces.railGap" => 13,
-            "spaces.railButtonSize" => 43,
+            "spaces.railButtonSize" => 44,
             "spaces.railCornerRadius" => 14,
             "spaces.navRowHeight" => 40,
             "spaces.catalogueCardWidth" => 300,

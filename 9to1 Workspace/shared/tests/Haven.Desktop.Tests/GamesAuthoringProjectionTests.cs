@@ -11,9 +11,10 @@ public sealed class GamesAuthoringProjectionTests
     private static readonly GodotAuthoringTheme Theme = new(new(.05, .05, .05), new(.2, .2, .2), new(.8, .8, .8), new(.2, .5, 1));
     private static GodotSceneDocument Parse(string source, string relative = "level.tscn") => GodotSceneDocument.Parse(Root, relative, source);
     private static GamesAuthoringProjectionResult Project(GodotSceneDocument document,
-        IReadOnlyDictionary<string, string>? textures = null, string? selected = null, GodotAuthoringView view = GodotAuthoringView.TwoD)
+        IReadOnlyDictionary<string, string>? textures = null, string? selected = null, GodotAuthoringView view = GodotAuthoringView.TwoD,
+        GamesAuthoringScriptLiterals? scriptLiterals = null)
         => GamesAuthoringProjection.Build(document, view, "scene_one", 7, 11, new(1280, 720), selected,
-            GodotAuthoringTool.Move, Theme, textures ?? new Dictionary<string, string>());
+            GodotAuthoringTool.Move, Theme, textures ?? new Dictionary<string, string>(), scriptLiterals);
     private static GodotAuthoringState Supported(GodotSceneDocument document, IReadOnlyDictionary<string, string>? textures = null)
     {
         var result = Project(document, textures);
@@ -21,6 +22,48 @@ public sealed class GamesAuthoringProjectionTests
         return Assert.IsType<GodotAuthoringState>(result.State);
     }
     private static GodotAuthoringNode Node(GodotAuthoringState state, string id) => state.Nodes.Single(n => n.Id == id);
+
+    [Fact]
+    public void Exact_typed_saved_script_override_admits_inert_canvas_without_weakening_geometry_checks()
+    {
+        const string source = """
+            [gd_scene format=3]
+            [ext_resource type="Script" path="res://TypedExportFixture.cs" id="script"]
+            [node name="World" type="Node2D"]
+            position = Vector2(100, 50)
+            script = ExtResource("script")
+            Points = 73
+            """;
+        const string scriptCode = """
+            public partial class TypedExportFixture : global::Godot.Node2D
+            {
+                [global::Godot.Export] public int Points { get; set; } = 42;
+            }
+            """;
+        GodotSourceSnapshot Script(string code) => new("TypedExportFixture.cs", code,
+            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(code))).ToLowerInvariant(), false);
+        var original = Parse(source);
+        Assert.False(Project(original).IsSupported);
+        using var evidence = new GamesAuthoringScriptLiterals(original);
+        evidence.Admit(original.GetNode("."), Script(scriptCode));
+        Assert.True(evidence.HasValues);
+        var result = Project(original, scriptLiterals: evidence);
+        Assert.True(result.IsSupported, string.Join(" ", result.Warnings));
+        Assert.Equal(100, Node(result.State!, ".").Transform.Tx);
+        var wire = JsonSerializer.Serialize(result.State);
+        Assert.DoesNotContain("Points", wire);
+        Assert.DoesNotContain("TypedExportFixture", wire);
+        Assert.False(Project(Parse(source.Replace("Points = 73", "Points = 74")), scriptLiterals: evidence).IsSupported);
+        var unsafeGeometry = Parse(source + "\nz_sort_unknown = 1\n");
+        using var geometryEvidence = new GamesAuthoringScriptLiterals(unsafeGeometry);
+        geometryEvidence.Admit(unsafeGeometry.GetNode("."), Script(scriptCode));
+        var refusal = Project(unsafeGeometry, scriptLiterals: geometryEvidence);
+        Assert.False(refusal.IsSupported);
+        Assert.Contains(refusal.Warnings, warning => warning.Contains("z_sort_unknown", StringComparison.Ordinal));
+        using var unqualified = new GamesAuthoringScriptLiterals(original);
+        unqualified.Admit(original.GetNode("."), Script(scriptCode.Replace("global::Godot.Export", "Export")));
+        Assert.False(Project(original, scriptLiterals: unqualified).IsSupported);
+    }
 
     [Fact]
     public void Mixed_canvas_hierarchy_and_generic_Node_breaks_preserve_exact_declared_parents()

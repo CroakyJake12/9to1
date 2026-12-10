@@ -109,7 +109,7 @@ public sealed class GodotEmbeddedLaunchTests
         File.WriteAllText(Path.Combine(fixture.Root, "scenes", "selected scene.tscn"), "[gd_scene format=3]\n");
         var start = GodotProcessRunner.Prepare(fixture.Executable, fixture.Root, GodotLaunchMode.Run,
             sceneRelativePath: "scenes/selected scene.tscn");
-        Assert.Equal(new[] { "--path", fixture.Root, "res://scenes/selected scene.tscn" }, start.ArgumentList);
+        Assert.Equal(new[] { "--headless", "--path", fixture.Root, "res://scenes/selected scene.tscn" }, start.ArgumentList);
     }
 
     [Theory]

@@ -27,19 +27,59 @@ public sealed partial class FilesDeveloperOriginalSourceSelection : IDeveloperPr
             if (selection.Registered is not { } descriptor || descriptor.OriginalActor != actor || !IsIssuedOriginal(capture) ||
                 !_captures.TryGetValue(capture, out var selected) || !ReferenceEquals(selected, selection))
                 throw new UnauthorizedAccessException("The SAME current registered project READ/capture is required for metadata exclusion.");
-            var workspace = descriptor.WorkspaceId;
-            if (_manualMetadataUpdates.ContainsKey(workspace) || _manualPinAcquisitions.Any(run => run.Selection.Registered!.WorkspaceId == workspace) ||
-                _manualExecutions.Any(run => run.Selection.Registered!.WorkspaceId == workspace && run.LivePins.Count != 0))
-                throw new InvalidOperationException("This workspace has an in-flight manual Run start pin or another metadata update. Inspect that original before changing targets.");
-            var reservation = new ManualMetadataUpdate(this, workspace); _manualMetadataUpdates.Add(workspace, reservation); return reservation;
+            return ReserveOriginalManualMetadataUpdate(descriptor.WorkspaceId);
         }
     }
+    private IDisposable ReserveOriginalManualMetadataUpdate(Guid workspace)
+    {
+        if (_retiring || _manualMetadataUpdates.ContainsKey(workspace) ||
+            _manualPinAcquisitions.Any(run => run.Selection.Registered!.WorkspaceId == workspace) ||
+            _manualExecutions.Any(run => run.Selection.Registered!.WorkspaceId == workspace && run.LivePins.Count != 0))
+            throw new InvalidOperationException("This workspace has an in-flight process pin or another metadata update.");
+        var reservation = new ManualMetadataUpdate(this, workspace); _manualMetadataUpdates.Add(workspace, reservation);
+        return reservation;
+    }
+
+    /// <summary>Reserve the actual metadata writer through the same reciprocal process
+    /// exclusions but with only the original registered-document witness. This does not
+    /// walk source files or confer a source write permission.</summary>
+    public Task<IDisposable> AcquireOriginalRegistrationMetadataUpdateAsync(IDeveloperProjectOriginalReadSelection value,
+        IDeveloperProjectOriginalReadAdmission read, AuthenticatedResourceActor actor, CancellationToken token)
+        => Start<IDisposable>(async sources =>
+        {
+            var selection = Require(value);
+            if (selection.Registered is not { } descriptor || descriptor.OriginalActor != actor)
+                throw new UnauthorizedAccessException("The original registered Files project changed.");
+            await RevalidateBody(selection, actor, sources, token).ConfigureAwait(false);
+            await sources.ObserveVoid(() => reads.ValidateOriginalAsync(selection, read, token)).ConfigureAwait(false);
+            var witness = await CaptureRegisteredWitnessAsync(selection, read, sources, token).ConfigureAwait(false);
+            if (witness is null) throw new UnauthorizedAccessException("The original registered Build document is unavailable.");
+            IDisposable? reservation = null;
+            Exception? originalError = null;
+            try
+            {
+                witness.Read.DemandOriginalExecutionBinding();
+                lock (_gate) reservation = ReserveOriginalManualMetadataUpdate(descriptor.WorkspaceId);
+            }
+            catch (Exception error) { originalError = error; }
+            try { await CloseRegisteredDirectoryAsync(witness, null).ConfigureAwait(false); }
+            catch (Exception close)
+            {
+                reservation?.Dispose();
+                if (originalError is not null) throw new AggregateException(originalError, close);
+                throw;
+            }
+            if (originalError is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(originalError).Throw();
+            return reservation ?? throw new InvalidOperationException("No original metadata reservation was retained.");
+        });
+
     private abstract class ManualExecutionBase(Selection selection, IDeveloperProjectOriginalReadAdmission read,
-        IDeveloperProjectOriginalExistingSourceCapture capture, RegisteredWitness witness, string definitionSha256, string purpose)
+        IDeveloperProjectOriginalExistingSourceCapture? capture, RegisteredWitness witness, string definitionSha256, string purpose)
     {
         internal Selection Selection => selection;
         internal IDeveloperProjectOriginalReadAdmission Read => read;
-        internal IDeveloperProjectOriginalExistingSourceCapture Capture => capture;
+        internal IDeveloperProjectOriginalExistingSourceCapture? Capture => capture;
+        internal bool CloseBegun { get; set; }
         internal RegisteredWitness Witness => witness;
         internal ResourceScope Scope { get; } = new("dev.project.console", purpose + ":" + Guid.NewGuid().ToString("D"),
             witness.Read.OriginalWorkspaceDocumentSha256 + ":" + witness.Read.OriginalRegisteredRootFingerprint + ":" + definitionSha256, ResourceAccess.Execute);
@@ -61,21 +101,27 @@ public sealed partial class FilesDeveloperOriginalSourceSelection : IDeveloperPr
         public override string Command => choice.Configuration.Command!;
         public override int TimeoutSeconds => choice.Configuration.TimeoutSeconds ?? 120;
     }
+    private bool IsIssuedManualSource(ManualExecutionBase binding) =>
+        !binding.CloseBegun && IsIssuedOriginal(binding.Selection) && (binding.Capture is { } capture
+            ? IsIssuedOriginal(capture)
+            : binding is ManualGit && binding.Witness.Native.IsIssuedRegisteredOriginalRead(binding.Selection,
+                binding.Witness.ActualCapture, binding.Witness.Read));
+
     private ManualExecutionBase RequireManualBase(ManualExecutionBase binding)
     {
-        lock (_gate) return !_retiring && _manualExecutions.Contains(binding) && IsIssuedOriginal(binding.Capture) && IsIssuedOriginal(binding.Selection)
+        lock (_gate) return !_retiring && _manualExecutions.Contains(binding) && IsIssuedManualSource(binding)
             ? binding : throw new UnauthorizedAccessException("SAME live Files manual process issuance required.");
     }
     private ManualExecution RequireManual(IDeveloperProjectOriginalManualExecutionBinding binding)
     {
         lock (_gate) return !_retiring && binding is ManualExecution original && _manualExecutions.Contains(original) &&
-            IsIssuedOriginal(original.Capture) && IsIssuedOriginal(original.Selection)
+            IsIssuedManualSource(original)
             ? original : throw new UnauthorizedAccessException("SAME live Files manual execution issuance required.");
     }
     public bool IsIssuedOriginalManualExecution(IDeveloperProjectOriginalManualExecutionBinding binding)
     {
         lock (_gate) return !_retiring && binding is ManualExecution original && _manualExecutions.Contains(original) &&
-            IsIssuedOriginal(original.Capture) && IsIssuedOriginal(original.Selection);
+            IsIssuedManualSource(original);
     }
     public Task<IDeveloperProjectOriginalManualExecutionBinding> CaptureOriginalManualExecutionAsync(
         IDeveloperProjectOriginalReadSelection value, IDeveloperProjectOriginalReadAdmission read,
@@ -128,8 +174,8 @@ public sealed partial class FilesDeveloperOriginalSourceSelection : IDeveloperPr
         if (actor != original.OriginalActor) throw new UnauthorizedAccessException("The manual Run actor changed.");
         await RevalidateBody(original.Selection, actor, sources, token).ConfigureAwait(false);
         await sources.ObserveVoid(() => reads.ValidateOriginalAsync(original.Selection, original.Read, token)).ConfigureAwait(false);
-        await RevalidateRegisteredCaptureAsync(original.Selection, original.Capture, sources, token).ConfigureAwait(false);
-        DemandRegisteredCaptureNative(original.Selection, original.Capture);
+        await RevalidateRegisteredCaptureAsync(original.Selection, original.Capture!, sources, token).ConfigureAwait(false);
+        DemandRegisteredCaptureNative(original.Selection, original.Capture!);
         return true;
     });
     public Task<IDeveloperWorkspaceOriginalExecutionCommitPin> AcquireOriginalManualExecutionPinAsync(

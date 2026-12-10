@@ -3,6 +3,7 @@
     <Action name="OpenProject" command="9to1.Stacks.OpenProject" parameter="{Binding project.Target}" />
     <Action name="OpenTab" command="9to1.Stacks.OpenProject" parameter="{Binding tab.Target}" />
     <Action name="SelectDomain" command="9to1.Stacks.SelectDomain" parameter="{Binding domain.Target}" />
+    <Action name="OpenInBuild" command="9to1.Stacks.OpenInBuild" />
     <Action name="SelectFile" command="9to1.Stacks.SelectFile" parameter="{Binding file.Target}" />
     <Action name="ShowConflict" command="9to1.Stacks.ConflictShow" parameter="{Binding proposal.Target}" />
     <Action name="RejectConflict" command="9to1.Stacks.ConflictReject" parameter="{Binding ConflictReviewTarget}" />
@@ -33,8 +34,8 @@
               <Button action="9to1.Stacks.About" content="About" />
             </Container>
             <Text text="{Binding HomePage}" font-size="20" />
-            <Text text="Stacks connects a project's shared source with its Main, Branch, Twig and Leaf development domains. Open a project to inspect inherited source, save your own working changes and commit them." text-wrapping="Wrap" Active="{Binding IsAboutPage}" />
-            <Text text="No authorised projects are connected. Open Stacks from Home to connect your projects." text-wrapping="Wrap" Active="{Binding NoProjects}" />
+            <Text text="Stacks connects a project's shared source with its Main, Branch, Twig and Leaf development domains. Open a project to inspect its source and domains." text-wrapping="Wrap" Active="{Binding IsAboutPage}" />
+            <Text text="No authorised projects are connected. Select a registered project in Files and open it in Stacks." text-wrapping="Wrap" Active="{Binding NoProjects}" />
             <Container Type="Vertical Stack" Active="{Binding IsProjectsPage}" CellGap="6">
               <Text text="Open an authorised project to work with its source and domains." text-wrapping="Wrap" />
               <Repeat source="{Binding Projects}" as="project" key="{Binding project.Key}">
@@ -43,9 +44,10 @@
             </Container>
           </Container>
           <Container Type="Vertical Stack" Active="{Binding IsProject}" CellGap="8">
+            <Text text="Read-only project" Active="{Binding IsBorrowedReadOnly}" />
             <Text text="{Binding DomainLabel}" font-size="18" />
             <Text name="StacksActiveDomain" text="{Binding ActiveDomainLabel}" text-wrapping="Wrap" />
-            <Button name="StacksSetActive" action="9to1.Stacks.SetActive" content="Set selected domain active" />
+            <Button name="StacksSetActive" action="9to1.Stacks.SetActive" content="Set selected domain active" Active="{Binding ShowsAuthoring}" Interactive="{Binding CanSetActiveDomain}" />
             <Text text="{Binding Counts}" text-wrapping="Wrap" />
             <Text text="{Binding Conflicts}" />
             <Container Type="Vertical Stack" CellGap="8" Active="{Binding HasConflictProposals}">
@@ -73,12 +75,12 @@
                   <Text Text="Proposed resolution" FontWeight="SemiBold" />
                   <Text Text="{Binding ConflictReviewProposed}" TextWrapping="Wrap" />
                 </Container>
-                <Container Type="Wrap" CellGap="8">
+                <Container Type="Wrap" CellGap="8" Active="{Binding ShowsAuthoring}">
                   <Button name="StacksRejectConflict" action="RejectConflict" content="Reject" Interactive="{Binding CanRejectConflictProposal}" />
                   <Button name="StacksAcceptConflict" action="AcceptConflict" content="Accept without Merging" Interactive="{Binding CanAcceptConflictProposal}" />
                   <Button name="StacksMergeConflict" action="MergeConflict" content="Accept and Merge" Interactive="{Binding CanAcceptConflictProposal}" />
-                  <Button name="StacksCloseConflict" action="9to1.Stacks.ConflictClose" content="Close review" />
                 </Container>
+                <Button name="StacksCloseConflict" action="9to1.Stacks.ConflictClose" content="Close review" />
               </Container>
             </Container>
             <Text text="{Binding DomainPageLabel}" />
@@ -93,10 +95,10 @@
               <Button action="9to1.Stacks.PreviousDomains" content="Previous domains" />
               <Button action="9to1.Stacks.NextDomains" content="Next domains" />
             </Container>
-            <Input name="StacksDomainName" accessible-name="Domain name" Type="Text" Value="{Binding DomainName, mode=TwoWay}" />
-            <Container Type="Horizontal Stack" CellGap="6">
-              <Button name="StacksCreateDomain" action="9to1.Stacks.CreateDomain" content="Create child domain" />
-              <Button name="StacksRenameDomain" action="9to1.Stacks.RenameDomain" content="Rename selected domain" />
+            <Input Active="{Binding ShowsAuthoring}" name="StacksDomainName" accessible-name="Domain name" Type="Text" Value="{Binding DomainName, mode=TwoWay}" />
+            <Container Type="Horizontal Stack" CellGap="6" Active="{Binding ShowsAuthoring}">
+              <Button name="StacksCreateDomain" action="9to1.Stacks.CreateDomain" content="Create child domain" Interactive="{Binding CanCreateDomain}" />
+              <Button name="StacksRenameDomain" action="9to1.Stacks.RenameDomain" content="Rename selected domain" Interactive="{Binding CanRenameDomain}" />
             </Container>
             <Input name="StacksFileFilter" accessible-name="Filter source paths" Type="Text" Value="{Binding FileFilter, mode=TwoWay}" />
             <Text text="{Binding FilePageLabel}" />
@@ -110,14 +112,19 @@
             <Container Type="Horizontal Stack" CellGap="6">
               <Button action="9to1.Stacks.PreviousFiles" content="Previous files" />
               <Button action="9to1.Stacks.NextFiles" content="Next files" />
-              <Button name="StacksNewTextFile" action="9to1.Stacks.NewTextFile" content="New text file" />
+              <Button name="StacksNewTextFile" action="9to1.Stacks.NewTextFile" content="New text file" Active="{Binding ShowsAuthoring}" Interactive="{Binding CanNewTextFile}" />
             </Container>
-            <Input name="StacksSourcePath" accessible-name="Source path" Type="Text" Value="{Binding SourcePath, mode=TwoWay}" />
+            <Input Active="{Binding ShowsAuthoring}" name="StacksSourcePath" accessible-name="Source path" Type="Text" Value="{Binding SourcePath, mode=TwoWay}" />
             <Text text="{Binding SourceDescription}" text-wrapping="Wrap" />
-            <Input name="StacksSourceEditor" min-height="160" accessible-name="Effective source text" Type="Text" Value="{Binding SourceText, mode=TwoWay}" Multiline="True" Interactive="{Binding CanEditText}" />
-            <Container Type="Horizontal Stack" CellGap="6">
-              <Button name="StacksApplyText" action="9to1.Stacks.ApplyText" content="Save working change" />
-              <Button name="StacksDiscardDraft" action="9to1.Stacks.DiscardDraft" content="Discard pending text" />
+            <Container Type="Vertical Stack" Active="{Binding IsBorrowedReadOnly}">
+              <Text text="{Binding SourcePath}" Active="{Binding HasSelectedSource}" />
+              <Button action="OpenInBuild" content="Open in Build" Active="{Binding CanOfferBuildRead}" Interactive="{Binding CanOpenInBuild}" />
+              <Text text="{Binding SourceText}" text-wrapping="Wrap" AccessibleName="Effective source text" Active="{Binding HasSelectedSource}" />
+            </Container>
+            <Input Active="{Binding ShowsAuthoring}" name="StacksSourceEditor" min-height="160" accessible-name="Effective source text" Type="Text" Value="{Binding SourceText, mode=TwoWay}" Multiline="True" Interactive="{Binding CanEditText}" />
+            <Container Type="Horizontal Stack" CellGap="6" Active="{Binding ShowsAuthoring}">
+              <Button name="StacksApplyText" action="9to1.Stacks.ApplyText" content="Save working change" Interactive="{Binding CanApply}" />
+              <Button name="StacksDiscardDraft" action="9to1.Stacks.DiscardDraft" content="Discard pending text" Interactive="{Binding HasDraft}" />
             </Container>
             <Text text="{Binding DiffPageLabel}" />
             <Container Type="Grid" ColumnSizes="40 1fr 40 1fr">
@@ -141,8 +148,8 @@
             </Container>
             <Button name="StacksPreviewPromotion" action="9to1.Stacks.PreviewPromotion" content="Compare committed changes with parent" Interactive="{Binding CanPreviewPromotion}" />
             <Text text="{Binding PromotionSummary}" text-wrapping="Wrap" accessible-name="Read-only source and parent revision comparison" />
-            <Input name="StacksCommitMessage" accessible-name="Commit message" Type="Text" Value="{Binding CommitMessage, mode=TwoWay}" />
-            <Button name="StacksCommit" action="9to1.Stacks.Commit" content="Commit working changes" />
+            <Input Active="{Binding ShowsAuthoring}" name="StacksCommitMessage" accessible-name="Commit message" Type="Text" Value="{Binding CommitMessage, mode=TwoWay}" />
+            <Button name="StacksCommit" action="9to1.Stacks.Commit" content="Commit working changes" Active="{Binding ShowsAuthoring}" Interactive="{Binding CanCommit}" />
           </Container>
         </Container>
       </Container>

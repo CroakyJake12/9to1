@@ -29,6 +29,10 @@ public sealed class StackManifest
     public List<StackSyncCheckpoint> SyncCheckpoints { get; set; } = [];
     public List<string> RetainedObjectIds { get; set; } = [];
     public string? ManagedDependencyCommitId { get; set; }
+    /// <summary>Optional explicit physical branch links. Virtual-only projects have no links and
+    /// retain the ordinary virtual source route. These records are identity only.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<StackPhysicalBuildWorktreeLink>? PhysicalBuildWorktreeLinks { get; set; }
 }
 
 public sealed class StackDomainRecord
@@ -70,7 +74,7 @@ public interface IStackProjectStore
 /// <summary>
 /// A durable Files-backed Stack manifest store. Metadata is written atomically and the managed layout is validated on every open.
 /// </summary>
-public sealed partial class JsonFileStackProjectStore : IStackOriginalSourceProjectStore
+public sealed partial class JsonFileStackProjectStore : IStackBorrowedOriginalSourceProjectStore
 {
     public const string ManifestRelativePath = ".branches/stack.manifest.json";
     public const string RootsRelativePath = ".roots/roots.json";
@@ -257,6 +261,14 @@ public sealed partial class JsonFileStackProjectStore : IStackOriginalSourceProj
         {
             throw new StackFailureException(StackFailureCode.SourceCorrupt, "The Stack manifest does not contain a valid project and main domain identity.", ManifestRelativePath, recoverable: true);
         }
+
+        if (manifest.PhysicalBuildWorktreeLinks is { } physicalLinks &&
+            (physicalLinks.Any(link => link is null || !link.IsValidForProject(manifest.ProjectId) ||
+                link.StackBranchId == manifest.MainDomainId) ||
+            physicalLinks.Select(link => link.StackBranchId).Distinct().Count() != physicalLinks.Count ||
+                physicalLinks.Select(link => (link.BuildWorkspaceId, link.BuildRootId)).Distinct().Count() != physicalLinks.Count))
+            throw new StackFailureException(StackFailureCode.SourceCorrupt,
+                "The original Stacks project has an invalid or ambiguous physical worktree link.", ManifestRelativePath, recoverable: true);
 
         StackDomainRecord[] mains = manifest.Domains.Where(static domain => domain.Kind == StackDomainKind.Main).ToArray();
         if (mains.Length != 1 || mains[0].Id != manifest.MainDomainId || mains[0].ParentId is not null)

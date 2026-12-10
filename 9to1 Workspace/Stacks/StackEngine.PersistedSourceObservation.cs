@@ -28,6 +28,14 @@ public sealed class StackPersistedSourceObservation
     public long RevisionSequence { get; }
     private readonly StackEffectiveTreeSnapshot _tree;
     public Guid DomainId => _tree.DomainId;
+    public Guid RevisionId => _tree.RevisionId;
+
+    /// <summary>Metadata only: tests membership without copying any source bytes.</summary>
+    public bool ContainsEffectiveFile(string selectedPath) => _tree.Files.ContainsKey(selectedPath);
+
+    /// <summary>Detached copy of one effective source file; never reads the physical backing folder.</summary>
+    public StackResource? CopyEffectiveFile(string selectedPath)
+        => _tree.Files.TryGetValue(selectedPath, out var file) ? file.Copy() : null;
     public StackEffectiveTreeSnapshot Tree => new(_tree.DomainId, _tree.RevisionId,
         _tree.Files.ToDictionary(pair => pair.Key, pair => pair.Value.Copy(), StringComparer.OrdinalIgnoreCase));
 
@@ -91,6 +99,12 @@ public sealed partial class StackEngine
         => ObservePersistedAsync(expectedProjectId, domainId, false, actor,
             static (_, _, source) => source, cancellationToken);
 
+    /// <summary>Read through an existing fenced original without creating anything. Requires separate Home/Files admission.</summary>
+    public Task<StackPersistedSourceObservation> ObserveBorrowedPersistedSourceAsync(
+        Guid expectedProjectId, Guid domainId, StackActor actor, CancellationToken cancellationToken = default)
+        => ObservePersistedAsync(expectedProjectId, domainId, false, actor,
+            static (_, _, source) => source, cancellationToken, borrowed: true);
+
     /// <summary>
     /// Observe the project catalogue identity, lineage, selected domain, changes and conflict rows
     /// from the SAME original stored source. A null preferred domain opens the persisted active
@@ -119,18 +133,23 @@ public sealed partial class StackEngine
     private async Task<T> ObservePersistedAsync<T>(Guid? expectedProjectId, Guid? preferredDomainId,
         bool fallbackToActive, StackActor actor,
         Func<StackManifest, StackDomainRecord, StackPersistedSourceObservation, T> project,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, bool borrowed = false)
     {
         var target = preferredDomainId?.ToString("D") ?? "project";
         Demand(actor, StackCapability.ViewSource, target);
         if (_store is not IStackOriginalSourceProjectStore original)
             throw Failure(StackFailureCode.CapabilityUnavailable, "This store cannot issue a full-source observation.", target);
+        var borrowedStore = original as IStackBorrowedOriginalSourceProjectStore;
+        if (borrowed && borrowedStore is null)
+            throw Failure(StackFailureCode.CapabilityUnavailable, "This store cannot borrow the existing original source fence.", target);
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             Demand(actor, StackCapability.ViewSource, target);
             // Independent read receipt: never refresh the mutation cache while observing.
-            var loaded = await original.LoadOriginalAsync(cancellationToken).ConfigureAwait(false);
+            var loaded = borrowed
+                ? await borrowedStore!.LoadBorrowedOriginalAsync(cancellationToken).ConfigureAwait(false)
+                : await original.LoadOriginalAsync(cancellationToken).ConfigureAwait(false);
             var state = loaded.Manifest;
             ValidateProjectState(state);
             if (expectedProjectId is Guid expected && state.ProjectId != expected)

@@ -3,7 +3,7 @@
     <Page id="train-page" Role="main" AccessibleName="Train" OwnsBackdrop="True" Background="{Resource CuiWorkspaceBrush}">
       <Container Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" CellGap="18" Padding="{Binding Train.Padding}">
         <Container Type="Vertical Stack" CellGap="6">
-          <Text Text="TRAIN" FontSize="11" FontWeight="700" Foreground="{Resource CuiTextSoftBrush}" />
+          <Text Text="TRAIN" FontSize="11" FontRole="SectionLabel" Foreground="{Resource CuiTextSoftBrush}" />
           <Text id="train-heading" FontSize="30" FontRole="PageTitle" TextWrapping="Wrap" />
           <Text id="train-subtitle" FontSize="14" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
           <Container Type="Wrap" CellGap="8">
@@ -57,23 +57,23 @@
           </Container>
           <Container Type="Grid" ColumnSizes="{Binding Train.Columns}" RowSizes="{Binding Train.Rows}" CellGap="16">
             <Container Type="Vertical Stack" CellGap="9" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}">
-              <Text Text="Start with an exact target" FontSize="20" FontWeight="700" TextWrapping="Wrap" />
+              <Text Text="Start with an exact target" FontSize="20" FontRole="SectionTitle" TextWrapping="Wrap" />
               <Text Text="Use Setup to save your objective, instructions, mentor, independent reviewer, data and device limits. Start run captures that revision." TextWrapping="Wrap" />
             </Container>
             <Container Type="Vertical Stack" Column="{Binding Train.RightColumn}" Row="{Binding Train.RightRow}" CellGap="9" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}">
-              <Text Text="Evaluate before promotion" FontSize="20" FontWeight="700" TextWrapping="Wrap" />
+              <Text Text="Evaluate before promotion" FontSize="20" FontRole="SectionTitle" TextWrapping="Wrap" />
               <Text Text="A training result stays a candidate until independent held-out evaluation and the declared serving gates pass. Inspect Candidate and Checkpoints for retained evidence." TextWrapping="Wrap" />
             </Container>
           </Container>
           <Container Type="Vertical Stack" CellGap="10" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}">
-            <Text Text="Recent work" FontSize="20" FontWeight="700" />
+            <Text Text="Recent work" FontSize="20" FontRole="SectionTitle" />
             <Text id="train-recent" TextWrapping="Wrap" />
           </Container>
         </Container>
         <Container Type="Vertical Stack" CellGap="16" IsVisible="{Binding Train.Setup}">
           <Container id="train-setup-columns" Type="Grid" ColumnSizes="{Binding Train.Columns}" RowSizes="{Binding Train.Rows}" CellGap="16">
             <Container id="train-target-card" Type="Vertical Stack" CellGap="10" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}">
-              <Text Text="Target &amp; independent review" FontSize="20" FontWeight="700" TextWrapping="Wrap" />
+              <Text Text="Target &amp; independent review" FontSize="20" FontRole="SectionTitle" TextWrapping="Wrap" />
               <Text Text="Workflow · Fine-tuning" FontWeight="700" />
               <Text Text="Training objective" />
               <Input id="train-objective" Type="Text" AccessibleName="Training objective" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="90" MaxHeight="220" />
@@ -98,7 +98,7 @@
               <Text id="train-readiness" AccessibleName="Training backend readiness" TextWrapping="Wrap" FontSize="12" />
             </Container>
             <Container id="train-data-card" Type="Vertical Stack" Column="{Binding Train.RightColumn}" Row="{Binding Train.RightRow}" CellGap="10" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}">
-              <Text Text="Eligible data" FontSize="20" FontWeight="700" />
+              <Text Text="Eligible data" FontSize="20" FontRole="SectionTitle" />
               <Text Text="Provide an existing dataset optionally, or let the mentor prepare candidate data from your objective. Existing data stays intact." TextWrapping="Wrap" />
               <Container Type="Wrap" CellGap="8">
                 <Button id="train-choose-data" Content="Choose dataset…" AccessibleName="Choose existing training dataset" />
@@ -117,7 +117,7 @@
             </Container>
           </Container>
           <Container Type="Vertical Stack" CellGap="12" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}">
-            <Text Text="Device allocation &amp; limits" FontSize="20" FontWeight="700" TextWrapping="Wrap" />
+            <Text Text="Device allocation &amp; limits" FontSize="20" FontRole="SectionTitle" TextWrapping="Wrap" />
             <Text Text="Choose discovered devices. Combining devices does not pool their memory; the selected backend must support the exact workload distribution." TextWrapping="Wrap" />
             <Container Type="Grid" ColumnSizes="{Binding Train.Columns}" RowSizes="{Binding Train.Rows}" CellGap="16">
               <Container Type="Vertical Stack" CellGap="8">
@@ -152,22 +152,22 @@
         <Container Type="Vertical Stack" CellGap="16" IsVisible="{Binding Train.Run}">
           <Container id="train-run-columns" Type="Grid" ColumnSizes="{Binding Train.Columns}" RowSizes="{Binding Train.Rows}" CellGap="16">
             <Container Type="Vertical Stack" CellGap="12" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}">
-              <Text Text="Run progress" FontSize="20" FontWeight="700" />
+              <Text Text="Run progress" FontSize="20" FontRole="SectionTitle" />
               <Text id="train-progress" AccessibleName="Training run progress" TextWrapping="Wrap" />
               <Button id="train-admit" Content="Admit verified candidate" AccessibleName="Admit exact verified training candidate" />
             </Container>
             <Container Type="Vertical Stack" Column="{Binding Train.RightColumn}" Row="{Binding Train.RightRow}" CellGap="12" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}">
-              <Text Text="Captured configuration" FontSize="20" FontWeight="700" />
+              <Text Text="Captured configuration" FontSize="20" FontRole="SectionTitle" />
               <Text id="train-captured" AccessibleName="Captured training configuration" TextWrapping="Wrap" />
             </Container>
           </Container>
           <Container Type="Vertical Stack" CellGap="12" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}">
-            <Text Text="Run history" FontSize="20" FontWeight="700" />
+            <Text Text="Run history" FontSize="20" FontRole="SectionTitle" />
             <Text id="train-history" AccessibleName="Training run history" TextWrapping="Wrap" />
           </Container>
         </Container>
         <Container Type="Vertical Stack" CellGap="12" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" IsVisible="{Binding Train.Detail}">
-          <Text id="train-detail-heading" FontSize="20" FontWeight="700" />
+          <Text id="train-detail-heading" FontSize="20" FontRole="SectionTitle" />
           <Text id="train-detail-body" AccessibleName="Training evidence detail" TextWrapping="Wrap" />
           <Button id="train-verify-candidate" Content="Verify candidate bytes" AccessibleName="Verify prepared dataset bytes" IsVisible="{Binding Train.ShowCandidateCheck}" HorizontalAlignment="Left" />
           <Button id="train-retry-gate" Content="Retry retained gate" AccessibleName="Retry retained training evaluation gate" IsVisible="{Binding Train.ShowRetryGate}" HorizontalAlignment="Left" />

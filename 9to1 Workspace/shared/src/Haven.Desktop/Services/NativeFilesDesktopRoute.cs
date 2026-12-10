@@ -29,7 +29,9 @@ internal sealed partial class NativeFilesDesktopRoute : IAsyncDisposable
     private readonly FilesCompatibilityPackageOpenCoordinator? _packages;
     private readonly OriginalReadiness _readiness;
     private readonly CuiThemePreferenceContext? _interfaceTheme;
+    private readonly Func<string, CancellationToken, Task>? _presentCreateFolderReview;
     private readonly Func<FilesNativeBrowserService, AuthenticatedResourceActor, IFilesNativeBoardOpenHost?>? _boardHost;
+    private readonly Func<FilesNativeBrowserService, AuthenticatedResourceActor, IFilesNativeStackOpenHost?>? _stackHost;
     private readonly object _sync = new();
     private Task<FilesNativeBrowserSurface>? _open;
     private Task? _close;
@@ -42,11 +44,15 @@ internal sealed partial class NativeFilesDesktopRoute : IAsyncDisposable
     private NativeFilesDesktopRoute(IServiceProvider provider, IHomeNativeStartupSession startup,
         CancellationToken originalConnectionLifetime, CancellationToken originalWindowLifetime,
         CuiThemePreferenceContext? interfaceTheme,
-        Func<FilesNativeBrowserService, AuthenticatedResourceActor, IFilesNativeBoardOpenHost?>? boardHost)
+        Func<FilesNativeBrowserService, AuthenticatedResourceActor, IFilesNativeBoardOpenHost?>? boardHost,
+        Func<string, CancellationToken, Task>? presentCreateFolderReview = null,
+        Func<FilesNativeBrowserService, AuthenticatedResourceActor, IFilesNativeStackOpenHost?>? stackHost = null)
     {
         _originalProvider = provider; _originalStartup = startup;
         _interfaceTheme = interfaceTheme;
         _boardHost = boardHost;
+        _stackHost = stackHost;
+        _presentCreateFolderReview = presentCreateFolderReview;
         _originalConnectionLifetime = originalConnectionLifetime;
         _profiles = provider.GetRequiredService<HomeLocalProfileIdentity>();
         _actors = provider.GetRequiredService<IAuthenticatedResourceActorSource>();
@@ -98,20 +104,24 @@ internal sealed partial class NativeFilesDesktopRoute : IAsyncDisposable
     internal static NativeFilesDesktopRoute BindOriginalSameProcess(IServiceProvider originalHomeProvider,
         HomeNativeWindowsComposition sameHome, CancellationToken originalAppLifetime,
         CancellationToken originalWindowLifetime, CuiThemePreferenceContext? interfaceTheme = null,
-        Func<FilesNativeBrowserService, AuthenticatedResourceActor, IFilesNativeBoardOpenHost?>? boardHost = null)
+        Func<FilesNativeBrowserService, AuthenticatedResourceActor, IFilesNativeBoardOpenHost?>? boardHost = null,
+        Func<string, CancellationToken, Task>? presentCreateFolderReview = null,
+        Func<FilesNativeBrowserService, AuthenticatedResourceActor, IFilesNativeStackOpenHost?>? stackHost = null)
     {
         WindowsHomeSameProcessRuntimeObservation.DemandOriginalBinding(originalHomeProvider, sameHome);
         originalAppLifetime.ThrowIfCancellationRequested(); originalWindowLifetime.ThrowIfCancellationRequested();
         if (!originalAppLifetime.CanBeCanceled || !originalWindowLifetime.CanBeCanceled)
             throw new ArgumentException("Retain the actual App and native window work lifetimes.");
-        return new(originalHomeProvider, sameHome, originalAppLifetime, originalWindowLifetime, interfaceTheme, boardHost);
+        return new(originalHomeProvider, sameHome, originalAppLifetime, originalWindowLifetime, interfaceTheme, boardHost, presentCreateFolderReview, stackHost);
     }
 
     private NativeFilesDesktopRoute(IServiceProvider provider, HomeNativeWindowsComposition sameHome,
         CancellationToken originalAppLifetime, CancellationToken originalWindowLifetime,
         CuiThemePreferenceContext? interfaceTheme,
-        Func<FilesNativeBrowserService, AuthenticatedResourceActor, IFilesNativeBoardOpenHost?>? boardHost)
-        : this(provider, (IHomeNativeStartupSession)null!, originalAppLifetime, originalWindowLifetime, interfaceTheme, boardHost)
+        Func<FilesNativeBrowserService, AuthenticatedResourceActor, IFilesNativeBoardOpenHost?>? boardHost,
+        Func<string, CancellationToken, Task>? presentCreateFolderReview,
+        Func<FilesNativeBrowserService, AuthenticatedResourceActor, IFilesNativeStackOpenHost?>? stackHost)
+        : this(provider, (IHomeNativeStartupSession)null!, originalAppLifetime, originalWindowLifetime, interfaceTheme, boardHost, presentCreateFolderReview, stackHost)
     {
         // No installed startup is fabricated. Only the distinct same-process branch
         // below can read this route's real process-owned Home runtime.
@@ -188,7 +198,8 @@ internal sealed partial class NativeFilesDesktopRoute : IAsyncDisposable
         try
         {
             candidate = new(_browser, _packages, actor, _readiness, _windowLifetime.Token,
-                interfaceTheme: _interfaceTheme, boards: _boardHost?.Invoke(_browser, actor));
+                interfaceTheme: _interfaceTheme, boards: _boardHost?.Invoke(_browser, actor),
+                presentCreateFolderReview: _presentCreateFolderReview, stacks: _stackHost?.Invoke(_browser, actor));
             await candidate.InitializeAsync(token.Token);
             await RequireReadyAsync(token.Token);
             await candidate.RevalidateOriginalOwnerAsync(token.Token);

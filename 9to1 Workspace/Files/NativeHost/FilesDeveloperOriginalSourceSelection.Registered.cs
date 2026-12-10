@@ -29,7 +29,15 @@ public sealed partial class FilesDeveloperOriginalSourceSelection
         public string OriginalRegistrationStatePath => registration.StatePath;
         public string OriginalRegistrationStateJson => registration.StateJson;
         public string OriginalSelectedRegistrationJson { get; } = RegisteredSerialize(registration.Binding);
-        public string? ExpectedWorkspaceDocumentSha256 => null;
+        public DeveloperRootPublication? OriginalRootPublication => registration.RootPublication;
+        public string? ExactSelectedStagedRootRowJson => registration.ExactStagedRootRowJson;
+        public bool ReadsFirstPublishedGitSuccessor => OriginalRootPublication is not null &&
+            WorkspaceRevision == 2 && ProjectRevision == 2 && project.Repository is { ProviderId: "git" } repo &&
+            repo.RootId == RootId && repo.BindingId == "native-git-root:" + RootId.ToString("N") &&
+            repo.CanonicalRepositoryId is { Length: 75 } id && id.StartsWith("native-git:", StringComparison.Ordinal) &&
+            id["native-git:".Length..].All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
+        public string? ExpectedWorkspaceDocumentSha256 =>
+            ReadsFirstPublishedGitSuccessor ? null : OriginalRootPublication?.WorkspaceStageSha256;
         public string? ExpectedRegisteredRootFingerprint => null;
         public string ExactSelectedProjectJson { get; } = RegisteredSerialize(project.Project);
         public string ExactSelectedRootJson { get; } = RegisteredSerialize(project.Root);
@@ -56,9 +64,12 @@ public sealed partial class FilesDeveloperOriginalSourceSelection
         if (project.Root.Location != registration.Binding.DirectoryPath)
             throw new UnauthorizedAccessException("The exact saved root does not name the SAME registered project root.");
         lock (_gate) if (_selections.Count >= 128) throw new InvalidOperationException("Original project selections are full; no physical root was opened.");
+        var descriptor = new RegisteredDescriptor(store, project, workspace, registration);
+        if (descriptor.OriginalRootPublication is not null && !descriptor.ReadsFirstPublishedGitSuccessor &&
+            (descriptor.WorkspaceRevision != 1 || descriptor.ProjectRevision != 1 || descriptor.RepositoryBindingId is not null))
+            throw new UnauthorizedAccessException("The saved project is not the original registration or its supported Git enrollment.");
         var root = await sources.Observe(() => _physical.OpenOriginalSelectionAsync(workspace.Configuration.RootDirectory,
             registration.Binding.DirectoryPath, token)).ConfigureAwait(false);
-        var descriptor = new RegisteredDescriptor(store, project, workspace, registration);
         var selection = new Selection(this, workspace, root, descriptor);
         lock (_gate) _selections.Add(selection);
         selection.Check = await sources.Observe(() => workspaces.CaptureOriginalReadCheckAsync(workspace,
@@ -101,12 +112,16 @@ public sealed partial class FilesDeveloperOriginalSourceSelection
     }
 
     private static string RegisteredSerialize<T>(T value) => JsonSerializer.Serialize(value, RegisteredJson);
-    private static string RegisteredScopeRevision(NativeFilesWorkspace workspace, RegisteredDescriptor descriptor)
+    private static string RegisteredScopeRevision(NativeFilesWorkspace workspace, RegisteredDescriptor descriptor, string? directoryIdentity)
         => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
         {
-            workspace.Configuration, workspace.Actor, descriptor.ExactProjectReferenceJson,
+            // This is durable folder identity, not the execution session. Actual
+            // READ authorization still verifies the complete freshly issued actor.
+            workspace.Configuration, workspace.Actor.ActorId, workspace.Actor.ProfileId, directoryIdentity,
+            descriptor.ExactProjectReferenceJson,
             descriptor.OriginalRegistrationStatePath, descriptor.OriginalRegistrationStateJson,
-            descriptor.OriginalSelectedRegistrationJson, descriptor.ExactSelectedProjectJson,
+            descriptor.OriginalSelectedRegistrationJson, descriptor.OriginalRootPublication, descriptor.ExactSelectedStagedRootRowJson,
+            descriptor.ExactSelectedProjectJson,
             descriptor.ExactSelectedRootJson, descriptor.ExactSelectedRepositoryJson
         }, RegisteredJson))).ToLowerInvariant();
 
@@ -129,7 +144,9 @@ public sealed partial class FilesDeveloperOriginalSourceSelection
             throw new UnauthorizedAccessException("The SAME saved store or registered project actor changed.");
         var current = await ObserveRegisteredProjectAsync(selection.Workspace, descriptor.ProjectId, sources, token).ConfigureAwait(false);
         if (current.Binding != descriptor.Registration.Binding || current.StatePath != descriptor.OriginalRegistrationStatePath ||
-            current.StateJson != descriptor.OriginalRegistrationStateJson)
+            current.StateJson != descriptor.OriginalRegistrationStateJson ||
+            current.RootPublication != descriptor.OriginalRootPublication ||
+            current.ExactStagedRootRowJson != descriptor.ExactSelectedStagedRootRowJson)
             throw new UnauthorizedAccessException("The actual saved project's Files registration changed.");
     }
 
@@ -137,6 +154,11 @@ public sealed partial class FilesDeveloperOriginalSourceSelection
         => Require(selection).Registered ?? throw new UnauthorizedAccessException("A SAME privately issued registered saved-project selection is required.");
     public bool IsIssuedOriginalRegisteredDescriptor(IDeveloperProjectOriginalReadSelection value, IDeveloperOriginalRegisteredProjectDescriptor descriptor)
         => value is Selection selection && IsIssuedOriginal(selection) && selection.Registered is not null && ReferenceEquals(selection.Registered, descriptor);
+    public bool HasOriginalRegisteredReadTrustIdentity(IDeveloperProjectOriginalReadSelection value,
+        IDeveloperOriginalRegisteredProjectDescriptor descriptor) =>
+        value is Selection { Root.OriginalStableDirectoryIdentity: { Length: > 0 } } &&
+        IsIssuedOriginalRegisteredDescriptor(value, descriptor);
+
     public void DemandExternalOriginalRegisteredJoin() => DemandExternalOriginalReadSelectionJoin();
     public Task RevalidateOriginalRegisteredWithinSourceAsync(IDeveloperProjectOriginalReadSelection value, AuthenticatedResourceActor actor,
         Action<Action> scope, Action<Task> retain, CancellationToken token)

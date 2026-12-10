@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Haven.Application;
 
@@ -21,6 +22,9 @@ public sealed record DeveloperProjectSetupIntent(
     public DeveloperProjectSetupMode Mode { get; init; }
     // Metadata only. The SAME private source issuer must prove actual configured-root confinement.
     public string? OriginalExistingProjectRoot { get; init; }
+    // Do not change the serialized preimage/digest of persisted copy or manifest registrations.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DeveloperProjectSetupRootIdentity? OriginalRootIdentity { get; init; }
     public const int MaximumFiles = 64;
     public const int MaximumFolders = 64;
     public const int MaximumSteps = 512;
@@ -38,6 +42,10 @@ public sealed record DeveloperProjectSetupIntent(
         if (!Guid.TryParse(OriginalDestinationFolderRevision, out var revision) || revision == Guid.Empty ||
             !IsHash(OriginalFilesConfigurationDigest) || !IsHash(OriginalSourceDigest) || string.IsNullOrWhiteSpace(OriginalSourceCaptureReference))
             return "Original source capture, Files configuration and destination revision are required.";
+        if (Mode == DeveloperProjectSetupMode.RegisterExistingRootOnly)
+            return ValidateRootOnly();
+        if (OriginalRootIdentity is not null)
+            return "Only a distinct root-only existing-project intent may retain native root identity metadata.";
         if (!SafeName(ProjectName) || Files.IsDefault || Files.Length > MaximumFiles ||
             (Files.Length == 0 && Mode != DeveloperProjectSetupMode.RegisterExisting) || Folders.IsDefault || Folders.Length > MaximumFolders ||
             Steps.IsDefaultOrEmpty || Steps.Length > MaximumSteps)
@@ -113,6 +121,46 @@ public sealed record DeveloperProjectSetupIntent(
             return "The once-created step plan must cover the exact resources in deterministic parent-first order.";
         return null;
     }
+    private string? ValidateRootOnly()
+    {
+        if (!SafeName(ProjectName) || ExpectedWorkspaceRevision != 0 ||
+            new[] { SetupId, WorkspaceId, ProjectId, RootId, ProjectFolderId, OriginalDestinationFolderId }.Distinct().Count() != 6 ||
+            Folders.IsDefault || Files.IsDefault || !Folders.IsEmpty || !Files.IsEmpty)
+            return "A root-only registration records one new workspace and root, without child or file effects.";
+
+        if (OriginalRootIdentity is not { Algorithm: DeveloperProjectSetupRootIdentity.LinuxStatxBirthV1 } identity ||
+            !IsCanonicalHash(identity.Sha256) || !IsCanonicalHash(OriginalSourceDigest) ||
+            !SafeOriginalRoot(OriginalExistingProjectRoot) ||
+            !DeveloperProjectSetupRootIdentity.IsRootReadReference(OriginalSourceCaptureReference))
+            return "Retain the canonical existing root, exact root READ receipt digest and persisted native identity.";
+
+        if (Steps.IsDefault || Steps.Length != 4 ||
+            Steps.Any(step => step is null || step.StepId == Guid.Empty || step.FileId is not null || step.FolderId != ProjectFolderId) ||
+            Steps.Select(step => step.StepId).Distinct().Count() != Steps.Length ||
+            !Steps.Select(step => step.Kind).SequenceEqual(new[]
+            {
+                DeveloperProjectSetupStepKind.RecordRootOnlyProjectFolder,
+                DeveloperProjectSetupStepKind.ObserveRootOnlyExistingDirectory,
+                DeveloperProjectSetupStepKind.BindRootOnlyProjectFolder,
+                DeveloperProjectSetupStepKind.SaveRootOnlyDevWorkspace
+            }))
+            return "A root-only setup requires exactly the four ordered, distinct existing-root metadata steps.";
+        return null;
+    }
+    private static bool SafeOriginalRoot(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value) || value.Length > 2048 || value.Any(char.IsControl) || !Path.IsPathFullyQualified(value))
+            return false;
+        try
+        {
+            var canonical = Path.TrimEndingDirectorySeparator(Path.GetFullPath(value));
+            return StringComparer.Ordinal.Equals(canonical, value) && canonical != Path.GetPathRoot(canonical);
+        }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException or IOException)
+        { return false; }
+    }
+    private static bool IsCanonicalHash(string? value) =>
+        value is { Length: 64 } && value.All(character => character is >= '0' and <= '9' or >= 'a' and <= 'f');
     private static bool IsHash(string? value) => value is { Length: 64 } && value.All(Uri.IsHexDigit);
     private static bool SafeName(string? value) => !string.IsNullOrWhiteSpace(value) && value.Length <= 120 && value == value.Trim() &&
         value is not ("." or "..") && !value.Any(character => character < 32 || character is '/' or '\\' or ':' or '\0') && !value.EndsWith('.');
@@ -120,7 +168,22 @@ public sealed record DeveloperProjectSetupIntent(
         !value.Contains('\\') && value.Split('/').All(SafeName);
 }
 
-public enum DeveloperProjectSetupMode { CopyIntoFiles = 0, RegisterExisting = 1 }
+public enum DeveloperProjectSetupMode { CopyIntoFiles = 0, RegisterExisting = 1, RegisterExistingRootOnly = 2 }
+
+/// <summary>Persisted comparison metadata, never a kernel observation or an admission. The
+/// private Files/kernel owner must derive and attest this digest from the held directory's
+/// birth-stable native identity and verify it again on reopen (no fallback to path or mtime).
+/// The separate original source digest identifies the live root READ, not this persistent value.</summary>
+public sealed record DeveloperProjectSetupRootIdentity(string Algorithm, string Sha256)
+{
+    public const string LinuxStatxBirthV1 = "linux-statx-birth-v1";
+    public const string RootReadReferencePrefix = "dev-existing-root-read:";
+
+    internal static bool IsRootReadReference(string? value) =>
+        value is not null && value.StartsWith(RootReadReferencePrefix, StringComparison.Ordinal) &&
+        Guid.TryParseExact(value.AsSpan(RootReadReferencePrefix.Length), "D", out var id) && id != Guid.Empty &&
+        StringComparer.Ordinal.Equals(value, RootReadReferencePrefix + id.ToString("D"));
+}
 
 public sealed record DeveloperProjectSetupFolder(Guid FolderId, Guid ParentFolderId, string RelativePath);
 public sealed record DeveloperProjectSetupFile(Guid FileId, Guid ParentFolderId, Guid RevisionId,
@@ -133,7 +196,9 @@ public enum DeveloperProjectSetupStepKind
     CreateProjectFolder, CreateChildFolder, RegisterProjectFolder,
     PublishImmutableSource, PublishFileRevision, RegisterMaterialization, SaveDevWorkspace,
     CreateProjectDirectory, CreateChildDirectory, PublishMaterializedFile,
-    ObserveExistingProjectDirectory, ObserveExistingChildDirectory, RegisterExistingFileMetadata
+    ObserveExistingProjectDirectory, ObserveExistingChildDirectory, RegisterExistingFileMetadata,
+    // Deliberately not accepted by the old manifest/copy step producers.
+    RecordRootOnlyProjectFolder, ObserveRootOnlyExistingDirectory, BindRootOnlyProjectFolder, SaveRootOnlyDevWorkspace
 }
 public sealed record DeveloperProjectSetupStep(Guid StepId, DeveloperProjectSetupStepKind Kind, Guid? FileId = null, Guid? FolderId = null);
 

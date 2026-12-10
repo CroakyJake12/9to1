@@ -60,20 +60,23 @@ public sealed class GodotGameplayGraphService(IGodotProjectWorkspace workspace, 
     }
 
     /// <summary>
-    /// Export the exact saved graph revision to a new script. Never replace an existing hand-authored
-    /// or previously generated script, attach it to a scene, or execute it as a side effect.
+    /// Export the exact saved graph revision to a new C# script. Never replace an existing
+    /// hand-authored or previously generated script, attach it to a scene, or execute it as
+    /// a side effect. The class name follows the destination file name because the engine's
+    /// C# script loader binds the two.
     /// </summary>
     public async Task<GodotSourceSnapshot> ExportNewScriptAsync(GodotGameplayGraphSnapshot expected,
         string destination, CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
-        if (!string.Equals(Path.GetExtension(destination), ".gd", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("Choose a new .gd script destination.");
+        if (!string.Equals(Path.GetExtension(destination), GamesCsharpScript.Extension, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Choose a new .cs gameplay script destination.");
         var current = await RecheckAsync(expected, token).ConfigureAwait(false);
         // Only the actual destination writer can advertise its source admission. A reader
         // or an unadvertised delegating writer does not establish this capacity.
         var capacity = (files as IGodotSourceWriteCapacity)?.MaximumSourceUtf8Bytes;
-        var generated = current.Graph.CompileGdscript(current.Graph.Graph.Revision, capacity, token);
+        var generated = current.Graph.CompileCsharp(GamesCsharpScript.ClassNameForPath(destination),
+            current.Graph.Graph.Revision, capacity, token);
         token.ThrowIfCancellationRequested();
         // The generated source records the graph ID and revision even if the graph subsequently changes.
         return await files.CreateSourceAsync(current.Root, destination, generated, token).ConfigureAwait(false);

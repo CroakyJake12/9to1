@@ -23,6 +23,7 @@ internal sealed class UnifiedHomeContentFactory : IBrowseInternalContentFactory
     private readonly CancellationToken _hostLifetime;
     private readonly bool _aiAvailable;
     private readonly bool _assistantsAvailable;
+    private readonly bool _filesAvailable;
     private readonly Func<ModeDefinition, bool>? _shortcutAppAvailable;
     private readonly CuiThemePreferenceContext? _interfaceTheme;
     private readonly Func<BrowseAppContentRequest, HomeEventsDestinationPage>? _events;
@@ -51,7 +52,7 @@ internal sealed class UnifiedHomeContentFactory : IBrowseInternalContentFactory
         Func<BrowseAppContentRequest, HomeAppHubPreferences>? appHubs = null,
         Func<BrowseAppContentRequest, HomeExploreDestinationPage>? explore = null,
         Func<BrowseAppContentRequest, HomeSpecialistsDestinationPage>? specialists = null,
-        Func<BrowseAppContentRequest, HomeSavedModelPreferences>? savedModels = null)
+        Func<BrowseAppContentRequest, HomeSavedModelPreferences>? savedModels = null, bool filesAvailable = false)
     {
         _modes = modes ?? throw new ArgumentNullException(nameof(modes));
         _dashboard = dashboard ?? throw new ArgumentNullException(nameof(dashboard));
@@ -71,6 +72,7 @@ internal sealed class UnifiedHomeContentFactory : IBrowseInternalContentFactory
         _appHubs = appHubs;
         _explore = explore; _specialists = specialists;
         _savedModels = savedModels;
+        _filesAvailable = filesAvailable;
     }
 
     public bool RecognizesNestedCanvas(AppContentAddress address) =>
@@ -204,7 +206,7 @@ internal sealed class UnifiedHomeContentFactory : IBrowseInternalContentFactory
                                 appHubs: _owner._appHubs?.Invoke(_request), admitAppChange: token => _owner._admit(_request, token),
                                 createExplore: _owner._explore is null ? null : () => _owner._explore(_request),
                                 createSpecialists: _owner._specialists is null ? null : () => _owner._specialists(_request),
-                                savedModels: _owner._savedModels?.Invoke(_request)));
+                                savedModels: _owner._savedModels?.Invoke(_request), filesAvailable: _owner._filesAvailable));
                         DemandCurrent();
                         var page = _page ?? throw new InvalidOperationException("The original Home page was not acquired.");
                         await original.AwaitAsync(page.InitializeAsync(linked.Token));

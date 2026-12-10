@@ -30,8 +30,11 @@ public static class OriginalNativeDevelopmentServiceCollectionExtensions
         if (services.Any(item => newOwners.Contains(item.ServiceType)))
             throw new InvalidOperationException("An existing Dev composition must be retained explicitly; parallel owners are refused.");
 
+        services.AddSingleton<Func<IDeveloperRootPublicationReader>>(provider =>
+            () => provider.GetRequiredService<HomeDeveloperProjectSetupJournal>());
         services.AddSingleton<FileDeveloperWorkspaceStore>(provider => new(
-            Path.Combine(provider.GetRequiredService<IAppPaths>().DataDirectory, "Dev")));
+            Path.Combine(provider.GetRequiredService<IAppPaths>().DataDirectory, "Dev"),
+            provider.GetRequiredService<Func<IDeveloperRootPublicationReader>>()));
         services.AddSingleton<IDeveloperWorkspaceStore>(provider => provider.GetRequiredService<FileDeveloperWorkspaceStore>());
         services.AddSingleton<DeveloperCanonicalWorkspaceBinding>(provider => new(
             provider.GetRequiredService<IConversationRepository>(), provider.GetRequiredService<IContainerRepository>()));

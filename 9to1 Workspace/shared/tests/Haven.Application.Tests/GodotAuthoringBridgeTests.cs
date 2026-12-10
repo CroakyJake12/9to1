@@ -17,6 +17,8 @@ public sealed class GodotAuthoringBridgeTests
     // A real encoded one-pixel PNG; larger-header fixtures below only exercise pre-decode admission limits.
     private static readonly byte[] Png = Convert.FromBase64String(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==");
+    private static readonly byte[] WiderPng = Convert.FromBase64String(
+        "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEklEQVR4nGP4z8DwHwyBNBgAAEnICff5q7YNAAAAAElFTkSuQmCC");
     private static readonly GodotAuthoringTheme Theme = new(new(.1, .1, .1), new(.2, .2, .2), new(.8, .6, .2), new(.8, .6, .2, .2));
 
     [Fact]
@@ -586,6 +588,58 @@ public sealed class GodotAuthoringBridgeTests
         Assert.Equal(1, fixture.StopCount);
     }
 
+    [Theory]
+    [InlineData(GodotAuthoringTool.Rotate, "rotate", "degrees", 42)]
+    [InlineData(GodotAuthoringTool.Scale, "scale", "factor", 1.5)]
+    public async Task Native_basis_gestures_are_bounded_by_the_selected_node_and_tool(
+        GodotAuthoringTool tool, string operation, string property, double value)
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.AuthenticateAsync();
+        var state = State() with
+        {
+            Tool = tool, SelectedNodeId = "root/box",
+            Nodes = [new("root", null, GodotAuthoringNodeKind.Node2D),
+                new("root/box", "root", GodotAuthoringNodeKind.Node2D) { Editable = true }]
+        };
+        await fixture.PublishAsync(state);
+        var proposals = new ConcurrentQueue<GodotAuthoringProposal>();
+        var received = new TaskCompletionSource<GodotAuthoringProposal>(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Bridge.ProposalReceived += proposal => { proposals.Enqueue(proposal); received.TrySetResult(proposal); };
+        await fixture.SendAsync(new { type = "edit", sceneId = state.SceneId, sequence = state.Sequence,
+            revision = state.Revision - 1, nodeId = "root/box", operation, property, value = new[] { value } });
+        await fixture.SendAsync(new { type = "edit", sceneId = state.SceneId, sequence = state.Sequence,
+            revision = state.Revision, nodeId = "root/box", operation, property, value = new[] { value } });
+        var accepted = await received.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+        Assert.Single(proposals);
+        if (tool == GodotAuthoringTool.Rotate)
+            Assert.Equal(value, Assert.IsType<GodotAuthoringRotateProposal>(accepted).Degrees);
+        else
+            Assert.Equal(value, Assert.IsType<GodotAuthoringScaleProposal>(accepted).Factor);
+        Assert.Equal(0, fixture.StopCount);
+    }
+
+    [Fact]
+    public async Task Viewport_pointer_down_is_chrome_only_and_uses_the_applied_identity()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.AuthenticateAsync();
+        await fixture.PublishAsync(State());
+        var proposals = new ConcurrentQueue<GodotAuthoringProposal>();
+        var received = new TaskCompletionSource<GodotAuthoringPointerDownProposal>(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Bridge.ProposalReceived += proposal =>
+        {
+            proposals.Enqueue(proposal);
+            if (proposal is GodotAuthoringPointerDownProposal pointer) received.TrySetResult(pointer);
+        };
+        await fixture.SendAsync(new { type = "pointer-down", sceneId = "scene_a", sequence = 1, revision = 3 });
+        await fixture.SendAsync(new { type = "pointer-down", sceneId = "scene_a", sequence = 1, revision = 4 });
+        var accepted = await received.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+        Assert.Single(proposals);
+        Assert.Equal(4, accepted.Revision);
+        Assert.Equal(0, fixture.StopCount);
+    }
+
     [Fact]
     public async Task Camera_gestures_are_separate_from_edits_fenced_by_the_applied_state_and_never_write_source()
     {
@@ -739,6 +793,44 @@ public sealed class GodotAuthoringBridgeTests
     }
 
     [Fact]
+    public async Task A_texture_newly_referenced_by_a_live_scene_joins_the_same_session_before_publishing()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.AuthenticateAsync();
+        var state = SpriteState("late_texture");
+        // A renderer started without the dropped PNG must not silently accept its identity.
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            fixture.Bridge.PublishAsync(state, Token).WaitAsync(TimeSpan.FromSeconds(5), Token));
+        Assert.False(fixture.Bridge.Completion.IsCompleted);
+        var expected = "assets/" + Convert.ToHexString(SHA256.HashData(Png)).ToLowerInvariant() + ".png";
+        await fixture.Bridge.AdmitAsync([new("late_texture", Png.ToArray())], Token);
+        Assert.Equal(expected, fixture.Bridge.TexturePaths["late_texture"]);
+        Assert.Equal(Png, await File.ReadAllBytesAsync(Path.Combine(fixture.Bridge.StageRoot, expected), Token));
+        var publishing = fixture.Bridge.PublishAsync(state, Token);
+        var wire = await fixture.ReadAsync();
+        Assert.Equal(expected, wire.GetProperty("nodes")[1].GetProperty("texture").GetString());
+        await fixture.AcknowledgeAsync(wire);
+        await publishing.WaitAsync(TimeSpan.FromSeconds(5), Token);
+    }
+
+    [Fact]
+    public async Task Live_texture_admission_refuses_rebinding_and_oversized_bytes_without_ending_the_session()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.AuthenticateAsync();
+        await fixture.Bridge.AdmitAsync([new("late_texture", Png)], Token);
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            fixture.Bridge.AdmitAsync([new("late_texture", WiderPng)], Token));
+        var oversized = new byte[16 * 1024 * 1024 + 1];
+        Png.CopyTo(oversized, 0);
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            fixture.Bridge.AdmitAsync([new("oversized", oversized)], Token));
+        Assert.Equal(new[] { "late_texture" }, fixture.Bridge.TexturePaths.Keys.ToArray());
+        Assert.False(fixture.Bridge.Completion.IsCompleted);
+        Assert.Equal("test-engine-1", fixture.Bridge.EngineVersion);
+    }
+
+    [Fact]
     public async Task Disposal_waits_for_the_exact_bound_run_before_removing_private_staging()
     {
         using var folder = new TempFolder();
@@ -789,6 +881,13 @@ public sealed class GodotAuthoringBridgeTests
         new(640, 480), "root/box", GodotAuthoringTool.Move,
         [new("root", null, GodotAuthoringNodeKind.Node2D),
          new("root/box", "root", GodotAuthoringNodeKind.ColorRect) { Editable = true, Offsets = new(20, 30, 120, 80) }], Theme);
+
+    private static GodotAuthoringState SpriteState(string textureId) => State() with
+    {
+        SelectedNodeId = "root/sprite",
+        Nodes = [new("root", null, GodotAuthoringNodeKind.Node2D),
+            new("root/sprite", "root", GodotAuthoringNodeKind.Sprite2D) { Editable = true, TextureId = textureId }]
+    };
 
     private static GodotAuthoringState CanvasLayerState(int layer = 1) => State() with
     {

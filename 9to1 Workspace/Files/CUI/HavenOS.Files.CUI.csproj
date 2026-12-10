@@ -11,6 +11,7 @@
   </Target>
 
   <ItemGroup>
+    <ProjectReference Include="../../shared/src/Haven.Application/Haven.Application.csproj" />
     <ProjectReference Include="$(HavenUiProjectPath)" Condition="'$(HavenUiProjectPath)' != '' and Exists('$(HavenUiProjectPath)')" />
   </ItemGroup>
 <Target Name="RequireCanonicalHavenUiHavenUiProjectPath" BeforeTargets="ResolveProjectReferences">

@@ -300,7 +300,10 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         if (!Enum.IsDefined(engine)) throw new ArgumentOutOfRangeException(nameof(engine));
         var tab = SelectedRuntime();
         if (!tab.Address.IsWeb) throw new InvalidOperationException("Native Browse pages do not use a web engine.");
-        return RetainContentTransition(() => SetTabEngineAsync(tab, engine, cancellationToken), cancellationToken);
+        // An explicit Chromium switch acquires or retires real renderer ownership.
+        // Its unresolved original must still be joined after a completed failure.
+        return RetainContentTransition(() => SetTabEngineAsync(tab, engine, cancellationToken), cancellationToken,
+            blocksRetirement: engine == BrowseEngineKind.Chromium);
     }
 
     private async Task<BrowseChromeSnapshot> SetTabEngineAsync(TabRuntime tab, BrowseEngineKind engine, CancellationToken cancellationToken, bool persistTabOverride = true, Uri? initialAddress = null)
@@ -326,9 +329,11 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         await ReleaseHostAsync(tab).ConfigureAwait(false);
         tab.Engine = engine;
         if (initialAddress is not null) tab.Address = AppContentAddress.Parse(initialAddress.AbsoluteUri);
+        var startup = persistTabOverride && initialAddress is null && engine == BrowseEngineKind.Chromium
+            ? new EngineStartupAttempt() : null;
         try
         {
-            if (IsEngineAvailable(tab.Engine)) await AttachHostAsync(tab, cancellationToken).ConfigureAwait(false);
+            if (IsEngineAvailable(tab.Engine)) await AttachHostAsync(tab, cancellationToken, startup).ConfigureAwait(false);
             else
             {
                 tab.EngineState = BrowseEngineState.Unsupported;
@@ -363,6 +368,12 @@ public sealed partial class BrowseChrome : IAsyncDisposable
                 tab.EngineState = BrowseEngineState.Crashed;
                 tab.Status = "Engine switch failed and the previous renderer could not be restored.";
                 throw new AggregateException(tab.Status, switchFailure, recoveryFailure);
+            }
+            if (startup is not null && switchFailure is ChromiumPreHandshakeUnavailable drained &&
+                TrySettleRestoredChromiumStartup(startup, drained))
+            {
+                _status = "Chromium could not start. This tab kept its previous engine and address.";
+                return Publish();
             }
             throw;
         }
@@ -569,8 +580,18 @@ public sealed partial class BrowseChrome : IAsyncDisposable
             throw new NotSupportedException("The content route is not registered in this host.");
         return RetainContentTransition(() => OpenContentCoreAsync(address, openInNewTab, sourceTabId, cancellationToken), cancellationToken, !address.IsWeb);
     }
+    public Task<BrowseChromeSnapshot> OpenOriginalContentAsync(BrowseNavigationIntent intent)
+    {
+        ArgumentNullException.ThrowIfNull(intent);
+        if (intent.HasPendingOriginalStacksRead is null)
+            return OpenContentAsync(intent.Address, intent.OpenInNewTab, intent.SourceTabId);
+        ThrowIfCannotAccept();
+        return RetainContentTransition(() => OpenContentCoreAsync(intent.Address, intent.OpenInNewTab, intent.SourceTabId,
+            CancellationToken.None, intent.HasPendingOriginalStacksRead), CancellationToken.None, blocksRetirement: true);
+    }
+
     private async Task<BrowseChromeSnapshot> OpenContentCoreAsync(AppContentAddress address, bool openInNewTab,
-        Guid? sourceTabId, CancellationToken cancellationToken)
+        Guid? sourceTabId, CancellationToken cancellationToken, Func<bool>? hasPendingOriginalStacksRead = null)
     {
         ThrowIfCannotAccept(); cancellationToken.ThrowIfCancellationRequested(); ArgumentNullException.ThrowIfNull(address);
         address = AppContentRouteMigration.Canonicalize(address);
@@ -584,6 +605,30 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         {
             if (activate) SelectTabPresentation(home.Id);
             if (_tabSessionPersistence is not null) await SaveTabsAsync(cancellationToken).ConfigureAwait(false);
+            return Publish();
+        }
+        // Opening the same project-bound document again focuses its existing tab
+        // instead of creating a duplicate with separate unsaved state. Web pages
+        // may still open in several tabs, as a browser ordinarily allows.
+        if (openInNewTab && !address.IsWeb
+            && _tabs.FirstOrDefault(tab => tab.Id != source.Id && tab.Address.Equals(address)
+                && tab.Privacy == source.Privacy && tab.ProfileId == source.ProfileId) is { } same)
+        {
+            // A saved tab may still be deferred until selected. Focusing the same
+            // project-bound document must open it; merely selecting its presentation
+            // would leave the saved-tab placeholder showing as though it were open.
+            await EnsureRestoredTabInitializedAsync(same, cancellationToken).ConfigureAwait(false);
+            if (hasPendingOriginalStacksRead is not null && address.Authority == "dev" &&
+                address.ResourceSegments is ["stacks-source", ..] && source.Address.Authority == "dev" &&
+                source.Address.ResourceSegments is ["stacks", ..] && source.AppOwner is { Published: true } origin &&
+                origin.Session.IsPublicationCurrent && same.EngineState == BrowseEngineState.Unsupported &&
+                (same.ExpiredRestoredStacksFile && same.AppOwner is null && same.AppOwners.Count == 0 ||
+                    same.AppOwner?.Session is IBrowseOriginalStacksFilePublication { IsOriginalStacksReadRevoked: true }) &&
+                hasPendingOriginalStacksRead())
+                await ReplaceAppContentAsync(same, address, cancellationToken).ConfigureAwait(false);
+            if (activate) SelectTabPresentation(same.Id);
+            if (_tabSessionPersistence is not null) await SaveTabsAsync(cancellationToken).ConfigureAwait(false);
+            _status = same.Status;
             return Publish();
         }
         if (openInNewTab || source.IsHome)
@@ -922,8 +967,19 @@ public sealed partial class BrowseChrome : IAsyncDisposable
                 // not a reason to keep an empty tab's resources alive. Release only
                 // through the actual owner; any cleanup failure stays retained.
                 tab.EngineState = BrowseEngineState.Unsupported;
-                tab.Status = "The saved native app could not start: " + FirstLine(failure)
-                    + ". Its route is retained; reopen it from Home.";
+                tab.ExpiredRestoredStacksFile = failure is BrowseStacksRouteReopenRequired { IsSourceFile: true }
+                    && address.Authority == "dev" && address.ResourceSegments is ["stacks-source", ..];
+                tab.Status = failure switch
+                {
+                    BrowseStacksRouteReopenRequired { IsSourceFile: true }
+                        when address.Authority == "dev" && address.ResourceSegments is ["stacks-source", ..] =>
+                        "Reopen this file from Stacks.",
+                    BrowseStacksRouteReopenRequired { IsSourceFile: false }
+                        when address.Authority == "dev" && address.ResourceSegments is ["stacks", ..] =>
+                        "Reopen this Stacks project from Files.",
+                    _ => "The saved native app could not start: " + FirstLine(failure)
+                        + ". Its route is retained; reopen it from Home."
+                };
                 try { await ReleaseContentAsync(tab, preservePendingHosts: true).ConfigureAwait(false); }
                 catch (Exception cleanup)
                 {
@@ -964,14 +1020,14 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         }
     }
 
-    private async Task AttachHostAsync(TabRuntime tab, CancellationToken cancellationToken)
+    private async Task AttachHostAsync(TabRuntime tab, CancellationToken cancellationToken, EngineStartupAttempt? startup = null)
     {
         using var transition = AdmitContentTransition();
-        var host = await CreateEngineHostAsync(tab, tab.Address.WebUri ?? throw new InvalidOperationException("A web renderer requires a real web address."), tab.Engine, cancellationToken).ConfigureAwait(false);
+        var host = await CreateEngineHostAsync(tab, tab.Address.WebUri ?? throw new InvalidOperationException("A web renderer requires a real web address."), tab.Engine, cancellationToken, startup).ConfigureAwait(false);
         AttachAcquiredHost(tab, host);
     }
 
-    private async Task<IBrowseEngineTab> CreateEngineHostAsync(TabRuntime tab, Uri address, BrowseEngineKind engine, CancellationToken cancellationToken)
+    private async Task<IBrowseEngineTab> CreateEngineHostAsync(TabRuntime tab, Uri address, BrowseEngineKind engine, CancellationToken cancellationToken, EngineStartupAttempt? startup = null)
     {
         if (_engineFactory is null || !IsEngineAvailable(engine)) throw new PlatformNotSupportedException(EngineUnavailableReason(engine));
         var profileRoot = tab.Privacy == BrowserTabPrivacy.Private
@@ -981,6 +1037,7 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         Directory.CreateDirectory(profile);
         var actual = _engineFactory.CreateAsync(
             new BrowseEngineTabRequest(tab.Id, tab.Privacy, profile, address, engine), cancellationToken);
+        if (startup is not null) startup.Factory = actual;
         RetainContentSource(actual);
         return await actual.ConfigureAwait(false);
     }
@@ -1351,6 +1408,7 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         public bool IsHome => IsHomeAddress(Address);
         public bool IsPinned { get; set; }
         public bool IsDeferredRestore { get; set; }
+        public bool ExpiredRestoredStacksFile { get; set; }
         public Task? OriginalDeferredInitialization { get; set; }
         public string IconKey { get; set; } = "web";
         public AppContentOwner? AppOwner { get; set; }

@@ -129,16 +129,22 @@ public sealed class HomeModelPickerCuiProjection : ICuiBindingContext
 /// invented on/off or enum mapping.</summary>
 public static class HomeModelPickerReasoningLabels
 {
-    public static string? LabelForLevel(IReadOnlyList<string> advertisedIds, string? levelId)
+    public static string? LabelForLevel(IReadOnlyList<string> advertisedIds, string? levelId) =>
+        TryTierPercentage(advertisedIds, levelId, out var percentage) ? $"{percentage}%" : null;
+
+    /// <summary>Resolves the ordered tier percentage for an exact advertised level ID. A missing,
+    /// blank or non-advertised ID stays a truthful unknown (false) rather than a guessed tier.</summary>
+    public static bool TryTierPercentage(IReadOnlyList<string>? advertisedIds, string? levelId, out int percentage)
     {
-        if (advertisedIds is null || string.IsNullOrWhiteSpace(levelId)) return null;
+        percentage = 0;
+        if (advertisedIds is null || string.IsNullOrWhiteSpace(levelId)) return false;
         var ordinal = -1;
         for (var i = 0; i < advertisedIds.Count; i++)
         {
             if (StringComparer.Ordinal.Equals(advertisedIds[i], levelId)) { ordinal = i; break; }
         }
-        if (ordinal < 0 || !ReasoningScale.TryTierPercentage(advertisedIds.Count, ordinal, out var percentage)) return null;
-        return $"{percentage}%";
+        return ordinal >= 0
+            && ReasoningScale.TryTierPercentage(advertisedIds.Count, ordinal, out percentage);
     }
 }
 
@@ -217,6 +223,8 @@ public sealed class HomeModelPickerCatalogueRow : ICuiBindingContext
         switch (path)
         {
             case "Identity": value = Identity; return true;
+            case "ProviderId": value = _entry.ProviderId; return true;
+            case "ModelId": value = _entry.ModelId; return true;
             case "DisplayName": value = _entry.DisplayName; return true;
             case "ProviderName": value = _entry.ProviderName; return true;
             case "CompactSource": value = _entry.IsLocal == true ? "This device" : _entry.ProviderName; return true;

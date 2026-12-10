@@ -13,10 +13,17 @@ public sealed record DeveloperCuiInspectableProperty(string Name, string Value, 
 public sealed record DeveloperCuiPropertyInspection(Guid Id, string RelativePath, string ContentSha256, string AuthoredId,
     string ComponentType, IReadOnlyList<DeveloperCuiInspectableProperty> Properties, string? UnavailableReason)
 {
+    public bool CanDragCanvasChild { get; init; }
+    public Avalonia.Size? CanvasResizeSize { get; init; }
     public bool CanAddTextChild { get; init; }
+    public bool CanAddStaticLayoutChild { get; init; }
+    public bool CanAddVerticalStackChild => CanAddStaticLayoutChild;
     public bool CanRemoveText { get; init; }
+    public int? RemovableLayoutDescendantCount { get; init; }
     public bool CanMoveTextUp { get; init; }
     public bool CanMoveTextDown { get; init; }
+    public string? PreviousMovableTextId { get; init; }
+    public string? NextMovableTextId { get; init; }
 }
 public sealed record DeveloperCuiPropertyChange(string Text, string? Error = null);
 
@@ -77,7 +84,9 @@ public static partial class DeveloperCuiPropertyEditor
         var verified = Capture(inspection.RelativePath, revised, inspection.AuthoredId, token).Inspection;
         var changed = verified.Properties.SingleOrDefault(item => item.Name == propertyName);
         if (verified.UnavailableReason is not null || changed is not { CanEdit: true } || changed.Value != value)
-            return new(currentText, "The CUI parser could not verify the exact new literal. The original source was preserved.");
+            return new(currentText, IsGridPlacement(descriptor)
+                ? "Enter a zero-based row or column that fits the Grid with the existing span. The draft is unchanged."
+                : "The CUI parser could not verify the exact new literal. The original source was preserved.");
         token.ThrowIfCancellationRequested();
         return new(revised);
     }
@@ -115,6 +124,7 @@ public static partial class DeveloperCuiPropertyEditor
             return Refuse("This component requires a custom source adapter; only registered built-in components are editable here.");
         var type = selectedComponent.Properties.FirstOrDefault(pair => pair.Key.Equals("Type", StringComparison.OrdinalIgnoreCase)).Value as CuiLiteralValue;
         var properties = new List<DeveloperCuiInspectableProperty>();
+        bool? literalGridPlacement = null;
         foreach (var attribute in target.Attributes())
         {
             token.ThrowIfCancellationRequested();
@@ -127,23 +137,81 @@ public static partial class DeveloperCuiPropertyEditor
                 : literal is null ? "Bindings, resources and expressions remain code-defined."
                 : literal.Value != attribute.Value ? "The original attribute and CUI value could not be matched exactly."
                 : !descriptor.IsWritable || !registry.SupportsProperty(elementDescriptor, type?.Value, descriptor) ? "This property is not a writable registered visual property."
-                : !SupportedLiteral(descriptor) ? "This property's structured value requires its own editor; use source."
+                : !SupportedLiteral(descriptor, attribute.Value) ? "This property's structured value requires its own editor; use source."
                 : attribute.Value.Length > MaximumPropertyCharacters ? "This literal exceeds the bounded property editor limit." : null;
+            if (reason is null && IsGridPlacement(descriptor) &&
+                (attribute.Name.LocalName != descriptor.Name ||
+                 (literalGridPlacement ??= HasLiteralGridPlacement(path, selectedComponent, target, text, token)) != true))
+                reason = "Row and Column are editable only as existing literals on a direct child of a supported Grid. Edit other placements in source.";
             properties.Add(new(attribute.Name.LocalName, attribute.Value, descriptor.LanguageType, reason is null, reason));
         }
         var textContext = TextChildEditingContext(document, selectedComponent, target);
         var canMoveUp = textContext is { Index: > 0 } up && SimpleLiteralText(up.Parent.Children[up.Index - 1], up.Elements[up.Index - 1]);
         var canMoveDown = textContext is { } down && down.Index + 1 < down.Parent.Children.Count &&
             SimpleLiteralText(down.Parent.Children[down.Index + 1], down.Elements[down.Index + 1]);
+        var canAddStaticLayoutChild = CanAddStaticLayoutChild(selectedComponent, text, token);
+        var canDragCanvasChild = CanDragCanvasChild(document, selectedComponent, target, properties);
         return new(new(Guid.NewGuid(), path, hash, authoredId, selectedComponent.Type, Array.AsReadOnly(properties.ToArray()), null)
-            { CanAddTextChild = SupportsTextChild(selectedComponent) && IsBasicAuthoringContext(document, selectedComponent),
-                CanRemoveText = textContext is not null, CanMoveTextUp = canMoveUp, CanMoveTextDown = canMoveDown }, target)
+            { CanDragCanvasChild = canDragCanvasChild,
+                CanvasResizeSize = canDragCanvasChild ? ResolveCanvasResizeSize(selectedComponent, target, properties) : null,
+                CanAddTextChild = canAddStaticLayoutChild || SupportsTextChild(selectedComponent) &&
+                    IsBasicAuthoringContext(document, selectedComponent),
+                CanAddStaticLayoutChild = canAddStaticLayoutChild,
+                RemovableLayoutDescendantCount = canAddStaticLayoutChild
+                    ? StaticLayoutRemovalContext(document, selectedComponent, target)?.Descendants.Count : null,
+                CanRemoveText = textContext is not null, CanMoveTextUp = canMoveUp, CanMoveTextDown = canMoveDown,
+                PreviousMovableTextId = canMoveUp && textContext is { } previous ? previous.Parent.Children[previous.Index - 1].AuthoredId : null,
+                NextMovableTextId = canMoveDown && textContext is { } next ? next.Parent.Children[next.Index + 1].AuthoredId : null }, target)
             { Component = selectedComponent, Document = document };
     }
 
-    private static bool SupportedLiteral(CuiRuntimePropertyDescriptor property) => property.LanguageType is "text" or "content" or "boolean" or "integer" or "number" or "length" || property.AllowedValues.Count > 0;
+    private static bool IsGridPlacement(CuiRuntimePropertyDescriptor descriptor) => descriptor.Name is "Row" or "Column";
+
+    private static bool HasLiteralGridPlacement(string path, CuiComponent component, XElement target,
+        string source, CancellationToken token)
+    {
+        if (target.Name.LocalName is not ("Text" or "Container") || target.Parent is not { } parent ||
+            parent.Name != "Container" || (string?)parent.Attribute("Type") != "Grid")
+            return false;
+
+        // Capture calls this once per exact revision, only for existing Row/Column candidates.
+        // The static renderer owns bounded placement, span, and component property validation.
+        var preview = DeveloperCuiDraftPreviewCompiler.CompileForRendering(path, source, token);
+        if (!preview.Succeeded || preview.Document is not { } document) return false;
+
+        var nodes = Descendants(document.Components).Where(node => node.AuthoredId == component.AuthoredId).Take(2).ToArray();
+        if (nodes is not [var rendered] || rendered.Type != component.Type) return false;
+        var parents = Descendants(document.Components).Where(candidate =>
+            candidate.Children.Any(child => ReferenceEquals(child, rendered))).Take(2).ToArray();
+        return parents is [var semanticParent] && HasLiteralContainerLayout(semanticParent, "Grid");
+    }
+
+    /// <summary>A brush literal is editable only in the form the live development target accepts:
+    /// one opaque #RRGGBB value. Theme resources, gradients, named colours and alpha forms carry
+    /// meaning the compiler and runtime still own, so they remain code-defined here.</summary>
+    private static bool OpaqueColour(string value) =>
+        value.Length == 7 && value[0] == '#' && value.Skip(1).All(Uri.IsHexDigit);
+    internal static bool TryParsePadding(string value, out Avalonia.Thickness padding)
+    {
+        padding = default;
+        if (value.Length is 0 or > 80) return false;
+        try { padding = Avalonia.Thickness.Parse(value); }
+        catch (FormatException) { return false; }
+        catch (OverflowException) { return false; }
+        return ValidSide(padding.Left) && ValidSide(padding.Top) && ValidSide(padding.Right) && ValidSide(padding.Bottom);
+        static bool ValidSide(double side) => double.IsFinite(side) && side is >= 0 and <= 256;
+    }
+
+    private static bool SupportedLiteral(CuiRuntimePropertyDescriptor property, string value) =>
+        property.Name == "Position" ? CuiCanvasCoordinates.TryParse(value, out _)
+        : property.Name is ("Padding" or "BorderThickness") && property.LanguageType == "thickness" ? TryParsePadding(value, out _)
+        : property.LanguageType == "brush" ? OpaqueColour(value)
+        : property.LanguageType is "text" or "content" or "boolean" or "integer" or "number" or "length" || property.AllowedValues.Count > 0;
     private static bool ValidLiteral(CuiRuntimePropertyDescriptor property, string value) => property.AllowedValues.Count > 0 ? property.AllowedValues.Contains(value) : property.LanguageType switch
     {
+        "brush" => OpaqueColour(value),
+        "thickness" when property.Name is "Padding" or "BorderThickness" => TryParsePadding(value, out _),
+        "text" when property.Name == "Position" => CuiCanvasCoordinates.TryParse(value, out _),
         "text" or "content" => true,
         "boolean" => bool.TryParse(value, out _),
         "integer" => int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out _),

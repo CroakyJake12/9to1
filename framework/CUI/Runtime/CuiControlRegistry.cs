@@ -104,8 +104,8 @@ public sealed class CuiControlRegistry
         // Toolbar and Separator are the constructs the donor command surfaces need: the Stage A mirrors
         // measured 7,401 toolbar-with-overflow and 1,626 separator constructs that CUI could only
         // approximate as plain stacks or empty containers.
-        "container" => new[] { "Grid", "Vertical Stack", "Horizontal Stack", "Absolute", "Overlay", "Overlay Float", "Wrap", "Floating", "Menu", "Context Menu", "Toolbar", "Separator", "Ribbon Group" },
-        "input" => new[] { "Text", "Number", "Checkbox", "Radio", "Switch", "Slider", "Select", "List", "Resize", "Progress" },
+        "container" => new[] { "Grid", "Vertical Stack", "Horizontal Stack", "Absolute", "Canvas", "Overlay", "Overlay Float", "Wrap", "Floating", "Menu", "Context Menu", "Toolbar", "Separator", "Ribbon Group" },
+        "input" => new[] { "Text", "Short", "Long", "Number", "Checkbox", "Radio", "Switch", "Slider", "Select", "List", "Resize", "Progress" },
         "button" => new[] { "Action", "Menu Item" },
         _ => Array.Empty<string>()
     }).ToFrozenSet(StringComparer.OrdinalIgnoreCase);
@@ -291,7 +291,7 @@ public sealed class CuiControlRegistry
 
         return type.ToLowerInvariant() switch
         {
-            "grid" or "vertical stack" or "horizontal stack" or "absolute" or "overlay" or "overlay float" or "wrap" or "floating" or "toolbar" or "separator" or "ribbon group" => new CuiContainerControl(type),
+            "grid" or "vertical stack" or "horizontal stack" or "absolute" or "canvas" or "overlay" or "overlay float" or "wrap" or "floating" or "toolbar" or "separator" or "ribbon group" => new CuiContainerControl(type),
             "menu" => new CuiMenu(),
             "context menu" => CreateContextMenu(),
             _ => UnknownContainerType(type, out error),
@@ -308,6 +308,9 @@ public sealed class CuiControlRegistry
         return type.ToLowerInvariant() switch
         {
             "text" => new TextBox(),
+            "short" => new TextBox { VerticalContentAlignment = VerticalAlignment.Center },
+            "long" => new TextBox { AcceptsReturn = true, TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+                VerticalContentAlignment = VerticalAlignment.Top },
             "number" or "numeric" => new NumericUpDown(),
             "checkbox" or "check box" => new CheckBox(),
             "radio" => new RadioButton(),
@@ -343,7 +346,7 @@ public sealed class CuiControlRegistry
 
     private static Control? UnknownContainerType(string type, out string? error)
     {
-        error = $"Unknown CUI Container Type '{type}'. Supported built-in types are Grid, Vertical Stack, Horizontal Stack, Absolute, Overlay, Overlay Float, Wrap, Floating, Menu, and Context Menu.";
+        error = $"Unknown CUI Container Type '{type}'. Supported built-in types are Grid, Vertical Stack, Horizontal Stack, Absolute, Canvas, Overlay, Overlay Float, Wrap, Floating, Menu, and Context Menu.";
         return null;
     }
 
@@ -382,7 +385,7 @@ public sealed class CuiControlRegistry
     {
         var common = new[]
         {
-            "Type", "Width", "Height", "MinWidth", "MinHeight", "MaxWidth", "MaxHeight", "Margin", "Opacity", "Active",
+            "Type", "Width", "Height", "MinWidth", "MinHeight", "MaxWidth", "MaxHeight", "Margin", "MinMargin", "MaxMargin", "Opacity", "Active",
             "Hidden", "Interactive", "IsVisible", "IsEnabled", "Focusable", "TabIndex", "AccessibleName", "AccessibleDescription",
             "Role", "AutomationId", "Tooltip", "HorizontalAlignment", "VerticalAlignment", "IsHitTestVisible", "Effect", "Shadow", "Layer", "Modal",
             "Clip", "ClipToBounds", "Cursor", "Rotate", "Scale", "ScaleX", "ScaleY", "Skew", "SkewX", "SkewY", "Translate",
@@ -390,11 +393,11 @@ public sealed class CuiControlRegistry
             // any element may author its hover paint mode (owner 31 October 2026: document blocks must be able to
             // hover blank, with only container blocks taking an accent outline).
             "HoverTint",
-            "TranslateX", "TranslateY", "Column", "Row", "ColumnSpan", "RowSpan", "X", "Y", "XPixel", "YPixel", "XPercent", "YPercent", "ActiveIndependently"
+            "Position", "OverlapEvent", "OverlapEffect", "TranslateX", "TranslateY", "Column", "Row", "ColumnSpan", "RowSpan", "X", "Y", "XPixel", "YPixel", "XPercent", "YPercent", "ActiveIndependently"
         };
         var container = common.Concat(new[]
         {
-            "Type", "Padding", "Background", "Foreground", "BorderColor", "BorderWidth", "BorderBrush", "BorderThickness",
+            "Type", "Padding", "MinPadding", "MaxPadding", "Background", "Foreground", "BorderColor", "BorderWidth", "BorderBrush", "BorderThickness",
             "CornerRadius", "Orientation", "OverflowHost", "GroupLabel", "HorizontalScrolling", "VerticalScrolling", "HorizontalOverflowArrows", "ScrollBarThickness", "FollowAtEnd", "BringIntoView", "ColumnSizes", "RowSizes", "Rows", "Columns", "CellGap", "CellMargin", "Border", "XInherited", "YInherited", "CompoundFocus", "OwnsBackdrop", "Target", "Placement", "Selected"
         }).ToFrozenSet(StringComparer.OrdinalIgnoreCase);
         var text = common.Concat(new[]
@@ -405,13 +408,13 @@ public sealed class CuiControlRegistry
         var input = common.Concat(new[]
         {
             "Type", "Text", "Value", "Checked", "IsChecked", "PlaceholderText", "AcceptsReturn", "SubmitAction", "Foreground",
-            "Background", "FontFamily", "FontSize", "FontWeight", "FontStyle", "FontRole", "TextWrapping", "ItemsSource", "SelectedIndex", "Minimum", "Maximum", "Increment", "IsIndeterminate", "TickFrequency", "IsSnapToTickEnabled", "SmallChange", "LargeChange", "ResizeEdge", "PasswordChar", "Watermark", "Padding", "CornerRadius", "Content", "WriteBack", "Border", "BorderColor", "BorderWidth", "BorderBrush", "BorderThickness", "FocusRequested", "SelectOnFocusRequest", "EmbeddedInput", "DisplayValue", "FormattedText", "TextSelection", "VerticalContentAlignment"
+            "Background", "FontFamily", "FontSize", "FontWeight", "FontStyle", "FontRole", "TextWrapping", "ItemsSource", "SelectedIndex", "Minimum", "Maximum", "Increment", "IsIndeterminate", "TickFrequency", "IsSnapToTickEnabled", "SmallChange", "LargeChange", "ResizeEdge", "PasswordChar", "Watermark", "Padding", "MinPadding", "MaxPadding", "CornerRadius", "Content", "WriteBack", "Border", "BorderColor", "BorderWidth", "BorderBrush", "BorderThickness", "FocusRequested", "SelectOnFocusRequest", "EmbeddedInput", "DisplayValue", "FormattedText", "TextSelection", "HorizontalContentAlignment", "VerticalContentAlignment"
         }).ToFrozenSet(StringComparer.OrdinalIgnoreCase);
         var content = common.Concat(new[]
         {
             // OverflowHost is allowed on both: the collapsed surface may be authored as a menu container
             // or as the donor's own chevron button.
-            "Content", "Text", "Type", "OverflowHost", "Foreground", "Background", "FontFamily", "FontSize", "FontWeight", "FontStyle", "FontRole", "AccentRole", "Padding", "CornerRadius", "HorizontalContentAlignment", "VerticalContentAlignment", "Border", "BorderColor", "BorderWidth", "BorderBrush", "BorderThickness"
+            "Content", "Text", "Type", "OverflowHost", "Foreground", "Background", "FontFamily", "FontSize", "FontWeight", "FontStyle", "FontRole", "AccentRole", "Padding", "MinPadding", "MaxPadding", "CornerRadius", "HorizontalContentAlignment", "VerticalContentAlignment", "Border", "BorderColor", "BorderWidth", "BorderBrush", "BorderThickness"
         }).ToFrozenSet(StringComparer.OrdinalIgnoreCase);
         var entries = new (string Name, bool Specialized, string[] Aliases)[]
         {
@@ -429,7 +432,7 @@ public sealed class CuiControlRegistry
                 "Text" => text,
                 "Input" => input,
                 "Image" => common.Concat(new[] { "Source", "Stretch", "Opacity", "Background" }).ToFrozenSet(StringComparer.OrdinalIgnoreCase),
-                "Button" => content.Concat(new[] { "Action", "Shortcut", "Selected", "IconSource", "IconGlyph", "IconSize", "MenuColumns", "IconOnly", "ToggleType", "Checked", "IsChecked", "DefaultAction", "CancelAction", "Chromeless" }).ToFrozenSet(StringComparer.OrdinalIgnoreCase),
+                "Button" => content.Concat(new[] { "Action", "Shortcut", "Selected", "IconSource", "IconGlyph", "IconSize", "MenuColumns", "IconOnly", "ToggleType", "Checked", "IsChecked", "DefaultAction", "CancelAction", "Chromeless", "SelectionRole" }).ToFrozenSet(StringComparer.OrdinalIgnoreCase),
                 "Layer" => common.Concat(new[] { "Background", "Padding", "ZIndex", "Interactive", "ActiveIndependently" }).ToFrozenSet(StringComparer.OrdinalIgnoreCase),
                 "Anchor" => common.Concat(new[] { "Target", "Placement" }).ToFrozenSet(StringComparer.OrdinalIgnoreCase),
                 "Audio" or "Video" => common.Concat(new[] { "Type", "Source" }).ToFrozenSet(StringComparer.OrdinalIgnoreCase),
@@ -455,6 +458,8 @@ public sealed class CuiControlRegistry
             ("Width", "length", typeof(double), true), ("Height", "length", typeof(double), true),
             ("MinWidth", "length", typeof(double), true), ("MinHeight", "length", typeof(double), true),
             ("MaxWidth", "length", typeof(double), true), ("MaxHeight", "length", typeof(double), true),
+            ("MinMargin", "thickness", typeof(Thickness), true), ("MaxMargin", "thickness", typeof(Thickness), true),
+            ("MinPadding", "thickness", typeof(Thickness), true), ("MaxPadding", "thickness", typeof(Thickness), true),
             ("Margin", "thickness", typeof(Thickness), true), ("Padding", "thickness", typeof(Thickness), true),
             ("Background", "brush", typeof(Avalonia.Media.IBrush), true),
             ("Foreground", "brush", typeof(Avalonia.Media.IBrush), true),
@@ -478,7 +483,8 @@ public sealed class CuiControlRegistry
             ("IconGlyph", "text", typeof(string), true), ("IconSize", "length", typeof(double?), true),
             ("MenuColumns", "integer", typeof(int), true), ("IconOnly", "boolean", typeof(bool), true),
             ("ToggleType", "symbol", typeof(MenuItemToggleType), true),
-            ("Selected", "boolean", typeof(bool), true), ("ResizeEdge", "symbol", typeof(string), true),
+            ("Selected", "boolean", typeof(bool), true),
+            ("SelectionRole", "symbol", typeof(CakeOS.Cui.Themes.CuiSelectionRole), true), ("ResizeEdge", "symbol", typeof(string), true),
             ("OverflowHost", "boolean", typeof(bool), true), ("GroupLabel", "text", typeof(string), true),
             ("Chromeless", "boolean", typeof(bool), true),
             ("HoverTint", "symbol", typeof(string), true),
@@ -507,6 +513,8 @@ public sealed class CuiControlRegistry
             ("TickFrequency", "number", typeof(double), true), ("SmallChange", "number", typeof(double), true),
             ("LargeChange", "number", typeof(double), true),
             ("WriteBack", "boolean", typeof(bool), true),
+            ("Position", "text", typeof(string), true),
+            ("OverlapEvent", "text", typeof(string), true), ("OverlapEffect", "text", typeof(string), true),
             ("X", "number", typeof(double), true), ("Y", "number", typeof(double), true),
             ("XPixel", "length", typeof(double), true), ("YPixel", "length", typeof(double), true),
             ("XPercent", "number", typeof(double), true), ("YPercent", "number", typeof(double), true),
@@ -550,7 +558,7 @@ public sealed class CuiControlRegistry
                     .Select(element => element.Name)
                     .ToFrozenSet(StringComparer.OrdinalIgnoreCase),
                 IsAnimatableProperty(entry.Name), SupportsBackdrop: false,
-                IsAttached: entry.Name is "Row" or "Column" or "RowSpan" or "ColumnSpan" or "X" or "Y" or "XPixel" or "YPixel" or "XPercent" or "YPercent",
+                IsAttached: entry.Name is "MinMargin" or "MaxMargin" or "MinPadding" or "MaxPadding" or "Position" or "OverlapEvent" or "OverlapEffect" or "Row" or "Column" or "RowSpan" or "ColumnSpan" or "X" or "Y" or "XPixel" or "YPixel" or "XPercent" or "YPercent",
                 IsWritable: entry.Writable)
             {
                 AllowedValues = GetAllowedValues(entry.Name)
@@ -574,6 +582,7 @@ public sealed class CuiControlRegistry
             "FontStyle" => new[] { "Normal", "Italic", "Oblique" },
             "FontRole" => Enum.GetNames<CakeOS.Cui.Themes.CuiFontRole>(),
             "AccentRole" => Enum.GetNames<CakeOS.Cui.Themes.CuiAccentRole>(),
+            "SelectionRole" => Enum.GetNames<CakeOS.Cui.Themes.CuiSelectionRole>(),
             "Stretch" => new[] { "None", "Fill", "Uniform", "UniformToFill" },
             "Cursor" => new[] { "Arrow", "Hand", "IBeam", "Wait", "Cross", "SizeAll" },
             "Placement" => new[] { "Top", "Bottom", "Left", "Right", "Center", "Absolute", "Above", "Under", "LeftOf", "RightOf" },

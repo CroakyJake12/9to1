@@ -115,6 +115,7 @@ public static class CuiPropertyPresentation
             _part is TemplatePart.RailButton or TemplatePart.ScrollBar or TemplatePart.EmbeddedInput;
         private bool _chromeless;
         private CuiFontRole _fontRole;
+        private CuiSelectionRole _selectionRole;
         private CuiAccentRole _accentRole;
         private CuiCustomFonts? _customFonts;
         private double _customFontScale = 1;
@@ -179,6 +180,14 @@ public static class CuiPropertyPresentation
             WatchCustom("CuiCustomFontScale", value => { _customFontScale = value is double scale ? scale : 1; RefreshFontRole(); });
             if (control is Button)
             {
+                Register("SelectionRole", typeof(CuiSelectionRole), CuiSelectionRole.Default, value =>
+                {
+                    _selectionRole = (CuiSelectionRole)value!;
+                    if (!Enum.IsDefined(_selectionRole)) throw new ArgumentOutOfRangeException(nameof(value));
+                    UpdateState();
+                });
+                WatchCustom("CuiNavigationSelectionBrush", _ => UpdateState());
+                WatchCustom("CuiNavigationSelectionForegroundBrush", _ => UpdateState());
                 Register("AccentRole", typeof(CuiAccentRole), CuiAccentRole.None, value =>
                 { _accentRole = (CuiAccentRole)value!; RefreshAccentRole(); RefreshFontRole(); });
                 // Generic chromeless/icon appearance: suppresses interaction (hover/pressed) paint
@@ -258,8 +267,16 @@ public static class CuiPropertyPresentation
             {
                 Watch("CuiTransparentBrush", "Background", "CUI menu row", 1);
                 Watch("CuiMenuItemBorderWidth", "BorderWidth", "CUI menu row", 1);
-                Watch("CuiMenuItemPadding", "Padding", "CUI menu row", 1);
                 Watch("CuiMenuItemRadius", "CornerRadius", "CUI menu row", 1);
+            }
+            if (control is MenuItem)
+                Watch("CuiMenuItemPadding", "Padding", "CUI menu row", 1);
+            // A selectable list row has its own density role. Menu padding is for
+            // command rows; applying it to list rows made editor panes sparse.
+            if (control is ListBoxItem)
+            {
+                Watch("CuiListRowPadding", "Padding", "CUI list row", 1);
+                Watch("CuiListRowMinHeight", "MinHeight", "CUI list row", 1);
             }
             foreach (var key in new[] { "CuiButtonHoverBrush", "CuiButtonPressedBrush", "CuiButtonHoverForegroundBrush", "CuiButtonPressedForegroundBrush",
                 "CuiFocusBrush", "CuiValidationBrush", "CuiDisabledOpacity", "CuiFocusIndicatorThickness" }) Watch(key, null);
@@ -541,6 +558,12 @@ public static class CuiPropertyPresentation
                 {
                     State("Background", AccentStateBackground(string.Empty));
                     State("Foreground", AccentStateForeground(string.Empty));
+                }
+                else if (_control is Button && _selectionRole == CuiSelectionRole.Navigation &&
+                         _resources.ContainsKey("CuiNavigationSelectionBrush"))
+                {
+                    State("Background", "CuiNavigationSelectionBrush");
+                    State("Foreground", "CuiNavigationSelectionForegroundBrush");
                 }
                 else if (_control is not MenuItem)
                     State("Background", _control is ListBoxItem ? "CuiMenuSelectionBrush" : "CuiSelectionBrush");

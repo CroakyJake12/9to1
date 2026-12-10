@@ -152,7 +152,12 @@ public sealed class SpacesHomeCuiRenderingTests
         {
             var state = StateWithSelection(new SpacesHomeSelection(
                 SpaceRegistry.ChatSpaceId, "Chat", "General chat", true, false, false, null,
-                "Default", "Ask", "Conversation", [], [], false, false, false));
+                "Default", "Ask", "Conversation", [], [], false, false, false)) with
+            {
+                // The V7 exclusive selector defaults to Sidebar; this journey exercises the
+                // Dropdown presentation and then switches back for the rail's quick actions.
+                SelectorPresentation = SpacesSelectorPresentation.Dropdown
+            };
             var actions = new List<(string Command, object? Parameter)>();
             var bindings = new SpacesHomeCuiBindings(() => state, (command, parameter, _) =>
             { actions.Add((command, parameter)); return ValueTask.CompletedTask; });
@@ -185,20 +190,27 @@ public sealed class SpacesHomeCuiRenderingTests
                 }
 
                 Assert.True(bindings.TryGetValue("spaces.layoutColumns", out var expandedColumns));
-                Assert.Equal("60 232 1fr", expandedColumns);
+                Assert.Equal("0 232 1fr", expandedColumns);
+                Assert.True(bindings.TryGetValue("spaces.dropdownSelector", out var dropdownSelector));
+                Assert.Equal(true, dropdownSelector);
+                Assert.True(bindings.TryGetValue("spaces.sidebarSelector", out var sidebarSelector));
+                Assert.Equal(false, sidebarSelector);
+                Assert.DoesNotContain(root.GetVisualDescendants().OfType<Control>(),
+                    control => control.Name == "spaces-sidebar" && control.IsEffectivelyVisible);
 
                 var switcher = await Press("space-switcher");
                 Assert.Equal("Switch Space", AutomationProperties.GetName(switcher));
                 var headingName = Assert.Single(switcher.GetVisualDescendants().OfType<TextBlock>());
                 Assert.Equal("Chat", headingName.Text);
-                Assert.Equal(850, (int)headingName.FontWeight);
+                // Atlas v5.2 owner density: the selected Space heading is a section title.
+                Assert.Equal(CuiAtlasDensityRoles.SectionTitleWeight, (int)headingName.FontWeight);
                 Assert.Equal(TextTrimming.CharacterEllipsis, headingName.TextTrimming);
                 Assert.Equal(66, switcher.Bounds.Height);
                 Assert.Equal(2, switcher.GetVisualDescendants().OfType<Image>().Count());
                 Assert.Same(Named("space-app-header"), switcher.GetVisualAncestors().First(control => control.Name == "space-app-header"));
                 Assert.DoesNotContain(root.GetVisualDescendants().OfType<Control>(),
                     control => control.Name == "space-context-header");
-                foreach (var id in new[] { "spaces-sidebar", "space-app-header", "space-context-sidebar" })
+                foreach (var id in new[] { "space-app-header", "space-context-sidebar" })
                 {
                     var surface = Named(id);
                     Assert.True(surface.TryFindResource("CuiChromeMaterial", out var chrome));
@@ -223,6 +235,24 @@ public sealed class SpacesHomeCuiRenderingTests
                     (int)Assert.Single(choices[1].GetVisualDescendants().OfType<TextBlock>()).FontWeight);
                 Assert.Equal(new[] { "Open Chat", "Open Study", "Open Recipes" },
                     choices.Select(AutomationProperties.GetName));
+                var switcherManage = await Press("space-switcher-manage");
+                Assert.Equal("Browse Spaces", AutomationProperties.GetName(switcherManage));
+                Assert.Equal(("spaces.open-manager", (object?)null), Assert.Single(actions));
+
+                // Switching back to the exclusive Sidebar presentation closes the header selector
+                // and restores the rail without changing the selected Space.
+                state = state with
+                {
+                    SelectorPresentation = SpacesSelectorPresentation.Sidebar,
+                    SpaceSwitcherOpen = false
+                };
+                bindings.Refresh();
+                window.UpdateLayout(); Dispatcher.UIThread.RunJobs();
+                Assert.DoesNotContain(root.GetVisualDescendants().OfType<Control>(),
+                    control => control.Name == "space-switcher" && control.IsEffectivelyVisible);
+                Assert.True(Named("spaces-sidebar").IsEffectivelyVisible);
+                Assert.True(bindings.TryGetValue("spaces.layoutColumns", out var sidebarColumns));
+                Assert.Equal("60 232 1fr", sidebarColumns);
 
                 await Press("space-overflow");
                 Assert.Equal(("spaces.toggle-space-overflow", (object?)null), Assert.Single(actions));

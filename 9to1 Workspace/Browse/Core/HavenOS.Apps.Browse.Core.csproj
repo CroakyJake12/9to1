@@ -4,6 +4,9 @@
     <RootNamespace>HavenOS.Apps.Browse</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="HavenOS.Apps.Browse.NativeLinux" />
+    <InternalsVisibleTo Include="HavenOS.Apps.Browse.NativeLinux.Tests" />
+    <InternalsVisibleTo Include="HavenOS.Apps.Browse.Tests" />
     <Compile Include="..\BrowseAppRoute.cs" Link="BrowseAppRoute.cs" />
     <Compile Include="..\BrowseChrome.cs" Link="BrowseChrome.cs" />
     <Compile Include="..\BrowseEngineSelectionPolicy.cs" Link="BrowseEngineSelectionPolicy.cs" />

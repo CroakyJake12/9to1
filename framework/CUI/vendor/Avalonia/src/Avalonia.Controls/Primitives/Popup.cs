@@ -439,6 +439,12 @@ namespace Avalonia.Controls.Primitives
         }
 
         /// <summary>
+        /// Prefer a real popup window above an embedded native child, even when the platform
+        /// normally prefers overlays. Has no effect when ShouldUseOverlayLayer is explicitly true.
+        /// </summary>
+        public bool PreferNativeAboveChild { get; set; }
+
+        /// <summary>
         /// Opens the popup.
         /// </summary>
         public void Open()
@@ -467,7 +473,7 @@ namespace Avalonia.Controls.Primitives
 
             _isOpenRequested = false;
 
-            var popupHost = OverlayPopupHost.CreatePopupHost(placementTarget, DependencyResolver, ShouldUseOverlayLayer);
+            var popupHost = OverlayPopupHost.CreatePopupHost(placementTarget, DependencyResolver, ShouldUseOverlayLayer, PreferNativeAboveChild);
             var handlerCleanup = new CompositeDisposable(7);
 
             UpdateHostSizing(popupHost, topLevel, placementTarget);

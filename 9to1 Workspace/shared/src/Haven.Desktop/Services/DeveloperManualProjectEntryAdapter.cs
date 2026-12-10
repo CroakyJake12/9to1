@@ -42,7 +42,9 @@ public sealed class DeveloperManualProjectEntryAdapter(
     IDeveloperProjectOriginalSetupPermissionSource permissions,
     FilesDeveloperOriginalFolderSetupProducer steps,
     IDeveloperWorkspaceStore workspaces,
-    Func<string, CancellationToken, Task>? presentReview = null)
+    Func<string, CancellationToken, Task>? presentReview = null,
+    HomeDeveloperRootOnlyPreparatoryOwner? originalRootOnly = null,
+    HomeDeveloperNativeRootRegistration? nativeLargeRegistration = null)
 {
     private readonly object _gate = new();
     private readonly SemaphoreSlim _registrationGate = new(1, 1);
@@ -52,6 +54,13 @@ public sealed class DeveloperManualProjectEntryAdapter(
     private bool _retainedCompletionConfirmed;   // positive terminal permission+READ completion proof for the retained attempt
     private bool _retainedCompletionUncertain;  // failure after acknowledged writes => explicit uncertain/blocked state
     private bool _retainedTemplateAttempt;
+    private bool _retainedGamesSetupDeclined;
+    private readonly Dictionary<string, Guid> _retainedRootOnlyAttempts = new(
+        OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+
+    private static DeveloperManualAttemptBlockedException RootOnlyDriverUnavailable(Guid setupId) =>
+        new(setupId, "The selected project folder’s setup attempt was retained for inspection, but full root-only registration is not available. No project was registered.",
+            "OriginalRootRegistrationDriverUnavailable");
 
     /// <summary>The retained once-created setup id of the current attempt, if any. Exposed to the
     /// visible landing so a partially effected attempt can be inspected rather than replaced.</summary>
@@ -60,6 +69,7 @@ public sealed class DeveloperManualProjectEntryAdapter(
     public Guid? RetainedWorkspaceId { get { lock (_gate) return _retainedWorkspaceId; } }
     /// <summary>The retained existing project root of the current attempt, if any.</summary>
     public string? RetainedProjectRoot { get { lock (_gate) return _retainedProjectRoot; } }
+    internal bool RetainedGamesSetupDeclined { get { lock (_gate) return _retainedGamesSetupDeclined; } }
     /// <summary>Registers the exact selected existing project root beneath the configured Files
     /// store as a fresh canonical workspace/project (no source copy, no overwrite), verifies the
     /// setup journal is fully acknowledged, and returns the saved project reference for the SAME
@@ -68,7 +78,14 @@ public sealed class DeveloperManualProjectEntryAdapter(
     /// either recovers the completed identity or reports a blocked state for honest inspection.</summary>
     public async Task<DeveloperProjectReference> RegisterExistingFolderAsync(
         Guid filesStoreId, Guid destinationFolderId, string existingProjectRoot, CancellationToken token)
-        => await RegisterExistingFolderCoreAsync(filesStoreId, destinationFolderId, existingProjectRoot, null, token).ConfigureAwait(false);
+        => await RegisterExistingFolderCoreAsync(filesStoreId, destinationFolderId, existingProjectRoot, null, false, token).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("Manual registration requires an admitted READ.");
+
+    /// <summary>Explicitly optional Games gesture: an exact declined initial READ returns no project
+    /// before a setup ID, capture, or source effect is produced. Every other fault still propagates.</summary>
+    internal Task<DeveloperProjectReference?> TryRegisterGamesFolderAsync(
+        Guid filesStoreId, Guid destinationFolderId, string existingProjectRoot, CancellationToken token)
+        => RegisterExistingFolderCoreAsync(filesStoreId, destinationFolderId, existingProjectRoot, null, true, token);
 
     /// <summary>Registers an existing folder only after a caller-specific preflight has inspected
     /// the SAME real, issued Files capture. The callback runs after actual READ/capture and before
@@ -80,12 +97,17 @@ public sealed class DeveloperManualProjectEntryAdapter(
         CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(preflight);
-        return RegisterExistingFolderCoreAsync(filesStoreId, destinationFolderId, existingProjectRoot, preflight, token);
+        return RequireTemplateRegistrationAsync(RegisterExistingFolderCoreAsync(
+            filesStoreId, destinationFolderId, existingProjectRoot, preflight, false, token));
     }
 
-    private async Task<DeveloperProjectReference> RegisterExistingFolderCoreAsync(
+    private static async Task<DeveloperProjectReference> RequireTemplateRegistrationAsync(Task<DeveloperProjectReference?> original) =>
+        await original.ConfigureAwait(false) ?? throw new InvalidOperationException("Template registration requires an admitted READ.");
+
+    private async Task<DeveloperProjectReference?> RegisterExistingFolderCoreAsync(
         Guid filesStoreId, Guid destinationFolderId, string existingProjectRoot,
-        Func<IDeveloperProjectOriginalExistingSourceCapture, CancellationToken, Task>? preflight, CancellationToken token)
+        Func<IDeveloperProjectOriginalExistingSourceCapture, CancellationToken, Task>? preflight,
+        bool allowDeclinedRead, CancellationToken token)
     {
         // Validate pure arguments before waiting for another attempt. The gate covers capture,
         // preflight, journal preparation and terminal custody, so same-root calls cannot both
@@ -99,14 +121,15 @@ public sealed class DeveloperManualProjectEntryAdapter(
         try
         {
             return await RegisterExistingFolderSerializedAsync(filesStoreId, destinationFolderId,
-                existingProjectRoot, preflight, token).ConfigureAwait(false);
+                existingProjectRoot, preflight, allowDeclinedRead, token).ConfigureAwait(false);
         }
         finally { _registrationGate.Release(); }
     }
 
-    private async Task<DeveloperProjectReference> RegisterExistingFolderSerializedAsync(
+    private async Task<DeveloperProjectReference?> RegisterExistingFolderSerializedAsync(
         Guid filesStoreId, Guid destinationFolderId, string existingProjectRoot,
-        Func<IDeveloperProjectOriginalExistingSourceCapture, CancellationToken, Task>? preflight, CancellationToken token)
+        Func<IDeveloperProjectOriginalExistingSourceCapture, CancellationToken, Task>? preflight,
+        bool allowDeclinedRead, CancellationToken token)
     {
         // Pure-argument validation precedes dependency null checks so an invalid request fails
         // with a precise ArgumentException/OperationCanceledException before any owner is touched.
@@ -126,6 +149,12 @@ public sealed class DeveloperManualProjectEntryAdapter(
 
         var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(existingProjectRoot));
 
+        if (preflight is null && !allowDeclinedRead)
+        {
+            lock (_gate)
+                if (_retainedRootOnlyAttempts.TryGetValue(root, out var retainedRootOnly))
+                    throw RootOnlyDriverUnavailable(retainedRootOnly);
+        }
         // Once-created attempt identity retained from preparation through terminal disposition.
         // A retry of the SAME folder reuses the exact ids; a different folder starts an unrelated
         // fresh attempt (the partially effected prior attempt remains recoverable by its retained id).
@@ -149,6 +178,8 @@ public sealed class DeveloperManualProjectEntryAdapter(
         var selection = await selections.SelectOriginalExistingProjectAsync(filesStoreId, root, token).ConfigureAwait(false);
         var destination = await scopes.CaptureOriginalDestinationAsync(filesStoreId, new HostedItemId(destinationFolderId), token).ConfigureAwait(false);
 
+        if (isRetry && allowDeclinedRead && RetainedGamesSetupDeclined) return null;
+
         // Generic manual retries preserve their established journal recovery path. Template retries
         // still acquire a fresh real capture and repeat the empty-target check before recovery.
         if (isRetry && preflight is null)
@@ -159,9 +190,75 @@ public sealed class DeveloperManualProjectEntryAdapter(
         bool completionMaterialized = false;
         try
         {
-            read = await (presentReview is not null && reads is HomeDeveloperProjectReadAdmissionSource homeReads
-                ? homeReads.AcquireOriginalAsync(selection, token, presentReview)
-                : reads.AcquireOriginalAsync(selection, token)).ConfigureAwait(false);
+            if (presentReview is not null && reads is HomeDeveloperProjectReadAdmissionSource homeReads)
+            {
+                var ordinaryRootOpen = preflight is null && !isRetry && !allowDeclinedRead;
+                read = allowDeclinedRead || ordinaryRootOpen
+                    ? await homeReads.TryAcquireOriginalSelectedProjectReadAsync(selection, token, presentReview).ConfigureAwait(false)
+                    : await homeReads.AcquireOriginalAsync(selection, token, presentReview).ConfigureAwait(false);
+                if (read is null)
+                {
+                    if (allowDeclinedRead) return null;
+                    if (ordinaryRootOpen) throw new DeveloperManualInitialReadDeclinedException();
+                    throw new InvalidOperationException("The required original READ did not return an admission.");
+                }
+            }
+            else read = await reads.AcquireOriginalAsync(selection, token).ConfigureAwait(false)
+                ?? throw new InvalidOperationException("The required READ owner did not return an admission.");
+            // Only ordinary manual Build intake. Template and Games keep their
+            // existing complete-source preflight and approval behaviour.
+            if (preflight is null && !allowDeclinedRead && !isRetry)
+            {
+                var limit = await selections.ObserveOriginalLegacyManifestCountLimitAsync(selection, read, token)
+                    .ConfigureAwait(false);
+                if (limit is DeveloperOriginalLegacyManifestLimitObservation.FileCount or DeveloperOriginalLegacyManifestLimitObservation.FolderCount
+                    or DeveloperOriginalLegacyManifestLimitObservation.FileBytes or DeveloperOriginalLegacyManifestLimitObservation.TotalBytes)
+                {
+                    if (nativeLargeRegistration is null && (originalRootOnly is null || !originalRootOnly.IsBoundToJournal(journal)))
+                        throw new DeveloperManualOriginalManifestLimitException(limit);
+                    await using var witnessed = await selections.CaptureOriginalExistingRootReadAsync(selection, read, token)
+                        .ConfigureAwait(false);
+                    var exact = await scopes.PrepareOriginalRootRegistrationSelectionAsync(destination, selection,
+                        read, witnessed, Path.GetFileName(root), token).ConfigureAwait(false);
+                    if (nativeLargeRegistration is not null && presentReview is not null)
+                    {
+                        var marker = await nativeLargeRegistration.RegisterAsync(exact, (attempt, ct) =>
+                        {
+                            ct.ThrowIfCancellationRequested();
+                            lock (_gate)
+                            {
+                                if (_retainedRootOnlyAttempts.Count >= 128)
+                                    throw new InvalidOperationException("Original root-only intake recovery capacity is full.");
+                                _retainedRootOnlyAttempts.Add(root, attempt.SetupId);
+                            }
+                            return Task.CompletedTask;
+                        }, presentReview, token).ConfigureAwait(false);
+                        if (marker is null) throw new DeveloperManualRootRegistrationDeclinedException();
+                        var saved = await workspaces.GetAsync(marker.WorkspaceId, token).ConfigureAwait(false);
+                        if (!saved.Succeeded || saved.Value is not { } workspace ||
+                            workspace.Projects.SingleOrDefault(project => project.ProjectId == marker.ProjectId) is not { } project ||
+                            workspace.Roots.SingleOrDefault(value => value.RootId == marker.RootId)?.Location != root ||
+                            marker.CanonicalRoot != root || marker.FilesStoreId != filesStoreId)
+                            throw new InvalidDataException("The exact published Build project could not be confirmed.");
+                        await witnessed.DisposeAsync().ConfigureAwait(false);
+                        await CloseSuccessCustodyAsync(null, read).ConfigureAwait(false);
+                        read = null;
+                        return new DeveloperProjectReference(workspace.WorkspaceId, workspace.Revision, project.ProjectId,
+                            project.Revision, marker.RootId);
+                    }
+                    var preparedRoot = await originalRootOnly!.PrepareOriginalAsync(exact, token).ConfigureAwait(false);
+                    lock (_gate)
+                    {
+                        if (_retainedRootOnlyAttempts.Count >= 128)
+                            throw new InvalidOperationException("Original root-only intake recovery capacity is full.");
+                        _retainedRootOnlyAttempts.Add(root, preparedRoot.SetupId);
+                    }
+                    await originalRootOnly.RecordOriginalAsync(preparedRoot, token).ConfigureAwait(false);
+                    // No full registration driver is currently composed. Never
+                    // return a reference or run partial effects here.
+                    throw RootOnlyDriverUnavailable(preparedRoot.SetupId);
+                }
+            }
             var capture = await selections.CaptureOriginalAsync(selection, read, token).ConfigureAwait(false);
             if (!selections.IsIssuedOriginal(capture) || capture.OriginalExistingProjectRoot != root)
                 throw new UnauthorizedAccessException("The configured Files owner did not issue the exact selected project capture.");
@@ -190,15 +287,30 @@ public sealed class DeveloperManualProjectEntryAdapter(
                 _retainedSetupId = setupId; _retainedWorkspaceId = workspaceId; _retainedProjectRoot = root;
                 _retainedCompletionConfirmed = false; _retainedCompletionUncertain = false;
                 _retainedTemplateAttempt = preflight is not null;
+                _retainedGamesSetupDeclined = false;
             }
             var prepared = await journal.PrepareExistingOriginalAsync(setupId,
                 destination.OriginalActor, destination.OriginalStoreId, destination.OriginalConfigurationDigest,
                 destination.OriginalFolderId, destination.OriginalFolderRevision, capture, workspaceId, 0,
                 Path.GetFileName(root), token).ConfigureAwait(false);
             await scopes.BindOriginalAsync(destination, prepared, capture, token).ConfigureAwait(false);
-            permission = await (presentReview is not null && permissions is HomeDeveloperProjectSetupPermissionSource homeSetup
-                ? homeSetup.AcquireOriginalAsync(prepared.Intent, capture, token, presentReview)
-                : permissions.AcquireOriginalAsync(prepared.Intent, capture, token)).ConfigureAwait(false);
+            if (presentReview is not null && permissions is HomeDeveloperProjectSetupPermissionSource homeSetup)
+                permission = allowDeclinedRead
+                    ? await homeSetup.TryAcquireOriginalExistingProjectSetupAsync(prepared.Intent, capture, token, presentReview).ConfigureAwait(false)
+                    : await homeSetup.AcquireOriginalAsync(prepared.Intent, capture, token, presentReview).ConfigureAwait(false);
+            else permission = await permissions.AcquireOriginalAsync(prepared.Intent, capture, token).ConfigureAwait(false)
+                ?? throw new InvalidOperationException("The required setup owner did not return a permission.");
+            if (permission is null)
+            {
+                if (!allowDeclinedRead) throw new InvalidOperationException("The required original setup did not return a permission.");
+                // Denial happened before capability acquisition and before any effect. Join
+                // the admitted READ, but keep the same prepared journal and identities.
+                await CloseSuccessCustodyAsync(null, read).ConfigureAwait(false);
+                read = null;
+                lock (_gate)
+                    if (IsSameRetainedAttempt(setupId, workspaceId, root)) _retainedGamesSetupDeclined = true;
+                return null;
+            }
 
             FilesDeveloperOriginalFolderSetupProducer.WorkspaceMetadataStep? savedStep = null;
             foreach (var step in prepared.Intent.Steps)
@@ -429,6 +541,12 @@ public sealed class DeveloperManualProjectEntryAdapter(
     }
 }
 
+public sealed class DeveloperManualOriginalManifestLimitException(DeveloperOriginalLegacyManifestLimitObservation limit)
+    : InvalidOperationException("This folder exceeds the project's supported source count. Full root-only registration is not available; no project was registered.")
+{
+    public DeveloperOriginalLegacyManifestLimitObservation Limit { get; } = limit;
+}
+
 /// <summary>The retained manual attempt cannot be safely re-run or replaced: it reached a partial/
 /// uncertain persisted state and must be inspected under its SAME once-created setup id. This is an
 /// honest blocked state, never fake success or replay.</summary>
@@ -441,3 +559,7 @@ public sealed class DeveloperManualAttemptBlockedException : Exception
     public Guid SetupId { get; }
     public string? State { get; }
 }
+
+internal sealed class DeveloperManualRootRegistrationDeclinedException() : Exception("The new Build project was not registered.");
+
+internal sealed class DeveloperManualInitialReadDeclinedException() : Exception("Read access wasn’t granted.");

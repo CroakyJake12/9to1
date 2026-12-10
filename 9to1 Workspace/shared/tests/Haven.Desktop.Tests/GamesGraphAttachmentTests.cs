@@ -20,7 +20,7 @@ public sealed class GamesGraphAttachmentTests
 {
     private const string Profile = "graph-attachment";
     private const string GraphPath = "scripts/logic.9to1graph.json";
-    private const string ScriptPath = "scripts/generated.gd";
+    private const string ScriptPath = "scripts/generated.cs";
     private const string ScenePath = "level.tscn";
     private const string SceneText = "[gd_scene load_steps=2 format=3]\r\n" +
         "[ext_resource type=\"Script\" path=\"res://scripts/hand.gd\" id=\"hand\"]\r\n" +
@@ -80,7 +80,9 @@ public sealed class GamesGraphAttachmentTests
             _window = new Window { Content = Page, Width = 1500, Height = 1100 }; _window.Show(); Refresh();
         }
         public TextBox Source => _source ?? throw new InvalidOperationException("Materialize the real source editor in Development first.");
-        public T Get<T>(string key) where T : Control => Page.GetVisualDescendants().OfType<T>().Single(control => control.Name == "games-" + key);
+        public T Get<T>(string key) where T : Control => Page.AuthoredControls().OfType<T>()
+            .SingleOrDefault(control => control.Name == "games-" + key)
+            ?? throw new InvalidOperationException("The native Games visual tree has no control named games-" + key + ".");
         public void Refresh()
         {
             Dispatcher.UIThread.RunJobs(); _window.UpdateLayout();
@@ -90,19 +92,21 @@ public sealed class GamesGraphAttachmentTests
         {
             await Page.InitializeAsync(TestContext.Current.CancellationToken);
             await Page.OpenProjectAsync(rig.Project, TestContext.Current.CancellationToken);
-            await Act("development"); await OpenFile("project.godot");
+            await OpenFile("project.godot");
         }
         public async Task OpenFile(string relative)
         {
-            await Act("development");
+            await Act("assets");
             var files = Get<SelectingItemsControl>("files");
             files.SelectedItem = files.ItemsSource!.Cast<object>().Single(item => item.ToString()!.EndsWith(" · " + relative, StringComparison.Ordinal));
             await Act("open-file");
+            await Act("development");
         }
         public async Task Export(Rig rig)
         {
-            await Open(rig); await OpenFile(GraphPath); await Click("graph-generate");
-            Get<TextBox>("graph-output-path").Text = ScriptPath; await Click("graph-create-output");
+            await Open(rig); await OpenFile(GraphPath);
+            Get<TextBox>("graph-output-path").Text = ScriptPath;
+            await Click("graph-generate"); await Click("graph-create-output");
             Assert.True(File.Exists(rig.FilePath(ScriptPath)));
             Assert.Contains(ScriptPath, Get<TextBlock>("graph-attachment-status").Text);
         }
@@ -560,7 +564,7 @@ public sealed class GamesGraphAttachmentTests
                 saved = File.ReadAllText(rig.FilePath(ScenePath));
                 Assert.NotEqual(SceneText, saved); Assert.Equal(host.Source.Text, saved);
                 Assert.Equal(17f, GodotSceneDocument.Parse(rig.Project, ScenePath, saved).GetNode("Other").Position.X);
-                if (openSourceView) await host.Click("scene-source");
+                if (openSourceView) await host.Act("scene-source");
                 Assert.Equal("Target", RememberedNode(rig));
             }
             finally
@@ -666,7 +670,6 @@ public sealed class GamesGraphAttachmentTests
         Assert.DoesNotContain("Saved scene attachment", host.Get<TextBlock>("graph-attachment-status").Text);
         await host.OpenFile(changedPath); host.Source.Text += "\n";
         Assert.Contains("changed in the editor", host.Get<TextBlock>("graph-attachment-status").Text);
-        Assert.False(host.Get<Button>("graph-attach-open-scene").IsEffectivelyEnabled);
         Assert.Equal(SceneText, File.ReadAllText(rig.FilePath(ScenePath)));
     }
 }

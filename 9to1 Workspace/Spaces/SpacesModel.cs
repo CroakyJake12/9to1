@@ -221,6 +221,9 @@ public sealed class SpacesModel
         ];
     }
 
+    public async Task<SpacesSpaceDefinition> CreateDefaultCustomSpaceAsync(CancellationToken cancellationToken = default) =>
+        FromRegisteredSpace(await _spaces.CreateDefaultAsync(cancellationToken).ConfigureAwait(false));
+
     public async Task<SpacesSpaceDefinition> CreateCustomSpaceAsync(
         string name,
         string? description = null,

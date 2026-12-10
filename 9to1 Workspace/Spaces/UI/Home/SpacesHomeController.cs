@@ -141,6 +141,11 @@ public sealed record SpacesHomeMoveCandidate(Guid? Id, string Name)
     public override string ToString() => Name;
 }
 
+/// <summary>V7 exclusive Space selector presentation. Sidebar keeps the icon rail as the only
+/// selector; Dropdown keeps the title selector as the only selector. Both resolve the same selected
+/// Space and catalogue.</summary>
+public enum SpacesSelectorPresentation { Sidebar, Dropdown }
+
 public sealed record SpacesHomeViewState(
     string Query,
     IReadOnlyList<SpacesHomeItem> BuiltIns,
@@ -162,7 +167,10 @@ public sealed record SpacesHomeViewState(
     // Presentation-only manager visibility: when true the authored space-details management
     // surface is shown even while a Space workspace is mounted. It never detaches or changes
     // the mounted workspace/chat, draft or ownership.
-    bool IsManaging = false)
+    bool IsManaging = false,
+    // V7 exclusive selector presentation. Sidebar is the default; both presentations resolve
+    // the same selected Space and permitted catalogue.
+    SpacesSelectorPresentation SelectorPresentation = SpacesSelectorPresentation.Sidebar)
 {
     public IReadOnlyList<SpacesHomeItem> ArchivedSpaces { get; init; } = [];
     // Catalogue search is a presentation filter, not a change to available navigation.
@@ -311,7 +319,8 @@ public sealed class SpacesHomeController
                 SidebarCollapsed: State.SidebarCollapsed,
                 SpaceSwitcherOpen: State.SpaceSwitcherOpen,
                 SpaceOverflowOpen: State.SpaceOverflowOpen,
-                IsManaging: State.IsManaging)
+                IsManaging: State.IsManaging,
+                SelectorPresentation: State.SelectorPresentation)
             {
                 ArchivedSpaces = Filter(archived, State.Query),
                 NavigationBuiltIns = builtIns,
@@ -383,7 +392,7 @@ public sealed class SpacesHomeController
         var admittedRequest = Volatile.Read(ref _requestVersion);
         try
         {
-            var created = await _model.CreateCustomSpaceAsync("New Space", null, cancellationToken).ConfigureAwait(false);
+            var created = await _model.CreateDefaultCustomSpaceAsync(cancellationToken).ConfigureAwait(false);
             var id = created.Scope.RegisteredSpaceId ?? throw new InvalidOperationException("Created Space did not receive an identifier.");
             // Creation has its own durable identity. If a newer selection superseded this
             // action, retain the created record without redirecting the newer workspace.
@@ -487,11 +496,12 @@ public sealed class SpacesHomeController
     }
 
     /// <summary>Activates the header control that switches between Spaces. Only one header popover is
-    /// open at a time, so the surface stays deterministic and inspectable.</summary>
+    /// open at a time, so the surface stays deterministic and inspectable. The header selector is the
+    /// exclusive V7 Dropdown presentation; Sidebar mode presents only the rail.</summary>
     public void ToggleSpaceSwitcher()
     {
         var baseRevision = State.Revision;
-        if (State.SidebarCollapsed) return;
+        if (State.SidebarCollapsed || State.SelectorPresentation != SpacesSelectorPresentation.Dropdown) return;
         var open = !State.SpaceSwitcherOpen;
         TryPublish(State with
         {
@@ -511,6 +521,29 @@ public sealed class SpacesHomeController
             StatusMessage = "Space switcher closed." }, current.Revision);
     }
 
+    /// <summary>Applies the saved V7 selector presentation without changing the selected Space, its
+    /// mounted workspace or draft. Sidebar closes the header popover; Dropdown closes the rail popovers
+    /// and keeps the contextual sidebar expanded so the header selector stays reachable.</summary>
+    public void SetSelectorPresentation(SpacesSelectorPresentation presentation, string? status = null)
+    {
+        if (!Enum.IsDefined(presentation))
+            throw new ArgumentOutOfRangeException(nameof(presentation));
+        var current = State;
+        var changed = current.SelectorPresentation != presentation;
+        var next = changed
+            ? current with
+            {
+                SelectorPresentation = presentation,
+                SidebarCollapsed = presentation == SpacesSelectorPresentation.Dropdown ? false : current.SidebarCollapsed,
+                SpaceSwitcherOpen = presentation == SpacesSelectorPresentation.Sidebar ? false : current.SpaceSwitcherOpen,
+                SpaceOverflowOpen = presentation == SpacesSelectorPresentation.Dropdown ? false : current.SpaceOverflowOpen,
+                StatusMessage = status ?? (presentation == SpacesSelectorPresentation.Sidebar
+                    ? "Space rail shown." : "Space selector shown.")
+            }
+            : status is null ? current : current with { StatusMessage = status };
+        if (changed || status is not null) Publish(next);
+    }
+
     public void CloseSpaceOverflow()
     {
         var current = State;
@@ -520,11 +553,12 @@ public sealed class SpacesHomeController
     }
 
     /// <summary>Activates the overflow control beside the header, holding the quick actions for the
-    /// currently selected Space.</summary>
+    /// currently selected Space. Quick actions live in the utility rail, so this is available only in
+    /// the exclusive Sidebar presentation.</summary>
     public void ToggleSpaceOverflow()
     {
         var baseRevision = State.Revision;
-        if (State.SidebarCollapsed) return;
+        if (State.SidebarCollapsed || State.SelectorPresentation != SpacesSelectorPresentation.Sidebar) return;
         var open = !State.SpaceOverflowOpen;
         TryPublish(State with
         {

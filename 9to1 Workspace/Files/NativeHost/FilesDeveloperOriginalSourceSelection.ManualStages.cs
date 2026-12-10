@@ -26,7 +26,7 @@ public sealed partial class FilesDeveloperOriginalSourceSelection : IDeveloperPr
     public bool IsIssuedOriginalManualStage(IDeveloperProjectOriginalManualStageBinding binding)
     {
         lock (_gate) return !_retiring && binding is ManualStage actual && _manualExecutions.Contains(actual) &&
-            IsIssuedOriginal(actual.Capture) && IsIssuedOriginal(actual.Selection);
+            IsIssuedManualSource(actual);
     }
     public Task<IDeveloperProjectOriginalManualStageBinding> CaptureOriginalManualStageAsync(IDeveloperProjectOriginalReadSelection value,
         IDeveloperProjectOriginalReadAdmission read, IDeveloperProjectOriginalExistingSourceCapture capture,
@@ -76,8 +76,8 @@ public sealed partial class FilesDeveloperOriginalSourceSelection : IDeveloperPr
         if (actor != original.OriginalActor) throw new UnauthorizedAccessException("The original stage actor changed.");
         await RevalidateBody(original.Selection, actor, sources, token).ConfigureAwait(false);
         await sources.ObserveVoid(() => reads.ValidateOriginalAsync(original.Selection, original.Read, token)).ConfigureAwait(false);
-        await RevalidateRegisteredCaptureAsync(original.Selection, original.Capture, sources, token).ConfigureAwait(false);
-        DemandRegisteredCaptureNative(original.Selection, original.Capture); return true;
+        await RevalidateRegisteredCaptureAsync(original.Selection, original.Capture!, sources, token).ConfigureAwait(false);
+        DemandRegisteredCaptureNative(original.Selection, original.Capture!); return true;
     });
     public Task<IDeveloperWorkspaceOriginalExecutionCommitPin> AcquireOriginalManualStagePinAsync(IDeveloperProjectOriginalManualStageBinding binding, CancellationToken token)
         => AcquireManualExecutionPinCoreAsync(binding, token);

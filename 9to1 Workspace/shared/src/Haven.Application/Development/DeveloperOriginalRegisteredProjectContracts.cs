@@ -30,10 +30,17 @@ public interface IDeveloperOriginalRegisteredProjectSnapshotDescriptor : IDevelo
     string ExactSelectedProjectJson { get; }
     string ExactSelectedRootJson { get; }
     string? ExactSelectedRepositoryJson { get; }
+    DeveloperRootPublication? OriginalRootPublication => null;
+    string? ExactSelectedStagedRootRowJson => null;
+    // Selects a bounded post-enrollment metadata document, not a new Files root or READ grant.
+    // The held original hidden publication is still mandatory independently of this selection.
+    bool ReadsFirstPublishedGitSuccessor => false;
 }
 
 public interface IDeveloperOriginalRegisteredProjectSelectionSource : IDeveloperProjectOriginalReadSelectionSource
 {
+    bool HasOriginalRegisteredReadTrustIdentity(IDeveloperProjectOriginalReadSelection sameSelection,
+        IDeveloperOriginalRegisteredProjectDescriptor sameDescriptor) => false;
     IDeveloperOriginalRegisteredProjectDescriptor GetOriginalRegisteredDescriptor(IDeveloperProjectOriginalReadSelection sameSelection);
     bool IsIssuedOriginalRegisteredDescriptor(IDeveloperProjectOriginalReadSelection sameSelection,
         IDeveloperOriginalRegisteredProjectDescriptor sameDescriptor);
@@ -53,6 +60,11 @@ public interface IDeveloperOriginalRegisteredProjectNativeSource
         Action<Action> originalSynchronousScope, Action<Task> retainOriginalTask, CancellationToken token);
     bool IsIssuedRegisteredOriginalRead(IDeveloperProjectOriginalReadSelection sameSelection,
         Task sameActualCaptureTask, IDeveloperOriginalCurrentProjectNativeRead sameRead);
+    /// <summary>Requires actual same held native directory identity, not matching path text.</summary>
+    void DemandSameRegisteredDirectoryRoot(IDeveloperProjectOriginalReadSelection sameSelection,
+        IDeveloperProjectOriginalReadAdmission sameAdmission, Task sameActualCaptureTask,
+        IDeveloperOriginalCurrentProjectNativeRead sameRead, IDeveloperProjectOriginalExistingRootRead sameDirectoryRoot)
+        => throw new NotSupportedException("The native source does not bind both held directory witnesses.");
     bool IsOwnedRegisteredOriginalRead(IDeveloperProjectOriginalReadSelection sameSelection,
         Task sameActualCaptureTask, IDeveloperOriginalCurrentProjectNativeRead sameRead);
     Task ValidateRegisteredOriginalReadWithinSourceAsync(IDeveloperProjectOriginalReadSelection sameSelection,

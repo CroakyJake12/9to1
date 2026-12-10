@@ -112,8 +112,12 @@ public static class CuiControlTemplates
         presenter.Bind(ContentPresenter.ContentProperty, new TemplateBinding(content));
         presenter.Bind(ContentPresenter.ContentTemplateProperty, new TemplateBinding(contentTemplate));
         Bind(presenter, ContentPresenter.PaddingProperty, owner, "Padding");
-        Bind(presenter, ContentPresenter.HorizontalContentAlignmentProperty, owner, "HorizontalContentAlignment");
-        Bind(presenter, ContentPresenter.VerticalContentAlignmentProperty, owner, "VerticalContentAlignment");
+        if (owner is ComboBoxItem) AlignDropdownContent(owner, presenter);
+        else
+        {
+            Bind(presenter, ContentPresenter.HorizontalContentAlignmentProperty, owner, "HorizontalContentAlignment");
+            Bind(presenter, ContentPresenter.VerticalContentAlignmentProperty, owner, "VerticalContentAlignment");
+        }
         return presenter;
     }
 
@@ -358,14 +362,28 @@ public static class CuiControlTemplates
         owner.PropertyChanged += (_, change) => { if (change.Property == TextBox.TextProperty) Placeholder(); };
         text.PropertyChanged += (_, change) => { if (change.Property.Name == "PreeditText") Placeholder(); };
         Placeholder();
-        // The presenter and placeholder share one overlay cell. A Grid (not a bare Panel) honours
-        // the native TextBox.VerticalContentAlignment through the presenter/placeholder vertical
-        // alignment, so a centred single-line field centres its actual text (not just the whole
-        // input box). Default Stretch preserves the existing fill/top behaviour for ordinary and
-        // multiline inputs; only an authored VerticalContentAlignment changes the placement.
+        // Use the same alignment for placeholder and text, including while
+        // an input method is composing. An authored or styled value wins.
+        // Auto follows the field's actual line behaviour, not a fixed character
+        // threshold that could jerk a one-line field up and down while typing.
         var surface = new Grid { Children = { placeholder, text }, Cursor = new Cursor(StandardCursorType.Ibeam) };
-        Bind(text, Layoutable.VerticalAlignmentProperty, owner, "VerticalContentAlignment");
-        Bind(placeholder, Layoutable.VerticalAlignmentProperty, owner, "VerticalContentAlignment");
+        void AlignText()
+        {
+            var longField = owner.AcceptsReturn || owner.TextWrapping != TextWrapping.NoWrap
+                || (owner.Text?.IndexOfAny(['\r', '\n']) ?? -1) >= 0;
+            var alignment = owner.IsSet(TextBox.VerticalContentAlignmentProperty)
+                ? owner.VerticalContentAlignment : longField ? VerticalAlignment.Top : VerticalAlignment.Center;
+            text.VerticalAlignment = alignment;
+            placeholder.VerticalAlignment = alignment;
+        }
+        owner.PropertyChanged += (_, change) =>
+        {
+            if (change.Property == TextBox.AcceptsReturnProperty || change.Property == TextBox.TextWrappingProperty
+                || change.Property == TextBox.TextProperty || change.Property == TextBox.VerticalContentAlignmentProperty)
+                AlignText();
+        };
+        Bind(placeholder, TextBlock.TextAlignmentProperty, owner, "TextAlignment");
+        AlignText();
         var scroll = Name(new ScrollViewer { Content = surface, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }, "PART_ScrollViewer", scope);
         scroll.Bind(ScrollViewer.HorizontalScrollBarVisibilityProperty, owner.GetObservable(ScrollViewer.HorizontalScrollBarVisibilityProperty));
         scroll.Bind(ScrollViewer.VerticalScrollBarVisibilityProperty, owner.GetObservable(ScrollViewer.VerticalScrollBarVisibilityProperty));
@@ -562,16 +580,53 @@ public static class CuiControlTemplates
         return frame;
     }
 
+    private static void AlignDropdownContent(TemplatedControl owner, ContentPresenter presenter,
+        TextBlock? placeholder = null, TextBox? editable = null)
+    {
+        // These are shared registered properties on ComboBox and ComboBoxItem.
+        // Use defaults only when no authored or styled value owns the property.
+        var horizontal = ContentControl.HorizontalContentAlignmentProperty;
+        var vertical = ContentControl.VerticalContentAlignmentProperty;
+        void Align()
+        {
+            var x = owner.IsSet(horizontal) ? owner.GetValue(horizontal) : HorizontalAlignment.Left;
+            var y = owner.IsSet(vertical) ? owner.GetValue(vertical) : VerticalAlignment.Center;
+            presenter.HorizontalContentAlignment = x;
+            presenter.VerticalContentAlignment = y;
+            if (placeholder is not null)
+            {
+                placeholder.HorizontalAlignment = x;
+                placeholder.VerticalAlignment = y;
+            }
+            if (editable is not null)
+            {
+                editable.VerticalContentAlignment = y;
+                editable.TextAlignment = x switch
+                {
+                    HorizontalAlignment.Center => TextAlignment.Center,
+                    HorizontalAlignment.Right => TextAlignment.Right,
+                    _ => TextAlignment.Left
+                };
+            }
+        }
+        owner.PropertyChanged += (_, change) =>
+        {
+            if (change.Property == horizontal || change.Property == vertical) Align();
+        };
+        Align();
+    }
+
     private static Control Select(ComboBox owner, INameScope scope)
     {
         var row = new Grid { ColumnDefinitions = new("*,Auto") };
-        var selected = new ContentPresenter(); Bind(selected, ContentPresenter.ContentProperty, owner, "SelectionBoxItem");
+        var selected = Name(new ContentPresenter(), "PART_CuiSelectionDisplay", scope); Bind(selected, ContentPresenter.ContentProperty, owner, "SelectionBoxItem");
         Bind(selected, ContentPresenter.ContentTemplateProperty, owner, "SelectionBoxItemTemplate");
         Bind(selected, Control.MarginProperty, owner, "Padding"); row.Children.Add(selected);
-        var placeholder=new TextBlock();Bind(placeholder,TextBlock.TextProperty,owner,"PlaceholderText");
+        var placeholder=Name(new TextBlock(), "PART_CuiSelectionPlaceholder", scope);Bind(placeholder,TextBlock.TextProperty,owner,"PlaceholderText");
         Resource(placeholder,TextBlock.ForegroundProperty,"CuiTextSoftBrush");Bind(placeholder,Control.MarginProperty,owner,"Padding");row.Children.Add(placeholder);
         var editable=Name(new TextBox(),"PART_EditableTextBox",scope);Bind(editable,TextBox.TextProperty,owner,"Text",true);
         Bind(editable,TextBox.PlaceholderTextProperty,owner,"PlaceholderText");row.Children.Add(editable);
+        AlignDropdownContent(owner, selected, placeholder, editable);
         void SelectMode() {selected.IsVisible=!owner.IsEditable;editable.IsVisible=owner.IsEditable;placeholder.IsVisible=!owner.IsEditable&&owner.SelectedIndex<0;}
         owner.PropertyChanged+=(_,change)=> { if(change.Property.Name is "IsEditable" or "SelectedIndex") SelectMode(); };SelectMode();
         var chevron = new Avalonia.Controls.Shapes.Path
@@ -606,7 +661,7 @@ public static class CuiControlTemplates
     private static Control MenuItem(MenuItem owner, INameScope scope)
     {
         if (!owner.IsTopLevel) CuiPropertyPresentation.ConfigurePart(owner, CuiPropertyPresentation.TemplatePart.FloatingMenuItem);
-        var row = new Grid { ColumnDefinitions = new(owner.IsTopLevel ? "*" : "24,*,Auto,12"), ColumnSpacing = owner.IsTopLevel ? 0 : 12 };
+        var row = new Grid { ColumnDefinitions = new(owner.IsTopLevel ? "*" : "20,*,Auto,10"), ColumnSpacing = owner.IsTopLevel ? 0 : 8 };
         // Padding belongs to the entire row, so icons, labels and shortcuts share
         // a single alignment and target. Nested buttons do not draw extra boxes.
         Bind(row, Control.MarginProperty, owner, "Padding");
@@ -664,7 +719,7 @@ public static class CuiControlTemplates
             // With both shown, sharing that column draws the mark on top of the name - seen in a real window,
             // where the Board's emoji landed across "Law". Separate the two instead.
             var topLevelPair = owner.IsTopLevel && labelVisible && (hasImage || hasGlyph);
-            row.ColumnDefinitions = new(owner.IsTopLevel ? (topLevelPair ? "Auto,*" : "*") : "24,*,Auto,12");
+            row.ColumnDefinitions = new(owner.IsTopLevel ? (topLevelPair ? "Auto,*" : "*") : "20,*,Auto,10");
             Grid.SetColumn(header, owner.IsTopLevel ? (topLevelPair ? 1 : 0) : (iconOnly ? 0 : 1));
             Grid.SetColumn(check, 0);
             Grid.SetColumn(iconImage, 0);
@@ -744,7 +799,28 @@ public static class CuiControlTemplates
         input.Bind(AutomationProperties.NameProperty, owner.GetObservable(AutomationProperties.NameProperty));
         input.Bind(AutomationProperties.HelpTextProperty, owner.GetObservable(AutomationProperties.HelpTextProperty));
         Bind(input,TextBox.IsReadOnlyProperty,owner,"IsReadOnly"); Bind(input,TextBox.PlaceholderTextProperty,owner,"PlaceholderText");
-        var spinner=Name(new ButtonSpinner { Content=input },"PART_Spinner",scope); Bind(spinner,ButtonSpinner.AllowSpinProperty,owner,"AllowSpin");
+        var spinner=Name(new ButtonSpinner { Content=input },"PART_Spinner",scope);
+        Bind(spinner,ButtonSpinner.AllowSpinProperty,owner,"AllowSpin");
+        // The inner spinner must mirror the numeric field's own ShowButtonSpinner, or
+        // the owner's "no steppers" setting reserves an arrow column over the value.
+        Bind(spinner,ButtonSpinner.ShowButtonSpinnerProperty,owner,"ShowButtonSpinner");
+        // The value input is a generic TextBox part, so its own CUI theme padding and
+        // type size would otherwise win over the numeric field's compact authored
+        // metrics. Project the field's metrics through the CUI store: an ordinary
+        // Avalonia binding here loses to the part's theme values and left the value
+        // in a 10 px box with a vertical scroll bar taking its width.
+        void SyncValueMetrics()
+        {
+            CuiPropertyPresentation.Set(input, "Padding", owner.Padding,
+                CuiPropertyLevel.Instance, "CUI numeric value metrics", 1);
+            CuiPropertyPresentation.Set(input, "FontSize", owner.FontSize,
+                CuiPropertyLevel.Instance, "CUI numeric value metrics", 1);
+        }
+        SyncValueMetrics();
+        owner.PropertyChanged += (_, change) =>
+        {
+            if (change.Property.Name is "Padding" or "FontSize") SyncValueMetrics();
+        };
         var row = new Grid { ColumnDefinitions = new("*,Auto"), Children = { spinner } };
         var invalid = ValidationMarker(owner, scope); invalid.Margin = new Thickness(8, 0, 8, 0);
         Grid.SetColumn(invalid, 1); row.Children.Add(invalid);
@@ -754,6 +830,11 @@ public static class CuiControlTemplates
     {
         var root=new Grid { ColumnDefinitions=new("*,Auto") }; root.Children.Add(Presenter(owner,scope));
         var buttons=new StackPanel(); Grid.SetColumn(buttons,1);
+        // ShowButtonSpinner is a real contract, not decoration: a dense numeric field
+        // that turns the spinner off keeps its full width for the value text instead
+        // of reserving an arrow column. Hiding the buttons also keeps their layout
+        // and automation from taking space a hidden control should not own.
+        buttons.Bind(Visual.IsVisibleProperty, new Binding("ShowButtonSpinner") { Source = owner });
         Control SpinArrow(bool up)
         {
             var arrow = new Avalonia.Controls.Shapes.Path

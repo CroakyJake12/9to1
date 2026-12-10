@@ -2,6 +2,7 @@
 using System.ComponentModel;
 using System.Globalization;
 using System.Runtime.ExceptionServices;
+using System.Text;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -24,6 +25,7 @@ using Haven.Desktop.Views.Pages.Home;
 using Haven.Desktop.Views.Shell;
 using Haven.Core;
 using Haven.SharedHeader;
+using HavenOS.Apps.Browse;
 using HavenOS.Home;
 using HavenOS.Home.Core;
 using HavenOS.Home.Discover;
@@ -512,6 +514,20 @@ public sealed partial class App
             shell.RefreshPanelPlacement();
             FocusModelPickerControl(root, settingsOpen ? "model-settings-back" : "compact-model-picker-edit");
             return true;
+        }
+
+        /// <summary>Opens Home's real Models/Discover destination in the originating tab through the
+        /// shared Browse navigation owner. The picker closes only after the navigation was actually
+        /// queued, so a refusal leaves the current picker intact rather than stranding the user.</summary>
+        private bool OpenModelHubDiscover()
+        {
+            if (!IsCurrent || _workspace is not { } workspace || _chrome?.State.SelectedTabId is not { } tabId)
+                return false;
+            var queued = workspace.QueueNavigation(
+                new BrowseNavigationIntent(tabId, AppContentAddress.Parse("browse://home/models"), OpenInNewTab: false),
+                Task.CompletedTask);
+            if (queued) HideSharedPanel();
+            return queued;
         }
 
         private void FocusModelPickerControl(Control root, string buttonName)
@@ -1219,7 +1235,12 @@ public sealed partial class App
                         conversationSource: originalChat?.CreateConversationPickerSource(actor),
                         runtimeSource: new HomeDulcheModelPickerRuntime(_services.GetRequiredService<DulcheLocalClient>(),
                             async token => await ReobserveActorAsync(actor, token) == ActorAdmissionStatus.Current &&
-                                IsPanelCurrent(generation, actor.ProfileId), ModelProjectionToken));
+                                IsPanelCurrent(generation, actor.ProfileId), ModelProjectionToken),
+                        contextPolicyRepository: new HomeModelContextPolicyRepository(_home.StateStore),
+                        failureSink: _services.GetService<HavenNotificationService>() is { } notifications
+                            ? new ModelPickerFailureSink(notifications, () => _chrome?.State.SelectedTabId)
+                            : null,
+                        modelProfileRepository: new HomeModelProfileRepository(_home.StateStore));
                     // Fence publication BEFORE the controller mutates its surface: a retired panel or
                     // actor switch must never publish. Preserves standalone callers (gate null).
                     controller.PublicationGate = () => IsPanelCurrent(generation, actor.ProfileId);
@@ -1499,6 +1520,13 @@ public sealed partial class App
                     _host.ShowModelPickerView(command == "ShowModelSettings");
                     return;
                 }
+                if (command == "GetMoreModels")
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (!_host.OpenModelHubDiscover())
+                        _host.PublishSharedRefusal("ModelHubUnavailable", "Home's Models page is not available.");
+                    return;
+                }
                 if (command == "StopModelPreparationWait")
                 {
                     // Stopping a local observer performs no model transition. Keep it
@@ -1627,6 +1655,32 @@ public sealed partial class App
                     case "SelectReasoningLevel":
                         RefuseMalformed(command);
                         return;
+                    case "SelectFirstTimeContextPolicy" when parameter is string policy:
+                        await Dispatch(() => _controller.ExecuteAsync(new HomeModelPickerActionRequest(
+                            HomeModelPickerAction.SelectFirstTimeContextPolicy, ContextPolicy: policy), cancellationToken));
+                        return;
+                    case "SelectFirstTimeContextPolicy":
+                        RefuseMalformed(command);
+                        return;
+                    case "StepFirstTimeContextTokens" when TryDirection(parameter, out var direction):
+                        await Dispatch(() => _controller.ExecuteAsync(new HomeModelPickerActionRequest(
+                            HomeModelPickerAction.StepFirstTimeContextTokens, StepDirection: direction), cancellationToken));
+                        return;
+                    case "StepFirstTimeContextTokens":
+                        RefuseMalformed(command);
+                        return;
+                    case "SaveFirstTimeContextPolicy":
+                        await Dispatch(() => _controller.ExecuteAsync(new HomeModelPickerActionRequest(
+                            HomeModelPickerAction.SaveFirstTimeContextPolicy), cancellationToken));
+                        return;
+                    case "BeginContextPolicyEdit":
+                        await Dispatch(() => _controller.ExecuteAsync(new HomeModelPickerActionRequest(
+                            HomeModelPickerAction.BeginContextPolicyEdit), cancellationToken));
+                        return;
+                    case "CancelContextPolicyEdit":
+                        await Dispatch(() => _controller.ExecuteAsync(new HomeModelPickerActionRequest(
+                            HomeModelPickerAction.CancelContextPolicyEdit), cancellationToken));
+                        return;
                     case "SaveRoute":
                         await Dispatch(() => _controller.ExecuteAsync(new HomeModelPickerActionRequest(HomeModelPickerAction.SaveRoute), cancellationToken));
                         return;
@@ -1651,6 +1705,16 @@ public sealed partial class App
 
             private void RefuseMalformed(string command)
                 => _host.PublishSharedRefusal("MalformedCommand", $"The model-picker command '{command}' received a malformed parameter.");
+
+            private static bool TryDirection(object? parameter, out int direction)
+            {
+                direction = 0;
+                if (parameter is int value) { direction = value; return value is 1 or -1; }
+                if (parameter is long wide && wide is >= int.MinValue and <= int.MaxValue) { direction = (int)wide; return direction is 1 or -1; }
+                if (parameter is string text && int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed))
+                { direction = parsed; return parsed is 1 or -1; }
+                return false;
+            }
 
             private ValueTask Dispatch(Func<Task> action)
             {
@@ -1880,6 +1944,45 @@ public sealed partial class App
                     _ => null
                 };
                 return value is not null;
+            }
+        }
+
+        /// <summary>V7 unified error presentation. A consequential model-picker failure is published
+        /// through the SAME shared notification owner that feeds the notification centre, so recovery
+        /// is reachable after the panel moves or closes. The shared service applies its own redaction,
+        /// per-source rate limit and retained upsert; the deterministic identity makes repeated
+        /// identical failures update one record instead of piling up.</summary>
+        internal sealed class ModelPickerFailureSink(HavenNotificationService service, Func<Guid?> currentTab)
+            : IHomeModelPickerFailureSink
+        {
+            public async Task PublishAsync(HomeModelPickerFailureNotification failure,
+                CancellationToken cancellationToken = default)
+            {
+                ArgumentNullException.ThrowIfNull(failure);
+                cancellationToken.ThrowIfCancellationRequested();
+                var tab = currentTab();
+                var target = new HavenNavigationTarget(TabId: tab);
+                var actions = tab is null
+                    ? Array.Empty<HavenNotificationAction>()
+                    : [new HavenNotificationAction("navigation.open-model-picker", "Open model picker", target)];
+                var now = DateTimeOffset.UtcNow;
+                await service.PublishAsync(new Haven.Core.HavenNotification(
+                    RetainedIdentity(failure.CoalescingKey),
+                    Haven.Core.HavenNotificationKind.Failure,
+                    failure.Recoverable ? Haven.Core.HavenNotificationPriority.Warning : Haven.Core.HavenNotificationPriority.AttentionRequired,
+                    HomeModelPickerFailureBridge.SourceId, "Model picker", failure.Title, failure.Message,
+                    IsLive: false, IsRead: false, IsDismissed: false, RequiresAttention: !failure.Recoverable,
+                    failure.CoalescingKey, target, actions, now, now), cancellationToken).ConfigureAwait(false);
+            }
+
+            /// <summary>A deterministic retained identity from the stable coalescing key, so the
+            /// repository upserts one notification per identical failure. A process-randomised string
+            /// hash is deliberately not used because it would defeat dedup after a restart.</summary>
+            private static Guid RetainedIdentity(string coalescingKey)
+            {
+                Span<byte> hash = stackalloc byte[32];
+                System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(coalescingKey), hash);
+                return new Guid(hash[..16]);
             }
         }
     }

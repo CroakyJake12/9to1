@@ -15,7 +15,8 @@ public sealed record NativeFilesWorkspace(AuthenticatedResourceActor Actor, Nati
     DurableDriveProvider Provider, FilesWorkspaceDirectoryResolver Directories, FilesMaterializationRegistry Materializations);
 
 /// <summary>Files owns this explicit native configuration. Apps cannot choose another profile or invent a fallback directory.</summary>
-public sealed partial class NativeFilesWorkspaceService(IHomeCoreStateStore home, HomeLocalProfileIdentity profiles) : IHomeLocalStoreEvidenceProvider
+public sealed partial class NativeFilesWorkspaceService(IHomeCoreStateStore home, HomeLocalProfileIdentity profiles,
+    Func<IDeveloperRootPublicationReader>? originalRootPublications = null) : IHomeLocalStoreEvidenceProvider
 {
     private readonly ConcurrentDictionary<(string Profile, long Revision), NativeFilesWorkspace> _cache = new();
     private readonly ConcurrentDictionary<Guid, NativeFilesWorkspace> _creating = new();
@@ -158,8 +159,7 @@ public sealed partial class NativeFilesWorkspaceService(IHomeCoreStateStore home
         try
         {
             await ownership.BindNewEmptyAsync(ResourceKind, evidence.StoreId.ToString("D"), cancellationToken).ConfigureAwait(false);
-            foreach (var (appId, name) in new[] { ("write", "Write"), ("present", "Present"), ("canvas", "Canvas"),
-                ("picture", "Picture"), ("media", "Media"), ("sites", "Sites"), ("boards", "Boards"), ("games", "Games") })
+            foreach (var (appId, name) in LocalWorkspaceFolders.KnownAppFolders)
             {
                 if (await profiles.GetCurrentAsync(cancellationToken).ConfigureAwait(false) != actor) throw new UnauthorizedAccessException("Home profile changed during Files setup.");
                 RequireDirectDirectory(root);
@@ -244,13 +244,13 @@ public sealed partial class NativeFilesWorkspaceService(IHomeCoreStateStore home
         if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
     }
 
-    private static NativeFilesWorkspace Create(AuthenticatedResourceActor actor, NativeFilesWorkspaceConfiguration configuration, DurableDriveProvider? provider = null)
+    private NativeFilesWorkspace Create(AuthenticatedResourceActor actor, NativeFilesWorkspaceConfiguration configuration, DurableDriveProvider? provider = null)
     {
         var metadata = MetadataDirectory(configuration.RootDirectory);
         provider ??= new(Path.Combine(metadata, "drive.json"), configuration.LocationId, actor.ActorId);
         var profile = Guid.Parse(actor.ProfileId);
         var directories = new FilesWorkspaceDirectoryResolver(Path.Combine(metadata, "bindings.json"), _ => null,
-            requested => requested == profile ? provider : null);
+            requested => requested == profile ? provider : null, originalRootPublications, configuration.StoreId);
         return new(actor, configuration, provider, directories,
             new FilesMaterializationRegistry(configuration.RootDirectory, Path.Combine(metadata, "materializations.json")));
     }

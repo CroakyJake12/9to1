@@ -10,6 +10,7 @@ using CakeOS.Cui.Runtime;
 using CakeOS.Cui.Themes;
 using Haven.Application;
 using Haven.Desktop.ViewModels;
+using HavenOS.Home;
 using HavenOS.Home.Discover;
 using HavenOS.Home.Core;
 
@@ -31,6 +32,7 @@ public sealed partial class HomeDiscoverPage : UserControl, IActivatablePage, ID
     private readonly ComboBox _category = new() { ItemsSource = new[] { "All categories", "Chat", "Image", "Voice", "Audio (advanced)", "Video (advanced)" }, SelectedIndex = 0 };
     private readonly ComboBox _locality = new() { ItemsSource = new[] { "All locations", "Local", "Cloud", "Remote" }, SelectedIndex = 0 };
     private readonly ListBox _models = new() { SelectionMode = SelectionMode.Multiple };
+    private readonly ListBox _inferenceDevices = new() { SelectionMode = SelectionMode.Multiple };
     private readonly TextBlock _status = new();
     private readonly TextBlock _details = new();
     private readonly Button _refresh = new();
@@ -46,11 +48,40 @@ public sealed partial class HomeDiscoverPage : UserControl, IActivatablePage, ID
     public HomeDiscoverPage(HomeDiscoverCatalog catalog, IHuggingFaceModelService? huggingFace,
         HomeLocalProfileIdentity? homeProfiles, DulcheLocalClient? dulche, ICatalogRepository? specialists = null,
         CuiThemePreferenceContext? theme = null, Func<CancellationToken, Task<bool>>? openModelPicker = null,
-        Func<HomeDiscoverIdentity, CancellationToken, Task<HomeDiscoverModelUseResult>>? useModel = null)
+        Func<HomeDiscoverIdentity, CancellationToken, Task<HomeDiscoverModelUseResult>>? useModel = null,
+        IHomeModelProfileRepository? modelProfiles = null,
+        IHomeModelContextPolicyRepository? contextPolicies = null,
+        IHomeModelProviderSetupRepository? providerSetups = null,
+        Func<string, bool>? localArtifactValidator = null,
+        IHomeModelMeshPreferenceRepository? meshPreferences = null,
+        IHomeModelResponsePreferenceRepository? responsePreferences = null,
+        IHomeModelRoleSettingsRepository? roleSettings = null,
+        IHomeModelInferenceSettingsRepository? inferenceSettings = null,
+        Func<CancellationToken, Task<HomeModelInferenceDevicePool?>>? inferenceDevicePool = null,
+        IHomeModelResponseSettingsRepository? responseSettings = null,
+        IHomeModelAdvancedInferenceSettingsRepository? advancedInferenceSettings = null,
+        IHomeModelPermissionSettingsRepository? permissionSettings = null,
+        IHomeModelApplicationRepository? modelApplications = null,
+        IHomeModelApplicationSessionSource? applicationSessions = null)
     {
         _catalog = catalog;
         _openModelPicker = openModelPicker;
         _useModel = useModel;
+        _modelProfiles = modelProfiles;
+        _contextPolicies = contextPolicies;
+        _providerSetups = providerSetups;
+        _localArtifactValidator = localArtifactValidator;
+        _meshPreferences = meshPreferences;
+        _responsePreferences = responsePreferences;
+        _roleSettings = roleSettings;
+        _inferenceSettings = inferenceSettings;
+        _inferenceDevicePool = inferenceDevicePool;
+        _responseSettings = responseSettings;
+        _advancedInferenceSettings = advancedInferenceSettings;
+        _permissionSettings = permissionSettings;
+        _modelApplications = modelApplications;
+        _applicationSessions = applicationSessions;
+        _currentProfile = homeProfiles is null ? null : token => homeProfiles.GetCurrentAsync(token).AsTask();
         _loader = new(HomeAppsCuiDocument.CreateControlRegistry());
         if (theme is not null) _loader.SetThemePreferenceContext(theme);
         _work = new(StopDiscoverAsync, DetachDiscoverAsync);
@@ -64,12 +95,16 @@ public sealed partial class HomeDiscoverPage : UserControl, IActivatablePage, ID
         var parser = new CuiRichParser();
         var document = parser.Parse(reader.ReadToEnd(), "Discover.cui");
         if (parser.Diagnostics.Diagnostics.Any(item => item.Severity == CuiDiagnosticSeverity.Error))
-            throw new InvalidDataException("The Home Discover CUI document is invalid.");
+            throw new InvalidDataException("The Home Discover CUI document is invalid: " +
+                string.Join("; ", parser.Diagnostics.Diagnostics
+                    .Where(item => item.Severity == CuiDiagnosticSeverity.Error)
+                    .Select(item => item.ToString())));
         _loader.BindAuthoredControl("discover-browse", _ => _browse);
         _loader.BindAuthoredControl("discover-search", _ => _search);
         _loader.BindAuthoredControl("discover-category", _ => _category);
         _loader.BindAuthoredControl("discover-locality", _ => _locality);
         _loader.BindAuthoredControl("discover-models", _ => _models);
+        _loader.BindAuthoredControl("profile-inference-devices", _ => _inferenceDevices);
         _loader.BindAuthoredControl("discover-status", _ => _status);
         _loader.BindAuthoredControl("discover-details", _ => _details);
         _loader.BindAuthoredControl("discover-refresh", _ => _refresh);
@@ -102,6 +137,20 @@ public sealed partial class HomeDiscoverPage : UserControl, IActivatablePage, ID
             SetDiscoverValue(_compare, "IsEnabled", selected.Length is > 0 and <= 20);
             SetDiscoverValue(_details, "Text", selected.Length > 0 ? string.Join("\n\n", selected.Select(Describe)) : "Select a model to inspect its reported metadata.");
             RefreshPresentation();
+        };
+        _inferenceDevices.ItemTemplate = new FuncDataTemplate<HomeModelInferenceDeviceChoice>(
+            (device, _) => new TextBlock
+            {
+                Text = device is null ? string.Empty : device.Label,
+                TextWrapping = TextWrapping.Wrap,
+            });
+        _inferenceDevices.SelectionChanged += (_, _) =>
+        {
+            if (_profileInferenceUpdatingDevices || !IsProfileView) return;
+            _profileInferenceDevices = _inferenceDevices.SelectedItems?
+                .OfType<HomeModelInferenceDeviceChoice>().Select(choice => choice.DeviceId).ToArray() ?? [];
+            _profileInferenceStatus = null;
+            RefreshModelProfile();
         };
         _browse.Click += async (_, _) => await RunDiscoverEventAsync(OpenCatalogueAsync);
         _refresh.Click += async (_, _) => await RunDiscoverEventAsync(() => ActivateAsync(CancellationToken.None));
@@ -160,6 +209,8 @@ public sealed partial class HomeDiscoverPage : UserControl, IActivatablePage, ID
             if (!Current(generation, token)) return;
             PublishCatalogue(page);
             await ReadSavedModelsAsync(generation, token);
+            if (!Current(generation, token)) return;
+            await ReadSavedProfilesAsync(++_savedProfilesEpoch, token);
             if (!Current(generation, token)) return;
             foreach (var model in _catalogueModels.Where(model => selected.Contains(model.Identity.StableKey)))
                 _models.SelectedItems?.Add(model);
@@ -225,7 +276,7 @@ public sealed partial class HomeDiscoverPage : UserControl, IActivatablePage, ID
         $"Architecture: {model.Architecture ?? "Unknown"} · Parameters: {model.ParameterInformation ?? "Unknown"} · Format: {model.QuantizationOrFormat ?? "Unknown"}\n" +
         $"Context: {model.ContextLimit?.ToString() ?? "Unknown"} · Cost: {model.CostClass ?? "Unknown"} · Residency: {model.Residency ?? "Unknown"}\n" +
         $"Capabilities: {(model.Capabilities is { Count: > 0 } ? string.Join(", ", model.Capabilities.Order()) : "Unknown")}";
-    public void Deactivate() { _active = false; _huggingFaceActivated = false; _generation++; _modelDetailsEpoch++; _readCancellation?.Cancel(); _huggingFace.Deactivate(); _dulche?.Deactivate(); RefreshPresentation(); }
+    public void Deactivate() { _active = false; _huggingFaceActivated = false; _generation++; _modelDetailsEpoch++; _savedProfilesEpoch++; _readCancellation?.Cancel(); _huggingFace.Deactivate(); _dulche?.Deactivate(); RefreshPresentation(); }
     public Task? OriginalClose => _work.OriginalClose;
     public Task<bool> TryPrepareToCloseAsync(CancellationToken cancellationToken)
     {

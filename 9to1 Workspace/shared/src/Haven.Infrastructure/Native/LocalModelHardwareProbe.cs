@@ -105,7 +105,7 @@ public sealed class LocalModelHardwareProbe : ILocalModelHardwareProbe
             var pci = parts.Length == 4 ? NormalizePci(parts[3]) : null;
             if (parts.Length == 4 && pci is null) continue;
             var total = MiB(parts[1]); var free = MiB(parts[2]);
-            yield return (new(parts[0], total, free <= total ? free : null), pci);
+            yield return (new(parts[0], total, free <= total ? free : null, pci), pci);
         }
     }
 
@@ -149,7 +149,7 @@ public sealed class LocalModelHardwareProbe : ILocalModelHardwareProbe
                 var total = vfio ? null : await ReadNumberAsync(Path.Combine(path, "mem_info_vram_total"), token).ConfigureAwait(false);
                 var used = vfio ? null : await ReadNumberAsync(Path.Combine(path, "mem_info_vram_used"), token).ConfigureAwait(false);
                 result.Add(new(name + " (" + pci + (vfio ? ", VFIO; guest route" : "") + ")", total,
-                    total is > 0 && used is >= 0 && used <= total ? total - used : null));
+                    total is > 0 && used is >= 0 && used <= total ? total - used : null, pci));
             }
             catch (IOException) { } // Device can disappear during enumeration.
             catch (UnauthorizedAccessException) { }

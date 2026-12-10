@@ -3,7 +3,7 @@ using System.Globalization;
 namespace Haven.Application;
 
 /// <summary>Read-only device evidence. Unknown memory is null, never zero or a guessed GPU.</summary>
-public sealed record LocalModelGpu(string Name, long? TotalBytes, long? AvailableBytes);
+public sealed record LocalModelGpu(string Name, long? TotalBytes, long? AvailableBytes, string? DeviceId = null);
 public sealed record LocalModelHardware(DateTimeOffset ObservedAt, string Architecture, int LogicalProcessors,
     long? TotalRamBytes, long? AvailableRamBytes, IReadOnlyList<LocalModelGpu> Gpus, string? Limitation = null);
 public interface ILocalModelHardwareProbe

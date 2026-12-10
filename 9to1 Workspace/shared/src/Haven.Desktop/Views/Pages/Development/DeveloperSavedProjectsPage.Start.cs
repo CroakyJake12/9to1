@@ -36,13 +36,13 @@ public sealed partial class DeveloperSavedProjectsPage
             "StartSidebarVisible" => rail != 0,
             "StartSidebarLabels" => _startWidth > 850,
             "StartSidebarPadding" => _startWidth <= 850 ? "11 22 11 16" : "16 25 16 16",
-            "StartMobileNavigation" => rail == 0,
             "StartPagePadding" => _startWidth <= 520 ? "16 18 16 26" : content <= 900 ? "28" : "38 34 38 36",
             "StartTitleSize" => _startWidth <= 520 ? 28d : 34d,
             "StartHeadingColumns" => compactCards ? "1fr" : "1fr Auto",
             "StartHeadingRows" => compactCards ? "Auto Auto" : "Auto",
             "StartHeadingActionColumn" => compactCards ? 0 : 1,
             "StartHeadingActionRow" => compactCards ? 1 : 0,
+            "StartHeadingActionAlignment" => compactCards ? "Left" : "Right",
             "StartTitle" => _startSurface switch { "new" => _editingSetupDraftWasSaved ? "Setup draft" : "New project", "open" => "Open project", "extension" => "9to1 Extension", _ => "Build" },
             "StartDescription" => _startSurface switch
             {
@@ -52,21 +52,13 @@ public sealed partial class DeveloperSavedProjectsPage
                 _ => "Your development workspace"
             },
             "StartProjectsSelected" => _startSurface == "projects",
-            "StartNewSelected" => editing || _startSurface == "extension",
-            "StartOpenSelected" => _startSurface == "open",
             "StartIsProjects" => _startSurface == "projects",
             "StartIsOpen" => _startSurface == "open",
             "StartIsNew" => editing,
             "StartIsExtension" => _startSurface == "extension",
             "StartShowsProjects" => _startSurface is "projects" or "open",
             "StartShowsFolder" => editing || _startSurface == "open",
-            "StartShowsBack" => _startSurface != "projects",
-            "StartCardColumns" => compactCards ? "1fr" : "1fr 1fr 1fr",
-            "StartCardRows" => compactCards ? "Auto Auto Auto" : "Auto",
-            "StartOpenCardColumn" => compactCards ? 0 : 1,
-            "StartOpenCardRow" => compactCards ? 1 : 0,
-            "StartExtensionCardColumn" => compactCards ? 0 : 2,
-            "StartExtensionCardRow" => compactCards ? 2 : 0,
+            "StartShowsBack" => rail == 0 && _startSurface != "projects",
             "StartSetupColumns" => !editing || compactCards ? "1fr" : content <= 900 ? "1fr 240" : "1fr 290",
             "StartSetupRows" => editing && compactCards ? "Auto Auto Auto" : "Auto Auto",
             "StartSummaryColumn" => compactCards ? 0 : 1,
@@ -168,7 +160,9 @@ public sealed partial class DeveloperSavedProjectsPage
         "dev.start.open" or "dev.start.extension" or "dev.start.details" or "dev.start.diagnostics" or
         "dev.start.template-filters" or "dev.start.browse-folder";
 
-    private bool IsStartActionAvailable(string command) => !_manualBusy && !_templateBusy && !_startFolderPicking && (command switch
+    private bool IsStartActionAvailable(string command) => !_manualBusy && !_templateBusy && !_startFolderPicking &&
+        (_operationLiveTestRoot is null || command is "dev.start.projects" or "dev.start.new" or "dev.start.open" or "dev.start.extension") &&
+        (command switch
     {
         "dev.start.details" => MergeProjectItems().Length > 0,
         "dev.start.browse-folder" => TopLevel.GetTopLevel(this)?.StorageProvider.CanPickFolder == true,

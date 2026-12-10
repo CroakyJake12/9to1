@@ -203,7 +203,7 @@ public class CuiToAvaloniaPipelineTests
         Assert.True(result.Success, $"Render failed: {string.Join("; ", result.Errors)}");
         var root = Assert.IsType<CuiContainerControl>(result.Root);
         var nested = Assert.IsType<CuiContainerControl>(root.AuthoredChildren[0]);
-        var nestedGrid = Assert.IsType<Grid>(nested.Layout);
+        var nestedGrid = Assert.IsAssignableFrom<Grid>(nested.Layout);
         Assert.Equal(2, nestedGrid.ColumnDefinitions.Count);
         Assert.Equal(2, nestedGrid.RowDefinitions.Count);
         Assert.Equal(1, Grid.GetColumn(nested));
@@ -307,7 +307,8 @@ public class CuiToAvaloniaPipelineTests
     }
 
     [Theory]
-    [InlineData("Grid", "Avalonia.Controls.Grid")]
+    [InlineData("Grid", "CakeOS.Cui.Runtime.CuiOverlapGrid")]
+    [InlineData("Canvas", "CakeOS.Cui.Runtime.CuiRelativeCanvasPanel")]
     [InlineData("Vertical Stack", "Avalonia.Controls.StackPanel")]
     [InlineData("Horizontal Stack", "Avalonia.Controls.StackPanel")]
     [InlineData("Absolute", "CakeOS.Cui.Runtime.CuiAbsolutePanel")]

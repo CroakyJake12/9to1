@@ -160,7 +160,8 @@ public class CuiContainerControl : CuiMaterialBorder, IDisposable
         LayoutType = layoutType;
         Layout = layoutType.ToLowerInvariant() switch
         {
-            "grid" => new Grid(),
+            "grid" => new CuiOverlapGrid(),
+            "canvas" => new CuiRelativeCanvasPanel(),
             "vertical stack" => new StackPanel { Orientation = Orientation.Vertical },
             "horizontal stack" => new StackPanel { Orientation = Orientation.Horizontal },
             "wrap" => new WrapPanel(),
@@ -341,6 +342,10 @@ public class CuiContainerControl : CuiMaterialBorder, IDisposable
     {
         if (CuiAbsoluteLayout.HasPlacement(child) && Layout is not CuiAbsolutePanel)
             throw new InvalidOperationException("Free coordinates require a Container Type Absolute parent.");
+        if (CuiCollisionLayout.For(child).Position is not null && Layout is not CuiRelativeCanvasPanel)
+            throw new InvalidOperationException("Position requires a Canvas parent.");
+        if ((CuiCollisionLayout.For(child) is { Event: not null } or { Effect: not null }) && Layout is not (CuiRelativeCanvasPanel or CuiOverlapGrid))
+            throw new InvalidOperationException("Overlap policies require a Canvas or Grid parent.");
         var cell = new Border { Child = child, Padding = _cellMargin };
         void Placement()
         {

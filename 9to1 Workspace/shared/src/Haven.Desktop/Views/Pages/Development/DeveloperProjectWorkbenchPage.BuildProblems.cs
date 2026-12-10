@@ -39,6 +39,10 @@ public sealed partial class DeveloperProjectWorkbenchPage
             }).ToArray(),
             _ => null
         };
+#if HAVEN_OPERATION_LIVE
+        if (path == "BuildProblemsStatus" && CurrentLiveTestProblemsStatus() is { } live)
+            value = current is null ? live : live + "\n" + value;
+#endif
         return path is "BuildProblemsStatus" or "BuildProblems";
     }
     private static string BuildProblemKey(BuildProblemObservation observation, int index) =>

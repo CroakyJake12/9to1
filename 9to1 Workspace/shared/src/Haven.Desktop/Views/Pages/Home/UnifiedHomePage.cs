@@ -55,6 +55,7 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
     private readonly DispatcherTimer? _newTabClock;
     private readonly HomeAppsCuiBindings _appsBindings;
     private readonly HomeRailCuiBindings _railBindings;
+    private readonly bool _filesAvailable;
     private readonly CuiKeyboardTooltipHost _keyboardTooltips;
     private HomeAppsViewState _appsState = HomeAppsViewState.Empty;
     private IReadOnlyList<HomeAppItem> _appsCatalogue = [];
@@ -91,13 +92,14 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         CuiThemePreferenceContext? interfaceTheme = null, IPinRepository? appPins = null,
         HomeAppHubPreferences? appHubs = null, Func<CancellationToken, Task>? admitAppChange = null,
         Func<HomeExploreDestinationPage>? createExplore = null, Func<HomeSpecialistsDestinationPage>? createSpecialists = null,
-        HomeSavedModelPreferences? savedModels = null)
+        HomeSavedModelPreferences? savedModels = null, bool filesAvailable = false)
     {
         Dispatcher.UIThread.VerifyAccess();
         _request = request; _modes = modes; _createDashboard = createDashboard;
         _createDiscover = createDiscover; _queue = queue; _createEvents = createEvents; _createSettings = createSettings; _createLibrary = createLibrary; _prepareAiDraft = prepareAiDraft; _aiAvailable = aiAvailable;
         _createExplore = createExplore; _createSpecialists = createSpecialists;
         _savedModels = savedModels;
+        _filesAvailable = filesAvailable;
         _section = request.Address.Authority switch
         {
             "newtab" => "newtab",
@@ -125,7 +127,7 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         RegisterHomeApps(appPins, appHubs, admitAppChange);
         _assistantsAvailable = assistantsAvailable;
         _shortcutAppAvailable = shortcutAppAvailable;
-        _railBindings = new(() => _section, _createSettings is not null, _createLibrary is not null, _assistantsAvailable,
+        _railBindings = new(() => _section, _createSettings is not null, _filesAvailable, _assistantsAvailable,
             _createExplore is not null, _createSpecialists is not null);
         using var stream = typeof(UnifiedHomePage).Assembly.GetManifestResourceStream("Haven.Desktop.Home.Unified.cui")
             ?? throw new InvalidDataException("The shared Home document is missing.");
@@ -212,6 +214,7 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
             ? (_section is "apps" or "hubs" or "hubs-customise") && appAction :
         command == "home.events"
         ? _createEvents is not null : command is "home.settings" or "home.account" ? _createSettings is not null :
+        command == "home.files" ? _filesAvailable :
         command == "home.library" ? _createLibrary is not null :
         command == "home.explore" ? _createExplore is not null :
         command == "home.specialists" ? _createSpecialists is not null :
@@ -263,6 +266,9 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
                         if (original.IsAcceptedPublicationCurrent)
                             FocusAfterSelection(() => _settings?.FocusCategory());
                     }
+                    break;
+                case "home.files":
+                    Queue(AppContentAddress.Parse("9to1://files"), original, newTab: true);
                     break;
                 case "home.library":
                     if (_createLibrary is null) throw new InvalidOperationException("The Home Library owner is unavailable.");

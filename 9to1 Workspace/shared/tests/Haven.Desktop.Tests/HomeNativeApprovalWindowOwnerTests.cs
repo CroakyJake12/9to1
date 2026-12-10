@@ -1,5 +1,7 @@
 using System.Runtime.ExceptionServices;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Threading;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
@@ -17,6 +19,69 @@ namespace Haven.Desktop.Tests;
 /// Every original approval fixture remains unchanged.</summary>
 public sealed class HomeNativeApprovalWindowOwnerTests
 {
+    [AvaloniaFact]
+    public async Task Inline_Home_review_uses_the_Haven_window_and_accepts_only_the_exact_request()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "haven-inline-review-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var token = TestContext.Current.CancellationToken;
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(15));
+        var store = new FileHomeCoreStateStore(Path.Combine(root, "home.json"));
+        var profiles = new HomeLocalProfileIdentity(store, new OperatingSystemPrincipalSource());
+        var actor = Assert.IsType<AuthenticatedResourceActor>(await profiles.GetCurrentAsync(token));
+        var permissions = Permissions(store);
+        var exact = new HomeObjectReference("files.item", Guid.NewGuid().ToString("N"));
+        const string preview = "Save the exact reviewed source file";
+        var request = await permissions.AuthorizeAsync(new(null,
+            new(actor.ActorId, "Local Build test", actor.ProfileId, actor.AuthenticationRevision, true),
+            "inline-exact", new("write", "write.file.save", [exact]),
+            new(["files.item"], 1, [exact], false, preview,
+                ResourceBinding: new(1, actor, [new("files.item", exact.ObjectId, "1", ResourceAccess.Write)]))), token);
+        Assert.Equal(HomePermissionRequestState.PendingApproval, request.State);
+        await using var runtime = new HomeCoreRuntime([new HomeCoreStateService(store), new HomePermissionsCoreService(permissions, profiles)]);
+        await runtime.StartAsync(token);
+        var owner = new HomeNativeApprovalWindowOwner(runtime, profiles, permissions);
+        var window = new Window { Width = 900, Height = 700, Content = new Grid() };
+        Task? present = null;
+        try
+        {
+            window.Show(); window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            var overlay = Assert.IsType<OverlayLayer>(OverlayLayer.GetOverlayLayer(window));
+            present = owner.PresentInlineOriginalAsync(window, request.RequestId, deadline.Token);
+            HomeApprovalCuiSurface? inline;
+            do
+            {
+                if (present.IsCompleted) await present;
+                deadline.Token.ThrowIfCancellationRequested();
+                Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                inline = overlay.Children.SelectMany(child => child.GetVisualDescendants())
+                    .OfType<HomeApprovalCuiSurface>().SingleOrDefault();
+                if (inline is not null && inline.GetVisualDescendants().OfType<Button>().Any(button => Equals(button.Content, "Accept once")))
+                    break;
+                await Task.Delay(15, deadline.Token);
+            } while (true);
+            Assert.Null(owner.OriginalWindow);
+            Assert.Same(window, TopLevel.GetTopLevel(inline));
+            Assert.Contains(inline.GetVisualDescendants().OfType<TextBlock>(), element => element.Text == preview);
+            Assert.DoesNotContain(inline.GetVisualDescendants().OfType<Button>(),
+                button => (button.Content as string)?.Contains("trust", StringComparison.OrdinalIgnoreCase) == true);
+            var accept = Assert.Single(inline.GetVisualDescendants().OfType<Button>(), button => Equals(button.Content, "Accept once"));
+            accept.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await present.WaitAsync(deadline.Token);
+            Assert.Empty(overlay.Children.SelectMany(child => child.GetVisualDescendants()).OfType<HomeApprovalCuiSurface>());
+            Assert.True((await permissions.GetAuthorizationAsync(request.RequestId, token)).IsAllowed);
+            Assert.Empty((await permissions.GetSnapshotAsync(cancellationToken: token)).Grants);
+        }
+        finally
+        {
+            deadline.Cancel();
+            try { await owner.CloseAndDrainAsync(); }
+            finally { window.Close(); }
+        }
+    }
+
     [AvaloniaFact]
     public async Task Exact_canonical_request_opens_original_review_and_accept_once_adds_no_extra_trust()
     {

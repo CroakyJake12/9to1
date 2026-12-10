@@ -21,6 +21,123 @@ public sealed class GodotSceneDocumentTests
         "speed = 7.500 ; exported property\r\nenabled = true\r\nlabel = \"hello; world\"\r\n" +
         "metadata/unknown = {\n\"keep\": PackedStringArray(\"a\", \"b\")\n}\n";
 
+    private const string LeafDeclaration = "[node name=\"Crate\" type=\"Node2D\" parent=\".\"]\r\nposition = Vector2(48, -24)\r\n";
+    private const string PlainScene = "[gd_scene format=3]\r\n"
+        + "[node name=\"World\" type=\"Node2D\"]\r\n" + LeafDeclaration
+        + "; retained comment\r\n[node name=\"Other\" type=\"Node2D\" parent=\".\"]\n";
+
+    [Fact]
+    public void Plain_leaf_removal_changes_only_its_declaration_and_requires_exact_draft()
+    {
+        var scene = Parse(PlainScene);
+        var leaf = scene.GetNode("Crate").Identity;
+        Assert.True(scene.CanChangePlainSceneLeaf("Crate"));
+        Assert.False(scene.CanChangePlainSceneLeaf("."));
+        var changed = scene.DeleteSceneLeaf(PlainScene, leaf);
+        Assert.Equal(PlainScene.Replace(LeafDeclaration, ""), changed);
+        Assert.Equal(new[] { ".", "Other" }, Parse(changed).Nodes.Select(node => node.NodePath));
+        Assert.Throws<IOException>(() => scene.DeleteSceneLeaf(PlainScene + "\n", leaf));
+    }
+
+    [Theory]
+    [InlineData("[node name=\"Nested\" type=\"Node2D\" parent=\"Crate\"]\n")]
+    [InlineData("[connection signal=\"ready\" from=\"Other\" to=\"Crate\" method=\"a\"]\n")]
+    [InlineData("metadata/target = [NodePath(\"../Crate\")]\n")]
+    [InlineData("metadata/target = \"../Crate\"\n")]
+    public void Leaf_removal_refuses_children_and_ambiguous_scene_references(string suffix)
+    {
+        var text = PlainScene + suffix;
+        var scene = Parse(text);
+        Assert.False(scene.CanChangePlainSceneLeaf("Crate"));
+        Assert.Throws<InvalidDataException>(() => scene.DeleteSceneLeaf(text, scene.GetNode("Crate").Identity));
+    }
+
+    [Fact]
+    public void Plain_leaf_rename_patches_only_its_name_and_preserves_other_entities()
+    {
+        var scene = Parse(PlainScene);
+        var identity = scene.GetNode("Crate").Identity;
+        var result = scene.RenameSceneLeaf(PlainScene, identity, "Display Crate");
+        Assert.Equal("Display Crate", result.Path);
+        Assert.Equal(PlainScene.Replace("name=\"Crate\"", "name=\"Display Crate\""), result.Text);
+        Assert.Throws<InvalidDataException>(() => scene.RenameSceneLeaf(PlainScene, identity, "other"));
+        Assert.Throws<InvalidDataException>(() => scene.RenameSceneLeaf(PlainScene, identity, "../other"));
+        Assert.Throws<IOException>(() => scene.RenameSceneLeaf(PlainScene + "\n", identity, "Changed"));
+        Assert.Equal(PlainScene, scene.RenameSceneLeaf(PlainScene, identity, "Crate").Text);
+    }
+
+    private const string CreatedWorldScene = "[gd_scene format=3]\n\n"
+        + "[node name=\"World\" type=\"Node2D\"]\n"
+        + "metadata/_9to1_level = true\n"
+        + "metadata/_9to1_lighting_style = \"in_world\"\n\n"
+        + "[node name=\"CrateFixture\" type=\"Node2D\" parent=\".\"]\n";
+
+    [Fact]
+    public void Default_created_scene_can_rename_and_delete_its_plain_leaf_without_touching_metadata()
+    {
+        var scene = Parse(CreatedWorldScene);
+        var entity = scene.GetNode("CrateFixture").Identity;
+        Assert.True(scene.CanChangePlainSceneLeaf("CrateFixture"));
+        Assert.False(scene.CanChangePlainSceneLeaf("."));
+        var renamed = scene.RenameSceneLeaf(CreatedWorldScene, entity, "CrateNew");
+        Assert.Equal(CreatedWorldScene.Replace("CrateFixture", "CrateNew"), renamed.Text);
+        Assert.Equal(CreatedWorldScene[..CreatedWorldScene.IndexOf("[node name=\"CrateFixture\"", StringComparison.Ordinal)],
+            scene.DeleteSceneLeaf(CreatedWorldScene, entity));
+    }
+
+    [Theory]
+    [InlineData("metadata/_9to1_level = true", "metadata/_9to1_level = false")]
+    [InlineData("metadata/_9to1_lighting_style = \"in_world\"", "metadata/_9to1_lighting_style = \"lit\"")]
+    [InlineData("metadata/_9to1_lighting_style = \"in_world\"", "metadata/_9to1_lighting_style = NodePath(\"CrateFixture\")")]
+    [InlineData("metadata/_9to1_level = true", "metadata/_9to1_level = true\nmetadata/_9to1_level = true")]
+    [InlineData("metadata/_9to1_level = true", "metadata/target = \"CrateFixture\"")]
+    [InlineData("parent=\".\"]\n", "parent=\".\"]\nmetadata/_9to1_level = true\n")]
+    public void Known_root_metadata_exception_does_not_bypass_reference_safety(string original, string changed)
+    {
+        var scene = Parse(CreatedWorldScene.Replace(original, changed));
+        Assert.False(scene.CanChangePlainSceneLeaf("CrateFixture"));
+    }
+
+    private const string ExportScene = "[gd_scene format=3]\r\n"
+        + "[ext_resource type=\"Script\" path=\"res://Player.cs\" id=\"1\"]\r\n"
+        + "[node name=\"World\" type=\"Node2D\"]\r\nscript = ExtResource(\"1\")\r\n";
+    private const string ExportScript = """
+        using Godot;
+        public partial class Player : global::Godot.Node2D
+        {
+            [global::Godot.Export] public bool Enabled { get; set; } = true;
+            [global::Godot.Export] public int Points { get; set; } = 10;
+            [global::Godot.Export] public string Label { get; set; } = "Start";
+            public static bool StaticValue { get; set; } = true;
+            [global::Godot.Export] public int Computed { get; set; } = Calculation();
+            [Export] public int Ambiguous { get; set; } = 10;
+            private static int Calculation() => 7;
+        }
+        """;
+
+    private static GodotSourceSnapshot ExportSnapshot(string source, string path = "Player.cs") => new(
+        path, source, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(source))).ToLowerInvariant(), false);
+
+    [Fact]
+    public void CSharp_export_candidate_reads_only_plain_literals_and_updates_exact_scene_draft()
+    {
+        var scene = Parse(ExportScene);
+        var node = scene.GetNode(".").Identity;
+        var script = ExportSnapshot(ExportScript);
+        var exports = scene.InspectLocalCsharpExportLiterals(ExportScene, node, script);
+        Assert.Equal(new[] { "Enabled", "Points", "Label" }, exports.Select(item => item.Name));
+        var withPoints = scene.ApplyLocalCsharpExportLiteral(ExportScene, node, script, "Points", -15);
+        Assert.Equal(ExportScene + "Points = -15\r\n", withPoints);
+        var withChanged = Parse(withPoints).ApplyLocalCsharpExportLiteral(withPoints, node, script, "Points", 21);
+        Assert.Equal(ExportScene + "Points = 21\r\n", withChanged);
+        Assert.Throws<InvalidDataException>(() => scene.ApplyLocalCsharpExportLiteral(ExportScene, node, script, "Points", 21.5));
+        Assert.Throws<InvalidDataException>(() => scene.InspectLocalCsharpExportLiterals(ExportScene, node,
+            ExportSnapshot(ExportScript, "Other.cs")));
+        Assert.Throws<IOException>(() => scene.InspectLocalCsharpExportLiterals(ExportScene, node, script with { Sha256 = "bad" }));
+        var bound = ExportScene + "Points = NodePath(\"Other\")\r\n";
+        Assert.DoesNotContain(Parse(bound).InspectLocalCsharpExportLiterals(bound, node, script), item => item.Name == "Points");
+    }
+
     [Fact]
     public void Actual_nodes_basis_resources_and_parent_transform_are_read_without_normalising_source()
     {
@@ -235,6 +352,78 @@ public sealed class GodotSceneDocumentTests
         Assert.Throws<InvalidDataException>(() => document.AddNode(text, root.Identity, "New", "UnregisteredScript"));
         Assert.Throws<InvalidDataException>(() => document.AddNode(text, root.Identity, "../Elsewhere", "Node3D"));
         Assert.Throws<InvalidDataException>(() => document.AddNode(text, root.Identity, "Would.Be.Renamed", "Node3D"));
+    }
+
+    [Fact]
+    public void Duplicate_entity_copies_supported_children_and_rewrites_only_parent_links()
+    {
+        const string text = "[gd_scene format=3]\r\n" +
+            "[node name=\"Level\" type=\"Node3D\"]\r\n" +
+            "[node name=\"Player\" type=\"CharacterBody3D\" parent=\".\"]\r\n" +
+            "speed = 7.5 ; authored\r\n" +
+            "[node name=\"Mesh\" type=\"MeshInstance3D\" parent=\"Player\"]\r\n" +
+            "visible = false\r\n" +
+            "[node name=\"Camera\" type=\"Camera3D\" parent=\".\"]\r\n";
+        var document = Parse(text);
+        var player = document.GetNode("Player");
+        var result = document.DuplicateNode(text, player.Identity);
+        Assert.Equal("Player2", result.NodePath);
+        Assert.Equal(text, document.SourceText);
+        var camera = text.IndexOf("[node name=\"Camera\"", StringComparison.Ordinal);
+        Assert.Equal(text[..camera], result.Text[..camera]);
+        Assert.EndsWith(text[camera..], result.Text);
+        Assert.Contains("[node name=\"Player2\" type=\"CharacterBody3D\" parent=\".\"]\r\nspeed = 7.5 ; authored\r\n", result.Text);
+        Assert.Contains("[node name=\"Mesh\" type=\"MeshInstance3D\" parent=\"Player2\"]\r\nvisible = false\r\n", result.Text);
+        Assert.Contains("[node name=\"Player\" type=\"CharacterBody3D\" parent=\".\"]\r\nspeed = 7.5 ; authored\r\n", result.Text);
+
+        var next = Parse(result.Text);
+        var copy = next.GetNode("Player2");
+        Assert.Equal("CharacterBody3D", copy.Type);
+        Assert.Equal(7.5, copy.Property("speed")!.Number);
+        Assert.Equal("Player", next.GetNode("Player/Mesh").Parent);
+        Assert.Equal("Player2", next.GetNode("Player2/Mesh").Parent);
+        Assert.True(next.IsEditable);
+        var again = next.DuplicateNode(result.Text, next.GetNode("Player").Identity);
+        Assert.Equal("Player3", again.NodePath);
+        Assert.Equal(new[] { ".", "Camera", "Player", "Player/Mesh", "Player2", "Player2/Mesh", "Player3", "Player3/Mesh" },
+            Parse(again.Text).Nodes.Select(node => node.NodePath).Order(StringComparer.Ordinal).ToArray());
+    }
+
+    [Fact]
+    public void Duplicate_entity_refuses_the_root_linked_scenes_connections_and_ambiguous_declarations()
+    {
+        const string root = "[gd_scene format=3]\n[node name=\"Level\" type=\"Node3D\"]\n";
+        var rootDocument = Parse(root);
+        Assert.Contains("root cannot be duplicated",
+            Assert.Throws<InvalidDataException>(() => rootDocument.DuplicateNode(root, rootDocument.GetNode(".").Identity)).Message);
+        Assert.Contains("root cannot be duplicated", rootDocument.DuplicateBlocker("."));
+
+        const string linked = "[gd_scene format=3]\n" +
+            "[ext_resource type=\"PackedScene\" path=\"res://crate.tscn\" id=\"1_crate\"]\n" +
+            "[node name=\"Level\" type=\"Node3D\"]\n" +
+            "[node name=\"Crate\" instance=ExtResource(\"1_crate\") parent=\".\"]\n";
+        var linkedDocument = Parse(linked);
+        Assert.Contains("linked or inherited scene instance",
+            Assert.Throws<InvalidDataException>(() => linkedDocument.DuplicateNode(linked, linkedDocument.GetNode("Crate").Identity)).Message);
+        Assert.Contains("linked or inherited scene instance", linkedDocument.DuplicateBlocker("Crate"));
+
+        const string connected = "[gd_scene format=3]\n[node name=\"Level\" type=\"Node3D\"]\n" +
+            "[node name=\"Button\" type=\"Button\" parent=\".\"]\n" +
+            "[connection signal=\"pressed\" from=\"Button\" to=\".\" method=\"_on_pressed\"]\n";
+        var connectedDocument = Parse(connected);
+        Assert.Contains("signal connection",
+            Assert.Throws<InvalidDataException>(() => connectedDocument.DuplicateNode(connected, connectedDocument.GetNode("Button").Identity)).Message);
+        Assert.Contains("signal connection", connectedDocument.DuplicateBlocker("Button"));
+
+        const string owned = "[gd_scene format=3]\n[node name=\"Level\" type=\"Node3D\"]\n" +
+            "[node name=\"Player\" type=\"Node3D\" parent=\".\" owner=\"..\"]\n";
+        var ownedDocument = Parse(owned);
+        Assert.Contains("engine owner or sibling index", ownedDocument.DuplicateBlocker("Player"));
+
+        const string ambiguous = "[gd_scene format=3]\n[node name=\"Level\" type=\"Node3D\"]\n" +
+            "[node name=\"Player\" type=\"Node3D\" parent=\".\"]\nspeed = 1\nspeed = 2\n";
+        var ambiguousDocument = Parse(ambiguous);
+        Assert.Contains("ambiguous", ambiguousDocument.DuplicateBlocker("Player"));
     }
 
     [Fact]

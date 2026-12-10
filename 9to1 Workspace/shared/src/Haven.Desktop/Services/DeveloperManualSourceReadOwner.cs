@@ -5,6 +5,7 @@ using Haven.Application;
 using HavenOS.Apps.Dev;
 using HavenOS.Files;
 using HavenOS.Files.NativeHost;
+using HavenOS.Home.Core;
 
 namespace Haven.Desktop.Services;
 
@@ -38,7 +39,8 @@ public sealed partial class DeveloperManualSourceReadOwner(
     NativeFilesWorkspaceService files,
     FilesDeveloperOriginalSourceSelection selections,
     IDeveloperProjectOriginalReadAdmissionSource reads,
-    IDeveloperProjectOriginalPhysicalCaptureSource capture)
+    IDeveloperProjectOriginalPhysicalCaptureSource capture,
+    HomeDeveloperLargeSourceWriteReview? largeTextWrites = null)
 {
     private const int MaximumSearchResults = 200;
 
@@ -107,14 +109,15 @@ public sealed partial class DeveloperManualSourceReadOwner(
     /// A failed/denied/timed-out source never returns truncated or fabricated successful results.</summary>
     public async Task<DeveloperProjectSearchResult> SearchMatchesAsync(DeveloperResolvedProject project,
         string query, DeveloperProjectSearchOptions options, CancellationToken token,
-        DeveloperProjectSearchResult? previousPage = null)
+        DeveloperProjectSearchResult? previousPage = null,
+        Func<string, CancellationToken, Task>? presentReview = null)
     {
         if (previousPage is not null && (previousPage.Project != project.Reference ||
             previousPage.Query != query || previousPage.Options != options || !previousPage.HasMore ||
             previousPage.Matches.Count != MaximumSearchResults || previousPage.SourceRevisionSha256 is null))
             throw new InvalidOperationException("The previous search page is not a continuation of this project and query.");
         var matcher = new DeveloperProjectSearchMatcher(query, options); // validate before acquiring permission
-        var lease = await AcquireAsync(project, token).ConfigureAwait(false);
+        var lease = await AcquireAsync(project, token, presentReview).ConfigureAwait(false);
         Exception? originalFailure = null;
         try
         {
@@ -157,10 +160,11 @@ public sealed partial class DeveloperManualSourceReadOwner(
         }
     }
 
-    public async Task<string> ReadFileAsync(DeveloperResolvedProject project, string relativePath, CancellationToken token)
+    public async Task<string> ReadFileAsync(DeveloperResolvedProject project, string relativePath, CancellationToken token,
+        Func<string, CancellationToken, Task>? presentReview = null)
     {
         DemandSafeProjectRelativePath(relativePath);
-        await using var lease = await AcquireAsync(project, token).ConfigureAwait(false);
+        await using var lease = await AcquireAsync(project, token, presentReview).ConfigureAwait(false);
         var text = await capture.ReadOriginalCapturedFileTextAsync(lease.Capture, lease.Admission,
             relativePath, token).ConfigureAwait(false)
             ?? throw new FileNotFoundException("The requested source file is not part of the genuine saved-project capture.", relativePath);
@@ -300,12 +304,45 @@ public sealed partial class DeveloperManualSourceReadOwner(
     private Task RevalidateRegisteredAsync(IDeveloperProjectOriginalReadSelection selection, CancellationToken token) =>
         selections.RevalidateOriginalAsync(selection, selections.GetOriginalRegisteredDescriptor(selection).OriginalActor, token);
 
-    private async Task<ManualReadLease> AcquireAsync(DeveloperResolvedProject project, CancellationToken token) =>
-        await AcquireAsync(await SelectRegisteredAsync(project, token).ConfigureAwait(false), token).ConfigureAwait(false);
+    private async Task<ManualReadLease> AcquireAsync(DeveloperResolvedProject project, CancellationToken token,
+        Func<string, CancellationToken, Task>? presentReview = null) =>
+        await AcquireAsync(await SelectRegisteredAsync(project, token).ConfigureAwait(false), token, presentReview).ConfigureAwait(false);
 
-    private async Task<ManualReadLease> AcquireAsync(IDeveloperProjectOriginalReadSelection selection, CancellationToken token)
+    private async Task<ManualReadLease> AcquireAsync(IDeveloperProjectOriginalReadSelection selection, CancellationToken token,
+        Func<string, CancellationToken, Task>? presentReview = null)
     {
-        var admission = await reads.AcquireOriginalAsync(selection, token).ConfigureAwait(false);
+        IDeveloperProjectOriginalReadAdmission admission;
+        if (presentReview is null)
+            admission = await reads.AcquireOriginalAsync(selection, token).ConfigureAwait(false);
+        else if (reads is HomeDeveloperProjectReadAdmissionSource home)
+        {
+            // Only the explicit human Build present-review route may opt in. Existing cold
+            // setup, edit, run, AI and recovery callers do not pass this presenter.
+            var descriptor = selections.GetOriginalRegisteredDescriptor(selection);
+            admission = await (selections.HasOriginalRegisteredReadTrustIdentity(selection, descriptor)
+                ? home.AcquireOriginalRegisteredProjectReadAsync(selection, descriptor, token, presentReview)
+                : home.AcquireOriginalAsync(selection, token, presentReview)).ConfigureAwait(false);
+        }
+        else throw new InvalidOperationException("The canonical Home source review is unavailable.");
+        return await CaptureLeaseAsync(selection, admission, token).ConfigureAwait(false);
+    }
+
+    private async Task<ManualReadLease?> TryAcquireRestoredExplorerAsync(DeveloperResolvedProject project,
+        CancellationToken token, Func<string, CancellationToken, Task> presentReview)
+    {
+        var selection = await SelectRegisteredAsync(project, token).ConfigureAwait(false);
+        if (reads is not HomeDeveloperProjectReadAdmissionSource home)
+            throw new InvalidOperationException("The canonical Home source review is unavailable.");
+        var descriptor = selections.GetOriginalRegisteredDescriptor(selection);
+        if (!selections.HasOriginalRegisteredReadTrustIdentity(selection, descriptor))
+            return await AcquireAsync(selection, token, presentReview).ConfigureAwait(false);
+        var admission = await home.TryAcquireRestoredExplorerReadAsync(selection, descriptor, token, presentReview).ConfigureAwait(false);
+        return admission is null ? null : await CaptureLeaseAsync(selection, admission, token).ConfigureAwait(false);
+    }
+
+    private async Task<ManualReadLease> CaptureLeaseAsync(IDeveloperProjectOriginalReadSelection selection,
+        IDeveloperProjectOriginalReadAdmission admission, CancellationToken token)
+    {
         try
         {
             var capture = await selections.CaptureOriginalAsync(selection, admission, token).ConfigureAwait(false);

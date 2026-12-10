@@ -15,5 +15,6 @@
     <ProjectReference Include="../../../framework/CUI/Runtime/CakeOS.Cui.Runtime.csproj" />
     <EmbeddedResource Include="Resources/Cui/Models.cui" LogicalName="HavenOS.Home.NativeUI.Resources.Cui.Models.cui" />
     <EmbeddedResource Include="Resources/Cui/HomeApprovals.cui" LogicalName="HavenOS.Home.NativeUI.Resources.Cui.HomeApprovals.cui" />
+    <EmbeddedResource Include="Resources/Cui/HomeInlineApproval.cui" LogicalName="HavenOS.Home.NativeUI.Resources.Cui.HomeInlineApproval.cui" />
   </ItemGroup>
 </Project>

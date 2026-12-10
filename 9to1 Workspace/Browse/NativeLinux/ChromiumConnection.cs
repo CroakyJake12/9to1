@@ -50,6 +50,7 @@ internal sealed class ChromiumConnection : IChromiumEndpoint
 
     private async Task StartCoreAsync(CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         Directory.CreateDirectory(_profileDirectory);
         var start = new ProcessStartInfo
         {
@@ -62,22 +63,36 @@ internal sealed class ChromiumConnection : IChromiumEndpoint
         foreach (var argument in ChromiumArguments.Build(_profileDirectory, _binaryPath)) start.ArgumentList.Add(argument);
 
         var endpoint = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-        _process = Process.Start(start) ?? throw new InvalidOperationException("Chromium refused to start.");
-        _stderrDrain = DrainAsync(_process.StandardError, line => TryCaptureEndpoint(line, endpoint), _lifetime.Token);
-        _stdoutDrain = DrainAsync(_process.StandardOutput, static _ => { }, _lifetime.Token);
+        var process = _process = Process.Start(start) ?? throw new InvalidOperationException("Chromium refused to start.");
+        var stderr = _stderrDrain = DrainAsync(process.StandardError, line => TryCaptureEndpoint(line, endpoint), _lifetime.Token);
+        _stdoutDrain = DrainAsync(process.StandardOutput, static _ => { }, _lifetime.Token);
 
         using var startupCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.Token);
         startupCancellation.CancelAfter(StartupTimeout);
         Uri endpointUri;
         try
         {
-            var raw = await endpoint.Task.WaitAsync(startupCancellation.Token).ConfigureAwait(false);
-            endpointUri = ChromiumEndpointPolicy.RequireValid(raw);
+            // A child which closes stderr without publishing an endpoint can
+            // settle immediately instead of waiting out the full startup timer.
+            await Task.WhenAny(endpoint.Task, stderr).WaitAsync(startupCancellation.Token).ConfigureAwait(false);
+            if (!endpoint.Task.IsCompletedSuccessfully)
+                throw new InvalidOperationException("Chromium closed its startup stream before announcing an endpoint.");
+            endpointUri = ChromiumEndpointPolicy.RequireValid(await endpoint.Task.ConfigureAwait(false));
         }
-        catch
+        catch (Exception original) when (original is OperationCanceledException or InvalidOperationException)
         {
-            KillProcess();
-            throw new InvalidOperationException("Chromium did not announce a valid loopback DevTools endpoint.");
+            var failure = new InvalidOperationException("Chromium did not announce a valid loopback DevTools endpoint.", original);
+            bool drainedNaturally;
+            try { drainedNaturally = await DrainFailedPreHandshakeAsync(process).ConfigureAwait(false); }
+            catch (Exception cleanup)
+            {
+                throw new AggregateException("Chromium startup and its owned cleanup failed.", failure, cleanup);
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            if (drainedNaturally) throw new ChromiumPreHandshakeUnavailable(failure);
+            // A bounded stop of a still-running process is not proof that
+            // every descendant already retired. Keep the original fault.
+            throw failure;
         }
 
         try
@@ -115,8 +130,7 @@ internal sealed class ChromiumConnection : IChromiumEndpoint
                 try { onLine(line); } catch { /* bounded: never let a log line kill the drain */ }
             }
         }
-        catch (OperationCanceledException) { }
-        catch (Exception) { /* child closed its pipe; drain ends */ }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
     }
 
     public Task<JsonElement> SendAsync(string? sessionId, string method, object? parameters, CancellationToken cancellationToken) =>
@@ -127,6 +141,50 @@ internal sealed class ChromiumConnection : IChromiumEndpoint
 
     public Task<string> AttachAsync(string targetId, CancellationToken cancellationToken) =>
         _client.AttachAsync(targetId, cancellationToken);
+
+    private async Task<bool> DrainFailedPreHandshakeAsync(Process process)
+    {
+        // Closing the last stderr writer can precede kernel exit notification.
+        // When stdout/stderr have closed, give that exact child one short chance
+        // to exit naturally. Never classify a forced stop as a drained startup.
+        var naturalExit = process.HasExited;
+        if (!naturalExit && _stderrDrain is { IsCompletedSuccessfully: true })
+        {
+            using var settle = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
+            try { await process.WaitForExitAsync(settle.Token).ConfigureAwait(false); naturalExit = process.HasExited; }
+            catch (OperationCanceledException) when (settle.IsCancellationRequested) { }
+        }
+
+        var failures = new List<Exception>();
+        async Task Join(Task? task)
+        {
+            if (task is null) return;
+            try { await task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false); }
+            catch (Exception error)
+            {
+                if (task.Exception is { } graph) failures.AddRange(graph.InnerExceptions);
+                else failures.Add(error);
+            }
+        }
+        if (!naturalExit)
+        {
+            try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
+            catch (Exception error) { failures.Add(error); }
+            await Join(process.WaitForExitAsync()).ConfigureAwait(false);
+            _lifetime.Cancel();
+        }
+        // In the eligible natural-exit path verify actual EOF, not a canceled
+        // read. A surviving redirected pipe or I/O failure isn't a clean receipt.
+        await Join(Task.WhenAll(_stderrDrain!, _stdoutDrain!)).ConfigureAwait(false);
+        _lifetime.Cancel();
+        _client.Recv -= OnClientRecv;
+        await Join(_client.DisposeAsync().AsTask()).ConfigureAwait(false);
+        if (!process.HasExited) failures.Add(new InvalidOperationException("The owned Chromium startup process did not exit."));
+        process.Dispose();
+        _lifetime.Dispose();
+        if (failures.Count != 0) throw new AggregateException("The owned Chromium startup did not drain cleanly.", failures);
+        return naturalExit;
+    }
 
     private void KillProcess()
     {

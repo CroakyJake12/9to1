@@ -12,12 +12,12 @@ internal sealed class HomeRailCuiBindings : ICuiWritableBindingContext, INotifyP
     private long _revision;
     private bool _showLabels;
 
-    public HomeRailCuiBindings(Func<string> section, bool settingsAvailable, bool libraryAvailable, bool assistantsAvailable,
+    public HomeRailCuiBindings(Func<string> section, bool settingsAvailable, bool filesAvailable, bool assistantsAvailable,
         bool exploreAvailable = false, bool specialistsAvailable = false)
     {
         _section = section ?? throw new ArgumentNullException(nameof(section));
         _values.Set("rail.settingsAvailable", settingsAvailable);
-        _values.Set("rail.libraryAvailable", libraryAvailable);
+        _values.Set("rail.filesAvailable", filesAvailable);
         _values.Set("rail.assistantsAvailable", assistantsAvailable);
         _values.Set("rail.exploreAvailable", exploreAvailable);
         _values.Set("rail.specialistsAvailable", specialistsAvailable);
@@ -61,9 +61,12 @@ internal sealed class HomeRailCuiBindings : ICuiWritableBindingContext, INotifyP
     {
         var section = _section();
         var selectedSection = section is "hubs" or "hubs-customise" ? "apps" : section;
-        if (path.StartsWith("rail.", StringComparison.Ordinal) && path.EndsWith("FontWeight", StringComparison.Ordinal))
+        // Atlas v5.2 owner density: a rail row is navigation (700) and the
+        // current row is selected navigation (800).
+        if (path.StartsWith("rail.", StringComparison.Ordinal) && path.EndsWith("FontRole", StringComparison.Ordinal))
         {
-            value = path.AsSpan(5, path.Length - 5 - "FontWeight".Length).SequenceEqual(selectedSection) ? "850" : "750";
+            value = path.AsSpan(5, path.Length - 5 - "FontRole".Length).SequenceEqual(selectedSection)
+                ? "SelectedNavigation" : "Navigation";
             return true;
         }
         value = path switch
@@ -80,7 +83,6 @@ internal sealed class HomeRailCuiBindings : ICuiWritableBindingContext, INotifyP
             "rail.customCanvas" => section == "newtab",
             "rail.pagePadding" => section is "settings" or "newtab" or "apps" or "hubs" or "hubs-customise" or "explore" or "specialists" ? "0" : "16",
             "rail.eventsSelected" => section == "events",
-            "rail.librarySelected" => section == "library",
             "rail.newtabSelected" => section == "newtab",
             _ => Unresolved
         };

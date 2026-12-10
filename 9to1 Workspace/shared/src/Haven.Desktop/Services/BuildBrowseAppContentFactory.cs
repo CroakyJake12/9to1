@@ -75,17 +75,18 @@ internal sealed class BuildRouteBorrowedResources(NativeFilesDesktopRoute route)
 /// Dev/coordinator/Files owners and opens the real saved-project landing or the real compiled-CUI
 /// workbench for an addressed canonical project. It creates no project, task, grant or readiness.
 /// </summary>
-internal sealed class BuildBrowseAppContentFactory : IBrowseAppContentFactory
+internal sealed partial class BuildBrowseAppContentFactory : IBrowseAppContentFactory
 {
     private readonly IServiceProvider _services;
     private readonly HomeNativeWindowsComposition _home;
     private readonly CancellationToken _appLifetime, _hostLifetime;
     private readonly Func<BrowseNavigationIntent, Task, bool>? _queueNavigation;
     private readonly CuiThemePreferenceContext? _interfaceTheme;
+    private readonly Window? _approvalHost;
 
     private BuildBrowseAppContentFactory(IServiceProvider services, HomeNativeWindowsComposition home,
         CancellationToken appLifetime, CancellationToken hostLifetime,
-        Func<BrowseNavigationIntent, Task, bool>? queueNavigation, CuiThemePreferenceContext? interfaceTheme)
+        Func<BrowseNavigationIntent, Task, bool>? queueNavigation, CuiThemePreferenceContext? interfaceTheme, Window? approvalHost)
     {
         _services = services ?? throw new ArgumentNullException(nameof(services));
         _home = home ?? throw new ArgumentNullException(nameof(home));
@@ -93,12 +94,13 @@ internal sealed class BuildBrowseAppContentFactory : IBrowseAppContentFactory
         _hostLifetime = hostLifetime;
         _queueNavigation = queueNavigation;
         _interfaceTheme = interfaceTheme;
+        _approvalHost = approvalHost;
     }
 
     internal static BuildBrowseAppContentFactory BindOriginalSameProcess(IServiceProvider originalProvider,
         HomeNativeWindowsComposition sameHome, CancellationToken originalAppLifetime,
         CancellationToken originalHostLifetime, Func<BrowseNavigationIntent, Task, bool>? queueNavigation = null,
-        CuiThemePreferenceContext? interfaceTheme = null)
+        CuiThemePreferenceContext? interfaceTheme = null, Window? approvalHost = null)
     {
         WindowsHomeSameProcessRuntimeObservation.DemandOriginalBinding(originalProvider, sameHome);
         ArgumentNullException.ThrowIfNull(originalProvider);
@@ -106,7 +108,7 @@ internal sealed class BuildBrowseAppContentFactory : IBrowseAppContentFactory
         originalHostLifetime.ThrowIfCancellationRequested();
         if (!originalAppLifetime.CanBeCanceled || !originalHostLifetime.CanBeCanceled)
             throw new ArgumentException("Retain the actual native app and host lifetimes.");
-        return new(originalProvider, sameHome, originalAppLifetime, originalHostLifetime, queueNavigation, interfaceTheme);
+        return new(originalProvider, sameHome, originalAppLifetime, originalHostLifetime, queueNavigation, interfaceTheme, approvalHost);
     }
 
     public IBrowseAppContentSession CreateSession(BrowseAppContentRequest request)
@@ -162,19 +164,20 @@ internal sealed class BuildBrowseAppContentFactory : IBrowseAppContentFactory
             // once-created setup/workspace identity across a user retry (no remint, no duplicate).
             var files = _services.GetRequiredService<NativeFilesWorkspaceService>();
             var approvals = _services.GetService<HomeNativeApprovalWindowOwner>();
-            var manualAdapter = new DeveloperManualProjectEntryAdapter(
-                _services.GetRequiredService<FilesDeveloperOriginalSourceSelection>(),
-                _services.GetRequiredService<IDeveloperProjectOriginalReadAdmissionSource>(),
-                _services.GetRequiredService<FilesDeveloperOriginalSetupScopeSource>(),
-                _services.GetRequiredService<HomeDeveloperProjectSetupJournal>(),
-                _services.GetRequiredService<IDeveloperProjectOriginalSetupPermissionSource>(),
-                _services.GetRequiredService<FilesDeveloperOriginalFolderSetupProducer>(),
-                _services.GetRequiredService<IDeveloperWorkspaceStore>(),
-                approvals is null ? null : PresentOriginalReviewAsync);
+            if (approvals is not null && _approvalHost is not null) session.AttachSourceReviewPresenter(PresentOriginalReviewAsync);
+            if (OperatingSystem.IsLinux() && approvals is not null && _approvalHost is not null &&
+                _services.GetService<HomeDeveloperGitEnrollmentReview>() is { } gitEnrollment)
+                session.AttachGitEnrollment(gitEnrollment, ObserveOriginalGitEnrollmentDecisionAsync);
+            var manualAdapter = CreateManualEntryAdapter(approvals is null ? null : PresentOriginalReviewAsync,
+                allowNativeLargeRegistration: approvals is not null && _approvalHost is not null);
             session.AttachManualEntryAgent(async (root, ct) =>
             {
                 var configuration = await files.GetConfigurationAsync(ct)
                     ?? throw new UnauthorizedAccessException("The original configured Files workspace is unavailable.");
+                if (manualAdapter.RetainedSetupId is null &&
+                    await FindOriginalRegisteredManualProjectAsync(workspaces, development, configuration.StoreId, root, ct)
+                        .ConfigureAwait(false) is { } registered)
+                    return registered;
                 if (!configuration.AppFolders.TryGetValue("write", out var writeFolder) || writeFolder.Value == Guid.Empty)
                     throw new InvalidOperationException("The configured Files root has no canonical write destination folder for a new manual project.");
                 return await manualAdapter.RegisterExistingFolderAsync(configuration.StoreId, writeFolder.Value, root, ct);
@@ -196,6 +199,16 @@ internal sealed class BuildBrowseAppContentFactory : IBrowseAppContentFactory
                     DispatcherPriority.Normal, ct).GetTask().Unwrap());
             return session;
 
+            Task<bool> ObserveOriginalGitEnrollmentDecisionAsync(string requestId, CancellationToken token)
+                => Dispatcher.UIThread.InvokeAsync<Task<bool>>(() =>
+                {
+                    token.ThrowIfCancellationRequested();
+                    lifetime.Token.ThrowIfCancellationRequested();
+                    if (_approvalHost is not { } owner || !approvals!.IsBoundToOriginalComposition(_home))
+                        throw new UnauthorizedAccessException("The original Home approval surface is unavailable.");
+                    return approvals.PresentOriginalGitEnrollmentAsync(owner, requestId, token);
+                }, DispatcherPriority.Normal, token).GetTask().Unwrap();
+
             Task PresentOriginalReviewAsync(string requestId, CancellationToken token) =>
                 Dispatcher.UIThread.InvokeAsync<Task>(() =>
                 {
@@ -203,7 +216,9 @@ internal sealed class BuildBrowseAppContentFactory : IBrowseAppContentFactory
                     lifetime.Token.ThrowIfCancellationRequested();
                     if (!approvals!.IsBoundToOriginalComposition(_home))
                         throw new UnauthorizedAccessException("The original Home approval surface is unavailable.");
-                    return approvals.OpenOriginalAsync(requestId, _hostLifetime);
+                    return _approvalHost is { } owner
+                        ? approvals.PresentInlineOriginalAsync(owner, requestId, token)
+                        : approvals.OpenOriginalAsync(requestId, _hostLifetime);
                 }, DispatcherPriority.Normal, token).GetTask().Unwrap();
         }
         catch { lifetime.Dispose(); throw; }

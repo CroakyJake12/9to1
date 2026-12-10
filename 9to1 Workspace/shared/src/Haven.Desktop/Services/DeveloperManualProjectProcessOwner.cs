@@ -70,8 +70,9 @@ public sealed partial class DeveloperManualProjectProcessOwner(NativeFilesWorksp
         IDeveloperProjectOriginalReadAdmission? read = null;
         IDeveloperProjectOriginalManualExecutionAdmission? execution = null;
         IWorkspaceOriginalInvocation? invocation = null;
+        ProcessBinding? binding = null;
         ProcessResult? result = null; WorkspaceToolPhysicalOutcome? outcome = null;
-        Guid? operationId = null; bool cleanupCompleted = true;
+        Guid? operationId = null; bool cleanupCompleted = true; bool reviewDeclined = false;
         try
         {
             await sources.RunToOriginalSettlementAsync(async () =>
@@ -82,9 +83,23 @@ public sealed partial class DeveloperManualProjectProcessOwner(NativeFilesWorksp
                     ?? throw new UnauthorizedAccessException("The genuine configured Files workspace is unavailable.");
                 var selection = await sources.AwaitAsync(sources.Invoke(() => selections.SelectOriginalRegisteredProjectAsync(configuration.StoreId, project, business))).ConfigureAwait(false);
                 read = await sources.CaptureOriginalAcquisitionAsync(() => reads.AcquireOriginalAsync(selection, business), actual => read = actual).ConfigureAwait(false);
-                var capture = await sources.AwaitAsync(sources.Invoke(() => selections.CaptureOriginalAsync(selection, read, business))).ConfigureAwait(false);
-                var binding = await requestIdentity.CaptureAsync(selections, selection, read, capture, sources, business).ConfigureAwait(false);
-                execution = await sources.CaptureOriginalAcquisitionAsync(() => binding.AcquireAsync(executions, business), actual => execution = actual).ConfigureAwait(false);
+                binding = await requestIdentity.AcquireBindingAsync(selections, selection, read, sources, business).ConfigureAwait(false);
+                if (binding is StageProcessBinding stage)
+                {
+                    var stageAdmission = await sources.CaptureOriginalAcquisitionAsync(() => stage.AcquireStageAsync(executions, business),
+                        actual => { if (actual is DeveloperOriginalManualStageAdmissionResult.Admitted admitted) execution = admitted.Admission; })
+                        .ConfigureAwait(false);
+                    if (stageAdmission is DeveloperOriginalManualStageAdmissionResult.Declined)
+                    {
+                        business.ThrowIfCancellationRequested();
+                        reviewDeclined = true;
+                        return true; // Still close the genuine READ separately; no physical acquisition.
+                    }
+                }
+                else
+                    execution = await sources.CaptureOriginalAcquisitionAsync(() => binding.AcquireAsync(executions, business),
+                        actual => execution = actual).ConfigureAwait(false);
+                if (execution is null) throw new InvalidOperationException("An executable manual admission was not returned.");
                 operationId = execution.OperationId;
                 var fence = execution.OriginalFence;
                 if (physical is not IWorkspaceOriginalProcessStartEntryReleaseSource release)
@@ -117,7 +132,7 @@ public sealed partial class DeveloperManualProjectProcessOwner(NativeFilesWorksp
         var closeSources = new List<Func<ValueTask>>();
         if (invocation is not null) closeSources.Add(invocation.DisposeAsync);
         if (execution is not null) closeSources.Add(execution.DisposeAsync);
-        if (read is not null) closeSources.Add(read.DisposeAsync);
+
         foreach (var close in closeSources)
         {
             try { _ = sources.Invoke(() => { var actual = close().AsTask(); closes.Add(actual); _ = sources.Track(actual); return actual; }); }
@@ -126,9 +141,15 @@ public sealed partial class DeveloperManualProjectProcessOwner(NativeFilesWorksp
         foreach (var actual in closes)
             try { await sources.AwaitAsync(actual).ConfigureAwait(false); }
             catch (Exception error) { cleanupCompleted = false; sources.Retain(error); }
+        if (binding is not null)
+            try { await sources.AwaitAsync(sources.Invoke(() => binding.CloseAsync().AsTask())).ConfigureAwait(false); }
+            catch (Exception error) { cleanupCompleted = false; sources.Retain(error); }
+        if (read is not null)
+            try { await sources.AwaitAsync(sources.Invoke(() => read.DisposeAsync().AsTask())).ConfigureAwait(false); }
+            catch (Exception error) { cleanupCompleted = false; sources.Retain(error); }
         try { sources.Invoke(() => { operation.Stop?.Dispose(); return true; }); } catch (Exception error) { cleanupCompleted = false; sources.Retain(error); }
         await sources.ObserveAllOriginalTasksAsync().ConfigureAwait(false);
-        return new(operationId, result, outcome, cleanupCompleted, Array.AsReadOnly(sources.OriginalErrors.ToArray()));
+        return new(operationId, result, outcome, cleanupCompleted, Array.AsReadOnly(sources.OriginalErrors.ToArray()), reviewDeclined);
     }
     public void RequestOriginalRetirement()
     {

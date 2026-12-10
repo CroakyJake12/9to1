@@ -12,7 +12,7 @@ using Vector = Avalonia.Vector;
 namespace Haven.Desktop.Views.Pages.Games;
 
 internal enum GamesSceneViewKind { Perspective3D, Top2D, Hud }
-internal enum GamesSceneTool { Select, Move, Rotate, Scale }
+internal enum GamesSceneTool { Select, Move, Rotate, Scale, Pan }
 internal enum GamesPrimitiveKind { Marker, Box, Sphere, Capsule, Cylinder, Plane, Quad }
 
 /// <summary>Authored scene data, never sample geometry. Matrices use row vectors and
@@ -73,6 +73,7 @@ internal sealed class GamesSceneViewport : Control
     private int _omitted;
     private string? _selectedPath;
     private GamesSceneViewKind _viewKind;
+    private bool _orthographic;
     private GamesSceneTool _tool;
     private bool _showHudOverlay;
     private Size _hudCanvasSize = new(1152, 648);
@@ -89,6 +90,16 @@ internal sealed class GamesSceneViewport : Control
     private Vector3 _cameraUp;
     private enum DragKind { None, Pan, Orbit, Transform, ResizeHud }
     private DragKind _drag;
+    internal enum MoveSpace { View, Ground, X, Y, Z }
+    internal MoveSpace MoveConstraint { get; set; }
+    internal bool CanConstrainMove(string? path) =>
+        ViewKind == GamesSceneViewKind.Perspective3D &&
+        _nodes.Any(n => n.NodePath == path && !n.Is2D && n.HudBounds is null && n.CanTransform);
+    private MoveSpace _dragMoveConstraint;
+    private Matrix4x4 _dragProjection;
+    private Rect _dragArea;
+    private Vector _dragPan;
+
     private IPointer? _pointer;
     private Point _dragStart;
     private Point _lastPointer;
@@ -149,6 +160,19 @@ internal sealed class GamesSceneViewport : Control
             if (_viewKind == value) return;
             CancelDrag(); _viewKind = value; _needsFit = true;
             UpdateAccessibleName(); InvalidateVisual();
+        }
+    }
+
+    public bool Orthographic
+    {
+        get => _orthographic;
+        set
+        {
+            if (_orthographic == value) return;
+            _orthographic = value;
+            UpdateProjection();
+            UpdateAccessibleName();
+            InvalidateVisual();
         }
     }
 
@@ -267,10 +291,13 @@ internal sealed class GamesSceneViewport : Control
         _cameraRight = Vector3.Normalize(Vector3.Cross(forward, Vector3.UnitY));
         _cameraUp = Vector3.Normalize(Vector3.Cross(_cameraRight, forward));
         var near = (float)Math.Max(0.001, _distance / 10000);
-        _viewProjection = Matrix4x4.CreateLookAt(camera, _target, Vector3.UnitY) *
-            Matrix4x4.CreatePerspectiveFieldOfView((float)FieldOfView,
-                (float)Math.Max(0.01, DrawingArea.Width / Math.Max(1, DrawingArea.Height)), near,
-                (float)Math.Max(10000, _distance * 100));
+        var far = (float)Math.Max(10000, _distance * 100);
+        var aspect = (float)Math.Max(0.01, DrawingArea.Width / Math.Max(1, DrawingArea.Height));
+        var projection = _orthographic && ViewKind == GamesSceneViewKind.Perspective3D
+            ? Matrix4x4.CreateOrthographic((float)Math.Max(0.01, _distance * 0.9),
+                (float)Math.Max(0.01, _distance * 0.9 / aspect), near, far)
+            : Matrix4x4.CreatePerspectiveFieldOfView((float)FieldOfView, aspect, near, far);
+        _viewProjection = Matrix4x4.CreateLookAt(camera, _target, Vector3.UnitY) * projection;
     }
 
     private bool Project(Vector3 world, bool is2D, out Point point, out double depth)
@@ -353,7 +380,11 @@ internal sealed class GamesSceneViewport : Control
         PrepareProjection();
         var light = ActualThemeVariant == ThemeVariant.Light;
         var ink = Foreground ?? Brush("CuiTextBrush", light ? Brushes.Black : Brushes.White);
-        var background = Background ?? Brush("CuiWorkspaceBrush", light ? Brushes.White : new SolidColorBrush(Color.FromRgb(24, 24, 28)));
+        // The scene is an editing surface, not a page background: a saturated
+        // theme workspace behind the grid makes geometry and selection hard to
+        // judge. Keep a distinct neutral surface per light/dark appearance; a
+        // host may still supply an explicit viewport Background.
+        var background = ResolveSurfaceBrush(ActualThemeVariant);
         var accent = Accent ?? Brush("CuiFocusBrush", Brush("CuiAccentPrimaryBrush", ink));
         var grid = GridBrush ?? Brush("CuiTextSoftBrush", ink);
         using var overallClip = context.PushClip(new Rect(Bounds.Size));
@@ -382,7 +413,11 @@ internal sealed class GamesSceneViewport : Control
                 DrawText(context, ViewKind == GamesSceneViewKind.Hud ? "No resolved UI bounds in this scene." :
                     "No visible spatial nodes in this scene.", new(area.X + 20, area.Center.Y), ink, 14, Math.Max(0, area.Width - 40));
         }
-        context.DrawRectangle(null, new Pen(IsFocused ? accent : grid, IsFocused ? 2 : 1), area);
+        // Keyboard focus is a compact accent rule under the view title, never a
+        // box around the drawing area. A full-area outline reads as a camera or
+        // crop frame and hides the actual editing surface.
+        if (IsFocused)
+            context.DrawRectangle(accent, null, new Rect(14, 33, 30, 2));
         var selected = _nodes.FirstOrDefault(n => n.NodePath == SelectedPath);
         var hint = _interactionStatus ?? (Tool switch
         {
@@ -390,18 +425,27 @@ internal sealed class GamesSceneViewport : Control
             GamesSceneTool.Rotate => selected?.HudBounds is not null ? "UI layout uses the bounds and anchors inspector." :
                 selected?.Is2D == true ? "Drag horizontally: local Z rotation · Escape: cancel" : "Drag horizontally: local Y rotation · Escape: cancel",
             GamesSceneTool.Scale => "Drag up/right: uniform scale · Escape: cancel",
-            _ => "Click / arrows: select · Wheel: zoom · Middle drag: pan · F: frame"
+            _ => ViewKind == GamesSceneViewKind.Perspective3D
+                ? "Click / arrows: select · Wheel: zoom · Middle drag: pan · Right drag: orbit · F: frame"
+                : "Click / arrows: select · Wheel: zoom · Middle drag: pan · F: frame"
         });
         if (_omitted > 0) hint = $"{_omitted} invalid/over-limit nodes omitted. " + hint;
         DrawText(context, hint, new(14, Math.Max(0, Bounds.Height - 24)), ink, 11, Math.Max(0, Bounds.Width - 28));
     }
 
+    /// <summary>The actual scene editing surface: a host-provided Background
+    /// wins, otherwise a neutral surface follows the light/dark appearance; the
+    /// themed page workspace is never used behind the editor.</summary>
+    internal IBrush ResolveSurfaceBrush(ThemeVariant variant) => Background ??
+        (variant == ThemeVariant.Light ? new SolidColorBrush(Color.FromRgb(0xF5, 0xF7, 0xF9))
+            : new SolidColorBrush(Color.FromRgb(0x15, 0x17, 0x1B)));
+
     private IBrush Brush(string key, IBrush fallback) => this.TryFindResource(key, out var resource) && resource is IBrush brush ? brush : fallback;
-    private static void DrawText(DrawingContext context, string text, Point origin, IBrush brush, double size, double maxWidth)
+    private void DrawText(DrawingContext context, string text, Point origin, IBrush brush, double size, double maxWidth)
     {
         if (maxWidth < 1 || string.IsNullOrEmpty(text)) return;
         var formatted = new FormattedText(text.Length > 1000 ? text[..1000] + "…" : text,
-            CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, new Typeface(FontFamily.Default), size, brush)
+            CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, new Typeface(Haven.Desktop.HavenUI.Tokens.HavenUiFont.Resolve("Montserrat", this)), size, brush)
         { MaxTextWidth = maxWidth, MaxTextHeight = 38, Trimming = TextTrimming.CharacterEllipsis };
         context.DrawText(formatted, origin);
     }
@@ -410,18 +454,22 @@ internal sealed class GamesSceneViewport : Control
     {
         var is2D = ViewKind == GamesSceneViewKind.Top2D && IsCanvas2D;
         var span = ViewKind == GamesSceneViewKind.Perspective3D ? _distance : DrawingArea.Width / Math.Max(1e-10, _pixelsPerUnit);
-        var step = Math.Pow(10, Math.Floor(Math.Log10(Math.Max(0.0000001, span / 16))));
+        // Choose a 1/2/5 step near one twelfth of the visible span so the grid
+        // covers the actual drawing area at a readable density. Flooring the
+        // exponent made the grid up to ten times too small for the view.
+        var step = GridStep(span);
         var startX = Math.Round(_target.X / step) * step;
         var startY = Math.Round((is2D ? _target.Y : _target.Z) / step) * step;
-        using (context.PushOpacity(0.2))
+        var cells = Math.Clamp((int)Math.Ceiling(span / step) + 1, 8, 160);
+        using (context.PushOpacity(0.3))
         {
             var pen = new Pen(grid, 1);
-            for (var i = -20; i <= 20; i++)
+            for (var i = -cells; i <= cells; i++)
             {
-                var a = new Vector3((float)(startX + i * step), 0, (float)(startY - 20 * step));
-                var b = new Vector3(a.X, 0, (float)(startY + 20 * step));
-                var c = new Vector3((float)(startX - 20 * step), 0, (float)(startY + i * step));
-                var d = new Vector3((float)(startX + 20 * step), 0, c.Z);
+                var a = new Vector3((float)(startX + i * step), 0, (float)(startY - cells * step));
+                var b = new Vector3(a.X, 0, (float)(startY + cells * step));
+                var c = new Vector3((float)(startX - cells * step), 0, (float)(startY + i * step));
+                var d = new Vector3((float)(startX + cells * step), 0, c.Z);
                 if (is2D) { a = new(a.X, a.Z, 0); b = new(b.X, b.Z, 0); c = new(c.X, c.Z, 0); d = new(d.X, d.Z, 0); }
                 DrawWorldLine(context, pen, a, b, is2D); DrawWorldLine(context, pen, c, d, is2D);
             }
@@ -438,6 +486,14 @@ internal sealed class GamesSceneViewport : Control
             DrawWorldLine(context, new Pen(grid, 1.5), origin, Vector3.UnitY * length, false);
             if (Project(Vector3.UnitY * length, false, out var up, out _)) DrawText(context, "Y", up, grid, 11, 20);
         }
+    }
+
+    private static double GridStep(double span)
+    {
+        var target = Math.Max(1e-7, span / 12);
+        var magnitude = Math.Pow(10, Math.Floor(Math.Log10(target)));
+        var normalized = target / magnitude;
+        return (normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10) * magnitude;
     }
 
     private void DrawWorldLine(DrawingContext context, IPen pen, Vector3 a, Vector3 b, bool is2D)
@@ -624,7 +680,7 @@ internal sealed class GamesSceneViewport : Control
         if (!DrawingArea.Contains(point)) return;
         Focus(); PrepareProjection(); _interactionStatus = null;
         var properties = e.GetCurrentPoint(this).Properties;
-        if (properties.IsMiddleButtonPressed) _drag = DragKind.Pan;
+        if (properties.IsMiddleButtonPressed || (Tool == GamesSceneTool.Pan && properties.IsLeftButtonPressed)) _drag = DragKind.Pan;
         else if (properties.IsRightButtonPressed)
             _drag = ViewKind == GamesSceneViewKind.Perspective3D ? DragKind.Orbit : DragKind.Pan;
         else if (properties.IsLeftButtonPressed)
@@ -647,7 +703,15 @@ internal sealed class GamesSceneViewport : Control
                     (selected.HudBounds is not null || !selected.CanRotateScale))
                     _interactionStatus = selected.HudBounds is not null ? "Edit UI anchors and bounds in the inspector." :
                         "This basis cannot safely be edited as Euler rotation and scale.";
-                else { _dragNode = selected; _drag = DragKind.Transform; }
+                else
+                {
+                    _dragNode = selected;
+                    _drag = DragKind.Transform;
+                    _dragMoveConstraint = CanConstrainMove(selected.NodePath) ? MoveConstraint : MoveSpace.View;
+                    _dragProjection = _viewProjection;
+                    _dragArea = DrawingArea;
+                    _dragPan = _pan;
+                }
             }
         }
         if (_drag != DragKind.None)
@@ -668,7 +732,17 @@ internal sealed class GamesSceneViewport : Control
             _proposal = _drag == DragKind.ResizeHud
                 ? BuildHudResizeProposal(_dragNode, point - _dragStart, _resizeCorner)
                 : BuildDragProposal(_dragNode, point - _dragStart);
-            _interactionStatus = _proposal is null ? "The transform could not be represented safely." : "Transform preview · release to update the source draft · Escape to cancel";
+            _interactionStatus = _proposal is not null
+                ? "Transform preview · release to update the source draft · Escape to cancel"
+                : Tool == GamesSceneTool.Move && _dragMoveConstraint != MoveSpace.View
+                    ? "No movement on this constraint · orbit the view or choose another axis or plane."
+                    : "The transform could not be represented safely.";
+        }
+        else if (_drag == DragKind.Transform && Tool == GamesSceneTool.Move && _dragMoveConstraint != MoveSpace.View)
+        {
+            // Returning to the starting point must not commit a stale preview.
+            _proposal = null;
+            _interactionStatus = null;
         }
         e.Handled = true; InvalidateVisual();
     }
@@ -703,7 +777,13 @@ internal sealed class GamesSceneViewport : Control
                 var movedBounds = new Rect(hud.X + delta.X / scale, hud.Y + delta.Y / scale, hud.Width, hud.Height);
                 return Finite(movedBounds) ? new(node.NodePath, node.Position, node.RotationDegrees, node.Scale, movedBounds) : null;
             }
-            return TryMoveByWorldDelta(node, ScreenDeltaToWorld(node, delta), out var moved) ? moved : null;
+            var worldDelta = ScreenDeltaToWorld(node, delta);
+            if (_dragMoveConstraint != MoveSpace.View && !TryConstrainedMove(
+                _dragMoveConstraint, _dragProjection, _dragArea, _dragPan, node.WorldPosition, delta, out worldDelta))
+                return null;
+            if (_dragMoveConstraint != MoveSpace.View && worldDelta.LengthSquared() < 1e-12f)
+                return null;
+            return TryMoveByWorldDelta(node, worldDelta, out var moved) ? moved : null;
         }
         if (Tool == GamesSceneTool.Rotate)
             return TryRotate(node, delta.X * 0.5, out var rotated) ? rotated : null;
@@ -736,6 +816,70 @@ internal sealed class GamesSceneViewport : Control
         }
         return node.Is2D ? new((float)(delta.X / _pixelsPerUnit), (float)(delta.Y / _pixelsPerUnit), 0) :
             new((float)(delta.X / _pixelsPerUnit), 0, (float)(delta.Y / _pixelsPerUnit));
+    }
+
+    internal static bool TryConstrainedMove(MoveSpace space, Matrix4x4 projection, Rect area,
+        Vector pan, Vector3 origin, Vector drag, out Vector3 delta)
+    {
+        delta = default;
+        if (area.Width < 1 || area.Height < 1 || !Finite(area) ||
+            !Matrix4x4.Invert(projection, out var inverse) || !Finite(inverse)) return false;
+        var center = area.Center + pan;
+        var clip = Vector4.Transform(new Vector4(origin, 1), projection);
+        if (clip.W <= 0.001f || clip.Z < 0 || clip.Z > clip.W) return false;
+        var start = new Point(center.X + clip.X / clip.W * area.Width / 2,
+            center.Y - clip.Y / clip.W * area.Height / 2);
+        var destination = start + drag;
+        if (space is MoveSpace.X or MoveSpace.Y or MoveSpace.Z)
+        {
+            var axis = space == MoveSpace.X ? Vector3.UnitX : space == MoveSpace.Y ? Vector3.UnitY : Vector3.UnitZ;
+            var clipAxis = Vector4.Transform(new Vector4(axis, 0), projection);
+            // The screen projection of a world axis is a line; its derivative
+            // supplies direction even when a unit-length endpoint is behind us.
+            var direction = new Vector(
+                (clipAxis.X - clip.X / clip.W * clipAxis.W) / clip.W * area.Width / 2,
+                -(clipAxis.Y - clip.Y / clip.W * clipAxis.W) / clip.W * area.Height / 2);
+            if (!double.IsFinite(direction.Length) || direction.Length < 0.001) return false;
+            var unit = direction / direction.Length;
+            destination = start + unit * (drag.X * unit.X + drag.Y * unit.Y);
+            if (!Ray(start, out _, out var startDirection) ||
+                Vector3.Cross(axis, startDirection).LengthSquared() < 1e-5f ||
+                !Ray(destination, out var rayStart, out var rayDirection)) return false;
+            var alignment = Vector3.Dot(axis, rayDirection);
+            var divisor = 1 - alignment * alignment;
+            if (divisor < 1e-5f) return false;
+            var offset = rayStart - origin;
+            var travel = (Vector3.Dot(offset, axis) - alignment * Vector3.Dot(offset, rayDirection)) / divisor;
+            delta = axis * travel;
+        }
+        else if (space == MoveSpace.Ground)
+        {
+            if (!Ray(destination, out var rayStart, out var rayDirection) ||
+                Math.Abs(rayDirection.Y) < 0.001f ||
+                !Ray(start, out _, out var startDirection) || Math.Abs(startDirection.Y) < 0.001f ||
+                Math.Sign(rayDirection.Y) != Math.Sign(startDirection.Y)) return false;
+            var travel = (origin.Y - rayStart.Y) / rayDirection.Y;
+            if (travel < 0) return false;
+            var offset = rayStart + rayDirection * travel - origin;
+            delta = new Vector3(offset.X, 0, offset.Z);
+        }
+        else return false;
+        var target = Vector4.Transform(new Vector4(origin + delta, 1), projection);
+        return Finite(delta) && target.W > 0.001f && target.Z >= 0 && target.Z <= target.W;
+
+        bool Ray(Point screen, out Vector3 first, out Vector3 direction)
+        {
+            first = direction = default;
+            var x = (float)((screen.X - center.X) * 2 / area.Width);
+            var y = (float)((center.Y - screen.Y) * 2 / area.Height);
+            var near = Vector4.Transform(new Vector4(x, y, 0, 1), inverse);
+            var mid = Vector4.Transform(new Vector4(x, y, 0.5f, 1), inverse);
+            if (Math.Abs(near.W) < 1e-8f || Math.Abs(mid.W) < 1e-8f) return false;
+            first = new Vector3(near.X, near.Y, near.Z) / near.W;
+            var middle = new Vector3(mid.X, mid.Y, mid.Z) / mid.W;
+            direction = Vector3.Normalize(middle - first);
+            return Finite(first) && Finite(direction);
+        }
     }
 
     internal static bool TryMoveByWorldDelta(GamesViewportNode node, Vector3 worldDelta,
@@ -819,7 +963,7 @@ internal sealed class GamesSceneViewport : Control
     {
         base.OnKeyDown(e);
         if ((e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Meta)) != 0) return;
-        if (e.Key == Key.Escape) { CancelDrag(); e.Handled = true; return; }
+        if (e.Key == Key.Escape && _drag != DragKind.None) { CancelDrag(); e.Handled = true; return; }
         if (_drag != DragKind.None) return;
         PrepareProjection();
         if (e.Key == Key.F) { FitToScene(SelectedPath is not null); e.Handled = true; return; }
@@ -862,7 +1006,7 @@ internal sealed class GamesSceneViewport : Control
     private void UpdateAccessibleName()
     {
         var selected = _nodes.FirstOrDefault(n => n.NodePath == SelectedPath);
-        AutomationProperties.SetName(this, $"{ViewKind} scene viewport, {_nodes.Count} declared nodes" +
+        AutomationProperties.SetName(this, $"{ViewKind}{(_orthographic && ViewKind == GamesSceneViewKind.Perspective3D ? " orthographic" : "")} scene viewport, {_nodes.Count} declared nodes" +
             (selected is null ? ", no selection" : $", selected {selected.Name}, {selected.Type}, {selected.NodePath}"));
     }
     protected override AutomationPeer OnCreateAutomationPeer() => new ViewportAutomationPeer(this);

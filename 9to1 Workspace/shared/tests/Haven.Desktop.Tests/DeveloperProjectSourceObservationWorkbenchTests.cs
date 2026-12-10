@@ -16,6 +16,160 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
 {
     // Real registered source, Home READ approval and kernel capture through the existing
     // manual page fixture. This tests command publication, not native frame readiness.
+    // Live-journey regression (2026-12-10): after a genuine tree read or file
+    // search, the explorer/match Repeat rows must exist as visible, laid-out
+    // buttons in the mounted workbench — not only as binding values. The
+    // candidate built from 9c54469e1 showed status texts ("2 entries",
+    // "1 matches") while no row rendered or took keyboard focus, so no
+    // document could be opened through the UI.
+    [AvaloniaFact]
+    public async Task Mounted_workbench_renders_explorer_and_file_navigation_rows_after_real_reads()
+    {
+        Assert.SkipWhen(!OperatingSystem.IsLinux(), "The genuine Home/Files/kernel fixture requires Linux.");
+        var f = await Fixture.CreateAsync(); var reader = await ActualOptionalReaderFixture(true);
+        DeveloperProjectWorkbenchPage? page = null; Window? window = null;
+        try
+        {
+            page = await ManualFileNavigationPage(f, reader, componentReadiness: new PreviewComponentReadiness());
+            window = new Window { Width = 1400, Height = 900, Content = page };
+            window.Show();
+            await page.ActivateAsync(OriginalTestBodyToken);
+            Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+
+            await page.DispatchAsync("dev.layout.explorer-files", null, OriginalTestBodyToken);
+            Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            await ReadProjectSourceThroughHomeAsync(page, reader, "dev.tree");
+            Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+
+            Assert.True(page.TryGetValue("ProjectEntries", out var entries));
+            var entryRows = Assert.IsAssignableFrom<System.Collections.IEnumerable>(entries).Cast<object>().ToArray();
+            Assert.NotEmpty(entryRows);
+            var allButtons = page.GetVisualDescendants().OfType<Button>().ToArray();
+            var entryButtons = allButtons.Where(button =>
+                (AutomationProperties.GetName(button) ?? "").Contains("seed.txt", StringComparison.Ordinal)
+                || button.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == "seed.txt")).ToArray();
+            Assert.True(entryButtons.Length > 0,
+                $"No rendered explorer row for seed.txt among {allButtons.Length} buttons: " +
+                string.Join(" | ", allButtons.Select(button =>
+                    $"{AutomationProperties.GetAutomationId(button)}/{AutomationProperties.GetName(button)}/{button.Content}")));
+            foreach (var button in entryButtons)
+            {
+                Assert.True(button.IsEffectivelyVisible, AutomationProperties.GetName(button));
+                Assert.True(button.Bounds.Height > 0, AutomationProperties.GetName(button));
+                Assert.True(button.IsEffectivelyEnabled, AutomationProperties.GetName(button));
+            }
+
+            await page.DispatchAsync("dev.layout.explorer-search", null, OriginalTestBodyToken);
+            Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            Assert.True(page.TrySetValue("FileNavigationQuery", "seed"));
+            await ReadProjectSourceThroughHomeAsync(page, reader, "dev.find-project-file");
+            Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            Assert.True(page.TryGetValue("FileNavigationMatches", out var matches));
+            Assert.NotEmpty(Assert.IsAssignableFrom<System.Collections.IEnumerable>(matches).Cast<object>());
+            var matchButtons = page.GetVisualDescendants().OfType<Button>()
+                .Where(button => Equals(button.Content, "seed.txt")
+                    || (AutomationProperties.GetName(button) ?? "").Contains("seed.txt", StringComparison.Ordinal)).ToArray();
+            Assert.NotEmpty(matchButtons);
+            foreach (var button in matchButtons)
+            {
+                Assert.True(button.IsEffectivelyVisible, AutomationProperties.GetName(button));
+                Assert.True(button.Bounds.Height > 0, AutomationProperties.GetName(button));
+            }
+        }
+        finally
+        {
+            if (window is not null) { window.Content = null; window.Close(); }
+            try { if (page is not null) await page.CloseAndDrainAsync(); }
+            finally { try { await f.Dev.CloseAndDrainAsync(); } finally { await reader.Lifetime.DisposeAsync(); } }
+        }
+    }
+
+    // Live-journey regression (2026-12-10): on a manual (no-AI) page the
+    // explicit Terminal/Test commands were enabled whenever text was present,
+    // then DispatchManualAsync threw "requires a current authorized Build
+    // Task/execution authority" with no user-visible outcome — approvals
+    // appeared to complete while nothing ran. Manual execution routes are
+    // the declared run target, saved stages and Git inspection through the
+    // manual process owner; explicit commands must report unavailable.
+    [AvaloniaFact]
+    public async Task Manual_workbench_reports_explicit_terminal_and_test_commands_unavailable()
+    {
+        Assert.SkipWhen(!OperatingSystem.IsLinux(), "The genuine Home/Files/kernel fixture requires Linux.");
+        var f = await Fixture.CreateAsync(); var reader = await ActualOptionalReaderFixture(true);
+        DeveloperProjectWorkbenchPage? page = null; Window? window = null;
+        try
+        {
+            page = await ManualFileNavigationPage(f, reader, componentReadiness: new PreviewComponentReadiness());
+            window = new Window { Width = 1400, Height = 900, Content = page };
+            window.Show();
+            await page.ActivateAsync(OriginalTestBodyToken);
+            Assert.True(page.TrySetValue("Command", "dotnet run"));
+            Assert.True(page.TrySetValue("TestCommand", "dotnet test"));
+            Assert.False(page.IsActionAvailable("dev.run-command"));
+            Assert.False(page.IsActionAvailable("dev.run-tests"));
+            Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            Assert.False(WorkbenchControl<Button>(page, "dev-terminal-run").IsEffectivelyEnabled);
+            Assert.False(WorkbenchControl<Button>(page, "dev-test-run").IsEffectivelyEnabled);
+        }
+        finally
+        {
+            if (window is not null) { window.Content = null; window.Close(); }
+            try { if (page is not null) await page.CloseAndDrainAsync(); }
+            finally { try { await f.Dev.CloseAndDrainAsync(); } finally { await reader.Lifetime.DisposeAsync(); } }
+        }
+    }
+
+    // Live-journey regression (2026-12-10): a declared manual console run
+    // target must review, save without executing, then run through its own
+    // Home execution admission and prove completion with real output and a
+    // real file artifact. The candidate journey reached the run approval
+    // but the manual Run did not prove success (no process result), while
+    // the explicit Terminal command is unavailable by design in manual pages.
+    [AvaloniaFact]
+    public async Task Manual_console_run_target_reviews_saves_then_runs_real_command()
+    {
+        Assert.SkipWhen(!OperatingSystem.IsLinux(), "The genuine Home/Files/kernel fixture requires Linux.");
+        var f = await Fixture.CreateAsync(); var reader = await ActualOptionalReaderFixture(true);
+        DeveloperProjectWorkbenchPage? page = null;
+        try
+        {
+            page = await ManualFileNavigationPage(f, reader, configureMetadata: true);
+            Assert.True(page.IsActionAvailable("dev.new-run-target"));
+            await page.DispatchAsync("dev.new-run-target", null, OriginalTestBodyToken);
+            Assert.True(page.TrySetValue("RunEditCommand", "printf 'native configured target'; printf ran > native-target.txt"));
+            Assert.True(page.TrySetValue("RunEditTimeout", "20"));
+            Assert.False(page.IsActionAvailable("dev.save-run-target"));
+            await page.DispatchAsync("dev.review-run-target", null, OriginalTestBodyToken);
+            Assert.True(page.IsActionAvailable("dev.save-run-target"));
+            var save = page.DispatchAsync("dev.save-run-target", null, OriginalTestBodyToken).AsTask();
+            await reader.AcceptRead(save); await save;
+            var saved = Assert.IsType<DeveloperRunConfigurationEditObservation>(
+                typeof(DeveloperProjectWorkbenchPage).GetProperty("OriginalRunConfigurationEdit")!.GetValue(page));
+            Assert.True(saved.OriginalStoreResult!.Succeeded, saved.OriginalStoreResult.Error?.Message);
+            Assert.Empty(saved.OriginalErrors);
+            var current = saved.OriginalStoreResult.Value!.Project;
+            Assert.False(File.Exists(Path.Combine(current.Root.Location, "native-target.txt")),
+                "Saving a declaration must not execute it.");
+            Assert.True(page.IsActionAvailable("dev.run-selected-target"));
+            var run = page.DispatchAsync("dev.run-selected-target", null, OriginalTestBodyToken).AsTask();
+            await reader.AcceptRead(run); await reader.AcceptExecute(run); await run;
+            var observation = Assert.IsType<DeveloperManualProcessObservation>(
+                typeof(DeveloperProjectWorkbenchPage).GetProperty("OriginalManualRunObservation")!.GetValue(page));
+            Assert.True(observation.ProcessSucceeded,
+                string.Join(" | ", observation.OriginalErrors.Select(error => error.Message)));
+            Assert.True(page.TryGetValue("ProcessOutput", out var output));
+            Assert.Contains("native configured target", Assert.IsType<string>(output));
+            Assert.Equal("ran", await File.ReadAllTextAsync(
+                Path.Combine(current.Root.Location, "native-target.txt"), OriginalTestBodyToken));
+            Assert.Equal(0, f.Tools.ProcessCalls); Assert.Equal(0, f.Tools.WriteCalls);
+        }
+        finally
+        {
+            try { if (page is not null) await page.CloseAndDrainAsync(); }
+            finally { try { await f.Dev.CloseAndDrainAsync(); } finally { await reader.Lifetime.DisposeAsync(); } }
+        }
+    }
+
     [AvaloniaTheory]
     [InlineData("dev.tree")]
     [InlineData("dev.find-project-file")]
@@ -170,152 +324,88 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
         }
     }
 
-    // Live-journey regression (2026-12-10): after a genuine tree read or file
-    // search, the explorer/match Repeat rows must exist as visible, laid-out
-    // buttons in the mounted workbench — not only as binding values. The
-    // candidate built from 9c54469e1 showed status texts ("2 entries",
-    // "1 matches") while no row rendered or took keyboard focus, so no
-    // document could be opened through the UI.
-    [AvaloniaFact]
-    public async Task Mounted_workbench_renders_explorer_and_file_navigation_rows_after_real_reads()
-    {
-        Assert.SkipWhen(!OperatingSystem.IsLinux(), "The genuine Home/Files/kernel fixture requires Linux.");
-        var f = await Fixture.CreateAsync(); var reader = await ActualOptionalReaderFixture(true);
-        DeveloperProjectWorkbenchPage? page = null; Window? window = null;
-        try
-        {
-            page = await ManualFileNavigationPage(f, reader, componentReadiness: new PreviewComponentReadiness());
-            window = new Window { Width = 1400, Height = 900, Content = page };
-            window.Show();
-            await page.ActivateAsync(OriginalTestBodyToken);
-            Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
-
-            await page.DispatchAsync("dev.layout.explorer-files", null, OriginalTestBodyToken);
-            Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
-            await ReadProjectSourceThroughHomeAsync(page, reader, "dev.tree");
-            Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
-
-            Assert.True(page.TryGetValue("ProjectEntries", out var entries));
-            var entryRows = Assert.IsAssignableFrom<System.Collections.IEnumerable>(entries).Cast<object>().ToArray();
-            Assert.NotEmpty(entryRows);
-            var allButtons = page.GetVisualDescendants().OfType<Button>().ToArray();
-            var entryButtons = allButtons.Where(button =>
-                (AutomationProperties.GetName(button) ?? "").Contains("seed.txt", StringComparison.Ordinal)
-                || button.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == "seed.txt")).ToArray();
-            Assert.True(entryButtons.Length > 0,
-                $"No rendered explorer row for seed.txt among {allButtons.Length} buttons: " +
-                string.Join(" | ", allButtons.Select(button =>
-                    $"{AutomationProperties.GetAutomationId(button)}/{AutomationProperties.GetName(button)}/{button.Content}")));
-            foreach (var button in entryButtons)
-            {
-                Assert.True(button.IsEffectivelyVisible, AutomationProperties.GetName(button));
-                Assert.True(button.Bounds.Height > 0, AutomationProperties.GetName(button));
-                Assert.True(button.IsEffectivelyEnabled, AutomationProperties.GetName(button));
-            }
-
-            await page.DispatchAsync("dev.layout.explorer-search", null, OriginalTestBodyToken);
-            Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
-            Assert.True(page.TrySetValue("FileNavigationQuery", "seed"));
-            await ReadProjectSourceThroughHomeAsync(page, reader, "dev.find-project-file");
-            Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
-            Assert.True(page.TryGetValue("FileNavigationMatches", out var matches));
-            Assert.NotEmpty(Assert.IsAssignableFrom<System.Collections.IEnumerable>(matches).Cast<object>());
-            var matchButtons = page.GetVisualDescendants().OfType<Button>()
-                .Where(button => Equals(button.Content, "seed.txt")
-                    || (AutomationProperties.GetName(button) ?? "").Contains("seed.txt", StringComparison.Ordinal)).ToArray();
-            Assert.NotEmpty(matchButtons);
-            foreach (var button in matchButtons)
-            {
-                Assert.True(button.IsEffectivelyVisible, AutomationProperties.GetName(button));
-                Assert.True(button.Bounds.Height > 0, AutomationProperties.GetName(button));
-            }
-        }
-        finally
-        {
-            if (window is not null) { window.Content = null; window.Close(); }
-            try { if (page is not null) await page.CloseAndDrainAsync(); }
-            finally { try { await f.Dev.CloseAndDrainAsync(); } finally { await reader.Lifetime.DisposeAsync(); } }
-        }
-    }
-
-    // Live-journey regression (2026-12-10): on a manual (no-AI) page the
-    // explicit Terminal/Test commands were enabled whenever text was present,
-    // then DispatchManualAsync threw "requires a current authorized Build
-    // Task/execution authority" with no user-visible outcome — approvals
-    // appeared to complete while nothing ran. Manual execution routes are
-    // the declared run target, saved stages and Git inspection through the
-    // manual process owner; explicit commands must report unavailable.
-    [AvaloniaFact]
-    public async Task Manual_workbench_reports_explicit_terminal_and_test_commands_unavailable()
-    {
-        Assert.SkipWhen(!OperatingSystem.IsLinux(), "The genuine Home/Files/kernel fixture requires Linux.");
-        var f = await Fixture.CreateAsync(); var reader = await ActualOptionalReaderFixture(true);
-        DeveloperProjectWorkbenchPage? page = null; Window? window = null;
-        try
-        {
-            page = await ManualFileNavigationPage(f, reader, componentReadiness: new PreviewComponentReadiness());
-            window = new Window { Width = 1400, Height = 900, Content = page };
-            window.Show();
-            await page.ActivateAsync(OriginalTestBodyToken);
-            Assert.True(page.TrySetValue("Command", "dotnet run"));
-            Assert.True(page.TrySetValue("TestCommand", "dotnet test"));
-            Assert.False(page.IsActionAvailable("dev.run-command"));
-            Assert.False(page.IsActionAvailable("dev.run-tests"));
-            Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
-            Assert.False(WorkbenchControl<Button>(page, "dev-terminal-run").IsEffectivelyEnabled);
-            Assert.False(WorkbenchControl<Button>(page, "dev-test-run").IsEffectivelyEnabled);
-        }
-        finally
-        {
-            if (window is not null) { window.Content = null; window.Close(); }
-            try { if (page is not null) await page.CloseAndDrainAsync(); }
-            finally { try { await f.Dev.CloseAndDrainAsync(); } finally { await reader.Lifetime.DisposeAsync(); } }
-        }
-    }
-
-    // Live-journey regression (2026-12-10): a declared manual console run
-    // target must review, save without executing, then run through its own
-    // Home execution admission and prove completion with real output and a
-    // real file artifact. The candidate journey reached the run approval
-    // but the manual Run did not prove success (no process result), while
-    // the explicit Terminal command is unavailable by design in manual pages.
-    [AvaloniaFact]
-    public async Task Manual_console_run_target_reviews_saves_then_runs_real_command()
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Workbench_reopening_shared_file_refreshes_only_clean_tab(bool typeWhileReadAwaitsApproval)
     {
         Assert.SkipWhen(!OperatingSystem.IsLinux(), "The genuine Home/Files/kernel fixture requires Linux.");
         var f = await Fixture.CreateAsync(); var reader = await ActualOptionalReaderFixture(true);
         DeveloperProjectWorkbenchPage? page = null;
         try
         {
-            page = await ManualFileNavigationPage(f, reader, configureMetadata: true);
-            Assert.True(page.IsActionAvailable("dev.new-run-target"));
-            await page.DispatchAsync("dev.new-run-target", null, OriginalTestBodyToken);
-            Assert.True(page.TrySetValue("RunEditCommand", "printf 'native configured target'; printf ran > native-target.txt"));
-            Assert.True(page.TrySetValue("RunEditTimeout", "20"));
-            Assert.False(page.IsActionAvailable("dev.save-run-target"));
-            await page.DispatchAsync("dev.review-run-target", null, OriginalTestBodyToken);
-            Assert.True(page.IsActionAvailable("dev.save-run-target"));
-            var save = page.DispatchAsync("dev.save-run-target", null, OriginalTestBodyToken).AsTask();
-            await reader.AcceptRead(save); await save;
-            var saved = Assert.IsType<DeveloperRunConfigurationEditObservation>(
-                typeof(DeveloperProjectWorkbenchPage).GetProperty("OriginalRunConfigurationEdit")!.GetValue(page));
-            Assert.True(saved.OriginalStoreResult!.Succeeded, saved.OriginalStoreResult.Error?.Message);
-            Assert.Empty(saved.OriginalErrors);
-            var current = saved.OriginalStoreResult.Value!.Project;
-            Assert.False(File.Exists(Path.Combine(current.Root.Location, "native-target.txt")),
-                "Saving a declaration must not execute it.");
-            Assert.True(page.IsActionAvailable("dev.run-selected-target"));
-            var run = page.DispatchAsync("dev.run-selected-target", null, OriginalTestBodyToken).AsTask();
-            await reader.AcceptRead(run); await reader.AcceptExecute(run); await run;
-            var observation = Assert.IsType<DeveloperManualProcessObservation>(
-                typeof(DeveloperProjectWorkbenchPage).GetProperty("OriginalManualRunObservation")!.GetValue(page));
-            Assert.True(observation.ProcessSucceeded,
-                string.Join(" | ", observation.OriginalErrors.Select(error => error.Message)));
-            Assert.True(page.TryGetValue("ProcessOutput", out var output));
-            Assert.Contains("native configured target", Assert.IsType<string>(output));
-            Assert.Equal("ran", await File.ReadAllTextAsync(
-                Path.Combine(current.Root.Location, "native-target.txt"), OriginalTestBodyToken));
-            Assert.Equal(0, f.Tools.ProcessCalls); Assert.Equal(0, f.Tools.WriteCalls);
+            var saved = Assert.IsType<DeveloperResolvedProject>(reader.Saved);
+            var file = Path.Combine(saved.Root.Location, "seed.txt");
+            page = await ManualFileNavigationPage(f, reader);
+            Assert.True(page.TrySetValue("SourcePath", "seed.txt"));
+            await ReadProjectSourceThroughHomeAsync(page, reader, "dev.open-source");
+            var tab = Assert.Single(NativeSourceTabs(page));
+            const string peerText = "Saved by another editor.\n";
+            const string localDraft = "Local uncommitted draft.\n";
+            await File.WriteAllTextAsync(file, peerText, OriginalTestBodyToken);
+
+            var pending = page.DispatchAsync("dev.open-source", null, OriginalTestBodyToken).AsTask();
+            await reader.ObserveRead(pending);
+            try
+            {
+                Assert.False(pending.IsCompleted);
+                if (typeWhileReadAwaitsApproval)
+                    Assert.True(page.TrySetValue("DraftText", localDraft));
+            }
+            finally { await reader.AcceptRead(pending); await pending; }
+
+            Assert.Same(tab, Assert.Single(NativeSourceTabs(page)));
+            Assert.True(page.TryGetValue("DraftText", out var draft));
+            Assert.Equal(typeWhileReadAwaitsApproval ? localDraft : peerText, draft);
+            Assert.Equal(typeWhileReadAwaitsApproval, page.HasUnsavedWork);
+            Assert.Equal(peerText, await File.ReadAllTextAsync(file, OriginalTestBodyToken));
+            Assert.Equal(0, f.Tools.WriteCalls);
+        }
+        finally
+        {
+            try { if (page is not null) await page.CloseAndDrainAsync(); }
+            finally { try { await f.Dev.CloseAndDrainAsync(); } finally { await reader.Lifetime.DisposeAsync(); } }
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Workbench_compares_and_adopts_only_the_exact_reviewed_saved_version()
+    {
+        Assert.SkipWhen(!OperatingSystem.IsLinux(), "The genuine Home/Files/kernel fixture requires Linux.");
+        var f = await Fixture.CreateAsync(); var reader = await ActualOptionalReaderFixture(true);
+        DeveloperProjectWorkbenchPage? page = null;
+        try
+        {
+            var saved = Assert.IsType<DeveloperResolvedProject>(reader.Saved);
+            var file = Path.Combine(saved.Root.Location, "seed.txt");
+            page = await ManualFileNavigationPage(f, reader);
+            Assert.True(page.TrySetValue("SourcePath", "seed.txt"));
+            await ReadProjectSourceThroughHomeAsync(page, reader, "dev.open-source");
+            var tab = Assert.Single(NativeSourceTabs(page));
+            const string local = "Keep my unsaved change.\n";
+            const string first = "First peer update.\n";
+            const string second = "Second peer update.\n";
+            Assert.True(page.TrySetValue("DraftText", local));
+            await File.WriteAllTextAsync(file, first, OriginalTestBodyToken);
+            await ReadProjectSourceThroughHomeAsync(page, reader, "dev.open-source");
+            Assert.True(page.TryGetValue("ConflictingSavedSource", out var peer)); Assert.Equal(first, peer);
+            Assert.True(page.TryGetValue("LayoutReviewVisible", out var review)); Assert.Equal(true, review);
+
+            await File.WriteAllTextAsync(file, second, OriginalTestBodyToken);
+            await ReadProjectSourceThroughHomeAsync(page, reader, "dev.use-saved-source-base");
+            Assert.True(page.TryGetValue("ConflictingSavedSource", out peer)); Assert.Equal(second, peer);
+            Assert.True(page.TryGetValue("DraftText", out var draft)); Assert.Equal(local, draft);
+            Assert.True(page.IsActionAvailable("dev.use-saved-source-base"));
+
+            await ReadProjectSourceThroughHomeAsync(page, reader, "dev.use-saved-source-base");
+            Assert.True(page.TryGetValue("HasSavedSourceConflict", out var conflict)); Assert.Equal(false, conflict);
+            Assert.True(page.TryGetValue("BeforeText", out var basis)); Assert.Equal(second, basis);
+            Assert.True(page.TryGetValue("DraftText", out draft)); Assert.Equal(local, draft);
+            Assert.False(page.IsActionAvailable("dev.apply-edit"));
+            Assert.True(page.HasUnsavedWork);
+            Assert.Same(tab, Assert.Single(NativeSourceTabs(page)));
+            Assert.Equal(second, await File.ReadAllTextAsync(file, OriginalTestBodyToken));
+            Assert.Equal(0, f.Tools.WriteCalls);
         }
         finally
         {

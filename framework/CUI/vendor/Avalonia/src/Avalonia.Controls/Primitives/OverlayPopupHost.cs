@@ -151,11 +151,14 @@ namespace Avalonia.Controls.Primitives
 
         double IManagedPopupPositionerPopup.Scaling => 1;
         
-        internal static IPopupHost CreatePopupHost(Visual target, IAvaloniaDependencyResolver? dependencyResolver, bool shouldUseOverlayLayer)
+        internal static IPopupHost CreatePopupHost(Visual target, IAvaloniaDependencyResolver? dependencyResolver,
+            bool shouldUseOverlayLayer, bool preferNativeAboveChild)
         {
             if (!shouldUseOverlayLayer)
             {
-                if (TopLevel.GetTopLevel(target) is { } topLevel && topLevel.PlatformImpl?.CreatePopup() is { } popupImpl)
+                var platform = TopLevel.GetTopLevel(target)?.PlatformImpl;
+                var nativePopup = preferNativeAboveChild ? platform?.CreatePopupAboveNativeChild() : platform?.CreatePopup();
+                if (nativePopup is { } popupImpl && TopLevel.GetTopLevel(target) is { } topLevel)
                 {
                     return new PopupRoot(topLevel, popupImpl, dependencyResolver);
                 }

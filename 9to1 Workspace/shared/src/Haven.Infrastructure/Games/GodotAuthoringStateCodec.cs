@@ -188,6 +188,11 @@ internal static class GodotAuthoringStateCodec
 
     public static GodotAuthoringProposal? ReadProposal(JsonElement message, string type, GodotAuthoringState state)
     {
+        if (type == "pointer-down")
+        {
+            Fields(message, "type", "sceneId", "sequence", "revision");
+            return new GodotAuthoringPointerDownProposal(state.SceneId, state.Sequence, state.Revision);
+        }
         if (type == "camera")
         {
             if (state.View != GodotAuthoringView.TwoD)
@@ -229,6 +234,21 @@ internal static class GodotAuthoringStateCodec
                 var values = Values(message, 4);
                 return new GodotAuthoringMoveProposal(state.SceneId, state.Sequence, state.Revision, nodeId, null,
                     new GodotAuthoringEdges(values[0], values[1], values[2], values[3]));
+            }
+        }
+        if (state.View == GodotAuthoringView.TwoD && node.Kind is GodotAuthoringNodeKind.Node2D or GodotAuthoringNodeKind.Sprite2D)
+        {
+            if (operation == "rotate" && state.Tool == GodotAuthoringTool.Rotate && property == "degrees")
+            {
+                var angle = Values(message, 1)[0];
+                if (angle is < -180 or > 180) throw new InvalidDataException("A single rotation gesture must be between -180 and 180 degrees.");
+                return new GodotAuthoringRotateProposal(state.SceneId, state.Sequence, state.Revision, nodeId, angle);
+            }
+            if (operation == "scale" && state.Tool == GodotAuthoringTool.Scale && property == "factor")
+            {
+                var factor = Values(message, 1)[0];
+                if (factor is < .05 or > 20) throw new InvalidDataException("A single scale gesture must be between 0.05 and 20 times its starting size.");
+                return new GodotAuthoringScaleProposal(state.SceneId, state.Sequence, state.Revision, nodeId, factor);
             }
         }
         if (operation == "resize" && state.Tool == GodotAuthoringTool.Resize && property == "offsets" && IsControl(node.Kind))

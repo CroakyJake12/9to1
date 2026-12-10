@@ -118,11 +118,20 @@ public sealed partial class SpaceRegistry
         string name,
         string? description,
         Guid? parentSpaceId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        await CreateCoreAsync(NormalizeName(name), description, parentSpaceId, allocateDefault: false, cancellationToken)
+            .ConfigureAwait(false);
+
+    /// <summary>Creates a new empty Space using an available default name in the same registry mutation.</summary>
+    public Task<SpaceDefinition> CreateDefaultAsync(CancellationToken cancellationToken = default) =>
+        CreateCoreAsync("New Space", null, null, allocateDefault: true, cancellationToken);
+
+    private Task<SpaceDefinition> CreateCoreAsync(
+        string name, string? description, Guid? parentSpaceId, bool allocateDefault, CancellationToken cancellationToken)
     {
-        var normalizedName = NormalizeName(name);
-        return await MutateAsync(state =>
+        return MutateAsync(state =>
         {
+            var normalizedName = allocateDefault ? MakeUniqueName(state.Spaces, name, includeSavedDrafts: true) : name;
             EnsureUniqueName(state.Spaces, normalizedName);
             ValidateParent(state.Spaces, Guid.Empty, parentSpaceId);
             var now = _clock();
@@ -147,7 +156,7 @@ public sealed partial class SpaceRegistry
             created = InitializeConfigurationHistory(created);
             ValidateDefinition(created, state.Spaces);
             return (state with { Spaces = [.. state.Spaces, created] }, created);
-        }, cancellationToken).ConfigureAwait(false);
+        }, cancellationToken);
     }
 
     public Task<SpaceDefinition> RenameAsync(Guid id, string name, CancellationToken cancellationToken = default)
@@ -1116,14 +1125,19 @@ public sealed partial class SpaceRegistry
         value.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) &&
         value.AsSpan(7).IndexOfAnyExcept("0123456789abcdefABCDEF") < 0;
 
-    private static string MakeUniqueName(IReadOnlyList<SpaceDefinition> spaces, string desired)
+    private static string MakeUniqueName(IReadOnlyList<SpaceDefinition> spaces, string desired, bool includeSavedDrafts = false)
     {
-        if (!spaces.Any(space => space.Name.Equals(desired, StringComparison.OrdinalIgnoreCase))) return desired;
+        if (!Reserved(desired)) return desired;
         for (var suffix = 2; suffix < 1000; suffix++)
         {
             var candidate = $"{desired} {suffix}";
-            if (!spaces.Any(space => space.Name.Equals(candidate, StringComparison.OrdinalIgnoreCase))) return candidate;
+            if (!Reserved(candidate)) return candidate;
         }
         throw new InvalidOperationException("Could not create a unique Space name.");
+
+        bool Reserved(string candidate) => spaces.Any(space =>
+            StringComparer.OrdinalIgnoreCase.Equals(space.Name, candidate) ||
+            (includeSavedDrafts && space.DraftConfiguration is { } draft &&
+                StringComparer.OrdinalIgnoreCase.Equals(draft.Name.Trim(), candidate)));
     }
 }

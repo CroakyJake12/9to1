@@ -52,13 +52,13 @@ public sealed class GodotGameplayGraphServiceTests
         var graph = Ready();
         var saved = await fixture.Service.CreateAsync(fixture.Root, "logic.9to1graph.json", graph, token);
         var config = File.ReadAllBytes(Path.Combine(fixture.Root, "project.godot"));
-        File.WriteAllText(Path.Combine(fixture.Root, "hand.gd"), "# Hand authored\n");
-        await Assert.ThrowsAsync<IOException>(() => fixture.Service.ExportNewScriptAsync(saved, "hand.gd", token));
-        Assert.Equal("# Hand authored\n", File.ReadAllText(Path.Combine(fixture.Root, "hand.gd")));
-        var generated = await fixture.Service.ExportNewScriptAsync(saved, "generated.gd", token);
-        Assert.Equal(graph.CompileGdscript(graph.Graph.Revision), generated.Text);
-        Assert.Equal(generated.Text, File.ReadAllText(Path.Combine(fixture.Root, "generated.gd")));
-        await Assert.ThrowsAsync<IOException>(() => fixture.Service.ExportNewScriptAsync(saved, "generated.gd", token));
+        File.WriteAllText(Path.Combine(fixture.Root, "hand.cs"), "using Godot;\n\npublic partial class hand : Node2D\n{\n}\n");
+        await Assert.ThrowsAsync<IOException>(() => fixture.Service.ExportNewScriptAsync(saved, "hand.cs", token));
+        Assert.Equal("using Godot;\n\npublic partial class hand : Node2D\n{\n}\n", File.ReadAllText(Path.Combine(fixture.Root, "hand.cs")));
+        var generated = await fixture.Service.ExportNewScriptAsync(saved, "generated.cs", token);
+        Assert.Equal(graph.CompileCsharp("generated", graph.Graph.Revision), generated.Text);
+        Assert.Equal(generated.Text, File.ReadAllText(Path.Combine(fixture.Root, "generated.cs")));
+        await Assert.ThrowsAsync<IOException>(() => fixture.Service.ExportNewScriptAsync(saved, "generated.cs", token));
         Assert.Equal(config, File.ReadAllBytes(Path.Combine(fixture.Root, "project.godot")));
         Assert.False(Directory.Exists(Path.Combine(fixture.Root, ".godot")));
     }
@@ -73,10 +73,10 @@ public sealed class GodotGameplayGraphServiceTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Service.SaveAsync(saved, Ready(), token));
         var draft = graph.RemoveNode(graph.Graph.Nodes.Single().NodeID, graph.Graph.Revision);
         var updated = await fixture.Service.SaveAsync(saved, draft, token);
-        await Assert.ThrowsAsync<IOException>(() => fixture.Service.ExportNewScriptAsync(saved, "stale.gd", token));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Service.ExportNewScriptAsync(updated, "incomplete.gd", token));
-        Assert.False(File.Exists(Path.Combine(fixture.Root, "stale.gd")));
-        Assert.False(File.Exists(Path.Combine(fixture.Root, "incomplete.gd")));
+        await Assert.ThrowsAsync<IOException>(() => fixture.Service.ExportNewScriptAsync(saved, "stale.cs", token));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Service.ExportNewScriptAsync(updated, "incomplete.cs", token));
+        Assert.False(File.Exists(Path.Combine(fixture.Root, "stale.cs")));
+        Assert.False(File.Exists(Path.Combine(fixture.Root, "incomplete.cs")));
     }
 
     [Fact]

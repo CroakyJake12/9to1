@@ -1,3 +1,5 @@
+using Haven.Application;
+
 namespace HavenOS.Files;
 
 public sealed record FilesWorkspaceDirectoryBinding(Guid AccountId, HostedItemId FolderId, FilesLocationId LocationId,
@@ -9,16 +11,23 @@ public sealed record FilesWorkspaceDirectoryBinding(Guid AccountId, HostedItemId
 /// </summary>
 public sealed partial class FilesWorkspaceDirectoryResolver
 {
-    public sealed record BindingState(IReadOnlyList<FilesWorkspaceDirectoryBinding> Bindings);
+    public sealed record BindingState(IReadOnlyList<FilesWorkspaceDirectoryBinding> Bindings)
+    {
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public IReadOnlyList<RootOnlyStagedDirectoryBinding>? RootOnlyStagedBindings { get; init; }
+    }
     private readonly VersionedJsonStateStore<BindingState> _store;
     private readonly Func<Guid, IFilesProvider?> _providers;
     private readonly Func<Guid, IFilesProvider?>? _profileProviders;
 
     public FilesWorkspaceDirectoryResolver(string statePath, Func<Guid, IFilesProvider?> authorisedAccountProvider,
-        Func<Guid, IFilesProvider?>? authorisedProfileProvider = null)
+        Func<Guid, IFilesProvider?>? authorisedProfileProvider = null,
+        Func<IDeveloperRootPublicationReader>? originalRootPublications = null, Guid? originalRootStoreId = null)
     {
         _providers = authorisedAccountProvider ?? throw new ArgumentNullException(nameof(authorisedAccountProvider));
         _profileProviders = authorisedProfileProvider;
+        _rootPublications = originalRootPublications;
+        _originalRootStoreId = originalRootStoreId;
         _store = new(statePath, 1, () => new BindingState([]));
         _originalExecutionStatePath = Path.GetFullPath(statePath);
     }
@@ -57,10 +66,10 @@ public sealed partial class FilesWorkspaceDirectoryResolver
         var conflict = false;
         await _store.UpdateAsync(state =>
         {
-            if (state.Bindings.Any(item => (item.AccountId != authenticatedAccountId || item.ProfileId != profileId) &&
+            if (ConflictsWithStagedRoot(state, canonicalFolderId, owningAppId, directory) || state.Bindings.Any(item => (item.AccountId != authenticatedAccountId || item.ProfileId != profileId) &&
                 string.Equals(item.DirectoryPath, directory, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)))
             { conflict = true; return state; }
-            return new([.. state.Bindings.Where(item => item.AccountId != authenticatedAccountId || item.ProfileId != profileId || item.OwningAppId != owningAppId), binding]);
+            return state with { Bindings = [.. state.Bindings.Where(item => item.AccountId != authenticatedAccountId || item.ProfileId != profileId || item.OwningAppId != owningAppId), binding] };
         }, cancellationToken).ConfigureAwait(false);
         if (conflict) return Failure<FilesWorkspaceDirectoryBinding>(FilesErrorCode.PermissionDenied, "A materialised directory is already bound to another account or local profile authority.", principalId);
         return FilesResult<FilesWorkspaceDirectoryBinding>.Success(binding);
@@ -78,6 +87,9 @@ public sealed partial class FilesWorkspaceDirectoryResolver
         var state = await _store.ReadAsync(cancellationToken).ConfigureAwait(false);
         var candidates = state.Bindings.Where(item => item.AccountId == authenticatedAccountId &&
             item.ProfileId == authenticatedProfileId && item.FolderId == folderId).ToArray();
+        if (candidates.Length == 0 && await ResolvePublishedRootBindingAsync(state, authenticatedAccountId,
+            authenticatedProfileId, null, folderId, cancellationToken).ConfigureAwait(false) is { } published)
+            return await ResolveCoreAsync(authenticatedAccountId, authenticatedProfileId, published.OwningAppId, cancellationToken).ConfigureAwait(false);
         if (candidates.Length != 1)
             return Failure<FilesWorkspaceDirectoryBinding>(FilesErrorCode.DestinationUnavailable,
                 "The content anchor has no unique registered Files directory.", authenticatedProfileId ?? authenticatedAccountId);
@@ -95,6 +107,8 @@ public sealed partial class FilesWorkspaceDirectoryResolver
         if (principalId == Guid.Empty) return Failure<FilesWorkspaceDirectoryBinding>(FilesErrorCode.PermissionDenied, "A verified account or local profile identity is required.", principalId);
         var state = await _store.ReadAsync(cancellationToken).ConfigureAwait(false);
         var binding = state.Bindings.SingleOrDefault(item => item.AccountId == authenticatedAccountId && item.ProfileId == profileId && item.OwningAppId == owningAppId);
+        binding ??= await ResolvePublishedRootBindingAsync(state, authenticatedAccountId, profileId, owningAppId, null,
+            cancellationToken).ConfigureAwait(false);
         if (binding is null) return Failure<FilesWorkspaceDirectoryBinding>(FilesErrorCode.DestinationUnavailable, "Choose and register a canonical Files folder for this app.", authenticatedAccountId);
         var provider = profileId is { } local ? _profileProviders?.Invoke(local) : _providers(authenticatedAccountId);
         if (provider is null || provider.Location.Id != binding.LocationId)

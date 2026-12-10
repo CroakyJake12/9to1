@@ -394,13 +394,62 @@ public sealed partial class App
             var persistence = _session.OpenWindow(_session.MainWindowId, _actor.ProfileId);
             var actualTheme = _homeTheme
                 ?? throw new InvalidOperationException("The original Home theme owner is unavailable.");
+            var stacks = new StacksBuildContentBinding(_actor, this, actualTheme.Context, _windowLifetime, () => IsCurrent,
+                (intent, settlement) => IsCurrent && _workspace is { } workspace &&
+                    workspace.TryQueueNavigationOriginal(intent, settlement, out var navigation) ? navigation : null,
+                actual => { _ = Track(actual); },
+                (BuildStackVirtualReadAdmission)(_home.Services.GetService(typeof(BuildStackVirtualReadAdmission))
+                    ?? throw new InvalidOperationException("The original Home Stacks review is unavailable.")),
+                PresentOriginalStackReadReviewAsync,
+                _home.Services.GetService(typeof(HomeResourceOperationBroker)) as HomeResourceOperationBroker,
+                PresentOriginalStackBranchSaveAsync);
+            Task PresentOriginalStackBranchSaveAsync(string requestId, CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested(); DemandCurrent();
+                var approvals = _services.GetRequiredService<HomeNativeApprovalWindowOwner>();
+                if (!approvals.IsBoundToOriginalComposition(_home))
+                    throw new UnauthorizedAccessException("The original Home approval surface is unavailable.");
+                return approvals.PresentInlineOriginalAsync(_actualWindow, requestId, token);
+            }
+            Task PresentOriginalStackReadReviewAsync(string requestId, Task originalSettlement, CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested(); DemandCurrent();
+                var approvals = _services.GetRequiredService<HomeNativeApprovalWindowOwner>();
+                if (!approvals.IsBoundToOriginalComposition(_home))
+                    throw new UnauthorizedAccessException("The original Home approval surface is unavailable.");
+                return approvals.PresentCancellableStacksReadAsync(_actualWindow, requestId, token,
+                    () => this.GetVisualDescendants().OfType<Button>()
+                        .SingleOrDefault(button => button.Name == "BrowseWindowCloseButton" && button.IsEffectivelyVisible),
+                    () => _app.RequestOriginalPrimaryUserClose(_actualWindow),
+                    () => { _ = Track(ResumeOwnerCloseAfterReviewAsync(originalSettlement)); });
+            }
+            async Task ResumeOwnerCloseAfterReviewAsync(Task originalSettlement)
+            {
+                await originalSettlement.ConfigureAwait(false);
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    if (IsCurrent) _app.RequestOriginalPrimaryUserClose(_actualWindow);
+                });
+            }
             var files = FilesBrowseAppContentFactory.BindOriginalSameProcess(_services, _home, _appLifetime, _windowLifetime,
-                actualTheme.Context, CreateFilesBoardOpenHost);
+                actualTheme.Context, CreateFilesBoardOpenHost,
+                presentCreateFolderReview: async (requestId, token) =>
+                {
+                    var pending = await Dispatcher.UIThread.InvokeAsync<Task>(() =>
+                    {
+                        token.ThrowIfCancellationRequested(); DemandCurrent();
+                        var approvals = _services.GetRequiredService<HomeNativeApprovalWindowOwner>();
+                        if (!approvals.IsBoundToOriginalComposition(_home))
+                            throw new UnauthorizedAccessException("The original Home approval surface is unavailable.");
+                        return approvals.PresentInlineOriginalAsync(_actualWindow, requestId, token);
+                    }, DispatcherPriority.Normal, token);
+                    await pending;
+                }, stackHost: stacks.ForFilesTab);
             var spaces = SpacesBrowseAppContentFactory.BindOriginalSameProcess(_services, _home, _appLifetime, _windowLifetime,
                 (intent, settlement) => OriginalClose is null && _workspace is { } workspace && workspace.QueueNavigation(intent, settlement),
                 actualApp: _app, actualWindow: _actualWindow, interfaceTheme: actualTheme.Context);
             var build = BuildBrowseAppContentFactory.BindOriginalSameProcess(_services, _home, _appLifetime, _windowLifetime,
-                (intent, settlement) => OriginalClose is null && _workspace is { } workspace && workspace.QueueNavigation(intent, settlement), interfaceTheme: actualTheme.Context);
+                (intent, settlement) => OriginalClose is null && _workspace is { } workspace && workspace.QueueNavigation(intent, settlement), interfaceTheme: actualTheme.Context, approvalHost: _actualWindow);
             var boards = BoardsBrowseAppContentFactory.BindOriginalSameProcess(_services, _home, _appLifetime, _windowLifetime,
                 () => actualTheme.Current.Accessibility.ReduceMotion, actualTheme.Context,
                 (token, store, folder, file, revision) => (_boardReadSource ?? throw new UnauthorizedAccessException(
@@ -429,7 +478,7 @@ public sealed partial class App
             var write = WriteBrowseAppContentFactory.BindOriginalSameProcess(_services, _home, _appLifetime, _windowLifetime);
             var mesh = MeshBrowseAppContentFactory.BindOriginalSameProcess(_services, _home, _appLifetime, _windowLifetime);
             var games = GamesBrowseAppContentFactory.BindOriginalSameProcess(_services, _home, _appLifetime, _windowLifetime, actualTheme.Context,
-                (intent, settlement) => OriginalClose is null && _workspace is { } workspace && workspace.QueueNavigation(intent, settlement));
+                (intent, settlement) => OriginalClose is null && _workspace is { } workspace && workspace.QueueNavigation(intent, settlement), build: build);
             var data = DataBrowseAppContentFactory.BindOriginalSameProcess(_services, _home, _appLifetime, _windowLifetime);
             var automations = AutomationsBrowseAppContentFactory.BindOriginalSameProcess(
                 _services, _home, _actualWindow, _appLifetime, _windowLifetime);
@@ -438,7 +487,7 @@ public sealed partial class App
             // dev, boards, canvas, present); legacy callers retain their existing registration set.
             // Chat is canonicalized to the Spaces Chat resource by HomeLaunchRouteResolver before admission.
             var apps = new NativeAppContentRegistry(modes,
-                NativeAppContentRegistry.NativeAppContentRegistrations.Build(files, spaces, build, boards, canvas, present, write, mesh, games)
+                NativeAppContentRegistry.NativeAppContentRegistrations.Build(files, spaces, stacks.Alongside(build), boards, canvas, present, write, mesh, games)
                     .Append(DataBrowseAppContentFactory.Registration(data))
                     .Append(AutomationsBrowseAppContentFactory.Registration(automations)), () => IsCurrent);
             var catalogue = _app.RetainOriginalModelCatalogueRegistry(_services.GetRequiredService<IServiceProvider>());
@@ -448,7 +497,20 @@ public sealed partial class App
                     new HomeRegisteredModelCatalogueSource(catalogue, provider.Id, () => !privacy.Current.LocalOnlyMode, new HomeDulchePackagedModelEvidenceSource()))),
                     _services.GetRequiredService<IHuggingFaceModelService>(), _home.Profiles, _services.GetRequiredService<DulcheLocalClient>(),
                     _services.GetRequiredService<ICatalogRepository>(), actualTheme.Context,
-                    async token => (await OpenModelPickerPanelAsync(token)).Opened, UseDiscoveredModelAsync),
+                    async token => (await OpenModelPickerPanelAsync(token)).Opened, UseDiscoveredModelAsync,
+                    modelProfiles: new HomeModelProfileRepository(_home.StateStore),
+                    contextPolicies: new HomeModelContextPolicyRepository(_home.StateStore),
+                    providerSetups: new HomeModelProviderSetupRepository(_home.StateStore),
+                    localArtifactValidator: path => !string.IsNullOrWhiteSpace(path) && System.IO.File.Exists(path),
+                    meshPreferences: new HomeModelMeshPreferenceRepository(_home.StateStore),
+                    responsePreferences: new HomeModelResponsePreferenceRepository(_home.StateStore),
+                    roleSettings: new HomeModelRoleSettingsRepository(_home.StateStore),
+                    inferenceSettings: new HomeModelInferenceSettingsRepository(_home.StateStore),
+                    inferenceDevicePool: async token => HomeInferenceDevicePoolSource.Read(
+                        await new Haven.Infrastructure.LocalModelHardwareProbe().ReadAsync(token)),
+                    responseSettings: new HomeModelResponseSettingsRepository(_home.StateStore),
+                    advancedInferenceSettings: new HomeModelAdvancedInferenceSettingsRepository(_home.StateStore),
+                    permissionSettings: new HomeModelPermissionSettingsRepository(_home.StateStore)),
                 (intent, settlement) => OriginalClose is null && _workspace is { } workspace && workspace.QueueNavigation(intent, settlement),
                 PrepareNewTabChatDraftAsync, AdmitHomeAsync, () => IsCurrent, _windowLifetime,
                 aiAvailable: _services.GetRequiredService<IConversationProductionRepository>().SupportsUnsentChatDraft,
@@ -488,6 +550,7 @@ public sealed partial class App
                     }
                 },
                 library: request => CreateHomeLibraryPage(request, actualTheme.Context),
+                filesAvailable: true,
                 newTabLayout: request => new NewTabLayoutPreferences(
                     _services.GetRequiredService<IVersionedSettingsStore>(), request.ProfileId,
                     token => AdmitHomeAsync(request, token),

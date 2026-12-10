@@ -586,6 +586,40 @@ public sealed class FilesWorkspaceSetupTests
         await session.CloseAndDrainAsync().WaitAsync(Limit);
     }
 
+    [AvaloniaFact(SkipUnless = nameof(UsesLinuxFilesSetupFixture),
+        Skip = "Actual Linux Home/Files custody fixture.")]
+    public async Task First_open_uses_existing_default_workspace_without_picker_and_reuses_its_identity()
+    {
+        await using var rig = new Rig(); await rig.StartAsync();
+        var home = Path.Combine(rig.Empty, "test-user");
+        var root = Path.Combine(home, "Documents", "9to1");
+        Directory.CreateDirectory(root);
+        rig.Files.HomeDirectoryOverride = home;
+        rig.Files.ApplicationDataFallbackDirectory = Path.Combine(rig.Empty, "app-data");
+        var preserved = Path.Combine(root, "existing.txt");
+        File.WriteAllText(preserved, "keep this file");
+        var token = TestContext.Current.CancellationToken;
+
+        var first = rig.Create(null);
+        await first.InitializeAsync(token).WaitAsync(Limit);
+        Assert.IsNotType<FilesWorkspaceSetupPage>(first.OriginalNativeView);
+        Assert.IsNotType<FilesWorkspaceRecoveryPage>(first.OriginalNativeView);
+        var initial = Assert.IsType<NativeFilesWorkspaceConfiguration>(await rig.Files.GetConfigurationAsync(token));
+        Assert.Equal(root, initial.RootDirectory);
+        Assert.Equal("keep this file", File.ReadAllText(preserved));
+
+        var another = rig.Create(null);
+        await another.InitializeAsync(token).WaitAsync(Limit);
+        var reopened = Assert.IsType<NativeFilesWorkspaceConfiguration>(await rig.Files.GetConfigurationAsync(token));
+        Assert.Equal(initial.StoreId, reopened.StoreId);
+        Assert.Equal(initial.RootDirectory, reopened.RootDirectory);
+        Assert.Equal("keep this file", File.ReadAllText(preserved));
+        Assert.True(await another.TryPrepareToCloseAsync().WaitAsync(Limit));
+        await another.CloseAndDrainAsync().WaitAsync(Limit);
+        Assert.True(await first.TryPrepareToCloseAsync().WaitAsync(Limit));
+        await first.CloseAndDrainAsync().WaitAsync(Limit);
+    }
+
     private sealed class Rig : IAsyncDisposable
     {
         private readonly string _root = Path.Combine(Path.GetTempPath(), "files-native-setup-" + Guid.NewGuid().ToString("N"));
@@ -633,7 +667,7 @@ public sealed class FilesWorkspaceSetupTests
         internal async Task StartAsync()
         { await Home.StartOriginalAsync().WaitAsync(Limit); Profile = (await Home.Profiles.GetCurrentAsync(TestContext.Current.CancellationToken))!.ProfileId; }
         internal BrowseAppContentRequest Request() => new(Guid.NewGuid(), AppContentAddress.Parse("9to1://files"), Profile, BrowserTabPrivacy.Standard);
-        internal FilesBrowseAppContentSession Create(Func<Control, Task<string?>> picker, BrowseAppContentRequest? request = null)
+        internal FilesBrowseAppContentSession Create(Func<Control, Task<string?>>? picker, BrowseAppContentRequest? request = null)
         {
             var actual = request ?? Request();
             var lifetime = CancellationTokenSource.CreateLinkedTokenSource(Window.Token);

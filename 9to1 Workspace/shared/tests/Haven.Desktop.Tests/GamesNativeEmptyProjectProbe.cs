@@ -64,11 +64,11 @@ internal static class GamesNativeEmptyProjectProbe
         GamesEmbeddedWindowEvidence.Receipt? authoring = null, reopenedAuthoring = null, play = null;
         var reopened = false; var playedSelectedScene = false; var stopped = false;
 
-        T Get<T>(string key) where T : Control => page!.GetVisualDescendants().OfType<T>()
+        T Get<T>(string key) where T : Control => page!.AuthoredControls().OfType<T>()
             .Single(control => control.Name == "games-" + key);
-        string? Text(string key) => page?.GetVisualDescendants().OfType<TextBlock>()
+        string? Text(string key) => page?.AuthoredControls().OfType<TextBlock>()
             .FirstOrDefault(control => control.Name == "games-" + key)?.Text;
-        bool Visible(string key) => page?.GetVisualDescendants().OfType<Control>()
+        bool Visible(string key) => page?.AuthoredControls().OfType<Control>()
             .Any(control => control.Name == "games-" + key && control.IsEffectivelyVisible) == true;
         GodotSourceSnapshot? DisplayedSource() => page is null ? null : typeof(GamesWorkspacePage)
             .GetField("_source", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(page) as GodotSourceSnapshot;
@@ -328,6 +328,7 @@ internal static class GamesNativeEmptyProjectProbe
             Mount(); await page!.InitializeAsync(token); await page.OpenProjectAsync(project, token); await SettleAsync(window!, token);
             Require((await workspace.OpenAsync(project, token)).MainScene is null, "The empty fixture unexpectedly has a main scene.");
             await ClickButton("projects", () => Visible("recent"));
+            await ClickButton("open-scene-creation", () => Visible("scene-create-path"));
             await TypeText("scene-create-path", "world.tscn"); await Choose("scene-create-type", "2D · Node2D");
             await CaptureShell("create-2d-input", Get<Button>("create-scene"));
             await ClickButton("create-scene", () => Text("scene-heading") == "world.tscn" && File.Exists(Path.Combine(project, "world.tscn")));
@@ -346,6 +347,7 @@ internal static class GamesNativeEmptyProjectProbe
 
             await ClickButton("development", () => Visible("source")); sourceEditor = Get<TextBox>("source");
             Require(!Directory.Exists("/proc/" + Number(twoDTarget.ProcessId)), "Leaving 2D retained its owned authoring process.");
+            await ClickButton("new-scene", () => Visible("scene-create-path"));
             await TypeText("scene-create-path", "hud.tscn"); await Choose("scene-create-type", "UI · Control");
             await CaptureShell("create-ui-input", Get<Button>("create-scene"));
             await ClickButton("create-scene", () => Text("scene-heading") == "hud.tscn" && File.Exists(Path.Combine(project, "hud.tscn")));

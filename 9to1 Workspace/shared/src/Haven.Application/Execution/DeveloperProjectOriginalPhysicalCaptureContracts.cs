@@ -1,3 +1,5 @@
+using Haven.Application.Games;
+
 namespace Haven.Application;
 
 /// <summary>Private coupling of the configured Files selection issuer and kernel owner. These
@@ -12,8 +14,83 @@ public interface IDeveloperProjectOriginalPhysicalReadSelectionSource : IDevelop
 public interface IDeveloperProjectOriginalPhysicalSelection : IAsyncDisposable
 {
     string OriginalProjectRoot { get; }
+    // Reusable directory identity for persistent registered READ trust. Missing native
+    // identity must leave existing individual approval available, never reusable trust.
+    string? OriginalStableDirectoryIdentity => null;
     Task CloseAndDrainAsync();
 }
+/// <summary>A live observation of the exact held root of an existing project. This is not
+/// a source manifest, an empty-directory assertion, registration permission, or file authority.</summary>
+public interface IDeveloperProjectOriginalExistingRootRead : IAsyncDisposable
+{
+    string OriginalProjectRoot { get; }
+    Task RevalidateOriginalAsync(CancellationToken cancellationToken);
+    /// <summary>One bounded directory observation, not a file read or navigation authority.
+    /// Empty path selects the held root. The next cursor is single-use and live only within
+    /// this same root READ and directory; restarting a listing invalidates its previous cursor.</summary>
+    Task<DeveloperProjectDirectoryMetadataResult> ReadDirectoryMetadataPageAsync(string relativeDirectory,
+        IDeveloperProjectDirectoryMetadataCursor? cursor, CancellationToken cancellationToken)
+        => throw new NotSupportedException("The held native root cannot provide directory metadata pages.");
+    /// <summary>Prepares at most one exact file metadata witness under this live root READ.
+    /// The returned target is not an authorization to open a stream or disclose file bytes.
+    /// Future content READ needs its own Home claim on the SAME privately issued target.</summary>
+    Task<DeveloperProjectExactFileReadTargetResult> PrepareExactFileReadTargetAsync(string relativePath,
+        CancellationToken cancellationToken)
+        => throw new NotSupportedException("The held native root cannot prepare an exact file READ target.");
+}
+
+public interface IDeveloperProjectDirectoryMetadataCursor { }
+public enum DeveloperProjectDirectoryMetadataKind { File, Directory, Unavailable }
+public sealed record DeveloperProjectDirectoryMetadataEntry(string Name, DeveloperProjectDirectoryMetadataKind Kind);
+public sealed record DeveloperProjectDirectoryMetadataPage(
+    IReadOnlyList<DeveloperProjectDirectoryMetadataEntry> Entries,
+    int OmittedUnsafeNames, IDeveloperProjectDirectoryMetadataCursor? Next);
+
+/// <summary>Only bounded page outcomes, never a replacement for source/READ or cleanup failures.
+/// Refusals carry no rows, cursor or file authority.</summary>
+public abstract record DeveloperProjectDirectoryMetadataResult
+{
+    private DeveloperProjectDirectoryMetadataResult() { }
+    public sealed record Observed(DeveloperProjectDirectoryMetadataPage Page) : DeveloperProjectDirectoryMetadataResult;
+    public sealed record Refused(DeveloperProjectDirectoryMetadataRefusal Reason) : DeveloperProjectDirectoryMetadataResult;
+}
+public enum DeveloperProjectDirectoryMetadataRefusal { InvalidCursor, FolderChanged, UnavailableFolder, DirectoryLimit }
+
+/// <summary>Metadata only. Lifetime is owned by the original root READ; there is deliberately
+/// no public stream, handle, content method, write, or approval on this target.</summary>
+public interface IDeveloperProjectOriginalExactFileReadTarget
+{
+    string RelativePath { get; }
+    long ObservedSizeBytes { get; }
+    Task<bool> IsOriginalVersionCurrentAsync(CancellationToken cancellationToken);
+}
+public abstract record DeveloperProjectExactFileReadTargetResult
+{
+    private DeveloperProjectExactFileReadTargetResult() { }
+    public sealed record Prepared(IDeveloperProjectOriginalExactFileReadTarget Target) : DeveloperProjectExactFileReadTargetResult;
+    public sealed record Refused(DeveloperProjectExactFileTargetRefusal Reason) : DeveloperProjectExactFileReadTargetResult;
+}
+public enum DeveloperProjectExactFileTargetRefusal { AnotherTargetHeld, UnavailableFile, ChangedFile }
+
+/// <summary>Owned native readback only. The configured Files owner keeps the SAME
+/// original acquisition private; implementing this interface cannot mint a claim.</summary>
+public interface IDeveloperProjectOriginalGamesHudPrelude : IAsyncDisposable
+{
+    void DemandCurrentPrelude();
+    /// <summary>Review-only observation. False means a definite changed native
+    /// precondition; an indeterminate observation throws. This grants nothing.</summary>
+    bool IsOriginalPreludeCurrentForReview()
+    {
+        DemandCurrentPrelude();
+        return true;
+    }
+    /// <summary>Compare only the original four native targets against the
+    /// retained ordered effect record. No contents, write or phase token
+    /// leaves this lease. A matching unrecorded effect remains diagnostic.</summary>
+    GamesHudRecoveryProgress InspectOwnedProgress(IReadOnlyList<GamesHudRecoveryFileEffect> exactFootprint,
+        GamesHudRecoveryJournalCursor recorded) => GamesHudRecoveryProgress.Hold;
+}
+
 public interface IDeveloperProjectOriginalPhysicalCaptureSource
 {
     /// <summary>Uses the SAME configured kernel's existing descriptor engine. A source lacking
@@ -22,6 +99,11 @@ public interface IDeveloperProjectOriginalPhysicalCaptureSource
         Func<IDeveloperOriginalRegisteredProjectSelectionSource> sameSelections,
         IDeveloperProjectOriginalWorkspaceMetadataStore sameConfiguredStore)
         => throw new NotSupportedException("The SAME kernel has no registered-project metadata custody.");
+    /// <summary>Hold the SAME Linux parent descriptors for two fixed HUD leaves. Observes
+    /// absence only; there is no path selection, byte effect, edit pin or grant.</summary>
+    Task<IDeveloperProjectOriginalGamesHudPrelude> HoldOriginalGamesHudPreludeAsync(
+        IDeveloperProjectOriginalExistingSourceCapture sameCapture, CancellationToken cancellationToken)
+        => throw new NotSupportedException("The configured native source cannot observe reviewed Games HUD targets.");
     Task ValidateOriginalCreateTargetAsync(IDeveloperProjectOriginalExistingSourceCapture sameCapture,
         string projectRelativePath, CancellationToken cancellationToken)
         => throw new NotSupportedException("The native source cannot verify absent-target CREATE.");
@@ -44,6 +126,13 @@ public interface IDeveloperProjectOriginalPhysicalCaptureSource
         IDeveloperProjectOriginalPhysicalSelection samePhysicalSelection,
         IDeveloperProjectOriginalReadSelection sameSelection,
         IDeveloperProjectOriginalReadAdmission sameReadAdmission, CancellationToken cancellationToken);
+    /// <summary>Run only a directory identity check through the SAME active original READ.
+    /// No child enumeration or source bytes, and no transferable authority.</summary>
+    Task<IDeveloperProjectOriginalExistingRootRead> CaptureOriginalRootReadAsync(
+        IDeveloperProjectOriginalPhysicalSelection samePhysicalSelection,
+        IDeveloperProjectOriginalReadSelection sameSelection,
+        IDeveloperProjectOriginalReadAdmission sameReadAdmission, CancellationToken cancellationToken)
+        => throw new NotSupportedException("The native source has no exact existing project root-only READ.");
     bool IsIssuedOriginalCapture(IDeveloperProjectOriginalSourceCapture sameCapture,
         IDeveloperProjectOriginalPhysicalSelection samePhysicalSelection, IDeveloperProjectOriginalReadSelection sameSelection);
     Task RevalidateOriginalCaptureAsync(IDeveloperProjectOriginalSourceCapture sameCapture, CancellationToken cancellationToken);

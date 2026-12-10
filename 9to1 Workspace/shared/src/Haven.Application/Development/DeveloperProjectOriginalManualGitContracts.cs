@@ -1,6 +1,6 @@
 namespace Haven.Application;
 
-public enum DeveloperProjectGitInspectionKind { Status, Diff, Branches }
+public enum DeveloperProjectGitInspectionKind { Status, Diff, Branches, WorktreeIdentity, EnrollWorktreeIdentity }
 
 /// <summary>Display facts from a privately issued registered project/repository snapshot.
 /// This is neither a RunConfiguration nor Task identity. Only its configured issuer grants use.</summary>
@@ -9,8 +9,8 @@ public interface IDeveloperProjectOriginalManualGitBinding
     string CanonicalRoot { get; }
     AuthenticatedResourceActor OriginalActor { get; }
     DeveloperProjectGitInspectionKind Operation { get; }
-    string RepositoryBindingId { get; }
-    string CanonicalRepositoryId { get; }
+    string? RepositoryBindingId { get; }
+    string? CanonicalRepositoryId { get; }
     string DefinitionSha256 { get; }
     string Command { get; }
     int TimeoutSeconds { get; }

@@ -4,6 +4,7 @@ using Haven.Application;
 using HavenOS.Apps.Dev;
 using HavenOS.Files;
 using HavenOS.Files.NativeHost;
+using HavenOS.Home.Core;
 
 namespace Haven.Desktop.Services;
 
@@ -42,33 +43,52 @@ public sealed class DeveloperManualSourceEditOwner(
     /// <summary>Publishes one reviewed direct-root file through SAME registered Files selection,
     /// Home READ + distinct CREATE WRITE and native no-replace owner. Returns only its verified
     /// committed hash after both admissions close. Nested/multi-file templates are unsupported.</summary>
-    public Task<string> CreateAsync(DeveloperResolvedProject project, string relativePath, string reviewedText, CancellationToken token)
+    public async Task<string> CreateAsync(DeveloperResolvedProject project, string relativePath, string reviewedText, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(reviewedText);
-        return CreateCoreAsync(project, relativePath, reviewedText, token);
+        return (await CreateCoreAsync(project, relativePath, reviewedText, token).ConfigureAwait(false)).Sha256!;
     }
 
-    private async Task<string> CreateCoreAsync(DeveloperResolvedProject project, string relativePath, string? reviewedText, CancellationToken token)
+    internal Task<(string? Sha256, DeveloperSourceCreateRefusal? Refusal)> TryCreateInteractiveAsync(
+        DeveloperResolvedProject project, string relativePath, string reviewedText, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(reviewedText);
+        return CreateCoreAsync(project, relativePath, reviewedText, token, allowExpectedRefusal: true);
+    }
+
+    private async Task<(string? Sha256, DeveloperSourceCreateRefusal? Refusal)> CreateCoreAsync(
+        DeveloperResolvedProject project, string relativePath, string? reviewedText, CancellationToken token, bool allowExpectedRefusal = false)
     {
         DemandSafeProjectRelativePath(relativePath);
         if (relativePath.Contains('/') || relativePath.Contains('\\'))
             throw new NotSupportedException("The admitted CREATE owner supports one direct project-root file, not directories or nested templates.");
         ReadLease? lease = null; IDeveloperProjectOriginalEditAdmission? write = null;
         var errors = new List<Exception>(); string result = DeveloperProjectSourceWriteRevision.Absent;
+        DeveloperSourceCreateRefusal? refusal = null;
         try
         {
             lease = await AcquireReadAsync(project, token).ConfigureAwait(false);
             await lease.ReadAdmission.RevalidateOriginalAsync(token).ConfigureAwait(false);
-            await capture.ValidateOriginalCreateTargetAsync(lease.Capture, relativePath, token).ConfigureAwait(false);
-            if (reviewedText is not null)
+            try { await capture.ValidateOriginalCreateTargetAsync(lease.Capture, relativePath, token).ConfigureAwait(false); }
+            catch (DeveloperSourceCreateRefusalException outcome) when (allowExpectedRefusal && outcome.Reason == DeveloperSourceCreateRefusal.ExistingEntry)
+            { refusal = outcome.Reason; }
+            if (refusal is null && reviewedText is not null)
             {
-                write = await edits.AcquireOriginalCreateAsync(lease.Selection, lease.Capture, relativePath, reviewedText, token).ConfigureAwait(false);
+                try { write = await edits.AcquireOriginalCreateAsync(lease.Selection, lease.Capture, relativePath, reviewedText, token).ConfigureAwait(false); }
+                catch (DeveloperSourceCreateRefusalException outcome) when (allowExpectedRefusal && outcome.Reason == DeveloperSourceCreateRefusal.WriteDeclined)
+                { refusal = outcome.Reason; }
+            }
+            if (write is not null)
+            {
                 result = await capture.ApplyOriginalCapturedFileCreateAsync(lease.Capture, lease.ReadAdmission, write,
-                    relativePath, reviewedText, token).ConfigureAwait(false);
-                if (!StringComparer.Ordinal.Equals(result, Sha256(reviewedText)))
+                    relativePath, reviewedText!, token).ConfigureAwait(false);
+                if (!StringComparer.Ordinal.Equals(result, Sha256(reviewedText!)))
                     throw new InvalidDataException("The CREATE owner did not verify the exact reviewed source hash; inspect its original outcome.");
             }
-            else await lease.ReadAdmission.RevalidateOriginalAsync(token).ConfigureAwait(false);
+            else if (refusal is null && reviewedText is null)
+                await lease.ReadAdmission.RevalidateOriginalAsync(token).ConfigureAwait(false);
+            else if (refusal is null)
+                throw new InvalidOperationException("The original CREATE WRITE was not acquired.");
         }
         catch (Exception error) { errors.Add(error); }
         // Close both actual admissions independently. A published file does not make a failed
@@ -79,16 +99,21 @@ public sealed class DeveloperManualSourceEditOwner(
             try { await lease.DisposeAsync().ConfigureAwait(false); } catch (Exception error) { errors.Add(error); }
         if (errors.Count == 1) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(errors[0]).Throw();
         if (errors.Count > 1) throw new AggregateException("Source CREATE or its original Home admissions did not settle cleanly.", errors);
-        return result;
+        if (refusal is not null) token.ThrowIfCancellationRequested();
+        return refusal is null ? (result, null) : (null, refusal);
     }
 
     /// <summary>Reads one exact captured source file's complete text through the genuine Home/Files/
     /// kernel owner (never raw path IO) and returns it with its current SHA-256 revision. The captured
     /// read itself refuses any stale/mutated source, so the returned hash is the exact current revision.</summary>
     public async Task<(string Text, string Sha256)> ReadAsync(DeveloperResolvedProject project, string relativePath, CancellationToken token)
+        => await ReadOriginalAsync(project, relativePath, token).ConfigureAwait(false);
+
+    private async Task<(string Text, string Sha256)> ReadOriginalAsync(DeveloperResolvedProject project,
+        string relativePath, CancellationToken token, Func<string, CancellationToken, Task>? presentHumanRead = null)
     {
         DemandSafeProjectRelativePath(relativePath);
-        await using var lease = await AcquireReadAsync(project, token).ConfigureAwait(false);
+        await using var lease = await AcquireReadAsync(project, token, presentHumanRead, relativePath).ConfigureAwait(false);
         var text = await capture.ReadOriginalCapturedFileTextAsync(lease.Capture, lease.ReadAdmission, relativePath, token).ConfigureAwait(false)
             ?? throw new FileNotFoundException("The requested source file is not part of the genuine saved-project capture.", relativePath);
         return (text, Sha256(text));
@@ -100,22 +125,41 @@ public sealed class DeveloperManualSourceEditOwner(
     /// kernel re-reads the committed inode and verifies it. READ approval never substitutes for the
     /// required WRITE approval.</summary>
     public async Task<string> ApplyAsync(DeveloperResolvedProject project, string relativePath,
-        string expectedSha256, string newText, CancellationToken token)
+        string expectedSha256, string newText, CancellationToken token) =>
+        (await ApplyInOriginalScopeAsync(project, relativePath, expectedSha256, newText, false, token).ConfigureAwait(false)).Sha256;
+
+    // An ordinary competing save that predates this capture is a recoverable
+    // no-write outcome. Physical custody failures and a later CAS failure still fault.
+    internal Task<(string Sha256, string? ConflictingCurrentText)> ApplyReviewedIfCurrentAsync(DeveloperResolvedProject project,
+        string relativePath, string expectedSha256, string newText, CancellationToken token) =>
+        ApplyInOriginalScopeAsync(project, relativePath, expectedSha256, newText, true, token);
+
+    private async Task<(string Sha256, string? ConflictingCurrentText)> ApplyInOriginalScopeAsync(DeveloperResolvedProject project,
+        string relativePath, string expectedSha256, string newText, bool reportConflict, CancellationToken token,
+        Func<string, CancellationToken, Task>? presentHumanRead = null)
     {
         DemandSafeProjectRelativePath(relativePath);
         if (!IsHash(expectedSha256)) throw new ArgumentException("The exact reviewed current SHA-256 revision is required.", nameof(expectedSha256));
         var configuration = await files.GetConfigurationAsync(token).ConfigureAwait(false)
             ?? throw new UnauthorizedAccessException("The original configured Files workspace is unavailable.");
         var selection = await selections.SelectOriginalRegisteredProjectAsync(configuration.StoreId, project, token).ConfigureAwait(false);
-        var readAdmission = await reads.AcquireOriginalAsync(selection, token).ConfigureAwait(false);
+        var readAdmission = await AcquireSaveReadAdmissionAsync(selection, presentHumanRead, token).ConfigureAwait(false);
         try
         {
-            var captured = await selections.CaptureOriginalAsync(selection, readAdmission, token).ConfigureAwait(false);
+            var captured = await CaptureSaveSourceAsync(selection, readAdmission, relativePath, token).ConfigureAwait(false);
+            if (reportConflict)
+            {
+                var current = await capture.ReadOriginalCapturedFileTextAsync(captured, readAdmission, relativePath, token).ConfigureAwait(false)
+                    ?? throw new FileNotFoundException("The file is no longer part of this project capture.", relativePath);
+                var currentHash = Sha256(current);
+                if (!StringComparer.Ordinal.Equals(currentHash, expectedSha256)) return (currentHash, current);
+            }
             var edit = await edits.AcquireOriginalEditAsync(selection, captured, relativePath, expectedSha256, newText, token).ConfigureAwait(false);
             try
             {
-                return await capture.ApplyOriginalCapturedFileEditAsync(captured, readAdmission, edit,
+                var saved = await capture.ApplyOriginalCapturedFileEditAsync(captured, readAdmission, edit,
                     relativePath, expectedSha256, newText, token).ConfigureAwait(false);
+                return (saved, null);
             }
             finally { await edit.DisposeAsync().ConfigureAwait(false); }
         }
@@ -126,10 +170,12 @@ public sealed class DeveloperManualSourceEditOwner(
     // Every eligible file still enters this SAME owner's individual READ/WRITE
     // producer and shared atomic engine. No project-wide write grant is created.
     internal Task<IReadOnlyList<DeveloperManualSaveOutcome>> SaveReviewedAsync(DeveloperResolvedProject project,
-        IReadOnlyList<DeveloperManualSaveRequest> requests, Action<Action> sourceScope, CancellationToken businessToken)
+        IReadOnlyList<DeveloperManualSaveRequest> requests, Action<Action> sourceScope, CancellationToken businessToken,
+        Func<string, CancellationToken, Task>? presentHumanRead = null)
         => ExecuteReviewedBatchAsync(requests,
-            (request, token) => ApplyAsync(project, request.RelativePath, request.BeforeSha256, request.DraftText, token),
-            (request, token) => ReadAsync(project, request.RelativePath, token), sourceScope, businessToken);
+            async (request, token) => (await ApplyInOriginalScopeAsync(project, request.RelativePath,
+                request.BeforeSha256, request.DraftText, false, token, presentHumanRead).ConfigureAwait(false)).Sha256,
+            (request, token) => ReadOriginalAsync(project, request.RelativePath, token, presentHumanRead), sourceScope, businessToken);
 
     // An internal orchestration seam for focused unit fixtures. Production always
     // supplies the genuine methods above, not a replacement mutation/read owner.
@@ -236,15 +282,16 @@ public sealed class DeveloperManualSourceEditOwner(
         return new(request.DraftText, actualHash, newer ? liveDraft : request.DraftText, liveRevision + 1);
     }
 
-    private async Task<ReadLease> AcquireReadAsync(DeveloperResolvedProject project, CancellationToken token)
+    private async Task<ReadLease> AcquireReadAsync(DeveloperResolvedProject project, CancellationToken token,
+        Func<string, CancellationToken, Task>? presentHumanRead = null, string? selectedEditPath = null)
     {
         var configuration = await files.GetConfigurationAsync(token).ConfigureAwait(false)
             ?? throw new UnauthorizedAccessException("The original configured Files workspace is unavailable.");
         var selection = await selections.SelectOriginalRegisteredProjectAsync(configuration.StoreId, project, token).ConfigureAwait(false);
-        var readAdmission = await reads.AcquireOriginalAsync(selection, token).ConfigureAwait(false);
+        var readAdmission = await AcquireSaveReadAdmissionAsync(selection, presentHumanRead, token).ConfigureAwait(false);
         try
         {
-            var captureValue = await selections.CaptureOriginalAsync(selection, readAdmission, token).ConfigureAwait(false);
+            var captureValue = await CaptureSaveSourceAsync(selection, readAdmission, selectedEditPath, token).ConfigureAwait(false);
             return new(selection, readAdmission, captureValue);
         }
         catch (Exception error)
@@ -253,6 +300,30 @@ public sealed class DeveloperManualSourceEditOwner(
             catch (Exception disposeError) { throw new AggregateException("Manual source read acquisition failed and its genuine READ admission did not close cleanly.", error, disposeError); }
             throw;
         }
+    }
+
+    private Task<IDeveloperProjectOriginalExistingSourceCapture> CaptureSaveSourceAsync(
+        IDeveloperProjectOriginalReadSelection selection, IDeveloperProjectOriginalReadAdmission read,
+        string? path, CancellationToken token) =>
+        path is not null && selections.SupportsOriginalSelectedEditFile(selection)
+            ? selections.CaptureOriginalSelectedEditFileAsync(selection, read, path, token)
+            : selections.CaptureOriginalAsync(selection, read, token);
+
+    private Task<IDeveloperProjectOriginalReadAdmission> AcquireSaveReadAdmissionAsync(
+        IDeveloperProjectOriginalReadSelection selection, Func<string, CancellationToken, Task>? presentHumanRead,
+        CancellationToken token)
+    {
+        if (presentHumanRead is null)
+            return reads.AcquireOriginalAsync(selection, token);
+        if (reads is not HomeDeveloperProjectReadAdmissionSource home)
+            throw new InvalidOperationException("The canonical Home source review is unavailable.");
+        // This explicit human Save Reviewed presenter may reuse only the previously
+        // affirmed exact Files registration. Every fresh read and the separate
+        // individual WRITE approval and native final fence still run as before.
+        var descriptor = selections.GetOriginalRegisteredDescriptor(selection);
+        return selections.HasOriginalRegisteredReadTrustIdentity(selection, descriptor)
+            ? home.AcquireOriginalRegisteredProjectReadAsync(selection, descriptor, token, presentHumanRead)
+            : home.AcquireOriginalAsync(selection, token, presentHumanRead);
     }
 
     private sealed record ReadLease(IDeveloperProjectOriginalReadSelection Selection,

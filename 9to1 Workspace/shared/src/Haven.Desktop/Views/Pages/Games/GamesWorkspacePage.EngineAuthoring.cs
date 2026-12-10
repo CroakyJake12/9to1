@@ -39,10 +39,10 @@ internal sealed partial class GamesWorkspacePage
         && TopLevel.GetTopLevel(this)?.TryGetPlatformHandle()?.HandleDescriptor == "XID";
 
     private static bool ChangesAuthoringContext(string action) => action is
-        "projects" or "development" or "3d" or "open" or "reopen" or "open-scene" or "scene-source"
+        "projects" or "development" or "assets" or "settings" or "3d" or "open" or "reopen" or "open-scene" or "scene-source"
         or "entity-source" or "inspect-asset" or "open-file" or "open-node-script" or "open-diagnostic"
         or "refresh" or "reload" or "check" or "run-engine" or "play" or "play-scene"
-        or "choose-runtime" or "assign-asset" or "import-asset"
+        or "choose-runtime" or "assign-asset" or "attach-script" or "import-asset"
         or "card-development" or "card-dev" or "card-3d" or "card-2d" or "card-ui" or "card-play";
 
     private async Task SynchronizeEngineAuthoringAsync(CancellationToken token)
@@ -54,12 +54,12 @@ internal sealed partial class GamesWorkspacePage
         }
         if (!HasNativeAuthoringPlatform)
         {
-            _authoringNotice = "Godot rendering requires the native X11 host on this build. The declarative viewport is limited to admitted scene geometry.";
+            _authoringNotice = "Game rendering requires the native X11 host on this build. The declarative viewport is limited to admitted scene geometry.";
             return;
         }
         if (string.IsNullOrWhiteSpace(_preferences.Executable))
         {
-            _authoringNotice = "Choose the installed Godot engine to render this scene inside Games.";
+            _authoringNotice = "Choose the installed game engine to render this scene inside Games.";
             return;
         }
         if (_authoringStop is { IsCompleted: false }) await _authoringStop;
@@ -76,7 +76,7 @@ internal sealed partial class GamesWorkspacePage
         try { await SynchronizeEngineAuthoringAsync(token); }
         catch (Exception error)
         {
-            _authoringNotice = "Godot authoring rendering is unavailable: " + error.Message;
+            _authoringNotice = "Game authoring rendering is unavailable: " + error.Message;
             try { await StopEngineAuthoringAsync(); }
             catch (Exception cleanup) { _authoringNotice += " " + cleanup.Message; }
             if (!_disposed) Label("status", _authoringNotice);
@@ -111,7 +111,11 @@ internal sealed partial class GamesWorkspacePage
         if (!WantsEngineAuthoring || _sceneDocument?.SourceSha256 != document.SourceSha256
             || _sceneDocument.ProjectRoot != document.ProjectRoot || _sceneDocument.SceneRelativePath != document.SceneRelativePath)
             throw new InvalidOperationException("The scene changed while its authoring assets were loading.");
-        var initial = BuildEngineAuthoringProjection(document, sceneId, textures);
+        using var runtimeOnly = await ReadAuthoringScriptLiteralsAsync(document, token);
+        DemandUnchangedSource(sourceRevision);
+        if (!WantsEngineAuthoring || !ReferenceEquals(_sceneDocument, document)) return;
+        runtimeOnly?.DemandCurrent();
+        var initial = BuildEngineAuthoringProjection(document, sceneId, textures, runtimeOnly);
         _authoringNotice = string.Join(" ", missing.Concat(initial.Warnings).Take(8));
         if (initial.State is null) return;
 
@@ -175,14 +179,20 @@ internal sealed partial class GamesWorkspacePage
     }
 
     private GamesAuthoringProjectionResult BuildEngineAuthoringProjection(GodotSceneDocument document,
-        string sceneId, IReadOnlyDictionary<string, string> textures)
+        string sceneId, IReadOnlyDictionary<string, string> textures, GamesAuthoringScriptLiterals? runtimeOnly)
     {
         var view = _activeView == "ui" ? GodotAuthoringView.Ui : GodotAuthoringView.TwoD;
-        var tool = _sceneViewport.Tool == GamesSceneTool.Move ? GodotAuthoringTool.Move :
-            _engineResizeTool ? GodotAuthoringTool.Resize : GodotAuthoringTool.Select;
+        var tool = _sceneViewport.Tool switch
+        {
+            GamesSceneTool.Move => GodotAuthoringTool.Move,
+            GamesSceneTool.Pan when view == GodotAuthoringView.TwoD => GodotAuthoringTool.Pan,
+            GamesSceneTool.Rotate when view == GodotAuthoringView.TwoD => GodotAuthoringTool.Rotate,
+            GamesSceneTool.Scale when view == GodotAuthoringView.TwoD => GodotAuthoringTool.Scale,
+            _ => _engineResizeTool ? GodotAuthoringTool.Resize : GodotAuthoringTool.Select
+        };
         var canvas = _sceneViewport.HudCanvasSize;
         var result = GamesAuthoringProjection.Build(document, view, sceneId, checked(++_authoringSequence), _sourceRevision,
-            new(canvas.Width, canvas.Height), _selectedSceneNode, tool, AuthoringTheme(), textures);
+            new(canvas.Width, canvas.Height), _selectedSceneNode, tool, AuthoringTheme(), textures, runtimeOnly);
         var key = document.ProjectRoot + "\0" + document.SceneRelativePath;
         if (_authoringCameraSceneKey != key) { _authoringCameraSceneKey = key; _authoringCamera = new(new(0, 0)); }
         return result.State is { } state && view == GodotAuthoringView.TwoD
@@ -216,23 +226,87 @@ internal sealed partial class GamesWorkspacePage
     {
         var bridge = _authoringBridge;
         if (bridge is null || !WantsEngineAuthoring || _authoringSceneId is null) return;
-        var key = EnginePublicationKey();
-        if (key == _authoringPublishedKey) return;
         var document = _sceneDocument!;
-        var projection = BuildEngineAuthoringProjection(document, _authoringSceneId, _authoringTextures);
+        var key = EnginePublicationKey();
+        var mayHaveScriptLiterals = document.Nodes.Any(IsAuthoringScriptLiteralCandidate);
+        if (!mayHaveScriptLiterals && key == _authoringPublishedKey) return;
+        // A drop can reference a PNG the renderer was not started with. Admit it into the
+        // same private session instead of retiring a working preview with an admission error.
+        if (!await AdmitEngineAuthoringTexturesAsync(bridge, document, token)) return;
+        if (!ReferenceEquals(bridge, _authoringBridge) || !WantsEngineAuthoring || _authoringSceneId is null
+            || _sceneDocument is not { } current || current.ProjectRoot != document.ProjectRoot
+            || current.SceneRelativePath != document.SceneRelativePath || current.SourceSha256 != document.SourceSha256)
+            return;
+        var revision = _sourceRevision;
+        using var runtimeOnly = mayHaveScriptLiterals ? await ReadAuthoringScriptLiteralsAsync(current, token) : null;
+        if (!ReferenceEquals(bridge, _authoringBridge) || !WantsEngineAuthoring || _authoringSceneId is null
+            || !ReferenceEquals(_sceneDocument, current) || _sourceRevision != revision)
+            return;
+        runtimeOnly?.DemandCurrent();
+        key = EnginePublicationKey();
+        if (runtimeOnly?.PublicationStamp() is { Length: > 0 } stamp) key += "\0saved-script:" + stamp;
+        if (key == _authoringPublishedKey) return;
+        var projection = BuildEngineAuthoringProjection(current, _authoringSceneId, _authoringTextures, runtimeOnly);
         if (projection.State is null)
         {
             _authoringNotice = string.Join(" ", projection.Warnings);
             throw new InvalidDataException(_authoringNotice);
         }
         var state = projection.State;
+        runtimeOnly?.DemandCurrent();
         _authoringPublication = null;
         await bridge.PublishAsync(state, token);
         if (!ReferenceEquals(_authoringBridge, bridge) || !WantsEngineAuthoring) return;
-        _authoringPublication = new(bridge, state, document.ProjectRoot, document.SceneRelativePath, document.SourceSha256);
+        _authoringPublication = new(bridge, state, current.ProjectRoot, current.SceneRelativePath, current.SourceSha256);
         _authoringPublishedKey = key;
         _authoringNotice = string.Join(" ", projection.Warnings);
         RefreshEngineHudGeometry();
+    }
+
+    /// <summary>
+    /// Admits PNGs that a live scene references but this renderer session was not started with.
+    /// The project-scoped preview path supplies bounded PNG bytes and their real dimensions; the
+    /// bridge re-checks its per-file and session limits before the identity can be published.
+    /// A texture that cannot be admitted leaves the last working preview in place.
+    /// </summary>
+    private async Task<bool> AdmitEngineAuthoringTexturesAsync(GodotAuthoringBridge bridge,
+        GodotSceneDocument document, CancellationToken token)
+    {
+        IReadOnlyList<string> requests;
+        try { requests = GamesAuthoringProjection.GetTextureRequests(document); }
+        catch (InvalidDataException error) { ReportAuthoringAdmission(error.Message); return false; }
+        var missing = requests.Where(relative => !_authoringTextures.ContainsKey(relative)).ToArray();
+        if (missing.Length == 0) return true;
+        if (_workspace is not IGodotProjectFileOperations operations)
+        { ReportAuthoringAdmission("Texture admission is unavailable for this project."); return false; }
+        var assets = new List<GodotAuthoringAsset>();
+        var admitted = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var relative in missing)
+        {
+            token.ThrowIfCancellationRequested();
+            GodotAssetPreview preview;
+            try { preview = await operations.ReadAssetPreviewAsync(document.ProjectRoot, relative, token); }
+            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+            { ReportAuthoringAdmission(relative + ": " + error.Message); return false; }
+            if (preview.MimeType != "image/png")
+            { ReportAuthoringAdmission("The authoring renderer currently admits PNG textures: " + relative); return false; }
+            var id = "texture_" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(relative))).ToLowerInvariant();
+            admitted[relative] = id;
+            assets.Add(new(id, preview.Bytes));
+        }
+        await bridge.AdmitAsync(assets, token);
+        if (!ReferenceEquals(bridge, _authoringBridge) || !WantsEngineAuthoring) return false;
+        var textures = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var pair in _authoringTextures) textures[pair.Key] = pair.Value;
+        foreach (var pair in admitted) textures[pair.Key] = pair.Value;
+        _authoringTextures = textures;
+        return true;
+    }
+
+    private void ReportAuthoringAdmission(string message)
+    {
+        _authoringNotice = message;
+        if (!_disposed && _controls.TryGetValue("status", out _)) Label("status", message);
     }
 
     private void QueueEngineAuthoringUpdate()
@@ -273,6 +347,12 @@ internal sealed partial class GamesWorkspacePage
     private void ReceiveEngineProposal(GodotAuthoringBridge bridge, GodotAuthoringProposal proposal)
     {
         if (_disposed || _retiring || !WantsEngineAuthoring || !ReferenceEquals(bridge, _authoringBridge)) return;
+        if (proposal is GodotAuthoringPointerDownProposal)
+        {
+            if (_authoringPublication is { } publication && IsEnginePublicationCurrent(publication, proposal))
+                _sceneTreePopup?.OnViewportPointerDown();
+            return; // This only updates chrome; it must not occupy an edit dispatch slot.
+        }
         // An edit can immediately follow the engine's selection acknowledgement.
         // Marshal first, then wait for the publishing action to finish and revalidate
         // against its installed publication. Never mutate a draft inside that action.
@@ -327,7 +407,12 @@ internal sealed partial class GamesWorkspacePage
             await RememberSceneSelectionAsync();
             return;
         }
-        var nodeId = proposal switch { GodotAuthoringMoveProposal move => move.NodeId, GodotAuthoringResizeProposal size => size.NodeId, _ => null };
+        var nodeId = proposal switch
+        {
+            GodotAuthoringMoveProposal move => move.NodeId, GodotAuthoringResizeProposal size => size.NodeId,
+            GodotAuthoringRotateProposal turn => turn.NodeId, GodotAuthoringScaleProposal scale => scale.NodeId,
+            _ => null
+        };
         if (nodeId is null || nodeId != _selectedSceneNode || nodeId != published.State.SelectedNodeId
             || published.State.Nodes.FirstOrDefault(x => x.Id == nodeId)?.Editable != true)
             throw new InvalidOperationException("Select an editable node before transforming it.");
@@ -340,6 +425,20 @@ internal sealed partial class GamesWorkspacePage
                 ApplyEngineControlBounds(offsets); break;
             case GodotAuthoringResizeProposal resize:
                 ApplyEngineControlBounds(resize.Offsets); break;
+            case GodotAuthoringRotateProposal turn:
+                EditScene((document, node) =>
+                {
+                    if (node.RotationDegrees is not { } rotation) throw new InvalidOperationException("This entity's stored basis cannot be rotated.");
+                    return document.SetRotationDegrees(document.SourceText, node.Identity, new Vector3(0, 0, rotation.Z + (float)turn.Degrees));
+                });
+                break;
+            case GodotAuthoringScaleProposal size:
+                EditScene((document, node) =>
+                {
+                    if (node.Scale is not { X: > 0, Y: > 0 } scale) throw new InvalidOperationException("This entity's stored basis cannot be scaled.");
+                    return document.SetScale(document.SourceText, node.Identity, new Vector3(scale.X * (float)size.Factor, scale.Y * (float)size.Factor, 1));
+                });
+                break;
         }
     }
 
@@ -348,7 +447,7 @@ internal sealed partial class GamesWorkspacePage
 
     private void ZoomEngineAuthoring(double factor)
     {
-        if (!_authoringVisible || _activeView != "2d") throw new InvalidOperationException("Open the Godot 2D authoring viewport before changing its zoom.");
+        if (!_authoringVisible || _activeView != "2d") throw new InvalidOperationException("Open the 2D authoring viewport before changing its zoom.");
         _authoringCamera = CalculateAuthoringZoom(_authoringCamera, _sceneViewport.HudCanvasSize, factor);
     }
 

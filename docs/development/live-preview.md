@@ -8,6 +8,28 @@ documents, browser state and logs. It never migrates or deletes application data
 
 For an existing development copy, start with `python3 -B eng/development/live_preview.py status --state-root "$HOME/.local/state/9to1-live-preview"`. Compare the reported run ID and source revision with the expected candidate before touching the window. On the development PC, only initialise a profile or state root when establishing a genuinely new installation.
 
+## Opt-in Operation Live Build preview: loose Home assets
+
+The separate Linux pilot, `eng/development/operation-live-pilot.sh`, launches
+Haven from a publish directory. For a guarded publish, record its full source
+commit and run this read-only check **before** promoting or inspecting it:
+
+```sh
+bash eng/development/operation-live-pilot.sh verify-assets "$PUBLISH_DIRECTORY" "$FULL_GIT_COMMIT"
+```
+
+The check compares the loose `UI/Home.cui`, `UI/ModelPicker.cui`, and
+`UI/Onboarding.cui` files against that commit's tracked blobs, regardless of
+the current branch or working-copy modifications. It rejects missing, changed,
+or symlinked assets and a conflicting source stamp. Pilot launch repeats the
+check when a source stamp is present. Unstamped disposable development runs do
+not acquire verified-release status by launching.
+
+If the check fails, use a fresh publish directory and the guarded build for
+the intended commit. Do not copy assets over a verified stage or rewrite its
+stamp. This is an asset scope check only: verify the process, actual loaded
+assemblies and native Atlas interactions separately.
+
 ## First local activation
 
 Use the existing checkout at `~/Documents/GitHub/9to1`. Read `AGENTS.md` and

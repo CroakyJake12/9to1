@@ -1,4 +1,5 @@
 #if !ANDROID
+using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Threading;
 using Haven.Application;
 using Haven.Desktop.Services;
@@ -30,7 +31,14 @@ public sealed partial class App
     private HomeDeveloperWorkspaceExecutionActionPolicySource? _windowsExecutionPolicy;
     private HomeDeveloperProjectReadAdmissionSource? _windowsDeveloperReads;
     private HomeDeveloperProjectEditAdmissionSource? _windowsDeveloperEdits;
+    private HomeDeveloperLargeSourceWriteReview? _desktopLinuxLargeSourceWriter;
+    private HomeDeveloperLargeSourceWriteChannel[] _desktopLinuxLargeSourceWriteChannels = [];
+    private HomeDeveloperGitEnrollmentReview? _desktopLinuxGitEnrollment;
+    private HomeDeveloperGitEnrollmentChannel[] _desktopLinuxGitEnrollmentChannels = [];
     private HomeDeveloperProjectSetupJournal? _windowsDeveloperJournal;
+    // The shared same-process host retains its historic compatibility name on Linux.
+    private HomeDeveloperNativeRootRegistration? _desktopLinuxRootRegistration;
+    private HomeDeveloperNativeRootRegistration.RegistrationReviewChannel[] _desktopLinuxRootChannels = [];
     private HomeDeveloperProjectSetupPermissionSource? _windowsDeveloperPermissions;
     private FilesDeveloperOriginalSourceSelection? _windowsDeveloperSelections;
     private IDeveloperProjectOriginalPhysicalCaptureSource? _windowsDeveloperPhysical;
@@ -63,6 +71,12 @@ public sealed partial class App
         _windowsManualRunResolver = new(() => _windowsManualRuns
             ?? throw new InvalidOperationException("The SAME Home manual Run owner is not captured."));
         _windowsManualRunPolicy = new();
+        if (OperatingSystem.IsLinux())
+        {
+            _desktopLinuxRootChannels = HomeDeveloperNativeRootRegistration.CreateOriginalReviewChannels(() => _desktopLinuxRootRegistration);
+            _desktopLinuxLargeSourceWriteChannels = [new(() => _desktopLinuxLargeSourceWriter)];
+            _desktopLinuxGitEnrollmentChannels = [new(() => _desktopLinuxGitEnrollment)];
+        }
         if (!WindowsColdProjectRequested) return;
         _windowsColdProjectResolver = new(() => _windowsColdProjects
             ?? throw new InvalidOperationException("The SAME Windows cold project source is not captured."));
@@ -72,11 +86,11 @@ public sealed partial class App
         _windowsExecutionPolicy = new();
     }
     private ICanonicalResourceAccessResolver[] OriginalWindowsDeveloperResolvers() => WindowsColdProjectRequested
-        ? [_windowsDeveloperReadResolver!, _windowsDeveloperDestinationResolver!, _windowsDeveloperEditResolver!, _windowsManualRunResolver!, _windowsColdProjectResolver!, _windowsExecutionResolver!]
-        : [_windowsDeveloperReadResolver!, _windowsDeveloperDestinationResolver!, _windowsDeveloperEditResolver!, _windowsManualRunResolver!];
+        ? [_windowsDeveloperReadResolver!, _windowsDeveloperDestinationResolver!, _windowsDeveloperEditResolver!, _windowsManualRunResolver!, _windowsColdProjectResolver!, _windowsExecutionResolver!, .. _desktopLinuxRootChannels, .. _desktopLinuxLargeSourceWriteChannels, .. _desktopLinuxGitEnrollmentChannels]
+        : [_windowsDeveloperReadResolver!, _windowsDeveloperDestinationResolver!, _windowsDeveloperEditResolver!, _windowsManualRunResolver!, .. _desktopLinuxRootChannels, .. _desktopLinuxLargeSourceWriteChannels, .. _desktopLinuxGitEnrollmentChannels];
     private IHomeActionPolicySource[] OriginalWindowsDeveloperPolicies() => WindowsColdProjectRequested
-        ? [_windowsDeveloperReadPolicy!, _windowsDeveloperSetupPolicy!, _windowsDeveloperEditPolicy!, _windowsManualRunPolicy!, _windowsColdProjectPolicy!, _windowsExecutionPolicy!]
-        : [_windowsDeveloperReadPolicy!, _windowsDeveloperSetupPolicy!, _windowsDeveloperEditPolicy!, _windowsManualRunPolicy!];
+        ? [_windowsDeveloperReadPolicy!, _windowsDeveloperSetupPolicy!, _windowsDeveloperEditPolicy!, _windowsManualRunPolicy!, _windowsColdProjectPolicy!, _windowsExecutionPolicy!, .. _desktopLinuxRootChannels, .. _desktopLinuxLargeSourceWriteChannels, .. _desktopLinuxGitEnrollmentChannels]
+        : [_windowsDeveloperReadPolicy!, _windowsDeveloperSetupPolicy!, _windowsDeveloperEditPolicy!, _windowsManualRunPolicy!, .. _desktopLinuxRootChannels, .. _desktopLinuxLargeSourceWriteChannels, .. _desktopLinuxGitEnrollmentChannels];
 
     private void ConfigureOriginalWindowsDeveloperRegistrations(IServiceCollection services)
     {
@@ -116,13 +130,38 @@ public sealed partial class App
                 provider => provider.GetRequiredService<HomeDeveloperProjectReadAdmissionSource>(),
                 provider => provider.GetRequiredService<HomeDeveloperProjectSetupPermissionSource>(),
                 provider => provider.GetRequiredService<FileDeveloperWorkspaceStore>());
+            if (OperatingSystem.IsLinux())
+                services.AddSingleton<HomeDeveloperNativeRootRegistration>(provider =>
+                {
+                    var workspace = provider.GetRequiredService<FileDeveloperWorkspaceStore>();
+                    var files = provider.GetRequiredService<FilesDeveloperOriginalSetupScopeSource>();
+                    var native = provider.GetRequiredService<IWorkspaceToolService>() as WorkspaceToolService
+                        ?? throw new InvalidOperationException("The same original native desktop Build workspace owner is unavailable.");
+                    return new(home, provider.GetRequiredService<HomeDeveloperProjectSetupJournal>(),
+                        provider.GetRequiredService<FilesDeveloperOriginalSourceSelection>(),
+                        provider.GetRequiredService<HomeDeveloperProjectReadAdmissionSource>(), files, workspace,
+                        native.CreateOriginalRootWorkspaceStageOwner(() => workspace, () => files));
+                });
             // The genuine manual (no-AI) read owner composes the REAL configured Files selection, Home
             // read admission and kernel capture owners registered above; it fails closed when absent.
+            if (OperatingSystem.IsLinux())
+                services.AddSingleton<HomeDeveloperLargeSourceWriteReview>(provider => new(home.StateStore, home.Profiles,
+                    home.Broker, provider.GetRequiredService<HomeDeveloperProjectReadAdmissionSource>(),
+                    () => provider.GetRequiredService<FilesDeveloperOriginalSourceSelection>(),
+                    () => provider.GetRequiredService<IDeveloperProjectOriginalPhysicalCaptureSource>() as IOriginalLargeSourceSectionPublisher
+                        ?? throw new InvalidOperationException("The exact native desktop large source owner is unavailable.")));
+            if (OperatingSystem.IsLinux())
+                services.AddSingleton<HomeDeveloperGitEnrollmentReview>(provider => new(home.StateStore, home.Profiles,
+                    home.Broker, () => provider.GetRequiredService<FilesDeveloperOriginalSourceSelection>(),
+                    (evidence, selection, actor, token) => (_windowsManualProcesses ??
+                        throw new UnauthorizedAccessException("The genuine Git enrollment inspector is not captured."))
+                        .ValidateOriginalGitEnrollmentEvidenceAsync(evidence, selection, actor, token)));
             services.AddSingleton<DeveloperManualSourceReadOwner>(provider => new(
                 provider.GetRequiredService<NativeFilesWorkspaceService>(),
                 provider.GetRequiredService<FilesDeveloperOriginalSourceSelection>(),
                 provider.GetRequiredService<HomeDeveloperProjectReadAdmissionSource>(),
-                provider.GetRequiredService<IDeveloperProjectOriginalPhysicalCaptureSource>()));
+                provider.GetRequiredService<IDeveloperProjectOriginalPhysicalCaptureSource>(),
+                provider.GetService<HomeDeveloperLargeSourceWriteReview>()));
             // The genuine manual (no-AI) edit owner composes the REAL configured Files selection, Home
             // READ + WRITE admissions and kernel capture owners; it requires the configured edit scope
             // and WRITE admission owners and fails closed when absent.
@@ -154,7 +193,13 @@ public sealed partial class App
                 token.ThrowIfCancellationRequested();
                 if (_actualNativeHomeApprovals is not { } approvals || !approvals.IsBoundToOriginalComposition(home))
                     throw new UnauthorizedAccessException("The original Home approval surface is unavailable.");
-                return approvals.OpenOriginalAsync(requestId);
+                // This is the default for genuine Build reads, writes and manual runs.
+                // Registration and source navigation may provide an exact tab-bound
+                // presenter, but other Dev actions still belong to the same Haven window.
+                if (ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime
+                    { MainWindow: MainWindow owner } || !owner.IsVisible)
+                    throw new InvalidOperationException("Open Haven to review the Build permission.");
+                return approvals.PresentInlineOriginalAsync(owner, requestId, token);
             }, DispatcherPriority.Normal, token).GetTask().Unwrap();
     }
 
@@ -182,6 +227,12 @@ public sealed partial class App
             Capture<IDeveloperProjectOriginalPhysicalCaptureSource>(actual => _windowsDeveloperPhysical = actual);
             Capture<FilesDeveloperOriginalSetupScopeSource>(actual => _windowsDeveloperScopes = actual);
             Capture<FilesDeveloperOriginalFolderSetupProducer>(actual => _windowsDeveloperSteps = actual);
+            if (OperatingSystem.IsLinux())
+            {
+                Capture<HomeDeveloperNativeRootRegistration>(actual => _desktopLinuxRootRegistration = actual);
+                Capture<HomeDeveloperLargeSourceWriteReview>(actual => _desktopLinuxLargeSourceWriter = actual);
+                Capture<HomeDeveloperGitEnrollmentReview>(actual => _desktopLinuxGitEnrollment = actual);
+            }
             if (WindowsColdProjectRequested)
             {
                 var journal = Capture<SqliteTaskRunColdRecoveryJournal>(_ => { });

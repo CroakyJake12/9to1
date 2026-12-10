@@ -209,7 +209,7 @@ public sealed class CuiCanonicalBoundaryRuntimeTests
           """);
         Assert.Empty(diagnostics);
         var container = Assert.IsType<CuiContainerControl>(root);
-        var grid = Assert.IsType<Grid>(container.Layout);
+        var grid = Assert.IsAssignableFrom<Grid>(container.Layout);
         Assert.Equal(new Thickness(12), container.Padding);
         Assert.Equal(2, grid.RowDefinitions.Count); Assert.Equal(2, grid.ColumnDefinitions.Count);
         Assert.Equal(8, grid.ColumnSpacing);

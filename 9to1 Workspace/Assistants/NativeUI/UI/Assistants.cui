@@ -15,7 +15,7 @@
             <Button id="assistant-space-browse" action="BrowseSpaces" AccessibleName="{Binding SpaceHeadingAccessibleName}" Tooltip="Browse Spaces" Interactive="{Binding CanBrowseSpaces}" Height="66" MinHeight="44" Padding="7,0" HorizontalContentAlignment="Stretch" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="0">
               <Container id="assistant-space-browse-content" Type="Grid" ColumnSizes="25 1fr 13" CellGap="13" VerticalAlignment="Center">
                 <Object Type="AssistantChromeIcon" id="assistant-space-browse-icon" Text="{Binding SpaceHeadingIcon}" Width="25" Height="25" VerticalAlignment="Center" />
-                <Text id="assistant-space-browse-name" Column="1" Text="{Binding SpaceHeadingName}" FontSize="22" FontWeight="900" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                <Text id="assistant-space-browse-name" Column="1" Text="{Binding SpaceHeadingName}" FontSize="22" FontRole="SectionTitle" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                 <Object Type="AssistantChromeIcon" id="assistant-space-browse-chevron" Column="2" Text="chevron-down" Width="13" Height="13" VerticalAlignment="Center" />
               </Container>
             </Button>
@@ -24,7 +24,7 @@
             <Button id="assistant-space-home" action="assistants.home" AccessibleName="Assistant · All assistants" Tooltip="All assistants" Interactive="{Binding CanOpenAssistantHome}" Height="66" MinHeight="44" Padding="7,0" HorizontalContentAlignment="Stretch" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="0">
               <Container id="assistant-space-home-content" Type="Grid" ColumnSizes="25 1fr 13" CellGap="13" VerticalAlignment="Center">
                 <Object Type="AssistantChromeIcon" id="assistant-space-home-icon" Text="space-assistant" Width="25" Height="25" VerticalAlignment="Center" />
-                <Text id="assistant-space-home-name" Column="1" Text="Assistant" FontSize="22" FontWeight="900" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                <Text id="assistant-space-home-name" Column="1" Text="Assistant" FontSize="22" FontRole="SectionTitle" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                 <Object Type="AssistantChromeIcon" id="assistant-space-home-chevron" Column="2" Text="chevron-down" Width="13" Height="13" VerticalAlignment="Center" />
               </Container>
             </Button>
@@ -47,7 +47,7 @@
             </Container>
           </Button>
           <Container id="assistant-navigation-divider" Type="Vertical Stack" Height="1" Margin="8,13" Background="{Resource CuiLineBrush}" />
-          <Text id="assistant-navigation-label" Text="YOUR ASSISTANTS" FontSize="11" FontWeight="750" Foreground="{Resource CuiTextSoftBrush}" Margin="10,10,10,9" />
+          <Text id="assistant-navigation-label" Text="YOUR ASSISTANTS" FontSize="11" FontRole="SectionLabel" Foreground="{Resource CuiTextSoftBrush}" Margin="10,10,10,9" />
         </Container>
         <Container id="assistant-navigation-list" Row="2" Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" MinHeight="0" CellGap="0" AccessibleName="Your Assistants">
           <Repeat id="assistant-navigation-identities" Source="{Binding Assistants}" As="assistant" Key="{Binding assistant.Id}">

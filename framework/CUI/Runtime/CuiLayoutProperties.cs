@@ -48,6 +48,20 @@ public static class CuiLayoutProperties
                     if ((int)value < 0 || (name.EndsWith("Span", StringComparison.Ordinal) && (int)value < 1)) throw new FormatException($"{name} must be a valid nonnegative index or positive span.");
                     break;
                 case "CellGap": value = double.Parse(text, CultureInfo.InvariantCulture); type = typeof(double); initial = 0d; break;
+                case "MinMargin": case "MaxMargin": case "MinPadding": case "MaxPadding":
+                    var spacing = Thickness.Parse(text);
+                    if (new[] { spacing.Left, spacing.Top, spacing.Right, spacing.Bottom }.Any(side => !double.IsFinite(side) || side < 0))
+                        throw new FormatException($"{name} requires finite nonnegative spacing.");
+                    value = spacing; type = typeof(Thickness?); initial = null!; break;
+                case "Position":
+                    CuiCollisionLayout.ValidateParent(_control, requiresCanvas: true);
+                    if (!CuiCanvasCoordinates.TryParse(text, out var point)) throw new FormatException("Position requires two percentages from 0 to 100, such as 49.3, 18.2.");
+                    value = point; type = typeof(Point?); initial = null!; break;
+                case "OverlapEvent": case "OverlapEffect":
+                    CuiCollisionLayout.ValidateParent(_control, requiresCanvas: false);
+                    if (!Enum.TryParse<CuiOverlap>(text, true, out var mode) || !Enum.GetNames<CuiOverlap>().Any(name => name.Equals(text.Trim(), StringComparison.OrdinalIgnoreCase)))
+                        throw new FormatException("Choose Share, Squash, Stretch or Hide.");
+                    value = mode; type = typeof(CuiOverlap?); initial = null!; break;
                 case "X": case "Y": case "XPercent": case "YPercent": case "XPixel": case "YPixel":
                     value = double.Parse(text, CultureInfo.InvariantCulture); type = typeof(double?); initial = null!;
                     CuiAbsoluteLayout.Validate(_control, name, (double)value);
@@ -82,6 +96,10 @@ public static class CuiLayoutProperties
         {
             switch (property.Name)
             {
+                case "MinMargin": case "MaxMargin": case "MinPadding": case "MaxPadding":
+                    CuiCollisionLayout.SetSpacing(_control, property.Name, (Thickness?)property.Value); break;
+                case "Position": case "OverlapEvent": case "OverlapEffect":
+                    CuiCollisionLayout.Apply(_control, property.Name, property.Value); break;
                 case "X": case "Y": case "XPercent": case "YPercent": case "XPixel": case "YPixel":
                     CuiAbsoluteLayout.Apply(_control, property.Name, (double?)property.Value); break;
                 case "XInherited": case "YInherited":

@@ -17,3 +17,15 @@ public interface IStackOriginalSourceProjectStore : IStackProjectStore
     Task<IStackOriginalSourceRevision> SaveOriginalAsync(StackManifest manifest,
         IStackOriginalSourceRevision originalRevision, CancellationToken cancellationToken = default);
 }
+
+/// <summary>Storage-only observation through an existing writer fence. This cannot attest Home or Files admission.</summary>
+public interface IStackBorrowedOriginalSourceProjectStore : IStackOriginalSourceProjectStore
+{
+    Task<StackOriginalSourceLoad> LoadBorrowedOriginalAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Compare two borrowed observations on the same no-create/no-recovery fence.</summary>
+    Task ValidateBorrowedOriginalRevisionPairAsync(IStackOriginalSourceRevision current, IStackOriginalSourceRevision observed,
+        CancellationToken cancellationToken = default) =>
+        Task.FromException(new StackFailureException(StackFailureCode.CapabilityUnavailable,
+            "This store cannot compare paired borrowed source receipts.", "original-source"));
+}

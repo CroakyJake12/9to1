@@ -14,17 +14,15 @@ public readonly record struct HavenSharedPanelPlacement(
         if (!double.IsFinite(scale) || scale <= 0) scale = 1;
         if (!double.IsFinite(viewport.Width) || !double.IsFinite(viewport.Height)
             || viewport.Width <= 0 || viewport.Height <= 0)
-            return new(new Thickness(12, 84, 12, 12), VerticalAlignment.Top, 360, 420);
+            return new(new Thickness(9, 84, 9, 12), VerticalAlignment.Top, 380, 420);
 
         var width = viewport.Width / scale;
         var height = viewport.Height / scale;
-        // Atlas v6: desktop compact width 360; the product-container rule at
-        // 550 logical units replaces fixed width with both 12-unit side insets.
-        // Scale is removed above so the breakpoint follows the authored space.
-        var insetX = Math.Min(12, width / 4);
+        // Atlas V7.7.2: cap at 380 logical units, with at least 9-unit side
+        // insets in the viewport. Use the real opener to contain the popup.
+        var insetX = Math.Min(9, width / 4);
         var insetY = Math.Min(12, height / 4);
-        var availableWidth = width - 2 * insetX;
-        var panelWidth = width <= 550 ? availableWidth : Math.Min(360, availableWidth);
+        var panelWidth = Math.Min(380, width - 2 * insetX);
         var valid = opener is { } anchor && double.IsFinite(anchor.X) && double.IsFinite(anchor.Y)
             && double.IsFinite(anchor.Width) && double.IsFinite(anchor.Height)
             && anchor.Width > 0 && anchor.Height > 0

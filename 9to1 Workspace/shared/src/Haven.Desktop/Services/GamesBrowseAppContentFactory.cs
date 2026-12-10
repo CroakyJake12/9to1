@@ -8,6 +8,7 @@ using Haven.Browser;
 using Haven.Core;
 using Haven.Desktop.Views.Pages.Games;
 using HavenOS.Apps.Browse;
+using HavenOS.Apps.Dev;
 using HavenOS.Files.NativeHost;
 using HavenOS.Home.Core;
 using Microsoft.Extensions.DependencyInjection;
@@ -23,19 +24,22 @@ internal sealed class GamesBrowseAppContentFactory : IBrowseAppContentFactory
     private readonly CancellationToken _appLifetime, _hostLifetime;
     private readonly CuiThemePreferenceContext? _theme;
     private readonly Func<BrowseNavigationIntent, Task, bool>? _navigate;
+    private readonly BuildBrowseAppContentFactory? _build;
+    private readonly GamesProjectListingChanges _listingChanges = new();
     private GamesBrowseAppContentFactory(IServiceProvider services, HomeNativeWindowsComposition home,
         CancellationToken appLifetime, CancellationToken hostLifetime, CuiThemePreferenceContext? theme,
-        Func<BrowseNavigationIntent, Task, bool>? navigate)
-    { _services = services; _home = home; _appLifetime = appLifetime; _hostLifetime = hostLifetime; _theme = theme; _navigate = navigate; }
+        Func<BrowseNavigationIntent, Task, bool>? navigate, BuildBrowseAppContentFactory? build)
+    { _services = services; _home = home; _appLifetime = appLifetime; _hostLifetime = hostLifetime; _theme = theme; _navigate = navigate; _build = build; }
 
     internal static GamesBrowseAppContentFactory BindOriginalSameProcess(IServiceProvider services,
         HomeNativeWindowsComposition home, CancellationToken appLifetime, CancellationToken hostLifetime,
-        CuiThemePreferenceContext? theme = null, Func<BrowseNavigationIntent, Task, bool>? navigate = null)
+        CuiThemePreferenceContext? theme = null, Func<BrowseNavigationIntent, Task, bool>? navigate = null,
+        BuildBrowseAppContentFactory? build = null)
     {
         WindowsHomeSameProcessRuntimeObservation.DemandOriginalBinding(services, home);
         if (!appLifetime.CanBeCanceled || !hostLifetime.CanBeCanceled)
             throw new ArgumentException("Games retains the original application and host lifetimes.");
-        return new(services, home, appLifetime, hostLifetime, theme, navigate);
+        return new(services, home, appLifetime, hostLifetime, theme, navigate, build);
     }
     public IBrowseAppContentSession CreateSession(BrowseAppContentRequest request)
     {
@@ -44,8 +48,25 @@ internal sealed class GamesBrowseAppContentFactory : IBrowseAppContentFactory
             throw new UnauthorizedAccessException("Games requires the original tab and authenticated Home profile.");
         if (request.Privacy != BrowserTabPrivacy.Standard)
             throw new NotSupportedException("The persistent local Games workspace is unavailable in a private tab.");
-        if (request.Address.Namespace != AppContentNamespace.NativeApp || request.Address.Authority != "games" || request.Address.ResourceSegments.Count != 0)
+        if (request.Address.Namespace != AppContentNamespace.NativeApp || request.Address.Authority != "games")
             throw new NotSupportedException("Open 9to1://games and select an existing project.");
+        // A zero-segment route is the Manage Game destination. A level or code
+        // route names one project-bound document and is parsed as identity only;
+        // the page still needs the project in this profile's saved projects to
+        // open it.
+        GamesLevelDocumentRoute? level = null;
+        GamesCodeDocumentRoute? code = null;
+        GamesPictureDocumentRoute? picture = null;
+        if (request.Address.ResourceSegments.Count > 0)
+        {
+            if (GamesLevelDocumentRoute.IsLevelAddress(request.Address))
+                level = GamesLevelDocumentRoute.Parse(request.Address);
+            else if (GamesCodeDocumentRoute.IsCodeAddress(request.Address))
+                code = GamesCodeDocumentRoute.Parse(request.Address);
+            else if (GamesPictureDocumentRoute.IsPictureAddress(request.Address))
+                picture = GamesPictureDocumentRoute.Parse(request.Address);
+            else throw new NotSupportedException("Open 9to1://games for Manage Game or one of its project-bound level, code or picture documents.");
+        }
         var paths = _services.GetRequiredService<IAppPaths>();
         var projectTasks = GamesOriginalProjectTaskOwners.Inspect(_services, _home);
         var lifetime = CancellationTokenSource.CreateLinkedTokenSource(_appLifetime, _hostLifetime);
@@ -53,13 +74,79 @@ internal sealed class GamesBrowseAppContentFactory : IBrowseAppContentFactory
         {
             var session = new GamesBrowseAppContentSession(request, paths, lifetime, _theme, _navigate,
                 _services.GetRequiredService<IConversationProductionRepository>(), _services.GetRequiredService<SpaceRegistry>(),
-                projectTasks.Owners, projectTasks.Message);
+                projectTasks.Owners, projectTasks.Message, level: level, code: code, picture: picture,
+                buildWorkspaces: _services.GetService<IDeveloperWorkspaceStore>(), build: _build, listingChanges: _listingChanges,
+                qualifyCompletedHud: (root, scene, operation, token) => QualifyOriginalGamesHudAsync(request.ProfileId, root, scene, operation, token),
+                existingHud: new GamesExistingHudOperation(_services, _home, request.ProfileId, lifetime.Token));
             var route = NativeFilesDesktopRoute.BindOriginalSameProcess(_services, _home, _appLifetime, lifetime.Token);
             session.AttachBorrowed(new BuildRouteBorrowedResources(route));
             return session;
         }
         catch { lifetime.Dispose(); throw; }
     }
+    private async Task<HomeCompletedGamesHudReview> QualifyOriginalGamesHudAsync(string profile, string root,
+        GodotSourceSnapshot scene, Guid operation, CancellationToken token)
+    {
+        _appLifetime.ThrowIfCancellationRequested();
+        _hostLifetime.ThrowIfCancellationRequested();
+        WindowsHomeSameProcessRuntimeObservation.DemandOriginalBinding(_services, _home);
+        var actor = await _home.Profiles.GetCurrentAsync(token).ConfigureAwait(false)
+            ?? throw new UnauthorizedAccessException("The original local game owner is unavailable.");
+        if (actor.ProfileId != profile)
+            throw new UnauthorizedAccessException("The active profile does not own this game setup.");
+        var completed = await _home.Broker.ReadCompletedGamesHudForPlayAsync(_home.StateStore, _home.Profiles,
+            actor, operation, token).ConfigureAwait(false);
+        var intent = completed.Checkpoint.Intent;
+        if (intent.Effects[3].Path != scene.RelativePath || intent.Effects[3].AfterSha256 != scene.Sha256)
+            throw new UnauthorizedAccessException("The saved scene differs from the exact completed HUD setup.");
+        var workspaces = _services.GetService<IDeveloperWorkspaceStore>()
+            ?? throw new UnauthorizedAccessException("The original registered game workspace is unavailable.");
+        var saved = await workspaces.ListAsync(token).ConfigureAwait(false);
+        if (!saved.Succeeded || saved.Value is null)
+            throw new UnauthorizedAccessException("The actual registered game workspace could not be read.");
+        var choices = DeveloperSavedProjectChoices.Build(saved.Value, token);
+        var references = choices.Succeeded && choices.Value is { } actual
+            ? actual.Where(choice => choice.Reference.ProjectId == intent.ProjectId
+                && choice.Reference.ProjectRevision.ToString(System.Globalization.CultureInfo.InvariantCulture) == intent.RegisteredProjectRevision)
+                .Select(choice => choice.Reference).Take(2).ToArray()
+            : Array.Empty<DeveloperProjectReference>();
+        if (references is not [var reference])
+            throw new UnauthorizedAccessException("The completed HUD setup must match one current registered game project.");
+        var development = _services.GetService<DeveloperTaskWorkspaceService>()
+            ?? throw new UnauthorizedAccessException("The original saved project resolver is unavailable.");
+        var resolved = await development.ResolveAsync(reference, token).ConfigureAwait(false);
+        if (!resolved.Succeeded || resolved.Value is not { } project || project.Root.Location != root)
+            throw new UnauthorizedAccessException("This is not the registered game folder from the completed HUD setup.");
+        var files = _services.GetService<FilesDeveloperOriginalSourceSelection>()
+            ?? throw new UnauthorizedAccessException("The original Files owner is unavailable.");
+        await using var selected = await files.OpenOriginalGamesHudSelectionAsync(intent.FilesStoreId, project, token)
+            .ConfigureAwait(false);
+        var selection = selected.OriginalSelection;
+        await files.DemandOriginalCompletedGamesHudProjectAsync(selection, actor, completed, root, token).ConfigureAwait(false);
+        var latest = await _home.Broker.ReadCompletedGamesHudForPlayAsync(_home.StateStore, _home.Profiles,
+            actor, operation, token).ConfigureAwait(false);
+        if (latest.Checkpoint.IntentSha256 != completed.Checkpoint.IntentSha256
+            || !latest.Checkpoint.Receipts.SequenceEqual(completed.Checkpoint.Receipts))
+            throw new UnauthorizedAccessException("The completed HUD review changed before Play.");
+        _appLifetime.ThrowIfCancellationRequested();
+        _hostLifetime.ThrowIfCancellationRequested();
+        WindowsHomeSameProcessRuntimeObservation.DemandOriginalBinding(_services, _home);
+        return latest;
+    }
+}
+
+// Invalidation only. The original workspace remains the only owner of the listing.
+internal sealed class GamesProjectListingChanges
+{
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<(string Profile, string Root), long> _versions = new();
+
+    private static (string Profile, string Root) Key(string profile, string root) =>
+        (profile, OperatingSystem.IsWindows() ? root.ToUpperInvariant() : root);
+
+    internal long Version(string profile, string root) => _versions.TryGetValue(Key(profile, root), out var version) ? version : 0;
+
+    internal long Changed(string profile, string root) =>
+        _versions.AddOrUpdate(Key(profile, root), 1, static (_, current) => current + 1);
 }
 
 internal sealed class GamesBrowseAppContentSession : IBrowseNativeAppContentSession, IBrowseAppContentClosePreparationParticipant
@@ -74,6 +161,14 @@ internal sealed class GamesBrowseAppContentSession : IBrowseNativeAppContentSess
     private readonly string? _projectTaskUnavailable;
     private IGamesProjectTaskSession? _projectTasks;
     private readonly IGodotProjectWorkspace? _workspace;
+    private readonly IDeveloperWorkspaceStore? _buildWorkspaces;
+    private readonly BuildBrowseAppContentFactory? _build;
+    private readonly GamesLevelDocumentRoute? _level;
+    private readonly GamesCodeDocumentRoute? _code;
+    private readonly GamesPictureDocumentRoute? _picture;
+    private readonly GamesProjectListingChanges? _listingChanges;
+    private readonly Func<string, GodotSourceSnapshot, Guid, CancellationToken, Task<HomeCompletedGamesHudReview>>? _qualifyCompletedHud;
+    private readonly GamesExistingHudOperation? _existingHud;
     private readonly object _gate = new();
     private IBuildBorrowedResources? _borrowed;
     private GamesWorkspacePage? _page;
@@ -85,13 +180,47 @@ internal sealed class GamesBrowseAppContentSession : IBrowseNativeAppContentSess
         Func<BrowseNavigationIntent, Task, bool>? navigate,
         IConversationProductionRepository? conversations = null, SpaceRegistry? spaces = null,
         GamesOriginalProjectTaskOwners? projectTaskOwners = null, string? projectTaskUnavailable = null,
-        IGodotProjectWorkspace? workspace = null)
+        IGodotProjectWorkspace? workspace = null, GamesLevelDocumentRoute? level = null,
+        GamesCodeDocumentRoute? code = null, GamesPictureDocumentRoute? picture = null,
+        IDeveloperWorkspaceStore? buildWorkspaces = null, BuildBrowseAppContentFactory? build = null,
+        GamesProjectListingChanges? listingChanges = null,
+        Func<string, GodotSourceSnapshot, Guid, CancellationToken, Task<HomeCompletedGamesHudReview>>? qualifyCompletedHud = null,
+        GamesExistingHudOperation? existingHud = null)
     {
         _request = request; _paths = paths; _lifetime = lifetime; _theme = theme; _navigate = navigate;
         _projectTaskOwners = projectTaskOwners; _projectTaskUnavailable = projectTaskUnavailable;
-        _workspace = workspace;
+        _qualifyCompletedHud = qualifyCompletedHud;
+        _existingHud = existingHud;
+        _workspace = workspace; _buildWorkspaces = buildWorkspaces; _build = build; _listingChanges = listingChanges; _level = level; _code = code; _picture = picture;
         if (conversations is not null && spaces is not null)
             _helpDrafts = new GamesChatDraftService(conversations, spaces, AdmitHelpDraftAsync);
+    }
+
+    private Task<GodotSourceSnapshot?> PublishExistingGamesHudAsync(string root, GodotSourceSnapshot scene, string path, string action,
+        Action demandPageCurrent, CancellationToken token)
+    {
+        if (_existingHud is null) throw new UnauthorizedAccessException("The original Games HUD owner is unavailable.");
+        return _existingHud.ReviewAndAttachAsync(root, scene, path, action, DemandCurrentAsync, token);
+
+        Task DemandCurrentAsync(CancellationToken current) => Dispatcher.UIThread.InvokeAsync<Task>(async () =>
+        {
+            await AuthorizeAsync(current);
+            if (!IsPublicationCurrent) throw new UnauthorizedAccessException("Games closed during the HUD review.");
+            demandPageCurrent();
+        }).GetTask().Unwrap();
+    }
+
+    private async Task<HomeCompletedGamesHudReview> AuthorizeCompletedHudAsync(string root, GodotSourceSnapshot saved,
+        Guid operation, CancellationToken token)
+    {
+        await AuthorizeAsync(token);
+        if (!IsPublicationCurrent || _qualifyCompletedHud is null)
+            throw new UnauthorizedAccessException("The original Games project is no longer open.");
+        var review = await _qualifyCompletedHud(root, saved, operation, token);
+        await AuthorizeAsync(token);
+        if (!IsPublicationCurrent)
+            throw new UnauthorizedAccessException("The original Games project closed during HUD review.");
+        return review;
     }
 
     private Task AdmitHelpDraftAsync(GodotHelpRequest request, CancellationToken token) =>
@@ -122,11 +251,26 @@ internal sealed class GamesBrowseAppContentSession : IBrowseNativeAppContentSess
             if (!IsPublicationCurrent || !ReferenceEquals(_page, page) || !page.IsProjectTaskSelectionCurrent(selection))
                 throw new UnauthorizedAccessException("The original Games route or saved source changed during project task admission.");
         }).GetTask().Unwrap();
+    private async Task<GamesBuildScriptHandoff.OpenDecision> ResolveBuildScriptAsync(string root, string relative, CancellationToken token)
+    {
+        if (!IsPublicationCurrent) return default;
+        if (_build is not null)
+            return await _build.RegisterGamesScriptAsync(_request.ProfileId, root, relative, AuthorizeAsync, token);
+        if (_buildWorkspaces is null) return default;
+        await AuthorizeAsync(token);
+        var listed = await _buildWorkspaces.ListAsync(token);
+        await AuthorizeAsync(token);
+        token.ThrowIfCancellationRequested();
+        if (!IsPublicationCurrent || !listed.Succeeded || listed.Value is null) return default;
+        return new(GamesBuildScriptHandoff.Resolve(listed.Value, root, relative, token));
+    }
+
     internal void AttachBorrowed(IBuildBorrowedResources borrowed) => _borrowed = borrowed;
     private IBuildBorrowedResources Borrowed => _borrowed ?? throw new InvalidOperationException("Games Home admission is unavailable.");
     public AppContentAddress Address => _request.Address;
-    public string Title => "Games";
-    public string IconKey => "gamepad";
+    public string Title => _level?.Title ?? _code?.Title ?? _picture?.Title ?? "Manage Game";
+    public string IconKey => _level is not null ? "layers" : _code is not null ? "code"
+        : _picture is not null ? "image" : "gamepad";
     public event EventHandler? StateChanged;
     public Task? OriginalInitialization { get { lock (_gate) return _initialization; } }
     public Task? OriginalClose { get { lock (_gate) return _close; } }
@@ -140,6 +284,8 @@ internal sealed class GamesBrowseAppContentSession : IBrowseNativeAppContentSess
             Dispatcher.UIThread.VerifyAccess();
             if (!IsPublicationCurrent || _page is null) throw new InvalidOperationException("The Games view is not ready.");
             Borrowed.CheckOriginalAppContentProfile(_request.ProfileId);
+            _page.ActivatePublishedHudContents();
+            _page.ScheduleChangedContentsListing();
             return _page;
         }
     }
@@ -181,11 +327,17 @@ internal sealed class GamesBrowseAppContentSession : IBrowseNativeAppContentSess
                 { projectTaskMessage = "Project agents are unavailable in this native host: " + error.Message; }
             }
             _page = new GamesWorkspacePage(_paths, _request.ProfileId, AuthorizeAsync, _lifetime.Token, _theme,
-                (address, settlement) => _navigate?.Invoke(new BrowseNavigationIntent(_request.TabId,
+                _navigate is null ? null : (address, settlement) => _navigate(new BrowseNavigationIntent(_request.TabId,
                     AppContentAddress.Parse(address), OpenInNewTab: true), settlement) == true,
                 workspace: _workspace,
                 prepareHelp: _helpDrafts?.IsAvailable == true ? _helpDrafts.PrepareAsync : null,
-                projectTasks: _projectTasks, projectTasksUnavailable: projectTaskMessage);
+                projectTasks: _projectTasks, projectTasksUnavailable: projectTaskMessage,
+                levelDocument: _level, codeDocument: _code, pictureDocument: _picture,
+                resolveBuildScript: ResolveBuildScriptAsync,
+                observeListingVersion: _listingChanges is null ? null : root => _listingChanges.Version(_request.ProfileId, root),
+                signalListingChange: _listingChanges is null ? null : root => _listingChanges.Changed(_request.ProfileId, root),
+                qualifyCompletedHud: _qualifyCompletedHud is null ? null : AuthorizeCompletedHudAsync,
+                attachExistingHud: _existingHud is null ? null : PublishExistingGamesHudAsync);
             await _page.InitializeAsync(linked.Token);
             await AuthorizeAsync(linked.Token);
             _published = true;

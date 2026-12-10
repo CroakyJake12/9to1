@@ -198,6 +198,7 @@ public sealed partial class BrowseChrome
 
     private static void ApplyAppContent(TabRuntime tab, AppContentAddress address, AppContentOwner? owner)
     {
+        tab.ExpiredRestoredStacksFile = false;
         tab.AppOwner = owner; tab.Address = owner?.Session.Address ?? address;
         tab.NativePage = Haven.Browser.BrowserNativePage.None;
         tab.Title = owner?.Session.Title ?? (IsHomeAddress(address) ? "Home" : address == NewTabAddress ? "New tab" : address.Authority);
@@ -215,7 +216,11 @@ public sealed partial class BrowseChrome
         var session = owner.Session;
         var persistedBefore = (tab.Address.Value, tab.Title);
         if (!session.IsPublicationCurrent)
-        { tab.EngineState = BrowseEngineState.Unsupported; tab.Status = "The original native app is no longer available. Its owner is retained."; }
+        {
+            tab.EngineState = BrowseEngineState.Unsupported;
+            tab.Status = (session as IBrowseAppUnavailableStatus)?.UnavailableStatus
+                ?? "The original native app is no longer available. Its owner is retained.";
+        }
         else
         {
             var address = session.Address;

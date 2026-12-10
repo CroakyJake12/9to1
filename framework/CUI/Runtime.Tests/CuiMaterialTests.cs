@@ -60,19 +60,26 @@ public sealed class CuiMaterialTests
                     else Assert.Equal(material == "CuiFloatingSurfaceMaterial" ? 30 : 32,
                         Assert.IsType<CuiMaterialBrush>(resources[material]).BlurRadius);
                 }
-                else if (theme != CuiTheme.Professional || contrast) Assert.Same(resources[fallback], resources[material]);
-                else Assert.IsType<CuiMaterialBrush>(resources[material]);
+                else Assert.Same(resources[fallback], resources[material]);
             }
             if (theme == CuiTheme.Professional && !contrast)
             {
-                Assert.Equal(0, Assert.IsType<CuiMaterialBrush>(resources["CuiWorkspaceMaterial"]).BlurRadius);
-                Assert.Equal(0, Assert.IsType<CuiMaterialBrush>(resources["CuiShellMaterial"]).BlurRadius);
-                Assert.Equal(8, Assert.IsType<CuiMaterialBrush>(resources["CuiFloatingSurfaceMaterial"]).BlurRadius);
-                var floating = Assert.IsType<CuiMaterialBrush>(resources["CuiFloatingSurfaceMaterial"]);
+                var floating = Assert.IsType<SolidColorBrush>(resources["CuiFloatingSurfaceMaterial"]);
+                Assert.Equal(255, floating.Color.A);
                 var foreground = Assert.IsAssignableFrom<ISolidColorBrush>(resources["CuiTextBrush"]).Color;
-                Assert.True(CuiContrast.Ratio(foreground, floating.Tint) >= 4.5);
+                Assert.True(CuiContrast.Ratio(foreground, floating.Color) >= 4.5);
             }
         }
+    }
+
+    [Fact]
+    public void Professional_games_uses_atlas_accent_and_deeper_inset_without_overriding_user_colour()
+    {
+        var palette = CuiSurfacePaletteCatalog.For("Games", CuiAppearance.Dark, CuiTheme.Professional, null, "app.games");
+        Assert.Equal(Color.Parse("#B14B43"), palette.Accent);
+        Assert.Equal(Color.Parse("#111216"), palette.Panel3);
+        var custom = CuiSurfacePaletteCatalog.For("Games", CuiAppearance.Dark, CuiTheme.Professional, "#157B80", "app.games");
+        Assert.NotEqual(palette.Accent, custom.Accent);
     }
 
     [Fact]

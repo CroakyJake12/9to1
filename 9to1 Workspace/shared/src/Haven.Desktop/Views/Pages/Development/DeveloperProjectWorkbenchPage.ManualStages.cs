@@ -41,6 +41,16 @@ public sealed partial class DeveloperProjectWorkbenchPage
                             body => InvokeOriginalSource(() => { body(); return true; }), stop.Token))).ConfigureAwait(false);
                         // Actual terminal/lifecycle evidence is retained before any UI callback.
                         lock (_gate) { OriginalManualStageObservation = observed; _originalManualStages.Add(observed); }
+                        if (observed.ReviewDeclined)
+                        {
+                            await PublishAsync(original, () =>
+                            {
+                                _processStatus = "Test declined. Nothing ran.";
+                                _processOutput = "";
+                                _status = "Test declined. Your unsaved drafts are unchanged.";
+                            }).ConfigureAwait(false);
+                            return;
+                        }
                         var buildProblems = await CaptureBuildProblemsAsync(original, project, observed, observed.Process).ConfigureAwait(false);
                         await PublishAsync(original, () =>
                         {

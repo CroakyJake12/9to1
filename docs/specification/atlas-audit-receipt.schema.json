@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "9to1 Atlas audit reference receipt",
+  "description": "Pins the exact authority and artifact used for a route check; this receipt does not certify current approval or successful native acceptance by itself.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "authority_register_commit",
+    "scope_id",
+    "atlas_record_id",
+    "atlas_sha256",
+    "implementation_commit",
+    "requirement_ids",
+    "routes",
+    "observed_at",
+    "outcome",
+    "evidence"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "authority_register_commit": { "$ref": "#/$defs/commit" },
+    "scope_id": { "$ref": "#/$defs/record_key" },
+    "atlas_record_id": { "$ref": "#/$defs/record_key" },
+    "atlas_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "implementation_commit": { "$ref": "#/$defs/commit" },
+    "requirement_ids": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "uniqueItems": true
+    },
+    "routes": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "state", "theme", "viewport"],
+        "properties": {
+          "id": { "$ref": "#/$defs/record_key" },
+          "state": { "type": "string", "minLength": 1 },
+          "theme": { "type": "string", "minLength": 1 },
+          "viewport": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["width", "height"],
+            "properties": {
+              "width": { "type": "integer", "minimum": 1 },
+              "height": { "type": "integer", "minimum": 1 }
+            }
+          }
+        }
+      }
+    },
+    "observed_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.][0-9]{1,9})?Z$"
+    },
+    "outcome": { "enum": ["native-pass", "native-fail", "held", "reference-only"] },
+    "evidence": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "uniqueItems": true
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "outcome": { "enum": ["native-pass", "native-fail"] } } },
+      "then": { "properties": { "evidence": { "minItems": 1 } } }
+    }
+  ],
+  "$defs": {
+    "commit": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+    "record_key": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,95}$" }
+  }
+}

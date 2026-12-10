@@ -9,13 +9,18 @@ public enum GodotDiagnosticSeverity { Error, Warning }
 public sealed record GodotDiagnostic(GodotDiagnosticSeverity Severity, string Message,
     string? RelativePath = null, int? Line = null)
 {
+    public int? Column { get; init; }
+    public string? DisplayLocation => RelativePath is { } path
+        ? path + (Line is { } line ? $":{line}" + (Column is { } column ? $":{column}" : "") : "")
+        : null;
     public override string ToString() => $"{Severity} · {Message}" +
-        (RelativePath is null ? "" : $" · {RelativePath}{(Line is { } line ? ":" + line : "")}");
+        (DisplayLocation is { } location ? " · " + location : "");
 }
 
 public sealed record GodotDiagnosticReport(IReadOnlyList<GodotDiagnostic> Diagnostics, bool Truncated)
 {
-    // Counts describe recognised messages in the examined output, not only retained UI rows.
+    // Counts describe recognised diagnostics in the examined output, not only retained UI rows.
+    // Repeated copies of a compiler diagnostic (e.g. MSBuild's final summary) count once.
     // Truncated still warns that an earlier portion of the raw output may be missing.
     public int ErrorCount { get; init; } = Diagnostics.Count(x => x.Severity == GodotDiagnosticSeverity.Error);
     public int WarningCount { get; init; } = Diagnostics.Count(x => x.Severity == GodotDiagnosticSeverity.Warning);
@@ -30,12 +35,20 @@ public static class GodotDiagnostics
     private static readonly Regex Ansi = new("\\x1b\\[[0-?]*[ -/]*[@-~]",
         RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
     private static readonly Regex Compiler = new(
-        @"^(?<path>.+?)\((?<line>\d+)(?:,\d+)?\):\s*(?<severity>error|warning)\s+(?<message>.+)$",
+        @"^(?<path>.+?)\((?<line>\d+)(?:,(?<column>\d+))?\):\s*(?<severity>error|warning)\s+(?<message>.+)$",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.NonBacktracking);
     private static readonly HashSet<string> ExcludedDirectories = new(StringComparer.OrdinalIgnoreCase)
     { ".godot", ".git", ".svn", ".import", "node_modules", "bin", "obj", ".9to1" };
 
-    public static GodotDiagnosticReport Parse(string output)
+    /// <summary>Interpret bounded engine output. A reported location is navigable
+    /// only when it is already a safe project-relative path.</summary>
+    public static GodotDiagnosticReport Parse(string output) => Parse(output, null);
+
+    /// <summary>Interpret bounded engine or compiler output. A C# compiler reports
+    /// the absolute path of a source file; a path inside the admitted project maps
+    /// to its project-relative form so the message can open that source. Any other
+    /// path stays unlocated rather than being presented as project content.</summary>
+    public static GodotDiagnosticReport Parse(string output, string? projectRoot)
     {
         ArgumentNullException.ThrowIfNull(output);
         var truncated = output.Length > MaximumOutputCharacters;
@@ -43,6 +56,7 @@ public static class GodotDiagnostics
         // The runner labels individual stderr reads, which can divide a line.
         output = Ansi.Replace(output.Replace("[stderr] ", "", StringComparison.Ordinal), "");
         List<GodotDiagnostic> diagnostics = [];
+        HashSet<(GodotDiagnosticSeverity Severity, string Path, string Line, string Column, string Message)> compilerDiagnostics = [];
         var pending = -1;
         var errorCount = 0;
         var warningCount = 0;
@@ -55,11 +69,28 @@ public static class GodotDiagnostics
             var compiler = Compiler.Match(line);
             if (compiler.Success)
             {
-                var path = SafeProjectRelativePath(compiler.Groups["path"].Value);
-                var number = PositiveLine(compiler.Groups["line"].Value);
-                diagnostic = new(compiler.Groups["severity"].Value.Equals("error", StringComparison.OrdinalIgnoreCase)
-                    ? GodotDiagnosticSeverity.Error : GodotDiagnosticSeverity.Warning,
-                    compiler.Groups["message"].Value, path, path is null ? null : number);
+                var reportedPath = compiler.Groups["path"].Value;
+                var path = SafeProjectRelativePath(reportedPath);
+                if (path is null && projectRoot is not null)
+                    path = ProjectRelative(projectRoot, reportedPath);
+                var lineText = compiler.Groups["line"].Value;
+                var columnText = compiler.Groups["column"].Value;
+                var severity = compiler.Groups["severity"].Value.Equals("error", StringComparison.OrdinalIgnoreCase)
+                    ? GodotDiagnosticSeverity.Error : GodotDiagnosticSeverity.Warning;
+                var message = compiler.Groups["message"].Value;
+                // MSBuild prints identical compiler diagnostics again in its summary.
+                // Distinct columns, messages (including project context) and external paths
+                // still identify separate occurrences. This doesn't change the raw log.
+                if (!compilerDiagnostics.Add((severity, path ?? reportedPath, lineText, columnText, message)))
+                {
+                    pending = -1;
+                    continue;
+                }
+                var number = path is null ? null : PositiveLine(lineText);
+                diagnostic = new(severity, message, path, number)
+                {
+                    Column = number is null ? null : PositiveLine(columnText)
+                };
             }
             else
             {
@@ -130,6 +161,26 @@ public static class GodotDiagnostics
         var parts = reference.Split('/');
         if (parts.Any(x => x is "" or "." or ".." || ExcludedDirectories.Contains(x))) return null;
         return reference;
+    }
+
+    /// <summary>A compiler may name the absolute source path. Only a file inside the
+    /// admitted project becomes project-relative; a sibling or a parent escape stays
+    /// unlocated. This map reads no file, and opening a mapped source still passes
+    /// the project's own linked-path and exclusion checks.</summary>
+    private static string? ProjectRelative(string root, string reported)
+    {
+        try
+        {
+            if (!Path.IsPathFullyQualified(root) || !Path.IsPathFullyQualified(reported)) return null;
+            var relative = Path.GetRelativePath(Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)),
+                Path.GetFullPath(reported));
+            if (Path.IsPathRooted(relative) || relative is "." or ".."
+                || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)) return null;
+            relative = relative.Replace(Path.DirectorySeparatorChar, '/');
+            return SafeProjectRelativePath(relative) == relative ? relative : null;
+        }
+        catch (Exception error) when (error is IOException or ArgumentException or NotSupportedException)
+        { return null; }
     }
 
     private static (string? Path, int? Line) Location(string text)

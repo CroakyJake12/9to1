@@ -70,7 +70,7 @@
             </Repeat>
           </Container>
           <Container id="assistant-work-tools-card" Type="Vertical Stack" CellGap="8" Padding="12" CornerRadius="17" Background="{Resource CuiPanelBrush}">
-            <Text FontSize="16" FontWeight="850" Text="Tools and resources" Margin="0,12,0,0" />
+            <Text FontSize="16" FontRole="SectionTitle" Text="Tools and resources" Margin="0,12,0,0" />
             <Container Orientation="Horizontal" AccessibleName="Assistant actions" Type="Wrap">
               <Button id="new-project-task" action="assistants.project.newtask" Margin="0,0,8,8" Interactive="{Binding CanNewProjectTask}">New project Task</Button>
               <Button id="open-assistant-dev" action="assistants.development.open" Margin="0,0,8,8" Interactive="{Binding CanOpenDevelopment}">Open current Task in Dev</Button>
@@ -102,7 +102,7 @@
             </Repeat>
           </Container>
           <Container id="assistant-work-lifecycle-card" Type="Vertical Stack" CellGap="8" Padding="12" CornerRadius="17" Background="{Resource CuiPanelBrush}">
-            <Text FontSize="16" FontWeight="850" Text="Manage Assistant" Margin="0,12,0,0" />
+            <Text FontSize="16" FontRole="SectionTitle" Text="Manage Assistant" Margin="0,12,0,0" />
             <Text Text="{Binding IdentityAvailabilityStatus}" TextWrapping="Wrap" AccessibleName="Assistant availability" />
             <Container Orientation="Horizontal" AccessibleName="Assistant actions" Type="Wrap">
               <Button action="assistants.pause" Margin="0,0,8,8" Interactive="{Binding CanPause}">Pause work</Button>

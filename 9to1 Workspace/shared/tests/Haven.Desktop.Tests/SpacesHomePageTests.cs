@@ -325,6 +325,7 @@ public sealed class SpacesHomePageTests
             // The existing owner publication callback, not an admitted navigation,
             // dismisses the manager and transient selector as one presentation update.
             await page.DispatchAsync("spaces.open-manager", null);
+            page.Controller.SetSelectorPresentation(SpacesSelectorPresentation.Dropdown);
             await page.DispatchAsync("spaces.toggle-space-switcher", null);
             Assert.True(page.Controller.State.IsManaging);
             Assert.True(page.Controller.State.SpaceSwitcherOpen);

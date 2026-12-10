@@ -455,12 +455,12 @@ internal sealed class GamesGraphCanvas : Control
         }
         return text.Replace('\r', ' ').Replace('\n', ' ').Replace('\t', ' ');
     }
-    private static void DrawText(DrawingContext context, string text, Point point, IBrush brush, double size,
+    private void DrawText(DrawingContext context, string text, Point point, IBrush brush, double size,
         double width, TextAlignment alignment = TextAlignment.Left)
     {
         if (width < 1) return;
         var formatted = new FormattedText(DisplayText(text, 256), CultureInfo.CurrentUICulture,
-            FlowDirection.LeftToRight, new Typeface(FontFamily.Default), size, brush)
+            FlowDirection.LeftToRight, new Typeface(Haven.Desktop.HavenUI.Tokens.HavenUiFont.Resolve("Montserrat", this)), size, brush)
         { MaxTextWidth = width, MaxTextHeight = 28, Trimming = TextTrimming.CharacterEllipsis, TextAlignment = alignment };
         context.DrawText(formatted, point);
     }

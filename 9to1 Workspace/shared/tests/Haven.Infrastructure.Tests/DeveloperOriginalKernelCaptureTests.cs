@@ -99,6 +99,30 @@ public sealed partial class DeveloperOriginalKernelCaptureTests
         finally { rig.Reads.BeforeValidation = null; await rig.DisposeAsync(); }
     }
 
+    [WorkspaceOriginalLinuxTests.LinuxOriginalFact]
+    public async Task Native_directory_trust_identity_survives_edits_but_not_root_replacement()
+    {
+        await using var rig = new Rig();
+        var first = await rig.Select();
+        // Filesystems without native birth time correctly cannot offer persistent trust.
+        var trust = first.OriginalStableDirectoryIdentity;
+        await first.CloseAndDrainAsync();
+        File.WriteAllText(Path.Combine(rig.Project, "edited.cs"), "actual project edit");
+        var edited = await rig.Select();
+        Assert.Equal(trust, edited.OriginalStableDirectoryIdentity);
+        await edited.CloseAndDrainAsync();
+        Directory.Move(rig.Project, rig.Project + "-prior");
+        Directory.CreateDirectory(rig.Project);
+        var replaced = await rig.Select();
+        if (trust is not null)
+        {
+            Assert.NotNull(replaced.OriginalStableDirectoryIdentity);
+            Assert.NotEqual(trust, replaced.OriginalStableDirectoryIdentity);
+        }
+        else Assert.Null(replaced.OriginalStableDirectoryIdentity);
+        await replaced.CloseAndDrainAsync();
+    }
+
     private static bool Contains(Exception actual, Exception target) => ReferenceEquals(actual, target) ||
         actual is AggregateException compound && compound.InnerExceptions.Any(error => Contains(error, target));
     private sealed class Rig : IAsyncDisposable

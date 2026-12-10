@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Text.Json;
+using Haven.Application;
 
 namespace HavenOS.Apps.Dev;
 
@@ -33,10 +34,11 @@ public sealed partial class FileDeveloperWorkspaceStore : IDeveloperWorkspaceSto
     private readonly string _workspaceDirectory;
     private readonly ConcurrentDictionary<Guid, SemaphoreSlim> _locks = new();
 
-    public FileDeveloperWorkspaceStore(string applicationDataRoot)
+    public FileDeveloperWorkspaceStore(string applicationDataRoot, Func<IDeveloperRootPublicationReader>? originalRootPublications = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(applicationDataRoot);
         _workspaceDirectory = Path.Combine(Path.GetFullPath(applicationDataRoot), "workspaces");
+        _rootPublications = originalRootPublications;
     }
 
     public async Task<DeveloperOperationResult<DeveloperWorkspace>> CreateAsync(
@@ -84,6 +86,8 @@ public sealed partial class FileDeveloperWorkspaceStore : IDeveloperWorkspaceSto
         try
         {
             var path = GetWorkspacePath(workspaceId);
+            if (!File.Exists(path) && await ReadPublishedOriginalRootAsync(workspaceId, cancellationToken).ConfigureAwait(false) is { } accepted)
+                return DeveloperOperationResult<DeveloperWorkspace>.Success(accepted);
             if (!File.Exists(path))
                 return DeveloperOperationResult<DeveloperWorkspace>.Failure(
                     DeveloperOperationErrorCode.WorkspaceNotFound,
@@ -125,25 +129,37 @@ public sealed partial class FileDeveloperWorkspaceStore : IDeveloperWorkspaceSto
         {
             if (!Directory.Exists(_workspaceDirectory)) return DeveloperOperationResult<IReadOnlyList<DeveloperWorkspace>>.Success(Array.Empty<DeveloperWorkspace>());
             paths = Directory.GetFiles(_workspaceDirectory, "*.json", SearchOption.TopDirectoryOnly);
+            if (_rootPublications is not null)
+                paths = [.. paths, .. Directory.GetFiles(_workspaceDirectory, ".*.root-pending", SearchOption.TopDirectoryOnly)];
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             return StorageFailureList(exception);
         }
         var workspaces = new List<DeveloperWorkspace>();
+        var seen = new HashSet<Guid>();
         foreach (var path in paths)
         {
             cancellationToken.ThrowIfCancellationRequested();
             Guid id;
-            try { id = Guid.Parse(Path.GetFileNameWithoutExtension(path)); }
+            var filename = Path.GetFileName(path);
+            var rootStage = filename.EndsWith(".root-pending", StringComparison.Ordinal);
+            try { id = Guid.Parse(rootStage ? Path.GetFileNameWithoutExtension(filename)[1..] : Path.GetFileNameWithoutExtension(filename)); }
             catch (Exception) { continue; } // Save a non-workspace file; never treat it as a grant.
             try
             {
+                if (seen.Contains(id)) continue;
+                if (rootStage)
+                {
+                    var item = await GetAsync(id, cancellationToken).ConfigureAwait(false);
+                    if (item.Succeeded && item.Value is not null && seen.Add(id)) workspaces.Add(item.Value);
+                    continue;
+                }
                 await using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
                     16 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
                 using var document = await JsonDocument.ParseAsync(input, cancellationToken: cancellationToken).ConfigureAwait(false);
                 var decoded = DecodeOriginalDocument(document.RootElement, id);
-                if (decoded.Succeeded && decoded.Value is not null) workspaces.Add(decoded.Value);
+                if (decoded.Succeeded && decoded.Value is not null && seen.Add(id)) workspaces.Add(decoded.Value);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
             catch (Exception) { continue; }
@@ -290,7 +306,9 @@ public sealed partial class FileDeveloperWorkspaceStore : IDeveloperWorkspaceSto
         WriteEditorDocumentAsync(path, new WorkspaceDocument(CurrentSchemaVersion, workspace, editorSessions, draftRecoveries), cancellationToken);
 
     private static async Task WriteEditorDocumentAsync(string path, WorkspaceDocument document, CancellationToken cancellationToken,
-        Action<ReadOnlyMemory<byte>>? observeOriginalSerializedDocument = null)
+        Action<ReadOnlyMemory<byte>>? observeOriginalSerializedDocument = null,
+        Func<Action, CancellationToken, Task>? originalFinalPublication = null,
+        bool overwrite = true)
     {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(document, JsonOptions);
         // All writers share the genuine native reader's one-MiB bound, including ordinary
@@ -300,6 +318,13 @@ public sealed partial class FileDeveloperWorkspaceStore : IDeveloperWorkspaceSto
         // Original metadata provenance observes THESE exact bytes before any write. This is
         // an internal finite validation callback, not a grant or a second physical writer.
         observeOriginalSerializedDocument?.Invoke(bytes.AsMemory());
+        await WriteAtomicWorkspaceBytesAsync(path, bytes, overwrite, null, cancellationToken, originalFinalPublication).ConfigureAwait(false);
+    }
+
+    private static async Task WriteAtomicWorkspaceBytesAsync(string path, byte[] bytes, bool overwrite,
+        Func<CancellationToken, Task>? demandBeforePublication, CancellationToken cancellationToken,
+        Func<Action, CancellationToken, Task>? originalFinalPublication = null)
+    {
         var temporaryPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
@@ -310,7 +335,20 @@ public sealed partial class FileDeveloperWorkspaceStore : IDeveloperWorkspaceSto
                 await output.FlushAsync(cancellationToken).ConfigureAwait(false);
                 output.Flush(flushToDisk: true);
             }
-            File.Move(temporaryPath, path, overwrite: true);
+            if (demandBeforePublication is not null) await demandBeforePublication(cancellationToken).ConfigureAwait(false);
+            if (originalFinalPublication is null) File.Move(temporaryPath, path, overwrite);
+            else
+            {
+                var moved = false;
+                await originalFinalPublication(() =>
+                {
+                    if (moved) throw new UnauthorizedAccessException("The original canonical metadata can publish only once.");
+                    cancellationToken.ThrowIfCancellationRequested();
+                    File.Move(temporaryPath, path, overwrite);
+                    moved = true;
+                }, cancellationToken).ConfigureAwait(false);
+                if (!moved) throw new UnauthorizedAccessException("The original canonical metadata did not enter its final publication.");
+            }
         }
         finally
         {

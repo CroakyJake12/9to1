@@ -47,6 +47,26 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
     /// warning audit. This does not create a platform producer or transfer Home authority.</summary>
     public HomeApprovalOriginalWarningPresentationSource? OriginalWarningPresentationSource { get; init; }
     internal Func<bool>? OriginalOwnerAdmissionCurrent { get; init; }
+    internal string? InlineRequestId { get; init; }
+    internal Func<bool>? DismissOriginalGitEnrollment { get; init; }
+    internal bool IsPendingInlineGitEnrollment(string requestId)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (InlineRequestId != requestId || _actor is not { } actor ||
+            CurrentRequest is not { } request || request.RequestId != requestId ||
+            request.State != HomePermissionRequestState.PendingApproval ||
+            request.Scope is not { TargetAppId: "dev", ActionName: HomeDeveloperGitEnrollmentReview.ActionId,
+                IncludesAllObjects: false, Objects.Count: 1 } ||
+            !request.Policy.RequiresPerActionApproval || !request.Caller.IsVerified ||
+            request.Caller.CallerId != actor.ActorId || request.Caller.Origin != actor.ProfileId ||
+            request.Caller.IdentityVersion != actor.AuthenticationRevision ||
+            request.Impact.ResourceBinding is not { SchemaVersion: 1, Scopes.Count: 1 } binding || binding.OriginalActor != actor)
+            return false;
+        var scope = binding.Scopes[0];
+        var displayed = request.Scope.Objects[0];
+        return scope.Kind == HomeDeveloperGitEnrollmentReview.ScopeKind && scope.Access == ResourceAccess.Write &&
+            displayed.ObjectType == scope.Kind && displayed.ObjectId == scope.Id;
+    }
     public void DemandExternalOriginalRetirementJoin() => CloudflareOriginalExecutionGuard.DemandExternalJoin(this);
     private volatile bool _disposed;
     private readonly object _originalSync = new();
@@ -92,6 +112,25 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
                 (_settledDecisions.TryGetValue(requestId, out var receipt) && receipt.Actor == actor ||
                     _decisionDispatches.Any(actual => actual.RequestId == requestId && actual.Actor == actor));
         }
+    }
+
+    // A visible button can precede its original durable display callback. Never
+    // retire the scoped prompt or publish a decision while that callback owns it.
+    internal bool HasOriginalGitDisplayAcknowledgement(string requestId)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        return _originalPromptDisplay is { Original: { IsCompletedSuccessfully: true } task } frame &&
+            StringComparer.Ordinal.Equals(frame.Request.RequestId, requestId) &&
+            task.Result is { Succeeded: true, Code: "HOME_PROMPT_DISPLAY_ACKNOWLEDGED" } &&
+            IsOriginalPromptVisiblyMounted(frame);
+    }
+
+    internal bool IsPendingStacksBuildRead(string requestId)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        lock (_originalSync)
+            return _snapshot?.PendingRequests.Any(request => request.RequestId == requestId &&
+                request.Scope is { TargetAppId: "dev", ActionName: "dev.project.stacks-virtual.read" }) == true;
     }
 
     /// <summary>Observation only, over this actual surface's settled CUI decision. Opening,
@@ -269,7 +308,9 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
         SetOriginalModel("Actions", "5");
         SetOriginalModel("RetainTrust", false);
         SetOriginalModel("Status", "Checking Home permissions…");
-        using var stream = typeof(HomeApprovalCuiSurface).Assembly.GetManifestResourceStream("HavenOS.Home.NativeUI.Resources.Cui.HomeApprovals.cui")
+        using var stream = typeof(HomeApprovalCuiSurface).Assembly.GetManifestResourceStream(InlineRequestId is null
+            ? "HavenOS.Home.NativeUI.Resources.Cui.HomeApprovals.cui"
+            : "HavenOS.Home.NativeUI.Resources.Cui.HomeInlineApproval.cui")
             ?? throw new InvalidDataException("The canonical Home permissions scene is missing.");
         using var reader = new StreamReader(stream);
         var sceneText = await reader.ReadToEndAsync(cancellationToken);
@@ -364,6 +405,23 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
         });
     }
 
+    private string? _foregroundDecisionPresentationRequest;
+    internal void SelectOriginalDecisionPresentation(string? requestId)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        _foregroundDecisionPresentationRequest = requestId;
+        SetOriginalModel("ShowManagementChrome", !IsForegroundHudReview(CurrentRequest));
+    }
+
+    private static bool IsHudAttachReview(HomePermissionRequest? request) =>
+        request?.Scope is { TargetAppId: "games", ActionName: HomeGamesHudAttachmentIntent.HomeAction,
+            IncludesAllObjects: false, Objects: [var target] }
+        && target.ObjectType == HomeGamesHudAttachmentIntent.RequiredResourceKind;
+
+    private bool IsForegroundHudReview(HomePermissionRequest? request) =>
+        request is not null && request.RequestId == _foregroundDecisionPresentationRequest
+        && IsHudAttachReview(request);
+
     private void Update()
     {
         RequireOriginalCurrent(_lifetime.Token);
@@ -372,10 +430,15 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
         _originalWarningGeneration = checked(_originalWarningGeneration + 1);
         var snapshot = _snapshot!;
         var request = CurrentRequest;
+        var hudAttach = IsHudAttachReview(request);
+        SetOriginalModel("ShowManagementChrome", !IsForegroundHudReview(request));
         var grant = snapshot.Grants.Count == 0 ? null : snapshot.Grants[_grantIndex];
         _shownDigest = request is null ? null : Digest(request);
         if (request?.RequestId != _warningRequest) _warningRequest = null;
-        SetOriginalModel("Status", "Review the caller, action and affected objects before deciding.");
+        SetOriginalModel("HudAttachReview", hudAttach);
+        SetOriginalModel("ShowGeneralReviewDetails", !hudAttach);
+        SetOriginalModel("Status", hudAttach ? "Review the files below. Approval applies only to this attachment."
+            : InlineRequestId is null ? "Review the caller, action and affected objects before deciding." : "");
         SetOriginalModel("PendingCount", $"Pending requests: {snapshot.PendingRequests.Count}");
         SetOriginalModel("HasPending", request is not null);
         SetOriginalModel("Caller", request is null ? "" : "Requested by " + CallerName(request.Caller));
@@ -383,18 +446,53 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             (request.Caller.Origin is { } origin ? " — origin: " + origin : "") +
             (request.Caller.IdentityVersion is { } version ? " — identity version: " + version : ""));
         SetOriginalModel("Target", request is null ? "" : "Target app: " + request.Scope.TargetAppId);
-        SetOriginalModel("Action", request is null ? "" : "Action: " + request.Scope.ActionName);
+        var connectGit = request?.Scope is { TargetAppId: "dev", ActionName: HomeDeveloperGitEnrollmentReview.ActionId };
+        SetOriginalModel("Action", request is null ? "" : connectGit ? "Connect Git to this Build project?"
+            : "Action: " + request.Scope.ActionName);
         SetOriginalModel("Scope", request is null ? "" : "Scope: " + (request.Scope.IncludesAllObjects
             ? "All objects." : request.Scope.Objects.Count == 0 ? "No objects are listed." :
               string.Join(", ", request.Scope.Objects.Select(item => item.ObjectType + ":" + item.ObjectId))));
         SetOriginalModel("Preview", request?.Impact.ChangePreview ?? "The change preview is unavailable. Review the impact carefully.");
+        var registeredRead = request is not null && _actor is not null && InlineRequestId is not null &&
+            HomePermissionTrustService.ShowsRegisteredProjectReadTrust(request, _actor);
+        var createFilesFolder = request?.Scope is { TargetAppId: "files", ActionName: "9to1.Files.CreateFolder" };
+        var readStacksFile = request?.Scope is { TargetAppId: "dev", ActionName: "dev.project.stacks-virtual.read" };
+        var saveStacksBranch = request?.Scope is { TargetAppId: "files", ActionName: "files.stacks.branch-working-edit" };
+        SetOriginalModel("InlineTitle", registeredRead ? "Allow Build to read this folder?"
+            : readStacksFile ? "Allow Build to read this Stacks file?"
+            : saveStacksBranch ? "Save branch edit?"
+            : connectGit ? "Connect Git to this Build project?"
+            : createFilesFolder ? "Allow Files to create this folder?" : "Allow Build access?");
+        SetOriginalModel("InlineRegisteredRead", registeredRead);
+        var scopedGit = connectGit && DismissOriginalGitEnrollment is not null;
+        SetOriginalModel("InlineGitEnrollment", scopedGit);
+        SetOriginalModel("InlineOrdinaryChoicesReady", !scopedGit);
+        SetOriginalModel("InlineAcceptLabel", connectGit && DismissOriginalGitEnrollment is not null ? "Connect Git" : "Accept once");
+        SetOriginalModel("InlineOrdinary", !registeredRead);
+        SetOriginalModel("InlineAction", request?.Scope.ActionName switch
+        {
+            "dev.project.source.read" or "dev.project.registered.source.read" => "Read project files",
+            "dev.project.selected-file.read" => "Open this source file",
+            "dev.project.stacks-virtual.read" when readStacksFile => "Read this file once",
+            "files.stacks.branch-working-edit" when saveStacksBranch => "Save this file to its branch",
+            "dev.project.source.edit" => "Save the reviewed source edit",
+            "dev.project.source.edit-section" => "Save this source section",
+            HomeDeveloperGitEnrollmentReview.ActionId when connectGit => "Connect this project to Git",
+            "dev.project.source.create" => "Create a project file",
+            "dev.project.setup.commit" or "dev.project.existing-root.activate" => "Register this project in Build",
+            "dev.project.existing-root.stage-workspace" => "Prepare the Build project",
+            "dev.project.existing-root.bind-directory" => "Link the project folder",
+            "dev.project.existing-root.record-folder" => "Register the project folder in Files",
+            "9to1.Files.CreateFolder" when createFilesFolder => "Create a folder",
+            _ => request is null ? "" : request.Scope.ActionName
+        });
         SetOriginalModel("Impact", request is null ? "" : request.Impact.IsUnknown
             ? "The affected objects are unknown." : $"Affected objects: {request.Impact.AffectedObjectCount?.ToString(CultureInfo.CurrentCulture) ?? "unknown"}. " +
               (request.Impact.BackupId is null ? "No backup is identified." : "A backup is available."));
         SetOriginalModel("Risk", request is null ? "" : $"{request.Policy.Risk} risk. " +
             (request.Policy.IsReversible ? "This action can be reversed. " : "This action may not be reversible. ") +
             (request.Policy.HasExternalSideEffects ? "It has effects outside this workspace." : ""));
-        SetOriginalModel("WarningVisible", request is not null && _warningRequest == request.RequestId);
+        SetOriginalModel("WarningVisible", !hudAttach && request is not null && _warningRequest == request.RequestId);
         SetOriginalModel("GrantCount", $"Trusted access grants: {snapshot.Grants.Count}");
         SetOriginalModel("HasGrant", grant is not null);
         SetOriginalModel("GrantSummary", grant is null ? "" : $"{CallerName(grant.Caller)} — {grant.TrustLevel}. " +
@@ -406,6 +504,8 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
         SetOriginalModel("AuditSummary", "Recent permission activity\n" + string.Join("\n", snapshot.RecentAuditEvents.Take(20).Select(item => item.Timestamp.ToLocalTime().ToString("g", CultureInfo.CurrentCulture) + " — " + item.Kind)));
         _originalPublishedPromptDigest = _shownDigest;
         ObserveOriginalPromptMount();
+        if (scopedGit && request is not null && HasOriginalGitDisplayAcknowledgement(request.RequestId))
+            SetOriginalModel("InlineOrdinaryChoicesReady", true);
     }
 
     private void AttachOriginalMountObservers()
@@ -430,6 +530,10 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
         if (!_originalMountObserversAttached || _disposed || _originalMountAcquisitionError is not null) return;
         try
         {
+            // Closing or dismissing the original inline request seals its admission
+            // before the still-attached overlay finishes sending native Loaded/SizeChanged.
+            // A late observation has no audit work to start or failure to retain.
+            if (!OriginalPromptMountAdmissionOpen()) return;
             var root = _host.Content as Control;
             var window = TopLevel.GetTopLevel(this) as WindowBase;
             if (!ReferenceEquals(root, _originalObservedPromptRoot))
@@ -477,13 +581,16 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
                 (!retainedTask.IsCompletedSuccessfully || retained.Acknowledgement is not null)) return;
             // This native event has no external caller. The existing ledger publishes its task
             // before profile/audit callbacks; a detached or partially published view never gets an ACK.
-            _ = RunOriginal(token => AcknowledgeOriginalPromptCoreAsync(frame, token),
+            var original = RunOriginal(token => AcknowledgeOriginalPromptCoreAsync(frame, token),
                 static actualBody => ((Task<HomePermissionOperationResult?>)actualBody).GetAwaiter().GetResult(),
                 CancellationToken.None, publishedTask =>
                 {
                     frame.Original = publishedTask;
                     _originalPromptDisplay = frame;
-                });
+                }, omitRetiredPromptMount: true);
+            if (DismissOriginalGitEnrollment is not null)
+                _ = original.ContinueWith(_ => Dispatcher.UIThread.Post(() => PublishOriginalGitChoices(frame)),
+                    CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
         }
         catch (Exception error)
         {
@@ -492,6 +599,26 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             lock (_originalSync) _originalMountAcquisitionError ??= error;
         }
     }
+
+    private void PublishOriginalGitChoices(OriginalPromptDisplay frame)
+    {
+        // This notification only publishes UI readiness. The retained prompt
+        // callback remains the sole source of the awaited Home audit result.
+        if (!OriginalPromptMountAdmissionOpen()) return;
+        try
+        {
+            if (ReferenceEquals(_originalPromptDisplay, frame) &&
+                HasOriginalGitDisplayAcknowledgement(frame.Request.RequestId))
+                SetOriginalModel("InlineOrdinaryChoicesReady", true);
+        }
+        catch (Exception error)
+        {
+            lock (_originalSync) _originalMountAcquisitionError ??= error;
+        }
+    }
+
+    private bool OriginalPromptMountAdmissionOpen() => !_disposed && !_lifetime.IsCancellationRequested &&
+        (OriginalOwnerAdmissionCurrent?.Invoke() ?? true);
 
     private bool IsOriginalPromptVisiblyMounted(OriginalPromptDisplay frame)
     {
@@ -582,7 +709,9 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
         _originalPromptDisplay = null;
     }
 
-    private HomePermissionRequest? CurrentRequest => _snapshot?.PendingRequests.Count > 0 ? _snapshot.PendingRequests[_requestIndex] : null;
+    private HomePermissionRequest? CurrentRequest => InlineRequestId is { } exact
+        ? _snapshot?.PendingRequests.SingleOrDefault(item => item.RequestId == exact)
+        : _snapshot?.PendingRequests.Count > 0 ? _snapshot.PendingRequests[_requestIndex] : null;
     private string CallerName(HomePermissionCallerIdentity caller) => caller.CallerId == _actor?.ActorId ? "You" : caller.DisplayName;
     private static int Clamp(int index, int count) => count == 0 ? 0 : Math.Clamp(index, 0, count - 1);
     private static string Digest(HomePermissionRequest request) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(request)));
@@ -597,8 +726,22 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
 
     private ValueTask DispatchAsync(string command, CancellationToken cancellationToken)
     {
+        if (DismissOriginalGitEnrollment is not null && InlineRequestId is { } gitRequest &&
+            (command is "Accept" or "Decline" or "CancelGitEnrollment") &&
+            !HasOriginalGitDisplayAcknowledgement(gitRequest))
+            return ValueTask.CompletedTask; // Disabled input (including stale routed events); no decision or dismissal.
+        if (command == "CancelGitEnrollment")
+        {
+            Dispatcher.UIThread.VerifyAccess();
+            RequireOriginalCurrent(cancellationToken);
+            if (InlineRequestId is not { } exact || !IsPendingInlineGitEnrollment(exact) ||
+                DismissOriginalGitEnrollment is not { } dismiss)
+                throw new UnauthorizedAccessException("Only the exact pending Git review can be cancelled here.");
+            _ = dismiss(); // A decision that already started keeps its original settlement.
+            return ValueTask.CompletedTask;
+        }
         DecisionDispatch? decision = null;
-        if ((command is "Accept" or "Trust" or "Decline" or "DeclineBlock" or "ConfirmAlwaysTrust" or "TemporaryDuration" or "TemporaryActions") &&
+        if ((command is "Accept" or "AllowRegisteredRead" or "Trust" or "Decline" or "DeclineBlock" or "ConfirmAlwaysTrust" or "TemporaryDuration" or "TemporaryActions") &&
             CurrentRequest is { } request)
         {
             lock (_originalSync)
@@ -715,6 +858,11 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
                     result = await ShowOriginalTrustWarningAsync(shown, fresh,
                         cancellationToken).ConfigureAwait(false);
                 }
+                else if (command == "AllowRegisteredRead")
+                {
+                    result = await DispatchRegisteredReadDecisionAsync(fresh, decision, cancellationToken).ConfigureAwait(false);
+                    decidedRequest = shown;
+                }
                 else
                 {
                     var choice = command switch
@@ -770,6 +918,37 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             { throw new AggregateException("The Home decision and its status publication failed.", exception, publicationError); }
         }
         finally { _gate.Release(); }
+    }
+
+    private async Task<HomePermissionOperationResult> DispatchRegisteredReadDecisionAsync(
+        HomePermissionRequest fresh, DecisionDispatch? decision, CancellationToken token)
+    {
+        OriginalPromptDisplay? frame = null;
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            RequireOriginalCurrent(token);
+            if (InlineRequestId != fresh.RequestId || _actor is null ||
+                !HomePermissionTrustService.ShowsRegisteredProjectReadTrust(fresh, _actor) ||
+                _originalPromptDisplay is not { } mounted || mounted.Digest != Digest(fresh) ||
+                !IsOriginalPromptVisiblyMounted(mounted) || mounted.Original is null)
+                throw new InvalidOperationException("Review the visible folder permission before allowing it.");
+            frame = mounted;
+        });
+        if ((await frame!.Original!.ConfigureAwait(false))?.Succeeded != true)
+            throw new InvalidOperationException("The exact folder permission was not acknowledged as visible.");
+        await RequireActorAsync(token).ConfigureAwait(false);
+        Task<HomePermissionOperationResult>? actual = null;
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            RequireOriginalCurrent(token);
+            if (decision is null || decision.RequestId != fresh.RequestId || _actor is null || decision.Actor != _actor ||
+                !ReferenceEquals(_originalPromptDisplay, frame) || !IsOriginalPromptVisiblyMounted(frame))
+                throw new UnauthorizedAccessException("The original folder or permission changed before approval.");
+            actual = permissions.DecideRegisteredProjectReadTrustAsync(fresh.RequestId, _actor,
+                fresh.Scope.Objects[0].ObjectId, frame.Digest, token);
+            decision.Source = actual;
+        });
+        return await actual!.ConfigureAwait(false);
     }
 
     private async Task<HomePermissionOperationResult> ShowOriginalTrustWarningAsync(
@@ -944,12 +1123,20 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
 
     // The returned task is in the bounded ledger before acquiring its actual callback task.
     private Task<T> RunOriginal<T>(Func<CancellationToken, Task> acquire, Func<Task, T> result,
-        CancellationToken cancellationToken, Action<Task<T>>? originalPublished = null, Func<Task<T>?>? alreadyPublished = null)
+        CancellationToken cancellationToken, Action<Task<T>>? originalPublished = null, Func<Task<T>?>? alreadyPublished = null,
+        bool omitRetiredPromptMount = false)
     {
         OriginalOperation<T> operation;
         lock (_originalSync)
         {
-            RequireOriginalCurrent(cancellationToken);
+            if (omitRetiredPromptMount)
+            {
+                // Only the dispatcher-driven native prompt-display observer may decline
+                // admission with no effect, before a task/budget/audit is acquired.
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!OriginalPromptMountAdmissionOpen()) return Task.FromResult(default(T)!);
+            }
+            else RequireOriginalCurrent(cancellationToken);
             if (alreadyPublished?.Invoke() is { } retained) return retained;
             _originalOperations.RemoveAll(item => item.Original.IsCompletedSuccessfully && item.Body?.IsCompletedSuccessfully == true);
             if (_originalOperations.Count >= 128)
@@ -1120,7 +1307,12 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
     private sealed class Decisions(HomeApprovalCuiSurface owner) : ICuiActionDispatcher, ICuiActionAvailability
     {
         public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default) => owner.DispatchAsync(command, cancellationToken);
-        public bool HasAction(string command) => command is "Refresh" or "PreviousRequest" or "NextRequest" or "PreviousGrant" or "NextGrant" or "PreviousBlocked" or "NextBlocked" or
+        public bool HasAction(string command) => owner.InlineRequestId is not null
+            ? owner.DismissOriginalGitEnrollment is not null
+                ? command is "Accept" or "Decline" or "CancelGitEnrollment"
+                : command is "Accept" or "Decline" or "AllowRegisteredRead"
+            :
+            command is "Refresh" or "PreviousRequest" or "NextRequest" or "PreviousGrant" or "NextGrant" or "PreviousBlocked" or "NextBlocked" or
             "Accept" or "Trust" or "Decline" or "DeclineBlock" or "ShowTrustWarning" or "BackFromTrustWarning" or "ConfirmAlwaysTrust" or "TemporaryDuration" or "TemporaryActions" or "RevokeGrant" or "UnblockCaller";
         public bool? IsActionAvailable(string command) => HasAction(command);
     }

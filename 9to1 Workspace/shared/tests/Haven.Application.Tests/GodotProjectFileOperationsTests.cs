@@ -44,6 +44,86 @@ public sealed class GodotProjectFileOperationsTests
     }
 
     [Fact]
+    public async Task Scene_copy_retains_BOM_and_original_and_clears_only_the_scene_UID()
+    {
+        using var rig = new Rig();
+        var token = TestContext.Current.CancellationToken;
+        const string source = "[gd_scene format=3 uid=\"uid://original\"]\r\n"
+            + "[ext_resource type=\"Script\" uid=\"uid://external\" path=\"res://player.cs\" id=\"1\"]\r\n"
+            + "[node name=\"World\" type=\"Node2D\"]\r\nscript = ExtResource(\"1\")\r\n";
+        var originalPath = Path.Combine(rig.Project, "Original.tscn");
+        File.WriteAllText(originalPath, source, new UTF8Encoding(true));
+        var original = await rig.Workspace.ReadAsync(rig.Project, "Original.tscn", token);
+        var copy = await rig.Workspace.CopySceneAsync(rig.Project, original, "Copy.tscn", token);
+        Assert.True(copy.Utf8Bom);
+        Assert.Equal(source.Replace(" uid=\"uid://original\"", ""), copy.Text);
+        Assert.Equal(original, await rig.Workspace.ReadAsync(rig.Project, "Original.tscn", token));
+        Assert.Equal(copy, await rig.Workspace.ReadAsync(rig.Project, "Copy.tscn", token));
+        await Assert.ThrowsAsync<IOException>(() => rig.Workspace.CopySceneAsync(rig.Project, original, "Copy.tscn", token));
+        await Assert.ThrowsAsync<InvalidDataException>(() => rig.Workspace.CopySceneAsync(rig.Project, original, "../Escape.tscn", token));
+        File.WriteAllText(originalPath, source + "; changed\n");
+        await Assert.ThrowsAsync<IOException>(() => rig.Workspace.CopySceneAsync(rig.Project, original, "Stale.tscn", token));
+        Assert.False(File.Exists(Path.Combine(rig.Project, "Stale.tscn")));
+        rig.AssertNoTemporaryFiles();
+    }
+
+    [Fact]
+    public async Task Linux_asset_copy_refuses_swapped_source_and_overwrite()
+    {
+        if (!IsLinux) return;
+        using var rig = new Rig();
+        var token = TestContext.Current.CancellationToken;
+        var source = Path.Combine(rig.Project, "Sprite.png");
+        File.WriteAllBytes(source, [0, 1, 2, 3, 255]);
+        var row = Assert.Single((await rig.Workspace.OpenAsync(rig.Project, token)).Files,
+            file => file.RelativePath == "Sprite.png");
+        await using var first = rig.Workspace.OpenAssetCopy(rig.Project, row, token);
+        var copy = await first.CopyAsync("Sprite copy.png", token);
+        Assert.Equal(File.ReadAllBytes(source), File.ReadAllBytes(Path.Combine(rig.Project, copy.RelativePath)));
+        await using var collision = rig.Workspace.OpenAssetCopy(rig.Project, row, token);
+        await Assert.ThrowsAsync<IOException>(() => collision.CopyAsync(copy.RelativePath, token));
+        await using var stale = rig.Workspace.OpenAssetCopy(rig.Project, row, token);
+        File.Move(source, source + ".before");
+        File.WriteAllBytes(source, [255, 2, 1, 0, 3]);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => stale.CopyAsync("Stale.png", token));
+        Assert.False(File.Exists(Path.Combine(rig.Project, "Stale.png")));
+        File.Delete(source);
+        File.CreateSymbolicLink(source, source + ".before");
+        Assert.Throws<IOException>(() => rig.Workspace.OpenAssetCopy(rig.Project, row, token));
+        rig.AssertNoTemporaryFiles();
+    }
+
+    [Fact]
+    public async Task Attached_CSharp_witness_refuses_same_bytes_on_a_replacement_inode()
+    {
+        if (!IsLinux) return;
+        using var rig = new Rig();
+        var token = TestContext.Current.CancellationToken;
+        var path = Path.Combine(rig.Project, "Player.cs");
+        const string code = "public partial class Player { }\n";
+        File.WriteAllText(path, code, new UTF8Encoding(true));
+        var file = Assert.Single((await rig.Workspace.OpenAsync(rig.Project, token)).Files, row => row.RelativePath == "Player.cs");
+        using var original = rig.Workspace.RetainAttachedCsharpRead(rig.Project, file, token);
+        var saved = await original.ReadSavedAsync(token);
+        Assert.True(saved.Utf8Bom);
+        Assert.Equal(code, saved.Text);
+        Assert.Equal(await rig.Workspace.ReadAsync(rig.Project, "Player.cs", token), saved);
+        File.Move(path, path + ".old");
+        File.WriteAllText(path, code, new UTF8Encoding(true));
+        Assert.Throws<UnauthorizedAccessException>(() => original.DemandCurrent());
+        using var replacement = rig.Workspace.RetainAttachedCsharpRead(rig.Project, file, token);
+        Assert.Equal(saved, await replacement.ReadSavedAsync(token));
+        using (var stream = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite))
+        {
+            stream.Seek(5, SeekOrigin.End);
+            stream.Seek(-7, SeekOrigin.Current);
+            stream.WriteByte((byte)'!');
+            stream.Flush(flushToDisk: true);
+        }
+        await Assert.ThrowsAsync<IOException>(() => replacement.ReadSavedAsync(token));
+    }
+
+    [Fact]
     public async Task Import_copies_exact_asset_bytes_and_never_replaces_a_collision_or_original()
     {
         using var rig = new Rig();

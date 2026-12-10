@@ -27,15 +27,18 @@ public sealed partial class GodotSceneDocument
         .Concat(ControlTypes).Concat(["Node", "CanvasLayer", "Timer", "AnimationPlayer", "AnimationTree", "WorldEnvironment", "AudioStreamPlayer"])
         .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray());
 
+    public static GodotSceneTransformKind NodeTransformKind(string? type) =>
+        type is not null && ControlTypes.Contains(type) ? GodotSceneTransformKind.Control
+        : type is not null && SpatialTypes.Contains(type) ? GodotSceneTransformKind.Spatial3D
+        : type is not null && CanvasTypes.Contains(type) ? GodotSceneTransformKind.Canvas2D
+        : type == "Node" ? GodotSceneTransformKind.None : GodotSceneTransformKind.Unsupported;
+
     private GodotSceneDocumentNode BuildNode(GodotSceneNode declaration, Section section, Dictionary<string, Section> resources, bool editable)
     {
         var properties = section.Properties;
         var duplicate = properties.GroupBy(p => p.Name, StringComparer.Ordinal).Any(g => g.Count() > 1);
         var type = declaration.Type;
-        var kind = type is not null && ControlTypes.Contains(type) ? GodotSceneTransformKind.Control
-            : type is not null && SpatialTypes.Contains(type) ? GodotSceneTransformKind.Spatial3D
-            : type is not null && CanvasTypes.Contains(type) ? GodotSceneTransformKind.Canvas2D
-            : declaration.Type == "Node" ? GodotSceneTransformKind.None : GodotSceneTransformKind.Unsupported;
+        var kind = NodeTransformKind(type);
         var transform = properties.FirstOrDefault(p => p.Name == "transform");
         // An instance can author a real transform override without declaring its base class.
         if (declaration.Type is null && transform is not null)

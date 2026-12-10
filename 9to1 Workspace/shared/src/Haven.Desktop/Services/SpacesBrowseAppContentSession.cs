@@ -244,7 +244,18 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
                 conversationSearchProvider: _services.GetRequiredService<IConversationRepository>() is ISpaceConversationSearch
                     ? FindSpaceConversationTitlesAsync : null,
                 publishConversationRows: PublishOriginalConversationRowsAsync,
-                interfaceTheme: _interfaceTheme);
+                interfaceTheme: _interfaceTheme,
+                selectorPreferences: new SpacesSelectorPreferences(
+                    _services.GetRequiredService<IVersionedSettingsStore>(), _request.ProfileId,
+                    async token =>
+                    {
+                        token.ThrowIfCancellationRequested();
+                        DemandAlive();
+                        var current = await home.Profiles.GetCurrentAsync(token).ConfigureAwait(false);
+                        if (current is null || !string.Equals(current.ProfileId, _request.ProfileId, StringComparison.Ordinal))
+                            throw new UnauthorizedAccessException(
+                                "The authenticated Home profile changed before the Spaces selector preference was saved.");
+                    }));
             _spacesPage = page;
             BindTaskSidebar(page);
             try

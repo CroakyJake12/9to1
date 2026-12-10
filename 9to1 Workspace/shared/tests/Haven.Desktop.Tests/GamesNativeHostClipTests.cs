@@ -25,4 +25,16 @@ public sealed class GamesNativeHostClipTests
         Assert.Equal(new PixelRect(0, 0, 620, 460),
             GodotEmbeddedGameHost.PixelClip(new Rect(0, 0, 620, 460), 1));
     }
+
+    [Fact]
+    public void PointerInputUsesShapeInputAndPaintClippingIsADifferentKind()
+    {
+        // X11/extensions/shapeconst.h. ShapeClip=1 clips paint only, so using
+        // it for the child's pointer region leaves clicks working outside the
+        // visible viewport even though the surface looks correctly clipped.
+        Assert.Equal(0, GodotEmbeddedGameHost.ShapeBounding);
+        Assert.Equal(1, GodotEmbeddedGameHost.ShapeClip);
+        Assert.Equal(2, GodotEmbeddedGameHost.ShapeInput);
+        Assert.NotEqual(GodotEmbeddedGameHost.ShapeClip, GodotEmbeddedGameHost.ShapeInput);
+    }
 }

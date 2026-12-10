@@ -83,9 +83,12 @@ public sealed partial class NativeFilesWorkspaceService
         // Only a profile that has never been set up gets a brand-new root. A root that was registered and
         // then disappeared must be re-located or explicitly replaced by the owner, never quietly recreated.
         if (observation.State != FilesWorkspaceRootState.NotRegistered) return null;
-        var planned = LocalWorkspaceFolders.Provision(observation.DefaultRoot);
-        return await ConfigureAdoptedRootAsync(planned.RootDirectory, planned.AppFoldersDirectory, ownership,
-            cancellationToken).ConfigureAwait(false);
+        var target = observation.DefaultRoot;
+        var includeStacks = !File.Exists(target) && (!Directory.Exists(target) ||
+            !Directory.EnumerateFileSystemEntries(target).Any());
+        var planned = LocalWorkspaceFolders.Provision(target, includeStacks);
+        return await ConfigureAdoptedCoreAsync(planned.RootDirectory, planned.AppFoldersDirectory, ownership,
+            cancellationToken, includeStacks: includeStacks).ConfigureAwait(false);
     }
 
     /// <summary>Points the profile's existing Files workspace at the folder the owner chose, or at the one
@@ -112,7 +115,7 @@ public sealed partial class NativeFilesWorkspaceService
                     "Choose the folder that contains your .9to1-files data, or create a new 9to1 folder.");
             if (foundId != configuration.StoreId)
                 throw new InvalidOperationException("That folder belongs to a different 9to1 workspace, so it was not adopted. Your existing record was preserved.");
-            var planned = LocalWorkspaceFolders.Provision(target);
+            var planned = LocalWorkspaceFolders.Provision(target, includeStacks: configuration.AppFolders.ContainsKey("stacks"));
             await RewriteConfigurationRecordAsync(actor, existing.Record, configuration with { RootDirectory = planned.RootDirectory },
                 cancellationToken).ConfigureAwait(false);
             await RebindAppFoldersAsync(planned, configuration, configuration.RootDirectory, cancellationToken).ConfigureAwait(false);
@@ -148,7 +151,7 @@ public sealed partial class NativeFilesWorkspaceService
     }
 
     private async Task<NativeFilesWorkspace> ConfigureAdoptedCoreAsync(string? rootDirectory, string? appFoldersDirectory,
-        HomeLocalStoreOwnership ownership, CancellationToken cancellationToken, bool replaceMissing = false)
+        HomeLocalStoreOwnership ownership, CancellationToken cancellationToken, bool replaceMissing = false, bool includeStacks = false)
     {
         await _setupGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -191,7 +194,8 @@ public sealed partial class NativeFilesWorkspaceService
                     JsonSerializer.Serialize(current.Record) != JsonSerializer.Serialize(stale.Record) ||
                     await profiles.GetCurrentAsync(cancellationToken).ConfigureAwait(false) != actor)
                     throw new InvalidOperationException("The Files configuration changed; the replacement was not started.");
-                var planned = LocalWorkspaceFolders.Provision(target);
+                includeStacks = previous.AppFolders.ContainsKey("stacks");
+                var planned = LocalWorkspaceFolders.Provision(target, includeStacks);
                 rootDirectory = planned.RootDirectory;
                 appFoldersDirectory = planned.AppFoldersDirectory;
             }
@@ -221,6 +225,7 @@ public sealed partial class NativeFilesWorkspaceService
                 await ownership.BindNewEmptyAsync(actor, ResourceKind, evidence.StoreId.ToString("D"), cancellationToken).ConfigureAwait(false);
                 foreach (var (appId, name) in LocalWorkspaceFolders.KnownAppFolders)
                 {
+                    if (!includeStacks && appId == "stacks") continue;
                     if (await profiles.GetCurrentAsync(cancellationToken).ConfigureAwait(false) != actor)
                         throw new UnauthorizedAccessException("Home profile changed during Files setup.");
                     RequireDirectDirectory(root);

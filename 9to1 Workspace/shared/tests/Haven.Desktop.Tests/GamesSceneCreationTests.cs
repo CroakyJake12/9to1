@@ -29,6 +29,8 @@ public sealed partial class GamesNativeAuthoringTests
         {
             await OpenEmptySceneProjectAsync(host, rig);
             await host.Act("projects");
+            Assert.True(host.Get<Button>("open-scene-creation").IsEffectivelyVisible);
+            await host.Act("open-scene-creation");
             ConfigureSceneCreation(host, relative, template);
             await ClickAuthoringControlAsync(host, "create-scene");
 
@@ -40,7 +42,10 @@ public sealed partial class GamesNativeAuthoringTests
             var document = GodotSceneDocument.Parse(rig.Project, relative, initial);
             Assert.True(document.IsEditable);
             Assert.Equal(rootType, Assert.Single(document.Nodes).Type);
-            Assert.True(host.Get<Button>("create-scene").IsEffectivelyVisible);
+            Assert.True(host.Get<Button>("new-scene").IsEffectivelyVisible);
+            Assert.DoesNotContain(host.Page.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "games-create-scene" && button.IsEffectivelyVisible);
+            await host.Act("hierarchy-add");
             host.Get<SelectingItemsControl>("component-type").SelectedItem = childType;
             host.Get<TextBox>("component-name").Text = "Object";
             await ClickAuthoringControlAsync(host, "add-component");
@@ -53,7 +58,7 @@ public sealed partial class GamesNativeAuthoringTests
             Assert.Equal(config, File.ReadAllBytes(Path.Combine(rig.Project, "project.godot")));
         }
         await using var reopened = new Mounted(rig);
-        await reopened.Page.InitializeAsync(rig.TestCancellation); reopened.Refresh();
+        await ReopenSceneAsync(reopened, relative);
         Assert.Equal(expectedView, reopened.Viewport.ViewKind.ToString());
         Assert.Equal(relative, reopened.Get<TextBlock>("scene-heading").Text);
         AssertSceneChoice(reopened, relative);
@@ -87,6 +92,7 @@ public sealed partial class GamesNativeAuthoringTests
             await host.Act("development");
             var source = host.Get<TextBox>("source");
             await host.Act("ui"); await host.Select(".");
+            await host.Act("hierarchy-add");
             var palette = host.Get<Button>("palette-label");
             BeginUiPointerDrag(host, palette);
             Assert.True(host.Viewport.TryGetHudScreenBounds(".", out var frame));
@@ -107,13 +113,13 @@ public sealed partial class GamesNativeAuthoringTests
             await ClickAuthoringControlAsync(host, "save-scene");
             Assert.False(host.Page.HasDirtySource);
             Assert.Equal(source.Text, File.ReadAllText(path));
-            await ClickAuthoringControlAsync(host, "play-scene");
+            await host.Act("play-scene");
             Assert.DoesNotContain(host.Page.GetVisualDescendants().OfType<Button>(),
                 button => button.Name == "games-create-scene" && button.IsEffectivelyVisible);
             await ClickAuthoringControlAsync(host, "stop-preview");
         }
         await using var reopened = new Mounted(rig, 1480);
-        await reopened.Page.InitializeAsync(rig.TestCancellation); reopened.Refresh();
+        await ReopenSceneAsync(reopened, "hud.tscn");
         Assert.Equal(GamesSceneViewKind.Hud, reopened.Viewport.ViewKind);
         AssertSceneChoice(reopened, "hud.tscn");
         Assert.Equal("Label", reopened.Viewport.SelectedPath);
@@ -130,6 +136,9 @@ public sealed partial class GamesNativeAuthoringTests
         await ClickAuthoringControlAsync(host, "create-scene");
         var saved = File.ReadAllBytes(Path.Combine(rig.Project, "working.tscn"));
         var config = File.ReadAllBytes(Path.Combine(rig.Project, "project.godot"));
+        Assert.DoesNotContain(host.Page.GetVisualDescendants().OfType<Button>(),
+            button => button.Name == "games-create-scene" && button.IsEffectivelyVisible);
+        await host.Act("new-scene");
         foreach (var relative in new[] { "wrong.gd", "../escaped.tscn", Path.Combine(rig.Root, "absolute.tscn"),
                      "missing/new.tscn", ".godot/new.tscn", "working.tscn" })
         {
@@ -151,6 +160,44 @@ public sealed partial class GamesNativeAuthoringTests
     }
 
     [AvaloniaFact]
+    public async Task Scene_object_search_prefers_current_dimension_without_hiding_other_types()
+    {
+        using var rig = EmptySceneCreationRig();
+        await using var host = new Mounted(rig);
+        await OpenEmptySceneProjectAsync(host, rig);
+        ConfigureSceneCreation(host, "picker.tscn", "2D · Node2D");
+        await ClickAuthoringControlAsync(host, "create-scene");
+        await host.Act("hierarchy-add");
+
+        var search = host.Get<TextBox>("component-query");
+        var types = host.Get<SelectingItemsControl>("component-type");
+        var category = host.Get<ComboBox>("component-category");
+        search.Text = "camera";
+        await host.SettleAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(new[] { "Camera2D", "Camera3D" }, types.Items.OfType<string>().ToArray());
+        Assert.Null(types.SelectedItem);
+        Assert.False(host.Get<Button>("add-component").IsEffectivelyEnabled);
+
+        category.SelectedItem = "3D";
+        await host.SettleAsync(TestContext.Current.CancellationToken);
+        Assert.Equal("Camera3D", Assert.Single(types.Items.OfType<string>()));
+        search.Text = "not an object type";
+        await host.SettleAsync(TestContext.Current.CancellationToken);
+        Assert.Empty(types.Items);
+        Assert.False(host.Get<Button>("add-component").IsEffectivelyEnabled);
+
+        category.SelectedItem = "All types";
+        search.Text = "Camera2D";
+        await host.SettleAsync(TestContext.Current.CancellationToken);
+        Assert.Equal("Camera2D", Assert.Single(types.Items.OfType<string>()));
+        types.SelectedItem = "Camera2D";
+        host.Get<TextBox>("component-name").Text = "FoundCamera";
+        await ClickAuthoringControlAsync(host, "add-component");
+        Assert.True(host.Page.HasDirtySource);
+        Assert.Contains(host.Viewport.Nodes, node => node.NodePath == "FoundCamera" && node.Type == "Camera2D");
+    }
+
+    [AvaloniaFact]
     public async Task Scene_creation_is_disabled_for_a_dirty_draft_and_the_action_also_refuses_without_losing_it()
     {
         using var rig = EmptySceneCreationRig(); await using var host = new Mounted(rig);
@@ -159,10 +206,12 @@ public sealed partial class GamesNativeAuthoringTests
         await ClickAuthoringControlAsync(host, "create-scene");
         await host.Act("development"); var source = host.Get<TextBox>("source"); await host.Act("2d");
         var saved = File.ReadAllBytes(Path.Combine(rig.Project, "working.tscn"));
+        await host.Act("hierarchy-add");
         host.Get<SelectingItemsControl>("component-type").SelectedItem = "Node2D";
         host.Get<TextBox>("component-name").Text = "Unsaved";
         await ClickAuthoringControlAsync(host, "add-component");
         var draft = source.Text;
+        await host.Act("new-scene");
         ConfigureSceneCreation(host, "blocked.tscn", "UI · Control", canCreate: false);
         await host.Act("create-scene"); // Exercise the same refusal behind the disabled control.
         Assert.Contains("Save the current draft", host.Get<TextBlock>("status").Text);
@@ -221,6 +270,9 @@ public sealed partial class GamesNativeAuthoringTests
         finally { workspace.Release.TrySetResult(); await action.WaitAsync(TimeSpan.FromSeconds(5), rig.TestCancellation); host.Refresh(); }
         Assert.True(File.Exists(Path.Combine(rig.Project, "delayed.tscn")));
         Assert.False(File.Exists(Path.Combine(other, "delayed.tscn")));
+        // The newly selected project opens at Contents; the source pane still reports
+        // that no document from that project replaced the late read.
+        await host.Act("development");
         Assert.Equal("Choose a source file", host.Get<TextBlock>("file-heading").Text);
         Assert.Contains("Other empty project", host.Get<TextBlock>("project").Text);
         Assert.Contains("Created delayed.tscn", host.Get<TextBlock>("status").Text);
@@ -238,6 +290,7 @@ public sealed partial class GamesNativeAuthoringTests
         await host.Page.ActAsync("create-scene"); await host.Page.ActAsync("development"); host.Refresh();
         var source = host.Get<TextBox>("source"); var original = source.Text!;
         workspace.Stage = "create";
+        await host.Act("new-scene");
         host.Get<TextBox>("scene-create-path").Text = "delayed.tscn";
         var action = host.Page.ActAsync("create-scene");
         try
@@ -249,6 +302,9 @@ public sealed partial class GamesNativeAuthoringTests
         finally { workspace.Release.TrySetResult(); await action.WaitAsync(TimeSpan.FromSeconds(5), rig.TestCancellation); host.Refresh(); }
         Assert.True(host.Page.HasDirtySource);
         Assert.Contains("newer draft arrived", source.Text);
+        // The focused document's heading lives in the contextual Source pane, which
+        // belongs to the Code destination; the Scene destination keeps the viewport.
+        await host.Act("development");
         Assert.Equal("working.tscn", host.Get<TextBlock>("file-heading").Text);
         Assert.Equal(original, File.ReadAllText(Path.Combine(rig.Project, "working.tscn")));
         Assert.True(File.Exists(Path.Combine(rig.Project, "delayed.tscn")));
@@ -268,6 +324,7 @@ public sealed partial class GamesNativeAuthoringTests
         await host.Page.ActAsync("create-scene"); await host.Page.ActAsync("development"); host.Refresh();
         var source = host.Get<TextBox>("source"); var previous = source.Text!;
         workspace.Stage = "create";
+        await host.Act("new-scene");
         host.Get<TextBox>("scene-create-path").Text = "delayed.tscn";
         var action = host.Page.ActAsync("create-scene");
         string? expectedDisk = null, journalPath = null;
@@ -292,6 +349,8 @@ public sealed partial class GamesNativeAuthoringTests
             }
         }
         finally { workspace.Release.TrySetResult(); await action.WaitAsync(TimeSpan.FromSeconds(5), rig.TestCancellation); host.Refresh(); }
+        // The focused document's heading lives in the contextual Source pane.
+        await host.Act("development");
         Assert.Equal("working.tscn", host.Get<TextBlock>("file-heading").Text);
         Assert.Equal(previous, source.Text); Assert.False(host.Page.HasDirtySource);
         Assert.Equal(expectedDisk, File.ReadAllText(Path.Combine(rig.Project, "delayed.tscn")));
@@ -315,6 +374,7 @@ public sealed partial class GamesNativeAuthoringTests
             var source = host.Get<TextBox>("source");
             var previous = source.Text!;
             File.Delete(path);
+            await host.Act("new-scene");
             host.Get<TextBox>("scene-create-path").Text = "delayed.tscn";
             var templates = host.Get<SelectingItemsControl>("scene-create-type");
             templates.SelectedItem = Assert.Single(templates.Items.Cast<object>(), item => item.ToString() == "UI · Control");
@@ -359,6 +419,7 @@ public sealed partial class GamesNativeAuthoringTests
         var path = Path.Combine(rig.Project, "delayed.tscn");
         File.Delete(path);
         workspace.Stage = "create";
+        await host.Act("new-scene");
         host.Get<TextBox>("scene-create-path").Text = "delayed.tscn";
         var action = host.Page.ActAsync("create-scene");
         var external = previous + "; another editor changed the recreated target\n";
@@ -406,6 +467,7 @@ public sealed partial class GamesNativeAuthoringTests
         var journalPath = Assert.Single(Directory.GetFiles(Path.Combine(rig.Paths.DataDirectory, "Games"), "draft-*.json"));
         var journalBytes = File.ReadAllBytes(journalPath);
         File.Delete(path);
+        await host.Act("new-scene");
         host.Get<TextBox>("scene-create-path").Text = relative;
         var templates = host.Get<SelectingItemsControl>("scene-create-type");
         templates.SelectedItem = Assert.Single(templates.Items.Cast<object>(), item => item.ToString() == "UI · Control");
@@ -415,10 +477,138 @@ public sealed partial class GamesNativeAuthoringTests
         Assert.Contains("Created deleted-target.tscn", host.Get<TextBlock>("status").Text);
         Assert.Contains("recovery draft", host.Get<TextBlock>("status").Text);
         Assert.DoesNotContain("Created and opened", host.Get<TextBlock>("status").Text);
+        // The focused document's heading lives in the contextual Source pane.
+        await host.Act("development");
         Assert.Equal("working.tscn", host.Get<TextBlock>("file-heading").Text);
         Assert.Equal(previous, source.Text); Assert.False(host.Page.HasDirtySource);
         Assert.Equal(journalBytes, File.ReadAllBytes(journalPath));
         Assert.Equal("Control", Assert.Single(GodotSceneDocument.Parse(rig.Project, relative, File.ReadAllText(path)).Nodes).Type);
+    }
+
+    [AvaloniaFact]
+    public async Task Creating_a_lit_level_persists_the_style_and_installs_the_level_runtime()
+    {
+        using var rig = EmptySceneCreationRig();
+        Directory.CreateDirectory(Path.Combine(rig.Project, "levels"));
+        const string relative = "levels/lit.tscn";
+        await using var host = new SceneCreationMount(rig, new LocalGodotProjectWorkspace());
+        await host.Open(rig.Project);
+        host.Get<TextBox>("scene-create-path").Text = relative;
+        host.Get<SelectingItemsControl>("scene-create-type").SelectedItem = Assert.Single(
+            host.Get<SelectingItemsControl>("scene-create-type").Items.Cast<object>(),
+            item => item.ToString() == "2D · Node2D");
+        host.Get<SelectingItemsControl>("scene-create-lighting").SelectedItem = "Lit";
+        await host.Page.ActAsync("create-scene"); host.Refresh();
+
+        var text = File.ReadAllText(Path.Combine(rig.Project, relative));
+        Assert.Contains("metadata/_9to1_level = true", text);
+        Assert.Contains("metadata/_9to1_lighting_style = \"lit\"", text);
+        var document = GodotSceneDocument.Parse(rig.Project, relative, text);
+        Assert.Equal(GodotLevelLightingStyle.Lit, GodotLevelStyle.Read(document));
+        Assert.True(GodotLevelStyle.IsLevel(document));
+        Assert.True(File.Exists(Path.Combine(rig.Project, "addons/9to1_level_runtime/level_runtime.gd")));
+        var configuration = File.ReadAllText(Path.Combine(rig.Project, "project.godot"));
+        Assert.Contains("[autoload]", configuration);
+        Assert.Contains("Level=\"*res://addons/9to1_level_runtime/level_runtime.gd\"", configuration);
+        Assert.Equal("Scene runtime ready", host.Get<TextBlock>("level-runtime-state").Text);
+        Assert.Contains("Lighting: Lit", host.Get<TextBlock>("status").Text);
+        Assert.False(host.Page.HasDirtySource);
+    }
+
+    [AvaloniaFact]
+    public async Task Applying_level_lighting_is_a_reversible_draft_and_saved_style_survives_reopen()
+    {
+        using var rig = new Rig();
+        var baseline = File.ReadAllBytes(rig.Scene);
+        await using (var host = new Mounted(rig))
+        {
+            await host.Open(rig);
+            host.Get<SelectingItemsControl>("level-lighting").SelectedItem = "Lit";
+            await host.Act("apply-level-lighting");
+            Assert.True(host.Page.HasDirtySource, host.Get<TextBlock>("status").Text + " / selected="
+                + host.Get<SelectingItemsControl>("level-lighting").SelectedItem);
+            Assert.Equal(baseline, File.ReadAllBytes(rig.Scene));
+            Assert.True(File.Exists(Path.Combine(rig.Project, "addons/9to1_level_runtime/level_runtime.gd")));
+            Assert.Contains("Level=\"*res://addons/9to1_level_runtime/level_runtime.gd\"",
+                File.ReadAllText(Path.Combine(rig.Project, "project.godot")));
+            Assert.Equal("Scene runtime ready", host.Get<TextBlock>("level-runtime-state").Text);
+
+            await host.Act("history-undo");
+            Assert.False(host.Page.HasDirtySource);
+            Assert.DoesNotContain("9to1_lighting_style", File.ReadAllText(rig.Scene));
+            await host.Act("history-redo");
+            Assert.True(host.Page.HasDirtySource);
+            await ClickAuthoringControlAsync(host, "save-scene");
+            Assert.False(host.Page.HasDirtySource);
+            var saved = GodotSceneDocument.Parse(rig.Project, "level.tscn", File.ReadAllText(rig.Scene));
+            Assert.Equal(GodotLevelLightingStyle.Lit, GodotLevelStyle.Read(saved));
+        }
+        await using var reopened = new Mounted(rig);
+        await ReopenSceneAsync(reopened, "level.tscn");
+        Assert.Equal("Lit", reopened.Get<SelectingItemsControl>("level-lighting").SelectedItem?.ToString());
+        Assert.Equal("Scene runtime ready", reopened.Get<TextBlock>("level-runtime-state").Text);
+    }
+
+    [AvaloniaFact]
+    public async Task Contents_add_creates_a_real_interface_material_and_script_and_opens_each_editor()
+    {
+        using var rig = EmptySceneCreationRig();
+        Directory.CreateDirectory(Path.Combine(rig.Project, "assets"));
+        await using var host = new Mounted(rig);
+        await OpenEmptySceneProjectAsync(host, rig);
+        await host.Act("contents");
+
+        var folders = host.Get<SelectingItemsControl>("contents-folders");
+        folders.SelectedItem = folders.Items.Cast<object>().Single(item => item.ToString() == "assets");
+        host.Refresh();
+        await host.Act("contents-add");
+        Assert.StartsWith("assets/", host.Get<TextBox>("new-path").Text, StringComparison.Ordinal);
+
+        // New interface starts the real scene creator with a Control root in the
+        // current folder, and the created file is a real project scene.
+        await ClickAuthoringControlAsync(host, "new-interface-from-contents");
+        Assert.True(host.Get<Button>("create-scene").IsEffectivelyVisible);
+        Assert.Equal("assets/new_interface.tscn", host.Get<TextBox>("scene-create-path").Text);
+        Assert.Equal("UI · Control", host.Get<SelectingItemsControl>("scene-create-type").SelectedItem?.ToString());
+        await ClickAuthoringControlAsync(host, "create-scene");
+        Assert.Equal(GamesSceneViewKind.Hud, host.Viewport.ViewKind);
+        Assert.Equal("assets/new_interface.tscn", host.Get<TextBlock>("scene-heading").Text);
+        var interfacePath = Path.Combine(rig.Project, "assets", "new_interface.tscn");
+        Assert.Equal("Control", Assert.Single(GodotSceneDocument.Parse(
+            rig.Project, "assets/new_interface.tscn", File.ReadAllText(interfacePath)).Nodes).Type);
+        Assert.False(host.Page.HasDirtySource);
+
+        // New material creates a real StandardMaterial3D resource and opens its
+        // own source for editing. A bare name gains the .tres extension.
+        await host.Act("contents");
+        await host.Act("contents-add");
+        host.Get<TextBox>("new-path").Text = "assets/test_material";
+        await ClickAuthoringControlAsync(host, "new-material");
+        await host.Act("development");
+        Assert.Equal("assets/test_material.tres", host.Get<TextBlock>("file-heading").Text);
+        Assert.Contains("[gd_resource type=\"StandardMaterial3D\"", host.Get<TextBox>("source").Text);
+        Assert.True(File.Exists(Path.Combine(rig.Project, "assets", "test_material.tres")));
+
+        // New script creates a real C# gameplay script and opens it in Code.
+        await host.Act("contents");
+        await host.Act("contents-add");
+        host.Get<TextBox>("new-path").Text = "assets/test_script.cs";
+        await ClickAuthoringControlAsync(host, "new-script");
+        await host.Act("development");
+        Assert.Equal("assets/test_script.cs", host.Get<TextBlock>("file-heading").Text);
+        Assert.Equal("using Godot;\n\npublic partial class test_script : Node\n{\n}\n",
+            host.Get<TextBox>("source").Text);
+        Assert.True(File.Exists(Path.Combine(rig.Project, "assets", "test_script.cs")));
+
+        // Repeating a creation path refuses the overwrite and keeps the real file.
+        await host.Act("contents");
+        await host.Act("contents-add");
+        host.Get<TextBox>("new-path").Text = "assets/test_script.cs";
+        await ClickAuthoringControlAsync(host, "new-script");
+        Assert.Contains("already exists", host.Get<TextBlock>("status").Text, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("using Godot;\n\npublic partial class test_script : Node\n{\n}\n",
+            File.ReadAllText(Path.Combine(rig.Project, "assets", "test_script.cs")));
+        Assert.False(host.Page.HasDirtySource);
     }
 
     private static Rig EmptySceneCreationRig()
@@ -443,6 +633,9 @@ public sealed partial class GamesNativeAuthoringTests
         Assert.Equal(new[] { "project.godot" }, Directory.GetFiles(rig.Project).Select(Path.GetFileName));
         await host.Page.InitializeAsync(rig.TestCancellation);
         await host.Page.OpenProjectAsync(rig.Project, rig.TestCancellation); host.Refresh();
+        // A game opens at Contents. The level editor is a separate destination, and its
+        // create action is reached from there rather than forced on project open.
+        await host.Act("open-scene-creation"); host.Refresh();
         Assert.True(host.Get<Button>("create-scene").IsEffectivelyVisible);
     }
 
@@ -468,9 +661,15 @@ public sealed partial class GamesNativeAuthoringTests
             _window = new Window { Content = Page, Width = 1180, Height = 900 }; _window.Show(); Refresh();
         }
         public void Refresh() { Avalonia.Threading.Dispatcher.UIThread.RunJobs(); _window.UpdateLayout(); }
+        public async Task Act(string action) { await Page.ActAsync(action); Refresh(); }
         public T Get<T>(string name) where T : Control => Page.GetVisualDescendants().OfType<T>().Single(control => control.Name == "games-" + name);
         public async Task Open(string project)
-        { await Page.InitializeAsync(_testCancellation); await Page.OpenProjectAsync(project, _testCancellation); Refresh(); }
+        {
+            await Page.InitializeAsync(_testCancellation); await Page.OpenProjectAsync(project, _testCancellation);
+            // Contents-first project open: enter the level editor through its visible
+            // create-level action, the same route an owner follows.
+            await Act("open-scene-creation");
+        }
         public async ValueTask DisposeAsync()
         {
             if (Page.HasDirtySource) { await Page.ActAsync("reload"); await Page.ActAsync("reload"); }

@@ -53,6 +53,8 @@ public sealed record CuiPalette(
     Color? SurfaceAccent = null)
 {
     internal CuiGlowMaterialOrigin? GlowOrigin { get; init; }
+    internal bool IsAtlasProfessionalDark { get; init; }
+    internal bool HasExplicitAccent { get; init; }
     public CuiGlowFieldBrush? GlowField { get; init; }
     /// <summary>Ink for an opaque primitive button, using existing palette roles only.</summary>
     public Color ButtonForeground => ResolveButtonForeground(Button);
@@ -163,8 +165,12 @@ public static class CuiSurfacePaletteCatalog
             ? CuiAppAccentCatalog.Find(surface)?.Colour
             : CuiAppAccentCatalog.Find(owningAppId)?.Colour
                 ?? (theme == CuiTheme.Professional ? null : CuiAppAccentCatalog.Find(surface)?.Colour);
-        if (theme == CuiTheme.Glow)
-            appColour = CuiGlowAppAccentCatalog.Find(owningAppId ?? surface)?.Colour ?? appColour;
+        var atlasApp = CuiGlowAppAccentCatalog.Find(owningAppId ?? surface);
+        // V7.7.2 resolves the default Games action colour independently of its
+        // material, including Professional. Explicit global/per-app overrides still win.
+        var professionalGames = theme == CuiTheme.Professional && atlasApp?.AppId == "app.games";
+        if (theme == CuiTheme.Glow || professionalGames)
+            appColour = atlasApp?.Colour ?? appColour;
         // Professional has no app-specific default accent for unknown/no-app surfaces;
         // use the existing canonical blue anchors instead of the legacy surface hue
         // (e.g. Spaces purple). This is palette resolution only: explicit Home
@@ -186,12 +192,14 @@ public static class CuiSurfacePaletteCatalog
             ? Blend(accent, Colors.Red, .24) : null;
         if (anchors is not null)
             hue = hue with { Tide = Blend(Colors.White, surfaceAccent ?? accent, .28).ToString() };
-        var palette = Assemble(hue, appearance, theme, accent, secondary, strong, soft, surfaceAccent);
+        var palette = Assemble(hue, appearance, theme, accent, secondary, strong, soft, surfaceAccent)
+            with { HasExplicitAccent = accentOverride is not null };
         if (theme == CuiTheme.Cinematic)
             return Comic(palette with { Accent = accent, AccentSecondary = secondary, AccentStrong = strong },
                 appearance, accentOverride is not null);
         if (theme is CuiTheme.Playful or CuiTheme.FrostedGlass)
             return ReferenceMaterial(palette, appearance, accent);
+        if (professionalGames && accentOverride is null) palette = palette with { Accent = accent };
         if (theme != CuiTheme.Glow) return Express(palette, appearance);
         if (appearance is CuiAppearance.Bright or CuiAppearance.Dark)
             return CuiAtlasGlowMaterial.Resolve(palette, appearance, accent);
@@ -387,6 +395,7 @@ public static class CuiSurfacePaletteCatalog
         var panel2 = Color.Parse(dark ? deep ? "#FF232324" : "#FF2B2E35" : "#FFE7E9EE");
         return palette with
         {
+            IsAtlasProfessionalDark = appearance == CuiAppearance.Dark,
             TideBase = background,
             TideColour = Color.Parse(dark ? deep ? "#FF090B0E" : "#FF17181B" : white ? "#FFFFFFFF" : "#FFF3F4F7"),
             Accent = accent, AccentSecondary = accent, AccentStrong = accent,
@@ -397,7 +406,7 @@ public static class CuiSurfacePaletteCatalog
             Muted = Color.Parse(dark ? "#FFADB4C3" : "#FF535C70"),
             Muted2 = Color.Parse(dark ? deep ? "#FF929399" : "#FFADB4C3" : "#FF535C70"),
             Panel = panel, Panel2 = panel2,
-            Panel3 = Color.Parse(dark ? deep ? "#FF2B2B2E" : "#FF353537" : white ? "#FFF2F2F4" : "#FFEBEBED"),
+            Panel3 = Color.Parse(dark ? deep ? "#FF0E1013" : "#FF111216" : white ? "#FFF2F2F4" : "#FFE3E5E9"),
             PanelHover = Color.Parse(dark ? deep ? "#FF313133" : "#FF3B3B3E" : white ? "#FFEAEAEC" : "#FFE2E2E5"),
             Line = Color.Parse(dark ? "#FF2D2E31" : "#FFE0E1E5"), LineStrong = Color.Parse(dark ? "#FF55565C" : "#FFA6A7AD"),
             Button = Color.Parse(dark ? "#FF292A2D" : "#FFE8E9ED"), ButtonHover = Color.Parse(dark ? "#FF343538" : "#FFDDDEE3"),

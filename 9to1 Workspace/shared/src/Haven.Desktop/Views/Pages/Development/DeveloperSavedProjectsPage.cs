@@ -164,6 +164,24 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
     public static DeveloperSavedProjectsPage CreateSetupRequired(Action<DeveloperSavedProjectsPage> retainActualPartial) =>
         new("Connect Home and sign in to open saved development projects. Your existing tasks and project access will be checked when you open a project.", retainActualPartial);
 
+    private string? _operationLiveTestRoot = null;
+#if HAVEN_OPERATION_LIVE
+    internal bool OperationLiveTestReady => _host?.Availability?.State == CuiSceneAvailabilityState.Ready;
+
+    internal void BindOperationLiveTestRoot(string admittedRoot)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        lock (_gate)
+        {
+            _work.DemandAdmission();
+            if (_active || _operationLiveTestRoot is not null ||
+                !OperationLiveTestTargetScope.Matches(admittedRoot, Environment.GetEnvironmentVariable("HAVEN_OPERATION_LIVE_SOURCE")))
+                throw new InvalidOperationException("The isolated operation-live target is no longer admissible.");
+            _operationLiveTestRoot = admittedRoot;
+        }
+    }
+#endif
+
     public CuiDocument? Document { get; }
     public new event PropertyChangedEventHandler? PropertyChanged;
     private bool IsCurrent(long generation)
@@ -194,9 +212,13 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
             original.BindPublicationGuard(() => IsCurrent(generation));
             if (_catalog is null) { original.DemandPublication(); return; } // Honest setup state, no producer or Ready fallback.
             using var scope = CancellationTokenSource.CreateLinkedTokenSource(original.Token, cancellationToken, _connectionLifetime, _windowLifetime);
-            var refresh = RefreshOriginalAsync(original, scope.Token);
-            try { await original.AwaitAsync(refresh).ConfigureAwait(false); }
-            catch (Exception error) { original.Capture(refresh, error); }
+            // The preview runs the real landing scene, but must not census other projects.
+            if (_operationLiveTestRoot is null)
+            {
+                var refresh = RefreshOriginalAsync(original, scope.Token);
+                try { await original.AwaitAsync(refresh).ConfigureAwait(false); }
+                catch (Exception error) { original.Capture(refresh, error); }
+            }
             Task? show = null;
             var dispatcher = InvokeOriginalSource(() => Dispatcher.UIThread.InvokeAsync(() =>
             {
@@ -211,8 +233,12 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
                 catch (Exception error) { original.Capture(show, error); }
             else original.Retain(new InvalidOperationException("No original saved-project host Show was acquired."));
             original.ThrowRetained();
+#if HAVEN_OPERATION_LIVE
+            await Dispatcher.UIThread.InvokeAsync(() => { if (IsCurrent(generation)) EnableOperationLiveDevelopment(generation); });
+#endif
         });
     }
+    partial void EnableOperationLiveDevelopment(long generation);
     public void Deactivate() { lock (_gate) { _active = false; _generation++; _metadataAvailable = false; _projectProjection = null; } }
 
     private async Task<CuiSceneAvailability> ObserveOriginalHomeAsync(DesktopOriginalWorkLifetime.Original original, CancellationToken token)
@@ -555,6 +581,8 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
         lock (_gate)
         {
             if (!_active || _work.IsRetiring || _catalog is null || !IsCurrent(_generation)) return false;
+            if (_operationLiveTestRoot is not null)
+                return IsStartCommand(command) && IsStartActionAvailable(command);
             if (IsStartCommand(command)) return IsStartActionAvailable(command);
             if (IsSetupCommand(command)) return IsSetupActionAvailable(command);
             if (_startFolderPicking) return false;
@@ -624,7 +652,7 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
                     await PublishAsync(original, () => _manualStatus = "Select or type an actual existing Files folder to open as a manual project.").ConfigureAwait(false);
                     return;
                 }
-                await PublishAsync(original, () => { _manualBusy = true; _manualStatus = "Creating and registering the manual project…"; }).ConfigureAwait(false);
+                await PublishAsync(original, () => { _manualBusy = true; _manualStatus = "Opening the existing project folder…"; }).ConfigureAwait(false);
                 try
                 {
                     // Create a fresh canonical manual workspace/project from the genuine selected Files
@@ -647,8 +675,17 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
                             return;
                         }
                     }
-                    var created = InvokeOriginalSource(() => _createManualProject!(root, scope.Token));
-                    var reference = await original.AwaitAsync(created).ConfigureAwait(false);
+                    var created = InvokeOriginalSource(() => ObserveManualOpenIntakeAsync(_createManualProject!, root, scope.Token));
+                    var decision = await original.AwaitAsync(created).ConfigureAwait(false);
+                    if (decision.Reference is not { } reference)
+                    {
+                        await PublishAsync(original, () =>
+                        {
+                            _manualBusy = false;
+                            _manualStatus = decision.Refusal!;
+                        }).ConfigureAwait(false);
+                        return;
+                    }
                     var opened = InvokeOriginalSource(() => _openExistingManual!(reference));
                     await original.AwaitAsync(opened).ConfigureAwait(false);
                     return;
@@ -675,7 +712,14 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
                             }
                             else
                             {
-                                _manualStatus = "The manual project could not be created: " + error.Message + " No project or workspace was published.";
+                                // The per-action Home READ decision can refuse this open BEFORE any setup id
+                                // is minted, so that refusal is the one known fail-closed outcome: nothing
+                                // was read, created, registered or written. Every other fault keeps its own
+                                // real message and is never reported as a refusal or a failed creation.
+                                _manualStatus = IsOriginalProjectReadRefusal(error)
+                                    ? "Read access wasn’t granted. Build didn’t open or register this project."
+                                    : "The existing project folder could not be opened: " + OriginalProjectOpenFailureMessage(error) +
+                                      " Inspect the same folder and saved project before opening it again.";
                             }
                         });
                         await original.AwaitAsync(status).ConfigureAwait(false);
@@ -709,6 +753,65 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
             var enqueued = InvokeOriginalSource(() => _openExistingSpace!(current.Space.Id, original.Task));
             await original.AwaitAsync(enqueued).ConfigureAwait(false);
         }));
+    }
+
+    // The genuine Home project READ owner refuses an unaccepted per-action decision with this
+    // exact original message. The page receives the fail-closed custody aggregate, not that
+    // typed fault, so only this exact refusal text is trusted as the known explicit refusal.
+    private const string OriginalProjectReadRefusal = "The original selected-project READ was not accepted.";
+
+    private static bool IsOriginalProjectReadRefusal(Exception error)
+    {
+        if (error is AggregateException aggregate)
+            return aggregate.InnerExceptions.Count > 0 && aggregate.InnerExceptions.All(IsOriginalProjectReadRefusal);
+        return error is UnauthorizedAccessException &&
+            string.Equals(error.Message, OriginalProjectReadRefusal, StringComparison.Ordinal);
+    }
+
+    // Projects the retained original leaf messages without replacing the retained exception or
+    // its scope; the caller still retains and surfaces the actual fault exactly once.
+    internal sealed record ManualOpenIntakeDecision(DeveloperProjectReference? Reference, string? Refusal);
+
+    internal static async Task<ManualOpenIntakeDecision> ObserveManualOpenIntakeAsync(
+        Func<string, CancellationToken, Task<DeveloperProjectReference>> create, string root, CancellationToken token)
+    {
+        try { return new(await create(root, token).ConfigureAwait(false), null); }
+        catch (DeveloperManualInitialReadDeclinedException)
+        {
+            return new(null, "Read access wasn’t granted. Build didn’t open or register this project.");
+        }
+        catch (DeveloperManualRootRegistrationDeclinedException)
+        {
+            return new(null, "The project wasn’t registered. Your source files weren’t changed.");
+        }
+        catch (DeveloperManualOriginalManifestLimitException noSetup)
+        {
+            // Only this exact pre-effect observation is a settled intake refusal.
+            // No setup ID or mutation has started. Any actual approval, cleanup,
+            // source, or partial-effect failure must retain its original fault.
+            var limit = noSetup.Limit is DeveloperOriginalLegacyManifestLimitObservation.FileBytes
+                or DeveloperOriginalLegacyManifestLimitObservation.TotalBytes;
+            return new(null, limit
+                ? "Build can’t register this folder yet because it contains large files. Nothing was registered or changed."
+                : "Build can’t register this folder yet because it contains too many files or folders. Nothing was registered or changed.");
+        }
+    }
+
+    private static string OriginalProjectOpenFailureMessage(Exception error)
+    {
+        var messages = new List<string>();
+        Add(error);
+        return messages.Count == 0 ? error.Message : string.Join(" ", messages);
+        void Add(Exception current)
+        {
+            if (current is AggregateException aggregate && aggregate.InnerExceptions.Count > 0)
+            {
+                foreach (var inner in aggregate.InnerExceptions) Add(inner);
+                return;
+            }
+            if (current.Message.Length != 0 && !messages.Contains(current.Message, StringComparer.Ordinal))
+                messages.Add(current.Message);
+        }
     }
 
     private sealed record ProjectItem(SpaceDevelopmentReferenceRow Original, bool CanOpen)

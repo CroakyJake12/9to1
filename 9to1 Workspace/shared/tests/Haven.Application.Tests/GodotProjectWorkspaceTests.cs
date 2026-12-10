@@ -159,11 +159,16 @@ public sealed class GodotProjectWorkspaceTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public async Task Project_requires_existing_manifest()
+    public async Task Project_requires_a_folder_with_an_engine_project_or_a_9to1_manifest()
     {
         using var rig = new Rig();
         File.Delete(Path.Combine(rig.Root, "project.godot"));
-        await Assert.ThrowsAnyAsync<IOException>(() => rig.Workspace.OpenAsync(rig.Root, TestContext.Current.CancellationToken));
+        // A folder that holds neither entry point is not a project; the refusal
+        // names both accepted files instead of failing on an arbitrary read.
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            rig.Workspace.OpenAsync(rig.Root, TestContext.Current.CancellationToken));
+        Assert.Contains("project.godot", error.Message, StringComparison.Ordinal);
+        Assert.Contains("project.9to1game", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -241,16 +246,18 @@ public sealed class GodotProjectWorkspaceTests(ITestOutputHelper output)
         Assert.Equal(edited, File.ReadAllText(Path.Combine(rig.Root, "main.tscn")));
     }
 
-    [Fact(SkipUnless = nameof(IsLinux), Skip = "Real Linux child-process fixture; this is not a Godot engine qualification.")]
-    public async Task Real_child_output_and_nonzero_exit_are_retained()
+    [Theory(SkipUnless = nameof(IsLinux), Skip = "Real Linux child-process fixture; this is not a Godot engine qualification.")]
+    [InlineData(7)]
+    [InlineData(137)]
+    public async Task Real_child_output_and_nonzero_exit_are_retained(int expectedExitCode)
     {
         using var rig = new Rig();
         var executable = Path.Combine(rig.Root, "fixture-engine");
-        File.WriteAllText(executable, "#!/bin/sh\nprintf 'standard output\\n'\nprintf 'script error\\n' >&2\nexit 7\n");
+        File.WriteAllText(executable, $"#!/bin/sh\nprintf 'standard output\\n'\nprintf 'script error\\n' >&2\nexit {expectedExitCode}\n");
         if (OperatingSystem.IsLinux()) File.SetUnixFileMode(executable, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         var runner = new GodotProcessRunner();
         var result = await runner.RunAsync(executable, rig.Root, GodotLaunchMode.Check, token: TestContext.Current.CancellationToken);
-        Assert.Equal(7, result.ExitCode); Assert.False(result.Stopped); Assert.True(result.ProcessId > 0);
+        Assert.Equal(expectedExitCode, result.ExitCode); Assert.False(result.Stopped); Assert.False(result.ExpectedStopExit); Assert.True(result.ProcessId > 0);
         Assert.Contains("standard output", result.Output); Assert.Contains("script error", result.Output);
         Assert.False(runner.IsRunning);
     }
@@ -288,7 +295,8 @@ public sealed class GodotProjectWorkspaceTests(ITestOutputHelper output)
         }
         finally { runner.Stop(); }
         var result = await run.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-        Assert.True(result.Stopped); Assert.NotEqual(0, result.ExitCode); Assert.False(runner.IsRunning);
+        Assert.True(result.Stopped); Assert.Equal(137, result.ExitCode); Assert.True(result.ExpectedStopExit);
+        Assert.False(runner.IsRunning);
     }
 
     [Theory(SkipUnless = nameof(IsLinux), Skip = "Real Linux inherited-pipe fixture; this is not a Godot engine qualification.")]
@@ -327,6 +335,7 @@ public sealed class GodotProjectWorkspaceTests(ITestOutputHelper output)
             var result = await run.WaitAsync(intervention == "timeout" ? TimeSpan.FromSeconds(5) : TimeSpan.FromSeconds(1.5), token);
             Assert.Equal(0, result.ExitCode);
             Assert.Equal(intervention != "timeout", result.Stopped);
+            Assert.False(result.ExpectedStopExit);
             Assert.True(result.OutputTruncated);
             Assert.Contains("parent output retained", result.Output);
             Assert.Contains("Output capture incomplete", result.Output);
@@ -384,5 +393,37 @@ public sealed class GodotProjectWorkspaceTests(ITestOutputHelper output)
         var project = await rig.Workspace.OpenAsync(rig.Root, TestContext.Current.CancellationToken);
         Assert.DoesNotContain(project.Files, x => x.RelativePath == "linked.gd");
         Assert.StartsWith("[gd_scene", File.ReadAllText(target));
+    }
+
+    [Fact]
+    public async Task Relocation_refuses_the_project_entry_points_and_folder_self_references()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        Directory.CreateDirectory(Path.Combine(rig.Root, "levels"));
+        File.WriteAllText(Path.Combine(rig.Root, "levels", "door.gd"), "extends Node\n");
+        File.WriteAllText(Path.Combine(rig.Root, "levels", "room.gd"),
+            "const DOOR = preload(\"res://levels/door.gd\")\n");
+        File.WriteAllText(Path.Combine(rig.Root, "project.9to1game"), "{}");
+        var engineProject = File.ReadAllBytes(Path.Combine(rig.Root, "project.godot"));
+
+        // The engine and 9to1 open the project through these two files. Renaming
+        // either one would leave a folder that cannot be reopened, so the writer
+        // refuses before anything changes.
+        var engineEntry = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            rig.Workspace.MoveAsync(rig.Root, "project.godot", "engine.godot", token));
+        Assert.Contains("open the project through that file", engineEntry.Message);
+        var nativeEntry = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            rig.Workspace.MoveAsync(rig.Root, "project.9to1game", "project.json", token));
+        Assert.Contains("open the project through that file", nativeEntry.Message);
+        Assert.Equal(engineProject, File.ReadAllBytes(Path.Combine(rig.Root, "project.godot")));
+        Assert.True(File.Exists(Path.Combine(rig.Root, "project.9to1game")));
+
+        // Saved text inside a folder still names that folder's old res:// path, so
+        // moving the folder would leave a dangling preload. The check reports the
+        // inner file instead of the folder moving silently.
+        var references = await rig.Workspace.FindReferencesAsync(rig.Root, "levels", token);
+        Assert.Contains("levels/room.gd", references);
+        Assert.True(File.Exists(Path.Combine(rig.Root, "levels", "room.gd")));
     }
 }

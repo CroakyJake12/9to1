@@ -6,7 +6,7 @@ namespace HavenOS.Home.Core;
 public sealed partial class HomeDeveloperManualProjectExecutionAdmissionSource : IDeveloperProjectOriginalManualGitAdmissionSource
 {
     public Task<IDeveloperProjectOriginalManualExecutionAdmission> AcquireOriginalManualGitAsync(IDeveloperProjectOriginalManualGitBinding binding, CancellationToken token)
-        => AcquireManualProcessAsync(new GitBinding(binding), token);
+        => AcquireAdmittedManualProcessAsync(new GitBinding(binding), token);
 
     // The common private adapter preserves the two real public identity domains. A Git
     // operation never supplies or pretends to be a Console RunConfiguration.
@@ -59,7 +59,9 @@ public sealed partial class HomeDeveloperManualProjectExecutionAdmissionSource :
         internal override string ReceiptPrefix => "dev:manual-git:";
         internal override string SuccessCode => "DEV_MANUAL_GIT_EXIT_ZERO";
         internal override string FailureCode => "DEV_MANUAL_GIT_INSPECT_OR_FAILED";
-        internal override string ReviewText => "Run Git to inspect this saved repository. Git sees saved files; unsaved editor changes are kept separately. This starts a local program under your account and requires its own permission.";
+        internal override string ReviewText => value.Operation == DeveloperProjectGitInspectionKind.EnrollWorktreeIdentity
+            ? "Check Git in this exact saved project folder before linking it. This observation does not change your files or link a repository."
+            : "Run Git to inspect this saved repository. Git sees saved files; unsaved editor changes are kept separately. This starts a local program under your account and requires its own permission.";
         internal override JsonElement ReviewArguments(Guid operation, ResourceScope scope) => JsonSerializer.SerializeToElement(new
         { operationId = operation, purpose = "git-inspection", value.Operation, operationName = value.Operation.ToString(), value.RepositoryBindingId, value.CanonicalRepositoryId,
             value.DefinitionSha256, value.CanonicalRoot, value.Command, value.TimeoutSeconds, scope,

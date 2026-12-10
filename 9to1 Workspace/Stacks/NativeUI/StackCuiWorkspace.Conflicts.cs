@@ -40,6 +40,7 @@ public sealed partial class StackCuiWorkspace
             "ConflictReviewRevisions" => active is null ? "" :
                 $"Base {active.Original.Conflict.BaseRevisionId:D} · Domain head {active.Original.DomainHeadRevisionId:D} · Recorded incoming {active.Original.Conflict.IncomingRevisionId:D}",
             "ConflictReviewDescription" => active?.Original.Proposal.Summary ?? "",
+            "ConflictReviewRestriction" when _registeredProjectId.HasValue => "This conflict review is read-only.",
             "ConflictReviewRestriction" => active?.Original.AcceptanceBlocker
                 ?? "Reject leaves the conflict unresolved. Accept without Merging stages a working change. Accept and Merge commits it to this domain only.",
             "ConflictReviewBase" => active is null ? "" : _conflictBase,
@@ -82,7 +83,7 @@ public sealed partial class StackCuiWorkspace
                 if (!ReferenceEquals(target.Tab, tab)) throw new InvalidOperationException("This proposal belongs to another project tab.");
                 var observed = await SourceAsync(() => tab.Source.Engine.ReadConflictProposalReviewAsync(
                     tab.Domain!.Id, target.ProposalId, tab.Source.Actor, token));
-                if (_retiring) return;
+                if (IsRetiring) return;
                 if (observed is null)
                 {
                     tab.PendingProposals = tab.PendingProposals.Where(p => p.Id != target.ProposalId).ToArray();
@@ -107,7 +108,7 @@ public sealed partial class StackCuiWorkspace
                 var review = DemandActiveConflictReview(parameter);
                 var outcome = await SourceAsync(() => tab.Source.Engine.ReviewObservedConflictProposalAsync(review.Original,
                     accept: command != "9to1.Stacks.ConflictReject", merge: command == "9to1.Stacks.ConflictMerge", tab.Source.Actor, token));
-                if (_retiring) return;
+                if (IsRetiring) return;
                 if (outcome.State is StackConflictProposalState.AcceptedAndMerged or StackConflictProposalState.AcceptedWithoutMerge)
                     await RefreshAsync(tab, token);
                 else

@@ -119,6 +119,12 @@ namespace Avalonia.Platform
         IPopupImpl? CreatePopup();
 
         /// <summary>
+        /// Creates a platform popup intended to remain above an embedded native child.
+        /// Platforms that support native popups may opt out of their overlay preference here.
+        /// </summary>
+        IPopupImpl? CreatePopupAboveNativeChild() => CreatePopup();
+
+        /// <summary>
         /// Sets the <see cref="WindowTransparencyLevel"/> hint of the TopLevel.
         /// </summary>
         void SetTransparencyLevelHint(IReadOnlyList<WindowTransparencyLevel> transparencyLevels);

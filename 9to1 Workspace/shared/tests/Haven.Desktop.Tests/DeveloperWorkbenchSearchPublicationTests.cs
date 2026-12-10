@@ -31,6 +31,88 @@ namespace HavenOS.Apps.Dev.Tests;
 public sealed partial class DeveloperTaskWorkspaceServiceTests
 {
     [AvaloniaFact]
+    public async Task Mounted_Build_project_summary_shows_the_project_and_connection_without_internal_details()
+    {
+        Assert.SkipWhen(!OperatingSystem.IsLinux(), "The saved original project fixture requires Linux.");
+        var token = OriginalTestBodyToken;
+        var fixture = await Fixture.CreateAsync();
+        var reader = await ActualOptionalReaderFixture(canonicalSavedProject: true);
+        try
+        {
+            var bound = Assert.IsType<DeveloperResolvedProject>(reader.Saved);
+            var repository = Assert.IsType<DeveloperSourceControlBinding>(bound.Repository);
+            Assert.Equal("git", repository.ProviderId);
+            const string projectName = "Workbench UI example with a longer project name to read";
+            var store = Assert.IsType<FileDeveloperWorkspaceStore>(reader.SavedStore);
+            var workspace = bound.Workspace;
+            foreach (var connected in new[] { true, false })
+            {
+                // Set the presentation inputs in the real registered fixture's metadata owner.
+                // ActivateAsync resolves them from disk; a caller's copied descriptor is not authoritative.
+                var saved = await store.SaveAsync(workspace with
+                {
+                    Projects = [bound.Project with { Name = projectName }],
+                    SourceControlBindings = connected ? [repository] : []
+                }, workspace.Revision, token);
+                Assert.True(saved.Succeeded, saved.Error?.Message);
+                var reloaded = await store.GetAsync(bound.Reference.WorkspaceId, token);
+                Assert.True(reloaded.Succeeded, reloaded.Error?.Message);
+                workspace = Assert.IsType<DeveloperWorkspace>(reloaded.Value);
+                var exactProject = Assert.Single(workspace.Projects);
+                var exactRoot = Assert.Single(workspace.Roots);
+                Assert.Equal(projectName, exactProject.Name);
+                Assert.Equal(bound.Root.RootId, exactRoot.RootId);
+                var exactRepository = connected ? Assert.Single(workspace.SourceControlBindings) : null;
+                if (!connected) Assert.Empty(workspace.SourceControlBindings);
+                var project = new DeveloperResolvedProject(bound.Reference with
+                {
+                    WorkspaceRevision = workspace.Revision,
+                    ProjectRevision = exactProject.Revision,
+                    RepositoryBindingId = exactRepository?.BindingId
+                }, workspace, exactProject, exactRoot, exactRepository);
+                var page = await ManualFileNavigationPage(fixture, reader with { Saved = project },
+                    componentReadiness: new PreviewComponentReadiness());
+                var window = new Window { Width = 1440, Height = 900, Content = page };
+                try
+                {
+                    await page.ActivateAsync(token);
+                    window.Show();
+                    window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                    await page.DispatchAsync("dev.layout.project", null, token);
+                    foreach (var size in new[] { new Size(1440, 900), new Size(720, 650) })
+                    {
+                        window.Width = size.Width; window.Height = size.Height;
+                        window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                        var section = WorkbenchControl<Control>(page, "dev-project-context");
+                        var name = WorkbenchControl<TextBlock>(page, "dev-project-summary-name");
+                        var git = WorkbenchControl<TextBlock>(page, "dev-project-summary-git");
+                        string[] text = section.GetVisualDescendants().OfType<TextBlock>()
+                            .Where(block => block.IsEffectivelyVisible).Select(block => block.Text ?? "").ToArray();
+                        Assert.Contains("Project and source control", text);
+                        Assert.Contains(name, section.GetVisualDescendants());
+                        Assert.Contains(git, section.GetVisualDescendants());
+                        Assert.True(name.IsEffectivelyVisible && git.IsEffectivelyVisible);
+                        Assert.Equal(projectName, name.Text);
+                        Assert.Equal(connected ? "Git connected" : "Git not connected", git.Text);
+                        Assert.Equal(TextWrapping.Wrap, name.TextWrapping);
+                        Assert.InRange(name.Bounds.Width, 1, section.Bounds.Width);
+                        Assert.InRange(git.Bounds.Width, 1, section.Bounds.Width);
+                        Assert.DoesNotContain(text, item => item.Contains(bound.Reference.WorkspaceId.ToString("D")) ||
+                            item.Contains(bound.Reference.ProjectId.ToString("D")) || item.Contains(bound.Reference.RootId.ToString("D")) ||
+                            item.Contains(repository.CanonicalRepositoryId) || item.Contains("SHA-256") ||
+                            item.Contains("Home permissions") || item.Contains("execution authority"));
+                    }
+                    Assert.Empty(NativeSourceTabs(page));
+                }
+                finally { try { await page.CloseAndDrainAsync(); } finally { window.Close(); } }
+            }
+            Assert.Equal(0, fixture.Tools.ProcessCalls);
+            Assert.Equal(0, fixture.Tools.WriteCalls);
+        }
+        finally { try { await fixture.Dev.CloseAndDrainAsync(); } finally { await reader.Lifetime.DisposeAsync(); } }
+    }
+
+    [AvaloniaFact]
     public async Task Build_stream_publication_coalesces_bursts_without_rebinding_unrelated_project_rows()
     {
         // The original engine's presentation callbacks, real Page/Dev source state and
@@ -421,8 +503,14 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
 
     private static void AssertWorkbenchEditActionsInsideViewport(Control root)
     {
-        foreach (var id in new[] { "dev-preview-edit", "dev-apply-edit", "dev-save-reviewed" })
+        foreach (var id in new[] { "dev-preview-edit", "dev-save-reviewed" })
             AssertWorkbenchControlInsideViewport(root, WorkbenchControl<Button>(root, id));
+        foreach (var id in new[] { "dev-apply-edit", "dev-revert-pass" })
+        {
+            var action = WorkbenchControl<Button>(root, id);
+            if (action.IsHitTestVisible) AssertWorkbenchControlInsideViewport(root, action);
+            else Assert.False(action.IsEffectivelyVisible && action.GetVisualAncestors().Contains(root), id);
+        }
     }
 
     private static void AssertWorkbenchControlInsideViewport(Control root, Control control)
@@ -459,10 +547,10 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
     private static T WorkbenchControl<T>(Control root, string id) where T : Control => Assert.Single(
         global::Haven.Desktop.Tests.AuthoredCuiControls.Enumerate(root).OfType<T>(), control => control.Name == id || AutomationProperties.GetAutomationId(control) == id);
 
-    private sealed class WorkbenchPresentationTheme(string name) : ICuiThemePreferenceSource
+    private sealed class WorkbenchPresentationTheme(string name, CuiAppearance appearance = CuiAppearance.Dark) : ICuiThemePreferenceSource
     {
         public CuiThemePreferenceSnapshot Current { get; } = new(name, 1, "build-renderer-component", true,
-            CuiAccessibilitySettings.Default, CuiAppearance.Dark);
+            CuiAccessibilitySettings.Default, appearance);
         public event EventHandler? Changed { add { } remove { } }
     }
 
@@ -1082,12 +1170,62 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
             Assert.True(page.TryGetValue("DraftText", out var draft));
             Assert.Equal(saved.Replace("A &amp; B", "Changed &apos;quoted&apos; &amp; &lt; x", StringComparison.Ordinal), draft);
             Assert.True(page.HasUnsavedWork); Assert.True(page.IsActionAvailable("dev.undo-source-edit"));
-            Assert.False(page.IsActionAvailable("dev.apply-edit")); Assert.Empty(Rows("CuiInspectableProperties"));
+            Assert.False(page.IsActionAvailable("dev.apply-edit"));
+            var updatedProperty = Assert.Single(Rows("CuiInspectableProperties"), row => Label(row) == "text — text");
+            Assert.NotEqual(oldPropertyKey, Key(updatedProperty));
+            Assert.True(page.TryGetValue("CuiPropertyDraftValue", out value)); Assert.Equal("Changed 'quoted' & < x", value);
             await Assert.ThrowsAsync<InvalidOperationException>(() => page.DispatchAsync("dev.select-cui-property", oldPropertyKey, OriginalTestBodyToken).AsTask());
             await page.DispatchAsync("dev.undo-source-edit", null, OriginalTestBodyToken);
             Assert.True(page.TryGetValue("DraftText", out draft)); Assert.Equal(saved, draft);
             Assert.False(page.HasUnsavedWork); Assert.False(page.IsActionAvailable("dev.apply-edit"));
             Assert.Equal(reads, f.Tools.ReadCalls); Assert.Equal(preparations, f.Owner.PrepareCalls);
+            Assert.Equal(saved, f.Tools.TextValue); Assert.Equal(0, f.Tools.WriteCalls); Assert.Equal(0, f.Tools.ProcessCalls);
+        }
+        finally
+        {
+            try { if (page is not null) await page.CloseAndDrainAsync(); }
+            finally { try { await f.Dev.CloseAndDrainAsync(); } finally { await reader.Lifetime.DisposeAsync(); } }
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Cui_property_inspector_changes_only_the_opaque_background_literal_of_the_named_live_button()
+    {
+        Assert.SkipWhen(!OperatingSystem.IsLinux(), "The genuine optional Home/Files reader fixture requires Linux; other platforms need their owning graph.");
+        var f = await Fixture.CreateAsync(); var reader = await ActualOptionalReaderFixture();
+        DeveloperProjectWorkbenchPage? page = null;
+        try
+        {
+            const string saved = "<Cui>\r\n<!-- keep this comment -->\r\n<Page><Button id='dev-heading-new' Content='New project' Background='#F6D47A' AccentRole='Primary' /><Button id='theme-button' Background='{Resource CuiAccentBrush}' /></Page>\r\n</Cui>";
+            f.Tools.TextValue = saved; page = await SearchPublicationPage(f, reader.Owner);
+            page.TrySetValue("SourcePath", "DeveloperLanding.cui"); await page.DispatchAsync("dev.open-source", null, OriginalTestBodyToken);
+            object[] Rows(string binding)
+            {
+                Assert.True(page.TryGetValue(binding, out var value)); return Assert.IsAssignableFrom<System.Collections.IEnumerable>(value).Cast<object>().ToArray();
+            }
+            string Key(object row) => Assert.IsType<string>(row.GetType().GetProperty("SelectionKey")!.GetValue(row));
+            string Label(object row) => Assert.IsType<string>(row.GetType().GetProperty("Label")!.GetValue(row));
+            bool CanSelect(object row) => Assert.IsType<bool>(row.GetType().GetProperty("CanSelect")!.GetValue(row));
+            await page.DispatchAsync("dev.analyze-cui-draft", null, OriginalTestBodyToken);
+            var component = Assert.Single(Rows("CuiDraftOutline"), row => Label(row).Trim() == "dev-heading-new — Button");
+            await page.DispatchAsync("dev.go-to-cui-element", Key(component), OriginalTestBodyToken);
+            var background = Assert.Single(Rows("CuiInspectableProperties"), row => Label(row) == "Background — brush");
+            Assert.True(CanSelect(background));
+            await page.DispatchAsync("dev.select-cui-property", Key(background), OriginalTestBodyToken);
+            Assert.True(page.TryGetValue("CuiPropertyDraftValue", out var value)); Assert.Equal("#F6D47A", value);
+            page.TrySetValue("CuiPropertyDraftValue", "#7CE7BA");
+            Assert.True(page.IsActionAvailable("dev.change-cui-property"));
+            await page.DispatchAsync("dev.change-cui-property", null, OriginalTestBodyToken);
+            Assert.True(page.TryGetValue("DraftText", out var draft));
+            Assert.Equal(saved.Replace("#F6D47A", "#7CE7BA", StringComparison.Ordinal), draft);
+            Assert.True(page.HasUnsavedWork);
+            // The theme-resource button keeps its brush meaning in source: it is listed but not selectable.
+            await page.DispatchAsync("dev.analyze-cui-draft", null, OriginalTestBodyToken);
+            var themeButton = Assert.Single(Rows("CuiDraftOutline"), row => Label(row).Trim() == "theme-button — Button");
+            await page.DispatchAsync("dev.go-to-cui-element", Key(themeButton), OriginalTestBodyToken);
+            var themed = Assert.Single(Rows("CuiInspectableProperties"), row => Label(row) == "Background — brush");
+            Assert.False(CanSelect(themed)); Assert.Contains("code-defined", Assert.IsType<string>(themed.GetType().GetProperty("Details")!.GetValue(themed)!));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => page.DispatchAsync("dev.select-cui-property", Key(themed), OriginalTestBodyToken).AsTask());
             Assert.Equal(saved, f.Tools.TextValue); Assert.Equal(0, f.Tools.WriteCalls); Assert.Equal(0, f.Tools.ProcessCalls);
         }
         finally
@@ -1196,10 +1334,121 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
         }
     }
 
+    [AvaloniaFact]
+    public async Task Duplicate_visible_Haven_source_row_while_the_original_read_is_pending_does_not_fault_retirement()
+    {
+        Assert.SkipWhen(!OperatingSystem.IsLinux(), "The genuine Home/Files fixture requires Linux.");
+        var token = TestContext.Current.CancellationToken;
+        var f = await Fixture.CreateAsync();
+        var reader = await ActualOptionalReaderFixture(true);
+        DeveloperProjectWorkbenchPage? page = null;
+        try
+        {
+            const string saved = "<Cui><Page id='page' /></Cui>";
+            var project = Assert.IsType<DeveloperResolvedProject>(reader.Saved);
+            await File.WriteAllTextAsync(Path.Combine(project.Root.Location, "Main.cui"), saved, token);
+            page = await ManualFileNavigationPage(f, reader, componentReadiness: new PreviewComponentReadiness());
+            var routed = 0;
+            page.BindHavenSourceDocuments("Main.cui", (_, _, _) => { routed++; return false; }, null);
+            await page.ActivateAsync(token);
+            var tree = page.DispatchAsync("dev.tree", null, token).AsTask();
+            await reader.AcceptRead(tree);
+            await tree;
+
+            var key = new DeveloperProjectTreeEntry("Main.cui", false, null).SelectionKey;
+            var original = page.DispatchAsync("dev.open-project-entry", key, token).AsTask();
+            Assert.False(original.IsCompleted);
+            await page.DispatchAsync("dev.open-project-entry", key, token);
+            Assert.Throws<InvalidOperationException>((Action)(() =>
+            {
+                _ = page.DispatchAsync("dev.open-project-entry", "file:never-captured.cui", token);
+            }));
+            await reader.AcceptRead(original);
+            await original;
+            Assert.Equal(0, routed); // This tab's own source read stays on its existing canonical route.
+            Assert.True(page.TryGetValue("DraftText", out var draft));
+            Assert.Equal(saved, draft);
+            await page.CloseAndDrainAsync();
+        }
+        finally
+        {
+            try { if (page is not null) await page.CloseAndDrainAsync(); }
+            finally { try { await f.Dev.CloseAndDrainAsync(); } finally { await reader.Lifetime.DisposeAsync(); } }
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Haven_file_workbench_views_keep_separate_drafts_and_request_the_other_haven_tab()
+    {
+        Assert.SkipWhen(!OperatingSystem.IsLinux(), "The genuine Home/Files fixture requires Linux.");
+        var token = TestContext.Current.CancellationToken;
+        var f = await Fixture.CreateAsync(); var reader = await ActualOptionalReaderFixture(true);
+        DeveloperProjectWorkbenchPage? first = null, second = null;
+        try
+        {
+            const string saved = "<Cui><Page><Text text='saved body' /></Page></Cui>";
+            var project = Assert.IsType<DeveloperResolvedProject>(reader.Saved);
+            await File.WriteAllTextAsync(Path.Combine(project.Root.Location, "Main.cui"), saved, token);
+            await File.WriteAllTextAsync(Path.Combine(project.Root.Location, "Other.cui"), saved, token);
+            first = await ManualFileNavigationPage(f, reader, componentReadiness: new PreviewComponentReadiness());
+            second = await ManualFileNavigationPage(f, reader, componentReadiness: new PreviewComponentReadiness(), reuseOriginalDev: true);
+            var requested = new List<string>();
+            var admit = false;
+            bool Queue(DeveloperProjectReference project, string path, Task settlement)
+            {
+                Assert.NotEqual(Guid.Empty, project.ProjectId);
+                Assert.NotSame(Task.CompletedTask, settlement);
+                requested.Add(path);
+                return admit;
+            }
+            first.BindHavenSourceDocuments("Main.cui", Queue, null);
+            second.BindHavenSourceDocuments("Other.cui", Queue, null);
+            await first.ActivateAsync(token); await second.ActivateAsync(token);
+            Assert.True(first.TrySetValue("SourcePath", "Main.cui"));
+            var openFirst = first.DispatchAsync("dev.open-source", null, token).AsTask();
+            await reader.AcceptRead(openFirst); await openFirst;
+            Assert.True(second.TrySetValue("SourcePath", "Other.cui"));
+            var openSecond = second.DispatchAsync("dev.open-source", null, token).AsTask();
+            await reader.AcceptRead(openSecond); await openSecond;
+            Assert.True(first.TryGetValue("LayoutShowLegacySourceTabs", out var firstStrip));
+            Assert.True(second.TryGetValue("LayoutShowLegacySourceTabs", out var secondStrip));
+            Assert.Equal(false, firstStrip); Assert.Equal(false, secondStrip);
+            var firstTab = Assert.Single(NativeSourceTabs(first));
+            var secondTab = Assert.Single(NativeSourceTabs(second));
+            const string edited = "<Cui><Page><Text text='unsaved body' /></Page></Cui>";
+            Assert.True(first.TrySetValue("DraftText", edited));
+            Assert.True(first.HasUnsavedWork);
+            Assert.True(first.TrySetValue("SourcePath", "Other.cui"));
+            await first.DispatchAsync("dev.open-source", null, token);
+            Assert.True(first.TryGetValue("Status", out var refused));
+            Assert.Contains("Could not open Other.cui", Assert.IsType<string>(refused));
+            Assert.True(first.TryGetValue("DraftText", out var refusedDraft));
+            Assert.Equal(edited, refusedDraft);
+            admit = true;
+            await first.DispatchAsync("dev.open-source", null, token);
+            Assert.Equal(new[] { "Other.cui", "Other.cui" }, requested);
+            Assert.Same(firstTab, Assert.Single(NativeSourceTabs(first)));
+            Assert.Same(secondTab, Assert.Single(NativeSourceTabs(second)));
+            Assert.True(first.TryGetValue("DraftText", out var firstDraft)); Assert.Equal(edited, firstDraft);
+            Assert.True(second.TryGetValue("DraftText", out var secondDraft)); Assert.Equal(saved, secondDraft);
+            Assert.Equal(0, f.Tools.WriteCalls); Assert.Equal(0, f.Tools.ProcessCalls);
+        }
+        finally
+        {
+            try
+            {
+                if (second is not null) await second.CloseAndDrainAsync();
+                if (first is not null) await first.CloseAndDrainAsync();
+            }
+            finally { try { await f.Dev.CloseAndDrainAsync(); } finally { await reader.Lifetime.DisposeAsync(); } }
+        }
+    }
+
     [AvaloniaTheory]
-    [InlineData("Glow")]
-    [InlineData("Professional")]
-    public async Task Native_static_CUI_preview_retains_last_valid_scene_without_source_effects(string themeName)
+    [InlineData("Glow", CuiAppearance.Dark)]
+    [InlineData("Professional", CuiAppearance.Dark)]
+    [InlineData("Professional", CuiAppearance.Bright)]
+    public async Task Native_static_CUI_preview_retains_last_valid_scene_without_source_effects(string themeName, CuiAppearance appearance)
     {
         // Keep the test body's token before native layout pumps the dispatcher. Later work
         // continues through this captured owner, never a transient ambient TestContext.
@@ -1207,7 +1456,7 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
         Assert.SkipWhen(!OperatingSystem.IsLinux(), "The genuine optional Home/Files reader fixture requires Linux; other platforms need their owning graph.");
         var f = await Fixture.CreateAsync(); var reader = await ActualOptionalReaderFixture();
         DeveloperProjectWorkbenchPage? page = null; Window? window = null;
-        using var theme = new CuiThemePreferenceContext(new WorkbenchPresentationTheme(themeName));
+        using var theme = new CuiThemePreferenceContext(new WorkbenchPresentationTheme(themeName, appearance));
         try
         {
             const string saved = "<Cui><Page><Container Type='Vertical Stack'><Text text='compiled &amp; literal' /></Container></Page></Cui>";
@@ -1219,20 +1468,55 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
             await page.ActivateAsync(token);
             window = new Window { Width = 1440, Height = 900, Content = page }; window.Show();
             window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            bool Mounted(Control item) => item.IsEffectivelyVisible && item.GetVisualAncestors().Contains(window);
+            var explorer = WorkbenchControl<Control>(page, "dev-explorer-section");
+            var explorerToolbar = WorkbenchControl<Control>(page, "dev-explorer-toolbar");
+            var search = WorkbenchControl<Button>(page, "dev-explorer-search-toggle");
+            var create = WorkbenchControl<Button>(page, "dev-explorer-new-file-toggle");
+            Assert.Contains(explorerToolbar, search.GetVisualAncestors());
+            Assert.Contains(explorerToolbar, create.GetVisualAncestors());
+            await page.DispatchAsync("dev.layout.explorer-search", null, token);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            Assert.Contains(explorer, WorkbenchControl<Control>(page, "dev-explorer-search-inline").GetVisualAncestors());
+            Assert.True(WorkbenchControl<Control>(page, "dev-explorer-search-inline").IsEffectivelyVisible);
+            Assert.True(Mounted(WorkbenchControl<Control>(page, "dev-file-navigation-query")));
+            Assert.False(Mounted(WorkbenchControl<Control>(page, "dev-search-query")));
+            await page.DispatchAsync("dev.layout.search-contents", null, token);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            Assert.False(Mounted(WorkbenchControl<Control>(page, "dev-file-navigation-query")));
+            Assert.True(Mounted(WorkbenchControl<Control>(page, "dev-search-query")));
+            Assert.True(WorkbenchControl<Control>(page, "dev-source-path").IsEffectivelyVisible);
+            await page.DispatchAsync("dev.layout.explorer-create", null, token);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            Assert.Contains(explorer, WorkbenchControl<Control>(page, "dev-explorer-new-file-inline").GetVisualAncestors());
+            Assert.True(WorkbenchControl<Control>(page, "dev-explorer-new-file-inline").IsEffectivelyVisible);
+            Assert.Contains(explorer, WorkbenchControl<Button>(page, "dev-create-new-source-file").GetVisualAncestors());
+            Assert.DoesNotContain(explorer.GetVisualDescendants(), visual =>
+                (visual as StyledElement)?.Name is "dev-new-file-source" or "dev-review-new-source-file");
+            Assert.True(WorkbenchControl<Control>(page, "dev-source-path").IsEffectivelyVisible);
+            Assert.True(WorkbenchControl<Control>(page, "dev-editor-section").IsEffectivelyVisible);
+            await page.DispatchAsync("dev.layout.explorer-create", null, token);
             page.TrySetValue("SourcePath", "Main.cui"); await page.DispatchAsync("dev.open-source", null, token);
             window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
-            Assert.True(page.TryGetValue("LayoutPreviewVisible", out var automaticPreview)); Assert.True(Assert.IsType<bool>(automaticPreview));
-            Assert.True(page.TryGetValue("LayoutMainColumns", out var columns)); Assert.Equal("214 1fr 300", columns);
+            Assert.True(page.TryGetValue("LayoutPreviewVisible", out var automaticPreview)); Assert.False(Assert.IsType<bool>(automaticPreview));
+            Assert.True(page.TryGetValue("LayoutMainColumns", out var columns)); Assert.Equal("232 1fr", columns);
             var editor = SearchPublicationField("_editor").GetValue(page);
             var selection = SearchPublicationField("_editorTextSelection").GetValue(page);
             var nativeEditor = WorkbenchControl<TextBox>(page, "dev-code-editor");
+            Assert.IsType<Haven.Desktop.Views.Pages.Games.GamesCodeEditor>(nativeEditor);
             Assert.True(nativeEditor.TryFindResource("CuiEffectiveThemeName", out var effectiveTheme)); Assert.Equal(themeName, effectiveTheme);
             Assert.True(nativeEditor.TryFindResource("CuiWorkspaceBrush", out var workspaceBrush));
             window.Background = Assert.IsAssignableFrom<IBrush>(workspaceBrush);
+            var outline = WorkbenchControl<Control>(page, "dev-explorer-outline");
+            Assert.Contains(explorer, outline.GetVisualAncestors());
+            Assert.True(outline.IsEffectivelyVisible);
+            await page.DispatchAsync("dev.analyze-cui-draft", null, token);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            Assert.Contains(outline.GetVisualDescendants().OfType<Button>(), button => (button.Content as string)?.Contains("Text") == true);
             var selectedTab = Assert.Single(NativeSourceTabs(page));
             var reads = f.Tools.ReadCalls; var preparations = f.Owner.PrepareCalls;
             var slot = Assert.IsType<ContentControl>(SearchPublicationField("_cuiPreviewSlot").GetValue(page));
-            await page.DispatchAsync("dev.preview-cui-draft", null, token);
+            await page.DispatchAsync("dev.layout.preview", null, token);
             var host = Assert.IsType<CuiSceneHost>(slot.Content);
             Assert.False(host.IsHitTestVisible); Assert.Equal(CuiSceneAvailabilityState.Ready, host.Availability!.State);
             Assert.Contains(Assert.IsAssignableFrom<Control>(host.Content).GetVisualDescendants().OfType<TextBlock>(), value => value.Text == "compiled & literal");
@@ -1262,6 +1546,15 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
                 }
                 var stateEditor = SearchPublicationField("_editor").GetValue(page);
                 var stateSelection = SearchPublicationField("_editorTextSelection").GetValue(page);
+                void CaptureMode(string mode, Size size)
+                {
+                    if (state != "current") return;
+                    var target = Environment.GetEnvironmentVariable("HAVEN_VISUAL_CAPTURE_DIR");
+                    if (string.IsNullOrWhiteSpace(target)) return;
+                    Directory.CreateDirectory(target);
+                    using var frame = window.CaptureRenderedFrame(); Assert.NotNull(frame);
+                    frame.Save(Path.Combine(target, $"build-v3-{mode}-{themeName}-{appearance}-{size.Width:0}x{size.Height:0}.png"));
+                }
                 foreach (var size in new[] { new Size(1440, 900), new Size(720, 650) })
                 {
                     window.Width = size.Width; window.Height = size.Height;
@@ -1272,17 +1565,47 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
                     AssertWorkbenchControlInsideViewport(page, nativeEditor);
                     AssertWorkbenchEditActionsInsideViewport(page);
                     Assert.True(page.TryGetValue("LayoutMainColumns", out columns));
-                    Assert.Equal(size.Width >= 1180 ? "214 1fr 300" : "1fr", columns);
-                    Assert.Equal(size.Width >= 1180, WorkbenchControl<Control>(page, "dev-cui-designer-section").IsEffectivelyVisible);
-                    if (size.Width < 1180)
+                    Assert.Equal(size.Width >= 800 ? "232 1fr" : "1fr", columns);
+                    Assert.False(page.TryGetValue("LayoutPreviewVisible", out var draftTools) && Assert.IsType<bool>(draftTools));
+                    CaptureMode("code", size);
+                    await page.DispatchAsync("dev.layout.split", null, token);
+                    window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                    Assert.Same(nativeEditor, WorkbenchControl<TextBox>(page, "dev-code-editor"));
+                    Assert.Equal(expectedDraft, nativeEditor.Text);
+                    var splitTest = WorkbenchControl<Control>(page, "dev-test-section");
+                    var splitEditor = WorkbenchControl<Control>(page, "dev-editor-section");
+                    AssertWorkbenchControlInsideViewport(page, splitTest);
+                    AssertWorkbenchControlInsideViewport(page, nativeEditor);
+                    var testTopLeft = splitTest.TranslatePoint(default, page)!.Value;
+                    var editorTopLeft = splitEditor.TranslatePoint(default, page)!.Value;
+                    if (size.Width == 720)
                     {
-                        var previewAction = WorkbenchControl<Button>(page, "dev-view-preview");
-                        AssertWorkbenchControlInsideViewport(page, previewAction); Assert.True(previewAction.IsEffectivelyEnabled);
-                        await page.DispatchAsync("dev.layout.preview", null, token);
-                        window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
-                        Assert.False(WorkbenchControl<Control>(page, "dev-editor-section").IsVisible);
-                        Assert.DoesNotContain(nativeEditor.GetVisualAncestors(), ancestor => ReferenceEquals(ancestor, page));
+                        Assert.True(testTopLeft.Y + 1 >= editorTopLeft.Y + splitEditor.Bounds.Height);
+                        Assert.True(nativeEditor.Bounds.Width > 600, "Code must not be squeezed into half the compact viewport.");
                     }
+                    else
+                    {
+                        Assert.True(testTopLeft.X + 1 >= editorTopLeft.X + splitEditor.Bounds.Width);
+                        Assert.True(splitEditor.Bounds.Width > splitTest.Bounds.Width, "Side-by-side editing must prioritise the code pane.");
+                    }
+                    CaptureMode("split", size);
+                    await page.DispatchAsync("dev.layout.test", null, token);
+                    window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                    AssertWorkbenchControlInsideViewport(page, WorkbenchControl<Control>(page, "dev-test-section"));
+                    Assert.True(page.TryGetValue("LayoutEditorVisible", out var editorVisible));
+                    Assert.False(Assert.IsType<bool>(editorVisible));
+                    Assert.Contains(WorkbenchControl<Control>(page, "dev-test-section").GetVisualDescendants().OfType<TextBlock>(),
+                        text => text.Text == "No Test surface connected");
+                    var staticShortcut = WorkbenchControl<Button>(page, "dev-test-open-static-cui");
+                    AssertWorkbenchControlInsideViewport(page, staticShortcut);
+                    CaptureMode("test", size);
+                    // Visual is a first-class toolbar mode, not hidden under Tools.
+                    var previewAction = WorkbenchControl<Button>(page, "dev-view-preview");
+                    AssertWorkbenchControlInsideViewport(page, previewAction);
+                    Assert.True(previewAction.IsEffectivelyEnabled);
+                    Assert.Equal("Visual", previewAction.Content);
+                    previewAction.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                    window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
                     var preview = WorkbenchControl<Control>(page, "dev-cui-designer-section");
                     var update = WorkbenchControl<Button>(page, "dev-preview-cui-draft");
                     update.BringIntoView(); window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
@@ -1291,10 +1614,20 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
                     AssertWorkbenchControlInsideViewport(preview, update);
                     AssertWorkbenchControlInsideViewport(preview, slot);
                     AssertWorkbenchControlInsideViewport(page, WorkbenchControl<Button>(page, "dev-view-code"));
+                    var details = WorkbenchControl<Control>(page, "dev-static-preview-details");
+                    var detailsToggle = WorkbenchControl<Button>(page, "dev-preview-toggle-details");
+                    Assert.False(details.IsEffectivelyVisible);
+                    AssertWorkbenchControlInsideViewport(preview, detailsToggle);
+                    detailsToggle.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                    window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                    Assert.True(details.IsEffectivelyVisible);
                     var previewStatus = Assert.Single(preview.GetVisualDescendants().OfType<TextBlock>(),
                         value => AutomationProperties.GetName(value) == "Preview status");
                     AssertWorkbenchControlInsideViewport(preview, previewStatus);
                     AssertPreviewEvidence(Assert.IsType<string>(previewStatus.Text), current: state == "current");
+                    detailsToggle.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                    window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                    Assert.False(details.IsEffectivelyVisible);
                     Assert.Same(host, slot.Content); Assert.Same(previewObservation, SearchPublicationField("_cuiPreviewLastValid").GetValue(page));
                     Assert.Same(selectedTab, Assert.Single(NativeSourceTabs(page)));
                     Assert.Same(stateEditor, SearchPublicationField("_editor").GetValue(page));
@@ -1418,6 +1751,7 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
                 item => ((string)item.GetType().GetProperty("Label")!.GetValue(item)!).Contains("box — Container", StringComparison.Ordinal));
             var key = Assert.IsType<string>(row.GetType().GetProperty("SelectionKey")!.GetValue(row));
             await page.DispatchAsync("dev.go-to-cui-element", key, OriginalTestBodyToken);
+            await page.DispatchAsync("dev.layout.preview", null, OriginalTestBodyToken);
             page.TrySetValue("CuiNewTextId", "kept");
             await page.DispatchAsync("dev.add-cui-text-child", null, OriginalTestBodyToken);
             Assert.True(page.TryGetValue("DraftText", out var unchanged)); Assert.Equal(saved, unchanged);
@@ -1431,7 +1765,9 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
             Assert.True(page.IsActionAvailable("dev.undo-source-edit")); Assert.False(page.IsActionAvailable("dev.apply-edit"));
             // Actual compiler/artifact/scene; readiness is controlled for this component,
             // without claiming a native frame or replacing any source permission owner.
-            await page.DispatchAsync("dev.preview-cui-draft", null, OriginalTestBodyToken);
+            Assert.True(page.TryGetValue("CuiInspectorHeading", out var selected));
+            Assert.Equal("Text #new-child", selected);
+            Assert.True(page.TryGetValue("CuiDraftPreviewBadge", out var badge)); Assert.Equal("Current", badge);
             var slot = Assert.IsType<ContentControl>(SearchPublicationField("_cuiPreviewSlot").GetValue(page));
             var preview = Assert.IsType<CuiSceneHost>(slot.Content);
             Assert.Contains(Assert.IsAssignableFrom<Control>(preview.Content).GetVisualDescendants().OfType<TextBlock>(), node => node.Name == "new-child" && node.Text == value);
@@ -1557,6 +1893,63 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
         {
             if (HoldNext) { HoldNext = false; Entered.TrySetResult(); await Release.Task.WaitAsync(token); }
             return new(CuiSceneAvailabilityState.Ready, "TEST_COMPONENT_ONLY", "Controlled component readiness; no native frame or authority witness.");
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Admitted_project_tree_renders_actual_file_while_inline_create_is_open()
+    {
+        Assert.SkipWhen(!OperatingSystem.IsLinux(), "The Home/Files read-admission fixture requires Linux.");
+        var fixture = await Fixture.CreateAsync();
+        var reader = await ActualOptionalReaderFixture(canonicalSavedProject: true);
+        var token = OriginalTestBodyToken;
+        var nested = Directory.CreateDirectory(Path.Combine(reader.Saved!.Root.Location, "src", "components"));
+        await File.WriteAllTextAsync(Path.Combine(nested.FullName, "App.cui"), "<Cui><Page /></Cui>", token);
+        DeveloperProjectWorkbenchPage? page = null;
+        Window? window = null;
+        try
+        {
+            page = await ManualFileNavigationPage(fixture, reader, componentReadiness: new PreviewComponentReadiness());
+            window = new Window { Width = 1100, Height = 760, Content = page };
+            window.Show();
+            await page.ActivateAsync(token);
+            var refresh = page.DispatchAsync("dev.tree", null, token).AsTask();
+            await reader.AcceptRead(refresh);
+            await refresh;
+            await page.DispatchAsync("dev.layout.explorer-create", null, token);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            var explorer = WorkbenchControl<Control>(page, "dev-explorer-section");
+            var row = Assert.Single(explorer.GetVisualDescendants().OfType<Button>(), button =>
+                AutomationProperties.GetName(button) == "seed.txt, open source");
+            Assert.True(row.IsEffectivelyVisible);
+            Assert.True(row.IsEffectivelyEnabled);
+            Assert.Contains(row.GetVisualDescendants().OfType<TextBlock>(), label => label.Text?.Trim() == "seed.txt");
+            Assert.True(WorkbenchControl<Control>(page, "dev-explorer-new-file-inline").IsEffectivelyVisible);
+            bool Has(string accessibleName) => explorer.GetVisualDescendants().OfType<Button>().Any(button =>
+                AutomationProperties.GetName(button) == accessibleName && button.IsEffectivelyVisible);
+            Assert.True(Has("src, collapse folder"));
+            Assert.True(Has("src/components, collapse folder"));
+            Assert.True(Has("src/components/App.cui, open source"));
+            await page.DispatchAsync("dev.open-project-entry", "folder:src", token);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            Assert.True(Has("src, expand folder"));
+            Assert.False(Has("src/components/App.cui, open source"));
+            Assert.True(Has("seed.txt, open source"));
+            await page.DispatchAsync("dev.open-project-entry", "folder:src", token);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            Assert.True(Has("src/components/App.cui, open source"));
+            Assert.True(page.TrySetValue("FileNavigationQuery", "App.cui"));
+            // Deliberately do not approve another Home request: this function works
+            // only from the already published manifest on this registered project.
+            await page.DispatchAsync("dev.find-project-file", null, token).AsTask().WaitAsync(TimeSpan.FromSeconds(3), token);
+            Assert.True(page.TryGetValue("FileNavigationStatus", out var status));
+            Assert.Equal("1 file found.", status);
+        }
+        finally
+        {
+            if (window is not null) { window.Content = null; window.Close(); }
+            try { if (page is not null) await page.CloseAndDrainAsync(); }
+            finally { try { await fixture.Dev.CloseAndDrainAsync(); } finally { await reader.Lifetime.DisposeAsync(); } }
         }
     }
 
@@ -1768,6 +2161,57 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
             var manual = seed.GetType().GetField("Manual")!.GetValue(seed)!;
             Assert.Equal("preserved unsaved draft", manual.GetType().GetProperty("Draft")!.GetValue(manual));
             Assert.Equal(0, f.Tools.ReadCalls); Assert.Equal(0, f.Tools.WriteCalls);
+        }
+        finally
+        {
+            try { if (page is not null) await page.CloseAndDrainAsync(); }
+            finally { try { await f.Dev.CloseAndDrainAsync(); } finally { await reader.Lifetime.DisposeAsync(); } }
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Repeated_current_Find_File_activation_does_not_fault_the_original_Haven_read_or_retirement()
+    {
+        Assert.SkipWhen(!OperatingSystem.IsLinux(), "The genuine Home/Files fixture requires Linux.");
+        var token = TestContext.Current.CancellationToken;
+        var f = await Fixture.CreateAsync();
+        var reader = await ActualOptionalReaderFixture(true);
+        DeveloperProjectWorkbenchPage? page = null;
+        try
+        {
+            const string path = "FindFileNativeProbe.cui";
+            const string saved = "<Cui><Page id='fixture' /></Cui>";
+            var project = Assert.IsType<DeveloperResolvedProject>(reader.Saved);
+            await File.WriteAllTextAsync(Path.Combine(project.Root.Location, path), saved, token);
+            page = await ManualFileNavigationPage(f, reader, componentReadiness: new PreviewComponentReadiness());
+            var routed = 0;
+            page.BindHavenSourceDocuments(path, (_, _, _) => { routed++; return false; }, null);
+            await page.ActivateAsync(token);
+            page.TrySetValue("FileNavigationQuery", path);
+            var find = page.DispatchAsync("dev.find-project-file", null, token).AsTask();
+            await reader.AcceptRead(find); await find;
+            Assert.True(page.TryGetValue("FileNavigationMatches", out var value));
+            var row = Assert.Single(Assert.IsAssignableFrom<System.Collections.IEnumerable>(value).Cast<object>());
+            var key = Assert.IsType<string>(row.GetType().GetProperty("SelectionKey")!.GetValue(row));
+            var original = page.DispatchAsync("dev.open-file-navigation-result", key, token).AsTask();
+            try
+            {
+                await reader.ObserveRead(original);
+                Assert.False(original.IsCompleted);
+                await page.DispatchAsync("dev.open-file-navigation-result", key, token);
+                Assert.Throws<InvalidOperationException>((Action)(() =>
+                {
+                    _ = page.DispatchAsync("dev.open-file-navigation-result", "expired:0", token);
+                }));
+            }
+            finally
+            {
+                await reader.AcceptRead(original); await original;
+            }
+            Assert.Equal(0, routed);
+            Assert.True(page.TryGetValue("DraftText", out var draft)); Assert.Equal(saved, draft);
+            Assert.Single(NativeSourceTabs(page));
+            await page.CloseAndDrainAsync();
         }
         finally
         {
@@ -2040,10 +2484,13 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
     }
 
     private static async Task<DeveloperProjectWorkbenchPage> ManualFileNavigationPage(Fixture fixture, ActualReaderFixture reader,
-        bool configureMetadata = false, ICuiSceneReadiness? componentReadiness = null)
+        bool configureMetadata = false, ICuiSceneReadiness? componentReadiness = null, bool reuseOriginalDev = false)
     {
-        await fixture.Dev.CloseAndDrainAsync();
-        fixture.Dev = new(reader.SavedStore!, new(fixture.ConversationSource, fixture.Containers), fixture.Tasks, fixture.Owner, new(fixture.Tools));
+        if (!reuseOriginalDev)
+        {
+            await fixture.Dev.CloseAndDrainAsync();
+            fixture.Dev = new(reader.SavedStore!, new(fixture.ConversationSource, fixture.Containers), fixture.Tasks, fixture.Owner, new(fixture.Tools));
+        }
         Func<DeveloperResolvedProject, string, CancellationToken, Task<DeveloperOperationResult<DeveloperCodeDocument>>> unused =
             (_, _, _) => throw new InvalidOperationException("Manual navigation must use the genuine Home/Files reader, not Task document identity.");
         var constructor = typeof(DeveloperProjectWorkbenchPage).GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic)

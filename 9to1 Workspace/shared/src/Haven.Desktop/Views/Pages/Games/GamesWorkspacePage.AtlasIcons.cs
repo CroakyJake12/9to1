@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using CakeOS.Cui.Runtime;
+using Haven.UI;
 
 namespace Haven.Desktop.Views.Pages.Games;
 
@@ -14,10 +15,13 @@ internal sealed partial class GamesWorkspacePage
         return registry;
     }
 
-    // Direct native drawing translation of the seven fixed GamesAtlas SVGs.
-    // No arbitrary URI/file access and no relaxation of the strict packaged SVG resolver.
+    // Direct native drawing translation of the fixed GamesAtlas SVGs plus the shared
+    // canonical vector catalog. No arbitrary URI/file access and no relaxation of the
+    // strict packaged SVG resolver.
     private static IImage? ResolveGamesAtlasIcon(string source, Control target)
     {
+        if (source.StartsWith("icon:", StringComparison.Ordinal))
+            return ResolveCatalogIcon(source[5..], target);
         Geometry[]? shapes = source switch
         {
             "avares://Haven/Assets/GamesAtlas/2d.svg" => [StreamGeometry.Parse("M12 3v18"), StreamGeometry.Parse("M3 12h18"), new RectangleGeometry(new Rect(3, 3, 18, 18), 2, 2)],
@@ -36,5 +40,55 @@ internal sealed partial class GamesWorkspacePage
         var pen = new Pen(brush, 1.75, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
         foreach (var shape in shapes) group.Children.Add(new GeometryDrawing { Geometry = shape, Pen = pen });
         return new DrawingImage(group) { Viewbox = new Rect(0, 0, 24, 24) };
+    }
+
+    /// <summary>Shared canonical 24×24 outline geometry used by every 9to1 icon surface.</summary>
+    private static IImage? ResolveCatalogIcon(string key, Control target)
+    {
+        if (string.IsNullOrWhiteSpace(key) || key.Length > 64) return null;
+        foreach (var character in key)
+            if (!char.IsAsciiLetterOrDigit(character) && character != '-') return null;
+        if (!target.TryFindResource("CuiTextBrush", out var brushResource) || brushResource is not IBrush brush)
+            return null;
+        var sourceGeometry = HavenIconCatalog.Resolve(key);
+        var geometry = new StreamGeometry();
+        using (var writer = geometry.Open())
+        {
+            writer.SetFillRule(sourceGeometry.Path.FillRule == HavenFillRule.NonZero ? FillRule.NonZero : FillRule.EvenOdd);
+            foreach (var figure in sourceGeometry.Path.Figures)
+            {
+                writer.BeginFigure(new Point(figure.Start.X, figure.Start.Y), false);
+                foreach (var segment in figure.Segments)
+                {
+                    switch (segment)
+                    {
+                        case HavenLineSegment line:
+                            writer.LineTo(new Point(line.End.X, line.End.Y), true); break;
+                        case HavenQuadraticBezierSegment quadratic:
+                            writer.QuadraticBezierTo(new Point(quadratic.Control.X, quadratic.Control.Y),
+                                new Point(quadratic.End.X, quadratic.End.Y), true); break;
+                        case HavenCubicBezierSegment cubic:
+                            writer.CubicBezierTo(new Point(cubic.Control1.X, cubic.Control1.Y),
+                                new Point(cubic.Control2.X, cubic.Control2.Y),
+                                new Point(cubic.End.X, cubic.End.Y), true); break;
+                        case HavenArcSegment arc:
+                            writer.ArcTo(new Point(arc.End.X, arc.End.Y),
+                                new Size(arc.Radius.Width, arc.Radius.Height), arc.RotationDegrees, arc.IsLargeArc,
+                                arc.SweepDirection == HavenSweepDirection.Clockwise
+                                    ? SweepDirection.Clockwise : SweepDirection.CounterClockwise, true); break;
+                        default: return null;
+                    }
+                }
+                writer.EndFigure(figure.Closed);
+            }
+        }
+        var image = new DrawingImage(new GeometryDrawing
+        {
+            Geometry = geometry,
+            Pen = new Pen(brush, 1.8, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round)
+        });
+        if (sourceGeometry.ViewBox is { } viewBox)
+            image.Viewbox = new Rect(viewBox.X, viewBox.Y, viewBox.Width, viewBox.Height);
+        return image;
     }
 }

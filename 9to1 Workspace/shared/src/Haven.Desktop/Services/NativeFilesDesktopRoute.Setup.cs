@@ -41,6 +41,24 @@ internal sealed partial class NativeFilesDesktopRoute
             return await OriginalSetupFiles().ReLocateWorkspaceRootAsync(relocatedRoot, home.LocalStoreOwnership, cancellation);
         }, token);
 
+    internal Task<string?> OpenOrProvisionOriginalDefaultWorkspaceAsync(CancellationToken token) =>
+        RunOriginalSetupAsync(async cancellation =>
+        {
+            var owner = _sameProcessHome ?? throw new InvalidOperationException("The owning Home is unavailable.");
+            var files = OriginalSetupFiles();
+            try
+            {
+                await files.ConfigureDefaultWorkspaceAsync(owner.LocalStoreOwnership, cancellation);
+                return await files.GetConfigurationAsync(cancellation) is null
+                    ? "The default 9to1 folder could not be opened. Choose an empty alternate folder."
+                    : null;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                return "The default 9to1 folder could not be opened: " + error.Message;
+            }
+        }, token);
+
     internal Task<NativeFilesWorkspaceConfiguration> ConfigureOriginalWorkspaceAsync(string selectedEmptyDirectory,
         CancellationToken token) => RunOriginalSetupAsync(async cancellation =>
         {

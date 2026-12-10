@@ -120,8 +120,7 @@ public sealed class SpacesRailSvgIconsTests
         state = state with
         {
             BuiltIns = [.. state.BuiltIns,
-                new SpacesHomeItem(SpaceRegistry.TasksSpaceId, "Agent", "Supervise tasks", "spaces.tasks", true, null, 2, 1, false) { IconKey = "space-agent" }],
-            SpaceSwitcherOpen = true
+                new SpacesHomeItem(SpaceRegistry.TasksSpaceId, "Agent", "Supervise tasks", "spaces.tasks", true, null, 2, 1, false) { IconKey = "space-agent" }]
         };
         var actions = new List<(string Command, object? Parameter)>();
         var bindings = new SpacesHomeCuiBindings(() => state,
@@ -140,12 +139,15 @@ public sealed class SpacesRailSvgIconsTests
             window.Show(); window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
             var rail = Assert.Single(root.GetVisualDescendants().OfType<Button>(), button =>
                 button.Name == "first-party-space-open" && AutomationProperties.GetName(button) == "Open Agent");
+            var railIcon = Assert.Single(rail.GetVisualDescendants().OfType<Image>());
+            state = state with { SelectorPresentation = SpacesSelectorPresentation.Dropdown, SpaceSwitcherOpen = true };
+            bindings.Refresh();
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs();
             var choice = Assert.Single(root.GetVisualDescendants().OfType<Button>(), button =>
                 button.Name == "space-switcher-builtin-row" && AutomationProperties.GetName(button) == "Open Agent");
             var heading = Assert.Single(root.GetVisualDescendants().OfType<Button>(), button => button.Name == "space-switcher");
             var headingIcon = Assert.Single(heading.GetVisualDescendants().OfType<Image>(), icon => icon.Name == "space-heading-icon");
-            foreach (var icon in new[] { Assert.Single(rail.GetVisualDescendants().OfType<Image>()),
-                headingIcon, Assert.Single(choice.GetVisualDescendants().OfType<Image>()) })
+            foreach (var icon in new[] { railIcon, headingIcon, Assert.Single(choice.GetVisualDescendants().OfType<Image>()) })
             {
                 var drawing = GroupOf(icon.Source!);
                 Assert.True(Paints(drawing, new Point(2, 8)));
@@ -285,9 +287,20 @@ public sealed class SpacesRailSvgIconsTests
     [AvaloniaFact]
     public void Composite_registry_keeps_catalog_fallback_for_non_rail_glyphs()
     {
-        // The overflow "more" and collapse "chevron-left" glyphs are outside the rail family; they
-        // must still resolve through the shared catalog in the SAME composite registry.
-        var state = StateWithSelection(NewSelection());
+        // The overflow "more" and title-selector chevron glyphs are outside the rail family; they
+        // must still resolve through the shared catalog in the SAME composite registry. Each is
+        // authored in its exclusive presentation (the rail or the header selector), so each is
+        // loaded in that presentation rather than inferred from the other one.
+        AssertResolvesNonRailGlyph(
+            StateWithSelection(NewSelection()) with { SelectorPresentation = SpacesSelectorPresentation.Sidebar },
+            "space-overflow-icon");
+        AssertResolvesNonRailGlyph(
+            StateWithSelection(NewSelection()) with { SelectorPresentation = SpacesSelectorPresentation.Dropdown },
+            "space-heading-chevron");
+    }
+
+    private static void AssertResolvesNonRailGlyph(SpacesHomeViewState state, string id)
+    {
         var bindings = new SpacesHomeCuiBindings(() => state, (_, _, _) => ValueTask.CompletedTask);
         using var loader = new CuiControlLoader(BuildRegistry());
         loader.SetBindingContext(bindings);
@@ -302,12 +315,9 @@ public sealed class SpacesRailSvgIconsTests
             window = new Window { Content = root, Width = 1280, Height = 900 };
             window.Show(); window.UpdateLayout(); Dispatcher.UIThread.RunJobs();
 
-            foreach (var id in new[] { "space-overflow-icon", "space-sidebar-collapse-icon" })
-            {
-                var image = Assert.Single(root.GetVisualDescendants().OfType<Image>(), i => i.Name == id);
-                Assert.NotNull(image.Source);
-                Assert.IsType<DrawingImage>(image.Source);
-            }
+            var image = Assert.Single(root.GetVisualDescendants().OfType<Image>(), i => i.Name == id);
+            Assert.NotNull(image.Source);
+            Assert.IsType<DrawingImage>(image.Source);
         }
         finally { window?.Close(); loader.Dispose(); }
     }

@@ -72,7 +72,7 @@ internal sealed class GamesChatDraftService
             }
 
             var now = DateTimeOffset.UtcNow;
-            var title = "Godot help: " + Path.GetFileName(request.RelativePath);
+            var title = "Game help: " + Path.GetFileName(request.RelativePath);
             if (title.Length > 160) title = title[..160];
             var conversation = new Conversation(Guid.NewGuid(), HavenMode.Chat, ConversationKind.Chat,
                 title, null, null, false, false, now, now, SpaceId: chat!.Id);

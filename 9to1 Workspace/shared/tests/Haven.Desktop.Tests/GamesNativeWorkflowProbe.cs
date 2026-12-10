@@ -209,18 +209,18 @@ public static class GamesNativeWorkflowProbe
             Find<TextBox>(page, "new-path").Text = "scripts";
             await Act("new-folder");
             Require(Directory.Exists(Path.Combine(project, "scripts")), "New folder was not created.");
-            Find<TextBox>(page, "new-path").Text = "scripts/probe.gd";
+            Find<TextBox>(page, "new-path").Text = "scripts/probe.cs";
             await Act("new-script");
-            var newSource = "extends Node\n# Native probe authored edit\n";
+            var newSource = "using Godot;\n\npublic partial class probe : Node\n{\n}\n// Native probe authored edit\n";
             Find<TextBox>(page, "source").Text = newSource;
             Require(page.HasDirtySource && !page.PrepareToClose(), "A dirty source was not protected from close.");
             await Act("save");
             await Act("refresh");
-            Require(File.ReadAllText(Path.Combine(project, "scripts", "probe.gd")) == newSource && !page.HasDirtySource,
+            Require(File.ReadAllText(Path.Combine(project, "scripts", "probe.cs")) == newSource && !page.HasDirtySource,
                 "New source did not save exactly.");
-            Find<TextBox>(page, "new-path").Text = "scripts/probe.gd";
+            Find<TextBox>(page, "new-path").Text = "scripts/probe.cs";
             await Act("new-script");
-            Require(File.ReadAllText(Path.Combine(project, "scripts", "probe.gd")) == newSource,
+            Require(File.ReadAllText(Path.Combine(project, "scripts", "probe.cs")) == newSource,
                 "Creation collision overwrote existing source.");
             Require(Find<TextBlock>(page, "status").Text?.Contains("already exists", StringComparison.Ordinal) == true,
                 "Creation collision was not reported.");
@@ -314,7 +314,13 @@ public static class GamesNativeWorkflowProbe
                     && Find<TextBlock>(page, "status").Text?.Contains("stopped", StringComparison.Ordinal) == true,
                     "Stop did not observe the actual owned run ending.");
                 Require(!embeddedHost.HasRunLease, "The embedded game lease remained active after Stop settled.");
-                RequirePreviewStatus("Stopped", "Authored layout preview", "Paused · authored scene", "actual scripts and physics");
+                var stoppedMode = Find<TextBlock>(page, "viewport-mode").Text ?? "";
+                previewStatuses.Add(new { Checkpoint = "Stopped", Support = Find<TextBlock>(page, "scene-support").Text ?? "",
+                    Mode = stoppedMode, Info = Find<TextBlock>(page, "preview-info").Text ?? "" });
+                Require(stoppedMode is "2D · top view" or "3D" or "3D · perspective" or "3D · orthographic" or "UI · HUD",
+                    "Stop did not hand the scene back to authoring: " + stoppedMode);
+                Require(Find<SelectingItemsControl>(page, "authoring-nodes").IsEffectivelyEnabled,
+                    "The scene hierarchy stayed inert after Stop.");
                 await GamesEmbeddedWindowEvidence.VerifyStoppedAsync(embeddedEvidence, token);
                 await File.WriteAllTextAsync(Path.Combine(root, "godot-play.log"), Find<TextBox>(page, "output").Text, token);
 
@@ -380,7 +386,7 @@ public static class GamesNativeWorkflowProbe
                     if (!page.HasActiveWork && page.HasDirtySource)
                     {
                         var relative = Find<TextBlock>(page, "file-heading").Text;
-                        if (relative is "main.gd" or "scripts/probe.gd")
+                        if (relative is "main.gd" or "scripts/probe.cs")
                             Find<TextBox>(page, "source").Text = File.ReadAllText(Path.Combine(project, relative));
                     }
                     if (page.PrepareToClose()) { await page.StopEngineAuthoringAsync(); page.Dispose(); }
@@ -432,7 +438,7 @@ public static class GamesNativeWorkflowProbe
     }
 
     private static T Find<T>(GamesWorkspacePage page, string key) where T : Control =>
-        page.GetVisualDescendants().OfType<T>().Single(x => x.Name == "games-" + key);
+        page.AuthoredControls().OfType<T>().Single(x => x.Name == "games-" + key);
 
     private static async Task SettleAsync(Window window, CancellationToken token)
     {

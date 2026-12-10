@@ -1,5 +1,18 @@
 namespace Haven.Application;
 
+public enum DeveloperSourceCreateRefusal
+{
+    ExistingEntry,
+    WriteDeclined,
+}
+
+/// <summary>An exact pre-commit CREATE refusal, emitted by the source owner that observed it.</summary>
+public sealed class DeveloperSourceCreateRefusalException(DeveloperSourceCreateRefusal reason, string message)
+    : UnauthorizedAccessException(message)
+{
+    public DeveloperSourceCreateRefusal Reason { get; } = reason;
+}
+
 /// <summary>A tagged CREATE precondition, deliberately distinct from every SHA-256, including
 /// the SHA-256 of zero bytes. This describes scope; only the original owner grants authority.</summary>
 public static class DeveloperProjectSourceWriteRevision
