@@ -296,7 +296,8 @@ internal sealed partial class GamesWorkspacePage
         _bindings.Set("Games.CameraFovVisible", perspective);
         if (_controls.TryGetValue("camera-fov", out var fovControl) && fovControl is Slider fov)
         {
-            fov.IsVisible = perspective;
+            CuiPropertyPresentation.Set(fov, "IsVisible", perspective,
+                CuiPropertyLevel.Instance, "Games camera settings", order: 3);
             fov.Value = _sceneViewport.FieldOfViewDegrees;
             _bindings.Set("Games.CameraFovLabel", $"Field of view {fov.Value:0}\u00b0");
         }
@@ -311,7 +312,9 @@ internal sealed partial class GamesWorkspacePage
             }).ToArray();
             attachBox.SelectedIndex = -1;
         }
-        if (_controls.TryGetValue("camera-detach", out var detach)) detach.IsVisible = _sceneViewport.FollowNodePath is not null;
+        if (_controls.TryGetValue("camera-detach", out var detach))
+            CuiPropertyPresentation.Set(detach, "IsVisible", _sceneViewport.FollowNodePath is not null,
+                CuiPropertyLevel.Instance, "Games camera settings", order: 3);
     }
 
     /// <summary>Records an asset as most-recently used (Games V3.1 §9
@@ -523,6 +526,15 @@ internal sealed partial class GamesWorkspacePage
         var cameraAttach = new ComboBox { Width = 220 };
         AutomationProperties.SetName(cameraAttach, "Entity for editor camera attachment");
         Mount("camera-attach", cameraAttach);
+        CuiPropertyPresentation.Set(cameraFov, "IsVisible", false,
+            CuiPropertyLevel.Instance, "Games camera settings", order: 3);
+        if (_controls.TryGetValue("camera-detach", out var cameraDetach))
+            CuiPropertyPresentation.Set(cameraDetach, "IsVisible", false,
+                CuiPropertyLevel.Instance, "Games camera settings", order: 3);
+        _bindings.Set("Games.CameraSettingsVisible", false);
+        _bindings.Set("Games.CameraSpeedLabel", $"Movement speed {cameraSpeed.Value:0.0}");
+        _bindings.Set("Games.CameraFovLabel", $"Field of view {cameraFov.Value:0}\u00b0");
+        _bindings.Set("Games.CameraFovVisible", false);
         for (var slot = 0; slot < 3; slot++)
         {
             var slotButton = new Button { Width = 52, Height = 44, MinWidth = 52, MinHeight = 44, Padding = new Thickness(4) };
@@ -1039,13 +1051,17 @@ internal sealed partial class GamesWorkspacePage
                 {
                     _sceneViewport.FollowNodePath = _cameraAttachPaths[attachBox.SelectedIndex];
                     _sceneViewport.RaiseViewChanged();
-                    if (_controls.TryGetValue("camera-detach", out var attachDetach)) attachDetach.IsVisible = true;
+                    if (_controls.TryGetValue("camera-detach", out var attachDetach))
+                        CuiPropertyPresentation.Set(attachDetach, "IsVisible", true,
+                            CuiPropertyLevel.Instance, "Games camera settings", order: 3);
                 }
                 break;
             case "camera-detach":
                 _sceneViewport.FollowNodePath = null;
                 _sceneViewport.RaiseViewChanged();
-                if (_controls.TryGetValue("camera-detach", out var detachControl)) detachControl.IsVisible = false;
+                if (_controls.TryGetValue("camera-detach", out var detachControl))
+                    CuiPropertyPresentation.Set(detachControl, "IsVisible", false,
+                        CuiPropertyLevel.Instance, "Games camera settings", order: 3);
                 break;
             case "camera-reset":
                 _sceneViewport.ResetCamera();

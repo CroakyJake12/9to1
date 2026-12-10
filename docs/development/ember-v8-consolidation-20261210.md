@@ -428,3 +428,26 @@ game-template/run frames and Goal 4 populated-state frames
 (attachment completed, permission saved, model picked,
 message sent, delegated work populated) remain NOT VERIFIED
 in our evidence - recorded, not claimed.
+
+Assistant desync FIXED + verified (2026-12-10, final9/f15):
+root cause was selection committing before Assistant
+publication refused with SetupRequired (no Root composition in
+dev launches: OriginalAssistantSpacesDependencyOwner only
+registers under genuine Root client), leaving sidebar and
+mounted surface inconsistent. SpacesBrowseAppContentSession
+now captures the prior selection and reverts it on the
+refusal/restore paths (incl. failed-open retirement); refusal
+still reported on the status line. Native: Assistant rail
+click from Chat/New Space now reverts sidebar to prior Space
+with main unchanged (f9-08 vs f9-07 baseline; Chat control
+f9-09 unaffected). Assistants populated screens remain NOT
+VERIFIED - they require the genuine Root composition, which
+direct ./Haven dev launches do not supply (by design).
+Camera settings RESOLVED (final13/final15): popup TopLevel
+hostings all failed (raw controls miss CUI templates there);
+rebuilt as in-page CUI panel in GamesWorkspace.cui with
+Mount-ed slider/combo and presentation-store visibility.
+Native-verified: toggle open/close, speed slider drag
+(1.0->3.6 label+persist), FOV hidden in 2D view, attach combo
+select Main, Attach -> Detach appears, Detach hides it,
+Reset restores 1.0 (f13-01..06, f15-03..05).
