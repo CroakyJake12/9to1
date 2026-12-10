@@ -499,3 +499,38 @@ as remaining, not faked. Count update: spaces-shopping VERIFIED
 for requirements/result-free/compare-gate surfaces; candidate/
 offer/purchase sub-flows REMAINING pending provider (Ember 3
 live lane).
+
+Assumptions Bank IMPLEMENTED (5ba1f9208) + mounted-test verified;
+populated native pixels NOT VERIFIED (2026-12-10, final22):
+Spec s4.B.a.ii.5/Atlas bank now lives in the task-record widget
+Assumptions tab (SpaceTaskWidget.cui + SpaceTaskWidgetPage.
+Assumptions.cs): search + scope/support/review/priority/
+project/affected/time filters with matching count, provenance
+cards (support/review/priority badges, scope+source revision,
+recorded-by, project/conversation, consequence/reversibility,
+evidence & affected work), Confirm displayed revision, Correct
+(revisioned editor: earlier proposition retained in history,
+correction scoped, Received state), correction-apply flow to
+pending draft only (completed outputs/receipts unchanged),
+Dismiss review, History & provenance, source & dependents
+inspect (honest unavailable text, no reconstructed sources),
+honest empty/no-match and unavailable states. Records persist
+per task in the canonical settings store
+(task-assumptions:{taskId}); filtering never edits assumptions.
+Mounted test SpaceTaskWidgetAssumptionsTests (new file +
+csproj entry) PASSES 1/1: load 2 seeded assumptions, search
+narrows 2->1, time filter, confirm persists Confirmed/Reviewed,
+correct-save creates revision 2 + history + Received, apply ->
+Applied. Native launch on runtime-final22 (fresh profile,
+Xephyr :97; screenshots native-joint/assumptions/ab-*):
+Welcome -> Continue locally -> shell -> Spaces -> Agent route
+verified; task send with no model selected retains the user
+message but creates NO task record (honest refusal), so the
+populated bank screen is unreachable natively without a live
+task (model + Root composition - Ember 3 lane), same residual
+class as populated Assistants/subagent screens. Count update:
+spaces-assumptions IMPLEMENTED + logic-verified; populated
+native screenshot REMAINING pending live task lane.
+Remaining Spaces gaps unchanged: Export Recovery, generated-
+files receipts (populated), populated subagent/thinking/
+running states, populated Assistants under Root composition.

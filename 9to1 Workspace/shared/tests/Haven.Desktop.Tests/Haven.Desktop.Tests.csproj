@@ -184,7 +184,7 @@
     <Compile Include="NewChatOptionsTests.cs;ChatComposerOptionsAtlasTests.cs" />
     <Compile Include="ConversationApprovalPolicyTests.cs;ChatComposerApprovalTests.cs;NewChatApprovalPolicyTests.cs" />
     <Compile Include="../Haven.Infrastructure.Tests/ConversationCompactionRepositoryTests.cs" Link="ConversationCompactionRepositoryTests.cs" />
-    <Compile Include="SpaceTaskWidgetPermissionReviewTests.cs" />
+    <Compile Include="SpaceTaskWidgetPermissionReviewTests.cs;SpaceTaskWidgetAssumptionsTests.cs" />
     <Compile Include="CanonicalHostedResumeObservationTests.cs" />
     <Compile Include="ChatOriginalToolCheckpointTests.cs;ChatOriginalToolCheckpointContinuationTests.cs" />
     <!-- Canonical workspace-session projection and persistence coverage (same production types). -->
