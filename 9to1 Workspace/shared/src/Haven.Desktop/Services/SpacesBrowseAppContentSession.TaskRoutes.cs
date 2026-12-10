@@ -110,7 +110,8 @@ internal sealed partial class SpacesBrowseAppContentSession
             lock (_gate) if (_ownedTaskViews.Count >= 128)
                 throw new SpacesWorkspaceActionRefusal("This tab has reached its retained Task-view limit. Close the tab before opening another task.");
             var frame = new TaskFrameObservation();
-            page = new SpaceTaskWidgetPage(source, _taskCanonical!, current.Selection, frame);
+            page = new SpaceTaskWidgetPage(source, _taskCanonical!, current.Selection, frame,
+                _services.GetRequiredService<Haven.Application.IVersionedSettingsStore>());
             lock (_gate) _ownedTaskViews.Add(page); // Retain before preferences, frame factory or native activation callbacks.
             page.BindOriginalComposerPreferences(_taskPreferencesOwner!);
             var actual = await page.AcquireOriginalNativeReadinessAsync(_bindTaskFrame ?? throw new InvalidOperationException("The native Task frame owner is unavailable."));

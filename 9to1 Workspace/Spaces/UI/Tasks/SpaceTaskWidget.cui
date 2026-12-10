@@ -68,6 +68,18 @@
     <Action name="EarlierActionLog" command="task.earlier-action-log" />
     <Action name="RefreshOutputs" command="task.inspect-outputs" />
     <Action name="EarlierOutputs" command="task.earlier-outputs" />
+    <Action name="AssumptionConfirm" command="assumption.confirm" parameter="{Binding assumption.self}" />
+    <Action name="AssumptionCorrectOpen" command="assumption.correct-open" parameter="{Binding assumption.self}" />
+    <Action name="AssumptionCorrectSave" command="assumption.correct-save" parameter="{Binding assumption.self}" />
+    <Action name="AssumptionCorrectCancel" command="assumption.correct-cancel" parameter="{Binding assumption.self}" />
+    <Action name="AssumptionDismiss" command="assumption.dismiss" parameter="{Binding assumption.self}" />
+    <Action name="AssumptionHistory" command="assumption.history" parameter="{Binding assumption.self}" />
+    <Action name="AssumptionSourceInspect" command="assumption.source-inspect" parameter="{Binding assumption.self}" />
+    <Action name="AssumptionDependents" command="assumption.dependents-open" parameter="{Binding assumption.self}" />
+    <Action name="AssumptionApplyOpen" command="assumption.apply-open" parameter="{Binding assumption.self}" />
+    <Action name="AssumptionApply" command="assumption.apply" parameter="{Binding assumption.self}" />
+    <Action name="AssumptionLeave" command="assumption.leave" parameter="{Binding assumption.self}" />
+    <Action name="AssumptionClearFilters" command="assumption.clear-filters" />
   </Actions>
   <Effects>
     <Effect name="load-action-log-on-view-entry" Condition="{Binding ActionLogView}" Action="LoadActionLog" />
@@ -302,9 +314,121 @@
                 </Container>
               </If>
             </Container>
-            <Container id="space-task-assumptions-view" Type="Vertical Stack" CellGap="8" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="16" IsVisible="{Binding AssumptionsView}" accessible-name="Assumptions view">
-              <Text id="space-task-authored-text-48" text="Assumptions" font-size="16" font-weight="850" />
-              <Text id="space-task-assumptions-unavailable" text="Assumptions are unavailable for this task." foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" />
+            <Container id="space-task-assumptions-view" Type="Vertical Stack" CellGap="10" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="16" IsVisible="{Binding AssumptionsView}" accessible-name="Assumptions Bank">
+              <Text id="space-task-authored-text-48" text="Assumptions Bank" font-size="16" font-weight="850" />
+              <Text id="space-task-assumptions-unavailable" text="Assumptions are unavailable for this task." foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" IsVisible="{Binding AssumptionsUnavailable}" />
+              <Container Type="Wrap" CellGap="8">
+                <Input Type="Text" Value="{Binding AssumptionSearch, mode=TwoWay}" Width="220" MinHeight="36" placeholdertext="Search assumptions or evidence" accessible-name="Search assumptions or evidence" />
+                <Input Type="Select" ItemsSource="{Binding AssumptionScopeOptions}" SelectedIndex="{Binding AssumptionScopeIndex, mode=TwoWay}" Width="160" accessible-name="Assumption scope filter" />
+                <Input Type="Select" ItemsSource="{Binding AssumptionSupportOptions}" SelectedIndex="{Binding AssumptionSupportIndex, mode=TwoWay}" Width="160" accessible-name="Assumption support filter" />
+                <Input Type="Select" ItemsSource="{Binding AssumptionReviewOptions}" SelectedIndex="{Binding AssumptionReviewIndex, mode=TwoWay}" Width="160" accessible-name="Assumption review filter" />
+              </Container>
+              <Container Type="Wrap" CellGap="8" accessible-name="More assumption filters">
+                <Input Type="Select" ItemsSource="{Binding AssumptionPriorityOptions}" SelectedIndex="{Binding AssumptionPriorityIndex, mode=TwoWay}" Width="160" accessible-name="Review priority filter" />
+                <Input Type="Select" ItemsSource="{Binding AssumptionProjectOptions}" SelectedIndex="{Binding AssumptionProjectIndex, mode=TwoWay}" Width="200" accessible-name="Project or conversation filter" />
+                <Input Type="Select" ItemsSource="{Binding AssumptionAffectedOptions}" SelectedIndex="{Binding AssumptionAffectedIndex, mode=TwoWay}" Width="180" accessible-name="Affected work filter" />
+                <Input Type="Select" ItemsSource="{Binding AssumptionTimeOptions}" SelectedIndex="{Binding AssumptionTimeIndex, mode=TwoWay}" Width="150" accessible-name="Time filter" />
+                <Button action="AssumptionClearFilters" content="✕ Clear filters" MinHeight="36" accessible-name="Clear assumption filters" />
+              </Container>
+              <Text text="{Binding AssumptionCountLabel}" foreground="{Resource CuiTextSoftBrush}" font-size="12" text-wrapping="Wrap" accessible-name="Matching assumptions count" />
+              <Text text="{Binding AssumptionStatus}" IsVisible="{Binding AssumptionHasStatus}" text-wrapping="Wrap" accessible-name="Assumptions status" />
+              <Repeat Source="{Binding AssumptionRows}" As="assumption" Key="{Binding assumption.id}">
+                <Container Type="Vertical Stack" CellGap="8" Padding="14" Background="{Resource CuiWorkspaceBrush}" CornerRadius="12">
+                  <Text text="{Binding assumption.proposition}" font-weight="SemiBold" text-wrapping="Wrap" />
+                  <Text text="{Binding assumption.identityText}" foreground="{Resource CuiTextSoftBrush}" font-size="11" text-wrapping="Wrap" />
+                  <Container Type="Wrap" CellGap="6">
+                    <Text text="{Binding assumption.supportBadge}" font-weight="SemiBold" font-size="12" />
+                    <Text text="{Binding assumption.reviewBadge}" font-size="12" />
+                    <Text text="{Binding assumption.priorityBadge}" foreground="{Resource CuiTextSoftBrush}" font-size="12" />
+                  </Container>
+                  <Container Type="Grid" ColumnSizes="Auto 1fr" CellGap="8">
+                    <Text text="Scope / revision" font-weight="SemiBold" font-size="12" /><Text Column="1" text="{Binding assumption.scopeText}" font-size="12" text-wrapping="Wrap" />
+                    <Text Row="1" text="Recorded by" font-weight="SemiBold" font-size="12" /><Text Row="1" Column="1" text="{Binding assumption.recordedByText}" font-size="12" text-wrapping="Wrap" />
+                    <Text Row="2" text="Project / conversation" font-weight="SemiBold" font-size="12" /><Text Row="2" Column="1" text="{Binding assumption.projectText}" font-size="12" text-wrapping="Wrap" />
+                  </Container>
+                  <Container Type="Grid" ColumnSizes="1fr 1fr" CellGap="16">
+                    <Container Type="Vertical Stack" CellGap="4">
+                      <Text text="Consequence" font-weight="SemiBold" font-size="12" />
+                      <Text text="{Binding assumption.consequenceText}" font-size="12" text-wrapping="Wrap" />
+                      <Text text="Reversibility" font-weight="SemiBold" font-size="12" />
+                      <Text text="{Binding assumption.reversibilityText}" font-size="12" text-wrapping="Wrap" />
+                    </Container>
+                    <Container Column="1" Type="Vertical Stack" CellGap="6">
+                      <Text text="Evidence &amp; affected work" font-weight="SemiBold" font-size="12" />
+                      <Text text="{Binding assumption.evidenceText}" font-size="12" text-wrapping="Wrap" />
+                      <Container Type="Wrap" CellGap="6">
+                        <Button action="AssumptionSourceInspect" content="{Binding assumption.sourceActionLabel}" MinHeight="32" accessible-name="Inspect assumption source" />
+                        <Button action="AssumptionDependents" content="Dependent work" MinHeight="32" accessible-name="Inspect dependent work" />
+                      </Container>
+                      <Text text="{Binding assumption.sourceDetail}" IsVisible="{Binding assumption.hasSourceDetail}" font-size="12" text-wrapping="Wrap" accessible-name="Source details" />
+                      <Text text="{Binding assumption.dependentsDetail}" IsVisible="{Binding assumption.hasDependentsDetail}" font-size="12" text-wrapping="Wrap" accessible-name="Dependent work details" />
+                    </Container>
+                  </Container>
+                  <If Condition="{Binding assumption.hasCorrection}">
+                    <Container Type="Vertical Stack" CellGap="6" Padding="10" Background="{Resource CuiPanelBrush}" CornerRadius="8">
+                      <Text text="{Binding assumption.correctionText}" text-wrapping="Wrap" accessible-name="Correction status" />
+                      <Button action="AssumptionApplyOpen" content="⇄ Review affected work" MinHeight="32" HorizontalAlignment="Left" accessible-name="Review affected work for this correction" />
+                    </Container>
+                  </If>
+                  <If Condition="{Binding assumption.applyOpen}">
+                    <Container Type="Vertical Stack" CellGap="8" Padding="12" Background="{Resource CuiPanelBrush}" CornerRadius="8" accessible-name="Apply correction to pending work">
+                      <Text text="Apply correction to pending work" font-weight="SemiBold" />
+                      <Container Type="Grid" ColumnSizes="1fr 1fr" CellGap="12">
+                        <Container Type="Vertical Stack" CellGap="4">
+                          <Text text="Earlier interpretation" font-weight="SemiBold" font-size="12" />
+                          <Text text="{Binding assumption.earlierText}" font-size="12" text-wrapping="Wrap" />
+                        </Container>
+                        <Container Column="1" Type="Vertical Stack" CellGap="4">
+                          <Text text="Current correction" font-weight="SemiBold" font-size="12" />
+                          <Text text="{Binding assumption.currentText}" font-size="12" text-wrapping="Wrap" />
+                        </Container>
+                      </Container>
+                      <Text text="{Binding assumption.affectedText}" font-size="12" text-wrapping="Wrap" accessible-name="Affected future work" />
+                      <Container Type="Wrap" CellGap="8">
+                        <Button action="AssumptionApply" content="✓ Apply to pending draft" MinHeight="36" AccentRole="Primary" accessible-name="Apply correction to pending draft" />
+                        <Button action="AssumptionLeave" content="Leave received" MinHeight="36" accessible-name="Leave correction received" />
+                      </Container>
+                    </Container>
+                  </If>
+                  <If Condition="{Binding assumption.editorOpen}">
+                    <Container Type="Vertical Stack" CellGap="8" Padding="12" Background="{Resource CuiPanelBrush}" CornerRadius="8" accessible-name="Correct assumption">
+                      <Text text="Corrected interpretation" font-weight="SemiBold" font-size="12" />
+                      <Input Type="Text" Value="{Binding assumption.editText, mode=TwoWay}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="80" accessible-name="Corrected interpretation" />
+                      <Text text="Correction scope" font-weight="SemiBold" font-size="12" />
+                      <Input Type="Select" ItemsSource="{Binding assumption.editScopeOptions}" SelectedIndex="{Binding assumption.editScopeIndex, mode=TwoWay}" Width="220" accessible-name="Correction scope" />
+                      <Text text="The correction applies only within the authorised scopes above. Saving keeps the earlier proposition in history and marks affected future work for review." foreground="{Resource CuiTextSoftBrush}" font-size="12" text-wrapping="Wrap" />
+                      <Container Type="Wrap" CellGap="8">
+                        <Button action="AssumptionCorrectSave" content="✓ Save correction" MinHeight="36" AccentRole="Primary" accessible-name="Save correction" />
+                        <Button action="AssumptionCorrectCancel" content="✕ Cancel" MinHeight="36" accessible-name="Cancel correction" />
+                      </Container>
+                    </Container>
+                  </If>
+                  <If Condition="{Binding assumption.historyOpen}">
+                    <Container Type="Vertical Stack" CellGap="6" accessible-name="Assumption history">
+                      <Text text="Earlier revisions" font-weight="SemiBold" font-size="12" />
+                      <Repeat Source="{Binding assumption.historyRows}" As="revision" Key="{Binding revision.id}">
+                        <Container Type="Vertical Stack" CellGap="2" Padding="8" Background="{Resource CuiPanelBrush}" CornerRadius="8">
+                          <Text text="{Binding revision.text}" font-size="12" text-wrapping="Wrap" />
+                          <Text text="{Binding revision.detail}" foreground="{Resource CuiTextSoftBrush}" font-size="11" text-wrapping="Wrap" />
+                        </Container>
+                      </Repeat>
+                    </Container>
+                  </If>
+                  <Container Type="Wrap" CellGap="6">
+                    <Button action="AssumptionConfirm" content="✓ Confirm displayed revision" MinHeight="34" IsEnabled="{Binding assumption.canConfirm}" accessible-name="Confirm displayed assumption revision" />
+                    <Button action="AssumptionCorrectOpen" content="✎ Correct" MinHeight="34" accessible-name="Correct this assumption" />
+                    <Button action="AssumptionDismiss" content="Dismiss review" MinHeight="34" IsEnabled="{Binding assumption.canDismiss}" accessible-name="Dismiss review of this assumption" />
+                    <Button action="AssumptionHistory" content="History &amp; provenance" MinHeight="34" accessible-name="Assumption history and provenance" />
+                  </Container>
+                </Container>
+              </Repeat>
+              <If Condition="{Binding AssumptionEmpty}">
+                <Container Type="Vertical Stack" CellGap="8">
+                  <Text text="No assumptions match" font-weight="SemiBold" />
+                  <Text text="Adjust or clear the filters above to see other recorded assumptions. Filtering never edits an assumption." foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" />
+                  <Button action="AssumptionClearFilters" content="✕ Clear filters" MinHeight="36" HorizontalAlignment="Left" accessible-name="Clear assumption filters" />
+                </Container>
+              </If>
             </Container>
             <Container id="space-task-outputs-view" Type="Vertical Stack" CellGap="8" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="16" IsVisible="{Binding OutputsView}" accessible-name="Outputs view">
               <Text id="space-task-authored-text-49" text="Recorded tool results" font-size="16" font-weight="850" />

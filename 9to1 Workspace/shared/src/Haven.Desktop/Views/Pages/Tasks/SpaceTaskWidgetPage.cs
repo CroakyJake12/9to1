@@ -25,7 +25,7 @@ namespace Haven.Desktop.Views.Pages.Tasks;
 /// Constructor-before-return failures and root shell acquisition remain separate prerequisites.
 /// </summary>
 public sealed partial class SpaceTaskWidgetPage : UserControl, IActivatablePage,
-    ICuiWritableBindingContext, ICuiActionDispatcher, ICuiActionAvailability, INotifyPropertyChanged,
+    ICuiWritableBindingContext, ICuiActionDispatcher, ICuiActionAvailability, ICuiRepeatItemBindingContext, INotifyPropertyChanged,
     IDesktopOriginalRetirementParticipant, IDesktopOriginalRetirementJoinGuard, IAsyncDisposable
 {
     private readonly SpaceTaskWorkspaceService _source;
@@ -49,6 +49,7 @@ public sealed partial class SpaceTaskWidgetPage : UserControl, IActivatablePage,
     private bool _followUpAdmissionPending;
     private long _followUpAdmissionVersion = -1;
     private readonly DesktopOriginalWorkLifetime _work;
+    private readonly IVersionedSettingsStore? _assumptionsStore;
     private readonly object _gate = new();
     [ThreadStatic] private static List<SpaceTaskWidgetPage>? _sourceCallbacks;
     private bool _active, _subscribed;
@@ -78,21 +79,24 @@ public sealed partial class SpaceTaskWidgetPage : UserControl, IActivatablePage,
         Guid actualSpaceId, Guid actualConversationId, ICuiSceneReadiness readiness,
         SpaceDevelopmentWorkspace? development = null, Guid? originalProjectReferenceId = null,
         Func<SpaceDeveloperView, Task>? openSameProjectInDev = null,
-        Guid? expectedOriginalTaskId = null, Guid? expectedOriginalExecutionId = null)
+        Guid? expectedOriginalTaskId = null, Guid? expectedOriginalExecutionId = null,
+        IVersionedSettingsStore? assumptionsStore = null)
         : this(source, canonical, actualSpaceId, actualConversationId, readiness, development,
-            originalProjectReferenceId, openSameProjectInDev, expectedOriginalTaskId, expectedOriginalExecutionId, null) { }
+            originalProjectReferenceId, openSameProjectInDev, expectedOriginalTaskId, expectedOriginalExecutionId, null, assumptionsStore) { }
 
     public SpaceTaskWidgetPage(SpaceTaskWorkspaceService source, TaskExecutionCoordinator canonical,
-        TaskContextSelection actualSelection, ICuiSceneReadiness readiness)
+        TaskContextSelection actualSelection, ICuiSceneReadiness readiness, IVersionedSettingsStore? assumptionsStore = null)
         : this(source, canonical, (actualSelection ?? throw new ArgumentNullException(nameof(actualSelection))).OriginSpaceId ?? Guid.Empty,
-            actualSelection.ContextId, readiness, null, null, null, actualSelection.TaskId, actualSelection.ExecutionId, actualSelection) { }
+            actualSelection.ContextId, readiness, null, null, null, actualSelection.TaskId, actualSelection.ExecutionId, actualSelection, assumptionsStore) { }
 
     private SpaceTaskWidgetPage(SpaceTaskWorkspaceService source, TaskExecutionCoordinator canonical,
         Guid actualSpaceId, Guid actualConversationId, ICuiSceneReadiness readiness,
         SpaceDevelopmentWorkspace? development, Guid? originalProjectReferenceId,
         Func<SpaceDeveloperView, Task>? openSameProjectInDev,
-        Guid? expectedOriginalTaskId, Guid? expectedOriginalExecutionId, TaskContextSelection? selection)
+        Guid? expectedOriginalTaskId, Guid? expectedOriginalExecutionId, TaskContextSelection? selection,
+        IVersionedSettingsStore? assumptionsStore = null)
     {
+        _assumptionsStore = assumptionsStore;
         _source = source ?? throw new ArgumentNullException(nameof(source));
         _canonical = canonical ?? throw new ArgumentNullException(nameof(canonical));
         if (selection is null && actualSpaceId == Guid.Empty || actualConversationId == Guid.Empty || originalProjectReferenceId == Guid.Empty)
@@ -213,6 +217,7 @@ public sealed partial class SpaceTaskWidgetPage : UserControl, IActivatablePage,
                         SubscribeWorkspaceWriteChanges(); return true; });
             }
             await RefreshOriginalAsync(original, generation, scope.Token).ConfigureAwait(false);
+            await LoadAssumptionsAsync(original, generation, scope.Token).ConfigureAwait(false);
             await original.AwaitAsync(_composerView.InitializeAsync(scope.Token)).ConfigureAwait(false);
             Task? showJoin = null;
             var dispatcher = Dispatcher.UIThread.InvokeAsync(() =>
@@ -647,6 +652,7 @@ public sealed partial class SpaceTaskWidgetPage : UserControl, IActivatablePage,
     {
         if (TryGetWorkspaceWriteValue(path, out value)) return true;
         if (TryGetTaskHistoryValue(path, out value)) return true;
+        if (TryGetAssumptionValue(path, out value)) return true;
         var view = _observation; var task = view?.Snapshot;
         var overview = GetTaskOverview(task);
         var hasPermissionNotice = !_permissionOpen && _active && !_work.IsRetiring &&
@@ -752,6 +758,7 @@ public sealed partial class SpaceTaskWidgetPage : UserControl, IActivatablePage,
     }
     public bool TrySetValue(string path, object? value)
     {
+        if (TrySetAssumptionValue(path, value)) return true;
         if (path != "Instruction" || value is not string instruction) return false;
         long generation; lock (_gate) { if (_viewCloseLease is not null) return false; generation = _generation; }
         _work.RunSynchronous(original =>
@@ -789,7 +796,7 @@ public sealed partial class SpaceTaskWidgetPage : UserControl, IActivatablePage,
                     !_followUpAdmissionPending && _instructionVersion != _acceptedInstructionVersion &&
                     !string.IsNullOrWhiteSpace(_instruction) && _source.HasConfiguredCommandOwner && _observation?.HasCurrentCommandIdentity == true && _observation.Snapshot?.OwnerBinding is not null,
                 "dev.open" => _openDev is not null && _developerView is not null,
-                _ => IsTaskHistoryActionAvailable(command)
+                _ => IsAssumptionActionAvailable(command) ?? IsTaskHistoryActionAvailable(command)
             };
         }
     }
@@ -798,6 +805,7 @@ public sealed partial class SpaceTaskWidgetPage : UserControl, IActivatablePage,
         lock (_gate) if (_viewCloseLease is not null) return ValueTask.CompletedTask;
         if (IsActionAvailable(command) != true) throw new InvalidOperationException("This task operation is unavailable.");
         if (IsWorkspaceWriteCommand(command)) return DispatchWorkspaceWriteAsync(command, cancellationToken);
+        if (IsAssumptionCommand(command)) return DispatchAssumptionsAsync(command, parameter, cancellationToken);
         if (HistoryPanel(command) is not null) return DispatchTaskHistoryAsync(command, cancellationToken);
         long generation; lock (_gate) generation = _generation;
         string capturedInstruction; long instructionVersion;
