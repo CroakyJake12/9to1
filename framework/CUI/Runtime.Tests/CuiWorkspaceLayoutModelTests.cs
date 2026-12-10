@@ -50,7 +50,8 @@ public sealed class CuiWorkspaceLayoutModelTests
         Assert.Equal(2, four.Rows.Length);
         Assert.Equal(1.0, four.Rows.Sum(), 9);
         var two = CuiWorkspaceLayoutModel.DefaultTracks(2);
-        Assert.Equal(new[] { 1.28 / 2.28, 1.0 / 2.28 }, two.Cols, 9);
+        Assert.Equal(1.28 / 2.28, two.Cols[0], 9);
+        Assert.Equal(1.0 / 2.28, two.Cols[1], 9);
     }
 
     [Fact]

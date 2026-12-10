@@ -147,8 +147,8 @@ public sealed class CuiWorkspaceLayoutModel
         if (anchor is null) return;
         var remaining = MembersOf(anchor).Where(m => m != tool).ToList();
         var index = Order.IndexOf(anchor);
-        _groups.Remove(anchor);
         var wasActive = ActiveToolOf(anchor);
+        _groups.Remove(anchor);
         _activeTabs.Remove(anchor);
         if (remaining.Count == 0)
         {

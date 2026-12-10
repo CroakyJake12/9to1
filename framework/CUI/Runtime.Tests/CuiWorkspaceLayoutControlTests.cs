@@ -75,12 +75,13 @@ public sealed class CuiWorkspaceLayoutControlTests
                 return x * y;
             }
             static void model_add(CuiWorkspaceLayoutControl c, string tool) => c.Model.AddTool(tool);
-        });
+        }, lifetime.Token);
     }
 
     [Fact]
     public async Task GroupedTabSwitchRetainsBodyInstanceAndNormalModeHidesUngroupedHeads()
     {
+        using var lifetime = new CancellationTokenSource();
         await using var session = HeadlessUnitTestSession.StartNew(typeof(CuiBundledFontTestApplication));
         await session.Dispatch(() =>
         {
@@ -121,6 +122,6 @@ public sealed class CuiWorkspaceLayoutControlTests
                 Assert.Same(firstBody, scroll.Content);
             }
             finally { window.Close(); }
-        });
+        }, lifetime.Token);
     }
 }
