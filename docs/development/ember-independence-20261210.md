@@ -434,6 +434,26 @@ unchanged from the previous section except Refinement/Functionality note the
 new error surfacing; live test execution remains NOT VERIFIED pending a
 rerun that reads the retained cause.
 
+**Live rerun completed (candidate built from `4c98fd277`, same isolated
+profile):** clean launch → reopen `DisposableJourney` fresh from the saved
+projects list → Tasks panel → select declared `run — console` target →
+Run target → exact Home console-run approval accepted once → process
+exited 0 with stdout `DISPOSABLE-EDITED-V2` in the Output panel ("Original
+manual console process exited 0 and its owners closed" / "The exact saved
+console target completed through Home/Files manual admission") and real
+`bin/Debug/net10.0/App.dll` + `obj/` artifacts on disk. The earlier live
+failure was synthetic-input misses on the approval (request stayed pending
+while unrelated completions were misread), not a product execution defect;
+the mounted fixture proof and this live run now agree. Updated seven
+checks: Functionality **PASS** for the create→open→edit→review→apply→save→
+declared-run loop (disk- and artifact-verified); Integration remains
+**PARTIAL** only for the Files↔Build publisher joint (Files app still does
+not surface the Build project folder — Elliot lane, coordination request
+already recorded); Usability/Product Fit/User Fit **PASS** for this
+journey by agent self-review; Separation/Authenticity **PASS**; Refinement
+**PARTIAL** (navigation via synthetic input on a shared desktop is fragile;
+product keyboard paths themselves worked throughout).
+
 ## Live third-party / other-lane state (read-only, this session)
 
 - Recent branch tips after `fe6662af2` include Elliot Stacks work
