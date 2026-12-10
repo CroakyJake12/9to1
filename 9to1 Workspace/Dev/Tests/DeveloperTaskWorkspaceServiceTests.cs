@@ -491,7 +491,7 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
         Assert.True(result.Succeeded); Assert.Equal(1, f.Tools.ProcessCalls);
         var request = Assert.IsType<ProcessRequest>(f.Tools.LastProcessRequest);
         const string inspection = "'git' '--no-pager' '--no-optional-locks' '-c' 'core.fsmonitor=false' '-C' ";
-        const string status = " 'status' '--porcelain=v1' '--branch'";
+        const string status = " 'status' '--porcelain=v1' '--branch' '--untracked-files=all'";
         if (OperatingSystem.IsWindows())
         {
             Assert.Equal("powershell.exe", request.FileName);

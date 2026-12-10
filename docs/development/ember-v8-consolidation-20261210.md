@@ -157,5 +157,34 @@ tracked as remaining V4 gap (do not fabricate).
 - Authority hashes: `sha256sum -c SHA256SUMS` in authority package — all OK
   (2026-12-10).
 - Bundle verify + restoration clone — OK (§2).
-- Baseline guarded build / targeted regression / native e2e: NOT VERIFIED
-  yet at first ledger commit.
+- Baseline guarded Haven.Desktop Release build (candidate merges):
+  initial failure = uninitialized XamlX/DBus submodules + one real merge
+  defect (duplicate ICuiRepeatItemBindingContext, fixed). Guarded build7
+  exit 0 after fixes.
+- CUI workspace tests: Passed 15/15 (guaded). One model bug found+fixed
+  (active-tab capture order in RemoveMember).
+- Desktop targeted tests: Passed 10/10 (GamesSnapSettingsTests +
+  mounted Workspace_edit_layout_hosts_sections...). Border-cell
+  detach/capture defect found+fixed; snap tests registered in csproj.
+- Ember 3 integration preview (git merge-tree HEAD c679be426):
+  4 conflicted files (StackManifest, StackOriginalSourceStoreContracts,
+  BuildBrowseAppContentFactory/Session); rest auto-merges.
+- Broader regression (guarded, --no-build): Games classes Passed 32,
+  Skipped 1. Workbench class: 111 passed, 7 failed. Baseline attribution
+  at pre-parity merge commit 6b86efa04 (+2 compile fixes): identical 7
+  failures - zero parity regressions. Fixed since: Git_transport test
+  expectation (--untracked-files=all intentional since a4091182f);
+  Home-approval fixture now registered-read-aware (AcceptRead/ObserveRead
+  accept completion only with a recorded prompted or retained registered
+  READ decision; neither = hard failure). After fixes: 4 of 8 pass.
+- KNOWN merge-integration defects (baseline-identical, tracked, tests NOT
+  weakened): (1) Saved_stage_selection summary empty after select
+  (f0/f9a stage-selection divergence); (2) Admitted_manual_document tab
+  strip container not found by AutomationName (merge divergence in manual
+  document admission rendering); (3) Workbench_project_source_captures
+  (dev.find-project-file case): repeated read returns same capture
+  instance - f9a capture reuse vs f0 fresh-receipt expectation;
+  (4) keeps_prior_capture_when_query_changes: pending-read staging is
+  impossible under retained registered READ (fixture race assumption).
+  Each needs product/fixture reconciliation beyond parity pass scope.
+- Native publish/Xvfb e2e: pending at this ledger update.

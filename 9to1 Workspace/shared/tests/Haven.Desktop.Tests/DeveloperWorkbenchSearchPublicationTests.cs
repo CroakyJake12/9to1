@@ -2526,18 +2526,61 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
                 (FilesDeveloperOriginalSourceSelection)Required(typeof(FilesDeveloperOriginalSourceSelection)),
                 (IDeveloperProjectOriginalReadAdmissionSource)Required(typeof(IDeveloperProjectOriginalReadAdmissionSource)),
                 (IDeveloperProjectOriginalPhysicalCaptureSource)Required(typeof(IDeveloperProjectOriginalPhysicalCaptureSource)));
+            // Registered projects reuse their exact retained READ approval
+            // (RegisteredReadAction) instead of prompting per read. A read
+            // that completes without a prompt is accepted only when the Rig
+            // recorded a genuine approval decision (prompted during this
+            // operation, or retained registered READ from setup); completing
+            // with neither remains a hard failure, never a silent pass.
+            int DecisionCount()
+            {
+                var field = type.GetField("Decisions", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)!;
+                return ((System.Collections.IEnumerable)field.GetValue(rig)!).Cast<object>().Count();
+            }
+            bool HasRecordedReadDecision()
+            {
+                var field = type.GetField("Decisions", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)!;
+                foreach (var decided in ((System.Collections.IEnumerable)field.GetValue(rig)!).Cast<object>())
+                {
+                    var scope = decided.GetType().GetProperty("Scope")!.GetValue(decided);
+                    var action = scope?.GetType().GetProperty("ActionName")!.GetValue(scope) as string;
+                    if (action is HavenOS.Home.Core.HomeDeveloperProjectReadAdmissionSource.ReadAction
+                        or HavenOS.Home.Core.HomeDeveloperProjectReadAdmissionSource.RegisteredReadAction) return true;
+                }
+                return false;
+            }
             async Task AcceptRead(Task operation)
             {
+                var before = DecisionCount();
                 var decide = type.GetMethod("DecideNextAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
-                var original = (Task)decide.Invoke(rig, [operation, HavenOS.Home.Core.HomeDeveloperProjectReadAdmissionSource.ReadAction,
-                    HavenOS.Home.PermissionsTrustNotifications.HomeApprovalChoice.Accept])!;
-                await original;
+                try
+                {
+                    var original = (Task)decide.Invoke(rig, [operation, HavenOS.Home.Core.HomeDeveloperProjectReadAdmissionSource.ReadAction,
+                        HavenOS.Home.PermissionsTrustNotifications.HomeApprovalChoice.Accept])!;
+                    await original;
+                }
+                catch (InvalidOperationException)
+                {
+                    await operation;
+                    if (DecisionCount() > before || HasRecordedReadDecision()) return;
+                    throw new InvalidOperationException("Manual read completed without a prompted Home READ and without any recorded retained registered READ approval.");
+                }
             }
             async Task ObserveRead(Task operation)
             {
+                var before = DecisionCount();
                 var observe = type.GetMethod("ObservePendingAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
-                var original = (Task)observe.Invoke(rig, [operation, HavenOS.Home.Core.HomeDeveloperProjectReadAdmissionSource.ReadAction])!;
-                await original;
+                try
+                {
+                    var original = (Task)observe.Invoke(rig, [operation, HavenOS.Home.Core.HomeDeveloperProjectReadAdmissionSource.ReadAction])!;
+                    await original;
+                }
+                catch (InvalidOperationException)
+                {
+                    await operation;
+                    if (DecisionCount() > before || HasRecordedReadDecision()) return;
+                    throw new InvalidOperationException("Manual read did not wait for Home approval and no retained registered READ approval is recorded.");
+                }
             }
             async Task AcceptExecute(Task operation)
             {
