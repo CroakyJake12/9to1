@@ -57,9 +57,9 @@ remain recoverable from the bundle even if refs are later removed.
 | Integrated product line (Elliot stacked) | detached `f9a05a8e06` (Dec 10 01:34, 593 commits since Dec 2 base; ancestor-covers 81 branch tips incl. `aac4e2829`, `544768c18`, `af245b1b4`, `dba55a419`) | **Merged** (`5cb848f9a`), 5 conflicts resolved as unions (see merge message). |
 | Files fixture fix | `3132fbfa17` (1 commit unique vs f9a) | **Cherry-picked** cleanly (`7f502ae4a`). |
 | Games HUD composition | `e7fb540c1d` | Patch-equivalent/superseded: `git cherry f9a e7f` empty; f9a tree superset (f9a→e7f diff −4,838 lines). Archive only. |
-| Stacks Git association (Elliot) | `60971356e`, `ccdea0e71`, `0077f195c5` (3 unique vs f9a) | **Not merged — Ember 3 lane.** His goal names these exact commits for reconciliation in the publisher joint. Retain in archive; integrate only via his reviewed receipt. |
-| Stacks canonical handoff line | `c320e4ffe4` (32 unique vs f9a) | **Not merged.** 5 patch-equivalents already on Ember 3/f0 line (`git cherry 7fda c320`: 5 minus). Remainder unresolved — Ember 3 reconciliation owns it. Archive retained. |
-| Ember 3 publisher | `7fda8ef40` (6 commits over f0) | **Not merged, not assumed accepted.** Preliminary; Ember 3 was publishing/native-testing it at inventory time. Await exact reviewed SHA + receipt. |
+| Stacks Git association (Elliot) | `60971356e`, `ccdea0e71`, `0077f195c5` (3 unique vs f9a) | **Not integrated** — Ember 3 disposition: Git-association lane, publisher has no dependency; candidate lacks BuildPicker/BuildReceiver/GitAssociation files. Retain in archive as unresolved. |
+| Stacks canonical handoff line | `c320e4ffe4` (32 unique vs f9a) | **Not merged.** Ember 3 disposition: borrowed-fence foundation already identical in candidate via f9a (1232a9b56) - superseded/duplicate; remaining virtual-read work is candidate-side future work. Archive retained. |
+| Ember 3 publisher | `7fda8ef40` + `c679be426` + `4147645b1` (final `4147645b1`) | **Integrated** after reviewed receipt (HANDOFF-V8-DELIVERY.md): cherry-picked with union resolutions; publisher tests 2/2 + Stacks 81/81 on candidate. His live evidence on f0-based runtime recorded in his handoff. |
 | Nov 30 repair lines | `020f6d152f` etc. (orphan root, 9,876 files differ from f9a) | Obsolete/superseded parallel escrow line. Superseded by Dec 2 consolidation `a4091182f` (ancestor of main). Archive only; do not integrate. |
 | Dec 6–9 elliot/* single-commit lanes (~180) | various maximal tips | Ancestors of f9a line (81 tips) or patch-equivalent cherry-picks into stacked lines; remainder superseded parallel attempts retained in bundle with reasons here. No silent drops: every tip is in the verified bundle. |
 | codex/agent/sprint Nov 27–29 lanes | various | Ancestors of Dec lines or superseded by Dec stacked integrations. Archive retained. `consolidation/public-source-20261202` (`a4091182f`) is an ancestor of main — already reachable. |
@@ -187,4 +187,32 @@ tracked as remaining V4 gap (do not fabricate).
   (4) keeps_prior_capture_when_query_changes: pending-read staging is
   impossible under retained registered READ (fixture race assumption).
   Each needs product/fixture reconciliation beyond parity pass scope.
-- Native publish/Xvfb e2e: pending at this ledger update.
+- Ember 3 receipt integrated (exact SHAs per HANDOFF-V8-DELIVERY.md):
+  46bc74b66->080192d76, 8a6fb4fb2->f1a5c002d clean; 7fda8ef40->d366c703a
+  with union resolutions (StackManifest physical-links + files-source
+  registrations + both validations; BuildBrowse factory keeps f9a
+  manual-adapter/presenter/git-enrollment + publisher hook; session keeps
+  all three Attach methods); c679be426->a9872ae7b, 4147645b1->7cf2bdf3f
+  clean. Skipped patch-equivalents: 34ec7f174 (candidate already had
+  canonical KnownAppFolders incl. stacks), 81587a293 (logic already in
+  candidate), 045133fd2 per Ember 3 (identical via 1232a9b56).
+  Elliot Git-association commits 60971356e/ccdea0e71/0077f195c5/dba55a419
+  remain NOT integrated (Ember 3 disposition: Git lane, publisher has no
+  dependency) - retained in archive as unresolved.
+- Integrated candidate verification: guarded Desktop build OK;
+  FilesStacksPublisherIntegrationTests Passed 2/2; Stacks.Tests Passed
+  81/81.
+- Native integrated runtime (guarded self-contained publish of
+  7cf2bdf3f, exit 0): launched under Xvfb :97 with isolated
+  HAVEN_DATA_DIR profile; Welcome rendered, Continue locally reached
+  the Haven shell (Apps incl. Games/Build), Build landing rendered;
+  closed cleanly via window close (app exited by itself). Screenshots
+  archived: 9to1-v8-consolidation-archive-20261210/native-0{1,2,3}*.png.
+  NOT VERIFIED: live joint clickthrough (Build create -> publisher ->
+  Files) on the integrated candidate runtime - Ember 3 verified that
+  flow live on his f0-based runtime (HANDOFF-FILES-STACKS.md) and the
+  joint is covered on candidate by FilesStacksPublisherIntegrationTests
+  2/2 + Stacks suites. Seven-check UI/UX rubric: self-review only
+  (no independent human reviewer); entry/discoverability/recognition
+  PASS by mounted tests + native screenshots, efficiency/feedback/
+  control/accessibility NOT VERIFIED by independent reviewer.
