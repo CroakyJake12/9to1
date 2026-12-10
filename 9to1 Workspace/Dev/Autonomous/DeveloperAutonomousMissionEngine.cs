@@ -1091,17 +1091,34 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
             SetMission(RequireMission() with { LastPromptTokens = promptTokens, UpdatedAt = DateTimeOffset.UtcNow }, persist: false);
         }
 
-        var completion = await StreamModelAsync(
-            DeveloperAgentRole.Worker,
-            new DeveloperCompletionRequest(
-                ModelId: workerModelId,
-                Messages: messages,
-                MaxTokens: WorkerCompletionTokens,
-                Temperature: 0.1,
-                EnableReasoning: current.EnableReasoning,
-                RequireJsonObject: !current.EnableReasoning,
-                Objective: $"9to1 Build {task.TaskId} turn {task.TurnCount + 1}"),
-            cancellationToken).ConfigureAwait(false);
+        var repairMessages = new List<DeveloperChatMessage>();
+        DeveloperCompletionResult completion;
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                completion = await StreamModelAsync(
+                    DeveloperAgentRole.Worker,
+                    new DeveloperCompletionRequest(
+                        ModelId: workerModelId,
+                        Messages: messages.Concat(repairMessages).ToArray(),
+                        MaxTokens: WorkerCompletionTokens,
+                        Temperature: 0.1,
+                        EnableReasoning: current.EnableReasoning,
+                        RequireJsonObject: !current.EnableReasoning,
+                        Objective: $"9to1 Build {task.TaskId} turn {task.TurnCount + 1}"),
+                    cancellationToken).ConfigureAwait(false);
+                break;
+            }
+            catch (Exception ex) when (attempt < 3 && IsStructuredOutputFailure(ex))
+            {
+                var nudge = "Your previous reply was not valid strict JSON. Return ONE valid JSON object with an 'op' field. No markdown, no prose, no extra objects.";
+                repairMessages.Add(new DeveloperChatMessage("user", nudge));
+                RecordEvent("structured_output_retry",
+                    $"Attempt {attempt} rejected ({ex.Message}); retrying with strict-JSON repair nudge.",
+                    task.TaskId, workerModelId);
+            }
+        }
         cancellationToken.ThrowIfCancellationRequested();
 
         var (action, parseError) = ParseJsonAction(completion.Content);
@@ -1960,6 +1977,14 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
     {
         if (mission.ActiveTask?.NoProgressReview is { CompletedAt: null })
             throw new InvalidOperationException("The retained no-progress advisory is pending or interrupted. Inspect it before restarting; no review or worker effect will be replayed automatically.");
+    }
+
+    private static bool IsStructuredOutputFailure(Exception ex)
+    {
+        var text = ex.Message;
+        return text.Contains("structured_output_failed", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("Bad Gateway", StringComparison.OrdinalIgnoreCase)
+            || (ex is System.Net.Http.HttpRequestException && text.Contains("502", StringComparison.Ordinal));
     }
 
     private async Task<DeveloperCompletionResult> StreamModelAsync(
