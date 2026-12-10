@@ -306,6 +306,54 @@ functional defect. Stacks and Spaces were not exercised in this journey:
 Stacks still needs Elliot's publisher commits (coordination request
 above); Spaces was verified only to the extent of prior sessions.
 
+### Diagnosis and fix (`9eb9a95cf`), candidate rerun
+
+The invisible rows were reproduced in a mounted workbench test
+(`Mounted_workbench_renders_explorer_and_file_navigation_rows_after_real_reads`:
+binding had 1 row, visual tree 0 entry buttons — FAIL before, PASS after).
+Root cause: `DeveloperProjectWorkbenchPage` never implemented
+`ICuiRepeatItemBindingContext` (unlike the canonical
+`DeveloperSavedProjectsPage`). The CUI Repeat resolves item keys/properties
+via the host provider, the item's own `ICuiBindingContext`, or dictionaries;
+the workbench's plain-record row types are none of those, so key resolution
+failed on refresh (retained as a runtime diagnostic) and rows silently
+never materialized while sibling status texts updated. Framework-side pins
+in `CuiRepeatContainerLayoutTests` (post-load arrival, Container-rooted
+items, scrolling ancestors, hidden-then-shown branches — 8/8) show the
+framework Repeat composition itself is correct. Fix: canonical per-type
+`TryGetItemValue` switch on the page. Suites: source-observation/navigation
+6/6. Pre-existing unrelated failure unchanged:
+`Admitted_manual_document_renders_a_selectable_tab…` (ScrollViewer extent
+assert, fails identically before this change).
+
+**Rerun journey (candidate `9eb9a95cf`, Haven.dll sha256 `16e6e7d3…afa4a`,
+same isolated profile):** Project files now render (`App.csproj`,
+`Program.cs` rows) → open `Program.cs` (1/8 documents, after scoped read
+approval) → edit in the real editor to
+`Console.WriteLine("DISPOSABLE-EDITED-V2");` → Review edit shows exact
+before/after → Apply reviewed → Home write approval
+(`dev.project.source.edit`, expected-revision bound) → disk file verified
+by `cat` and UI status "Reviewed edit applied and verified (post-write
+revision 839d77e3…); unrelated content preserved". Terminal `dotnet run`
+and Tests-panel commands were dispatched through the UI with approvals
+completing, but produced no visible output and no `bin/obj` artifacts in
+the project folder — the run/test step remains **NOT VERIFIED** (process
+owner staging/output not observable in this composition; an unsaved
+editor draft also still shows a trailing `;dotnet` fragment from a
+misdirected typing, while the saved file is correct).
+
+Updated seven checks for the rerun (agent self-review): (1) Usability
+**PARTIAL PASS** — open/edit/review/apply all discoverable and keyboard
+operable; (2) Product Fit **PASS** for create/open/edit/save, test step
+unverified; (3) Functionality **PASS** for the edit/save loop (disk-verified),
+**NOT VERIFIED** for test output; (4) Integration **PASS** for
+Build↔Files-workspace prerequisite and Home permissions, Files still does
+not surface the Build project folder (publisher missing — Elliot lane);
+(5) Separation/Authenticity **PASS**; (6) User Fit **PARTIAL PASS** —
+developer can create/edit/save/review natively, test loop inconclusive;
+(7) Refinement **PARTIAL PASS** — rows render and align; remaining defects:
+misdirected-typing draft divergence, no visible terminal output.
+
 ## Live third-party / other-lane state (read-only, this session)
 
 - Recent branch tips after `fe6662af2` include Elliot Stacks work
