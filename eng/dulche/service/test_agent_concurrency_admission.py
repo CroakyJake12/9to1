@@ -219,6 +219,7 @@ class AgentConcurrencyAdmissionTests(unittest.TestCase):
         self.seed_sessions("run-1", "run-2")
         attempt = self.ctx.apply_agent_concurrency("q", profile)
         self.assertEqual("succeeded", attempt["state"])
+        self.assertFalse(attempt["partial_result"])
         self.assertTrue(attempt["admitted"])
         self.assertEqual(3, attempt["confirmed_slots"])
         self.assertEqual(4096, attempt["guaranteed_context_tokens_per_worker"])
@@ -255,6 +256,7 @@ class AgentConcurrencyAdmissionTests(unittest.TestCase):
         self.observe_gpu(8)
         attempt = self.ctx.apply_agent_concurrency("q", impossible)
         self.assertEqual("refused", attempt["state"])
+        self.assertFalse(attempt["partial_result"])
         self.assertFalse(attempt["admitted"])
         self.assertEqual(0, attempt["confirmed_slots"])
         self.assertEqual("minimum-workers", attempt["limiting_factor"])
@@ -269,6 +271,24 @@ class AgentConcurrencyAdmissionTests(unittest.TestCase):
         self.assertEqual(3, confirmed["confirmed_slots"])
         self.assertEqual(feasible, self.ctx.model("q")["active_profile_id"])
         self.assertEqual(3, self.ctx.capacity("q"))
+
+    def test_apply_beyond_confirmed_slots_is_partial_result_not_blanket_success(self):
+        # s4.C.b.i.5: mixed per-session acknowledgements must not read as one universal
+        # success. The feasible profile confirms 3 slots; sessions past the third retain
+        # their previous allocation while the first three confirm under the new one.
+        profile = self.load_feasible()
+        self.seed_sessions("run-1", "run-2", "run-3", "run-4", "run-5")
+        attempt = self.ctx.apply_agent_concurrency("q", profile)
+        self.assertEqual("succeeded", attempt["state"])
+        self.assertTrue(attempt["admitted"])
+        self.assertTrue(attempt["partial_result"])
+        self.assertEqual(
+            ["confirmed", "confirmed", "confirmed", "refused_retained", "refused_retained"],
+            [s["outcome"] for s in attempt["sessions"]])
+        # Retained sessions keep their previous confirmed allocation, never the new one.
+        for session in attempt["sessions"][3:]:
+            self.assertEqual(3, session["confirmed_slots"])
+            self.assertEqual(4096, session["guaranteed_context_tokens_per_worker"])
 
     def test_retry_after_resources_improve_confirms_with_retry_of(self):
         self.load_feasible()

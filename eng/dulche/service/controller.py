@@ -731,11 +731,20 @@ class Controller:
                     reason += (
                         f" Drained {len(sessions)} active session(s) under the previous "
                         "allocation before applying; queued work was preserved for the swap.")
+                # s4.C.b.i.5 vocabulary: an admitted apply whose per-session outcomes are
+                # mixed (some confirmed under the new allocation, others retained under
+                # the previous allocation beyond the confirmed slots) is a Partial result,
+                # never a blanket success. Drained sessions finished under the previous
+                # allocation by design and are not partial failures.
+                partial_result = bool(admitted) and any(
+                    outcome.get("outcome") == "refused_retained"
+                    for outcome in session_outcomes)
                 attempt = {
                     "id": identity(),
                     "model_id": mid,
                     "profile_id": profile,
                     "state": state,
+                    "partial_result": partial_result,
                     "at": time.time(),
                     "retry_of": retry_of,
                     "restore_of": restore_of,
