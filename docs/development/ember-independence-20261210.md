@@ -33,10 +33,12 @@ Implemented seams map to:
 
 | Spec clause | Seam | Status |
 |---|---|---|
-| s4.C.a.ii.6.f (procedure recovery) | Lossless `CollaborativeConversation` snapshot/restore of assignment records | Implemented (C# tests NOT VERIFIED — SDK lock held, see below) |
-| s4.C.b.i.5–6 (Application state Partial result) | Python `partial_result` rollup + C# `DescribeAgentApply` surfacing | Python verified fake-engine CPU; C# presentation test NOT VERIFIED (SDK lock) |
-| s4.C.b.i.9 (requested reasoning 0–100 step 10) | `ReasoningScale.SnapRequestedPercentage` + `TryMapRequestedToEffectiveOrdinal` | Implemented pure mapper (C# tests NOT VERIFIED — SDK lock); picker slider wiring remains (below) |
+| s4.C.a.ii.6.f (procedure recovery) | Lossless `CollaborativeConversation` snapshot/restore of assignment records | Implemented; C# verified 9/9 after lock fix (below) |
+| s4.C.b.i.5–6 (Application state Partial result) | Python `partial_result` rollup + C# `DescribeAgentApply` surfacing | Python verified fake-engine CPU; C# presentation verified 2/2 after lock fix |
+| s4.C.b.i.9 (requested reasoning 0–100 step 10) | `ReasoningScale.SnapRequestedPercentage` + `TryMapRequestedToEffectiveOrdinal` | Implemented pure mapper (C# verified 49/49 after lock fix); picker slider wiring remains (below) |
 | s2.A.vi–xvii, s4.C.b.i.1–3,7,10,12, s13.C.7–21, s4.B, s3.C.a | Audited; canonical owners identified | Recorded residuals below; no policy invented |
+| s13.C.20 (Fallback Groups) | `FallbackGroupCatalogue` in ModelGovernance (permanent Default, role templates, scoped resolution) | Implemented core (9/9 tests); store/UI + s13.C.19 substitution/failback remain |
+| SDK lock lifecycle (owner 09:24) | workflow.md rule + guarded runner close-on-exec/`--close` + repaired Stacks launcher | Implemented + two-worktree proof; see lock-fix section |
 
 ## Implemented commits
 
@@ -76,16 +78,63 @@ Evidence stage labels per AGENTS.md. Nothing below is live acceptance.
 - **Python automated technical check (fake engine, CPU, `CUDA_VISIBLE_DEVICES=-1`):**
   `python3 -m unittest test_agent_concurrency_admission` — 15 tests OK, including the
   new beyond-confirmed-slots partial case. Simulated/fake-engine only; no GPU load.
-- **C# automated technical checks: NOT VERIFIED.** The serial SDK lock
-  (`~/.local/state/9to1-sdk.lock`) was held for the whole session by another worker's
-  live Haven custody (PIDs 1051659/1051684/1051693/1051695, `run-owned-stacks-stock`,
-  elapsed >5.5 h at check). Per `docs/development/workflow.md` the lock + guarded
-  build are mandatory; bypassing them would break serialisation and interfere with
-  that worker. Intended commands once the lock frees (run serially, guarded):
-  - `Haven.Core.Tests` filter `Snapshot_restore_preserves|Legacy_snapshot_without|Restore_refuses_completed|Supervisor_`
-  - `Haven.Core.Tests` filter `ReasoningScale`
-  - `Haven.Desktop.Tests` filter `HomeDulchePresentationTests.Agent_concurrency_apply`
-  Code was reviewed by eye against existing APIs; that is not a compile pass.
+- **C# automated technical checks: VERIFIED 2026-12-10 after the owner lock fix
+  (below),** run serially under `flock --close` + guarded lowmem build while a real
+  repaired-launcher Haven preview stayed alive:
+  - `Haven.Core.Tests` snapshot/supervisor filters — 9/9 passed.
+  - `Haven.Core.Tests` `ReasoningScale` — 49/49 passed.
+  - `Haven.Desktop.Tests` `Agent_concurrency_apply` — 2/2 passed (required first
+    initialising this worktree's pinned XamlX/Avalonia.DBus submodules; checkout was
+    incomplete, unrelated to these changes).
+  - `HavenOS.Dev.Tests` guarded-runner reliability + disk precision — 17/17 passed
+    (required the missing `InternalsVisibleTo` grant added this pass).
+  - `Haven.Application.Tests` `FallbackGroupsTests` — 9/9 passed.
+  - Python `test_guarded_lowmem_build` — 8/8 passed (incl. new fd non-inheritance).
+
+## Owner lock fix — SDK lock starvation (2026-12-10 09:24)
+
+Cause: the generated Stacks launcher
+`~/.local/state/9to1-independence/stacks-d031-native-prep.0SfMcjbo/run-owned-stacks-stock`
+took the global SDK lock on bash fd 8, verified the stage read-only, then launched
+Xvfb/Haven without releasing it; fd 8 was inherited for the preview's whole life
+(~7 h), starving every serial guarded build. The owner stopped only that stale
+service; no other Stacks/Qwen/Elliot work was touched, and the lock file was not
+deleted or bypassed.
+
+Fix, canonical (this branch): `docs/development/workflow.md` gains "SDK lock
+lifecycle" (lock scopes only genuine shared build mutation; `flock --close`;
+explicit unlock+close before preview; per-profile lock owns preview custody);
+`eng/development/guarded_lowmem_build.py` documents it and passes `close_fds=True`
+with a no-inheritance unit test; `local-swarm/harness.py` uses `flock --close`;
+`DeveloperGuardedCommandRunner` sets FD_CLOEXEC on its lease descriptor, with
+reliability tests for release-after-verify and child non-inheritance. Memory floor,
+disk reserve, resource admission and per-worktree locks unchanged.
+
+Fix, generated launcher (service already stopped; Elliot note `LOCKFIX-0924.md` in
+the prep dir): after stage payload verification, `flock -u 8` + `exec 8<&-` release
+the SDK lock before Xvfb/Haven; fd 9 per-profile custody unchanged. Backup
+`.pre-0924.bak` (sha256 4d5f05a8…cffe), diff recorded, `PREPARED.sha256` pin
+updated and verified. `publish-stacks-stock` in the same dir already unlocked
+before staging (precedent); `run-format-recipe` reviewed — bounded genuine build,
+no preview, scope correct.
+
+Two-worktree proof (`/tmp/opencode/lockfix-0924/`, 10/10): old-style preview
+starves a genuine guarded build (bug reproduced); fixed preview stays alive while
+worktree B's guarded dotnet build acquires the SDK lock and completes; competing
+genuine builds still serialise; lock releases on holder kill and on guarded-build
+failure; duplicate-profile preview still exits 75, different profile allowed.
+
+Actual CUI workflow acceptance on the repaired launcher (stock d031 Haven, isolated
+profile `/tmp/9to1-stacks-d031.lockfix0924`, Xvfb :238): Welcome → Continue locally
+→ Continue without downloading → Apps → Spaces (New chat) by real xdotool clicks,
+screenshots inspected; SDK lock stayed free and the preview survived all guarded
+C# test runs above. Window-close did not drain the host, so the disposable preview
+was terminated by scoped SIGTERM to its own Haven PID (app.exit 143 recorded;
+not claimed as clean shutdown). Criteria: Entry/Discoverability/Recognition/
+Workflow/Feedback PASS for this navigation goal by self-review (agent tester, not
+an independent human); Control/recovery PARTIAL (close did not drain — recorded
+defect, pre-existing app behaviour, not introduced here); Accessibility/
+Responsiveness NOT VERIFIED beyond rendering + click response.
 - **Atlas render (visual check only):** headless Firefox `--screenshot` timed out
   (exit 124, 300 s, no PNG — the 31 MB page never settles under Firefox headless).
   Staged Chromium (read-only use of the Elliot stage binary, CPU-only,
@@ -139,10 +188,12 @@ Evidence stage labels per AGENTS.md. Nothing below is live acceptance.
    sessions are `run_id`s; no badge/Inspect page/Attempts card; retry does not yet
    target only unresolved sessions. Vocabulary mapping recorded in commit 1/4;
    full context-token apply needs its own owner decision (see conflict 6).
-3. **Fallback Groups (s13.C.12–13,19–20):** no named groups, permanent Default,
-   role templates, takeover flag, VRAM arbitration or persistent substitution/failback
-   in code. Existing global fallback order (`ModelGovernance`) is not equivalent.
-   Authoritative store is undecided in the draft (Home routes vs Dulche profiles).
+3. **Fallback Groups (s13.C.12–13,19–20):** named-group catalogue core now implemented
+   (permanent Default, role templates, scoped resolution in `ModelGovernance`); still
+   missing takeover flag, VRAM arbitration, persistent substitution/failback, store/UI
+   wiring. Existing global fallback order (`IModelFallbackOrderStore`) is not equivalent
+   and remains in place. Authoritative store is undecided in the draft (Home routes vs
+   Dulche profiles) — deliberately no parallel persisted store added.
 4. **Implementation Procedure (s4.C.a.ii.6.d–f):** no `ImplementationProcedure`
    authoring type, node kinds, repeat/exit, or Dulche-supervisor enforcement yet.
    Current procedure graph is acyclic, sequential, in-process (`ChatSessionService`);
@@ -169,9 +220,11 @@ Evidence stage labels per AGENTS.md. Nothing below is live acceptance.
 
 Receiver: Elliot (integration). Give this branch read-only review first; do not merge
 without resolving residuals 1–4 ownership. Exact commits: see `git log` on
-`private/ember-independence-20261210` from `fe6662af2`. Before any merge: free/obtain
-the serial SDK lock, run the three guarded test filters above, then exercise the
-Dulche agent-apply status and a collaborative turn → snapshot → restart → resume
-workflow in an isolated candidate, recording the seven s2.A.xvi checks with
-PASS/FAIL/NOT VERIFIED per criterion. Request coordination (not action here) if a
-GPU-dependent acceptance needs the Volta/RTX owner.
+`private/ember-independence-20261210` from `fe6662af2`. The three guarded test
+filters above have now run and pass (see lock-fix section), and the repaired
+Stacks launcher no longer starves serial builds (note left in its prep dir for
+your adoption in future launchers). Before any merge: exercise the Dulche
+agent-apply status and a collaborative turn → snapshot → restart → resume
+workflow in an isolated candidate built from this branch, recording the seven
+s2.A.xvi checks with PASS/FAIL/NOT VERIFIED per criterion. Request coordination
+(not action here) if a GPU-dependent acceptance needs the Volta/RTX owner.

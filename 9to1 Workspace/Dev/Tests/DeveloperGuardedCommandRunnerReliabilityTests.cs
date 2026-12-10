@@ -110,6 +110,25 @@ public sealed class DeveloperGuardedCommandRunnerReliabilityTests
     }
 
     [Fact]
+    public async Task Lock_is_released_after_verification_and_never_inherited_by_the_child()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        using var fixture = new RunnerFixture();
+        var result = await fixture.Runner.VerifyAsync(
+            fixture.Root, "src/Fake.csproj", "tests/Fake.Tests.csproj", null,
+            fixture.SourceDiffSha, fixture.Options);
+        Assert.True(result.TestsSucceeded, result.CombinedOutput);
+
+        // The build/test child must not have inherited the lock descriptor: if it had, a
+        // long-lived descendant could keep the serial SDK lock held past this operation.
+        var inheritedFds = await File.ReadAllTextAsync(fixture.ChildFdsPath);
+        Assert.DoesNotContain(fixture.LockPath, inheritedFds, StringComparison.Ordinal);
+
+        // And the runner itself must have released it: an external owner can take it now.
+        await using var externalLock = await ExternalSdkLock.AcquireAsync(fixture.LockPath);
+    }
+
+    [Fact]
     public async Task Rejects_test_command_that_changes_the_verified_worktree_diff()
     {
         if (!OperatingSystem.IsLinux()) return;
@@ -184,6 +203,7 @@ public sealed class DeveloperGuardedCommandRunnerReliabilityTests
         public string Root { get; } = Directory.CreateTempSubdirectory("guarded-runner-").FullName;
         public string LockPath => Path.Combine(Root, ".git", "sdk.lock");
         public string LaunchMarkerPath => Path.Combine(Root, ".git", "launched.txt");
+        public string ChildFdsPath => Path.Combine(Root, ".git", "child-fds.txt");
         public string EnvironmentCapturePath => Path.Combine(Root, ".git", "child-env.txt");
         public string SourceDiffSha { get; }
         public DeveloperGuardedCommandRunner Runner { get; }
@@ -203,6 +223,7 @@ public sealed class DeveloperGuardedCommandRunnerReliabilityTests
             File.WriteAllText(script,
                 "#!/bin/sh\n" +
                 $"echo launched >> '{LaunchMarkerPath}'\n" +
+                $"for f in /proc/self/fd/*; do readlink \"$f\"; done > '{ChildFdsPath}' 2>/dev/null\n" +
                 "if [ \"$1\" = \"build\" ]; then printf 'Failed: 0, Passed: 77, Skipped: 0\\n'; exit 0; fi\n" +
                 $"printf 'DOTNET_PROCESSOR_COUNT=%s\\nCUDA_VISIBLE_DEVICES=%s\\n' \"$DOTNET_PROCESSOR_COUNT\" \"$CUDA_VISIBLE_DEVICES\" > '{EnvironmentCapturePath}'\n" +
                 mutate +

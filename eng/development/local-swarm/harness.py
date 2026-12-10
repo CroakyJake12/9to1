@@ -313,7 +313,7 @@ def test(w,tid,project,filter_name,publishing=False):
  remaining=max(1,int(test_deadline-time.time()))
  guard_timeout=min(480,max(1,remaining-100))
  test_filter='|'.join('FullyQualifiedName~'+name for name in filter_name.split('|'))
- argv=['flock','-w','90',str(HOME/'.local/state/9to1-sdk.lock'),'python3','-B',str(w/'eng/development/guarded_lowmem_build.py'),'--floor-mib','8192','--timeout',str(guard_timeout),'--log',str(log),'--',str(HOME/'.dotnet/dotnet'),'test',project,'-c','Release','-m:1','-p:UseSharedCompilation=false','-p:EnableWindowsTargeting=true','--filter',test_filter,'--logger','console;verbosity=normal']
+ argv=['flock','--close','-w','90',str(HOME/'.local/state/9to1-sdk.lock'),'python3','-B',str(w/'eng/development/guarded_lowmem_build.py'),'--floor-mib','8192','--timeout',str(guard_timeout),'--log',str(log),'--',str(HOME/'.dotnet/dotnet'),'test',project,'-c','Release','-m:1','-p:UseSharedCompilation=false','-p:EnableWindowsTargeting=true','--filter',test_filter,'--logger','console;verbosity=normal']
  r=run_test_command(argv,w,timeout=min(600,remaining))
  raw=(log.read_text(errors='replace') if log.exists() else '')+'\n'+r.stdout
  success=tests_passed(raw,r.returncode)

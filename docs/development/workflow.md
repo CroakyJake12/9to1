@@ -13,11 +13,37 @@ The production desktop runs Haven with the native Browse workspace. On Linux x64
 A typical focused compiler check from the repository root uses the following command. Choose a new log path for each attempt.
 
 ```bash
-flock -n "$HOME/.local/state/9to1-sdk.lock" python3 -B eng/development/guarded_lowmem_build.py \
+flock --close -n "$HOME/.local/state/9to1-sdk.lock" python3 -B eng/development/guarded_lowmem_build.py \
   --floor-mib 1100 --timeout 2400 --log "$BUILD_LOG" -- \
   "$HOME/.dotnet/dotnet" build "9to1 Workspace/shared/src/Haven.Desktop/Haven.Desktop.csproj" \
   -c Release -m:1 -p:UseSharedCompilation=false -f net10.0 -p:EnableWindowsTargeting=true
 ```
+
+### SDK lock lifecycle
+
+The global SDK lock (`~/.local/state/9to1-sdk.lock`) serialises only operations that genuinely
+share mutable build resources: `dotnet` restore/build/test/publish against the shared SDK,
+NuGet cache and build servers. Its scope is exactly one such command:
+
+- Acquire it scoped (`flock --close -n ...`, or the in-process equivalent in
+  `DeveloperGuardedCommandRunner`, which sets close-on-exec on its descriptor) and release it
+  when that command finishes, fails or is cancelled. `--close` is mandatory so the lock
+  descriptor can never be inherited into a build child, compiler server or preview that would
+  keep the lock held past the operation.
+- Never hold the SDK lock across an application preview lifetime. Before launching
+  Xvfb/Haven (or any long-lived descendant), explicitly unlock and close the SDK descriptor
+  (`flock -u <fd>`; `exec <fd><&-`). Read-only runtime checks (stage hash verification,
+  already-built payload inspection) need no SDK lock, or only a brief scoped hold that ends
+  before launch. The per-profile runtime custody lock is the lock that may span a preview.
+- Competing genuine builds must still serialise: a second guarded build while one legitimately
+  holds the lock waits boundedly or returns the transient lock receipt; it must not spawn an
+  unbounded parallel build. The memory floor, disk reserve, resource admission and
+  per-worktree/output locks are unchanged by this lifecycle rule.
+
+The canonical in-tree illustration is `publish-stacks-stock` (acquires the SDK lock for
+restore/publish, then `flock -u` before post-build staging) versus the corrected
+`run-owned-stacks-stock` preview launcher, which now releases fd 8 after stage verification
+and keeps only the per-profile lock (fd 9) for the preview lifetime.
 
 For an owning test, use the same lock and guard with the test project and a focused filter. Keep the raw output, test results, source revision and observed outcome. Compare unexpected failures with the same tests on the preceding build. [Reviewer feedback](model-performance-feedback-2026-10-29.md)
 
