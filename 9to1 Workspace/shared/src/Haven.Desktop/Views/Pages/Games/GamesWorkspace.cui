@@ -161,6 +161,21 @@
                   <Container Type="Grid" RowSizes="1fr" ColumnSizes="1fr" Row="{Binding Games.ViewportRow}" Column="{Binding Games.ViewportColumn}" ColumnSpan="{Binding Games.ViewportColumnSpan}" ClipToBounds="True" Background="{Resource CuiSceneViewportBrush}" id="games-scene-viewport-frame">
                     <Container id="games-scene-viewport" Row="0" IsVisible="{Binding Games.DataViewport}" Type="Overlay" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="{Resource CuiSceneViewportBrush}" />
                     <Container id="games-play-host" Row="0" Type="Overlay" IsVisible="{Binding Games.EngineSurface}" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="{Resource CuiSceneViewportBrush}" />
+                    <Container Type="Horizontal Stack" CellGap="2" Padding="3" Background="{Resource CuiPanelBrush}" CornerRadius="7" AccessibleName="Selected entity actions" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0" IsVisible="{Binding Games.EntityToolbarVisible}" id="games-entity-toolbar">
+                      <Button id="games-entity-properties" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Properties" AccessibleName="Open properties for the selected entity">
+                        <Image Source="icon:properties" Width="16" Height="16" />
+                      </Button>
+                      <Button id="games-entity-copy" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Copy entity" AccessibleName="Copy the selected entity">
+                        <Image Source="icon:copy" Width="16" Height="16" />
+                      </Button>
+                      <Button id="games-entity-delete" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Delete entity" AccessibleName="Delete the selected entity">
+                        <Image Source="icon:delete" Width="16" Height="16" />
+                      </Button>
+                      <Button id="games-entity-overflow" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="More entity actions" AccessibleName="More actions for the selected entity">
+                        <Image Source="icon:ellipsis" Width="16" Height="16" />
+                      </Button>
+                    </Container>
+
 <Container Type="Horizontal Stack" CellGap="9" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="9">
                         <Container Type="Horizontal Stack" CellGap="2" Padding="3" Background="{Resource CuiPanel2Brush}" CornerRadius="{Resource CuiCardRadius}" AccessibleName="Transform tools">
                           <Button id="games-tool-select" Width="38" Height="38" MinWidth="38" MinHeight="38" Padding="5" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="{Binding Games.SelectToolTip}" AccessibleName="Select tool" Selected="{Binding Games.ToolSelect}">

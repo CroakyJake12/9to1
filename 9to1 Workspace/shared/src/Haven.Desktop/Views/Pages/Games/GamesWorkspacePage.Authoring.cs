@@ -11,6 +11,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Haven.Application.Games;
+using Haven.Desktop.HavenUI.Components;
 using Haven.Desktop.Services;
 using CakeOS.Cui;
 using CakeOS.Cui.Runtime;
@@ -130,10 +131,90 @@ internal sealed partial class GamesWorkspacePage
      "focus-game", "zoom-in", "zoom-out", "toggle-branch", "apply-transform", "apply-hud",
      "apply-property", "entity-source", "apply-viewport", "run-engine", "add-component", "assign-asset", "attach-script",
      "source-pane", "toggle-outliner", "toggle-details", "selected-properties", "toggle-output", "viewport-maximise",
-     "projection-perspective", "projection-orthographic", "apply-level-lighting", "setup-level-runtime", "mark-level", "snap-toggle"];
+     "projection-perspective", "projection-orthographic", "apply-level-lighting", "setup-level-runtime", "mark-level", "snap-toggle",
+     "entity-properties", "entity-copy", "entity-delete", "entity-overflow"];
 
     private string _snapStatus = "";
     private GamesSceneTool _snapShownTool;
+
+    private Control? _entityToolbarControl;
+
+    /// <summary>Games V3.1 §6 contextual entity toolbar: Properties, Copy
+    /// (entity-copy service), Delete and overflow (Duplicate/Rename/Open
+    /// source), placed below/above/right/left of the selected entity's
+    /// projected bounds inside the workspace, following camera moves via
+    /// the viewport ViewChanged event. Hidden when no valid position or
+    /// no visible selection exists.</summary>
+    private void PresentEntityToolbar()
+    {
+        _entityToolbarControl ??= this.GetVisualDescendants().OfType<Control>()
+            .FirstOrDefault(c => AutomationProperties.GetAutomationId(c) == "games-entity-toolbar");
+        var toolbar = _entityToolbarControl;
+        var selected = SelectedSceneNode();
+        var hasBounds = _sceneViewport.TryGetSelectedBounds(out var bounds);
+        var visible = toolbar is not null && !IsPreview && selected is not null && hasBounds;
+        if (!visible)
+        {
+            _bindings.Set("Games.EntityToolbarVisible", false);
+            return;
+        }
+        var frame = toolbar!.Parent as Control;
+        if (frame is null || frame.Bounds.Width <= 0 || frame.Bounds.Height <= 0)
+        {
+            _bindings.Set("Games.EntityToolbarVisible", false);
+            return;
+        }
+        var origin = _sceneViewport.TranslatePoint(bounds.TopLeft, frame) ?? bounds.TopLeft;
+        toolbar.Measure(Size.Infinity);
+        var width = Math.Max(toolbar.DesiredSize.Width, 130);
+        var height = Math.Max(toolbar.DesiredSize.Height, 36);
+        var centerX = origin.X + bounds.Width / 2;
+        var centerY = origin.Y + bounds.Height / 2;
+        (double X, double Y)[] candidates =
+        [
+            (centerX - width / 2, origin.Y + bounds.Height + 10),
+            (centerX - width / 2, origin.Y - height - 10),
+            (origin.X + bounds.Width + 10, centerY - height / 2),
+            (origin.X - width - 10, centerY - height / 2)
+        ];
+        (double X, double Y)? chosen = null;
+        foreach (var candidate in candidates)
+        {
+            if (candidate.X >= 0 && candidate.Y >= 0 && candidate.X + width <= frame.Bounds.Width && candidate.Y + height <= frame.Bounds.Height)
+            {
+                chosen = candidate;
+                break;
+            }
+        }
+        _bindings.Set("Games.EntityToolbarVisible", chosen is not null);
+        if (chosen is { } spot) toolbar.Margin = new Thickness(spot.X, spot.Y, 0, 0);
+        var ready = _initialized && !_busy && !_loadingProject && !_retiring && !IsPreview
+            && IsSceneSource && _sceneDocument is not null;
+        var editable = ready && selected?.IsEditable == true;
+        if (_controls.TryGetValue("entity-delete", out var delete)) delete.IsEnabled = editable;
+        if (_controls.TryGetValue("entity-copy", out var copy)) copy.IsEnabled = ready && selected is not null;
+        if (_controls.TryGetValue("entity-properties", out var properties)) properties.IsEnabled = selected is not null;
+    }
+
+    private void ShowEntityOverflowMenu()
+    {
+        if (!_controls.TryGetValue("entity-overflow", out var anchor) || anchor is not Control anchorControl) return;
+        var selected = SelectedSceneNode();
+        var ready = _initialized && !_busy && !_loadingProject && !_retiring && !IsPreview
+            && IsSceneSource && _sceneDocument is not null;
+        var editable = ready && selected?.IsEditable == true;
+        var menu = new ContextMenu();
+        var duplicate = new HavenMenuItem { Header = "Duplicate entity", Icon = GamesMenuIcon("duplicate", anchorControl) };
+        duplicate.Click += async (_, _) => await ActAsync("duplicate-entity");
+        var rename = new HavenMenuItem { Header = "Rename entity\u2026", Icon = GamesMenuIcon("pen", anchorControl), IsVisible = editable };
+        rename.Click += async (_, _) => await ActAsync("rename-scene-leaf");
+        var source = new HavenMenuItem { Header = "Open script or source", Icon = GamesMenuIcon("code", anchorControl) };
+        source.Click += async (_, _) => await ActAsync("entity-source");
+        menu.Items.Add(duplicate);
+        menu.Items.Add(rename);
+        menu.Items.Add(source);
+        menu.Open(anchorControl);
+    }
 
     private void CommitSnapIncrement()
     {
@@ -154,6 +235,7 @@ internal sealed partial class GamesWorkspacePage
                 $"Enter a positive finite number for the {tool.ToString().ToLowerInvariant()} increment.";
             if (accepted) PersistLayoutPreference();
             Label("snap-status", _snapStatus);
+        PresentEntityToolbar();
         }
     }
 
@@ -436,6 +518,7 @@ internal sealed partial class GamesWorkspacePage
             await RememberSceneSelectionAsync();
             QueueEngineAuthoringUpdate();
         };
+        _sceneViewport.ViewChanged += (_, _) => PresentEntityToolbar();
         _sceneViewport.TransformProposed += async (_, e) =>
         {
             if (_busy || _loadingProject || _retiring || IsPreview || !IsSceneSource) return;
@@ -705,6 +788,14 @@ internal sealed partial class GamesWorkspacePage
             case "tool-rotate": _engineResizeTool = false; _sceneViewport.Tool = GamesSceneTool.Rotate; break;
             case "tool-scale": _engineResizeTool = false; _sceneViewport.Tool = GamesSceneTool.Scale; break;
             case "tool-resize": _engineResizeTool = true; _sceneViewport.Tool = GamesSceneTool.Select; break;
+            case "entity-properties":
+                _showDetails = true; _detailsExplicit = true; _maximisedViewport = false; break;
+            case "entity-copy":
+                await ActAsync("duplicate-entity"); break;
+            case "entity-delete":
+                await ActAsync("delete-scene-leaf"); break;
+            case "entity-overflow":
+                ShowEntityOverflowMenu(); break;
             case "snap-toggle":
             {
                 var snap = _sceneViewport.SnapSettings;

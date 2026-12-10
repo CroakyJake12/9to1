@@ -208,6 +208,10 @@ internal sealed class GamesSceneViewport : Control
     }
 
     public event EventHandler<GamesViewportSelectionEventArgs>? SelectionChanged;
+    /// <summary>Raised when camera, selection or bounds change so hosts can
+    /// reposition selection-anchored overlays (entity toolbar).</summary>
+    internal event EventHandler? ViewChanged;
+    private void RaiseViewChanged() => ViewChanged?.Invoke(this, EventArgs.Empty);
     public event EventHandler<GamesViewportTransformEventArgs>? TransformProposed;
 
     /// <summary>Explicit selection from a pointer/keyboard/hierarchy action. Assigning
@@ -218,6 +222,7 @@ internal sealed class GamesSceneViewport : Control
         if (SelectedPath == nodePath) return;
         SelectedPath = nodePath;
         SelectionChanged?.Invoke(this, new(nodePath));
+        RaiseViewChanged();
     }
 
     public void FitToScene(bool selectedOnly = false)
@@ -225,6 +230,7 @@ internal sealed class GamesSceneViewport : Control
         CancelDrag();
         FitToSceneCore(selectedOnly);
         InvalidateVisual();
+        RaiseViewChanged();
     }
 
     private void FitToSceneCore(bool selectedOnly = false)
@@ -342,6 +348,33 @@ internal sealed class GamesSceneViewport : Control
         if (ViewKind == GamesSceneViewKind.Hud && node?.HudBounds is { } hud)
         { bounds = HudToScreen(hud); return true; }
         bounds = default; return false;
+    }
+
+    /// <summary>Projected bounds of the selected entity in this control's
+    /// coordinates (Games V3.1 entity-toolbar anchor). False when nothing
+    /// is selected or the bounds do not intersect the drawing area.</summary>
+    internal bool TryGetSelectedBounds(out Rect bounds)
+    {
+        bounds = default;
+        var node = _nodes.FirstOrDefault(n => n.NodePath == SelectedPath);
+        if (node is null) return false;
+        PrepareProjection();
+        if (node.HudBounds is { } hud && (ViewKind == GamesSceneViewKind.Hud || ShowHudOverlay))
+        {
+            bounds = HudToScreen(hud).Intersect(DrawingArea);
+            return bounds.Width > 0 && bounds.Height > 0;
+        }
+        if (node.HudBounds is not null) return false;
+        var points = new List<Point>();
+        foreach (var corner in WorldBounds(node))
+        {
+            if (Project(corner, node.Is2D, out var projected, out _)) points.Add(projected);
+        }
+        if (points.Count == 0) return false;
+        var minX = points.Min(p => p.X); var maxX = points.Max(p => p.X);
+        var minY = points.Min(p => p.Y); var maxY = points.Max(p => p.Y);
+        bounds = new Rect(minX, minY, Math.Max(1, maxX - minX), Math.Max(1, maxY - minY));
+        return bounds.Intersects(DrawingArea) && (bounds = bounds.Intersect(DrawingArea)).Width > 0;
     }
 
     internal bool TryGetHudCanvasPoint(Point point, out Point canvasPoint)
@@ -749,7 +782,7 @@ internal sealed class GamesSceneViewport : Control
             _proposal = null;
             _interactionStatus = null;
         }
-        e.Handled = true; InvalidateVisual();
+        e.Handled = true; InvalidateVisual(); RaiseViewChanged();
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
@@ -968,6 +1001,7 @@ internal sealed class GamesSceneViewport : Control
         else if (ViewKind == GamesSceneViewKind.Hud) _hudZoom = Math.Clamp(_hudZoom * factor, 0.1, 20);
         else _pixelsPerUnit = Math.Clamp(_pixelsPerUnit * factor, 0.0000001, 10000);
         InvalidateVisual();
+        RaiseViewChanged();
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
