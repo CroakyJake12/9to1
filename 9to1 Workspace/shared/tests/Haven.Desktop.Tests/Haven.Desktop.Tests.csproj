@@ -68,6 +68,7 @@
     <Compile Include="BuildStackVirtualReadAdmissionTests.cs" />
     <Compile Include="NativeHomeRegisteredStackIdentitySourceTests.cs" />
     <Compile Include="HomeRegisteredProjectInlineApprovalTests.cs" />
+    <Compile Include="HomeNativeApprovalDecisionContinuationTests.cs" />
     <Compile Include="TaskObservationAuthorizationTests.cs" />
     <Compile Include="UserPreferencesServiceTaskScopeTests.cs" />
     <Compile Include="HavenUiAppearanceTests.cs;HavenStartupExperiencePolicyTests.cs" />
