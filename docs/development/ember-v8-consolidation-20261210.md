@@ -134,7 +134,11 @@ pinned/recent slots NOT yet implemented, recorded gap); dimension/view
 switches exist in the top toolbar (kept as existing HUD/view capability,
 outside the viewport — recorded deviation vs §14 wording); camera
 settings menu (speed/attach/reset/FOV) absent (fit/zoom only); 2D axis
-selector absent (move-space constraint is 3D-only).
+selector absent (move-space constraint is 3D-only); contextual entity
+toolbar (§6) absent — duplicate/delete exist via hierarchy actions but
+no floating Properties/Copy/Delete/overflow toolbar near the selection;
+contents strip slots (§9: folder button + pinned/recent shortcuts) absent
+— existing full-width drawer retained.
 Implemented in this candidate: icon transform toolbar over viewport
 top-left, tool-settings with per-mode snap config (magnet/increment/unit,
 persisted in Games preferences, invalid values rejected with message),
