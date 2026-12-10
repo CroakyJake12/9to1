@@ -8,7 +8,8 @@
         <Text Active="{Binding InlineOrdinary}" Text="{Binding Caller}" Margin="0 8 0 0" FontSize="13" TextWrapping="Wrap" />
         <Container Type="Wrap" Active="{Binding InlineOrdinary}" HorizontalAlignment="Right" Margin="0 16 0 0">
           <Button id="approval-decline" action="Decline" Content="Decline" MinHeight="40" MinWidth="96" Margin="0 0 8 0" />
-          <Button id="approval-accept" action="Accept" Content="Accept once" MinHeight="40" MinWidth="112" AccentRole="Primary" />
+          <Button id="approval-cancel-git" Active="{Binding InlineGitEnrollment}" action="CancelGitEnrollment" Content="Cancel" MinHeight="40" MinWidth="96" Margin="0 0 8 0" />
+          <Button id="approval-accept" action="Accept" Content="{Binding InlineAcceptLabel}" MinHeight="40" MinWidth="112" AccentRole="Primary" />
         </Container>
         <Container Type="Vertical Stack" Active="{Binding InlineRegisteredRead}">
           <Text Text="Read this folder only. Always allow lasts until revoked in Home Permissions. It does not allow AI access, edits, or commands." Margin="0 8 0 0" FontSize="13" TextWrapping="Wrap" />

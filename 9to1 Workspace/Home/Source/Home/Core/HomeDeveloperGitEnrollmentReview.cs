@@ -113,8 +113,12 @@ public sealed class HomeDeveloperGitEnrollmentReview(FileHomeCoreStateStore stor
                 throw new UnauthorizedAccessException("Linking Git needs its own one-time approval.");
             if (!await presentReview(requestId, token).ConfigureAwait(false)) return false;
             var choice = await broker.GetAuthorizationAsync(requestId, token).ConfigureAwait(false);
-            if (choice.State == HomePermissionRequestState.Denied) return false;
-            if (choice.State != HomePermissionRequestState.Approved || !choice.IsAllowed)
+            // Recorded refusal is normal no-effect settlement. Unexpected or non-one-time
+            // approval still fails closed; a caller cannot substitute trust for explicit Accept.
+            if (choice.State is HomePermissionRequestState.Denied or HomePermissionRequestState.Blocked or HomePermissionRequestState.Cancelled)
+                return false;
+            if (choice.State != HomePermissionRequestState.Approved || !choice.IsAllowed ||
+                choice.RequestId != requestId || choice.Code != "HOME_PERMISSION_ACCEPTED")
                 throw new UnauthorizedAccessException("The exact Git enrollment was not approved.");
 
             var capability = await broker.BeginExecutionCapabilityAsync(requestId, args, token).ConfigureAwait(false)

@@ -48,6 +48,25 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
     public HomeApprovalOriginalWarningPresentationSource? OriginalWarningPresentationSource { get; init; }
     internal Func<bool>? OriginalOwnerAdmissionCurrent { get; init; }
     internal string? InlineRequestId { get; init; }
+    internal Func<bool>? DismissOriginalGitEnrollment { get; init; }
+    internal bool IsPendingInlineGitEnrollment(string requestId)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (InlineRequestId != requestId || _actor is not { } actor ||
+            CurrentRequest is not { } request || request.RequestId != requestId ||
+            request.State != HomePermissionRequestState.PendingApproval ||
+            request.Scope is not { TargetAppId: "dev", ActionName: HomeDeveloperGitEnrollmentReview.ActionId,
+                IncludesAllObjects: false, Objects.Count: 1 } ||
+            !request.Policy.RequiresPerActionApproval || !request.Caller.IsVerified ||
+            request.Caller.CallerId != actor.ActorId || request.Caller.Origin != actor.ProfileId ||
+            request.Caller.IdentityVersion != actor.AuthenticationRevision ||
+            request.Impact.ResourceBinding is not { SchemaVersion: 1, Scopes.Count: 1 } binding || binding.OriginalActor != actor)
+            return false;
+        var scope = binding.Scopes[0];
+        var displayed = request.Scope.Objects[0];
+        return scope.Kind == HomeDeveloperGitEnrollmentReview.ScopeKind && scope.Access == ResourceAccess.Write &&
+            displayed.ObjectType == scope.Kind && displayed.ObjectId == scope.Id;
+    }
     public void DemandExternalOriginalRetirementJoin() => CloudflareOriginalExecutionGuard.DemandExternalJoin(this);
     private volatile bool _disposed;
     private readonly object _originalSync = new();
@@ -412,6 +431,8 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             : connectGit ? "Connect Git to this Build project?"
             : createFilesFolder ? "Allow Files to create this folder?" : "Allow Build access?");
         SetOriginalModel("InlineRegisteredRead", registeredRead);
+        SetOriginalModel("InlineGitEnrollment", connectGit && DismissOriginalGitEnrollment is not null);
+        SetOriginalModel("InlineAcceptLabel", connectGit && DismissOriginalGitEnrollment is not null ? "Connect Git" : "Accept once");
         SetOriginalModel("InlineOrdinary", !registeredRead);
         SetOriginalModel("InlineAction", request?.Scope.ActionName switch
         {
@@ -648,6 +669,16 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
 
     private ValueTask DispatchAsync(string command, CancellationToken cancellationToken)
     {
+        if (command == "CancelGitEnrollment")
+        {
+            Dispatcher.UIThread.VerifyAccess();
+            RequireOriginalCurrent(cancellationToken);
+            if (InlineRequestId is not { } exact || !IsPendingInlineGitEnrollment(exact) ||
+                DismissOriginalGitEnrollment is not { } dismiss)
+                throw new UnauthorizedAccessException("Only the exact pending Git review can be cancelled here.");
+            _ = dismiss(); // A decision that already started keeps its original settlement.
+            return ValueTask.CompletedTask;
+        }
         DecisionDispatch? decision = null;
         if ((command is "Accept" or "AllowRegisteredRead" or "Trust" or "Decline" or "DeclineBlock" or "ConfirmAlwaysTrust" or "TemporaryDuration" or "TemporaryActions") &&
             CurrentRequest is { } request)
@@ -1215,7 +1246,11 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
     private sealed class Decisions(HomeApprovalCuiSurface owner) : ICuiActionDispatcher, ICuiActionAvailability
     {
         public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default) => owner.DispatchAsync(command, cancellationToken);
-        public bool HasAction(string command) => owner.InlineRequestId is not null ? (command is "Accept" or "Decline" or "AllowRegisteredRead") :
+        public bool HasAction(string command) => owner.InlineRequestId is not null
+            ? owner.DismissOriginalGitEnrollment is not null
+                ? command is "Accept" or "Decline" or "CancelGitEnrollment"
+                : command is "Accept" or "Decline" or "AllowRegisteredRead"
+            :
             command is "Refresh" or "PreviousRequest" or "NextRequest" or "PreviousGrant" or "NextGrant" or "PreviousBlocked" or "NextBlocked" or
             "Accept" or "Trust" or "Decline" or "DeclineBlock" or "ShowTrustWarning" or "BackFromTrustWarning" or "ConfirmAlwaysTrust" or "TemporaryDuration" or "TemporaryActions" or "RevokeGrant" or "UnblockCaller";
         public bool? IsActionAvailable(string command) => HasAction(command);

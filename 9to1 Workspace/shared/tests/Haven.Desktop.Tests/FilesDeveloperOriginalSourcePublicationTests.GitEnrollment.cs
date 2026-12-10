@@ -50,9 +50,27 @@ public sealed partial class FilesDeveloperOriginalSourcePublicationTests
             (_, _) => throw new InvalidOperationException("Copied evidence must not reach Home."),
             (_, _) => throw new InvalidOperationException("Copied evidence cannot publish."), rig.Token));
 
+        string? canceledId = null;
+        Assert.False(await enrollment.ReviewAndPublishAsync(review, exactSelection, (id, _) =>
+        {
+            canceledId = id;
+            return Task.FromResult(false);
+        }, (_, _) => throw new InvalidOperationException("Dismissing cannot enter metadata publication."), rig.Token));
+        var canceled = await rig.Home.Broker.GetAuthorizationAsync(canceledId!, rig.Token);
+        Assert.Equal(HomePermissionRequestState.Cancelled, canceled.State);
+        Assert.Equal("HOME_DEV_GIT_ENROLLMENT_WITHDRAWN", canceled.Code);
+        Assert.Equal(metadata, await File.ReadAllBytesAsync(rig.SavedMetadataPath, rig.Token));
+
+        var retry = rig.Keep(rig.ProcessOwner.PrepareOriginalGitEnrollmentAsync(project, rig.FilesStoreId,
+            body => body(), rig.Token));
+        await rig.DecideNextAsync(retry, HomeDeveloperProjectReadAdmissionSource.ReadAction, HomeApprovalChoice.Accept);
+        await rig.DecideNextAsync(retry, HomeDeveloperManualProjectExecutionAdmissionSource.RunAction, HomeApprovalChoice.Accept);
+        var nextReview = Assert.IsType<DeveloperGitEnrollmentReview>(await retry);
+        Assert.NotSame(review, nextReview);
+
         var presented = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         var decision = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var operation = rig.Keep(enrollment.ReviewAndPublishAsync(review, exactSelection, (id, _) =>
+        var operation = rig.Keep(enrollment.ReviewAndPublishAsync(nextReview, exactSelection, (id, _) =>
         {
             presented.TrySetResult(id);
             return decision.Task;
@@ -70,6 +88,30 @@ public sealed partial class FilesDeveloperOriginalSourcePublicationTests
         finally { decision.TrySetResult(false); }
         Assert.Equal(metadata, await File.ReadAllBytesAsync(rig.SavedMetadataPath, rig.Token));
         Assert.Equal(5 * 1024 * 1024L, new FileInfo(binary).Length);
+        Assert.Empty((await rig.SavedStore.GetAsync(project.Reference.WorkspaceId, rig.Token)).Value!.SourceControlBindings);
+
+        // A refusal from separate Home management is still a no-effect outcome,
+        // even if the originating presenter reports that a decision was recorded.
+        var third = rig.Keep(rig.ProcessOwner.PrepareOriginalGitEnrollmentAsync(project, rig.FilesStoreId,
+            body => body(), rig.Token));
+        await rig.DecideNextAsync(third, HomeDeveloperProjectReadAdmissionSource.ReadAction, HomeApprovalChoice.Accept);
+        await rig.DecideNextAsync(third, HomeDeveloperManualProjectExecutionAdmissionSource.RunAction, HomeApprovalChoice.Accept);
+        var blockedReview = Assert.IsType<DeveloperGitEnrollmentReview>(await third);
+        var signal = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var block = rig.Keep(enrollment.ReviewAndPublishAsync(blockedReview, exactSelection, (_, _) => signal.Task,
+            (_, _) => throw new InvalidOperationException("Blocked approval cannot enter metadata publication."), rig.Token));
+        try
+        {
+            var request = await rig.DecideNextAsync(block, HomeDeveloperGitEnrollmentReview.ActionId,
+                HomeApprovalChoice.DeclineAndBlock);
+            signal.TrySetResult(true);
+            Assert.False(await block);
+            var authorization = await rig.Home.Broker.GetAuthorizationAsync(request.RequestId, rig.Token);
+            Assert.Equal(HomePermissionRequestState.Blocked, authorization.State);
+            Assert.Equal("HOME_CALLER_BLOCKED", authorization.Code);
+        }
+        finally { signal.TrySetResult(false); }
+        Assert.Equal(metadata, await File.ReadAllBytesAsync(rig.SavedMetadataPath, rig.Token));
         Assert.Empty((await rig.SavedStore.GetAsync(project.Reference.WorkspaceId, rig.Token)).Value!.SourceControlBindings);
     }
 

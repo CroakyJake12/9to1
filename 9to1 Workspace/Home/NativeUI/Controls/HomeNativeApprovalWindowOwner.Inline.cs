@@ -9,6 +9,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Haven.Application;
+using HomePermissionRequestState = HavenOS.Home.PermissionsTrustNotifications.HomePermissionRequestState;
 
 namespace HavenOS.Home.NativeUI;
 
@@ -69,28 +70,44 @@ public sealed partial class HomeNativeApprovalWindowOwner
         bool reportReviewExpiry = false) =>
         StartInlineOriginal(owner, requestId, cancellationToken, reportReviewExpiry, null);
 
-    private Task StartInlineOriginal(Window owner, string requestId, CancellationToken cancellationToken,
-        bool reportReviewExpiry, StacksCloseControls? stacksClose)
+    /// <summary>Show the actual pending Git link with only Connect Git, Decline and Cancel.
+    /// False is a settled no-effect review; true is only a one-time decision observation,
+    /// not a capability. The original Git owner must still revalidate and claim it.</summary>
+    public async Task<bool> PresentOriginalGitEnrollmentAsync(Window owner, string requestId, CancellationToken token)
+    {
+        var observed = await StartInlineOriginal(owner, requestId, token, false, null, gitEnrollment: true)
+            .ConfigureAwait(false);
+        if (observed is not null && observed.RequestId != requestId)
+            throw new UnauthorizedAccessException("Home observed a different Git connection review.");
+        return observed is { DecisionRecorded: true, State: HomePermissionRequestState.Approved,
+            Code: "HOME_PERMISSION_ACCEPTED" };
+    }
+
+    private Task<HomeNativeApprovalDecisionObservation?> StartInlineOriginal(Window owner, string requestId,
+        CancellationToken cancellationToken, bool reportReviewExpiry, StacksCloseControls? stacksClose,
+        bool gitEnrollment = false)
     {
         Dispatcher.UIThread.VerifyAccess();
         ArgumentNullException.ThrowIfNull(owner);
         ArgumentException.ThrowIfNullOrWhiteSpace(requestId);
         cancellationToken.ThrowIfCancellationRequested();
         var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        Task actual;
+        Task<HomeNativeApprovalDecisionObservation?> actual;
         lock (_sync)
         {
             ObjectDisposedException.ThrowIf(_retiring || _close is not null, this);
             if (_inlineApproval is { IsCompleted: false })
                 throw new InvalidOperationException("Finish the permission request already open in Haven.");
-            actual = _inlineApproval = PresentInlineCoreAsync(start.Task, owner, requestId, cancellationToken, reportReviewExpiry, stacksClose);
+            actual = PresentInlineCoreAsync(start.Task, owner, requestId, cancellationToken, reportReviewExpiry, stacksClose, gitEnrollment);
+            _inlineApproval = actual;
         }
         start.SetResult();
         return actual;
     }
 
-    private async Task PresentInlineCoreAsync(Task start, Window owner, string requestId, CancellationToken caller,
-        bool reportReviewExpiry, StacksCloseControls? stacksClose)
+    private async Task<HomeNativeApprovalDecisionObservation?> PresentInlineCoreAsync(Task start, Window owner,
+        string requestId, CancellationToken caller, bool reportReviewExpiry, StacksCloseControls? stacksClose,
+        bool gitEnrollment)
     {
         await start.ConfigureAwait(false);
         using var origin = CancellationTokenSource.CreateLinkedTokenSource(caller, _inlineLifetime.Token);
@@ -103,16 +120,19 @@ public sealed partial class HomeNativeApprovalWindowOwner
         Grid? shield = null;
         var shieldCounted = false;
         InputElement? focus = null;
-        Task? decision = null;
+        Task<HomeNativeApprovalDecisionObservation>? decision = null;
+        HomeNativeApprovalDecisionObservation? observed = null;
         OperationCanceledException? expiredWait = null;
         OperationCanceledException? dismissedWait = null;
         var deferredOwnerClose = false;
         var scopedHandlersInstalled = false;
+        var gitEscapeInstalled = false;
         bool DismissPending()
         {
             if (dismissed.IsCancellationRequested) return true;
             if (origin.IsCancellationRequested || deadline.IsCancellationRequested || surface is null ||
-                !surface.IsPendingStacksBuildRead(requestId) || surface.HasOriginalDecisionSource(requestId) ||
+                !(gitEnrollment ? surface.IsPendingInlineGitEnrollment(requestId) : surface.IsPendingStacksBuildRead(requestId)) ||
+                surface.HasOriginalDecisionSource(requestId) ||
                 decision is not { IsCompleted: false }) return false;
             dismissed.Cancel();
             return true;
@@ -159,6 +179,7 @@ public sealed partial class HomeNativeApprovalWindowOwner
                 var originalSurface = surface = new HomeApprovalCuiSurface(_runtime, _profiles, _permissions)
                 {
                     InlineRequestId = requestId,
+                    DismissOriginalGitEnrollment = gitEnrollment ? DismissPending : null,
                     OriginalOwnerAdmissionCurrent = () => !_retiring && !lifetime.IsCancellationRequested,
                     Focusable = true
                 };
@@ -189,6 +210,8 @@ public sealed partial class HomeNativeApprovalWindowOwner
                 lifetime.Token.ThrowIfCancellationRequested();
                 if (!owner.IsVisible || !ReferenceEquals(overlay, OverlayLayer.GetOverlayLayer(owner)))
                     throw new InvalidOperationException("The Haven window closed before this request could be reviewed.");
+                if (gitEnrollment && !surface!.IsPendingInlineGitEnrollment(requestId))
+                    throw new UnauthorizedAccessException("The exact pending Git connection review is required.");
                 var shieldCount = checked(owner.GetValue(InlineReviewShieldCountProperty) + 1);
                 shieldCounted = true;
                 owner.SetValue(InlineReviewShieldCountProperty, shieldCount);
@@ -207,9 +230,14 @@ public sealed partial class HomeNativeApprovalWindowOwner
                     shield!.AddHandler(InputElement.PointerReleasedEvent, OnAuthoredClosePointerReleased,
                         RoutingStrategies.Tunnel, handledEventsToo: true);
                 }
+                if (gitEnrollment)
+                {
+                    owner.AddHandler(InputElement.KeyDownEvent, OnEscape, RoutingStrategies.Tunnel, handledEventsToo: true);
+                    gitEscapeInstalled = true;
+                }
                 return wait;
             }).ConfigureAwait(false);
-            await decision.ConfigureAwait(false);
+            observed = await decision.ConfigureAwait(false);
         }
         catch (OperationCanceledException error) when (dismissed.IsCancellationRequested && decision is { IsCanceled: true }
             && !origin.IsCancellationRequested)
@@ -248,6 +276,7 @@ public sealed partial class HomeNativeApprovalWindowOwner
                             owner.RemoveHandler(InputElement.KeyDownEvent, OnEscape);
                             shield!.RemoveHandler(InputElement.PointerReleasedEvent, OnAuthoredClosePointerReleased);
                         }
+                        if (gitEscapeInstalled) owner.RemoveHandler(InputElement.KeyDownEvent, OnEscape);
                         if (shield is not null) overlay?.Children.Remove(shield);
                         if (shieldCounted)
                         {
@@ -261,12 +290,13 @@ public sealed partial class HomeNativeApprovalWindowOwner
                 }
             }
         }
-        if (dismissedWait is not null)
+        if (dismissedWait is not null && !gitEnrollment)
             throw new HomePendingStacksReadDismissedException(dismissedWait);
         if (expiredWait is not null)
         {
             origin.Token.ThrowIfCancellationRequested();
             throw new HomeInlineReviewExpiredException(expiredWait);
         }
+        return observed;
     }
 }

@@ -199,21 +199,15 @@ internal sealed partial class BuildBrowseAppContentFactory : IBrowseAppContentFa
                     DispatcherPriority.Normal, ct).GetTask().Unwrap());
             return session;
 
-            async Task<bool> ObserveOriginalGitEnrollmentDecisionAsync(string requestId, CancellationToken token)
-            {
-                var actual = await Dispatcher.UIThread.InvokeAsync<Task<HomeNativeApprovalDecisionObservation>>(() =>
+            Task<bool> ObserveOriginalGitEnrollmentDecisionAsync(string requestId, CancellationToken token)
+                => Dispatcher.UIThread.InvokeAsync<Task<bool>>(() =>
                 {
                     token.ThrowIfCancellationRequested();
                     lifetime.Token.ThrowIfCancellationRequested();
-                    if (!approvals!.IsBoundToOriginalComposition(_home))
+                    if (_approvalHost is not { } owner || !approvals!.IsBoundToOriginalComposition(_home))
                         throw new UnauthorizedAccessException("The original Home approval surface is unavailable.");
-                    return approvals.OpenAndObserveDecisionOriginalAsync(requestId, token);
-                }, DispatcherPriority.Normal, token).GetTask().ConfigureAwait(false);
-                var decision = await actual.ConfigureAwait(false);
-                if (decision.RequestId != requestId)
-                    throw new UnauthorizedAccessException("Home observed a different project approval.");
-                return decision.DecisionRecorded;
-            }
+                    return approvals.PresentOriginalGitEnrollmentAsync(owner, requestId, token);
+                }, DispatcherPriority.Normal, token).GetTask().Unwrap();
 
             Task PresentOriginalReviewAsync(string requestId, CancellationToken token) =>
                 Dispatcher.UIThread.InvokeAsync<Task>(() =>

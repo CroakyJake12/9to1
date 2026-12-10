@@ -15,6 +15,88 @@ namespace Haven.Desktop.Tests;
 public sealed class HomeRegisteredProjectInlineApprovalTests
 {
     [AvaloniaFact]
+    public async Task Git_link_inline_offers_only_scoped_choices_and_cancel_retires_cleanly()
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        limit.CancelAfter(TimeSpan.FromSeconds(20));
+        var token = limit.Token;
+        var path = Directory.CreateTempSubdirectory("home-inline-git-").FullName;
+        var store = new FileHomeCoreStateStore(Path.Combine(path, "home.json"));
+        var profiles = new HomeLocalProfileIdentity(store, new OperatingSystemPrincipalSource());
+        var actor = (await profiles.GetCurrentAsync(token))!;
+        var permissions = new HomePermissionTrustService(store, (app, action) =>
+            app == "dev" && action == HomeDeveloperGitEnrollmentReview.ActionId
+                ? new(HavenOS.Home.PermissionsTrustNotifications.HomePermissionRisk.High, false, false, true) : null);
+        await using var runtime = new HomeCoreRuntime([new HomeCoreStateService(store),
+            new HomePermissionsCoreService(permissions, profiles)]);
+        var approvals = new HomeNativeApprovalWindowOwner(runtime, profiles, permissions);
+        var window = new Window { Width = 720, Height = 500, Content = new Border() };
+        window.Show();
+        try
+        {
+            foreach (var (buttonId, title, state, allowed) in new[]
+            {
+                ("approval-cancel-git", "Cancel", HomePermissionRequestState.PendingApproval, false),
+                ("approval-decline", "Decline", HomePermissionRequestState.Denied, false),
+                ("approval-accept", "Connect Git", HomePermissionRequestState.Approved, true)
+            })
+            {
+                // A real Home decision fixture, not an issued Git claim. The Git owner
+                // separately tests withdrawing unused approvals and refusing other effects.
+                var scope = new Haven.Application.ResourceScope(HomeDeveloperGitEnrollmentReview.ScopeKind,
+                    Guid.NewGuid().ToString("N"), new string('a', 64), Haven.Application.ResourceAccess.Write);
+                var target = new HomeObjectReference(scope.Kind, scope.Id);
+                var request = await permissions.AuthorizeAsync(new(null,
+                    new(actor.ActorId, "Build", actor.ProfileId, actor.AuthenticationRevision, true),
+                    "git-link-inline-fixture", new("dev", HomeDeveloperGitEnrollmentReview.ActionId, [target]),
+                    new([target.ObjectType], 1, [target], false, "Link test project metadata.", null,
+                        "git-fixture-argument-digest", new(1, actor, [scope]))), token);
+                Assert.Equal(HomePermissionRequestState.PendingApproval, request.State);
+                var review = approvals.PresentOriginalGitEnrollmentAsync(window, request.RequestId, token);
+                try
+                {
+                    Button[] choices;
+                    for (;;)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        if (review.IsCompleted) await review;
+                        choices = window.GetVisualDescendants().OfType<Button>()
+                            .Where(button => button.IsEffectivelyVisible).ToArray();
+                        if (choices.Any(button => button.Name == buttonId)) break;
+                        await Task.Delay(10, token);
+                    }
+                    Assert.Equal(new[] { "approval-accept", "approval-cancel-git", "approval-decline" },
+                        choices.Select(button => button.Name).Order(StringComparer.Ordinal));
+                    Assert.False(review.IsCompleted);
+                    Assert.Equal(HomePermissionRequestState.PendingApproval,
+                        (await permissions.GetAuthorizationAsync(request.RequestId, token)).State);
+                    var button = Assert.Single(choices, value => value.Name == buttonId);
+                    Assert.Equal(title, button.Content);
+                    Assert.True(button.Focus());
+                    Assert.Same(button, window.FocusManager?.GetFocusedElement());
+                    button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Assert.Equal(allowed, await review.WaitAsync(token));
+                    var actual = await permissions.GetAuthorizationAsync(request.RequestId, token);
+                    Assert.Equal(state, actual.State);
+                    if (allowed) Assert.Equal("HOME_PERMISSION_ACCEPTED", actual.Code);
+                    Assert.Empty((await permissions.GetSnapshotAsync(cancellationToken: token)).Grants);
+                }
+                finally
+                {
+                    if (!review.IsCompleted) { limit.Cancel(); await Record.ExceptionAsync(() => review); }
+                }
+            }
+        }
+        finally
+        {
+            await approvals.CloseAndDrainAsync();
+            Assert.True(approvals.OriginalRetirementCapturedAndSettled);
+            window.Close();
+            Directory.Delete(path, recursive: true);
+        }
+    }
+
+    [AvaloniaFact]
     public async Task Registered_read_shows_distinct_choices_and_keeps_other_scopes_prompted()
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
