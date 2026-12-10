@@ -839,6 +839,7 @@ internal sealed partial class GamesWorkspacePage
     {
         if (_busy || _loadingProject || _retiring || IsPreview) return;
         if (Select("asset-tiles").SelectedItem is not AssetTile tile) return;
+        RecordRecentAsset(tile.RelativePath);
         var extension = Path.GetExtension(tile.RelativePath).ToLowerInvariant();
         if (extension == ".tscn")
         {
@@ -909,15 +910,20 @@ internal sealed partial class GamesWorkspacePage
     private void BeginAssetDrag(PointerPressedEventArgs args)
     {
         if (_busy || _loadingProject || _retiring || _project is null || _sceneDocument is null
-            || IsPreview || !IsSceneSource || !args.GetCurrentPoint(Select("asset-tiles")).Properties.IsLeftButtonPressed) return;
+            || IsPreview || !IsSceneSource) return;
         var source = args.Source as Visual;
-        while (source is not null and not ListBoxItem) source = source.GetVisualParent();
-        if (source is not ListBoxItem { DataContext: AssetTile tile } || !IsPlaceableAsset(tile.RelativePath)) return;
+        while (source is not null && source.DataContext is not AssetTile) source = source.GetVisualParent();
+        if (source?.DataContext is not AssetTile tile || !IsPlaceableAsset(tile.RelativePath)) return;
+        // Drags may start on drawer tiles or contents-strip slots; the host
+        // control owns capture and coordinates for the gesture.
+        var host = _contentsStripControl is not null && _contentsStripControl.GetVisualDescendants().Contains(source as Visual)
+            ? _contentsStripControl : Select("asset-tiles");
+        if (!args.GetCurrentPoint(host).Properties.IsLeftButtonPressed) return;
         CancelAssetDrag();
         _assetDrag = new(tile, _project.Root, _sceneDocument.SceneRelativePath, _sceneDocument.SourceSha256,
-            _sourceRevision, args.Pointer, args.GetPosition(Select("asset-tiles")));
-        Select("asset-tiles").Focus();
-        args.Pointer.Capture(Select("asset-tiles"));
+            _sourceRevision, args.Pointer, args.GetPosition(host), host);
+        host.Focus();
+        args.Pointer.Capture(host);
         // The authoring viewport draws the raised native engine child, which
         // otherwise consumes the pointer across its whole visible area. Release
         // only that child's input region for the drag so the page sees the
@@ -942,7 +948,7 @@ internal sealed partial class GamesWorkspacePage
     private void EndAssetDrag(PointerReleasedEventArgs args)
     {
         if (_assetDrag is not { } drag || drag.Pointer != args.Pointer) return;
-        var end = args.GetPosition(Select("asset-tiles"));
+        var end = args.GetPosition(drag.Host);
         var moved = Math.Abs(end.X - drag.Start.X) + Math.Abs(end.Y - drag.Start.Y) > 4;
         var target = AssetDropSurface(_authoringVisible, _embeddedHost, _sceneViewportHost);
         var overViewport = target.IsEffectivelyVisible
@@ -990,6 +996,7 @@ internal sealed partial class GamesWorkspacePage
         if (extension == GodotGameplayScript.Extension || selected.Type is "Sprite2D" or "TextureRect")
         {
             await AssignSceneAssetAsync(drop.Tile.RelativePath, currentChoice: null, token);
+            RecordRecentAsset(drop.Tile.RelativePath);
             return;
         }
         _ = await FileOperations().ReadAssetPreviewAsync(project.Root, drop.Tile.RelativePath, token);
@@ -1012,6 +1019,7 @@ internal sealed partial class GamesWorkspacePage
         }, "asset:" + drop.Tile.RelativePath);
         _selectedSceneNode = path;
         Label("status", "Added " + path + " with " + drop.Tile.RelativePath + ". Save scene to publish it.");
+        RecordRecentAsset(drop.Tile.RelativePath);
     }
 
     private void ShowComponentDialog(string? requestedType = null)
@@ -1172,7 +1180,8 @@ internal sealed partial class GamesWorkspacePage
             SnapMoveEnabled = _sceneViewport.SnapSettings.MoveEnabled, SnapMoveIncrement = _sceneViewport.SnapSettings.MoveIncrement,
             SnapRotateEnabled = _sceneViewport.SnapSettings.RotateEnabled, SnapRotateIncrement = _sceneViewport.SnapSettings.RotateIncrement,
             SnapScaleEnabled = _sceneViewport.SnapSettings.ScaleEnabled, SnapScaleIncrement = _sceneViewport.SnapSettings.ScaleIncrement,
-            CameraSpeed = _sceneViewport.CameraSpeed, CameraFieldOfViewDegrees = _sceneViewport.FieldOfViewDegrees
+            CameraSpeed = _sceneViewport.CameraSpeed, CameraFieldOfViewDegrees = _sceneViewport.FieldOfViewDegrees,
+            ContentsPinned = _contentsPinned.ToArray(), ContentsRecent = _contentsRecent.ToArray()
         };
         _layoutSaveTimer.Stop(); _layoutSaveTimer.Start();
     }
@@ -1188,6 +1197,8 @@ internal sealed partial class GamesWorkspacePage
             _showAssetDrawer = _preferences.AssetDrawer ?? _showAssetDrawer;
             _treePinned = _preferences.TreePinned ?? _treePinned;
             _treeSide = _preferences.TreeSide is "right" ? "right" : "left";
+            _contentsPinned.Clear(); _contentsPinned.AddRange(_preferences.ContentsPinned ?? []);
+            _contentsRecent.Clear(); _contentsRecent.AddRange(_preferences.ContentsRecent ?? []);
             if (_preferences.CameraSpeed is { } cameraSpeed) _sceneViewport.CameraSpeed = cameraSpeed;
             if (_preferences.CameraFieldOfViewDegrees is { } cameraFov) _sceneViewport.FieldOfViewDegrees = cameraFov;
             _sceneViewport.SnapSettings.Restore(_preferences.SnapMoveEnabled, _preferences.SnapMoveIncrement,

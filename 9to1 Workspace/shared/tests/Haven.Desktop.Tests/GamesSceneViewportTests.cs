@@ -381,4 +381,42 @@ public sealed class GamesSceneViewportTests
         Assert.True(indicator >= 40, "The focused viewport shows only " + indicator
             + " accent pixels in its compact title rule; focus is not visible.");
     }
+
+    [AvaloniaFact]
+    public void Selected_bounds_project_inside_the_drawing_area_and_follow_selection()
+    {
+        using var host = new Mounted(Node("Box", Vector3.Zero) with
+        { Type = "Node3D", Primitive = GamesPrimitiveKind.Marker, MeshSize = null });
+        Assert.False(host.Viewport.TryGetSelectedBounds(out _));
+        host.Viewport.SelectedPath = "Box";
+        Assert.True(host.Viewport.TryGetSelectedBounds(out var bounds));
+        Assert.True(host.Viewport.TryGetNodeScreenPoint("Box", out var center));
+        Assert.InRange(center.X, bounds.Left, bounds.Right);
+        Assert.InRange(center.Y, bounds.Top, bounds.Bottom);
+        Assert.True(bounds.Width > 0 && bounds.Height > 0);
+        Assert.InRange(bounds.Left, 0, host.Viewport.Bounds.Width);
+        host.Viewport.SelectedPath = null;
+        Assert.False(host.Viewport.TryGetSelectedBounds(out _));
+    }
+
+    [AvaloniaFact]
+    public void Camera_speed_and_field_of_view_clamp_and_reset()
+    {
+        using var host = new Mounted(Node("Box", Vector3.Zero));
+        host.Viewport.CameraSpeed = 99;
+        Assert.Equal(5, host.Viewport.CameraSpeed);
+        host.Viewport.CameraSpeed = double.NaN;
+        Assert.Equal(1, host.Viewport.CameraSpeed);
+        host.Viewport.FieldOfViewDegrees = 500;
+        Assert.Equal(120, host.Viewport.FieldOfViewDegrees);
+        host.Viewport.FieldOfViewDegrees = 1;
+        Assert.Equal(10, host.Viewport.FieldOfViewDegrees);
+        host.Viewport.CameraSpeed = 2.5;
+        host.Viewport.FieldOfViewDegrees = 60;
+        host.Viewport.FollowNodePath = "Box";
+        host.Viewport.ResetCamera();
+        Assert.Equal(1, host.Viewport.CameraSpeed);
+        Assert.Equal(45, host.Viewport.FieldOfViewDegrees);
+        Assert.Null(host.Viewport.FollowNodePath);
+    }
 }

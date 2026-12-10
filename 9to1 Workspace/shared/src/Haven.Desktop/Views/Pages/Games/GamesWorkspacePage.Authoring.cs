@@ -60,7 +60,7 @@ internal sealed partial class GamesWorkspacePage
     { public override string ToString() => Property.Name; }
     private sealed record AssetTile(string RelativePath, string Name, string Kind, string Folder, IImage? Preview, string Detail)
     { public override string ToString() => Name; }
-    private sealed record AssetDrag(AssetTile Tile, string ProjectRoot, string SceneRelativePath, string SourceSha, long Revision, IPointer Pointer, Point Start);
+    private sealed record AssetDrag(AssetTile Tile, string ProjectRoot, string SceneRelativePath, string SourceSha, long Revision, IPointer Pointer, Point Start, Control Host);
     private sealed record AssetDrop(AssetTile Tile, string ProjectRoot, string SourceSha, long Revision);
     private readonly List<AssetTile> _assetTiles = [];
     private readonly List<Bitmap> _assetTileBitmaps = [];
@@ -133,12 +133,15 @@ internal sealed partial class GamesWorkspacePage
      "apply-property", "entity-source", "apply-viewport", "run-engine", "add-component", "assign-asset", "attach-script",
      "source-pane", "toggle-outliner", "toggle-details", "selected-properties", "toggle-output", "viewport-maximise",
      "projection-perspective", "projection-orthographic", "apply-level-lighting", "setup-level-runtime", "mark-level", "snap-toggle",
-     "entity-properties", "entity-copy", "entity-delete", "entity-overflow", "camera-settings"];
+     "entity-properties", "entity-copy", "entity-delete", "entity-overflow", "camera-settings", "strip-folder"];
 
     private string _snapStatus = "";
     private GamesSceneTool _snapShownTool;
 
     private Control? _entityToolbarControl;
+    private Control? _contentsStripControl;
+    private readonly List<string> _contentsPinned = [];
+    private readonly List<string> _contentsRecent = [];
 
     /// <summary>Games V3.1 §6 contextual entity toolbar: Properties, Copy
     /// (entity-copy service), Delete and overflow (Duplicate/Rename/Open
@@ -326,6 +329,97 @@ internal sealed partial class GamesWorkspacePage
         _cameraPopup.Open();
     }
 
+    /// <summary>Records an asset as most-recently used (Games V3.1 §9
+    /// contents strip recency). Persisted with explicit pins.</summary>
+    private void RecordRecentAsset(string relativePath)
+    {
+        _contentsRecent.RemoveAll(path => StringComparer.OrdinalIgnoreCase.Equals(path, relativePath));
+        _contentsRecent.Insert(0, relativePath);
+        if (_contentsRecent.Count > 20) _contentsRecent.RemoveRange(20, _contentsRecent.Count - 20);
+        PersistLayoutPreference();
+        PresentContentsStrip();
+    }
+
+    private async Task PlaceStripSlotAsync(int slot)
+    {
+        if (!_controls.TryGetValue($"strip-slot-{slot}", out var control) || control.DataContext is not AssetTile tile) return;
+        if (_busy || _loadingProject || _retiring || _project is null || _sceneDocument is null || IsPreview || !IsSceneSource) return;
+        if (!IsPlaceableAsset(tile.RelativePath)) { Label("status", tile.Name + " cannot be placed as a scene object."); return; }
+        _pendingAssetDrop = new(tile, _project.Root, _sceneDocument.SourceSha256, _sourceRevision);
+        await ActAsync("place-asset");
+        RecordRecentAsset(tile.RelativePath);
+    }
+
+    private void ShowStripSlotMenu(int slot, Control anchor)
+    {
+        if (!_controls.TryGetValue($"strip-slot-{slot}", out var control) || control.DataContext is not AssetTile tile) return;
+        var pinned = _contentsPinned.Contains(tile.RelativePath, StringComparer.OrdinalIgnoreCase);
+        var menu = new ContextMenu();
+        var toggle = new HavenMenuItem { Header = pinned ? "Unpin asset" : "Pin asset" };
+        toggle.Click += (_, _) =>
+        {
+            if (pinned) _contentsPinned.RemoveAll(path => StringComparer.OrdinalIgnoreCase.Equals(path, tile.RelativePath));
+            else _contentsPinned.Add(tile.RelativePath);
+            PersistLayoutPreference();
+            PresentContentsStrip();
+        };
+        menu.Items.Add(toggle);
+        menu.Open(anchor);
+    }
+
+    /// <summary>Games V3.1 §9 contents strip: folder toggle plus three
+    /// asset-shortcut slots. Explicit pins keep their slots; remaining
+    /// slots fill with distinct recent assets. Missing pinned assets are
+    /// dropped and reported; empty slots stay empty.</summary>
+    private void PresentContentsStrip()
+    {
+        _bindings.Set("Games.ContentsStripVisible", IsAuthoring && !IsPreview);
+        _contentsStripControl ??= this.GetVisualDescendants().OfType<Control>()
+            .FirstOrDefault(c => AutomationProperties.GetAutomationId(c) == "games-contents-strip");
+        if (_contentsStripControl is not null && _contentsStripControl.Tag as string != "wired")
+        {
+            _contentsStripControl.Tag = "wired";
+            _contentsStripControl.AddHandler(PointerPressedEvent, (_, args) => BeginAssetDrag(args), Avalonia.Interactivity.RoutingStrategies.Tunnel);
+            _contentsStripControl.AddHandler(PointerReleasedEvent, (_, args) => EndAssetDrag(args), Avalonia.Interactivity.RoutingStrategies.Tunnel);
+            _contentsStripControl.PointerCaptureLost += (_, _) => CancelAssetDrag();
+        }
+        var lookup = _assetTiles.ToDictionary(tile => tile.RelativePath, StringComparer.OrdinalIgnoreCase);
+        var missingPinned = _contentsPinned.Where(path => !lookup.ContainsKey(path)).ToArray();
+        if (missingPinned.Length > 0)
+        {
+            foreach (var path in missingPinned)
+                _contentsPinned.RemoveAll(existing => StringComparer.OrdinalIgnoreCase.Equals(existing, path));
+            Label("status", "Pinned asset no longer exists: " + missingPinned[0] + ". Its shortcut was removed.");
+            PersistLayoutPreference();
+        }
+        var ordered = _contentsPinned
+            .Concat(_contentsRecent.Where(path => !_contentsPinned.Contains(path, StringComparer.OrdinalIgnoreCase)))
+            .Where(lookup.ContainsKey)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(3)
+            .ToArray();
+        for (var slot = 0; slot < 3; slot++)
+        {
+            if (!_controls.TryGetValue($"strip-slot-{slot}", out var control) || control is not Button button) continue;
+            if (slot < ordered.Length && lookup.TryGetValue(ordered[slot], out var tile))
+            {
+                var pinned = _contentsPinned.Contains(tile.RelativePath, StringComparer.OrdinalIgnoreCase);
+                button.DataContext = tile;
+                button.Content = tile.Name + (pinned ? " ★" : "");
+                button.IsEnabled = IsPlaceableAsset(tile.RelativePath);
+                ToolTip.SetTip(button, tile.RelativePath);
+                AutomationProperties.SetName(button, (pinned ? "Pinned asset " : "Recent asset ") + tile.Name);
+            }
+            else
+            {
+                button.DataContext = null;
+                button.Content = "";
+                button.IsEnabled = false;
+                ToolTip.SetTip(button, null);
+            }
+        }
+    }
+
     private void CommitSnapIncrement()
     {
         if (_controls.TryGetValue("snap-increment", out var field) && field is TextBox text)
@@ -346,6 +440,7 @@ internal sealed partial class GamesWorkspacePage
             if (accepted) PersistLayoutPreference();
             Label("snap-status", _snapStatus);
         PresentEntityToolbar();
+        PresentContentsStrip();
         }
     }
 
@@ -412,6 +507,20 @@ internal sealed partial class GamesWorkspacePage
         Mount("snap-increment", new TextBox());
         Mount("snap-unit", new TextBlock());
         Mount("snap-status", new TextBlock());
+        for (var slot = 0; slot < 3; slot++)
+        {
+            var slotButton = new Button { Width = 52, Height = 44, MinWidth = 52, MinHeight = 44, Padding = new Thickness(4) };
+            AutomationProperties.SetName(slotButton, $"Asset shortcut {slot + 1}");
+            Mount($"strip-slot-{slot}", slotButton);
+            var capturedSlot = slot;
+            slotButton.Click += async (_, _) => await PlaceStripSlotAsync(capturedSlot);
+            slotButton.PointerPressed += (_, args) =>
+            {
+                if (!args.GetCurrentPoint(slotButton).Properties.IsRightButtonPressed) return;
+                ShowStripSlotMenu(capturedSlot, slotButton);
+                args.Handled = true;
+            };
+        }
         var snapIncrement = (TextBox)_controls["snap-increment"];
         snapIncrement.KeyDown += (_, e) =>
         {
@@ -908,6 +1017,8 @@ internal sealed partial class GamesWorkspacePage
                 ShowEntityOverflowMenu(); break;
             case "camera-settings":
                 ShowCameraSettingsPopup(); break;
+            case "strip-folder":
+                await ActAsync("asset-drawer-toggle"); break;
             case "snap-toggle":
             {
                 var snap = _sceneViewport.SnapSettings;

@@ -195,7 +195,9 @@ internal sealed partial class GamesWorkspacePage
             SnapScaleEnabled = local.SnapScaleEnabled != baseline.SnapScaleEnabled ? local.SnapScaleEnabled : current.SnapScaleEnabled,
             SnapScaleIncrement = local.SnapScaleIncrement != baseline.SnapScaleIncrement ? local.SnapScaleIncrement : current.SnapScaleIncrement,
             CameraSpeed = local.CameraSpeed != baseline.CameraSpeed ? local.CameraSpeed : current.CameraSpeed,
-            CameraFieldOfViewDegrees = local.CameraFieldOfViewDegrees != baseline.CameraFieldOfViewDegrees ? local.CameraFieldOfViewDegrees : current.CameraFieldOfViewDegrees
+            CameraFieldOfViewDegrees = local.CameraFieldOfViewDegrees != baseline.CameraFieldOfViewDegrees ? local.CameraFieldOfViewDegrees : current.CameraFieldOfViewDegrees,
+            ContentsPinned = local.ContentsPinned is { } lp && baseline.ContentsPinned is var lb && !ReferenceEquals(lp, lb) ? lp : current.ContentsPinned,
+            ContentsRecent = local.ContentsRecent is { } lr && baseline.ContentsRecent is var lrb && !ReferenceEquals(lr, lrb) ? lr : current.ContentsRecent
         };
     }
 
@@ -220,6 +222,9 @@ internal sealed partial class GamesWorkspacePage
             throw new InvalidDataException("The Games workspace contains an invalid editor camera speed. Its contents were preserved.");
         if (preferences.CameraFieldOfViewDegrees is { } fov && (!double.IsFinite(fov) || fov is < 10 or > 120))
             throw new InvalidDataException("The Games workspace contains an invalid editor camera field of view. Its contents were preserved.");
+        foreach (var paths in new[] { preferences.ContentsPinned, preferences.ContentsRecent })
+            if (paths is not null && (paths.Length > 64 || paths.Any(path => path is null || GodotDiagnostics.SafeProjectRelativePath(path) != path)))
+                throw new InvalidDataException("The Games workspace contains an invalid contents shortcut. Its contents were preserved.");
         foreach (var increment in new[] { preferences.SnapMoveIncrement, preferences.SnapRotateIncrement, preferences.SnapScaleIncrement })
             if (increment is { } value && !GamesSnapSettings.IsValidIncrement(value))
                 throw new InvalidDataException("The Games workspace contains an invalid transform snap increment. Its contents were preserved.");
