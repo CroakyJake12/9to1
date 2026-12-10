@@ -152,10 +152,18 @@ toolbar. drag quantisation applies the mode config after axis constraint.
 
 Haven shell document tools: Source control button added on the Build
 toolbar (opens existing Git/project panel). Collaborate, Version
-history and Comments have no real surfaces in the Developer workbench
-(searched bindings/commands; legacy WorkspaceEditorView version
-dropdown is a different host) — buttons intentionally NOT fabricated;
-recorded as remaining gaps for a future pass with real owners.
+history and Comments FORMALLY DESCOPED pending Owner decision (checked
+2026-12-10): the workbench has no collaboration, version-list or
+comment surfaces to wire to (draft history is undo/redo stacks; pass
+history is single-pass Before/After in Review; legacy
+WorkspaceEditorView version dropdown belongs to a different host).
+Fabricating buttons over absent owners would violate AGENTS.md
+(no inert/simulated controls). Implementing them needs new product
+scope (persisted revision list + rollback UI, comment store,
+multi-user collaboration) beyond V8 consolidation parity — Owner
+decision required before building. Evidence: searches for
+VersionHistory/Comments/Collaborate bindings and commands in
+DeveloperProjectWorkbenchPage* and DeveloperWorkbench.cui return none.
 
 ## 8. Final integration and cleanup (2026-12-10)
 
@@ -236,6 +244,12 @@ recorded as remaining gaps for a future pass with real owners.
 - Integrated candidate verification: guarded Desktop build OK;
   FilesStacksPublisherIntegrationTests Passed 2/2; Stacks.Tests Passed
   81/81.
+- Native agent execution suites (owner priority 19:30 GMT, guarded):
+  Desktop Procedure/Collaborative/Autonomous 7/7; Application
+  Procedure 4/4; Spaces Collaborative/Procedure 11/11; Python
+  procedure + agent-concurrency + admission pass per-file (38 tests;
+  one cross-module flake in combined single-process run, passes
+  isolated and per-file - recorded, not hidden).
 - Native integrated runtime (guarded self-contained publish of
   7cf2bdf3f, exit 0): launched under Xvfb :97 with isolated
   HAVEN_DATA_DIR profile; Welcome rendered, Continue locally reached

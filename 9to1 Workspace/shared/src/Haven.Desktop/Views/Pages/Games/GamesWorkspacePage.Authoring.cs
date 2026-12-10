@@ -161,7 +161,14 @@ internal sealed partial class GamesWorkspacePage
         _entityToolbarControl ??= this.GetVisualDescendants().OfType<Control>()
             .FirstOrDefault(c => AutomationProperties.GetAutomationId(c) == "games-entity-toolbar");
         var toolbar = _entityToolbarControl;
-        if (!wanted || toolbar is null) return;
+        if (!wanted) return;
+        if (toolbar is null)
+        {
+            // The bound container realizes on the next layout pass after
+            // visibility is requested; retry once it is in the tree.
+            Avalonia.Threading.Dispatcher.UIThread.Post(PresentEntityToolbar, Avalonia.Threading.DispatcherPriority.Loaded);
+            return;
+        }
         var frame = toolbar!.Parent as Control;
         if (frame is null || frame.Bounds.Width <= 0 || frame.Bounds.Height <= 0)
         {
