@@ -16,21 +16,28 @@ Archive: `/home/jacob/Documents/9to1-v8-consolidation-archive-20261210/`
 Prior `.goal/CURRENT` and `ATLAS-V6-ACTIVE.md` preserved under
 `.goal/revisions/2026-12-10-before-v8/`.
 
-## Final state (2026-12-10)
-Candidate integrated to LOCAL main `b19db405c` (no push - not authorised).
-Ember 3 publisher integrated via reviewed receipt (4147645b1 line).
-Verification: guarded builds OK; CUI workspace 15/15; Desktop targeted
-10/10; Games regression 32/32; publisher integration 2/2; Stacks 81/81;
-native Xvfb launch + screenshots archived. Workbench class 111 pass /
-4 baseline-identical merge defects tracked in ledger (not parity
-regressions). Cleanup: 365->160 branches, 389->271 worktrees (proven
-merged/equivalent + clean only). Remaining: 160 branches / 271 worktrees
-are unique, dirty, detached, submodule or active lanes - retained.
-Live joint clickthrough on candidate runtime VERIFIED (Build create ->
-approvals -> publisher Stacks project -> Files listing; Edit-layout
-tiles native). Workbench defects all resolved (117 pass/1 documented
-skip). Games entity toolbar, camera settings menu and contents strip
-implemented + tested (Games regression 43 pass). NOT VERIFIED:
-independent human UI/UX review (unavailable), native Games screenshot
-of new overlays, Build Collaborate/Version-history/Comments (no real
-workbench surfaces exist; not fabricated).
+## Final state (updated 2026-12-10 ~17:35 GMT)
+Candidate integrated to LOCAL main `3692aadb1` (fast-forward only, no
+push - not authorised; origin/main still `c60d8b75e`). Ember 3
+publisher integrated via reviewed receipt. Verification: CUI
+workspace 15/15; Desktop targeted 10/10; GamesWorkspaceTests 13/13;
+CuiMenuFocusTests 5/5 (incl. new detach-idempotence regression);
+publisher 2/2; Stacks 81/81; workbench class 117 pass/1 documented
+skip; native-agent suites green (see ledger).
+Games V3.1 native-verified on final7/final8: entity toolbar,
+snap-toggle, dead-action delegation fixed (diagnosed by
+instrumentation). Camera settings popup RESIDUAL: opens
+programmatically, invisible natively under 3 hostings; recorded.
+Spaces Atlas tour (37 screens) native on final8: 14 VERIFIED
+(chat/compose/emoji/formatting/attach/permissions/specialists/
+temporary/study/manage/tasks-route et al.), menu-detach Escape
+crash found+fixed+verified, Assistant-route mount desync defect
+and Research/Shopping generic-shell gaps recorded in ledger
+counted checklist. Populated running/subagent/generated-file
+states NOT VERIFIED (Ember 3 owns live Dulche acceptance).
+Independent agent review: running separately, results filed at
+/tmp/opencode/v8-native/independent-review.md when complete.
+Remaining: 160 branches / 271 worktrees retained (unique/dirty/
+detached/active). Archive verified:
+`/home/jacob/Documents/9to1-v8-consolidation-archive-20261210/`
+(screenshots incl. native-joint/spaces-tour/).
