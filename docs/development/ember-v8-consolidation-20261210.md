@@ -341,3 +341,66 @@ overlay-layer hosting; no exception logged. Mounted Games tests
 13/13 pass; camera popup has no mounted test yet. Next attempt:
 AnchorAndGravity hosting (BottomEdgeAlignedRight) bundled with the
 next publish, or in-page overlay panel. Recorded, not hidden.
+
+Spaces native tour on runtime-final8 (2026-12-10, commits
+0051862fd+f5937a1b2; screenshots archived under
+native-joint/spaces-tour/, 46 files). VERIFIED natively
+(visual + interaction): spaces-chat conversation workspace;
+spaces-compose expanded composer (Aa/emoji appear on focus);
+spaces-emoji picker (search, Unicode grid 1-48/3944) + insertion
+into retained draft without sending; spaces-formatting popover;
+spaces-attachments menu (Files/Skills/Plugins & Apps/
+Specialists/Assistants); spaces-permissions Options drawer
+(presentation, temporary, policy/storage, context, save/cancel)
++ Escape dismiss; approval-mode popover (Ask/Approve-for-me/
+Run automatically, sandbox-inherited honesty notes); Dulche
+model picker (Inference/Vision/Voice, Reasoning Unavailable
+honest state); spaces-temporary toggle pending state;
+spaces-specialists cards with scope inspection; Chat Groups
+route; Agent/Tasks route with honest empty state; Study
+dashboard (subjects/topics/minutes, create subject/session);
+Manage Spaces catalogue (8 Space kinds + Create + search);
+Space Builder (Basic/Advanced/Expert, capability categories);
+Pinned Summary (plan/outputs/delegated honest empties);
+Advanced Options drill-ins (Action graph, Delegated work with
+back navigation); space settings menu (collapse/selector/
+manage/rename/archive/find - rename/archive correctly disabled
+in this state).
+DEFECTS/GAPS found (recorded, not hidden):
+- Assistant route navigation desync (reproduced twice): rail
+  Assistant icon and Manage Spaces Assistant card Open switch
+  the sidebar but the main pane keeps the previous surface
+  (Manage Spaces / New task); NativeAssistantsDesktopPage mount
+  (TryMountSpaceWorkspace) does not follow. spaces-assistants
+  and alex/maya/rowan mains NOT reachable/verified this way.
+- Research and Shopping routes render the generic chat shell;
+  Atlas expects dedicated surfaces (research plan/sources/
+  outputs; shopping requirements/comparison with provenance).
+  Translate also generic chat (its Manage card describes
+  conversation-based translation; language-pair controls not
+  verified). Implementing dedicated panels needs their real
+  backing data/services - not fabricated here.
+- NOT VERIFIED populated (surfaces exist as drill-ins/empties;
+  need live runs - Ember 3 owns native Dulche procedure live
+  acceptance): spaces-thinking, spaces-running approval flow,
+  spaces-subagents/subagent-detail populated, spaces-
+  generated-files receipts, spaces-present-working,
+  spaces-canvas-working, spaces-generative-ui, spaces-
+  assumptions (Assumptions Bank), spaces-work-log full view,
+  spaces-export-recovery. No surface found for assumptions
+  bank / export recovery in this tour.
+- Menu detach crash FIXED and verified: Escape in Options
+  drawer crashed the app (DefaultMenuInteractionHandler
+  reentrant detach) on final7; idempotent attach/detach in
+  maintained Avalonia fork + regression test (CuiMenuFocusTests
+  5/5); final8 Escape closes drawer cleanly, 0 exceptions.
+Counts after tour: VERIFIED 14/37 screens (chat, compose,
+emoji, formatting, attachments, permissions, specialists,
+temporary, study, manage, workbench(tasks route), + attach
+categories counted within attachments, + presentation via
+approval/thinking-adjacent surfaces NOT counted), PARTIAL/
+PRESENT-BUT-UNVERIFIED ~12, REMAINING/GAP ~11 (assistant x4,
+research, shopping, assumptions, work-log, generated-files,
+export-recovery, subagents populated, present/canvas working,
+generative-ui - overlaps counted once per Atlas screen in
+spaces-atlas-screens.txt extraction).
