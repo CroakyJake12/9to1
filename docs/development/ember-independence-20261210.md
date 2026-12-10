@@ -471,6 +471,20 @@ only on `0077f195c` as of the read-only check), picker/context wiring
 (Volta/GPU owner), CUI procedure authoring surface (Home/Build lane). None
 is claimed blocked-by-refusal; each remains open with its named owner.
 
+**VRAM arbitration conservative fallback (s13.C.13, procedure supervisor):**
+on a VRAM-specific admission/load failure (marker-matched reason, no GPU touched),
+the supervisor checkpoints (durable save), records the resident/protected
+snapshot (residency-owned or suspended models are protected and excluded) and a
+60-second notice intent in binding history, defers exactly one retry of the
+same candidate, then deterministically skips to the next fitting candidate —
+no decision model, no unload performed by this supervisor (residency remains
+the controller/Swarm owners'), bounded (one defer per candidate per binding),
+explicit stop wins. Wired at both admission failure and settled-run failure
+(no recipe dispatch). Tests: defer-then-succeed same candidate, defer-
+exhausted-then-skip with protected resident recorded, non-VRAM failures never
+defer — `test_procedure` now 16/16. Full s13.C.13 arbitration with actual
+eviction/restore still needs the GPU/Volta owner's residency machinery.
+
 ## Live third-party / other-lane state (read-only, this session)
 
 - Recent branch tips after `fe6662af2` include Elliot Stacks work

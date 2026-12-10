@@ -131,6 +131,10 @@ class Fixture:
         return [{"id": "current", "settings": {}}]
 
     def permit(self, mid, queued=False):
+        failures = getattr(self, "vram_failures", {})
+        if failures.get(mid, 0) > 0:
+            failures[mid] -= 1
+            raise Fault(507, "CUDA out of memory: insufficient VRAM to load model")
         row = self.model(mid)
         if row["state"] != "loaded" or row["manual_suspended"]:
             raise Fault(409, "Not available")
@@ -563,6 +567,78 @@ class ProcedureTests(unittest.TestCase):
             inner_id = rid
         with self.assertRaises(Fault):
             self.create(self.body(nodes), "k-too-deep")
+
+
+    def test_vram_admission_failure_defers_once_then_succeeds_same_candidate(self):
+        self.ctx.vram_failures = {"work": 1}
+        pid = self.create(self.body([
+            {"id": "only", "kind": "execute", "profile_key": "work:current",
+             "instruction": "Only", "acceptance": "done"},
+        ]), "k-vram-defer")["id"]
+        result = self.until(pid, lambda v: v["state"] == "completed")
+        self.assertEqual("completed", result["state"])
+        doc = self.p._get(pid)
+        attempts = doc["execution"]["only"]["iterations"]["1"]["attempts"]
+        self.assertEqual(["vram_deferred", "completed"], [a["outcome"] for a in attempts])
+        self.assertTrue(all(a["profile_key"] == "work:current" for a in attempts))
+        events = [h["event"] for h in result["bindings"]["node:only"]["history"]]
+        self.assertIn("vram_defer", events)
+        self.assertNotIn("vram_skip", events)
+        defer = next(h for h in result["bindings"]["node:only"]["history"] if h["event"] == "vram_defer")
+        self.assertEqual(60, defer["notice_seconds"])
+        self.assertTrue(defer["checkpointed"])
+
+    def test_vram_failure_after_defer_exhausted_skips_to_next_fitting_candidate(self):
+        # VRAM never frees for the authored model: one defer, then skip.
+        self.ctx.vram_failures = {"work": 10}
+        self.ctx.models["review"]["swarm_residency"] = {"owner": "other-swarm", "target": "load"}
+        pid = self.create(self.body([
+            {"id": "only", "kind": "execute", "profile_key": "work:current",
+             "fallback_group": "g", "instruction": "Only", "acceptance": "done"},
+        ], fallback_groups={
+            "g": {"primary": "work:current", "fallbacks": ["alt:current"]},
+        }), "k-vram-skip")["id"]
+        result = self.until(pid, lambda v: v["state"] == "completed")
+        models = [m for (m, n, _w, _i) in self.ctx.engines.calls if n == "only"]
+        self.assertEqual(["alt"], models, "authored candidate must be skipped after one defer")
+        doc = self.p._get(pid)
+        attempts = doc["execution"]["only"]["iterations"]["1"]["attempts"]
+        work_attempts = [a for a in attempts if a["profile_key"] == "work:current"]
+        self.assertEqual(["vram_deferred", "admission_failed"], [a["outcome"] for a in work_attempts])
+        history = result["bindings"]["node:only"]["history"]
+        events = [h["event"] for h in history]
+        self.assertIn("vram_defer", events)
+        self.assertIn("vram_skip", events)
+        self.assertIn("substitution", events)
+        defer = next(h for h in history if h["event"] == "vram_defer")
+        self.assertIn("review", defer["protected_residents"])
+        self.assertNotIn("work", defer["protected_residents"])
+
+    def test_non_vram_admission_failure_never_defers(self):
+        pulls = {"n": 0}
+
+        def busy(mid, queued=False):
+            pulls["n"] += 1
+            if pulls["n"] <= 10:
+                raise Fault(409, "Model busy")
+            return self.ctx.permit(mid, queued=queued)
+
+        original = self.ctx.permit
+        self.ctx.permit = busy
+        self.ctx.jobs.permitted = busy
+        self.ctx.jobs.admit = busy
+        try:
+            pid = self.create(self.body([
+                {"id": "only", "kind": "execute", "profile_key": "work:current",
+                 "instruction": "Only", "acceptance": "done", "max_attempts": 2},
+            ]), "k-nonvram")["id"]
+            result = self.until(pid, lambda v: v["state"] == "blocked")
+        finally:
+            self.ctx.permit = original
+            self.ctx.jobs.permitted = original
+            self.ctx.jobs.admit = original
+        history = result["bindings"]["node:only"]["history"]
+        self.assertFalse(any(h["event"].startswith("vram") for h in history))
 
 
 if __name__ == "__main__":

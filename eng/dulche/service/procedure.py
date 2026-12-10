@@ -1042,6 +1042,75 @@ class Procedure:
             )
             binding["effective"] = None
 
+    # -- VRAM-aware failover fallback (s13.C.13, conservative deterministic) --
+    # This supervisor never unloads models itself (residency is the controller/
+    # Swarm owners' authority) and never discards work: on a VRAM-specific
+    # admission/load failure it checkpoints (durable doc save), records the
+    # resident/protected snapshot and a 60s notice intent, defers ONE retry of
+    # the same candidate, then deterministically skips to the next fitting
+    # candidate. Protected residents (residency-owned or suspended) are listed
+    # as excluded from any eviction consideration. Bounded: one defer per
+    # candidate per binding; an explicit stop wins over the defer.
+
+    _VRAM_MARKERS = ("vram", "out of memory", "insufficient memory",
+                     "not enough memory", "memory allocation failed")
+
+    @classmethod
+    def _is_vram_failure(cls, text):
+        lowered = str(text).lower()
+        return any(marker in lowered for marker in cls._VRAM_MARKERS)
+
+    def _vram_residents(self, candidate_key):
+        residents, protected = [], []
+        models = getattr(self.ctx, "models", {}) or {}
+        model_of = getattr(self.ctx, "model", None)
+        for mid in list(models):
+            try:
+                row = model_of(mid) if callable(model_of) else dict(models[mid])
+            except Fault:
+                continue
+            if not isinstance(row, dict) or row.get("state") != "loaded":
+                continue
+            residents.append(mid)
+            if row.get("swarm_residency") or row.get("manual_suspended") or row.get("pressure_suspended"):
+                protected.append(mid)
+        return residents, protected
+
+    def _vram_decision(self, doc, binding_key, candidate_key, reason):
+        """Return "defer" (retry same candidate once) or "skip" (advance chain)."""
+        binding = doc["bindings"].get(binding_key)
+        if binding is None:
+            return "skip"
+        facts = doc["config"]["profiles"].get(candidate_key)
+        candidate_model = facts["model"] if facts else None
+        residents, protected = self._vram_residents(candidate_key)
+        residents = [m for m in residents if m != candidate_model]
+        protected = [m for m in protected if m != candidate_model]
+        prior_defers = sum(
+            1 for event in binding.get("history", [])
+            if event.get("event") == "vram_defer" and event.get("to") == candidate_key
+        )
+        stopped = doc.get("state") == "stopped" or doc.get("stop_latched")
+        if prior_defers == 0 and not stopped:
+            binding["history"].append({
+                "event": "vram_defer", "from": candidate_key, "to": candidate_key,
+                "candidate": candidate_key, "reason": str(reason)[:500],
+                "residents": residents, "protected_residents": protected,
+                "notice_seconds": 60, "checkpointed": True,
+                "decision": "defer_one_retry_same_candidate",
+                "at": time.time(),
+            })
+            return "defer"
+        binding["history"].append({
+            "event": "vram_skip", "from": candidate_key, "to": None,
+            "candidate": candidate_key, "reason": str(reason)[:500],
+            "residents": residents, "protected_residents": protected,
+            "notice_seconds": 60, "checkpointed": True,
+            "decision": "skip_to_next_fitting_candidate",
+            "at": time.time(),
+        })
+        return "skip"
+
     # -- runtime state helpers ----------------------------------------------
 
     def _nodes_by_id(self, doc):
@@ -1260,11 +1329,14 @@ class Procedure:
             slot["state"] = "running"
             return True
         # Worker refill: attempts after the first go to the author's explicit
-        # refill profiles in order, under the same assignment identity.
+        # refill profiles in order, under the same assignment identity. A
+        # VRAM-deferred attempt instead retries the SAME candidate once via
+        # binding resolution (s13.C.13 conservative fallback).
         refill_index = attempt_number - 2
         forced = (
             unit["refill_profiles"][refill_index]
             if 0 <= refill_index < len(unit.get("refill_profiles", []))
+            and not (last is not None and last.get("outcome") == "vram_deferred")
             else None
         )
         if forced is not None:
@@ -1383,6 +1455,13 @@ class Procedure:
         except Fault as exc:
             row = self.ctx.state.db.execute("SELECT id FROM runs WHERE key=?", (key,)).fetchone()
             if not row:
+                if self._is_vram_failure(str(exc)) and self._vram_decision(doc, binding_key, effective, str(exc)) == "defer":
+                    attempt["outcome"] = "vram_deferred"
+                    attempt["reason"] = str(exc)
+                    slot["state"] = "pending"
+                    slot["reason"] = str(exc)
+                    self._save(doc)
+                    return False
                 attempt["outcome"] = "admission_failed"
                 attempt["reason"] = str(exc)
                 self._advance_binding_after_failure(doc, binding_key, unit, effective)
@@ -1473,7 +1552,13 @@ class Procedure:
             slot["state"] = "blocked_review"
             slot["reason"] = attempt["reason"]
             return True
-        attempt.update(outcome="failed", reason=str(full.get("reason") or "run failed")[:1500])
+        failure_reason = str(full.get("reason") or "run failed")[:1500]
+        if self._is_vram_failure(failure_reason) and self._vram_decision(doc, binding_key, attempt["profile_key"], failure_reason) == "defer":
+            attempt.update(outcome="vram_deferred", reason=failure_reason)
+            slot["state"] = "pending"
+            slot["reason"] = failure_reason
+            return True
+        attempt.update(outcome="failed", reason=failure_reason)
         self._advance_binding_after_failure(doc, binding_key, unit, attempt["profile_key"])
         if self._refill_key(doc, unit, slot) and len(slot["attempts"]) < unit["max_attempts"]:
             slot["state"] = "pending"
