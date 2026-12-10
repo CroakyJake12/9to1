@@ -159,6 +159,94 @@ Responsiveness NOT VERIFIED beyond rendering + click response.
   `CuiNativeHost`/`CuiCustomTheme.CreateDefault()` use Montserrat; new CUI must
   inherit `<Theme Name="user_preference">` and set no independent font.
 
+## Continuation — owner-next-0955 P0/P1 (2026-12-10, from `71ee461d7`)
+
+**P0 implemented (`2b1a7b708`): durable executable Implementation Procedure**
+in the canonical Dulche supervisor (`eng/dulche/service/procedure.py`),
+extending — not duplicating — `jobs.Scheduler`/`Swarm`. There is no second
+scheduler: every unit is admitted as an ordinary Scheduler run
+(`kind="procedure"`) via `jobs.prepare`/`create` with a stable idempotency
+key, so model admission, recipe pinning/storage floors, cancellation and
+step-level recovery remain the Scheduler's. The supervisor owns only graph
+state in a durable `procedures` SQLite table beside `swarms`: authored
+revisions, the effective graph, node iterations, attempt intents (saved
+before admission, reconciled by key after a crash), evidence receipts and
+task-scoped fallback bindings. Node kinds: `execute`, parallel `swarm`
+(with all/any/quorum join), `review` (completion requires a parsed pass
+verdict; a failed verdict is retained evidence, never success),
+evidence-gated `checkpoint`, `join`, and explicit `repeat` with inspectable
+exit conditions plus mandatory `max_iterations` and bounded no-progress
+over persisted iteration evidence hashes. Admission validates typed
+connections, acyclicity outside controlled repeats (nested repeats are
+rejected in this pass), reachable start/exit paths, required
+model/profile/role/fallback-group bindings, takeover flags,
+`when_to_load` eligibility, registered recipes inside the authorised
+workspace, and controller profile existence. Revisions apply at safe
+boundaries: completed nodes keep their evidence and are never replayed,
+active attempts finish under their admitted definition, pending work adopts
+the new definition, removed completed nodes retire with evidence retained.
+Stop/resume go through Scheduler stop/resume of the same run (continues at
+the saved step); dispatched recipes that fail or need review become
+`blocked_review` and are never auto-replayed. Worker refill keeps the
+assignment identity and records each attempt's profile. Substitution and
+failback follow s13.C.19: the effective profile is persisted per
+(binding, authored reference, group), higher-priority candidates are
+probed with a bounded readiness check before the next load, and the
+authored graph is never rewritten. Controller now starts, checkpoints and
+closes the supervisor beside Swarm; daemon exposes `procedures` beside
+`swarms`. The simulated engine in tests is labelled simulated — no model,
+GPU or network is contacted; Scheduler, SQLite, threads and the recipe
+subprocess are real.
+
+Evidence (CPU, `CUDA_VISIBLE_DEVICES=-1`, this branch):
+- Python `test_procedure` — **11/11**: admission rejections; parallel swarm
+  join + checkpoint + handoff to completion; real recipe subprocess writes
+  the disposable project's report file with receipt evidence; repeat until
+  review passes with per-iteration evidence retained; bounded no-progress
+  and max-iterations block downstream without success; stop→resume completes
+  without replaying the completed node; supervisor-restart reconciliation
+  by idempotency key dispatches no second model call; substitution then
+  failback inside a loop (authored graph unchanged); takeover-disabled
+  member skipped and exhausted group unresolved (never another group);
+  worker refill under one assignment identity; revision retains completed
+  evidence and runs newly added future work.
+- Python regressions: `test_swarm` **48/48**, swarm auto-resume/stop
+  settlement + procedure **30/30** combined run,
+  `test_agent_concurrency_admission` + `test_task_schedules` **42/42**.
+- C# compatibility (guarded serial runs): collaborative tool-loop suite
+  **38/38**, Desktop collaborative executor **3/3** — existing snapshots,
+  the acyclic C# procedure graph and its sequential supervision are
+  unchanged and still pass. The C# graph remains the Spaces-side
+  coordinator projection; engine-level enforcement of the full procedure
+  graph (parallel/repeat/review semantics) is the Dulche supervisor above,
+  per s4.C.a.ii.6.e ("Dulche's durable execution supervisor enforces…").
+
+**P1 implemented (`c43870570`): fallback-group persistence + takeover +
+scoped bindings.** `FallbackGroup` gains explicit takeover opt-in (null =
+unrestricted, preserving prior behaviour); resolution enforces it for
+fallback members only. `FallbackBinding` is the pure s13.C.19 record
+(resolve / probe-failback / advance-after-failure) scoped per binding key +
+authored reference + group. Persistence extends the existing canonical
+ModelGovernance settings-store family — `IFallbackGroupStore` /
+`VersionedModelFallbackGroupStore` (`models.fallback-groups.v1`), DI-bound
+beside the fallback-order store; no parallel store was invented, and the
+permanent Default group survives malformed entries. Verified guarded:
+Application `FallbackGroups` **11/11**, Infrastructure
+`ModelGovernanceStores` **6/6**.
+
+**Not verified / still blocked (unchanged owners):** the seven s2.A.xvi
+UI/UX checks for a live Build+Files+Stacks+Spaces journey remain
+**NOT VERIFIED** — no UI surface changed in this pass, and the live
+roundtrip still needs Elliot's Files→Stacks publisher: read-only check
+this session shows `CreateStackAsync` exists only as contract declarations
+on Elliot's `private/stacks-git-association-0rsKeM3i` tip `0077f195c`
+(75 Application/Infrastructure files diverge from this branch), so no
+implementation was merged or cherry-picked here. Picker reasoning-slider
+wiring (s4.C.b.i.9) and context-token Application-state (s4.C.b.i.4–6)
+remain with the Home/Haven lane per residual 1–2 below; C# Home-approved
+Basalt live selection and V100 remain gated on their owners. No GPU was
+used by this lane; no main/push/production change.
+
 ## Live third-party / other-lane state (read-only, this session)
 
 - Recent branch tips after `fe6662af2` include Elliot Stacks work
@@ -188,17 +276,24 @@ Responsiveness NOT VERIFIED beyond rendering + click response.
    sessions are `run_id`s; no badge/Inspect page/Attempts card; retry does not yet
    target only unresolved sessions. Vocabulary mapping recorded in commit 1/4;
    full context-token apply needs its own owner decision (see conflict 6).
-3. **Fallback Groups (s13.C.12–13,19–20):** named-group catalogue core now implemented
-   (permanent Default, role templates, scoped resolution in `ModelGovernance`); still
-   missing takeover flag, VRAM arbitration, persistent substitution/failback, store/UI
-   wiring. Existing global fallback order (`IModelFallbackOrderStore`) is not equivalent
-   and remains in place. Authoritative store is undecided in the draft (Home routes vs
-   Dulche profiles) — deliberately no parallel persisted store added.
-4. **Implementation Procedure (s4.C.a.ii.6.d–f):** no `ImplementationProcedure`
-   authoring type, node kinds, repeat/exit, or Dulche-supervisor enforcement yet.
-   Current procedure graph is acyclic, sequential, in-process (`ChatSessionService`);
-   assignment records now survive restart (commit 2), graph topology/iteration and
-   revisions do not. Do not add a second scheduler — extend `jobs.Scheduler`/`Swarm`.
+3. **Fallback Groups (s13.C.12–13,19–20):** takeover opt-in, scoped
+   `FallbackBinding` substitution/failback records and canonical-store
+   persistence are implemented (continuation section above). Still missing:
+   VRAM-aware arbitration (s13.C.13, needs the GPU/Volta owner), Model Hub
+   group-editing UI (Home lane), and Mesh synchronisation of group
+   definitions (s13.C.2 mechanics remain open). The global fallback order
+   (`IModelFallbackOrderStore`) is not equivalent and remains in place.
+4. **Implementation Procedure (s4.C.a.ii.6.d–f):** implemented in the Dulche
+   supervisor (continuation section above): typed nodes, parallel swarm,
+   joins, review checkpoints, explicit repeat/exit with bounded
+   no-progress, durable state/revision/evidence, resume without replay,
+   worker refill and cancellation/recovery, all over `jobs.Scheduler`.
+   Remaining: nested repeat bodies (rejected at admission; flatten
+   explicitly), CUI graph authoring surface in the Plan control (Home/Build
+   lane; the durable graph API and daemon route exist), and live-model
+   acceptance of a procedure run (needs GPU-owner coordination; tests use a
+   labelled simulated engine). The C# `CollaborativeProcedureGraph` stays
+   acyclic/sequential by design as the Spaces coordinator projection.
 5. **Advanced Permission Options (s13.C.11):** Whitelist/Greylist/Blacklist lists do
    not exist; canonical owner is Home trust/grants. Granularity/scope vs grants is
    unspecified in the draft; gate wiring must go through Home permission flow.
@@ -219,12 +314,29 @@ Responsiveness NOT VERIFIED beyond rendering + click response.
 ## Elliot handoff
 
 Receiver: Elliot (integration). Give this branch read-only review first; do not merge
-without resolving residuals 1–4 ownership. Exact commits: see `git log` on
-`private/ember-independence-20261210` from `fe6662af2`. The three guarded test
-filters above have now run and pass (see lock-fix section), and the repaired
-Stacks launcher no longer starves serial builds (note left in its prep dir for
-your adoption in future launchers). Before any merge: exercise the Dulche
-agent-apply status and a collaborative turn → snapshot → restart → resume
-workflow in an isolated candidate built from this branch, recording the seven
-s2.A.xvi checks with PASS/FAIL/NOT VERIFIED per criterion. Request coordination
-(not action here) if a GPU-dependent acceptance needs the Volta/RTX owner.
+without resolving residuals 1–2 ownership (Home/Haven lane) and the Stacks
+publisher below. Exact commits: see `git log` on
+`private/ember-independence-20261210` from `fe6662af2` (latest: `2b1a7b708`
+procedure supervisor, `c43870570` fallback-group persistence). The guarded
+test filters above have run and pass (see lock-fix and continuation
+sections), and the repaired Stacks launcher no longer starves serial builds
+(note left in its prep dir for your adoption in future launchers).
+
+**Coordination requests (no action taken here):**
+1. *Stacks publisher (blocks P2 live roundtrip):* please confirm the reviewed
+   publisher/receipt commits for the Files→Stacks observation joint
+   (`IFilesService.CreateStackAsync` has declarations only in this tree and
+   on `0077f195c`). This lane will not cherry-pick or merge your Stacks
+   branches (75+ files diverge); once you name the exact reviewed commits,
+   the Build+Files+Stacks+Spaces disposable-project journey and the seven
+   s2.A.xvi checks can run against an isolated candidate.
+2. *Home/Haven lane (picker wiring):* the s4.C.b.i.9 slider and s4.C.b.i.4–6
+   context-token application state need the picker owner's
+   binding/commit-path decision (residuals 1–2); the pure mapper and the
+   `partial_result` vocabulary are ready on this branch.
+
+Before any merge: exercise the Dulche agent-apply status and a collaborative
+turn → snapshot → restart → resume workflow in an isolated candidate built
+from this branch, recording the seven s2.A.xvi checks with
+PASS/FAIL/NOT VERIFIED per criterion. Request coordination (not action here)
+if a GPU-dependent acceptance needs the Volta/RTX owner.
