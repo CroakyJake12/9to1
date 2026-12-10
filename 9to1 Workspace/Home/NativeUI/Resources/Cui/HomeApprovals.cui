@@ -2,12 +2,12 @@
   <Page>
     <Container Type="Overlay" VerticalScrolling="True" HorizontalScrolling="False">
       <Container margin="24" max-width="900" Type="Vertical Stack">
-        <Text text="Permissions" font-size="26" font-weight="SemiBold" />
+        <Text id="approval-management-title" Active="{Binding ShowManagementChrome}" text="Permissions" font-size="26" font-weight="SemiBold" />
+        <Text id="approval-hud-title" Active="{Binding HudAttachReview}" text="Attach HUD to this scene?" font-size="24" font-weight="Bold" />
         <Text id="approval-status" text="{Binding Status}" text-wrapping="Wrap" accessible-name="Permission status" />
-        <Button id="approval-refresh" action="Refresh" content="Refresh" min-height="44" />
-        <Text text="{Binding PendingCount}" margin="0,16,0,8" />
+        <Button id="approval-refresh" Active="{Binding ShowManagementChrome}" action="Refresh" content="Refresh" min-height="44" />
+        <Text id="approval-pending-count" Active="{Binding ShowManagementChrome}" text="{Binding PendingCount}" margin="0,16,0,8" />
         <Container Type="Vertical Stack" Active="{Binding HasPending}">
-          <Text id="approval-hud-title" Active="{Binding HudAttachReview}" text="Attach HUD to this scene?" font-size="22" font-weight="Bold" />
           <Text text="{Binding Caller}" font-weight="SemiBold" />
           <Text id="approval-identity" Active="{Binding ShowGeneralReviewDetails}" text="{Binding Identity}" text-wrapping="Wrap" />
           <Text id="approval-target" Active="{Binding ShowGeneralReviewDetails}" text="{Binding Target}" text-wrapping="Wrap" />
@@ -16,7 +16,7 @@
           <Text id="approval-preview" text="{Binding Preview}" text-wrapping="Wrap" />
           <Text Active="{Binding ShowGeneralReviewDetails}" text="{Binding Impact}" text-wrapping="Wrap" />
           <Text Active="{Binding ShowGeneralReviewDetails}" text="{Binding Risk}" text-wrapping="Wrap" />
-          <Container Type="Wrap">
+          <Container Type="Wrap" Active="{Binding ShowManagementChrome}">
             <Button id="approval-previous" action="PreviousRequest" content="Previous" min-height="44" />
             <Button id="approval-next" action="NextRequest" content="Next" min-height="44" />
           </Container>
@@ -39,25 +39,27 @@
             <Input id="approval-fallback" content="After temporary access ends, retain 30-day trust instead of returning to manual approval" Type="Checkbox" Checked="{Binding RetainTrust, Mode=TwoWay}" />
           </Container>
         </Container>
-        <Text text="{Binding GrantCount}" margin="0,20,0,8" font-weight="SemiBold" />
-        <Container Type="Vertical Stack" Active="{Binding HasGrant}">
-          <Text text="{Binding GrantSummary}" text-wrapping="Wrap" />
-          <Container Type="Wrap">
-            <Button action="PreviousGrant" content="Previous grant" min-height="44" />
-            <Button action="NextGrant" content="Next grant" min-height="44" />
-            <Button id="approval-revoke" action="RevokeGrant" content="Revoke access" min-height="44" />
+        <Container Type="Vertical Stack" Active="{Binding ShowManagementChrome}">
+          <Text id="approval-grant-count" text="{Binding GrantCount}" margin="0,20,0,8" font-weight="SemiBold" />
+          <Container Type="Vertical Stack" Active="{Binding HasGrant}">
+            <Text text="{Binding GrantSummary}" text-wrapping="Wrap" />
+            <Container Type="Wrap">
+              <Button action="PreviousGrant" content="Previous grant" min-height="44" />
+              <Button action="NextGrant" content="Next grant" min-height="44" />
+              <Button id="approval-revoke" action="RevokeGrant" content="Revoke access" min-height="44" />
+            </Container>
           </Container>
-        </Container>
-        <Text text="{Binding BlockedCount}" margin="0,20,0,8" font-weight="SemiBold" />
-        <Container Type="Vertical Stack" Active="{Binding HasBlocked}">
-          <Text text="{Binding BlockedSummary}" text-wrapping="Wrap" />
-          <Container Type="Wrap">
-            <Button action="PreviousBlocked" content="Previous caller" min-height="44" />
-            <Button action="NextBlocked" content="Next caller" min-height="44" />
-            <Button id="approval-unblock" action="UnblockCaller" content="Unblock caller" min-height="44" />
+          <Text id="approval-blocked-count" text="{Binding BlockedCount}" margin="0,20,0,8" font-weight="SemiBold" />
+          <Container Type="Vertical Stack" Active="{Binding HasBlocked}">
+            <Text text="{Binding BlockedSummary}" text-wrapping="Wrap" />
+            <Container Type="Wrap">
+              <Button action="PreviousBlocked" content="Previous caller" min-height="44" />
+              <Button action="NextBlocked" content="Next caller" min-height="44" />
+              <Button id="approval-unblock" action="UnblockCaller" content="Unblock caller" min-height="44" />
+            </Container>
           </Container>
+          <Text id="approval-audit" text="{Binding AuditSummary}" margin="0,20,0,0" text-wrapping="Wrap" />
         </Container>
-        <Text text="{Binding AuditSummary}" margin="0,20,0,0" text-wrapping="Wrap" />
       </Container>
     </Container>
   </Page>

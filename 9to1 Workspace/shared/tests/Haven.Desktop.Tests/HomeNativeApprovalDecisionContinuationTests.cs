@@ -33,6 +33,7 @@ public sealed class HomeNativeApprovalDecisionContinuationTests
     {
         await using var rig = await Rig.CreateAsync();
         var hud = await rig.RequestAsync(forHud: true);
+        var ordinary = await rig.RequestAsync(); // Independent request remains pending during the HUD-only view.
         var hudDecision = rig.Owner.OpenAndObserveDecisionOriginalAsync(hud.RequestId, rig.Token);
         var window = await rig.AwaitVisibleOriginalPromptAsync(hud.RequestId);
         var texts = window.GetVisualDescendants().OfType<TextBlock>().Where(item => item.IsEffectivelyVisible).ToArray();
@@ -48,19 +49,37 @@ public sealed class HomeNativeApprovalDecisionContinuationTests
         Assert.Contains(buttons, item => item.Name == "approval-decline");
         Assert.DoesNotContain(buttons, item => item.Name is "approval-trust" or "approval-warning" or "approval-block");
 
+        Assert.DoesNotContain(buttons, item => item.Name is "approval-refresh" or "approval-previous" or "approval-next");
+        Assert.DoesNotContain(texts, item => item.Name is "approval-management-title" or "approval-pending-count"
+            or "approval-grant-count" or "approval-blocked-count" or "approval-audit");
+        Assert.Equal(HomePermissionRequestState.PendingApproval,
+            (await rig.Permissions.GetAuthorizationAsync(ordinary.RequestId, rig.Token)).State);
+
+        // Opening generic Permissions on this same window restores its management chrome
+        // without changing the exact live HUD decision or moving the other request.
+        await rig.Owner.OpenOriginalAsync(cancellationToken: rig.Token);
+        Assert.Same(window, rig.Owner.OriginalWindow);
+        Assert.Contains(window.GetVisualDescendants().OfType<Button>(),
+            item => item.Name == "approval-refresh" && item.IsEffectivelyVisible);
+        Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(),
+            item => item.Name == "approval-audit" && item.IsEffectivelyVisible);
+        Assert.False(hudDecision.IsCompleted);
         rig.Click("approval-decline");
         Assert.Equal(hud.RequestId, (await hudDecision.WaitAsync(rig.Token)).RequestId);
         Assert.Equal(HomePermissionRequestState.Denied,
             (await rig.Permissions.GetAuthorizationAsync(hud.RequestId, rig.Token)).State);
 
         // The same shared window must still show normal options on a different action.
-        var ordinary = await rig.RequestAsync();
         var ordinaryDecision = rig.Owner.OpenAndObserveDecisionOriginalAsync(ordinary.RequestId, rig.Token);
         Assert.Same(window, await rig.AwaitVisibleOriginalPromptAsync(ordinary.RequestId));
         Assert.Contains(window.GetVisualDescendants().OfType<Button>(),
             item => item.Name == "approval-trust" && item.IsEffectivelyVisible);
         Assert.DoesNotContain(window.GetVisualDescendants().OfType<TextBlock>(),
             item => item.Name == "approval-hud-title" && item.IsEffectivelyVisible);
+        Assert.Contains(window.GetVisualDescendants().OfType<Button>(),
+            item => item.Name == "approval-next" && item.IsEffectivelyVisible);
+        Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(),
+            item => item.Name == "approval-grant-count" && item.IsEffectivelyVisible);
         rig.Click("approval-decline");
         var declined = await ordinaryDecision.WaitAsync(rig.Token);
         Assert.Equal(ordinary.RequestId, declined.RequestId);
