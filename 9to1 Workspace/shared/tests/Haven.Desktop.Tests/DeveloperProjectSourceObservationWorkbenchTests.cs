@@ -237,6 +237,41 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
         }
     }
 
+    // Live-journey regression (2026-12-10): on a manual (no-AI) page the
+    // explicit Terminal/Test commands were enabled whenever text was present,
+    // then DispatchManualAsync threw "requires a current authorized Build
+    // Task/execution authority" with no user-visible outcome — approvals
+    // appeared to complete while nothing ran. Manual execution routes are
+    // the declared run target, saved stages and Git inspection through the
+    // manual process owner; explicit commands must report unavailable.
+    [AvaloniaFact]
+    public async Task Manual_workbench_reports_explicit_terminal_and_test_commands_unavailable()
+    {
+        Assert.SkipWhen(!OperatingSystem.IsLinux(), "The genuine Home/Files/kernel fixture requires Linux.");
+        var f = await Fixture.CreateAsync(); var reader = await ActualOptionalReaderFixture(true);
+        DeveloperProjectWorkbenchPage? page = null; Window? window = null;
+        try
+        {
+            page = await ManualFileNavigationPage(f, reader, componentReadiness: new PreviewComponentReadiness());
+            window = new Window { Width = 1400, Height = 900, Content = page };
+            window.Show();
+            await page.ActivateAsync(OriginalTestBodyToken);
+            Assert.True(page.TrySetValue("Command", "dotnet run"));
+            Assert.True(page.TrySetValue("TestCommand", "dotnet test"));
+            Assert.False(page.IsActionAvailable("dev.run-command"));
+            Assert.False(page.IsActionAvailable("dev.run-tests"));
+            Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            Assert.False(WorkbenchControl<Button>(page, "dev-terminal-run").IsEffectivelyEnabled);
+            Assert.False(WorkbenchControl<Button>(page, "dev-test-run").IsEffectivelyEnabled);
+        }
+        finally
+        {
+            if (window is not null) { window.Content = null; window.Close(); }
+            try { if (page is not null) await page.CloseAndDrainAsync(); }
+            finally { try { await f.Dev.CloseAndDrainAsync(); } finally { await reader.Lifetime.DisposeAsync(); } }
+        }
+    }
+
     private static DeveloperProjectViewSourceObservation? CapturedProjectViewSource(DeveloperProjectWorkbenchPage page) =>
         (DeveloperProjectViewSourceObservation?)typeof(DeveloperProjectWorkbenchPage)
             .GetProperty("OriginalProjectViewSourceObservation", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(page);
