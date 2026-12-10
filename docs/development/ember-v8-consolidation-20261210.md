@@ -324,3 +324,20 @@ Existing Spaces/Chat automated coverage is extensive
 (ChatSpace* suites, ChatAddMenu* suites, Spaces Collaborative/
 Procedure 11/11 earlier) - parity work must preserve it and add
 only targeted Atlas-fidelity checks where gaps are proven.
+
+Games V3.1 native verification on runtime-final7 (2026-12-10,
+commit 0051862fd): contextual entity toolbar VERIFIED natively
+(screenshot games-111-entity.png: Properties/Copy/Delete/overflow
+bar placed below selected Main bounds after tree selection);
+snap-toggle VERIFIED (games-113-snap.png: Move tool + snap
+increment field appears); delegation fix (810076d79) proven live
+for snap-toggle. Root causes found by instrumentation: (1) act
+delegation list missed V3.1 keys; (2) frame-bad hid cell before
+arrange; (3) DesiredSize included previous Margin on re-present.
+Camera settings popup RESIDUAL: ShowCameraSettingsPopup opens
+programmatically (opened-event + IsOpen proven by diag2) but is
+not visible in X11 screenshots under either native or Linux
+overlay-layer hosting; no exception logged. Mounted Games tests
+13/13 pass; camera popup has no mounted test yet. Next attempt:
+AnchorAndGravity hosting (BottomEdgeAlignedRight) bundled with the
+next publish, or in-page overlay panel. Recorded, not hidden.
