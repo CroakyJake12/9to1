@@ -170,7 +170,11 @@ public sealed record CollaborativeAssignmentRecord(
     string? DeclineReason = null);
 
 /// <summary>Durable snapshot: identities, roster, messages and private notes survive restarts and
-/// inference-slot changes because none of them is keyed by slot/session.</summary>
+/// inference-slot changes because none of them is keyed by slot/session. When
+/// <paramref name="AssignmentRecords"/> is present it is the authoritative assignment state
+/// (s4.C.a.ii.6.f: node state, assignment identity, evidence and committed effects survive
+/// interruption); <paramref name="AssignmentsByParticipant"/> remains for legacy snapshots
+/// that predate verbatim records and are restored by derivation.</summary>
 public sealed record CollaborativeConversationSnapshot(
     string ConversationId,
     CollaborativeCoordinationMode CoordinationMode,
@@ -181,7 +185,8 @@ public sealed record CollaborativeConversationSnapshot(
     IReadOnlyDictionary<string, IReadOnlyList<string>> PrivateNotesByParticipant,
     IReadOnlyDictionary<string, IReadOnlyList<string>> AssignmentsByParticipant,
     int MaximumRounds,
-    string? ShowAssistantAssistantChatLabel = "Show Assistant-Assistant Chat");
+    string? ShowAssistantAssistantChatLabel = "Show Assistant-Assistant Chat",
+    IReadOnlyList<CollaborativeAssignmentRecord>? AssignmentRecords = null);
 
 /// <summary>
 /// Event-driven coordination for Multi-Agent Chat and persistent Assistant Teams over ONE shared
@@ -249,6 +254,35 @@ public sealed class CollaborativeConversation
             if (m.AuthorParticipantId != UserAuthorId) _responded.Add((m.AuthorParticipantId, m.InReplyToMessageId ?? m.MessageId));
         }
         foreach (var (id, notes) in snapshot.PrivateNotesByParticipant) _privateNotes[id] = notes.ToList();
+        if (snapshot.AssignmentRecords is not null)
+        {
+            // Verbatim restore (s4.C.a.ii.6.f): Running/Declined/Blocked, decline and block
+            // reasons, authorship and completion evidence are preserved exactly. Deriving
+            // state from messages alone would resurrect a declined or blocked assignment as
+            // Assigned (inviting a replay) and could attach the wrong TaskResult as evidence
+            // when a task produced more than one reply.
+            foreach (var record in snapshot.AssignmentRecords)
+            {
+                if (record is null || string.IsNullOrWhiteSpace(record.ParticipantId)
+                    || string.IsNullOrWhiteSpace(record.TaskId))
+                    throw new ArgumentException("Snapshot assignment records need a participant and task id.", nameof(snapshot));
+                if (!_participants.ContainsKey(record.ParticipantId))
+                    throw new ArgumentException(
+                        $"Snapshot assignment for unknown participant '{record.ParticipantId}'.", nameof(snapshot));
+                if (record.State == CollaborativeAssignmentState.Completed
+                    && string.IsNullOrWhiteSpace(record.EvidenceMessageId))
+                    throw new ArgumentException(
+                        $"Snapshot assignment '{record.TaskId}' is Completed without evidence; refusing to restore a forged completion.",
+                        nameof(snapshot));
+                if (!_assignments.TryAdd((record.ParticipantId, record.TaskId), record))
+                    throw new ArgumentException(
+                        $"Duplicate snapshot assignment '{record.TaskId}' for participant '{record.ParticipantId}'.",
+                        nameof(snapshot));
+            }
+            var lastAgentRestored = _messages.LastOrDefault(m => m.Kind is CollaborativeMessageKind.AssistantToAssistant or CollaborativeMessageKind.AssistantToUser);
+            _lastAgentContentHash = lastAgentRestored is null ? null : ContentHash(lastAgentRestored.Content);
+            return;
+        }
         foreach (var (participantId, tasks) in snapshot.AssignmentsByParticipant)
         {
             foreach (var taskId in tasks)
@@ -660,7 +694,12 @@ public sealed class CollaborativeConversation
                     .GroupBy(record => record.ParticipantId)
                     .ToDictionary(group => group.Key,
                         group => (IReadOnlyList<string>)group.OrderBy(record => record.Sequence).Select(record => record.TaskId).ToArray()),
-                MaximumRounds);
+                MaximumRounds,
+                AssignmentRecords: _assignments.Values
+                    .OrderBy(record => record.Sequence)
+                    .ThenBy(record => record.ParticipantId, StringComparer.Ordinal)
+                    .ThenBy(record => record.TaskId, StringComparer.Ordinal)
+                    .ToArray());
         }
     }
 

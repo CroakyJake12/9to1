@@ -354,6 +354,90 @@ public sealed partial class ChatSessionToolLoopTests
             Assert.Single(collaboration.AssignmentsFor("coder-participant")).State);
     }
 
+    [Fact]
+    public void Snapshot_restore_preserves_assignment_states_reasons_and_evidence_verbatim()
+    {
+        // s4.C.a.ii.6.f: node state, assignment identity, evidence and committed effects
+        // survive interruption. A Declined/Blocked/Running assignment must never be
+        // resurrected as Assigned by message derivation on restore.
+        var (_, _, _, _, collaboration) = CollaborativeFixture();
+
+        var doneTrigger = collaboration.AssignTask("task-done", "coder-participant", CollaborativeConversation.UserAuthorId, "Code it");
+        collaboration.BeginAssignmentExecution("task-done", "coder-participant");
+        var reply = collaboration.AppendAssignmentReply("coder-participant", "coded", doneTrigger.MessageId, "task-done");
+        collaboration.CompleteAssignmentExecution("task-done", "coder-participant", reply.MessageId);
+
+        collaboration.AssignTask("task-decline", "lead-participant", CollaborativeConversation.UserAuthorId, "Plan it");
+        collaboration.DeclineAssignmentExecution("task-decline", "lead-participant", "outside scope");
+
+        collaboration.AssignTask("task-block", "video-participant", CollaborativeConversation.UserAuthorId, "Film it");
+        collaboration.BlockAssignmentExecution("task-block", "video-participant", "dependency not complete");
+
+        collaboration.AssignTask("task-running", "coder-participant", CollaborativeConversation.UserAuthorId, "Ship it");
+        collaboration.BeginAssignmentExecution("task-running", "coder-participant");
+
+        var restored = CollaborativeConversation.Restore(collaboration.Snapshot());
+
+        var done = Assert.Single(restored.AssignmentsFor("coder-participant"), record => record.TaskId == "task-done");
+        Assert.Equal(CollaborativeAssignmentState.Completed, done.State);
+        Assert.Equal(reply.MessageId, done.EvidenceMessageId);
+        Assert.Equal(CollaborativeConversation.UserAuthorId, done.AuthorParticipantId);
+        Assert.Equal("Code it", done.Description);
+
+        var running = Assert.Single(restored.AssignmentsFor("coder-participant"), record => record.TaskId == "task-running");
+        Assert.Equal(CollaborativeAssignmentState.Running, running.State);
+        // Running restore is resumable (idempotent begin), Completed restore is terminal.
+        Assert.Equal(CollaborativeAssignmentState.Running,
+            restored.BeginAssignmentExecution("task-running", "coder-participant").State);
+        Assert.Throws<InvalidOperationException>(() => restored.BeginAssignmentExecution("task-done", "coder-participant"));
+
+        var declined = Assert.Single(restored.AssignmentsFor("lead-participant"));
+        Assert.Equal(CollaborativeAssignmentState.Declined, declined.State);
+        Assert.Equal("outside scope", declined.DeclineReason);
+
+        var blocked = Assert.Single(restored.AssignmentsFor("video-participant"));
+        Assert.Equal(CollaborativeAssignmentState.Blocked, blocked.State);
+        Assert.Equal("dependency not complete", blocked.DeclineReason);
+    }
+
+    [Fact]
+    public void Legacy_snapshot_without_assignment_records_still_restores_by_derivation()
+    {
+        var (_, _, _, _, collaboration) = CollaborativeFixture();
+        var trigger = collaboration.AssignTask("task-done", "coder-participant", CollaborativeConversation.UserAuthorId, "Code it");
+        collaboration.BeginAssignmentExecution("task-done", "coder-participant");
+        var reply = collaboration.AppendAssignmentReply("coder-participant", "coded", trigger.MessageId, "task-done");
+        collaboration.CompleteAssignmentExecution("task-done", "coder-participant", reply.MessageId);
+        collaboration.AssignTask("task-open", "video-participant", CollaborativeConversation.UserAuthorId, "Film it");
+
+        var legacy = collaboration.Snapshot() with { AssignmentRecords = null };
+        var restored = CollaborativeConversation.Restore(legacy);
+
+        var done = Assert.Single(restored.AssignmentsFor("coder-participant"));
+        Assert.Equal(CollaborativeAssignmentState.Completed, done.State);
+        Assert.Equal(reply.MessageId, done.EvidenceMessageId);
+        Assert.Equal(CollaborativeAssignmentState.Assigned,
+            Assert.Single(restored.AssignmentsFor("video-participant")).State);
+    }
+
+    [Fact]
+    public void Restore_refuses_completed_assignment_without_evidence()
+    {
+        var (_, _, _, _, collaboration) = CollaborativeFixture();
+        collaboration.AssignTask("task-done", "coder-participant", CollaborativeConversation.UserAuthorId, "Code it");
+        var corrupt = collaboration.Snapshot() with
+        {
+            AssignmentRecords =
+            [
+                new CollaborativeAssignmentRecord("task-done", "coder-participant",
+                    CollaborativeConversation.UserAuthorId, "Code it",
+                    CollaborativeAssignmentState.Completed, 1),
+            ],
+        };
+
+        Assert.Throws<ArgumentException>(() => CollaborativeConversation.Restore(corrupt));
+    }
+
     private sealed record RecordedChatRequest(string SystemPrompt, IReadOnlyList<string> Messages);
 
     /// <summary>Records every model request and answers by participant marker in the system
