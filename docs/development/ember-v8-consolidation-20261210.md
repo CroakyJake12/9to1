@@ -404,3 +404,27 @@ research, shopping, assumptions, work-log, generated-files,
 export-recovery, subagents populated, present/canvas working,
 generative-ui - overlaps counted once per Atlas screen in
 spaces-atlas-screens.txt extraction).
+
+Independent agent review (separate opencode run process,
+2026-12-10; archived native-joint/independent-review.md):
+Goal 1 FAIL, Goal 2 FAIL, Goal 3 NOT VERIFIED, Goal 4 FAIL -
+strict screenshot-evidence grading (no human study claimed;
+150 PNGs hashed to 92 unique; duplicate polling frames not
+counted as successes). Valid defect findings accepted:
+serial per-action permission gates burden (by-design Home
+approvals, still recorded), destination summary/dialog wording
+mismatch during creation, unexplained jargon ("9to1 Extension",
+Fixed/Adaptive/Fixed States), no game-template frame (joint
+tour used C# Console template), no run-output frame in our
+evidence set, tooltip occlusion in two Spaces frames.
+Supplementary evidence captured AFTER the review on final8
+(supp-* archived): Games Properties inspector opened via
+entity toolbar (supp-02); object moved by drag with snap
+(Position 60,40, dirty marker, supp-05); Program.cs opened
+with content in Build editor (supp-15); Edit layout tiles +
+Done return to seamless normal workspace (supp-17/18). These
+supersede the reviewer's Goal 2/3 evidence gaps; Goal 1
+game-template/run frames and Goal 4 populated-state frames
+(attachment completed, permission saved, model picked,
+message sent, delegated work populated) remain NOT VERIFIED
+in our evidence - recorded, not claimed.
