@@ -1,7 +1,9 @@
 using System.Collections.Immutable;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.VisualTree;
@@ -591,6 +593,43 @@ public sealed class GamesWorkspaceTests
         var bindings = NativeAppContentRegistry.NativeAppContentRegistrations.Build(factory, factory, factory, null, null, null, null, null, factory);
         Assert.Equal(games.Id, Assert.Single(bindings, x => x.AppKey == "games").AppId);
     }
+    [AvaloniaFact]
+    public async Task Selecting_a_scene_root_shows_the_contextual_entity_toolbar()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "9to1-games-entity-" + Guid.NewGuid().ToString("N"));
+        var project = Path.Combine(root, "project");
+        Directory.CreateDirectory(Path.Combine(project, "scenes"));
+        File.WriteAllText(Path.Combine(project, "project.godot"), "config_version=5\n[application]\nconfig/name=\"Entity sample\"\nrun/main_scene=\"res://scenes/main.tscn\"\n");
+        File.WriteAllText(Path.Combine(project, "scenes", "main.tscn"),
+            "[gd_scene format=3]\n\n[node name=\"Main\" type=\"Node2D\"]\n\n[node name=\"Sprite\" type=\"Sprite2D\" parent=\".\"]\nposition = Vector2(40, 30)\n");
+        var paths = new Paths(Path.Combine(root, "profile"));
+        try
+        {
+            using var page = new GamesWorkspacePage(paths, "test", _ => Task.CompletedTask, TestContext.Current.CancellationToken);
+            using var mounted = new MountedPage(page);
+            await page.InitializeAsync(TestContext.Current.CancellationToken);
+            await page.OpenProjectAsync(project, TestContext.Current.CancellationToken);
+            await page.ActAsync("scene");
+            mounted.UpdateLayout();
+            var pageType = typeof(GamesWorkspacePage);
+            pageType.GetField("_selectedSceneNode", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(page, ".");
+            var viewport = (GamesSceneViewport)pageType.GetField("_sceneViewport", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(page)!;
+            viewport.SelectedPath = ".";
+            // First present requests visibility (binding-first realization);
+            // the layout pass then realizes the container for the second.
+            pageType.GetMethod("PresentEntityToolbar", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(page, null);
+            mounted.UpdateLayout();
+            pageType.GetMethod("PresentEntityToolbar", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(page, null);
+            mounted.UpdateLayout();
+            var toolbar = page.GetVisualDescendants().OfType<Control>()
+                .Single(c => Avalonia.Automation.AutomationProperties.GetAutomationId(c) == "games-entity-toolbar");
+            Assert.True(toolbar.IsEffectivelyVisible,
+                $"Entity toolbar margin={toolbar.Margin} bounds={toolbar.Bounds}");
+            Assert.True(toolbar.Margin.Left >= 0 && toolbar.Margin.Top >= 0);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
     private sealed class UnstartedFactory : IBrowseAppContentFactory
     { public IBrowseAppContentSession CreateSession(BrowseAppContentRequest request) => throw new InvalidOperationException("Registration must not start a session."); }
 }

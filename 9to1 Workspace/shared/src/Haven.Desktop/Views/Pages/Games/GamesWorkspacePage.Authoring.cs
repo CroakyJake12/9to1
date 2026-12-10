@@ -151,17 +151,17 @@ internal sealed partial class GamesWorkspacePage
     /// no visible selection exists.</summary>
     private void PresentEntityToolbar()
     {
+        var selected = SelectedSceneNode();
+        var hasBounds = _sceneViewport.TryGetSelectedBounds(out var bounds);
+        // Set the binding before locating the control: an invisible bound
+        // container is not realized until shown, so the finder can only
+        // succeed after a prior pass has requested visibility.
+        var wanted = !IsPreview && selected is not null && hasBounds;
+        _bindings.Set("Games.EntityToolbarVisible", wanted);
         _entityToolbarControl ??= this.GetVisualDescendants().OfType<Control>()
             .FirstOrDefault(c => AutomationProperties.GetAutomationId(c) == "games-entity-toolbar");
         var toolbar = _entityToolbarControl;
-        var selected = SelectedSceneNode();
-        var hasBounds = _sceneViewport.TryGetSelectedBounds(out var bounds);
-        var visible = toolbar is not null && !IsPreview && selected is not null && hasBounds;
-        if (!visible)
-        {
-            _bindings.Set("Games.EntityToolbarVisible", false);
-            return;
-        }
+        if (!wanted || toolbar is null) return;
         var frame = toolbar!.Parent as Control;
         if (frame is null || frame.Bounds.Width <= 0 || frame.Bounds.Height <= 0)
         {
