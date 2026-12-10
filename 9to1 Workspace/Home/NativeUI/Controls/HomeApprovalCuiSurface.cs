@@ -114,6 +114,17 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
         }
     }
 
+    // A visible button can precede its original durable display callback. Never
+    // retire the scoped prompt or publish a decision while that callback owns it.
+    internal bool HasOriginalGitDisplayAcknowledgement(string requestId)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        return _originalPromptDisplay is { Original: { IsCompletedSuccessfully: true } task } frame &&
+            StringComparer.Ordinal.Equals(frame.Request.RequestId, requestId) &&
+            task.Result is { Succeeded: true, Code: "HOME_PROMPT_DISPLAY_ACKNOWLEDGED" } &&
+            IsOriginalPromptVisiblyMounted(frame);
+    }
+
     internal bool IsPendingStacksBuildRead(string requestId)
     {
         Dispatcher.UIThread.VerifyAccess();
@@ -431,7 +442,9 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             : connectGit ? "Connect Git to this Build project?"
             : createFilesFolder ? "Allow Files to create this folder?" : "Allow Build access?");
         SetOriginalModel("InlineRegisteredRead", registeredRead);
-        SetOriginalModel("InlineGitEnrollment", connectGit && DismissOriginalGitEnrollment is not null);
+        var scopedGit = connectGit && DismissOriginalGitEnrollment is not null;
+        SetOriginalModel("InlineGitEnrollment", scopedGit);
+        SetOriginalModel("InlineOrdinaryChoicesReady", !scopedGit);
         SetOriginalModel("InlineAcceptLabel", connectGit && DismissOriginalGitEnrollment is not null ? "Connect Git" : "Accept once");
         SetOriginalModel("InlineOrdinary", !registeredRead);
         SetOriginalModel("InlineAction", request?.Scope.ActionName switch
@@ -469,6 +482,8 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
         SetOriginalModel("AuditSummary", "Recent permission activity\n" + string.Join("\n", snapshot.RecentAuditEvents.Take(20).Select(item => item.Timestamp.ToLocalTime().ToString("g", CultureInfo.CurrentCulture) + " — " + item.Kind)));
         _originalPublishedPromptDigest = _shownDigest;
         ObserveOriginalPromptMount();
+        if (scopedGit && request is not null && HasOriginalGitDisplayAcknowledgement(request.RequestId))
+            SetOriginalModel("InlineOrdinaryChoicesReady", true);
     }
 
     private void AttachOriginalMountObservers()
@@ -544,18 +559,38 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
                 (!retainedTask.IsCompletedSuccessfully || retained.Acknowledgement is not null)) return;
             // This native event has no external caller. The existing ledger publishes its task
             // before profile/audit callbacks; a detached or partially published view never gets an ACK.
-            _ = RunOriginal(token => AcknowledgeOriginalPromptCoreAsync(frame, token),
+            var original = RunOriginal(token => AcknowledgeOriginalPromptCoreAsync(frame, token),
                 static actualBody => ((Task<HomePermissionOperationResult?>)actualBody).GetAwaiter().GetResult(),
                 CancellationToken.None, publishedTask =>
                 {
                     frame.Original = publishedTask;
                     _originalPromptDisplay = frame;
                 }, omitRetiredPromptMount: true);
+            if (DismissOriginalGitEnrollment is not null)
+                _ = original.ContinueWith(_ => Dispatcher.UIThread.Post(() => PublishOriginalGitChoices(frame)),
+                    CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
         }
         catch (Exception error)
         {
             // A synchronous acquisition refusal has no returned task. Retain it for the same close,
             // stop additional mount admissions, and leave the canonical audit unacknowledged.
+            lock (_originalSync) _originalMountAcquisitionError ??= error;
+        }
+    }
+
+    private void PublishOriginalGitChoices(OriginalPromptDisplay frame)
+    {
+        // This notification only publishes UI readiness. The retained prompt
+        // callback remains the sole source of the awaited Home audit result.
+        if (!OriginalPromptMountAdmissionOpen()) return;
+        try
+        {
+            if (ReferenceEquals(_originalPromptDisplay, frame) &&
+                HasOriginalGitDisplayAcknowledgement(frame.Request.RequestId))
+                SetOriginalModel("InlineOrdinaryChoicesReady", true);
+        }
+        catch (Exception error)
+        {
             lock (_originalSync) _originalMountAcquisitionError ??= error;
         }
     }
@@ -669,6 +704,10 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
 
     private ValueTask DispatchAsync(string command, CancellationToken cancellationToken)
     {
+        if (DismissOriginalGitEnrollment is not null && InlineRequestId is { } gitRequest &&
+            (command is "Accept" or "Decline" or "CancelGitEnrollment") &&
+            !HasOriginalGitDisplayAcknowledgement(gitRequest))
+            return ValueTask.CompletedTask; // Disabled input (including stale routed events); no decision or dismissal.
         if (command == "CancelGitEnrollment")
         {
             Dispatcher.UIThread.VerifyAccess();

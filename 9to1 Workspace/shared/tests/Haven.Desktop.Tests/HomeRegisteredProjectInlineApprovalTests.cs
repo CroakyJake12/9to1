@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
+using Avalonia.Input;
 using Avalonia.VisualTree;
 using HavenOS.Home.Core;
 using HavenOS.Home.NativeUI;
@@ -21,7 +22,7 @@ public sealed class HomeRegisteredProjectInlineApprovalTests
         limit.CancelAfter(TimeSpan.FromSeconds(20));
         var token = limit.Token;
         var path = Directory.CreateTempSubdirectory("home-inline-git-").FullName;
-        var store = new FileHomeCoreStateStore(Path.Combine(path, "home.json"));
+        var store = new HeldFirstGitDisplayAudit(new FileHomeCoreStateStore(Path.Combine(path, "home.json")));
         var profiles = new HomeLocalProfileIdentity(store, new OperatingSystemPrincipalSource());
         var actor = (await profiles.GetCurrentAsync(token))!;
         var permissions = new HomePermissionTrustService(store, (app, action) =>
@@ -68,6 +69,25 @@ public sealed class HomeRegisteredProjectInlineApprovalTests
                     Assert.Equal(new[] { "approval-accept", "approval-cancel-git", "approval-decline" },
                         choices.Select(button => button.Name).Order(StringComparer.Ordinal));
                     Assert.False(review.IsCompleted);
+                    if (buttonId == "approval-cancel-git" && !store.Release.Task.IsCompleted)
+                    {
+                        await store.Captured.Task.WaitAsync(token);
+                        Assert.All(choices, value => Assert.False(value.IsEffectivelyEnabled));
+                        var earlyEscape = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape };
+                        window.RaiseEvent(earlyEscape);
+                        Assert.True(earlyEscape.Handled);
+                        Assert.False(review.IsCompleted);
+                        store.Release.TrySetResult();
+                    }
+                    while (!choices.All(button => button.IsEffectivelyEnabled))
+                    {
+                        token.ThrowIfCancellationRequested();
+                        if (review.IsCompleted) await review;
+                        await Task.Delay(10, token);
+                    }
+                    var mounted = await permissions.GetSnapshotAsync(cancellationToken: token);
+                    Assert.Single(mounted.RecentAuditEvents, row => row.RequestId == request.RequestId &&
+                        row.ResultCode == "HOME_PROMPT_DISPLAY_ACKNOWLEDGED");
                     Assert.Equal(HomePermissionRequestState.PendingApproval,
                         (await permissions.GetAuthorizationAsync(request.RequestId, token)).State);
                     var button = Assert.Single(choices, value => value.Name == buttonId);
@@ -83,6 +103,7 @@ public sealed class HomeRegisteredProjectInlineApprovalTests
                 }
                 finally
                 {
+                    store.Release.TrySetResult();
                     if (!review.IsCompleted) { limit.Cancel(); await Record.ExceptionAsync(() => review); }
                 }
             }
@@ -93,6 +114,28 @@ public sealed class HomeRegisteredProjectInlineApprovalTests
             Assert.True(approvals.OriginalRetirementCapturedAndSettled);
             window.Close();
             Directory.Delete(path, recursive: true);
+        }
+    }
+
+    private sealed class HeldFirstGitDisplayAudit(IHomeCoreStateStore actual) : IHomeCoreStateStore
+    {
+        internal TaskCompletionSource Captured { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<HomeStateReadResult> ReadAsync(CancellationToken token = default) => actual.ReadAsync(token);
+
+        public Task<HomeStateWriteResult> WriteGuardedAsync(HomeCoreStateRecord record, long expected,
+            Haven.Application.AuthenticatedResourceActor actor, IHomeStateCommitActorGuard guard,
+            CancellationToken token = default) => actual.WriteGuardedAsync(record, expected, actor, guard, token);
+
+        public async Task<HomeStateWriteResult> WriteAsync(HomeCoreStateRecord record, long expected,
+            CancellationToken token = default)
+        {
+            if (record.RecordType == "home.permissions-trust" &&
+                record.Payload.GetRawText().Contains("HOME_PROMPT_DISPLAY_ACKNOWLEDGED", StringComparison.Ordinal) &&
+                Captured.TrySetResult())
+                await Release.Task.WaitAsync(token);
+            return await actual.WriteAsync(record, expected, token);
         }
     }
 

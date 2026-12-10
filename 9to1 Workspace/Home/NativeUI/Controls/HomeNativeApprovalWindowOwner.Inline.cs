@@ -149,7 +149,15 @@ public sealed partial class HomeNativeApprovalWindowOwner
         }
         void OnEscape(object? sender, KeyEventArgs args)
         {
-            if (args.Key == Key.Escape && DismissPending()) args.Handled = true;
+            if (args.Key != Key.Escape) return;
+            if (gitEnrollment && surface is not null && !surface.HasOriginalGitDisplayAcknowledgement(requestId))
+            {
+                // Before display ACK the scoped choices are disabled, including
+                // their keyboard shortcut. Do not pass Escape to the obscured editor.
+                args.Handled = true;
+                return;
+            }
+            if (DismissPending()) args.Handled = true;
         }
         void OnAuthoredClosePointerReleased(object? sender, PointerReleasedEventArgs args)
         {
