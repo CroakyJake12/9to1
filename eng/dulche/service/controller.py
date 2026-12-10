@@ -102,6 +102,9 @@ class Controller:
         from swarm import Swarm
 
         self.swarm = Swarm(self)
+        from procedure import Procedure
+
+        self.procedures = Procedure(self)
         from task_schedules import TaskSchedules
         from training_api import TrainingApi
 
@@ -1539,6 +1542,7 @@ class Controller:
         try:
             self.inference.close()
             self.swarm.checkpoint("Frontend close policy " + policy)
+            self.procedures.checkpoint("Frontend close policy " + policy)
             if policy == "active":
                 while True:
                     with self.lock:
@@ -1559,6 +1563,7 @@ class Controller:
                     if self.finished.wait(0.3):
                         return
             self.swarm.close()
+            self.procedures.close()
             self.jobs.shutdown()
             # Catalog worker shutdown flushes durable offsets and stops background writers.
             self.catalog.close()
@@ -1802,5 +1807,6 @@ class Controller:
         self.finished.set()
         self.monitor.join(timeout=8)
         self.swarm.close()
+        self.procedures.close()
         self.jobs.shutdown()
         self.catalog.close()

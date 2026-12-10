@@ -354,6 +354,13 @@ class Handler(BaseHTTPRequestHandler):
                 self.command, route, body, self.headers.get("Idempotency-Key")
             )
             return self.send_json(code, data)
+        if group == "procedures":
+            if ctx.phase != "ready" and not get:
+                raise Fault(503, "Service is draining")
+            code, data = ctx.procedures.handle(
+                self.command, route, body, self.headers.get("Idempotency-Key")
+            )
+            return self.send_json(code, data)
         if group == "benchmarks":
             if route == ["benchmarks", "compare"]:
                 if self.command != "POST":
