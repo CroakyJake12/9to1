@@ -83,6 +83,7 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
     private SpacesHomePage? _spacesPage;
     private Action<SpacesHomeViewState>? _stateChangedHandlerSpaces;
     private SpacesHomeSelection? _observedSidebarSelection;
+    private SpacesHomeSelection? _previousSidebarSelection;
     private bool _sidebarSelectionObservationStarted;
     private NewChatPage? _chatPage;
     // Published only after the UI owner actually installs this exact Chat page.
@@ -605,7 +606,11 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
             // Presentation-only states retain the exact selection and need no store reads.
             selectionChanged = _sidebarSelectionObservationStarted &&
                 !ReferenceEquals(_observedSidebarSelection, state.Selection);
-            if (selectionChanged) _observedSidebarSelection = state.Selection;
+            if (selectionChanged)
+            {
+                _previousSidebarSelection = _observedSidebarSelection;
+                _observedSidebarSelection = state.Selection;
+            }
         }
         PublishStateChanged();
         if (selectionChanged) ObserveSpacesSelectionChange();
@@ -1351,7 +1356,7 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
             {
                 chat?.SetAssistantCatalogue(null, "Assistants is unavailable in this host.");
                 ReportWorkspaceActionRefusal("Assistants is unavailable in this host.");
-                if (chat is null) RestoreSpacesAfterAssistantRefusal();
+                if (chat is null) await RestoreSpacesAfterAssistantRefusalAsync(token);
                 return;
             }
             if (chat is not null && (!IsPublicationCurrent || !ReferenceEquals(_publishedChatRoute?.Page, chat) || _routeEpoch != routeEpoch))
@@ -1367,7 +1372,7 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
             {
                 chat?.SetAssistantCatalogue(null, "Assistants is not ready in this Home profile. Complete setup and retry.");
                 ReportWorkspaceActionRefusal("Assistants is not ready in this Home profile. Complete setup and retry.");
-                if (chat is null) RestoreSpacesAfterAssistantRefusal();
+                if (chat is null) await RestoreSpacesAfterAssistantRefusalAsync(token);
                 return;
             }
             var newPage = page is null || page.OriginalClose is not null;
@@ -1468,6 +1473,7 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
         {
             SetRootContent(home);
             lock (_gate) PublishChatPage(priorChat);
+            await RevertSelectionAfterAssistantRefusalAsync(_token);
             return;
         }
         if (_spacesPage is { } spaces)
@@ -1477,15 +1483,34 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
         }
     }
 
-    private void RestoreSpacesAfterAssistantRefusal()
+    private async Task RestoreSpacesAfterAssistantRefusalAsync(CancellationToken token)
     {
         Dispatcher.UIThread.VerifyAccess();
         if (_spacesPage is null) return;
+        await RevertSelectionAfterAssistantRefusalAsync(token);
         SetRootContent(_spacesPage);
         lock (_gate)
         {
             _publishedAssistantRoute = null;
             UpdateAddress(_spacesPage.Controller.State.Selection?.Id);
+        }
+    }
+
+    /// <summary>A refused Assistant open must not leave the sidebar on the
+    /// Assistant Space while another surface stays mounted: selection is
+    /// reverted to the Space selected before the refused navigation. The
+    /// refusal itself has already been reported on the status line.</summary>
+    private async Task RevertSelectionAfterAssistantRefusalAsync(CancellationToken token)
+    {
+        var priorId = _previousSidebarSelection?.Id;
+        if (priorId is not { } id || id == Guid.Empty) return;
+        if (_spacesPage is not { } page) return;
+        if (page.Controller.State.Selection?.Id == id) return;
+        try { await page.Controller.SelectSpaceAsync(id, token); }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch (Exception failure)
+        {
+            System.Diagnostics.Trace.TraceError("Spaces selection revert after Assistant refusal failed: {0}", failure);
         }
     }
 
