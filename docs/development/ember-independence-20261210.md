@@ -354,6 +354,45 @@ developer can create/edit/save/review natively, test loop inconclusive;
 (7) Refinement **PARTIAL PASS** — rows render and align; remaining defects:
 misdirected-typing draft divergence, no visible terminal output.
 
+### Terminal/Tests execution diagnosis (`e82056523`) and candidate rerun
+
+Why approvals completed with no artifacts in the previous rerun: on a manual
+(no-AI) page, `dev.run-command`/`dev.run-tests` dispatch reaches
+`DispatchManualAsync`, which throws "This operation requires a current
+authorized Build Task/execution authority; not available in a manual no-AI
+open" (`DeveloperProjectWorkbenchPage.cs:1099`). Availability was already
+correctly gated in code (`IsActionAvailable` manual switch excludes both),
+but the template buttons (`DeveloperWorkbench.cui` dev-terminal-run /
+dev-test-run) had **no `Interactive` binding**, so they rendered enabled,
+accepted activation, and silently did nothing user-visible — while
+unrelated editor-focus read approvals completed in the background. The
+manual process owner (`DeveloperManualProjectProcessOwner`) supports only
+declared routes (run targets via `CaptureOriginalManualExecutionAsync`,
+saved stages, Git inspection); no Home/Files admission contract exists for
+arbitrary explicit commands.
+
+Fix (this branch): `CanRunCommand`/`CanRunTests` bindings
+(= `IsActionAvailable`) and `Interactive` gates on both buttons. Mounted
+regression `Manual_workbench_reports_explicit_terminal_and_test_commands_unavailable`
+failed before (buttons effectively enabled) and passes after (2/2 with the
+explorer-rows test). Rerun on candidate `e82056523` (Haven.dll sha256
+`09695162…6760c1a`, same isolated profile): rows render, `Program.cs`
+reopens showing the persisted `DISPOSABLE-EDITED-V2` text (edit survives
+rebuild), and the manual Terminal/Tests buttons now report their true
+unavailable state instead of fake-enabled. The declared run-target route
+was not completed in this rerun: the template project declares no run
+configuration (`Run target` stays unavailable) and the run-target
+creation/selection flow was not located in this session's remaining steps.
+
+Precise owner handoff for the remaining test step: generic explicit-command
+execution in manual pages needs a Home/Files manual-execution admission
+contract for arbitrary commands (analogous to
+`CaptureOriginalManualExecutionAsync` for declared configurations) —
+Home/Files lane. Until then, manual test execution must go through a
+declared run target or saved stage. Updated checks: Functionality remains
+PARTIAL (edit/save verified; test execution NOT VERIFIED), Refinement
+improves (no fake-enabled run buttons), Separation/Authenticity PASS.
+
 ## Live third-party / other-lane state (read-only, this session)
 
 - Recent branch tips after `fe6662af2` include Elliot Stacks work
