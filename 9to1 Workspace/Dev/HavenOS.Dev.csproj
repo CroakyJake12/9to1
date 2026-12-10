@@ -16,6 +16,11 @@
     <DefaultItemExcludes>$(DefaultItemExcludes);Source\**\*;Tests\**\*;Host\**\*</DefaultItemExcludes>
   </PropertyGroup>
   <Import Project="../../framework/CUI/Compiler/buildTransitive/CakeOS.Cui.props" />
+  <!-- Dev.Tests exercise internal guarded-runner helpers (disk floor, lock lease);
+       without this grant the test project fails to compile (CS0117). -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="HavenOS.Dev.Tests" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\..\framework\CUI\Core\CakeOS.Cui.Core.csproj" />

@@ -25,13 +25,36 @@ public sealed class ManagedDulcheInferenceComposition : IManagedDulcheInferenceC
     private readonly IInferenceRuntimeObservationSource _observations;
     private readonly IOriginalStrataModelSource? _strataModels;
     private readonly IOriginalStrataWorkerSource? _strataBinaries;
+    private readonly IOriginalBasaltModelSource? _basaltModels;
+    private readonly IOriginalBasaltWorkerSource? _basaltBinaries;
+    private readonly BasaltCandidateProfile? _basaltProfile;
     private readonly List<OriginalComposition> _originals=[];
     public ManagedDulcheInferenceComposition(IInferenceRuntimeObservationSource observations,
-        IOriginalStrataModelSource? strataModels=null,IOriginalStrataWorkerSource? strataBinaries=null)
+        IOriginalStrataModelSource? strataModels=null,IOriginalStrataWorkerSource? strataBinaries=null,
+        IOriginalBasaltModelSource? basaltModels=null,IOriginalBasaltWorkerSource? basaltBinaries=null,
+        BasaltCandidateProfile? basaltProfile=null)
     {
         _observations=observations??throw new ArgumentNullException(nameof(observations));
         if((strataModels is null)!=(strataBinaries is null)) throw new ArgumentException("The actual Strata binary and model sources must be composed together.");
         _strataModels=strataModels;_strataBinaries=strataBinaries;
+        // Basalt is inactive by default: it registers only when its genuine pack/server
+        // owners and an explicit enabled candidate profile for the pinned donor revision
+        // are all composed together. Partial composition is a configuration error, never a
+        // silent half-registration.
+        //
+        // INTEGRATION UPDATE (2026-12-09): the genuine verified-installation issuer now
+        // exists (HomeApprovedBasaltDeveloperArtifactSource, Providers/Basalt/) mirroring
+        // Strata custody, with AddHavenApprovedDeveloperBasaltArtifacts composing it plus
+        // the enabled pinned BasaltCandidateProfile. DI passes all three only when that
+        // registration happened; until then BasaltNativeArtifactSource still fails closed
+        // with BASALT_VERIFIED_INSTALLATION_SOURCE_REQUIRED and this composition receives
+        // nulls, so Basalt stays inactive in hosts that did not opt in. A
+        // filesystem-scanning "artifact source" remains refused (a path is not permission).
+        if((basaltModels is null)!=(basaltBinaries is null)) throw new ArgumentException("The actual Basalt binary and model sources must be composed together.");
+        if(basaltModels is not null && basaltProfile is null) throw new ArgumentException("Basalt sources require an explicit candidate profile.");
+        if(basaltProfile is not null && basaltModels is null) throw new ArgumentException("A Basalt candidate profile without its actual binary and model sources registers nothing; compose them together or omit all three.");
+        if(basaltProfile?.Refusal(null) is not null) throw new ArgumentException("The Basalt candidate profile is disabled or does not pin the verified donor revision.");
+        _basaltModels=basaltModels;_basaltBinaries=basaltBinaries;_basaltProfile=basaltProfile;
     }
     public Task<OriginalInferenceEngineLease> CreateAfterPublicationAsync(Task originalStart,string providerId,
         ModelIdentity sameModel,TaskRunAttemptAdmission sameModelUseAdmission,IModelProviderRegistry sameRegistry,IProviderConfigurationStore sameConfigurations,
@@ -82,6 +105,9 @@ public sealed class ManagedDulcheInferenceComposition : IManagedDulcheInferenceC
                             sameTools,sameContexts,sameContextAuthority,raw))};
                     registrations.Add(new(InferenceEngine.Strata,new StrataManagedInferenceEngineFactory(providerId,target,sameModelUseAdmission,
                         _strataBinaries,_strataModels,sameConfigurations,sameCoordinator,sameFrames,sameTools,sameContexts,sameContextAuthority)));
+                    if(_basaltModels is not null&&_basaltBinaries is not null&&_basaltProfile is not null)
+                        registrations.Add(new(InferenceEngine.Basalt,new BasaltManagedInferenceEngineFactory(providerId,target,sameModelUseAdmission,
+                            _basaltBinaries,_basaltModels,sameConfigurations,sameCoordinator,sameFrames,sameTools,sameContexts,sameContextAuthority,_basaltProfile)));
                     return new InferenceEngineDispatcher(providerId,target,registrations,original.Observation!);
                 });
                 return originalScope.RunOriginalFactoryInvocation<OriginalInferenceEngineLease>(()=>new DispatcherLease(dispatcher));

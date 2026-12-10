@@ -10,6 +10,11 @@ namespace HavenOS.Apps.Dev.Autonomous;
 /// Executes ONLY fixed, non-shell parameterized dotnet build/test invocations, respects the
 /// shared serial SDK lock file, enforces live Linux MemAvailable floor safeguards so resident
 /// local models are never OOM-killed, streams output live, and extracts MSBuild diagnostics + test counts.
+/// The serial SDK lock is held only for the build/test operation itself and is released when
+/// <see cref="VerifyAsync"/> returns, including on failure and cancellation. It is never held
+/// across an application preview lifetime (preview custody belongs to the per-profile runtime
+/// lock), and its descriptor is close-on-exec so a build child can never inherit it and extend
+/// the lock past the operation that genuinely needs it.
 /// </summary>
 public sealed class DeveloperGuardedCommandRunner
 {
@@ -509,6 +514,11 @@ public sealed class DeveloperGuardedCommandRunner
                 var fd = checked((int)stream.SafeFileHandle.DangerousGetHandle());
                 if (Flock(fd, LockExclusive | LockNonBlocking) == 0)
                 {
+                    // Explicit close-on-exec: .NET file handles are normally non-inheritable on
+                    // Unix, but the serial lock must provably never pass into a build/test child
+                    // (or any future long-lived descendant) and outlive this operation. Best
+                    // effort only; the flock itself remains correct within this process either way.
+                    try { _ = Fcntl(fd, FdSetFd, FdCloexec); } catch { }
                     var handle = new FileLockHandle(stream, flockHeld: true);
                     stream = null;
                     return handle;
@@ -561,9 +571,14 @@ public sealed class DeveloperGuardedCommandRunner
     private const int LockExclusive = 2;
     private const int LockNonBlocking = 4;
     private const int LockUnlock = 8;
+    private const int FdSetFd = 2;
+    private const int FdCloexec = 1;
 
     [DllImport("libc", EntryPoint = "flock", SetLastError = true)]
     private static extern int Flock(int fileDescriptor, int operation);
+
+    [DllImport("libc", EntryPoint = "fcntl", SetLastError = true)]
+    private static extern int Fcntl(int fileDescriptor, int command, int argument);
 
     private sealed class FileLockHandle(FileStream stream, bool flockHeld) : IAsyncDisposable
     {

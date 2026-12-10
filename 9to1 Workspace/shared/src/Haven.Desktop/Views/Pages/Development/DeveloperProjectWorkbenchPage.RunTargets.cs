@@ -115,6 +115,9 @@ public sealed partial class DeveloperProjectWorkbenchPage
                                     : "No original process result proves this manual Run succeeded. Inspect the retained operation.";
                                 _processOutput = observedManual.Process is { } output ? output.StandardOutput +
                                     (string.IsNullOrEmpty(output.StandardError) ? "" : "\n[standard error]\n" + output.StandardError) : "";
+                                if (observedManual.OriginalErrors.Count > 0)
+                                    _processOutput += (_processOutput.Length == 0 ? "[retained errors]\n" : "\n[retained errors]\n") +
+                                        string.Join("\n", observedManual.OriginalErrors.Select(error => error.Message));
                                 _status = observedManual.ProcessSucceeded ? "The exact saved console target completed through Home/Files manual admission."
                                     : "Manual Run did not prove successful completion. Output and original causes are retained; no automatic retry occurs.";
                             }).ConfigureAwait(false);

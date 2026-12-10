@@ -22,6 +22,17 @@ public interface IModelFallbackOrderStore
     Task SetOrderAsync(IReadOnlyList<string> orderedModelKeys, CancellationToken cancellationToken);
 }
 
+/// <summary>Contract for the persisted named fallback groups (s13.C.20), owned by the same
+/// ModelGovernance settings-store family as the global fallback order. The permanent Default
+/// group is always present in a returned catalogue.</summary>
+public interface IFallbackGroupStore
+{
+    /// <summary>Returns the persisted fallback-group catalogue (Default-only when unset).</summary>
+    Task<FallbackGroupCatalogue> GetCatalogueAsync(CancellationToken cancellationToken);
+    /// <summary>Persists the fallback-group catalogue, replacing the previous document.</summary>
+    Task SaveCatalogueAsync(FallbackGroupCatalogue catalogue, CancellationToken cancellationToken);
+}
+
 /// <summary>Contract for per-model personalisation (nicknames + personality overrides) and shared defaults.</summary>
 public interface IModelPersonalisationStore
 {

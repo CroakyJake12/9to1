@@ -26,6 +26,8 @@ public static class ServiceCollectionExtensions
     public static IServiceCollection AddHavenInfrastructure(this IServiceCollection services)
     {
         services.AddSingleton<IAppPaths, AppPaths>();
+        services.AddSingleton<AssistantTeamStore>();
+        services.AddSingleton<IAssistantTeamStore>(provider => provider.GetRequiredService<AssistantTeamStore>());
         services.AddSingleton<IBoardsWorkspaceService, BoardsWorkspaceService>();
         services.AddSingleton<PrivacyPreferenceStore>();
         services.AddSingleton<IPrivacyPreferenceStore>(provider => provider.GetRequiredService<PrivacyPreferenceStore>());
@@ -212,6 +214,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IHuggingFaceModelService>(provider => HuggingFaceModelService.Create(
             provider.GetRequiredService<IProviderSecretStore>(), provider.GetRequiredService<IAppPaths>()));
         services.AddSingleton<IModelFallbackOrderStore, VersionedModelFallbackOrderStore>();
+        services.AddSingleton<IFallbackGroupStore, VersionedModelFallbackGroupStore>();
         services.AddSingleton<IModelPersonalisationStore, VersionedModelPersonalisationStore>();
         services.AddSingleton<IModelPermissionStore, VersionedModelPermissionStore>();
         services.AddSingleton<ModelPersonalityService>();
@@ -293,6 +296,16 @@ public static class ServiceCollectionExtensions
             provider.GetService<IStrataVerifiedInstallationSource>()));
         services.TryAddSingleton<Dulche.Runtime.IOriginalStrataModelSource>(provider => provider.GetRequiredService<StrataNativeArtifactSource>());
         services.TryAddSingleton<Dulche.Runtime.IOriginalStrataWorkerSource>(provider => provider.GetRequiredService<StrataNativeArtifactSource>());
+        // Basalt producers mirror the Strata custody pattern. Lazy descriptors only: without a
+        // genuine IBasaltVerifiedInstallationSource composed by the host, every acquisition
+        // fails closed (BASALT_VERIFIED_INSTALLATION_SOURCE_REQUIRED) and the managed
+        // composition below still receives no Basalt sources/profile, so Basalt stays inactive.
+        services.TryAddSingleton<BasaltNativeArtifactSource>(provider => new BasaltNativeArtifactSource(
+            provider.GetRequiredService<TaskExecutionCoordinator>(),
+            provider.GetRequiredService<TaskRunPermissionAuthority>(),
+            provider.GetService<IBasaltVerifiedInstallationSource>()));
+        services.TryAddSingleton<Dulche.Runtime.IOriginalBasaltModelSource>(provider => provider.GetRequiredService<BasaltNativeArtifactSource>());
+        services.TryAddSingleton<Dulche.Runtime.IOriginalBasaltWorkerSource>(provider => provider.GetRequiredService<BasaltNativeArtifactSource>());
         services.TryAddSingleton<StrataRuntimeObservationSource>(provider => new StrataRuntimeObservationSource(
             provider.GetRequiredService<StrataNativeArtifactSource>()));
         services.TryAddSingleton<LlamaCppRuntimeObservationSource>(provider => new LlamaCppRuntimeObservationSource(
@@ -301,10 +314,26 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<Dulche.Runtime.IInferenceRuntimeObservationSource>(provider => provider.GetRequiredService<LlamaCppRuntimeObservationSource>());
         services.TryAddSingleton<IManagedOriginalRequestRuntimeObservationSource>(provider => provider.GetRequiredService<LlamaCppRuntimeObservationSource>());
         services.TryAddSingleton<IStrataOriginalRequestObservationSource>(provider => provider.GetRequiredService<StrataRuntimeObservationSource>());
-        services.TryAddSingleton<ManagedDulcheInferenceComposition>(provider => new ManagedDulcheInferenceComposition(
-            provider.GetRequiredService<Dulche.Runtime.IInferenceRuntimeObservationSource>(),
-            provider.GetRequiredService<Dulche.Runtime.IOriginalStrataModelSource>(),
-            provider.GetRequiredService<Dulche.Runtime.IOriginalStrataWorkerSource>()));
+        services.TryAddSingleton<ManagedDulcheInferenceComposition>(provider =>
+        {
+            // Basalt registers only when the host composed the genuine verified-installation
+            // source + enabled candidate profile (AddHavenApprovedDeveloperBasaltArtifacts).
+            // Without them all three stay null and Basalt remains inactive, fail-closed.
+            if (provider.GetService<IBasaltVerifiedInstallationSource>() is null)
+                return new ManagedDulcheInferenceComposition(
+                    provider.GetRequiredService<Dulche.Runtime.IInferenceRuntimeObservationSource>(),
+                    provider.GetRequiredService<Dulche.Runtime.IOriginalStrataModelSource>(),
+                    provider.GetRequiredService<Dulche.Runtime.IOriginalStrataWorkerSource>());
+            var profile = provider.GetService<Dulche.Runtime.BasaltCandidateProfile>()
+                ?? throw new InvalidOperationException("A Basalt verified installation source is composed without its candidate profile; register via AddHavenApprovedDeveloperBasaltArtifacts.");
+            return new ManagedDulcheInferenceComposition(
+                provider.GetRequiredService<Dulche.Runtime.IInferenceRuntimeObservationSource>(),
+                provider.GetRequiredService<Dulche.Runtime.IOriginalStrataModelSource>(),
+                provider.GetRequiredService<Dulche.Runtime.IOriginalStrataWorkerSource>(),
+                provider.GetRequiredService<Dulche.Runtime.IOriginalBasaltModelSource>(),
+                provider.GetRequiredService<Dulche.Runtime.IOriginalBasaltWorkerSource>(),
+                profile);
+        });
         services.TryAddSingleton<IManagedDulcheInferenceCompositionSource>(provider => provider.GetRequiredService<ManagedDulcheInferenceComposition>());
         services.TryAddSingleton<Dulche.Runtime.ConfiguredInferenceEnginePreferences>();
         services.TryAddSingleton<Dulche.Runtime.IInferenceEnginePreferenceSource>(provider => provider.GetRequiredService<Dulche.Runtime.ConfiguredInferenceEnginePreferences>());

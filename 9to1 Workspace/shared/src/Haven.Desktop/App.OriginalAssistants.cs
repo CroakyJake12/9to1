@@ -226,6 +226,25 @@ public sealed partial class App
         }
     }
 
+    /// <summary>Read-only exposure of the CURRENT Assistants acquisition's canonical bridge
+    /// for sibling surfaces (e.g. Chat Space team roster). Returns null when no acquisition is
+    /// current or its controller is retiring; callers must fail explicitly in that case rather
+    /// than treating a stale bridge as a grant. The bridge itself still enforces its custody
+    /// on every operation.</summary>
+    internal IAssistantCanonicalBridge? CurrentAssistantCanonicalBridge
+    {
+        get
+        {
+            lock (_actualStartupAcquisitionGate)
+            {
+                var actual = _currentAssistantAcquisition;
+                return actual is null || actual.OriginalController.Snapshot.IsRetiring
+                    ? null
+                    : actual.OriginalController.OriginalCanonicalBridge;
+            }
+        }
+    }
+
     private void DemandOriginalAssistantRetirementJoin()
     {
         _actualAssistantConversationProcess?.DemandExternalOriginalRetirementJoin();

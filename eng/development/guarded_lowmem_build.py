@@ -14,6 +14,13 @@ What it does:
     so the outcome is evidence and not a guess.
 
 It grants no acceptance. A build that is stopped by the memory guard is PARTIAL and NOT REUSABLE.
+
+Lock lifecycle: this guard does not take the serial SDK lock itself. Callers hold
+~/.local/state/9to1-sdk.lock around this script with ``flock --close`` for the duration of one
+genuine build/test/publish command only, so the guarded child can never inherit the lock
+descriptor and extend the lock past the operation (Popen also runs with close_fds=True here).
+Never hold the SDK lock across an application preview/Xvfb lifetime: release it (flock -u and
+close the descriptor) before launching a preview, whose custody is the per-profile runtime lock.
 """
 from __future__ import annotations
 
@@ -80,7 +87,8 @@ def guarded(command, floor_mib=DEFAULT_FLOOR_MIB, timeout=3600, log=None, nice=T
     try:
         proc = subprocess.Popen(pre + list(command), cwd=None, env=env,
                                 stdout=(handle or subprocess.DEVNULL),
-                                stderr=subprocess.STDOUT, start_new_session=True)
+                                stderr=subprocess.STDOUT, start_new_session=True,
+                                close_fds=True)  # never pass an inherited serial-lock fd to the child
     except OSError as exc:
         if handle:
             handle.close()

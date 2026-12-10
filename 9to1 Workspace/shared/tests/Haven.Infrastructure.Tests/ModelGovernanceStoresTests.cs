@@ -48,6 +48,41 @@ public sealed class ModelGovernanceStoresTests : IDisposable
     }
 
     [Fact]
+    public async Task FallbackGroupStoreRoundTripsGroupsAndTakeoverRestrictions()
+    {
+        var settings = new VersionedAtomicSettingsStore(new TempAppPaths(_dataDirectory));
+        var store = new VersionedModelFallbackGroupStore(settings);
+        var catalogue = FallbackGroupCatalogue.WithDefaultOnly()
+            .WithGroup(FallbackGroup.Create("default", "Default", "alpha", ["beta"]))
+            .WithGroup(FallbackGroup.Create("workers", "Workers", "alpha", ["beta", "gamma"],
+                takeoverProfileKeys: ["gamma"]));
+        await store.SaveCatalogueAsync(catalogue, CancellationToken.None);
+
+        var reloaded = await new VersionedModelFallbackGroupStore(
+            new VersionedAtomicSettingsStore(new TempAppPaths(_dataDirectory)))
+            .GetCatalogueAsync(CancellationToken.None);
+        Assert.NotNull(reloaded.Find("default"));
+        var workers = reloaded.Find("workers");
+        Assert.NotNull(workers);
+        Assert.Equal("alpha", workers!.PrimaryProfileKey);
+        Assert.Equal(["beta", "gamma"], workers.FallbackProfileKeys.ToArray());
+        Assert.False(workers.IsTakeoverEnabled("beta"));
+        Assert.True(workers.IsTakeoverEnabled("gamma"));
+        Assert.Equal("gamma", reloaded.ResolveExplicitModel("alpha", "workers",
+            key => key is "beta" or "gamma"));
+    }
+
+    [Fact]
+    public async Task FallbackGroupStoreDefaultsToPermanentDefaultWhenUnset()
+    {
+        var settings = new VersionedAtomicSettingsStore(new TempAppPaths(_dataDirectory));
+        var store = new VersionedModelFallbackGroupStore(settings);
+        var catalogue = await store.GetCatalogueAsync(CancellationToken.None);
+        Assert.NotNull(catalogue.Find("default"));
+        Assert.Null(catalogue.ResolveGroup(null, _ => true));
+    }
+
+    [Fact]
     public async Task PersonalisationStorePreservesExplicitNullsForInheritance()
     {
         var settings = new VersionedAtomicSettingsStore(new TempAppPaths(_dataDirectory));

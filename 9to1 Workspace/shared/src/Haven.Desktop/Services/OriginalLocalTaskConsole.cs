@@ -68,10 +68,11 @@ public static partial class OriginalLocalTaskConsole
     }
 
     private static readonly string[] Help = [
-        "local-configure <explicit loopback logical HTTP/HTTPS URI> | models <provider-id> | probe | model <observed-provider:model-key> | engine Automatic|LlamaCpp|Strata",
+        "local-configure <explicit loopback logical HTTP/HTTPS URI> | models <provider-id> | probe | model <observed-provider:model-key> | engine Automatic|LlamaCpp|Strata|Basalt",
         "strata-configure <literal loopback /v1 URI> | strata-probe (explicit bounded read-only tool-call test; existing server only)",
         "files-configure <chosen empty absolute directory> | files-status | files-list [observed parent GUID]",
         "strata-select <explicit nonsecret developer artifact JSON> (configuration only; Task-scoped individual Home READ approval follows; protected Safetensors/CUDA remain required)",
+        "basalt-select <explicit nonsecret developer artifact JSON> (configuration only; Task-scoped individual Home READ approval follows; protected Basalt pack/server/CUDA remain required)",
         "project-register <write or observed destination folder GUID> <existing absolute project path> | container-create <saved workspace GUID> <saved project GUID> <saved root GUID> <name>",
         "project-target-review <workspace GUID> <project GUID> <root GUID> <repository binding ID or none> <target ID> <new or edit> <timeout seconds> <exact command>",
         "project-target-save <observed review reference GUID> (canonical declaration/recovery only; separate Run approval follows)",
@@ -136,6 +137,8 @@ public static partial class OriginalLocalTaskConsole
         private CloudflareLocalDomainRegistration? _registration;
         private HomeApprovedStrataDeveloperArtifactSource? _strataInstallations;
         private readonly HomeStrataDeveloperArtifactResourceResolver _strataArtifactResolver;
+        private HomeApprovedBasaltDeveloperArtifactSource? _basaltInstallations;
+        private readonly HomeBasaltDeveloperArtifactResourceResolver _basaltArtifactResolver;
         private ServiceProvider? _provider;
         private TaskRunCanonicalProcessRetirementOwner? _canonicalProcess;
         private DeveloperTaskWorkspaceService? _developer;
@@ -162,6 +165,7 @@ public static partial class OriginalLocalTaskConsole
         {
             _paths = paths;
             _strataArtifactResolver = new(() => _strataInstallations ?? throw new InvalidOperationException("Resolve the SAME original approved developer artifact owner first."));
+            _basaltArtifactResolver = new(() => _basaltInstallations ?? throw new InvalidOperationException("Resolve the SAME original approved Basalt artifact owner first."));
             _work = new(StopOriginalObserversAsync, () => Task.CompletedTask);
             _shutdown = new(RetireAndJoinProcessWorkAsync, () => Task.CompletedTask,
                 PrepareOriginalFinalWriterAsync, JoinOriginalBorrowersAsync, DisposeOriginalProviderAsync);
@@ -188,11 +192,11 @@ public static partial class OriginalLocalTaskConsole
                 PrepareOriginalUcmlOwners();
                 _registration = CloudflareLocalDomainRegistration.CreateOriginal(store, new OperatingSystemPrincipalSource(), _paths,
                     originalResolvers: ProjectConfigurationRequested
-                        ? [new HomeColdProjectReadResourceResolver(RequireCapturedOriginalProjectSource), _setupReadResolver!, _setupDestinationResolver!, _setupEditResolver!, _setupManualRunResolver!, _currentExecutionResolver!, _strataArtifactResolver, _ucmlWriteResolver!]
-                        : [_setupReadResolver!, _setupDestinationResolver!, _setupEditResolver!, _setupManualRunResolver!, _strataArtifactResolver, _ucmlWriteResolver!],
+                        ? [new HomeColdProjectReadResourceResolver(RequireCapturedOriginalProjectSource), _setupReadResolver!, _setupDestinationResolver!, _setupEditResolver!, _setupManualRunResolver!, _currentExecutionResolver!, _strataArtifactResolver, _basaltArtifactResolver, _ucmlWriteResolver!]
+                        : [_setupReadResolver!, _setupDestinationResolver!, _setupEditResolver!, _setupManualRunResolver!, _strataArtifactResolver, _basaltArtifactResolver, _ucmlWriteResolver!],
                     originalPolicies: ProjectConfigurationRequested
-                        ? [new HomeColdProjectReadActionPolicySource(), _setupReadPolicy!, _setupPolicy!, _setupEditPolicy!, _setupManualRunPolicy!, _currentExecutionPolicy!, new HomeStrataDeveloperArtifactActionPolicySource(), _ucmlWritePolicy!, new LocalStoreImportPolicy(), new HomeUcmlContextActionPolicy()]
-                        : [_setupReadPolicy!, _setupPolicy!, _setupEditPolicy!, _setupManualRunPolicy!, new HomeStrataDeveloperArtifactActionPolicySource(), _ucmlWritePolicy!, new LocalStoreImportPolicy(), new HomeUcmlContextActionPolicy()],
+                        ? [new HomeColdProjectReadActionPolicySource(), _setupReadPolicy!, _setupPolicy!, _setupEditPolicy!, _setupManualRunPolicy!, _currentExecutionPolicy!, new HomeStrataDeveloperArtifactActionPolicySource(), new HomeBasaltDeveloperArtifactActionPolicySource(), _ucmlWritePolicy!, new LocalStoreImportPolicy(), new HomeUcmlContextActionPolicy()]
+                        : [_setupReadPolicy!, _setupPolicy!, _setupEditPolicy!, _setupManualRunPolicy!, new HomeStrataDeveloperArtifactActionPolicySource(), new HomeBasaltDeveloperArtifactActionPolicySource(), _ucmlWritePolicy!, new LocalStoreImportPolicy(), new HomeUcmlContextActionPolicy()],
                     configureOriginalStores: identity =>
                     {
                         _nativeFiles = new NativeFilesWorkspaceService(identity.StateStore, identity.Profiles);
@@ -216,6 +220,7 @@ public static partial class OriginalLocalTaskConsole
                 _registration!.ConfigureOriginalServices(collection);
                 ConfigureOriginalUcmlServices(collection);
                 collection.AddHavenApprovedDeveloperStrataArtifacts(_registration.OriginalHome);
+                collection.AddHavenApprovedDeveloperBasaltArtifacts(_registration.OriginalHome);
                 // Exactly the same precreated Files objects feed Home evidence/resolution
                 // and normal Files/Dev service factories. TryAdd cannot create replacements.
                 collection.AddSingleton(_nativeFiles!);
@@ -231,6 +236,7 @@ public static partial class OriginalLocalTaskConsole
                 collection.AddHavenOriginalTaskExecutionServices();
                 _provider = collection.BuildServiceProvider();
                 _strataInstallations = _provider.GetRequiredService<HomeApprovedStrataDeveloperArtifactSource>();
+                _basaltInstallations = _provider.GetRequiredService<HomeApprovedBasaltDeveloperArtifactSource>();
             });
             Resolve<TaskRunCanonicalProcessRetirementOwner>(original, value => _canonicalProcess = value);
             var coordinator = Resolve<TaskExecutionCoordinator>(original);
@@ -345,7 +351,8 @@ public static partial class OriginalLocalTaskConsole
                         "automatic" => InferenceEngine.Automatic,
                         "llamacpp" => InferenceEngine.LlamaCpp,
                         "strata" => InferenceEngine.Strata,
-                        _ => throw new ArgumentException("Choose Automatic, LlamaCpp or Strata.")
+                        "basalt" => InferenceEngine.Basalt,
+                        _ => throw new ArgumentException("Choose Automatic, LlamaCpp, Strata or Basalt.")
                     };
                     ProviderModelDescriptor selected;
                     lock (_gate) selected = _model ?? throw new InvalidOperationException("Select an actual observed model first.");
@@ -407,6 +414,8 @@ public static partial class OriginalLocalTaskConsole
                 }
                 case "strata-select":
                     Write(new { developerArtifactSelectionRevision = _strataInstallations!.SelectOriginalDeveloperArtifacts(argument), installationReady = false }); break;
+                case "basalt-select":
+                    Write(new { developerArtifactSelectionRevision = _basaltInstallations!.SelectOriginalDeveloperArtifacts(argument), installationReady = false }); break;
                 case "task": await LaunchInitialAsync(original, argument, token).ConfigureAwait(false); break;
                 case "context": Write((object?)CurrentInitial()?.CurrentAcknowledgedContext ?? _attachment?.View.Task.Snapshot); break;
                 case "attach":

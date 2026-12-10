@@ -1,0 +1,66 @@
+{
+  "schema": "dulche-basalt-candidate-calibration/1",
+  "calibrated_at": "2026-12-09",
+  "status": "candidate only: production activation remains gated (no managed profile enabled, no default change)",
+  "artifact": {
+    "pack": "Qwen4-35B-A3B-NVFP4.basalt",
+    "pack_sha256": "09bc931b1a7b8e2544fcc2b9d8c567f72e778fd4b4cbad0d7c21f7a74e3d07c0",
+    "pack_bytes": 34384266513,
+    "donor": "basalt v0.7.2, upstream c696074aa19b348df8efcdf2ce5da31f3a61293e",
+    "server_binary": "source-built basalt, SHA256 79f7d7d5078d0fe10f1b35692e2b4c28f86d7dca8e3feb2a16852a752c22fa84 (identical copy in artifacts/source-build/bin; serves from the donor tree)",
+    "precision": "NVFP4 weights (unchanged), int8 KV (unchanged)"
+  },
+  "hardware": {
+    "gpu": "NVIDIA GeForce RTX 5080",
+    "gpu_uuid": "GPU-6cc11d2c-f0b1-4c95-d8f6-bfc3832655c2",
+    "pci": "0000:01:00.0",
+    "vram_bytes": 17094934528,
+    "host": "Intel i9-14900K (no AVX-512; AVX-2 expert kernels), 93 GiB RAM"
+  },
+  "candidate_config": {
+    "version": 2,
+    "models": [
+      {
+        "alias": "Qwen4-35B-A3B",
+        "gpu": "0",
+        "kv": "int8",
+        "max-context": 65536,
+        "max-running": 8,
+        "ple-io": "ram"
+      }
+    ],
+    "engine": {"reproducible": false},
+    "notes": [
+      "max-context is PER WORKER: every slot reaches 65536 tokens (donor: 'Every slot reaches it. The KV cache grows with it.'). 65536 is the owner floor and the exact operating point: the elastic KV ceiling reported by the donor at this setting is 524288 tokens = 8 x 65536.",
+      "ple-io ram locks the 10.73 GiB n-gram table in RAM at start (measured neutral-to-positive; RAM is abundant on this host).",
+      "reproducible=false measured +0-3% over reproducible=true (within repeat noise); reproducible=true did NOT make greedy repeats identical on this split-expert configuration (measured), so no determinism is claimed either way. See handoff.",
+      "Drafter is the donor default on one card (DFlash2, spec window 8). MTP measured slower; spec=0 measured ~1.9x slower pooled decode."
+    ]
+  },
+  "measured_admission_inputs": {
+    "kv_bytes_per_token": 12902,
+    "kv_bytes_per_token_source": "donor server line 'kv 0.1/6.3GiB cuda0 elastic slots=8 ceiling=524288': 6.3 GiB / 524288 tokens = 12902 bytes/token (receipts: evidence-opt-20261209/*/receipt-optimisation.json, guarantee.kv_bytes_per_token_estimate)",
+    "weight_resident_bytes": 2415919104,
+    "weight_resident_bytes_source": "non-lendable GPU footprint = placed cuda0 11.1 GiB minus expert cache 8.85 GiB (engine.log 'expert cache 5371 slots, 8.85 GiB of VRAM'); the expert cache is lendable to KV by donor design (elastic KV takes the cache's tail down to its floor), so it is not counted as resident weight here. Rounded GiB inputs; treat as estimate.",
+    "headroom_bytes": 1244659712,
+    "headroom_bytes_source": "donor vram-reserve 700 MiB + 5 MiB draft head + 421 MiB post-load + 61 MiB first-request allocations (engine.log expert-cache line)",
+    "backend_slot_cap": 8,
+    "backend_slot_cap_source": "donor-reported slots granted at max-running 8 ('slots 8 x up to 65536 ctx, others queue'; /props total_slots 8)",
+    "elastic_kv_ceiling_tokens": 524288,
+    "minimum_context_tokens_per_worker": 65536
+  },
+  "measured_performance": {
+    "evidence_root": "~/.local/state/9to1-basalt-qualification-20261209/evidence-opt-20261209/",
+    "single_stream_pooled_decode_tok_s": 325.0,
+    "single_stream_wall_tok_s_screen_round1": 304.1,
+    "task_fixtures": "11/11 checker pass (fixtures-optimisation.jsonl, sequential)",
+    "concurrency_aggregate_wall_tok_s_median_of_2": {"1": 332.9, "2": 429.9, "4": 588.7, "8": 713.0},
+    "nearfloor_8x60k": "8/8 admitted simultaneously, prompt+completion <= 60105 per worker, wall 20.4 s",
+    "nearfloor_8x64k_edge": "8/8 admitted simultaneously at ~63980 prompt tokens each (512190 total vs 524288 ceiling), prompt+completion <= 64105, wall 21.7 s, no errors, no context shrink (ple-ram-edge64k receipt)"
+  },
+  "planner_check": {
+    "planner": "eng/dulche/service/agent_concurrency.py plan_agent_concurrency with the measured inputs above and the canonical 512 MiB reserve",
+    "device": {"device_id": "rtx5080", "available_bytes": 17094934528, "resident_weight_bytes": 2415919104, "headroom_bytes": 1244659712},
+    "expected": "dynamic mode, maximum_workers 12, backend_slot_cap 8 -> admitted, confirmed_slots 8 (backend-cap), guaranteed 65536/worker. KV budget alone admits 15 by arithmetic; the donor backend cap (8 slots, 524288-token ceiling) is the binding, measured limit and governs."
+  }
+}

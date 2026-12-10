@@ -62,6 +62,22 @@ class GuardDecisionTests(unittest.TestCase):
             self.assertIn("NOT REUSABLE", evidence["evidence_note"])
             self.assertTrue(log.read_text().startswith("out"))
 
+    def test_the_guarded_child_does_not_inherit_the_callers_open_fds(self):
+        # The serial SDK lock descriptor must never pass into a guarded build child: an
+        # inherited fd would keep the global lock held for the child's (possibly
+        # preview-length) lifetime even after the real owner released it.
+        import tempfile
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as tmp:
+            lock = Path(tmp) / "held.lock"
+            with lock.open("a+b") as held:
+                probe = ("import os,sys; hits=[]\n"
+                         "for d in os.listdir('/proc/self/fd'):\n"
+                         "    try: hits.append(os.readlink('/proc/self/fd/'+d))\n"
+                         "    except OSError: pass\n"
+                         "sys.exit(4 if any('held.lock' in h for h in hits) else 0)")
+                outcome = guard.guarded([sys.executable, "-c", probe], floor_mib=0, timeout=30)
+            self.assertEqual(outcome["exit_code"], 0, outcome)
+
     def test_server_gc_is_disabled_for_the_child_environment(self):
         # Server GC pins heaps aggressively; a build under memory pressure must not use it.
         self.assertIn('"DOTNET_gcServer": "0"', Path(__file__).with_name("guarded_lowmem_build.py").read_text())

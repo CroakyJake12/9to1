@@ -101,4 +101,80 @@ public sealed class ReasoningScaleTests
         Assert.Empty(ReasoningScale.TierPercentages(levelCount));
         Assert.False(ReasoningScale.TryTierPercentage(levelCount, 0, out _));
     }
+
+    // s4.C.b.i.9 requested scale: 0-100 in steps of 10, mapped onto advertised levels.
+    [Theory]
+    [InlineData(-20, 0)]
+    [InlineData(0, 0)]
+    [InlineData(4, 0)]
+    [InlineData(5, 10)]
+    [InlineData(14, 10)]
+    [InlineData(15, 20)]
+    [InlineData(95, 100)]
+    [InlineData(140, 100)]
+    public void Requested_reasoning_snaps_to_step_ten(int requested, int expected)
+    {
+        Assert.Equal(expected, ReasoningScale.SnapRequestedPercentage(requested));
+    }
+
+    [Theory]
+    [InlineData(0, 4, 0)]
+    [InlineData(10, 4, 0)]
+    [InlineData(30, 4, 1)]
+    [InlineData(50, 4, 2)]
+    [InlineData(70, 4, 2)]
+    [InlineData(90, 4, 3)]
+    [InlineData(100, 4, 3)]
+    [InlineData(0, 3, 0)]
+    [InlineData(50, 3, 1)]
+    [InlineData(100, 3, 2)]
+    [InlineData(0, 1, 0)]
+    [InlineData(100, 1, 0)]
+    public void Requested_reasoning_maps_onto_advertised_levels(int requested, int levelCount, int expectedOrdinal)
+    {
+        Assert.True(ReasoningScale.TryMapRequestedToEffectiveOrdinal(requested, levelCount, out var ordinal));
+        Assert.Equal(expectedOrdinal, ordinal);
+    }
+
+    [Fact]
+    public void Requested_mapping_is_monotonic_and_endpoints_are_lowest_and_highest()
+    {
+        foreach (var levelCount in new[] { 2, 3, 4, 5, 6, 8 })
+        {
+            var previous = -1;
+            for (var requested = 0; requested <= 100; requested += 10)
+            {
+                Assert.True(ReasoningScale.TryMapRequestedToEffectiveOrdinal(requested, levelCount, out var ordinal));
+                Assert.InRange(ordinal, 0, levelCount - 1);
+                Assert.True(ordinal >= previous, $"levelCount {levelCount} requested {requested} went backwards");
+                previous = ordinal;
+            }
+            Assert.Equal(0, MapOrdinal(0, levelCount));
+            Assert.Equal(levelCount - 1, MapOrdinal(100, levelCount));
+        }
+    }
+
+    private static int MapOrdinal(int requested, int levelCount)
+    {
+        Assert.True(ReasoningScale.TryMapRequestedToEffectiveOrdinal(requested, levelCount, out var ordinal));
+        return ordinal;
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-3)]
+    public void Unusable_reasoning_capability_has_no_effective_level(int levelCount)
+    {
+        Assert.False(ReasoningScale.TryMapRequestedToEffectiveOrdinal(50, levelCount, out var ordinal));
+        Assert.Equal(0, ordinal);
+    }
+
+    [Fact]
+    public void Colliding_tier_scale_is_unavailable_not_invented()
+    {
+        // 200 advertised levels cannot get distinct 0-100 tier labels (TierPercentages empty):
+        // the mapping must refuse rather than present an ambiguous level.
+        Assert.Empty(ReasoningScale.TierPercentages(200));
+        Assert.False(ReasoningScale.TryMapRequestedToEffectiveOrdinal(50, 200, out _));
+    }
 }

@@ -98,6 +98,7 @@ public static class CuiLayoutProperties
                     if (_control is CuiContainerControl container) container.SetCellGap((double)property.Value!);
                     else if (_control is Grid grid) { grid.RowSpacing = (double)property.Value!; grid.ColumnSpacing = (double)property.Value!; }
                     else if (_control is StackPanel stack) stack.Spacing = (double)property.Value!;
+                    else if (_control is WrapPanel nativeWrapPanel) { nativeWrapPanel.ItemSpacing = (double)property.Value!; nativeWrapPanel.LineSpacing = (double)property.Value!; }
                     else throw new InvalidOperationException("CellGap requires a grid, stack or wrap Container.");
                     break;
                 case "GroupLabel":

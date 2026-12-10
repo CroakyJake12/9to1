@@ -58,7 +58,7 @@ public sealed class InferenceCalibrationCache : IAsyncDisposable
     private static bool Measured(InferenceCalibrationReading reading)
     {
         var key=reading.Key; var value=reading.Actual;
-        return key.Engine is InferenceEngine.Strata or InferenceEngine.LlamaCpp
+        return key.Engine is InferenceEngine.Strata or InferenceEngine.LlamaCpp or InferenceEngine.Basalt
             &&!string.IsNullOrWhiteSpace(key.ArtifactFingerprint)&&!string.IsNullOrWhiteSpace(key.HardwareFingerprint)
             &&!string.IsNullOrWhiteSpace(key.RuntimeFingerprint)&&key.ContextTokens>0&&key.Settings==DefaultSettings
             &&value.PrefillTokens>0&&value.DecodeTokens>0&&value.PromptTokens>=value.PrefillTokens

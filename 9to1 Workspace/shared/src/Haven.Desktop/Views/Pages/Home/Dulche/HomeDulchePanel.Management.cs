@@ -112,9 +112,12 @@ internal sealed partial class HomeDulchePanel
         var job = intent.Selected("jobs")?.Id;
         var agent = intent.Selected("agents")?.Id;
         var profile = intent.Selected("profiles")?.Id;
-        if ((command is "profile-select" or "profile-rename" or "profile-save") &&
+        if ((command is "profile-select" or "profile-rename" or "profile-save" or "profile-agent-preview" or "profile-agent-apply") &&
             (model is null || intent.LoadedProfiles != model.Id || _loadedProfiles != model.Id || profile is null || _generating || HasActiveInferenceOperation))
             throw new InvalidOperationException("Read the current model's profiles before applying a profile change.");
+        if ((command is "profile-agent-retry" or "profile-agent-restore") &&
+            (model is null || intent.LoadedProfiles != model.Id || _loadedProfiles != model.Id || _generating || HasActiveInferenceOperation))
+            throw new InvalidOperationException("Read the current model's profiles before retrying or restoring an agent-concurrency application.");
         string modelPath() => $"models/{Esc(model?.Id)}";
         switch (command)
         {
@@ -196,6 +199,34 @@ internal sealed partial class HomeDulchePanel
             case "resume":
                 await _client.PostAsync($"catalog/jobs/{Esc(job)}/{command}", new { }, token);
                 break;
+            case "profile-agent-preview":
+                // Read-only apply preview (s4.C.b.i.12): the service derives the confirmed
+                // plan from current observations; nothing is saved or loaded by previewing.
+                var preview = await _client.GetAsync($"{modelPath()}/profiles/{Esc(profile)}/agent-preview", token);
+                Text("agent-preview-status", DescribeAgentConcurrencyPreview(preview));
+                break;
+            case "profile-agent-apply":
+            case "profile-agent-retry":
+            case "profile-agent-restore":
+                // Per-session apply (s4.C.b.i.12): the service records the attempt, stores
+                // the confirmed allocation only when admitted, and reports each active
+                // session as confirmed or refused-retained. A refused attempt is a 200
+                // response carrying the refusal, so the outcome stays visible here.
+                var applyRoute = command switch
+                {
+                    "profile-agent-apply" => $"{modelPath()}/profiles/{Esc(profile)}/agent-apply",
+                    "profile-agent-retry" => $"{modelPath()}/agent-apply-retry",
+                    _ => $"{modelPath()}/agent-apply-restore"
+                };
+                var applyBody = new JsonObject();
+                if (command == "profile-agent-retry" && _lastAgentApplyAttemptId is { Length: > 0 } lastAttempt)
+                    applyBody["attempt_id"] = lastAttempt;
+                var applied = await _client.PostAsync(applyRoute, applyBody, token);
+                if (Value(applied, "id") is { Length: > 0 } attemptId)
+                    _lastAgentApplyAttemptId = attemptId;
+                Text("agent-apply-status", DescribeAgentApply(applied));
+                _loadedProfiles = null;
+                break;
             case "profile-select":
             case "profile-rename":
                 await _client.PostAsync($"{modelPath()}/profiles/{Esc(profile)}/{(command == "profile-select" ? "select" : "rename")}",
@@ -207,12 +238,62 @@ internal sealed partial class HomeDulchePanel
                     ?? throw new InvalidOperationException("Profile settings must be a JSON object.");
                 if (!string.IsNullOrWhiteSpace(intent.Text("profile-device")))
                     props["gpu"] = intent.Text("profile-device")!.Trim();
+                ApplyAgentConcurrencySettings(props, intent);
                 if (!string.IsNullOrWhiteSpace(intent.Text("profile-context")))
                 {
                     if (!int.TryParse(intent.Text("profile-context"), out var context) || context < 1)
                         throw new InvalidOperationException("Enter a positive context length.");
                     props.Remove("context_length");
                     props["context"] = context;
+                }
+                // Agent concurrency (s4.C.b.i.12): empty fields leave the legacy single-worker
+                // profile untouched; any filled field requires a complete valid policy. The
+                // minimum context is a guaranteed floor and is never shrunk to fit more workers.
+                var agentMode = intent.Text("profile-agent-mode")?.Trim().ToLowerInvariant() ?? "";
+                var agentMaximumText = intent.Text("profile-agent-maximum")?.Trim() ?? "";
+                var agentMinimumWorkersText = intent.Text("profile-agent-minimum-workers")?.Trim() ?? "";
+                var agentMinimumContextText = intent.Text("profile-agent-minimum-context")?.Trim() ?? "";
+                var agentContextText = intent.Text("profile-agent-context")?.Trim() ?? "";
+                var requestsPerEndpointText = intent.Text("profile-requests-per-endpoint")?.Trim() ?? "";
+                var anyAgentField = agentMode.Length > 0 || agentMaximumText.Length > 0 || agentMinimumWorkersText.Length > 0
+                    || agentMinimumContextText.Length > 0 || agentContextText.Length > 0 || requestsPerEndpointText.Length > 0;
+                if (anyAgentField)
+                {
+                    if (agentMode is not ("single" or "fixed" or "dynamic"))
+                        throw new InvalidOperationException("Agent concurrency mode must be single, fixed or dynamic.");
+                    if (!int.TryParse(agentMaximumText, out var agentMaximum) || agentMaximum is < 1 or > 4096)
+                        throw new InvalidOperationException("Enter a maximum worker count between 1 and 4096.");
+                    if (agentMode == "single" && agentMaximum != 1)
+                        throw new InvalidOperationException("Single mode admits exactly one worker; use fixed or dynamic for more.");
+                    if (!int.TryParse(agentMinimumContextText, out var agentMinimumContext) || agentMinimumContext < 1)
+                        throw new InvalidOperationException("Enter a positive minimum context per worker (the guaranteed floor).");
+                    int? agentMinimumWorkers = null;
+                    if (agentMinimumWorkersText.Length > 0)
+                    {
+                        if (!int.TryParse(agentMinimumWorkersText, out var parsedMinimum) || parsedMinimum < 1 || parsedMinimum > agentMaximum)
+                            throw new InvalidOperationException("Minimum workers must be between 1 and the maximum worker count.");
+                        agentMinimumWorkers = parsedMinimum;
+                    }
+                    int? agentContext = null;
+                    if (agentContextText.Length > 0)
+                    {
+                        if (!int.TryParse(agentContextText, out var parsedContext) || parsedContext < agentMinimumContext)
+                            throw new InvalidOperationException("Context per worker cannot be below the guaranteed minimum context floor.");
+                        agentContext = parsedContext;
+                    }
+                    int? requestsPerEndpoint = null;
+                    if (requestsPerEndpointText.Length > 0)
+                    {
+                        if (!int.TryParse(requestsPerEndpointText, out var parsedRequests) || parsedRequests is < 1 or > 4096)
+                            throw new InvalidOperationException("Requests per endpoint must be between 1 and 4096.");
+                        requestsPerEndpoint = parsedRequests;
+                    }
+                    props["agent_concurrency_mode"] = agentMode;
+                    props["agent_maximum_workers"] = agentMaximum;
+                    if (agentMinimumWorkers is { } minimumWorkers) props["agent_minimum_workers"] = minimumWorkers; else props.Remove("agent_minimum_workers");
+                    props["agent_minimum_context_tokens"] = agentMinimumContext;
+                    if (agentContext is { } contextPerWorker) props["agent_context_tokens"] = contextPerWorker; else props.Remove("agent_context_tokens");
+                    if (requestsPerEndpoint is { } requests) props["requests_per_endpoint"] = requests; else props.Remove("requests_per_endpoint");
                 }
                 await _client.PostAsync($"{modelPath()}/profiles", new
                 {
@@ -464,4 +545,117 @@ internal sealed partial class HomeDulchePanel
         _loadedProfiles = model.Id;
         RenderModelPresentation();
     }
+    /// <summary>Validates the requested agent-concurrency fields and writes the canonical profile
+    /// settings keys (agent_concurrency_mode, agent_maximum_workers, agent_minimum_workers,
+    /// agent_minimum_context_tokens, agent_context_tokens, requests_per_endpoint). All fields empty
+    /// removes any concurrency keys (legacy single worker). Partial input is refused with an
+    /// actionable message instead of silently dropping values; nothing is saved on error because
+    /// the caller throws before posting.</summary>
+    private static string DescribeAgentConcurrencyPreview(JsonNode? preview)
+    {
+        if (preview is null) return "Agent concurrency preview unavailable: the service returned no preview.";
+        var reason = Value(preview, "reason");
+        var requested = preview["requested"] as JsonObject;
+        if (requested is null)
+            return "Preview: " + (reason.Length > 0 ? reason : "no agent-concurrency policy to preview.");
+        var admitted = preview["admitted"] is JsonValue flag && flag.TryGetValue<bool>(out var ok) && ok;
+        var slots = Value(preview, "confirmed_slots");
+        var guaranteed = Value(preview, "guaranteed_context_tokens_per_worker");
+        var limiting = Value(preview, "limiting_factor");
+        var mode = Value(requested, "mode");
+        var maximum = Value(requested, "maximum_workers");
+        return admitted
+            ? $"Preview (requested mode {mode}, maximum {maximum} workers): confirmed {slots} slot(s) at {guaranteed} guaranteed tokens per worker, limited by {limiting}. {reason}"
+            : $"Preview refused (requested mode {mode}, maximum {maximum} workers): {reason} Nothing was saved or loaded, and the context floor will not be shrunk.";
+    }
+
+    /// <summary>Formats a recorded agent-apply attempt: overall state with requested vs
+    /// confirmed allocation kept separate, then one line per active session showing its
+    /// outcome and the allocation it retained or was confirmed under.</summary>
+    private static string DescribeAgentApply(JsonNode? attempt)
+    {
+        if (attempt is null) return "Agent concurrency application unavailable: the service returned no attempt.";
+        var state = Value(attempt, "state") is { Length: > 0 } reported ? reported : "unknown";
+        var profileId = Value(attempt, "profile_id");
+        var reason = Value(attempt, "reason");
+        var requested = attempt["requested"] as JsonObject;
+        var admitted = attempt["admitted"] is JsonValue flag && flag.TryGetValue<bool>(out var ok) && ok;
+        string Allocation(string slotsKey, string guaranteedKey)
+        {
+            var slots = Value(attempt, slotsKey);
+            var guaranteed = Value(attempt, guaranteedKey);
+            return slots.Length > 0
+                ? $"{slots} slot(s) at {guaranteed} guaranteed tokens per worker"
+                : "legacy capacity";
+        }
+        var header = admitted
+            ? $"Apply {state} (profile {profileId}): confirmed {Allocation("confirmed_slots", "guaranteed_context_tokens_per_worker")}, limited by {Value(attempt, "limiting_factor")}. {reason}"
+            : $"Apply {state} (profile {profileId}): refused. {reason} Previous allocation retained.";
+        var sessionRows = Rows(attempt["sessions"]).OfType<JsonObject>().ToArray();
+        // s4.C.b.i.5: mixed per-session acknowledgements surface as a Partial result, not
+        // a blanket success. New attempts carry the service-computed flag; attempts recorded
+        // before it existed derive the same rollup from their session outcomes.
+        var reportedPartial = attempt["partial_result"] is JsonValue partialFlag
+            && partialFlag.TryGetValue<bool>(out var partialValue) && partialValue;
+        var retainedCount = sessionRows.Count(session => Value(session, "outcome") == "refused_retained");
+        var partialResult = admitted && (reportedPartial
+            || (attempt["partial_result"] is null && retainedCount > 0));
+        if (partialResult)
+            header += $" Partial result: {retainedCount} session(s) retained their previous allocation; the apply did not confirm every session.";
+        if (requested is not null && Value(attempt, "retry_of").Length == 0 && Value(attempt, "restore_of").Length == 0)
+            header += $" Requested mode {Value(requested, "mode")}, maximum {Value(requested, "maximum_workers")} workers.";
+        var lines = new List<string> { header.Trim() };
+        foreach (var session in sessionRows)
+        {
+            var run = Value(session, "run_id");
+            var outcome = Value(session, "outcome");
+            var slots = Value(session, "confirmed_slots");
+            var guaranteed = Value(session, "guaranteed_context_tokens_per_worker");
+            lines.Add($"{run}: {outcome}" + (slots.Length > 0
+                ? $" ({slots} slot(s), {guaranteed} guaranteed tokens)"
+                : " (legacy capacity)"));
+        }
+        return string.Join("\n", lines);
+    }
+
+    private static void ApplyAgentConcurrencySettings(JsonObject props, CommandIntent intent)
+    {
+        var mode = intent.Text("profile-agent-mode")?.Trim().ToLowerInvariant() ?? "";
+        var maximum = intent.Text("profile-agent-maximum")?.Trim() ?? "";
+        var minimumWorkers = intent.Text("profile-agent-minimum-workers")?.Trim() ?? "";
+        var minimumContext = intent.Text("profile-agent-minimum-context")?.Trim() ?? "";
+        var context = intent.Text("profile-agent-context")?.Trim() ?? "";
+        var requests = intent.Text("profile-requests-per-endpoint")?.Trim() ?? "";
+        foreach (var key in new[] { "agent_concurrency_mode", "agent_maximum_workers", "agent_minimum_workers", "agent_minimum_context_tokens", "agent_context_tokens", "requests_per_endpoint" })
+            props.Remove(key);
+        if (mode.Length == 0 && maximum.Length == 0 && minimumWorkers.Length == 0
+            && minimumContext.Length == 0 && context.Length == 0 && requests.Length == 0)
+            return;
+        if (mode is not ("single" or "fixed" or "dynamic"))
+            throw new InvalidOperationException("Agent concurrency mode must be single, fixed or dynamic (leave all agent concurrency fields empty for the legacy single-worker profile).");
+        int ParsePositive(string value, string label)
+        {
+            if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) || parsed < 1)
+                throw new InvalidOperationException($"Enter a positive whole number for {label}.");
+            return parsed;
+        }
+        var maxWorkers = ParsePositive(maximum, "maximum workers");
+        var floor = ParsePositive(minimumContext, "minimum context per worker");
+        if (mode == "single" && maxWorkers != 1)
+            throw new InvalidOperationException("Single agent concurrency admits exactly one worker; choose fixed or dynamic for more.");
+        int? minWorkers = minimumWorkers.Length == 0 ? null : ParsePositive(minimumWorkers, "minimum workers");
+        if (minWorkers is { } minimum && minimum > maxWorkers)
+            throw new InvalidOperationException("Minimum workers cannot exceed maximum workers.");
+        int? perWorker = context.Length == 0 ? null : ParsePositive(context, "context tokens per worker");
+        if (perWorker is { } requested && requested < floor)
+            throw new InvalidOperationException("Context tokens per worker cannot be below the guaranteed minimum context floor.");
+        int? perEndpoint = requests.Length == 0 ? null : ParsePositive(requests, "requests per endpoint");
+        props["agent_concurrency_mode"] = mode;
+        props["agent_maximum_workers"] = maxWorkers;
+        if (minWorkers is { } mw) props["agent_minimum_workers"] = mw;
+        props["agent_minimum_context_tokens"] = floor;
+        if (perWorker is { } pw) props["agent_context_tokens"] = pw;
+        if (perEndpoint is { } pe) props["requests_per_endpoint"] = pe;
+    }
+
 }

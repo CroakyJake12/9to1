@@ -23,7 +23,7 @@ namespace Haven.Desktop.Views.Pages.Development;
 /// constructor acquisition and the real frame/readiness producer for this exact host.
 /// </summary>
 public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActivatablePage,
-    ICuiWritableBindingContext, ICuiActionDispatcher, ICuiActionAvailability, INotifyPropertyChanged,
+    ICuiWritableBindingContext, ICuiRepeatItemBindingContext, ICuiActionDispatcher, ICuiActionAvailability, INotifyPropertyChanged,
     IDesktopOriginalRetirementParticipant, IDesktopOriginalRetirementJoinGuard, IAsyncDisposable
 {
     private readonly DeveloperTaskWorkspaceService _development;
@@ -455,6 +455,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                 "BeforeText" => _manual ? _manualBeforeText : (_pass?.BeforeText ?? ""),
                 "AfterText" => _manual ? _manualAfterText : (_pass?.AfterText ?? ""),
                 "Command" => _command, "TestCommand" => _testCommand, "StageTaskId" => _stageTaskId, "StageId" => _stageId,
+                "CanRunCommand" => IsActionAvailable("dev.run-command"), "CanRunTests" => IsActionAvailable("dev.run-tests"),
                 "BranchName" => _branchName, "ProcessStatus" => _processStatus, "ProcessOutput" => _processOutput, "Status" => _status,
                 "SourceTabs" => _sourceTabs.Select(tab => new SourceTabItem(tab.Id.ToString("D"),
                     (tab.Id == _selectedSourceTab ? "● " : "") + System.IO.Path.GetFileName(tab.Path) +
@@ -485,7 +486,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
         return path is "CanSearchNextPage" or "CanStructuredSearch" or "SearchUseRegex" or "SearchMatchCase" or "ProjectSearchMatches" or
             "ProjectTitle" or "ProjectSummary" or "Files" or "SourcePath" or "SearchQuery" or "SearchResults" or
             "EditorTitle" or "DraftText" or "SourceLocation" or "EditorTextSelection" or "CanGoToSourceLocation" or "CanUndoSourceEdit" or "CanRedoSourceEdit" or "SavedBuildStages" or "SavedBuildStagesStatus" or "SelectedBuildStageSummary" or "CanRunSavedStage" or "SourceFindQuery" or "SourceReplaceText" or "SourceFindMatchCase" or "SourceFindStatus" or "CanFindSourceText" or "CanReplaceSourceMatch" or "ReviewSummary" or "BeforeText" or "AfterText" or "Command" or "TestCommand" or
-            "StageTaskId" or "StageId" or "BranchName" or "ProcessStatus" or "ProcessOutput" or "Status" or "CanOpenSource" or "CanPreview" or "CanApply" or "CanRevert" or
+            "StageTaskId" or "StageId" or "BranchName" or "ProcessStatus" or "ProcessOutput" or "Status" or "CanRunCommand" or "CanRunTests" or "CanOpenSource" or "CanPreview" or "CanApply" or "CanRevert" or
             "SourceTabs" or "SourceTabPinLabel" or "CanPinSourceTab" or "CanEditSource" or "SourceTabsStatus" or
             "ProjectEntries" or "ProjectFolder" or "ProjectExplorerStatus" or "ShowProjectExplorer" or "ShowLegacyFiles" or
             "CanProjectFolderUp" or "CanProjectEntriesPrevious" or "CanProjectEntriesNext" or "CanSaveReviewed" or "SaveReviewedStatus";

@@ -339,7 +339,7 @@ public sealed class StrataManagedInferenceEngineFactory : IInferenceEngineAdapte
     }
 }
 
-internal sealed class ManagedEngineLease(ManagedProviderDulcheAdapter adapter,IStrataNativeWorker? worker,StrataOriginalWorkerLease? binary=null,
+internal sealed class ManagedEngineLease(ManagedProviderDulcheAdapter adapter,IStrataNativeWorker? worker,IAsyncDisposable? binary=null,
     IOriginalInferenceEngineRequestSource? originalRequestSource=null):OriginalInferenceEngineLease,IOriginalInferenceCalibrationLease,IOriginalInferenceEngineRequestLease
 {
     private readonly object _gate=new();private Task? _close;private Task? _adapterClose;private Task? _workerClose;private Task? _binaryClose;

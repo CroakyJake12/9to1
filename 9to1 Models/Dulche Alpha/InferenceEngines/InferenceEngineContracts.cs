@@ -3,7 +3,7 @@ using System.Collections.Frozen;
 namespace Dulche.Runtime;
 
 /// <summary>Runtime preference only. It never grants a model, context, provider or tool permission.</summary>
-public enum InferenceEngine { Automatic = 0, LlamaCpp = 1, Strata = 2 }
+public enum InferenceEngine { Automatic = 0, LlamaCpp = 1, Strata = 2, Basalt = 3 }
 
 /// <summary>Actual native error projection; the original exception remains retained by its source owner.</summary>
 public sealed class InferenceEngineException(DulcheError error, Exception? originalCause=null) : Exception(error.Message,originalCause)
@@ -11,9 +11,9 @@ public sealed class InferenceEngineException(DulcheError error, Exception? origi
 
 /// <summary>Allows the documented Dulche.setInferenceEngine(Llama.cpp) spelling in C#.</summary>
 public static class Llama { public const InferenceEngine cpp = InferenceEngine.LlamaCpp; }
-/// <summary>Use static import for the documented Strata and Automatic selector spellings.</summary>
+/// <summary>Use static import for the documented Strata, Basalt and Automatic selector spellings.</summary>
 public static class InferenceEngines
-{ public const InferenceEngine Strata = InferenceEngine.Strata; public const InferenceEngine Automatic = InferenceEngine.Automatic; }
+{ public const InferenceEngine Strata = InferenceEngine.Strata; public const InferenceEngine Basalt = InferenceEngine.Basalt; public const InferenceEngine Automatic = InferenceEngine.Automatic; }
 
 public sealed record InferenceGpu(string Identity, int ComputeMajor, int ComputeMinor, long AvailableVramBytes);
 public sealed record InferenceHardware(string Fingerprint, string OperatingSystem, string CpuArchitecture,
@@ -109,7 +109,7 @@ public static class InferenceCompatibilityRegistry
         { if (!condition) gaps.Add(new(name, expected.ToString()!, actual?.ToString() ?? "Unknown")); }
         void Member(IReadOnlySet<string> values, string value, string name)
             => Require(values.Contains(value), name, value, string.Join(",", values.Order(StringComparer.Ordinal)));
-        Require(engine.Engine is InferenceEngine.LlamaCpp or InferenceEngine.Strata, "engine.id", "Concrete engine", engine.Engine);
+        Require(engine.Engine is InferenceEngine.LlamaCpp or InferenceEngine.Strata or InferenceEngine.Basalt, "engine.id", "Concrete engine", engine.Engine);
         Require(engine.Available && !string.IsNullOrWhiteSpace(engine.RuntimeBuild), "engine.available", "Actual available build", engine.UnavailableReason);
         Require(!string.IsNullOrWhiteSpace(model.ArtifactFingerprint), "model.artifact", "Bound original artifact fingerprint", model.ArtifactFingerprint);
         Require(!string.IsNullOrWhiteSpace(hardware.Fingerprint), "host.fingerprint", "Actual hardware observation fingerprint", hardware.Fingerprint);
@@ -131,7 +131,7 @@ public static class InferenceCompatibilityRegistry
         var vram = hardware.Gpus.Aggregate(0L, (total, gpu) => gpu.AvailableVramBytes > 0 && total > long.MaxValue - gpu.AvailableVramBytes
             ? long.MaxValue : total + Math.Max(0,gpu.AvailableVramBytes));
         Require(vram >= model.MinimumVramBytes, "host.vram", model.MinimumVramBytes, vram);
-        if (engine.RequiresCuda)
+        if (engine.RequiresCuda && engine.Engine != InferenceEngine.Basalt)
         {
             Require(hardware.Gpus.Count > 0, "host.cuda", "Observed CUDA device", hardware.Gpus.Count);
             foreach (var gpu in hardware.Gpus)
@@ -158,6 +158,32 @@ public static class InferenceCompatibilityRegistry
                 Require(engine.NcclBuilt, "strata.tp2.nccl", "NCCL build", engine.NcclBuilt);
                 Require(engine.NumaNodes >= 2, "strata.tp2.numa", "At least 2", engine.NumaNodes);
                 Require(model.ContextTokens <= 65536, "strata.tp2.context", "At most 65536", model.ContextTokens);
+            }
+        }
+        if (engine.Engine == InferenceEngine.Basalt)
+        {
+            // Basalt v0.7.2 packs are version-2 `.basalt` files; main kernels exist only for
+            // Blackwell sm_120 (x64) and sm_121 (integrated Arm64). An sm_89 card may only be a
+            // secondary peer in a PEER_ADA build, never the main device, and Volta (sm_70) is
+            // served by the separate Volta Forever path, never by Basalt.
+            Require(engine.RequiresCuda, "basalt.cuda", "CUDA build", engine.RequiresCuda);
+            Require(model.WeightFormat == "Basalt", "basalt.weight-format", "Basalt pack format v2", model.WeightFormat);
+            Require(model.NativeRegistration is not null && engine.NativeRegistrations?.Contains(model.NativeRegistration) == true,
+                "basalt.registration", "Actual Basalt build (BASALT_MODELS) entry", model.NativeRegistration);
+            Require(model.Topology == "centralized", "basalt.topology", "centralized", model.Topology);
+            var blackwell = hardware.Gpus.Any(gpu => gpu.ComputeMajor == 12 && gpu.ComputeMinor is 0 or 1);
+            Require(blackwell, "basalt.compute", "Blackwell sm_120 or sm_121 device",
+                string.Join(",", hardware.Gpus.Select(gpu => $"{gpu.ComputeMajor}.{gpu.ComputeMinor}")));
+            Require(model.ContextTokens <= BasaltDonorCatalog.MaximumContextTokens,
+                "basalt.context", $"At most {BasaltDonorCatalog.MaximumContextTokens}", model.ContextTokens);
+            if (BasaltDonorCatalog.TryGet(model.Architecture, model.Family, out var profile))
+            {
+                Require(model.ContextTokens <= profile.MaxContextTokens, "basalt.catalog-context",
+                    $"At most {profile.MaxContextTokens} for {profile.Id}", model.ContextTokens);
+                if (model.RequiredFeatures.Contains("Vision", StringComparer.Ordinal))
+                    Require(profile.Inputs.Contains("image"), "basalt.modality.vision", "image input", string.Join(",", profile.Inputs));
+                if (model.RequiredFeatures.Contains("Video", StringComparer.Ordinal))
+                    Require(profile.Inputs.Contains("video"), "basalt.modality.video", "video input", string.Join(",", profile.Inputs));
             }
         }
         return new(engine.Engine, engine.RuntimeBuild, gaps.AsReadOnly());

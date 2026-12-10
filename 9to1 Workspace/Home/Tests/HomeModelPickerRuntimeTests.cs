@@ -252,6 +252,30 @@ public sealed partial class HomeModelPickerCuiControllerTests
         Assert.Equal("next", provider.LastEdit!.Route.Candidates.First(candidate => candidate.Enabled).ModelId);
     }
 
+    // s4.C.b.i.9: the compact picker slider is the requested 0-100 step-10
+    // scale (not the advertised-level ordinal), mapped through the canonical
+    // ReasoningScale to the effective level, with the requested value retained
+    // per role across role switches.
+    [Fact]
+    public async Task Compact_picker_reasoning_slider_uses_requested_scale_with_per_role_retention()
+    {
+        var (controller, _) = RuntimeController(new HeldRuntime());
+        await controller.OpenAsync("User", "chat");
+        controller.Surface.ApplyCompactModel(new(null, null, "chat", null, "chat.active", 1, 1,
+            "p", "current", false, true, ["low", "medium", "high", "xhigh"], "medium"));
+
+        Assert.Equal(100, Value<int>(controller.Surface, "CompactReasoningMaximum"));
+        Assert.True(controller.Surface.TryGetReasoningSelection(73, out var selection));
+        Assert.NotNull(selection);
+        Assert.Equal("high", selection!.ReasoningLevelId);
+        Assert.Equal(70, Value<int>(controller.Surface, "CompactReasoningOrdinal"));
+
+        controller.Surface.SetCompactRole("voice");
+        Assert.Equal(0, Value<int>(controller.Surface, "CompactReasoningOrdinal"));
+        controller.Surface.SetCompactRole("chat");
+        Assert.Equal(70, Value<int>(controller.Surface, "CompactReasoningOrdinal"));
+    }
+
     private static HomeModelPickerActionRequest ChooseNext() =>
         new(HomeModelPickerAction.ChooseCompactModel, Category: "chat", ProviderId: "p", ModelId: "next");
 

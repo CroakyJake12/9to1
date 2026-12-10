@@ -35,7 +35,8 @@ public sealed class ChatSpaceCuiBindings : ICuiWritableBindingContext, ICuiActio
         "chat.send", "chat.stop", "chat.clear-search", "chat.update-draft",
         "chat.copy", "chat.delete", "chat.forget", "chat.edit", "chat.cancel-edit",
         "chat.set-action-mode", "chat.set-response-mode",
-        "chat.toggle-dual", "chat.select-second-model", "chat.select-dual-mode"
+        "chat.toggle-dual", "chat.select-second-model", "chat.select-dual-mode", "chat.send-collaborative",
+        "chat.execute-assignment", "chat.execute-procedure"
     };
 
     private readonly Func<string, object?, CancellationToken, ValueTask> _dispatch;
@@ -230,6 +231,9 @@ public sealed class ChatSpaceCuiBindings : ICuiWritableBindingContext, ICuiActio
         return command switch
         {
             "chat.send" => !snapshot.IsSafetyLocked && snapshot.Composer.CanSend,
+            "chat.send-collaborative" => snapshot.Conversation is not null && !snapshot.IsSafetyLocked && snapshot.Composer.CanSend,
+            "chat.execute-assignment" => snapshot.Conversation is not null && !snapshot.IsSafetyLocked && !snapshot.Composer.IsSending,
+            "chat.execute-procedure" => snapshot.Conversation is not null && !snapshot.IsSafetyLocked && !snapshot.Composer.IsSending,
             "chat.stop" => _canStop?.Invoke() == true,
             "chat.copy" => snapshot.Conversation is not null,
             "chat.delete" => snapshot.Conversation is not null && !snapshot.Composer.IsSending,

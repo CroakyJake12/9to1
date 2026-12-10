@@ -37,7 +37,7 @@ public sealed partial class InferenceEngineDispatcher : IDulcheOriginalProviderA
         _engines = new();
         foreach (var item in engines)
         {
-            if (item.Engine is not (InferenceEngine.LlamaCpp or InferenceEngine.Strata) || item.Factory is null
+            if (item.Engine is not (InferenceEngine.LlamaCpp or InferenceEngine.Strata or InferenceEngine.Basalt) || item.Factory is null
                 || !_engines.TryAdd(item.Engine, item.Factory))
                 throw new ArgumentException("Each concrete local engine must share the SAME configured provider and target.", nameof(engines));
         }
@@ -186,7 +186,13 @@ public sealed partial class InferenceEngineDispatcher : IDulcheOriginalProviderA
             var fit = reports.Where(report => report.Compatible && _engines.ContainsKey(report.Engine)).Select(report => report.Engine).ToArray();
             var preferred = observation.Requirements.PreferredEngines ?? [];
             var ordered = fit.OrderBy(engine => preferred.Contains(engine) ? preferred.ToList().IndexOf(engine) : int.MaxValue)
-                .ThenBy(engine => engine == InferenceEngine.LlamaCpp ? 0 : 1).ToArray();
+                // Phase-2 owner directive: Basalt is the preferred automatic Thunder-segment backend
+                // wherever it is compatible and its verified support row is available (pack format,
+                // registration, Blackwell device, enabled pinned profile all gate Compatibility, so
+                // this ordering can never select an unqualified Basalt build). llama.cpp keeps its
+                // prior position ahead of Strata for non-Basalt artifacts; a measured calibration
+                // profile below may still rank every compatible engine by actual cost.
+                .ThenBy(engine => engine switch { InferenceEngine.Basalt => 0, InferenceEngine.LlamaCpp => 1, InferenceEngine.Strata => 2, _ => 3 }).ToArray();
             var calibrated=_calibration.TryOrder(observation,ordered,out var measuredOrder,out var calibrationReason);
             if(preference==InferenceEngine.Automatic&&calibrated) ordered=measuredOrder;
             bool manualFallback; lock (_gate) {
@@ -198,7 +204,7 @@ public sealed partial class InferenceEngineDispatcher : IDulcheOriginalProviderA
                 : ordered.Where(engine => engine == preference).Concat(manualFallback ? ordered.Where(engine => engine != preference) : []).ToArray();
             var failures = new List<DulcheError>();
             lock (_gate) owner.Diagnostic = new(preference, null,
-                preference == InferenceEngine.Automatic ? (calibrated ? calibrationReason : "Compatible engines ordered by declared fit; llama.cpp is the uncalibrated default. No local timing measurement is claimed. "+calibrationReason)
+                preference == InferenceEngine.Automatic ? (calibrated ? calibrationReason : "Compatible engines ordered by declared fit; Basalt is the preferred automatic Thunder-segment backend where compatible and verified, llama.cpp next and Strata after it. A measured calibration profile ranks by actual cost. No local timing measurement is claimed beyond that. "+calibrationReason)
                 : "Explicit manual engine; no substitution without this failure's post-failure permission.", model, observation.Hardware.Fingerprint, reports, []);
             if (candidates.Length == 0)
             {

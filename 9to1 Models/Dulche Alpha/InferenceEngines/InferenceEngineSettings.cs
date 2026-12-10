@@ -36,7 +36,7 @@ public sealed class ConfiguredInferenceEnginePreferences : IInferenceEnginePrefe
     public void SetRequestedInferenceEngine(ModelIdentity sameModel,InferenceEngine requested)
     {
         DemandIdentity(sameModel);
-        if(requested is not (InferenceEngine.Automatic or InferenceEngine.Strata or InferenceEngine.LlamaCpp))
+        if(requested is not (InferenceEngine.Automatic or InferenceEngine.Strata or InferenceEngine.LlamaCpp or InferenceEngine.Basalt))
             throw new ArgumentOutOfRangeException(nameof(requested));
         lock(_gate) {
             if(requested==InferenceEngine.Automatic) { _requested.Remove(sameModel);return; }

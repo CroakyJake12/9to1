@@ -298,6 +298,13 @@ class Handler(BaseHTTPRequestHandler):
                 if ctx.phase == "upgrading":
                     ctx.phase = "ready"
                 return self.send_json(200, {"phase": ctx.phase})
+        if route == ["basalt", "installation"]:
+            # Owner-socket only (never the external gateway): full-digest
+            # registration of the pinned Basalt installation, or its status.
+            if get:
+                return self.send_json(200, ctx.basalt_installation_status())
+            if not get:
+                return self.send_json(201, ctx.register_basalt_installation(body))
         if get and route == ["status"]:
             return self.send_json(200, ctx.status())
         if get and route == ["logs"]:
@@ -315,6 +322,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(200, ctx.gpu_connections.view() if get else ctx.gpu_connections.update(body))
         if get and route == ["inference", "capabilities"]:
             return self.send_json(200, ctx.inference.capabilities())
+        if get and route == ["inference", "topology"]:
+            return self.send_json(200, ctx.endpoint_topology())
         if get and len(route) == 3 and route[:2] == ["inference", "operations"]:
             return self.send_json(200, ctx.inference.operation(route[2]))
         if get and route == ["resources"]:
@@ -342,6 +351,13 @@ class Handler(BaseHTTPRequestHandler):
             if ctx.phase != "ready" and not get:
                 raise Fault(503, "Service is draining")
             code, data = ctx.swarm.handle(
+                self.command, route, body, self.headers.get("Idempotency-Key")
+            )
+            return self.send_json(code, data)
+        if group == "procedures":
+            if ctx.phase != "ready" and not get:
+                raise Fault(503, "Service is draining")
+            code, data = ctx.procedures.handle(
                 self.command, route, body, self.headers.get("Idempotency-Key")
             )
             return self.send_json(code, data)
@@ -415,10 +431,32 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json(200, {"items": ctx.profiles(route[1])})
                 if not get and len(route) == 3:
                     return self.send_json(201, ctx.edit_profile(route[1], body))
+                if get and len(route) == 5 and route[4] == "agent-preview":
+                    return self.send_json(
+                        200, ctx.preview_agent_concurrency(route[1], route[3])
+                    )
+                if not get and len(route) == 5 and route[4] == "agent-apply":
+                    if ctx.phase != "ready":
+                        raise Fault(503, "Dulche is draining")
+                    timeout = body.get("drain_timeout_seconds") if isinstance(body, dict) else None
+                    return self.send_json(
+                        200, ctx.apply_agent_concurrency(route[1], route[3], drain_timeout_seconds=timeout)
+                    )
                 if not get and len(route) == 5 and route[4] in ("select", "rename"):
                     return self.send_json(
                         200, ctx.edit_profile(route[1], body, route[3], route[4])
                     )
+            if get and len(route) == 3 and route[2] in ("agent-apply", "agent-apply-status"):
+                return self.send_json(200, ctx.agent_apply_status(route[1]))
+            if not get and len(route) == 3 and route[2] in ("agent-apply-retry", "agent-apply-restore"):
+                if ctx.phase != "ready":
+                    raise Fault(503, "Dulche is draining")
+                if route[2] == "agent-apply-retry":
+                    attempt_id = body.get("attempt_id") if isinstance(body, dict) else None
+                    timeout = body.get("drain_timeout_seconds") if isinstance(body, dict) else None
+                    return self.send_json(200, ctx.retry_agent_apply(route[1], attempt_id, drain_timeout_seconds=timeout))
+                timeout = body.get("drain_timeout_seconds") if isinstance(body, dict) else None
+                return self.send_json(200, ctx.restore_agent_apply(route[1], drain_timeout_seconds=timeout))
             if len(route) == 3 and not get and route[2] == "count-tokens":
                 return self.send_json(
                     200, ctx.count_prompt(route[1], body.get("messages"))

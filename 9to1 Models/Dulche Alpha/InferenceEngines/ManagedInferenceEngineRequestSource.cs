@@ -11,6 +11,10 @@ namespace Dulche.Runtime;
 internal sealed class ManagedInferenceEngineRequestSource(IModelProvider provider, ModelIdentity model,
   TaskExecutionCoordinator coordinator, int? nativeContextLimit = null) : IOriginalInferenceEngineRequestSource
 {
+  /// <summary>Basalt-native transport marker, set only by the Basalt factory via object
+  /// initializer. Kept off the primary constructor so the established 4-argument
+  /// reflection construction used by the custody tests remains valid.</summary>
+  internal bool BasaltNative { get; init; }
   public async Task<string> CompleteOriginalAsync(OllamaChatRequest sameRequest, TaskRunAttemptAdmission sameAdmission,
     Guid acknowledgedResponseAction, IInferenceEngineOriginalSourceScope originalScope, CancellationToken cancellationToken)
   {
@@ -32,7 +36,9 @@ internal sealed class ManagedInferenceEngineRequestSource(IModelProvider provide
     {
       bool available;
       try { available = provider is StrataRawModelProvider native &&
-        Capture(originalScope, () => native.OriginalStructuredToolsAvailable); }
+        Capture(originalScope, () => native.OriginalStructuredToolsAvailable)
+        || provider is BasaltRawModelProvider basalt &&
+        Capture(originalScope, () => basalt.OriginalStructuredToolsAvailable); }
       catch (OperationCanceledException cause)
       { throw new AggregateException("The original native tool-capability observation faulted synchronously.", cause); }
       if (!available) throw Unsupported("No actual same-worker structured tool transport is available.");
@@ -101,6 +107,20 @@ internal sealed class ManagedInferenceEngineRequestSource(IModelProvider provide
   }
   private void DemandNativeSettings(EffortLevel effort, GenerationOptions? settings)
   {
+    if (BasaltNative)
+    {
+      // Basalt carries Dulche EffortLevel names to its server reasoning_effort unchanged and
+      // accepts the caller's temperature; a context larger than the loaded pack context, or a
+      // non-finite/negative temperature, has no faithful mapping and refuses instead of being
+      // silently clamped. ActionLimit is a Dulche agent budget the managed layer enforces, not
+      // a model token limit, so it is never sent to Basalt as one.
+      if (!Enum.IsDefined(effort)) throw Unsupported("The actual Basalt worker has no mapping for this effort level.");
+      if (settings is { } basaltOptions && (basaltOptions.ContextLimit <= 0
+        || nativeContextLimit is { } basaltLimit && basaltOptions.ContextLimit > basaltLimit
+        || !double.IsFinite(basaltOptions.Temperature) || basaltOptions.Temperature < 0))
+        throw Unsupported("The actual Basalt worker cannot faithfully honour this context limit or temperature.");
+      return;
+    }
     if (nativeContextLimit is { } limit && (effort != EffortLevel.Medium
       || settings is { } options && (options.ContextLimit != limit || options.ActionLimit != 24)))
       throw Unsupported("The actual native worker has no faithful nondefault effort/context/action-budget mapping.");
@@ -109,7 +129,7 @@ internal sealed class ManagedInferenceEngineRequestSource(IModelProvider provide
     Guid action, IInferenceEngineOriginalSourceScope scope, IReadOnlyList<ToolCapability> required, bool images, CancellationToken token)
   {
     ArgumentNullException.ThrowIfNull(admission); ArgumentNullException.ThrowIfNull(scope);
-    if (nativeContextLimit is not null && images)
+    if (nativeContextLimit is not null && images && !BasaltNative)
       throw Unsupported("The actual native Strata transport has no image protocol.");
     var lookup = Own(scope, () => coordinator.GetIssuedAttemptWithinOriginalSourceAsync(admission,
       callback => scope.InvokeOriginalFactory(() => { callback(); return true; }), scope.RetainOriginalTask, token));

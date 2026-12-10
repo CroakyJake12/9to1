@@ -60,6 +60,84 @@ public sealed class HavenChatSpaceTurnExecutor(
         }
     }
 
+    /// <summary>Collaborative turn through the canonical chat service. Participant execution,
+    /// eligible-context construction and per-message persistence stay in
+    /// <see cref="ChatSessionService.SendCollaborativeAsync"/>; this adapter only forwards the
+    /// admitted request (the backend has already rechecked membership/branch/safety/model
+    /// policy), resolves the same capability selection as an ordinary send, and applies the
+    /// user's generation preferences and tool permissions plus the request's conversation
+    /// tool grant/workspace root, so per-participant tool execution uses the identical
+    /// availability rules. No per-message progress is fabricated here: the Spaces controller
+    /// refreshes from the canonical repository after the turn, showing exactly the persisted
+    /// attributed messages.</summary>
+    public async Task<CollaborativeTurnOutcome> ExecuteCollaborativeAsync(ChatSpaceCollaborativeTurnRequest request,
+        CollaborativeConversation collaboration, IProgress<ChatStreamEvent>? progress, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(collaboration);
+        var activeCapabilities = await ResolveActiveCapabilitiesAsync(
+            request.Conversation, request.ActionMode, cancellationToken).ConfigureAwait(false);
+        return await _sessions.SendCollaborativeAsync(request.Conversation, collaboration, request.Prompt, request.Model,
+            _preferences.DefaultEffort,
+            conversationToolGrant: request.ToolGrant,
+            directedParticipantIds: request.DirectedParticipantIds,
+            directedToAllAgents: request.DirectedToAllAgents,
+            generationOptions: _preferences.GenerationOptions,
+            workspaceRoot: request.WorkspaceRoot,
+            capabilities: activeCapabilities,
+            filePermission: _preferences.FilePermission,
+            commandPermission: _preferences.CommandPermission,
+            browserPermission: _preferences.BrowserPermission,
+            cancellationToken: cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Supervised assignment execution through the canonical chat service, with the
+    /// same capability/permission forwarding as <see cref="ExecuteCollaborativeAsync"/>; the
+    /// service owns begin/execute/persist/complete semantics.</summary>
+    public async Task<CollaborativeAssignmentOutcome> ExecuteAssignmentAsync(ChatSpaceCollaborativeTurnRequest request,
+        CollaborativeConversation collaboration, string taskId, string participantId,
+        IProgress<ChatStreamEvent>? progress, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(collaboration);
+        var activeCapabilities = await ResolveActiveCapabilitiesAsync(
+            request.Conversation, request.ActionMode, cancellationToken).ConfigureAwait(false);
+        return await _sessions.ExecuteAssignmentAsync(request.Conversation, collaboration, taskId, participantId, request.Model,
+            _preferences.DefaultEffort,
+            conversationToolGrant: request.ToolGrant,
+            generationOptions: _preferences.GenerationOptions,
+            workspaceRoot: request.WorkspaceRoot,
+            capabilities: activeCapabilities,
+            filePermission: _preferences.FilePermission,
+            commandPermission: _preferences.CommandPermission,
+            browserPermission: _preferences.BrowserPermission,
+            cancellationToken: cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Whole-procedure execution through the canonical chat service, with the same
+    /// capability/permission forwarding as <see cref="ExecuteCollaborativeAsync"/>; the
+    /// service owns graph sequencing and per-step evidence-bound completion.</summary>
+    public async Task<CollaborativeProcedureOutcome> ExecuteProcedureAsync(ChatSpaceCollaborativeTurnRequest request,
+        CollaborativeConversation collaboration, CollaborativeProcedureGraph graph,
+        IProgress<ChatStreamEvent>? progress, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(collaboration);
+        ArgumentNullException.ThrowIfNull(graph);
+        var activeCapabilities = await ResolveActiveCapabilitiesAsync(
+            request.Conversation, request.ActionMode, cancellationToken).ConfigureAwait(false);
+        return await _sessions.ExecuteProcedureAsync(request.Conversation, collaboration, graph, request.Model,
+            _preferences.DefaultEffort,
+            conversationToolGrant: request.ToolGrant,
+            generationOptions: _preferences.GenerationOptions,
+            workspaceRoot: request.WorkspaceRoot,
+            capabilities: activeCapabilities,
+            filePermission: _preferences.FilePermission,
+            commandPermission: _preferences.CommandPermission,
+            browserPermission: _preferences.BrowserPermission,
+            cancellationToken: cancellationToken).ConfigureAwait(false);
+    }
+
     private async Task<(string Prompt, IReadOnlyList<string>? Images)> ResolveAttachmentsAsync(
         ChatSpaceTurnRequest request,
         CancellationToken cancellationToken)
@@ -85,11 +163,17 @@ public sealed class HavenChatSpaceTurnExecutor(
         return (prompt, context.ImageBase64.Count == 0 ? null : context.ImageBase64);
     }
 
-    private async Task<IReadOnlyCollection<ActiveCapability>> ResolveActiveCapabilitiesAsync(
+    private Task<IReadOnlyCollection<ActiveCapability>> ResolveActiveCapabilitiesAsync(
         ChatSpaceTurnRequest request,
+        CancellationToken cancellationToken) =>
+        ResolveActiveCapabilitiesAsync(request.Conversation, request.ActionMode, cancellationToken);
+
+    private async Task<IReadOnlyCollection<ActiveCapability>> ResolveActiveCapabilitiesAsync(
+        Conversation conversation,
+        ChatActionMode actionMode,
         CancellationToken cancellationToken)
     {
-        if (_capabilities is null || request.ActionMode == ChatActionMode.JustChat)
+        if (_capabilities is null || actionMode == ChatActionMode.JustChat)
             return Array.Empty<ActiveCapability>();
 
         var definitions = await _capabilities.GetCapabilitiesAsync(cancellationToken).ConfigureAwait(false);
@@ -98,7 +182,7 @@ public sealed class HavenChatSpaceTurnExecutor(
             : OperatingSystem.IsAndroid() ? CapabilityPlatform.Android
             : CapabilityPlatform.None;
 
-        var allowedRisk = request.ActionMode switch
+        var allowedRisk = actionMode switch
         {
             ChatActionMode.AllowBasicActions => (CapabilityRiskClass?)CapabilityRiskClass.Low,
             _ => null
@@ -112,7 +196,7 @@ public sealed class HavenChatSpaceTurnExecutor(
             .ToArray();
 
         var plan = _sessions.GetToolAvailability(
-            request.Conversation.Mode,
+            conversation.Mode,
             workspaceRoot: null,
             candidates,
             _preferences.FilePermission,

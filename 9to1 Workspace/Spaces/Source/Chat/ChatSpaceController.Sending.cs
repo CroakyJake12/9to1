@@ -59,6 +59,278 @@ public sealed partial class ChatSpaceController
         catch (Exception exception) when (exception is not OperationCanceledException) { Fail(exception, view); }
     }
 
+    /// <summary>Sends the current composer draft as one collaborative (Multi-Agent/Team) turn
+    /// through the canonical backend. The collaboration roster/routing stays in
+    /// <see cref="CollaborativeConversation"/>; this controller applies the same composer,
+    /// safety, mutation and dual-model gates as an ordinary send, clears the draft only once
+    /// the turn is admitted, registers the turn in the existing per-conversation queue so Stop
+    /// works, and refreshes from the canonical repository so exactly the persisted attributed
+    /// messages appear. Composer attachments are refused rather than silently dropped; tool
+    /// execution follows the request's grant/action-mode context through backend and executor.</summary>
+    public async Task<CollaborativeTurnOutcome?> SendCollaborativeAsync(CollaborativeConversation collaboration,
+        IEnumerable<string>? directedParticipantIds = null, bool directedToAllAgents = true,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(collaboration);
+        if (State.Composer.IsEditing)
+            throw new InvalidOperationException("Finish editing the current message before sending a team turn.");
+        var ensured = await EnsureComposerConversationAsync(cancellationToken).ConfigureAwait(false);
+        if (ensured is not { } view) return null;
+        ChatSpaceCollaborativeTurnRequest? request = null;
+        TurnQueue? queue = null;
+        var conversationId = Guid.Empty;
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Change(state =>
+            {
+                if (state.IsLoading || state.Conversation is null) throw new InvalidOperationException("Wait for the conversation to finish opening.");
+                if (state.IsSafetyLocked) throw new InvalidOperationException("This conversation is safety-locked. Copy and delete remain available.");
+                if (_mutations.Contains(state.Conversation.Id)) throw new InvalidOperationException("Wait for the current conversation action to finish before sending.");
+                if (_dualModel.IsActive) throw new NotSupportedException("Dual-model execution cannot be combined with a collaborative turn on this surface yet.");
+                if (!string.Equals(collaboration.ConversationId, state.Conversation.Id.ToString("D"), StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("The collaborative roster does not belong to the open conversation.");
+                var composer = state.Composer;
+                if (string.IsNullOrWhiteSpace(composer.Draft)) return state;
+                if (composer.Attachments.Count > 0)
+                    throw new InvalidOperationException("Collaborative team turns are text-only right now; remove attachments or send an ordinary message.");
+                var model = _modelDescriptors.FirstOrDefault(item => item.Name.Equals(composer.SelectedModelName, StringComparison.OrdinalIgnoreCase))
+                    ?? throw new InvalidOperationException("Choose an available model before sending.");
+                request = new ChatSpaceCollaborativeTurnRequest(_conversations[state.Conversation.Id], composer.Draft.Trim(), model,
+                    directedParticipantIds?.ToArray(), directedToAllAgents, view.BranchId,
+                    ToolGrant: CollaborativeToolGrant(collaboration), ActionMode: _threadSettings.ActionMode);
+                _composerVersion++;
+                return state with { Composer = composer with { Draft = string.Empty, IsSending = true },
+                    Status = new("Sending team message", ChatSpaceStatusTone.Progress, true) };
+            }, view);
+            if (request is null) return null;
+            conversationId = request.Conversation.Id;
+            lock (_gate)
+            {
+                if (_turns.ContainsKey(conversationId))
+                    throw new InvalidOperationException("Wait for the current response to finish before sending a team turn.");
+                queue = new TurnQueue { HasActiveItem = true };
+                _turns.Add(conversationId, queue);
+            }
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException) { Fail(exception, view); throw; }
+
+        using var activeCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        lock (_gate) queue!.ActiveCancellation = activeCancellation;
+        try
+        {
+            var outcome = await _backend.SendCollaborativeAsync(request, collaboration, null, activeCancellation.Token).ConfigureAwait(false);
+            // Retire the queue before refreshing so the loaded state is not stuck at IsSending.
+            lock (_gate) RemoveQueue(conversationId, queue!);
+            await RefreshAsync(view, "Team response complete", activeCancellation.Token).ConfigureAwait(false);
+            return outcome;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // The turn may have persisted its user message before failing; never silently
+            // restore the draft for replay. Surface the failure and refresh to the truth.
+            Change(state => state with { Composer = state.Composer with { IsSending = false },
+                Status = new("Team turn failed; check the conversation before retrying. " + exception.Message, ChatSpaceStatusTone.Error, true) }, view);
+            try { await RefreshAsync(view, "Team turn failed", CancellationToken.None).ConfigureAwait(false); } catch { /* keep the failure status above */ }
+            return null;
+        }
+        finally
+        {
+            if (queue is not null) lock (_gate) RemoveQueue(conversationId, queue);
+        }
+    }
+
+
+    /// <summary>Conversation-level tool grant for collaborative execution: the union of roster
+    /// permissions. The coordinator still intersects per participant, so the union widens
+    /// nobody — it only stops the conversation cap from hiding a participant's own tools.</summary>
+    private static IReadOnlySet<string>? CollaborativeToolGrant(CollaborativeConversation collaboration)
+    {
+        var grant = new HashSet<string>(
+            collaboration.Participants.SelectMany(participant => participant.ToolPermissions), StringComparer.Ordinal);
+        return grant.Count == 0 ? null : grant;
+    }
+
+    /// <summary>Executes the next waiting supervised assignment (oldest Assigned record across
+    /// the roster) through the canonical backend, with the same conversation gates and turn
+    /// queue as a collaborative send. Returns null with an explanatory status when no
+    /// assignment is waiting; the draft is never touched.</summary>
+    public async Task<CollaborativeAssignmentOutcome?> ExecuteNextAssignmentAsync(CollaborativeConversation collaboration,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(collaboration);
+        var ensured = await EnsureComposerConversationAsync(cancellationToken).ConfigureAwait(false);
+        if (ensured is not { } view) return null;
+        var next = collaboration.Participants
+            .SelectMany(participant => collaboration.AssignmentsFor(participant.ParticipantId))
+            .Where(record => record.State == CollaborativeAssignmentState.Assigned)
+            .OrderBy(record => record.Sequence)
+            .FirstOrDefault();
+        if (next is null)
+        {
+            Change(state => state with
+            {
+                Status = new("No assigned team tasks are waiting.", ChatSpaceStatusTone.Neutral, true),
+            }, view);
+            return null;
+        }
+        ChatSpaceCollaborativeTurnRequest? request = null;
+        TurnQueue? queue = null;
+        var conversationId = Guid.Empty;
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Change(state =>
+            {
+                if (state.IsLoading || state.Conversation is null) throw new InvalidOperationException("Wait for the conversation to finish opening.");
+                if (state.IsSafetyLocked) throw new InvalidOperationException("This conversation is safety-locked. Copy and delete remain available.");
+                if (_mutations.Contains(state.Conversation.Id)) throw new InvalidOperationException("Wait for the current conversation action to finish before executing an assignment.");
+                if (_dualModel.IsActive) throw new NotSupportedException("Dual-model execution cannot be combined with assignment execution on this surface yet.");
+                if (!string.Equals(collaboration.ConversationId, state.Conversation.Id.ToString("D"), StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("The collaborative roster does not belong to the open conversation.");
+                var model = _modelDescriptors.FirstOrDefault(item => item.Name.Equals(state.Composer.SelectedModelName, StringComparison.OrdinalIgnoreCase))
+                    ?? throw new InvalidOperationException("Choose an available model before executing an assignment.");
+                request = new ChatSpaceCollaborativeTurnRequest(_conversations[state.Conversation.Id], next.Description, model,
+                    null, false, view.BranchId,
+                    ToolGrant: CollaborativeToolGrant(collaboration), ActionMode: _threadSettings.ActionMode);
+                return state with { Composer = state.Composer with { IsSending = true },
+                    Status = new("Executing assigned team task", ChatSpaceStatusTone.Progress, true) };
+            }, view);
+            conversationId = request!.Conversation.Id;
+            lock (_gate)
+            {
+                if (_turns.ContainsKey(conversationId))
+                    throw new InvalidOperationException("Wait for the current response to finish before executing an assignment.");
+                queue = new TurnQueue { HasActiveItem = true };
+                _turns.Add(conversationId, queue);
+            }
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException) { Fail(exception, view); throw; }
+
+        using var activeCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        lock (_gate) queue!.ActiveCancellation = activeCancellation;
+        try
+        {
+            var outcome = await _backend.ExecuteAssignmentAsync(request!, collaboration, next.TaskId, next.ParticipantId,
+                null, activeCancellation.Token).ConfigureAwait(false);
+            lock (_gate) RemoveQueue(conversationId, queue!);
+            await RefreshAsync(view,
+                outcome.State == CollaborativeAssignmentState.Completed ? "Assignment completed" : "Assignment declined",
+                activeCancellation.Token).ConfigureAwait(false);
+            return outcome;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            Change(state => state with { Composer = state.Composer with { IsSending = false },
+                Status = new("Assignment execution failed; the assignment remains available to retry. " + exception.Message, ChatSpaceStatusTone.Error, true) }, view);
+            try { await RefreshAsync(view, "Assignment execution failed", CancellationToken.None).ConfigureAwait(false); } catch { /* keep the failure status above */ }
+            return null;
+        }
+        finally
+        {
+            if (queue is not null) lock (_gate) RemoveQueue(conversationId, queue);
+        }
+    }
+
+    /// <summary>Executes a whole procedure graph through the canonical backend with the same
+    /// conversation gates and turn queue as an assignment execution. The graph is validated
+    /// and sequenced by the service (per-step evidence-bound completion, downstream blocking
+    /// on the first incomplete step); this controller only admits, queues, and refreshes.</summary>
+    public async Task<CollaborativeProcedureOutcome?> ExecuteProcedureAsync(CollaborativeConversation collaboration,
+        CollaborativeProcedureGraph graph, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(collaboration);
+        ArgumentNullException.ThrowIfNull(graph);
+        var ensured = await EnsureComposerConversationAsync(cancellationToken).ConfigureAwait(false);
+        if (ensured is not { } view) return null;
+        ChatSpaceCollaborativeTurnRequest? request = null;
+        TurnQueue? queue = null;
+        var conversationId = Guid.Empty;
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Change(state =>
+            {
+                if (state.IsLoading || state.Conversation is null) throw new InvalidOperationException("Wait for the conversation to finish opening.");
+                if (state.IsSafetyLocked) throw new InvalidOperationException("This conversation is safety-locked. Copy and delete remain available.");
+                if (_mutations.Contains(state.Conversation.Id)) throw new InvalidOperationException("Wait for the current conversation action to finish before executing a procedure.");
+                if (_dualModel.IsActive) throw new NotSupportedException("Dual-model execution cannot be combined with procedure execution on this surface yet.");
+                if (!string.Equals(collaboration.ConversationId, state.Conversation.Id.ToString("D"), StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("The collaborative roster does not belong to the open conversation.");
+                var model = _modelDescriptors.FirstOrDefault(item => item.Name.Equals(state.Composer.SelectedModelName, StringComparison.OrdinalIgnoreCase))
+                    ?? throw new InvalidOperationException("Choose an available model before executing a procedure.");
+                var prompt = graph.TopologicalOrder()[0].Description;
+                request = new ChatSpaceCollaborativeTurnRequest(_conversations[state.Conversation.Id], prompt, model,
+                    null, false, view.BranchId,
+                    ToolGrant: CollaborativeToolGrant(collaboration), ActionMode: _threadSettings.ActionMode);
+                return state with { Composer = state.Composer with { IsSending = true },
+                    Status = new("Executing procedure", ChatSpaceStatusTone.Progress, true) };
+            }, view);
+            conversationId = request!.Conversation.Id;
+            lock (_gate)
+            {
+                if (_turns.ContainsKey(conversationId))
+                    throw new InvalidOperationException("Wait for the current response to finish before executing a procedure.");
+                queue = new TurnQueue { HasActiveItem = true };
+                _turns.Add(conversationId, queue);
+            }
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException) { Fail(exception, view); throw; }
+
+        using var activeCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        lock (_gate) queue!.ActiveCancellation = activeCancellation;
+        try
+        {
+            var outcome = await _backend.ExecuteProcedureAsync(request!, collaboration, graph,
+                null, activeCancellation.Token).ConfigureAwait(false);
+            lock (_gate) RemoveQueue(conversationId, queue!);
+            await RefreshAsync(view,
+                outcome.Completed ? "Procedure completed" : $"Procedure stopped: {outcome.Reason}",
+                activeCancellation.Token).ConfigureAwait(false);
+            return outcome;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            Change(state => state with { Composer = state.Composer with { IsSending = false },
+                Status = new("Procedure execution failed; steps already completed remain recorded. " + exception.Message, ChatSpaceStatusTone.Error, true) }, view);
+            try { await RefreshAsync(view, "Procedure execution failed", CancellationToken.None).ConfigureAwait(false); } catch { /* keep the failure status above */ }
+            return null;
+        }
+        finally
+        {
+            if (queue is not null) lock (_gate) RemoveQueue(conversationId, queue);
+        }
+    }
+
+    /// <summary>Builds a linear procedure from every waiting (Assigned) assignment on the
+    /// roster — oldest first, each step depending on the previous — and executes it. With
+    /// nothing waiting this is an explicit no-op status, never a fabricated procedure.</summary>
+    public async Task<CollaborativeProcedureOutcome?> ExecuteWaitingProcedureAsync(CollaborativeConversation collaboration,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(collaboration);
+        var waiting = collaboration.Participants
+            .SelectMany(participant => collaboration.AssignmentsFor(participant.ParticipantId))
+            .Where(record => record.State == CollaborativeAssignmentState.Assigned)
+            .OrderBy(record => record.Sequence)
+            .ToArray();
+        if (waiting.Length == 0)
+        {
+            var ensured = await EnsureComposerConversationAsync(cancellationToken).ConfigureAwait(false);
+            if (ensured is { } view)
+                Change(state => state with
+                {
+                    Status = new("No assigned team tasks are waiting.", ChatSpaceStatusTone.Neutral, true),
+                }, view);
+            return null;
+        }
+        var steps = waiting.Select((record, index) => new CollaborativeProcedureStep(
+            $"s{index + 1}", record.TaskId, record.ParticipantId, record.Description,
+            index == 0 ? null : [$"s{index}"])).ToArray();
+        return await ExecuteProcedureAsync(collaboration, new CollaborativeProcedureGraph(steps), cancellationToken)
+            .ConfigureAwait(false);
+    }
+
     /// <summary>Requests cancellation of the active operation in the current conversation.</summary>
     public bool StopActiveResponse()
     {

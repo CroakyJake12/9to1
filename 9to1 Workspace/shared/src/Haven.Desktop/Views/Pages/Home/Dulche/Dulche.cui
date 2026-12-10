@@ -102,6 +102,45 @@
                     <Input id="dulche-profile-context" Type="Text" PlaceholderText="Number of tokens" AccessibleName="Profile context length" HorizontalAlignment="Stretch" />
                   </Container>
                 </Container>
+                <Text Text="Agent concurrency (requested; confirmed only after the service measures the budget)" FontSize="12" FontWeight="700" TextWrapping="Wrap" Margin="0 6 0 0" />
+                <Text Text="Mode: single, fixed or dynamic. Minimum context per worker is a guaranteed floor and is never shrunk to fit more workers. Leave all fields empty for the legacy single-worker profile." FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Container Type="Wrap" CellGap="8">
+                  <Container Type="Vertical Stack" Width="150" CellGap="4">
+                    <Text Text="Agent concurrency mode" FontSize="12" TextWrapping="Wrap" />
+                    <Input id="dulche-profile-agent-mode" Type="Text" PlaceholderText="single / fixed / dynamic" AccessibleName="Agent concurrency mode" HorizontalAlignment="Stretch" />
+                  </Container>
+                  <Container Type="Vertical Stack" Width="150" CellGap="4">
+                    <Text Text="Maximum workers" FontSize="12" TextWrapping="Wrap" />
+                    <Input id="dulche-profile-agent-maximum" Type="Text" PlaceholderText="Number of workers" AccessibleName="Maximum agent workers" HorizontalAlignment="Stretch" />
+                  </Container>
+                  <Container Type="Vertical Stack" Width="170" CellGap="4">
+                    <Text Text="Minimum workers (optional)" FontSize="12" TextWrapping="Wrap" />
+                    <Input id="dulche-profile-agent-minimum-workers" Type="Text" PlaceholderText="Leave empty if none" AccessibleName="Minimum agent workers" HorizontalAlignment="Stretch" />
+                  </Container>
+                  <Container Type="Vertical Stack" Width="190" CellGap="4">
+                    <Text Text="Minimum context per worker (tokens)" FontSize="12" TextWrapping="Wrap" />
+                    <Input id="dulche-profile-agent-minimum-context" Type="Text" PlaceholderText="Guaranteed floor" AccessibleName="Minimum context tokens per worker" HorizontalAlignment="Stretch" />
+                  </Container>
+                  <Container Type="Vertical Stack" Width="180" CellGap="4">
+                    <Text Text="Context per worker (optional)" FontSize="12" TextWrapping="Wrap" />
+                    <Input id="dulche-profile-agent-context" Type="Text" PlaceholderText="Leave empty to use floor" AccessibleName="Context tokens per worker" HorizontalAlignment="Stretch" />
+                  </Container>
+                  <Container Type="Vertical Stack" Width="180" CellGap="4">
+                    <Text Text="Requests per endpoint (optional)" FontSize="12" TextWrapping="Wrap" />
+                    <Input id="dulche-profile-requests-per-endpoint" Type="Text" PlaceholderText="Separate endpoint cap" AccessibleName="Requests per endpoint" HorizontalAlignment="Stretch" />
+                  </Container>
+                </Container>
+                <Text id="dulche-agent-concurrency-status" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" AccessibleName="Saved agent concurrency" />
+                <Container Type="Wrap" CellGap="8">
+                  <Button id="dulche-profile-agent-preview" Content="Preview agent concurrency" AccessibleName="Preview agent concurrency admission for the selected profile" />
+                </Container>
+                <Text id="dulche-agent-preview-status" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" AccessibleName="Agent concurrency preview" />
+                <Container Type="Wrap" CellGap="8">
+                  <Button id="dulche-profile-agent-apply" Content="Apply agent concurrency" AccessibleName="Apply agent concurrency for the selected profile" />
+                  <Button id="dulche-profile-agent-retry" Content="Retry agent apply" AccessibleName="Retry the last refused agent concurrency application" />
+                  <Button id="dulche-profile-agent-restore" Content="Restore previous allocation" AccessibleName="Restore the allocation before the last successful agent concurrency application" />
+                </Container>
+                <Text id="dulche-agent-apply-status" TextWrapping="Wrap" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" AccessibleName="Agent concurrency application status" />
                 <Text id="dulche-profile-name-label" Text="New profile name" FontSize="12" TextWrapping="Wrap" />
                 <Container Type="Wrap" CellGap="8">
                   <Input id="dulche-profile-name" Type="Text" Width="210" PlaceholderText="Name this profile" AccessibleName="Profile name" />

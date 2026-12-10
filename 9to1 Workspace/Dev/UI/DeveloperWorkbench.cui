@@ -357,13 +357,13 @@
               <Text text="Terminal &amp; Test Execution" font-size="16" font-weight="700" Margin="0 4 0 0" />
               <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
                 <Input id="dev-terminal-command" placeholdertext="Explicit command in this project" accessible-name="Terminal command" Type="Text" Value="{Binding Command}" Column="0" FontSize="12" FontFamily="monospace" MinHeight="36" />
-                <Button id="dev-terminal-run" action="dev.run-command" content="Run command" Column="1" />
+                <Button id="dev-terminal-run" action="dev.run-command" content="Run command" Column="1" Interactive="{Binding CanRunCommand}" />
               </Container>
             </Container>
             <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding LayoutTestsSelected}">
               <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
                 <Input id="dev-test-command" placeholdertext="Explicit test command" accessible-name="Test command" Type="Text" Value="{Binding TestCommand}" Column="0" />
-                <Button id="dev-test-run" action="dev.run-tests" content="Run tests" Column="1" />
+                <Button id="dev-test-run" action="dev.run-tests" content="Run tests" Column="1" Interactive="{Binding CanRunTests}" />
               </Container>
               <Text text="Recorded test outcomes" font-size="16" font-weight="700" Margin="0 4 0 0" />
               <Button id="dev-inspect-saved-test-report" action="dev.inspect-saved-test-report" content="Inspect open test report" HorizontalAlignment="Left" Interactive="{Binding CanInspectSavedTestReport}" />

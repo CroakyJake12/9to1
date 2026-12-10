@@ -92,4 +92,43 @@ public static class ReasoningScale
         percentage = tiers[ordinal];
         return true;
     }
+
+    // ---- Requested reasoning scale (s4.C.b.i.9, V7 draft) ----
+    // The compact picker slider requests 0-100 in steps of 10. The requested value is a
+    // user preference retained per role; it is NOT a provider level. The effective level is
+    // derived by mapping the requested proportion onto the model's advertised levels (see
+    // TierPercentages): 0 selects the lowest supported level and 100 the highest. The
+    // displayed percentage never claims measured compute or eleven provider-native levels.
+    // A model advertising exactly one level is fixed at that level; a model whose level
+    // count cannot be presented truthfully (TierPercentages empty) is unavailable.
+    public const int RequestedMinimumPercentage = 0;
+    public const int RequestedMaximumPercentage = 100;
+    public const int RequestedStepSize = 10;
+
+    /// <summary>Snaps a requested reasoning value to the 0-100 step-10 scale, clamped to range.</summary>
+    public static int SnapRequestedPercentage(int requested)
+    {
+        var clamped = Math.Clamp(requested, RequestedMinimumPercentage, RequestedMaximumPercentage);
+        var step = (int)Math.Round(clamped / (double)RequestedStepSize, MidpointRounding.AwayFromZero);
+        return Math.Clamp(step * RequestedStepSize, RequestedMinimumPercentage, RequestedMaximumPercentage);
+    }
+
+    /// <summary>Maps a requested 0-100 value to the effective advertised-level ordinal for a
+    /// model/route advertising <paramref name="levelCount"/> levels. Returns false (ordinal 0)
+    /// when no level is advertised or the level count has no truthful tier scale, so callers
+    /// show reasoning unavailable with an explanation instead of an invented level. Callers
+    /// whose provider has a genuine Off level must intercept requested 0 before this mapping;
+    /// this helper only knows advertised effort levels.</summary>
+    public static bool TryMapRequestedToEffectiveOrdinal(int requested, int levelCount, out int ordinal)
+    {
+        ordinal = 0;
+        if (levelCount < 1) return false;
+        if (levelCount == 1) return true; // one supported level: fixed
+        if (TierPercentages(levelCount).Count == 0) return false;
+        var snapped = SnapRequestedPercentage(requested);
+        ordinal = Math.Clamp(
+            (int)Math.Round(snapped / 100.0 * (levelCount - 1), MidpointRounding.AwayFromZero),
+            0, levelCount - 1);
+        return true;
+    }
 }
