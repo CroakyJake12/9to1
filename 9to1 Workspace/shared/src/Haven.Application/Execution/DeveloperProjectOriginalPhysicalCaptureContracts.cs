@@ -1,3 +1,5 @@
+using Haven.Application.Games;
+
 namespace Haven.Application;
 
 /// <summary>Private coupling of the configured Files selection issuer and kernel owner. These
@@ -70,6 +72,25 @@ public abstract record DeveloperProjectExactFileReadTargetResult
 }
 public enum DeveloperProjectExactFileTargetRefusal { AnotherTargetHeld, UnavailableFile, ChangedFile }
 
+/// <summary>Owned native readback only. The configured Files owner keeps the SAME
+/// original acquisition private; implementing this interface cannot mint a claim.</summary>
+public interface IDeveloperProjectOriginalGamesHudPrelude : IAsyncDisposable
+{
+    void DemandCurrentPrelude();
+    /// <summary>Review-only observation. False means a definite changed native
+    /// precondition; an indeterminate observation throws. This grants nothing.</summary>
+    bool IsOriginalPreludeCurrentForReview()
+    {
+        DemandCurrentPrelude();
+        return true;
+    }
+    /// <summary>Compare only the original four native targets against the
+    /// retained ordered effect record. No contents, write or phase token
+    /// leaves this lease. A matching unrecorded effect remains diagnostic.</summary>
+    GamesHudRecoveryProgress InspectOwnedProgress(IReadOnlyList<GamesHudRecoveryFileEffect> exactFootprint,
+        GamesHudRecoveryJournalCursor recorded) => GamesHudRecoveryProgress.Hold;
+}
+
 public interface IDeveloperProjectOriginalPhysicalCaptureSource
 {
     /// <summary>Uses the SAME configured kernel's existing descriptor engine. A source lacking
@@ -78,6 +99,11 @@ public interface IDeveloperProjectOriginalPhysicalCaptureSource
         Func<IDeveloperOriginalRegisteredProjectSelectionSource> sameSelections,
         IDeveloperProjectOriginalWorkspaceMetadataStore sameConfiguredStore)
         => throw new NotSupportedException("The SAME kernel has no registered-project metadata custody.");
+    /// <summary>Hold the SAME Linux parent descriptors for two fixed HUD leaves. Observes
+    /// absence only; there is no path selection, byte effect, edit pin or grant.</summary>
+    Task<IDeveloperProjectOriginalGamesHudPrelude> HoldOriginalGamesHudPreludeAsync(
+        IDeveloperProjectOriginalExistingSourceCapture sameCapture, CancellationToken cancellationToken)
+        => throw new NotSupportedException("The configured native source cannot observe reviewed Games HUD targets.");
     Task ValidateOriginalCreateTargetAsync(IDeveloperProjectOriginalExistingSourceCapture sameCapture,
         string projectRelativePath, CancellationToken cancellationToken)
         => throw new NotSupportedException("The native source cannot verify absent-target CREATE.");

@@ -405,6 +405,23 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
         });
     }
 
+    private string? _foregroundDecisionPresentationRequest;
+    internal void SelectOriginalDecisionPresentation(string? requestId)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        _foregroundDecisionPresentationRequest = requestId;
+        SetOriginalModel("ShowManagementChrome", !IsForegroundHudReview(CurrentRequest));
+    }
+
+    private static bool IsHudAttachReview(HomePermissionRequest? request) =>
+        request?.Scope is { TargetAppId: "games", ActionName: HomeGamesHudAttachmentIntent.HomeAction,
+            IncludesAllObjects: false, Objects: [var target] }
+        && target.ObjectType == HomeGamesHudAttachmentIntent.RequiredResourceKind;
+
+    private bool IsForegroundHudReview(HomePermissionRequest? request) =>
+        request is not null && request.RequestId == _foregroundDecisionPresentationRequest
+        && IsHudAttachReview(request);
+
     private void Update()
     {
         RequireOriginalCurrent(_lifetime.Token);
@@ -413,10 +430,15 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
         _originalWarningGeneration = checked(_originalWarningGeneration + 1);
         var snapshot = _snapshot!;
         var request = CurrentRequest;
+        var hudAttach = IsHudAttachReview(request);
+        SetOriginalModel("ShowManagementChrome", !IsForegroundHudReview(request));
         var grant = snapshot.Grants.Count == 0 ? null : snapshot.Grants[_grantIndex];
         _shownDigest = request is null ? null : Digest(request);
         if (request?.RequestId != _warningRequest) _warningRequest = null;
-        SetOriginalModel("Status", InlineRequestId is null ? "Review the caller, action and affected objects before deciding." : "");
+        SetOriginalModel("HudAttachReview", hudAttach);
+        SetOriginalModel("ShowGeneralReviewDetails", !hudAttach);
+        SetOriginalModel("Status", hudAttach ? "Review the files below. Approval applies only to this attachment."
+            : InlineRequestId is null ? "Review the caller, action and affected objects before deciding." : "");
         SetOriginalModel("PendingCount", $"Pending requests: {snapshot.PendingRequests.Count}");
         SetOriginalModel("HasPending", request is not null);
         SetOriginalModel("Caller", request is null ? "" : "Requested by " + CallerName(request.Caller));
@@ -470,7 +492,7 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
         SetOriginalModel("Risk", request is null ? "" : $"{request.Policy.Risk} risk. " +
             (request.Policy.IsReversible ? "This action can be reversed. " : "This action may not be reversible. ") +
             (request.Policy.HasExternalSideEffects ? "It has effects outside this workspace." : ""));
-        SetOriginalModel("WarningVisible", request is not null && _warningRequest == request.RequestId);
+        SetOriginalModel("WarningVisible", !hudAttach && request is not null && _warningRequest == request.RequestId);
         SetOriginalModel("GrantCount", $"Trusted access grants: {snapshot.Grants.Count}");
         SetOriginalModel("HasGrant", grant is not null);
         SetOriginalModel("GrantSummary", grant is null ? "" : $"{CallerName(grant.Caller)} — {grant.TrustLevel}. " +

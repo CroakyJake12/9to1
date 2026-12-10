@@ -7,6 +7,8 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using Haven.Application;
+using Haven.Application.Games;
+using Haven.Desktop.Services;
 using HavenOS.Home.Core;
 using HavenOS.Home.NativeUI;
 using HomeObjectReference = HavenOS.Home.PermissionsTrustNotifications.HomeObjectReference;
@@ -21,6 +23,102 @@ namespace Haven.Desktop.Tests;
 /// Headless interaction is owning component evidence, not installed GNOME/native acceptance.</summary>
 public sealed class HomeNativeApprovalDecisionContinuationTests
 {
+    private static readonly string HudPreview = GamesExistingHudOperation.DescribeHudAttachReview(
+        "Hud/Score.cui", "scenes/Arcade.tscn", "score.updated",
+        [new("GameCuiHud.cs", null, new('a', 64)), new("Hud/9to1-game-hud-runtime.sha256", null, new('a', 64)),
+         new("Arcade.csproj", new('b', 64), new('a', 64)), new("scenes/Arcade.tscn", new('b', 64), new('a', 64))]);
+
+    [AvaloniaFact]
+    public async Task Games_HUD_review_shows_exact_files_and_only_one_time_choices()
+    {
+        await using var rig = await Rig.CreateAsync();
+        var hud = await rig.RequestAsync(forHud: true);
+        var ordinary = await rig.RequestAsync(); // Independent request remains pending during the HUD-only view.
+        var hudDecision = rig.Owner.OpenAndObserveDecisionOriginalAsync(hud.RequestId, rig.Token);
+        var window = await rig.AwaitVisibleOriginalPromptAsync(hud.RequestId);
+        var texts = window.GetVisualDescendants().OfType<TextBlock>().Where(item => item.IsEffectivelyVisible).ToArray();
+        var buttons = window.GetVisualDescendants().OfType<Button>().Where(item => item.IsEffectivelyVisible).ToArray();
+        Assert.Contains(texts, item => item.Text == "Attach HUD to this scene?");
+        var summary = Assert.Single(texts, item => item.Name == "approval-preview").Text;
+        Assert.Equal(HudPreview, summary);
+        foreach (var file in new[] { "Create GameCuiHud.cs", "Create Hud/9to1-game-hud-runtime.sha256",
+                     "Update Arcade.csproj", "Update scenes/Arcade.tscn" })
+            Assert.Contains(file, summary);
+        Assert.DoesNotContain(texts, item => item.Name is "approval-identity" or "approval-target" or "approval-action" or "approval-scope");
+        Assert.Contains(buttons, item => item.Name == "approval-accept" && Equals(item.Content, "Accept once"));
+        Assert.Contains(buttons, item => item.Name == "approval-decline");
+        Assert.DoesNotContain(buttons, item => item.Name is "approval-trust" or "approval-warning" or "approval-block");
+
+        Assert.DoesNotContain(buttons, item => item.Name is "approval-refresh" or "approval-previous" or "approval-next");
+        Assert.DoesNotContain(texts, item => item.Name is "approval-management-title" or "approval-pending-count"
+            or "approval-grant-count" or "approval-blocked-count" or "approval-audit");
+        Assert.Equal(HomePermissionRequestState.PendingApproval,
+            (await rig.Permissions.GetAuthorizationAsync(ordinary.RequestId, rig.Token)).State);
+
+        // Opening generic Permissions on this same window restores its management chrome
+        // without changing the exact live HUD decision or moving the other request.
+        await rig.Owner.OpenOriginalAsync(cancellationToken: rig.Token);
+        Assert.Same(window, rig.Owner.OriginalWindow);
+        Assert.Contains(window.GetVisualDescendants().OfType<Button>(),
+            item => item.Name == "approval-refresh" && item.IsEffectivelyVisible);
+        Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(),
+            item => item.Name == "approval-audit" && item.IsEffectivelyVisible);
+        Assert.False(hudDecision.IsCompleted);
+        rig.Click("approval-decline");
+        Assert.Equal(hud.RequestId, (await hudDecision.WaitAsync(rig.Token)).RequestId);
+        Assert.Equal(HomePermissionRequestState.Denied,
+            (await rig.Permissions.GetAuthorizationAsync(hud.RequestId, rig.Token)).State);
+
+        // The same shared window must still show normal options on a different action.
+        var ordinaryDecision = rig.Owner.OpenAndObserveDecisionOriginalAsync(ordinary.RequestId, rig.Token);
+        Assert.Same(window, await rig.AwaitVisibleOriginalPromptAsync(ordinary.RequestId));
+        Assert.Contains(window.GetVisualDescendants().OfType<Button>(),
+            item => item.Name == "approval-trust" && item.IsEffectivelyVisible);
+        Assert.DoesNotContain(window.GetVisualDescendants().OfType<TextBlock>(),
+            item => item.Name == "approval-hud-title" && item.IsEffectivelyVisible);
+        Assert.Contains(window.GetVisualDescendants().OfType<Button>(),
+            item => item.Name == "approval-next" && item.IsEffectivelyVisible);
+        Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(),
+            item => item.Name == "approval-grant-count" && item.IsEffectivelyVisible);
+        rig.Click("approval-decline");
+        var declined = await ordinaryDecision.WaitAsync(rig.Token);
+        Assert.Equal(ordinary.RequestId, declined.RequestId);
+        Assert.Equal(HomePermissionRequestState.Denied,
+            (await rig.Permissions.GetAuthorizationAsync(ordinary.RequestId, rig.Token)).State);
+        await rig.CloseAsync();
+    }
+
+    [AvaloniaFact]
+    public async Task Games_HUD_waits_for_real_exact_accept_and_never_executes_for_decline_or_close()
+    {
+        foreach (var action in new[] { "approval-accept", "approval-decline", "close" })
+        {
+            await using var rig = await Rig.CreateAsync();
+            var request = await rig.RequestAsync(forHud: true);
+            var waiting = GamesExistingHudOperation.WaitForExactHudApprovalAsync(rig.Owner, request.RequestId,
+                rig.Actor, DateTimeOffset.UtcNow.AddMinutes(1), _ => Task.CompletedTask, rig.Token);
+            var window = await rig.AwaitVisibleOriginalPromptAsync(request.RequestId);
+            Assert.False(waiting.IsCompleted);
+            Assert.Equal(HomePermissionRequestState.PendingApproval,
+                (await rig.Permissions.GetAuthorizationAsync(request.RequestId, rig.Token)).State);
+            if (action == "close")
+                window.Close();
+            else
+                rig.Click(action);
+
+            Assert.Equal(action == "approval-accept", await waiting.WaitAsync(rig.Token));
+            var terminal = await rig.Permissions.GetAuthorizationAsync(request.RequestId, rig.Token);
+            Assert.Equal(action switch
+            {
+                "approval-accept" => HomePermissionRequestState.Approved,
+                "approval-decline" => HomePermissionRequestState.Denied,
+                _ => HomePermissionRequestState.PendingApproval
+            }, terminal.State);
+            // The actual wait returns information; it never begins an execution.
+            Assert.Empty((await rig.Permissions.GetSnapshotAsync(cancellationToken: rig.Token)).Grants);
+        }
+    }
+
     [AvaloniaFact]
     public async Task Opening_and_focusing_pending_Home_never_complete_a_decision_or_grant_execution()
     {
@@ -550,14 +648,16 @@ public sealed class HomeNativeApprovalDecisionContinuationTests
         internal HomeCoreRuntime Runtime { get; }
         internal HomeNativeApprovalWindowOwner Owner { get; }
         private AuthenticatedResourceActor _actor = null!;
+        internal AuthenticatedResourceActor Actor => _actor;
         private Rig()
         {
             _deadline.CancelAfter(TimeSpan.FromSeconds(30));
             Directory.CreateDirectory(_root);
             Store = new(new FileHomeCoreStateStore(Path.Combine(_root, "home.json")));
             Profiles = new(Store, Principals);
+            var hudPolicy = new HomeGamesHudAttachmentActionPolicySource();
             Permissions = new(Store, (app, action) => app == "write" && action == "write.file.save"
-                ? new(HomePermissionRisk.Elevated, true, false, true) : null);
+                ? new(HomePermissionRisk.Elevated, true, false, true) : hudPolicy.TryGet(app, action));
             Runtime = new([new HomeCoreStateService(Store), new HomePermissionsCoreService(Permissions, Profiles)]);
             Owner = new(Runtime, Profiles, Permissions);
         }
@@ -573,16 +673,64 @@ public sealed class HomeNativeApprovalDecisionContinuationTests
             }
             catch { await rig.DisposeAsync(); throw; }
         }
-        internal async Task<HomePermissionAuthorization> RequestAsync()
+        internal async Task<HomePermissionAuthorization> RequestAsync(bool forHud = false)
         {
-            var target = new HomeObjectReference("files.item", Guid.NewGuid().ToString("D"));
+            var target = new HomeObjectReference(forHud ? HomeGamesHudAttachmentIntent.RequiredResourceKind : "files.item",
+                Guid.NewGuid().ToString("D"));
             var request = await Permissions.AuthorizeAsync(new(null,
                 new(_actor.ActorId, "Original decision-control writer", _actor.ProfileId, _actor.AuthenticationRevision, true),
-                Guid.NewGuid().ToString("N"), new("write", "write.file.save", [target]),
-                new(["files.item"], 1, [target], false, "Save one exact original revision document")), Token);
+                Guid.NewGuid().ToString("N"), new(forHud ? "games" : "write",
+                    forHud ? HomeGamesHudAttachmentIntent.HomeAction : "write.file.save", [target]),
+                new([target.ObjectType], 1, [target], false, forHud ? HudPreview : "Save one exact original revision document")), Token);
             Assert.Equal(HomePermissionRequestState.PendingApproval, request.State);
             return request;
         }
+        // Wait for the same retained open and canonical mount ACK, not a second
+        // OpenOriginalAsync (which would add a focus callback unlike the HUD route).
+        // Only observe real task custody; never supply a task, decision or receipt.
+        internal async Task<Window> AwaitVisibleOriginalPromptAsync(string requestId)
+        {
+            const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
+            var gate = typeof(HomeNativeApprovalWindowOwner).GetField("_sync", flags)!.GetValue(Owner)!;
+            Task? open = null;
+            while (open is null)
+            {
+                Token.ThrowIfCancellationRequested();
+                lock (gate)
+                {
+                    if (typeof(HomeNativeApprovalWindowOwner).GetField("_current", flags)!.GetValue(Owner) is { } review)
+                        open = Assert.IsAssignableFrom<Task>(review.GetType().GetField("Open", flags)!.GetValue(review));
+                }
+                if (open is null)
+                    await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(static () => { },
+                        Avalonia.Threading.DispatcherPriority.Background, Token);
+            }
+            await open.WaitAsync(Token);
+            var window = Assert.IsType<Window>(Owner.OriginalWindow);
+            var surface = Assert.IsType<HomeApprovalCuiSurface>(Owner.OriginalSurface);
+            Assert.True(window.IsVisible);
+            Assert.Same(surface, window.Content);
+            window.UpdateLayout();
+            var frameField = typeof(HomeApprovalCuiSurface).GetField("_originalPromptDisplay", flags)!;
+            Task? mount = null;
+            while (mount is null)
+            {
+                Token.ThrowIfCancellationRequested();
+                if (frameField.GetValue(surface) is { } frame &&
+                    frame.GetType().GetProperty("Request", flags)!.GetValue(frame)
+                        is HavenOS.Home.PermissionsTrustNotifications.HomePermissionRequest request &&
+                    request.RequestId == requestId)
+                    mount = Assert.IsAssignableFrom<Task>(frame.GetType().GetField("Original", flags)!.GetValue(frame));
+                else
+                    await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(static () => { },
+                        Avalonia.Threading.DispatcherPriority.Background, Token);
+            }
+            await mount.WaitAsync(Token);
+            Assert.Contains((await Permissions.GetSnapshotAsync(cancellationToken: Token)).RecentAuditEvents,
+                item => item.RequestId == requestId && item.ResultCode == "HOME_PROMPT_DISPLAY_ACKNOWLEDGED");
+            return window;
+        }
+
         internal void Click(string name)
         {
             var surface = Assert.IsType<HomeApprovalCuiSurface>(Owner.OriginalSurface);

@@ -8,6 +8,7 @@ using Haven.Application.Games;
 using Haven.Core;
 using Haven.Desktop.Services;
 using Haven.Desktop.Views.Pages.Games;
+using Haven.Infrastructure.Games;
 
 namespace Haven.Desktop.Tests;
 
@@ -45,9 +46,15 @@ public sealed class GamesLevelDocumentTests
     private sealed class Mount : IDisposable
     {
         private readonly Window _window;
-        public Mount(Control page)
+        public Mount(Control page, Control? sibling = null)
         {
-            _window = new Window { Content = page, Width = 1180, Height = 900 };
+            Control content = page;
+            if (sibling is not null)
+            {
+                sibling.IsVisible = false;
+                content = new Grid { Children = { page, sibling } };
+            }
+            _window = new Window { Content = content, Width = 1180, Height = 900 };
             _window.Show(); _window.Activate();
             Avalonia.Threading.Dispatcher.UIThread.RunJobs(); _window.UpdateLayout();
         }
@@ -176,6 +183,144 @@ public sealed class GamesLevelDocumentTests
         Assert.DoesNotContain(page.GetVisualDescendants().OfType<Button>(),
             control => control.Name == "games-new-project" && control.IsEffectivelyVisible);
         Assert.True(Control<TextBlock>(page, "scene-heading").IsEffectivelyVisible);
+    }
+
+    [AvaloniaTheory]
+    [InlineData("clean")]
+    [InlineData("hidden")]
+    [InlineData("dirty")]
+    [InlineData("other destination")]
+    [InlineData("new disk bytes")]
+    public async Task Published_HUD_rebinds_only_the_same_clean_scene_tab_without_reopening_or_navigating(string situation)
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        using (var manager = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token))
+        {
+            using var managerMount = new Mount(manager);
+            await manager.InitializeAsync(token);
+            await manager.OpenProjectAsync(rig.Project, token);
+        }
+
+        const string relative = "levels/main.tscn";
+        var route = GamesLevelDocumentRoute.Parse(GamesLevelDocumentRoute.For(rig.Project, relative));
+        var navigation = new List<string>();
+        var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token,
+            levelDocument: route, navigate: (address, _) => { navigation.Add(address); return true; });
+        Exception? testFailure = null;
+        // Keep the actual native page mounted through its ordinary close path.
+        var otherTabControl = new TextBox { Text = "Other tab" };
+        using var mount = new Mount(page, otherTabControl);
+        try
+        {
+            await page.InitializeAsync(token);
+            // Source is a lazily mounted pane, not a Contents control. Acquire
+            // the actual editor through its normal destination before starting.
+            await page.ActAsync("source-pane");
+            mount.Refresh();
+            var tabSource = Control<TextBox>(page, "source");
+            Assert.True(tabSource.IsEffectivelyVisible);
+            Assert.Equal(Rig.SceneText, tabSource.Text);
+            await page.ActAsync("contents");
+            mount.Refresh();
+            Assert.True(Control<Button>(page, "contents-add").IsEffectivelyVisible);
+            var original = page.CaptureHudSceneRebind();
+            var path = Path.Combine(rig.Project, relative);
+            var savedText = Rig.SceneText + "\n[node name=\"PublishedHud\" type=\"CanvasLayer\" parent=\".\"]\n";
+            await File.WriteAllTextAsync(path, savedText, token);
+            var published = await new LocalGodotProjectWorkspace().ReadAsync(rig.Project, relative, token);
+
+            if (situation == "hidden")
+            {
+                page.IsVisible = false;
+                otherTabControl.IsVisible = true;
+                mount.Refresh();
+                Assert.True(otherTabControl.Focus());
+                Assert.True(otherTabControl.IsFocused);
+            }
+            else if (situation == "dirty")
+                tabSource.Text = Rig.SceneText + "\n; local draft\n";
+            else if (situation == "other destination")
+                await page.ActAsync("source-pane");
+            else if (situation == "new disk bytes")
+                await File.WriteAllTextAsync(path, savedText + "\n; external change\n", token);
+
+            var originalView = page.CaptureHudSceneRebind().View;
+            Assert.Equal(situation is "clean" or "hidden", await page.RebindPublishedHudSceneAsync(original, published, token));
+            mount.Refresh();
+            if (situation == "hidden")
+            {
+                // A background document can refresh without bringing its tab
+                // or authoring controls to the front of the host.
+                Assert.False(page.IsEffectivelyVisible);
+                Assert.True(otherTabControl.IsFocused);
+                otherTabControl.IsVisible = false;
+                page.IsVisible = true;
+                mount.Refresh();
+            }
+            Assert.Empty(navigation); // The original mounted editor never requests focus in another tab.
+            var refreshed = situation is "clean" or "hidden";
+            if (refreshed)
+            {
+                Assert.False(page.HasDirtySource);
+                Assert.True(Control<TextBlock>(page, "scene-heading").IsEffectivelyVisible);
+                Assert.DoesNotContain(page.GetVisualDescendants().OfType<Button>(),
+                    control => control.Name == "games-contents-add" && control.IsEffectivelyVisible);
+            }
+            else
+            {
+                Assert.Equal(originalView, page.CaptureHudSceneRebind().View);
+                Assert.Equal(situation == "dirty", page.HasDirtySource);
+            }
+            // Inspect the source without reopening the scene or its tab.
+            if (page.CaptureHudSceneRebind().View != "development")
+                await page.ActAsync("source-pane");
+            mount.Refresh();
+            var sameEditor = Control<TextBox>(page, "source");
+            Assert.Same(tabSource, sameEditor);
+            Assert.True(sameEditor.IsEffectivelyVisible);
+            Assert.Equal(refreshed ? savedText : situation == "dirty" ? Rig.SceneText + "\n; local draft\n" : Rig.SceneText,
+                sameEditor.Text);
+            Assert.Empty(navigation);
+            if (situation == "dirty")
+            {
+                Assert.False(page.PrepareToClose());
+                page.PersistDraftNow();
+                var journal = Assert.Single(Directory.GetFiles(Path.Combine(rig.Paths.DataDirectory, "Games"), "draft-*.json"));
+                Assert.Contains("; local draft", await File.ReadAllTextAsync(journal, token));
+                // Reload is the ordinary two-step conflict recovery. After
+                // preserving the verified draft, reapply it to the new disk base.
+                await page.ActAsync("reload");
+                Assert.True(page.HasDirtySource);
+                await page.ActAsync("reload");
+                Assert.Equal(savedText, sameEditor.Text);
+                sameEditor.Text = savedText + "\n; local draft\n";
+                await page.ActAsync("save");
+                Assert.Equal(savedText + "\n; local draft\n", await File.ReadAllTextAsync(path, token));
+            }
+        }
+        catch (Exception error) { testFailure = error; throw; }
+        finally
+        {
+            try
+            {
+                // On an earlier assertion failure delay disposal until the
+                // disposable page has used ordinary explicit reload/discard.
+                // A cleanup failure must not hide the original assertion.
+                if (page.HasDirtySource)
+                {
+                    await page.ActAsync("reload");
+                    if (page.HasDirtySource) await page.ActAsync("reload");
+                }
+                await page.StopEngineAuthoringAsync();
+                Assert.True(page.PrepareToClose());
+                page.Dispose();
+            }
+            catch (Exception cleanup) when (testFailure is not null)
+            {
+                throw new AggregateException("The scene verification and its normal close both failed.", testFailure, cleanup);
+            }
+        }
     }
 
     [AvaloniaFact]

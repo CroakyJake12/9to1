@@ -3,6 +3,9 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Haven.Application;
+using Haven.Application.Games;
+using Haven.Infrastructure.Games;
+using HavenOS.Home.Core;
 using Microsoft.Win32.SafeHandles;
 
 namespace Haven.Infrastructure;
@@ -61,6 +64,7 @@ public sealed partial class WorkspaceToolService
         private readonly HashSet<PhysicalSelection> _issued = [];
         private readonly HashSet<Capture> _captures = [];
         private readonly HashSet<CapturedCreatePin> _createPins = [];
+        private readonly HashSet<CapturedGamesHudPrelude> _hudPreludes = [];
         private bool _retiring;
         private Task? _close;
         private readonly IDeveloperProjectOriginalEditAdmissionSource? _edits;
@@ -462,6 +466,477 @@ public sealed partial class WorkspaceToolService
                 return ReadLinuxIdentity(held.OriginalHandle).SameReadVersion(held.Identity);
             }
             catch { return false; }
+        }
+
+        // Two fixed leaves, no path/handle escape and no byte effect. Files keeps the SAME
+        // lease beneath its exact original review; capture retirement also closes it.
+        public Task<IDeveloperProjectOriginalGamesHudPrelude> HoldOriginalGamesHudPreludeAsync(
+            IDeveloperProjectOriginalExistingSourceCapture sameCapture, CancellationToken token)
+        {
+            if (sameCapture is not Capture actual || !IsIssuedOriginalCapture(actual, actual.Physical, actual.Logical)
+                || !OperatingSystem.IsLinux() || actual.Physical.WindowsRoot is not null
+                || !actual.OriginalFolderPaths.Contains("Hud", StringComparer.Ordinal))
+                throw new UnauthorizedAccessException("A current original Linux capture of the exact Hud parent is required.");
+
+            return Start<IDeveloperProjectOriginalGamesHudPrelude>(actual.Physical, async () =>
+            {
+                await Observe(actual.Physical, () => RevalidateOriginalCaptureAsync(actual, token)).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                var lease = new CapturedGamesHudPrelude(this, actual);
+                lock (_gate)
+                {
+                    if (_retiring || actual.Physical.Sealed || _hudPreludes.Count >= 128
+                        || _hudPreludes.Any(current => ReferenceEquals(current.Capture, actual)))
+                        throw new UnauthorizedAccessException("The original HUD review is sealed or already holds its parent.");
+                    _hudPreludes.Add(lease);
+                }
+                try
+                {
+                    Invoke(() => { lease.Open(); lease.DemandCurrentPrelude(); return true; });
+                    token.ThrowIfCancellationRequested();
+                    await Observe(actual.Physical, () => RevalidateOriginalCaptureAsync(actual, token)).ConfigureAwait(false);
+                    Invoke(() => { lease.DemandCurrentPrelude(); return true; });
+                    return lease;
+                }
+                catch
+                {
+                    await lease.DisposeAsync().ConfigureAwait(false);
+                    throw;
+                }
+            });
+        }
+
+        private sealed class CapturedGamesHudPrelude(DeveloperCaptureSource owner, Capture capture)
+            : IDeveloperProjectOriginalGamesHudPrelude, IHomeGamesHudNativeEffectOwner
+        {
+            private SafeFileHandle? _root;
+            private SafeFileHandle? _hud;
+            private LinuxIdentity _hudIdentity;
+            private readonly Dictionary<int, LinuxIdentity> _publishedHud = [];
+            internal Capture Capture => capture;
+
+            internal void Open()
+            {
+                lock (owner._gate)
+                {
+                    owner.DemandCurrent(capture.Physical);
+                    _root = capture.Physical.Root.OpenDirectory(capture.OriginalExistingProjectRoot);
+                    if (!ReadLinuxIdentity(_root).SameFile(capture.Physical.ProjectIdentity))
+                        throw new UnauthorizedAccessException("The original Games project root changed.");
+                    _hud = OpenLinuxAt(_root, "Hud", LinuxPath | LinuxCloseOnExec | LinuxDirectory);
+                    _hudIdentity = ReadLinuxIdentity(_hud);
+                    if (!_hudIdentity.IsDirectory)
+                        throw new UnauthorizedAccessException("The original native Hud parent is not a directory.");
+                }
+            }
+
+            private sealed class ReviewPreconditionChanged(string message) : UnauthorizedAccessException(message)
+            {
+            }
+
+            public bool IsOriginalPreludeCurrentForReview()
+            {
+                try { DemandCurrentPrelude(); return true; }
+                catch (ReviewPreconditionChanged) { return false; }
+            }
+
+            private static void DemandHeldHudDescriptorPath(SafeFileHandle original, string expected)
+            {
+                if (!LinuxDescriptorPathMatches(original, expected))
+                    throw new ReviewPreconditionChanged("The actual original Linux descriptor resolves to another or removed path.");
+            }
+
+            public void DemandCurrentPrelude()
+            {
+                lock (owner._gate)
+                {
+                    var project = DemandHeldParents();
+                    DemandAbsent(_root!, "GameCuiHud.cs");
+                    DemandAbsent(_hud!, "9to1-game-hud-runtime.sha256");
+                    DemandHeldHudDescriptorPath(_hud!, Path.Combine(project, "Hud"));
+                    owner.DemandCurrent(capture.Physical);
+                }
+            }
+
+            private string DemandHeldParents()
+            {
+                if (owner._retiring || !owner._hudPreludes.Contains(this) || _root is null || _hud is null
+                    || !owner.IsIssuedOriginalCapture(capture, capture.Physical, capture.Logical))
+                    throw new UnauthorizedAccessException("The original registered HUD observation retired.");
+                var project = capture.OriginalExistingProjectRoot;
+                owner.DemandCurrent(capture.Physical);
+                DemandHeldHudDescriptorPath(_root, project);
+                DemandHeldHudDescriptorPath(_hud, Path.Combine(project, "Hud"));
+                using var currentParent = OpenLinuxAt(_root, "Hud", LinuxPath | LinuxCloseOnExec | LinuxDirectory);
+                if (!ReadLinuxIdentity(_root).SameFile(capture.Physical.ProjectIdentity)
+                    || !ReadLinuxIdentity(_hud).SameFile(_hudIdentity)
+                    || !ReadLinuxIdentity(currentParent).SameFile(_hudIdentity))
+                    throw new UnauthorizedAccessException("The same held Games Hud parent is no longer selected.");
+                return project;
+            }
+
+            public GamesHudRecoveryProgress InspectOwnedProgress(IReadOnlyList<GamesHudRecoveryFileEffect> exactFootprint,
+                GamesHudRecoveryJournalCursor recorded)
+            {
+                lock (owner._gate)
+                {
+                    try
+                    {
+                        var project = DemandHeldParents();
+                        var effects = exactFootprint?.ToArray();
+                        if (effects is not [var companion, var manifest, var csproj, var scene]
+                            || companion is null || manifest is null || csproj is null || scene is null
+                            || companion.AfterSha256 != GamesSavedHudPlayDeclaration.CompanionSha256
+                            || manifest.AfterSha256 != GamesSavedHudPlayDeclaration.PinnedRuntimeManifestSha256
+                            || !CapturedFile(csproj) || !CapturedFile(scene))
+                            return GamesHudRecoveryProgress.Hold;
+                        var before = effects.Select(effect => new GamesHudRecoveryObservedFile(effect.Path,
+                            effect.BeforeSha256 is null ? GamesHudRecoveryObservedKind.Absent : GamesHudRecoveryObservedKind.Regular,
+                            effect.BeforeSha256)).ToArray();
+                        if (GamesHudAttachmentRecoveryShape.Inspect(effects, new(0, false), before)
+                            != GamesHudRecoveryProgress.MatchesRecordedPrefix)
+                            return GamesHudRecoveryProgress.Hold;
+                        // Two exact stable observations. A missing original source
+                        // is Unavailable, not permission to create/repair it.
+                        var first = Observe();
+                        var second = Observe();
+                        if (!first.SequenceEqual(second)
+                            || !PendingOriginal(first[2], csproj) || !PendingOriginal(first[3], scene))
+                            return GamesHudRecoveryProgress.Hold;
+                        DemandHeldParents();
+                        return GamesHudAttachmentRecoveryShape.Inspect(effects, recorded,
+                            first.Select(item => item.Observation).ToArray());
+
+                        bool CapturedFile(GamesHudRecoveryFileEffect effect) => effect.BeforeSha256 is not null
+                            && capture.OriginalFiles.Count(file => file.RelativePath == effect.Path
+                                && file.ContentSha256 == effect.BeforeSha256) == 1;
+
+                        bool PendingOriginal((GamesHudRecoveryObservedFile Observation, LinuxIdentity? Identity) found,
+                            GamesHudRecoveryFileEffect effect)
+                        {
+                            if (found.Observation.Sha256 != effect.BeforeSha256) return true; // shape checks after/unknown
+                            var original = capture.Held.SingleOrDefault(file => file.RelativePath == effect.Path);
+                            return original is not null && found.Identity is { } actual
+                                && original.Identity.SameReadVersion(actual)
+                                && original.Identity.SameReadVersion(ReadLinuxIdentity(original.OriginalHandle));
+                        }
+
+                        (GamesHudRecoveryObservedFile Observation, LinuxIdentity? Identity)[] Observe() =>
+                        [
+                            Read(_root!, companion.Path, companion.Path, project, 65536, absentAllowed: true),
+                            Read(_hud!, "9to1-game-hud-runtime.sha256", manifest.Path, project, 8192, absentAllowed: true),
+                            Read(_root!, csproj.Path, csproj.Path, project, 66560, absentAllowed: false),
+                            Read(_root!, scene.Path, scene.Path, project, GodotSceneDocument.MaximumSourceBytes + 3, absentAllowed: false)
+                        ];
+                    }
+                    catch (Exception error) when (error is UnauthorizedAccessException or IOException or InvalidDataException
+                        or System.ComponentModel.Win32Exception or NotSupportedException)
+                    { return GamesHudRecoveryProgress.Hold; }
+                }
+            }
+
+            private static (GamesHudRecoveryObservedFile Observation, LinuxIdentity? Identity) Read(SafeFileHandle parent,
+                string relativeToHeld, string effectPath, string project, int limit, bool absentAllowed)
+            {
+                SafeFileHandle file;
+                try { file = OpenLinuxAt(parent, relativeToHeld, LinuxCloseOnExec | 0x800UL); }
+                catch (FileNotFoundException)
+                {
+                    return (new(effectPath, absentAllowed ? GamesHudRecoveryObservedKind.Absent
+                        : GamesHudRecoveryObservedKind.Unavailable, null), null);
+                }
+                using (file)
+                {
+                    var initial = ReadLinuxIdentity(file);
+                    if (!initial.IsRegular || initial.Links != 1 || initial.Size == 0 || initial.Size > (ulong)limit)
+                        return (new(effectPath, GamesHudRecoveryObservedKind.Unavailable, null), null);
+                    using var stream = new FileStream(file, FileAccess.Read);
+                    var body = new byte[checked((int)initial.Size)];
+                    stream.ReadExactly(body);
+                    if (stream.ReadByte() != -1 || !initial.SameReadVersion(ReadLinuxIdentity(file)))
+                        throw new IOException("The saved HUD effect changed during native observation.");
+                    DemandLinuxDescriptorPath(file, Path.Combine(project, effectPath));
+                    return (new(effectPath, GamesHudRecoveryObservedKind.Regular,
+                        Convert.ToHexStringLower(SHA256.HashData(body))), initial);
+                }
+            }
+
+            public GamesHudRecoveryProgress InspectOwnedPublicationProgress(IReadOnlyList<GamesHudRecoveryFileEffect> footprint,
+                GamesHudRecoveryJournalCursor cursor)
+            {
+                lock (owner._gate)
+                {
+                    var replay = InspectOwnedProgress(footprint, cursor);
+                    if (replay == GamesHudRecoveryProgress.Hold) return replay;
+                    try
+                    {
+                        var project = DemandHeldParents();
+                        for (var index = 0; index < cursor.DurableRecordedEffects; index++)
+                        {
+                            var effect = footprint[index];
+                            var current = Read(_root!, effect.Path, effect.Path, project,
+                                GodotSceneDocument.MaximumSourceBytes + 3, absentAllowed: false);
+                            if (!_publishedHud.TryGetValue(index, out var original) || current.Identity is not { } actual
+                                || !original.SameReadVersion(actual) || current.Observation.Sha256 != effect.AfterSha256)
+                                return GamesHudRecoveryProgress.Hold;
+                        }
+                        return replay;
+                    }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+                    { return GamesHudRecoveryProgress.Hold; }
+                }
+            }
+
+            public Task ValidateOriginalHudRuntimeAsync(HomeGamesHudAttachmentIntent intent, IReadOnlyList<string> exactTexts, CancellationToken token)
+                => owner.Start(capture.Physical, () =>
+                {
+                    token.ThrowIfCancellationRequested();
+                    lock (owner._gate)
+                    {
+                        DemandCurrentPrelude();
+                        DemandCapturedHudInputs(intent);
+                        var project = intent.Effects[2];
+                        var scene = intent.Effects[3];
+                        var currentProject = ReadOriginalBoundedText(capture.Held.Single(file => file.RelativePath == project.Path),
+                            project.BeforeSha256!, 65536);
+                        var currentScene = ReadOriginalBoundedText(capture.Held.Single(file => file.RelativePath == scene.Path),
+                            scene.BeforeSha256!, GodotSceneDocument.MaximumSourceBytes + 3);
+                        var document = GodotSceneDocument.Parse(capture.OriginalExistingProjectRoot, scene.Path, currentScene);
+                        var proposed = GamesHudExistingProjectEdit.Prepare(document,
+                            new GamesSavedHudPlayDeclaration(intent.HudAsset, intent.HudSha256, intent.CompiledRegistration,
+                                GamesSavedHudPlayDeclaration.PinnedRuntimeManifestSha256),
+                            project.Path, currentProject, intent.RootActionScript!, GamesSavedHudPlayDeclaration.CompanionSha256,
+                            GamesSavedHudPlayDeclaration.PinnedRuntimeManifestSha256, intent.OperationId);
+                        if (!proposed.Effects.SequenceEqual(intent.Effects)
+                            || proposed.ProjectText != exactTexts[2] || proposed.SceneText != exactTexts[3])
+                            throw new UnauthorizedAccessException("The Home review is not the exact owned HUD project and scene transformation.");
+                    }
+                    GamesPrivateHudInstallFeed.DemandAllowedProjectRoot(capture.OriginalExistingProjectRoot);
+                    using var verified = CaptureReviewedDistribution(intent);
+                    verified.DemandCurrent();
+                    return Task.FromResult(true);
+                });
+
+            private static GamesPrivateHudInstallFeed CaptureReviewedDistribution(HomeGamesHudAttachmentIntent intent)
+            {
+                var release = GamesPrivateHudInstallFeed.CaptureInstalled(); // private unsigned canary is ineligible
+                var signed = release.ReleaseEvidence!;
+                if (signed.PackageSha == intent.PackageSha256 && signed.SignerSha == intent.PackageSignerPublicKeySha256
+                    && signed.SignatureSha == intent.PackageSignatureSha256
+                    && intent.Effects[0].AfterSha256 == GamesSavedHudPlayDeclaration.CompanionSha256
+                    && intent.Effects[1].AfterSha256 == GamesSavedHudPlayDeclaration.PinnedRuntimeManifestSha256)
+                    return release;
+                release.Dispose();
+                throw new UnauthorizedAccessException("The installed HUD runtime does not match the individually approved project setup.");
+            }
+
+            public Task<HomeGamesHudEffectReceipt> PublishOriginalHudEffectAsync(HomeGamesHudEffectPermit permit,
+                string reviewedText, CancellationToken token)
+            {
+                ArgumentNullException.ThrowIfNull(permit);
+                ArgumentNullException.ThrowIfNull(reviewedText);
+                return owner.Start(capture.Physical, async () =>
+                {
+                    token.ThrowIfCancellationRequested();
+                    var effect = permit.Effect;
+                    var bytes = new UTF8Encoding(false, true).GetBytes(reviewedText);
+                    var digest = Convert.ToHexStringLower(SHA256.HashData(bytes));
+                    if (bytes.Length is 0 or > GodotSceneDocument.MaximumSourceBytes || reviewedText.Contains('\0'))
+                        throw new InvalidDataException("The reviewed HUD effect is not a bounded UTF-8 source.");
+                    permit.DemandStaging(this, effect.Path, digest);
+                    if (permit.Index == 3)
+                    {
+                        var saved = GodotSceneDocument.Parse(capture.OriginalExistingProjectRoot, effect.Path, reviewedText)
+                            .ReadCanonicalSavedHud();
+                        if (saved.SetupOperationId != permit.Intent.OperationId || saved.AssetPath != permit.Intent.HudAsset
+                            || saved.AssetSha256 != permit.Intent.HudSha256 || saved.CapabilityRegistration != permit.Intent.CompiledRegistration)
+                            throw new UnauthorizedAccessException("The final HUD scene activation does not identify this exact reviewed Home operation.");
+                    }
+                    GamesPrivateHudInstallFeed.DemandAllowedProjectRoot(capture.OriginalExistingProjectRoot);
+                    using var release = CaptureReviewedDistribution(permit.Intent);
+
+                    var expected = new GamesHudRecoveryJournalCursor(permit.Index, false);
+                    string project, parentPath, leaf; LinuxIdentity? beforeIdentity = null;
+                    using var parent = owner.Invoke(() =>
+                    {
+                        lock (owner._gate)
+                        {
+                            project = DemandHeldParents();
+                            DemandBefore();
+                            parentPath = Path.GetDirectoryName(Path.Combine(project, effect.Path))!;
+                            leaf = Path.GetFileName(effect.Path);
+                            var parentRelative = Path.GetDirectoryName(effect.Path) ?? ".";
+                            if (parentRelative.Length == 0) parentRelative = ".";
+                            var opened = OpenLinuxAt(_root!, parentRelative, LinuxDirectory | LinuxCloseOnExec);
+                            try
+                            {
+                                DemandLinuxDescriptorPath(opened, parentPath);
+                                if (effect.BeforeSha256 is not null)
+                                {
+                                    var captured = capture.Held.Single(file => file.RelativePath == effect.Path);
+                                    beforeIdentity = captured.Identity;
+                                    if ((beforeIdentity.Value.Mode & 0xe00) != 0)
+                                        throw new UnauthorizedAccessException("The original HUD target's privileged mode needs its own file owner.");
+                                }
+                                return opened;
+                            }
+                            catch { opened.Dispose(); throw; }
+                        }
+                    });
+                    // Resolve a second time from the held selection, not a caller
+                    // path or a different project. Anonymous bytes are private
+                    // until the finite Home-guarded native publication below.
+                    project = capture.OriginalExistingProjectRoot;
+                    parentPath = Path.GetDirectoryName(Path.Combine(project, effect.Path))!;
+                    leaf = Path.GetFileName(effect.Path);
+                    var staging = ".9to1-games-hud-" + permit.Intent.OperationId.ToString("N") + "-" + permit.Index;
+                    using var detached = OpenLinuxAt(parent, ".", LinuxAnonymousWrite, 0x180);
+                    if (beforeIdentity is { } old && LinuxFchmod(LinuxDescriptor(detached), (uint)(old.Mode & 0x1ff)) != 0)
+                        throw NativeFailure("Preserve original reviewed HUD target permissions");
+                    var stageIdentity = ReadLinuxIdentity(detached);
+                    if (!stageIdentity.IsRegular || stageIdentity.Links != 0)
+                        throw new IOException("The original HUD stage is not an anonymous ordinary file.");
+                    using var stream = new FileStream(detached, FileAccess.ReadWrite);
+                    await stream.WriteAsync(bytes, token).ConfigureAwait(false);
+                    stream.Flush(flushToDisk: true);
+                    stream.Position = 0;
+                    var staged = new byte[bytes.Length];
+                    await stream.ReadExactlyAsync(staged, token).ConfigureAwait(false);
+                    if (stream.ReadByte() != -1 || !staged.AsSpan().SequenceEqual(bytes))
+                        throw new IOException("The anonymous HUD stage changed before publication.");
+                    release.DemandCurrent();
+                    var receipt = await permit.CommitOnceAsync(this, effect.Path, digest, () =>
+                    {
+                        lock (owner._gate)
+                        {
+                            token.ThrowIfCancellationRequested();
+                            DemandBefore();
+                            DemandLinuxDescriptorPath(parent, parentPath);
+                            if (LinuxLinkAt(LinuxDescriptor(detached), "", LinuxDescriptor(parent), staging, 0x1000) != 0)
+                                throw NativeFailure("Link exact anonymous HUD stage without replacing an existing recovery file");
+                            var linkedRelative = Path.GetRelativePath(project, Path.Combine(parentPath, staging));
+                            var linked = Read(parent, staging, linkedRelative, project, bytes.Length, absentAllowed: false);
+                            if (linked.Identity is not { } currentStage || !currentStage.SameFile(stageIdentity)
+                                || linked.Observation.Sha256 != digest)
+                                throw new IOException("The linked HUD stage changed; preserve it and refuse the visible swap.");
+                            // Create refuses an occupied target. Replacement exchanges
+                            // the old inode into the private operation-named residue,
+                            // so even a same-UID external race cannot discard its bytes.
+                            if (LinuxRenameAt2(LinuxDescriptor(parent), staging, LinuxDescriptor(parent), leaf,
+                                beforeIdentity is null ? 1U : 2U) != 0)
+                                throw NativeFailure("Publish exact HUD effect; preserve the operation stage for inspection");
+                            if (LinuxFsync(LinuxDescriptor(parent)) != 0)
+                                throw NativeFailure("Flush the original HUD parent; preserve the armed journal");
+                            DemandLinuxDescriptorPath(parent, parentPath);
+                            var published = Read(parent, leaf, effect.Path, project, bytes.Length, absentAllowed: false);
+                            if (published.Identity is not { } actual || !actual.SameFile(stageIdentity) || published.Observation.Sha256 != digest)
+                                throw new IOException("The published HUD file is not the flushed original stage; hold the journal.");
+                            string? preserved = null;
+                            if (beforeIdentity is { } replaced)
+                            {
+                                var backup = Read(parent, staging, Path.GetRelativePath(project, Path.Combine(parentPath, staging)),
+                                    project, GodotSceneDocument.MaximumSourceBytes + 3, absentAllowed: false);
+                                if (backup.Identity is not { } previous || !previous.SameFile(replaced)
+                                    || backup.Observation.Sha256 != effect.BeforeSha256)
+                                    throw new IOException("The displaced HUD file differs from the reviewed preimage; preserve both inodes and the armed journal.");
+                                preserved = Fingerprint(previous);
+                            }
+                            if (!_publishedHud.TryAdd(permit.Index, actual))
+                                throw new IOException("The native effect was already recorded in this exact owner. Preserve the armed journal.");
+                            return new HomeGamesHudEffectReceipt(permit.Index, effect.Path, digest,
+                                Fingerprint(actual), preserved);
+                        }
+                    }, token).ConfigureAwait(false);
+                    // A compiled fixture resource and its newly created desktop
+                    // profile are both mandatory for this actual native crash
+                    // proof. A normal distribution cannot enter this branch.
+                    if (GamesPrivateHudInstallFeed.IsPrivateGenericFixture && permit.Index is 2 or 3
+                        && Environment.GetEnvironmentVariable("HAVEN_GAMES_PRIVATE_HUD_FAULT_AFTER_EFFECT")
+                            == permit.Index.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                        Environment.Exit(75);
+                    return receipt;
+
+                    void DemandBefore()
+                    {
+                        if (InspectOwnedPublicationProgress(permit.Intent.Effects, expected) != GamesHudRecoveryProgress.MatchesRecordedPrefix)
+                            throw new UnauthorizedAccessException("The original HUD transaction's exact durable prefix changed; no new effect was authorised.");
+                        DemandCapturedHudInputs(permit.Intent);
+                    }
+
+                    static string Fingerprint(LinuxIdentity identity) => GamesHudNativeIdentityProof.Fingerprint(identity.Inode,
+                        identity.DeviceMajor, identity.DeviceMinor, identity.MountId, identity.Mode, identity.Links,
+                        identity.Size, identity.ModifiedSeconds, identity.ModifiedNanos, identity.ChangedSeconds, identity.ChangedNanos);
+
+                    static Exception NativeFailure(string step) =>
+                        new System.ComponentModel.Win32Exception(System.Runtime.InteropServices.Marshal.GetLastPInvokeError(), step);
+                });
+            }
+
+            // Only called with the native capture owner's gate retained.
+            private void DemandCapturedHudInputs(HomeGamesHudAttachmentIntent intent)
+            {
+                var originalAsset = capture.Held.SingleOrDefault(item => item.RelativePath == intent.HudAsset)
+                    ?? throw new UnauthorizedAccessException("The original saved HUD layout is no longer retained.");
+                var layout = Read(_hud!, Path.GetFileName(intent.HudAsset), intent.HudAsset,
+                    capture.OriginalExistingProjectRoot, GamesSavedHudPlayDeclaration.MaximumAssetBytes, absentAllowed: false);
+                if (layout.Identity is not { } current || !originalAsset.Identity.SameReadVersion(current)
+                    || layout.Observation.Sha256 != intent.HudSha256)
+                    throw new UnauthorizedAccessException("The original saved HUD layout changed during setup.");
+                var scene = intent.Effects[3];
+                var heldScene = capture.Held.Single(file => file.RelativePath == scene.Path);
+                var originText = ReadOriginalBoundedText(heldScene, scene.BeforeSha256!,
+                    GodotSceneDocument.MaximumSourceBytes + 3);
+                var rootScript = GodotSceneDocument.Parse(capture.OriginalExistingProjectRoot, scene.Path, originText)
+                    .ReadHudRootScript();
+                var heldScript = capture.Held.SingleOrDefault(file => file.RelativePath == rootScript);
+                var scriptDigest = capture.OriginalFiles.SingleOrDefault(file => file.RelativePath == rootScript)?.ContentSha256;
+                if (heldScript is null || scriptDigest is null || rootScript != intent.RootActionScript
+                    || scriptDigest != intent.RootActionScriptSha256)
+                    throw new UnauthorizedAccessException("The actual same-root C# action source must be retained by the individual HUD review.");
+                var currentScript = Read(_root!, rootScript, rootScript,
+                    capture.OriginalExistingProjectRoot, 65536, absentAllowed: false);
+                if (currentScript.Identity is not { } scriptIdentity || !heldScript.Identity.SameReadVersion(scriptIdentity)
+                    || currentScript.Observation.Sha256 != scriptDigest)
+                    throw new UnauthorizedAccessException("The reviewed root C# action script changed during HUD setup.");
+            }
+
+            private static string ReadOriginalBoundedText(HeldFile source, string digest, int limit)
+            {
+                var size = source.Identity.Size;
+                if (size == 0 || size > (ulong)limit)
+                    throw new InvalidDataException("The original HUD source is not bounded.");
+                var bytes = new byte[checked((int)size)];
+                var offset = 0;
+                while (offset < bytes.Length)
+                {
+                    var count = RandomAccess.Read(source.OriginalHandle, bytes.AsSpan(offset), offset);
+                    if (count <= 0) throw new EndOfStreamException("The original HUD source changed while held.");
+                    offset += count;
+                }
+                if (!source.Identity.SameReadVersion(ReadLinuxIdentity(source.OriginalHandle))
+                    || Convert.ToHexStringLower(SHA256.HashData(bytes)) != digest)
+                    throw new IOException("The original HUD source changed while held.");
+                return DecodeBoundedText(bytes);
+            }
+
+            private static void DemandAbsent(SafeFileHandle parent, string leaf)
+            {
+                try { using var actual = OpenLinuxAt(parent, leaf, LinuxPath | LinuxCloseOnExec); }
+                catch (FileNotFoundException) { return; }
+                // Links, denied access, missing parents and mount changes never become absence.
+                throw new ReviewPreconditionChanged("The reviewed Games HUD target already exists; no replacement is authorized.");
+            }
+
+            public ValueTask DisposeAsync()
+            {
+                lock (owner._gate)
+                {
+                    owner._hudPreludes.Remove(this);
+                    try { _hud?.Dispose(); }
+                    finally { _root?.Dispose(); _hud = _root = null; }
+                    return ValueTask.CompletedTask;
+                }
+            }
         }
 
         public async Task ValidateOriginalCreateTargetAsync(IDeveloperProjectOriginalExistingSourceCapture sameCapture,
@@ -974,6 +1449,11 @@ public sealed partial class WorkspaceToolService
             lock (_gate) createPins = _createPins.Where(pin => ReferenceEquals(pin.Capture.Physical, actual)).ToArray();
             foreach (var pin in createPins)
                 try { await pin.DisposeAsync().ConfigureAwait(false); }
+                catch (Exception error) { AddOriginalErrors(errors, null, error); }
+            CapturedGamesHudPrelude[] hudPreludes;
+            lock (_gate) hudPreludes = _hudPreludes.Where(lease => ReferenceEquals(lease.Capture.Physical, actual)).ToArray();
+            foreach (var lease in hudPreludes)
+                try { await lease.DisposeAsync().ConfigureAwait(false); }
                 catch (Exception error) { AddOriginalErrors(errors, null, error); }
             Capture[] captures; lock (_gate) captures = _captures.Where(value => ReferenceEquals(value.Physical, actual)).ToArray();
             foreach (var capture in captures)

@@ -181,7 +181,8 @@ internal sealed partial class GamesWorkspacePage
             { e.Handled = true; await ActAsync("viewport-maximise"); return; }
             if (e.Key == Key.Escape)
             {
-                if (_showContentsCreate) { CloseContentsCreate(); e.Handled = true; }
+                if (_pendingHudReview is not null) { CancelPreparedHudReview(); e.Handled = true; }
+                else if (_showContentsCreate) { CloseContentsCreate(); e.Handled = true; }
                 else if (_showComponentDialog) { CloseComponentDialog(); e.Handled = true; }
                 else if (_showSceneCreation) { CloseSceneCreation(); Present(); e.Handled = true; }
                 else if (_maximisedViewport) { await ActAsync("viewport-maximise"); e.Handled = true; }
@@ -337,7 +338,7 @@ internal sealed partial class GamesWorkspacePage
         var meta = isFolder
             ? "Project folder"
             : $"{file!.Bytes:N0} bytes · {(file.CanEdit ? "Editable source" : "Binary asset")}";
-        if (file is not null && IsGeneratedProjectFile(file)) meta = $"{file.Bytes:N0} bytes · Generated engine file";
+        if (file is not null && IsGeneratedContentsFile(file)) meta = $"{file.Bytes:N0} bytes · Generated engine file";
         if (item?.IsMainLevel == true) meta += " · Main level";
         Label("contents-detail-meta", meta);
         ContentsDetailIcon().Source = file is null
@@ -420,6 +421,7 @@ internal sealed partial class GamesWorkspacePage
             // and both share the identical browser state.
             _contentsBrowser.SetViewMode(FileBrowserViewMode.Grid);
         }
+        ScheduleHudGeneratedContents(project);
         var main = project.MainScene is { } declared ? GodotDiagnostics.SafeProjectRelativePath(declared) : null;
         _contentsBrowser.SetItems(project.Files.Select(file => new FileBrowserItem(
             file.RelativePath,
@@ -429,7 +431,7 @@ internal sealed partial class GamesWorkspacePage
             AssetIcon(file),
             file.Bytes,
             IsFolder: false,
-            IsGenerated: IsGeneratedProjectFile(file),
+            IsGenerated: IsGeneratedContentsFile(file),
             CanOpen: true,
             CanEdit: file.CanEdit,
             IsMainLevel: main is not null && string.Equals(main, file.RelativePath, StringComparison.Ordinal))),

@@ -19,6 +19,7 @@ using Haven.Core;
 using Haven.Desktop.Services;
 using Haven.Infrastructure.Games;
 using HavenOS.Files.Browsing;
+using HavenOS.Home.Core;
 
 namespace Haven.Desktop.Views.Pages.Games;
 
@@ -73,6 +74,8 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
     internal bool HasActiveWork => _busy || _loadingProject || _runner.IsRunning || _action is { IsCompleted: false }
         || _authoringStop is { IsCompleted: false } || _projectTaskStop is { IsCompleted: false };
 
+    private readonly Func<string, GodotSourceSnapshot, Guid, CancellationToken, Task<HomeCompletedGamesHudReview>>? _qualifyCompletedHud;
+
     internal GamesWorkspacePage(IAppPaths paths, string profile, Func<CancellationToken, Task> authorize,
         CancellationToken lifetime, CuiThemePreferenceContext? theme = null,
         Func<string, Task, bool>? navigate = null, IGodotProjectWorkspace? workspace = null,
@@ -82,12 +85,16 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         GamesLevelDocumentRoute? levelDocument = null, GamesCodeDocumentRoute? codeDocument = null,
         GamesPictureDocumentRoute? pictureDocument = null,
         Func<string, string, CancellationToken, Task<GamesBuildScriptHandoff.OpenDecision>>? resolveBuildScript = null,
-        Func<string, long>? observeListingVersion = null, Func<string, long>? signalListingChange = null)
+        Func<string, long>? observeListingVersion = null, Func<string, long>? signalListingChange = null,
+        Func<string, GodotSourceSnapshot, Guid, CancellationToken, Task<HomeCompletedGamesHudReview>>? qualifyCompletedHud = null,
+        Func<string, GodotSourceSnapshot, string, string, Action, CancellationToken, Task<GodotSourceSnapshot?>>? attachExistingHud = null)
     {
         _workspace = workspace ?? new LocalGodotProjectWorkspace(); _runner = runner ?? new();
         _authorize = authorize; _navigate = navigate; _prepareHelp = prepareHelp; _resolveBuildScript = resolveBuildScript;
         _observeListingVersion = observeListingVersion;
         _signalListingChange = signalListingChange;
+        _qualifyCompletedHud = qualifyCompletedHud;
+        _attachExistingHud = attachExistingHud;
         _levelDocument = levelDocument;
         _codeDocument = codeDocument;
         _pictureDocument = pictureDocument;
@@ -110,7 +117,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             ?? throw new InvalidDataException("The Games CUI document is missing.");
         using var reader = new StreamReader(stream);
         var parser = new CuiRichParser(); var document = parser.Parse(reader.ReadToEnd(), "GamesWorkspace.cui");
-        foreach (var key in "project location file-count file-heading file-state runtime status asset-info scene-info diagnostic-summary position card-name card-scene card-preview empty-title empty-description settings-summary component-dialog-help contents-path contents-create-title contents-create-folder contents-create-notice contents-detail-name contents-detail-kind contents-detail-path contents-detail-meta".Split(' ')) Mount(key, new TextBlock());
+        foreach (var key in "project location file-count file-heading file-state runtime status asset-info scene-info diagnostic-summary position card-name card-scene card-preview empty-title empty-description settings-summary component-dialog-help contents-path contents-create-title contents-create-folder contents-create-notice hud-attach-detail contents-detail-name contents-detail-kind contents-detail-path contents-detail-meta".Split(' ')) Mount(key, new TextBlock());
         foreach (var key in "output project-search file-search new-path go-line hierarchy-search asset-search".Split(' ')) Mount(key, new TextBox());
         Mount("source", new GamesCodeEditor());
         foreach (var key in "recent file-kind diagnostics scene-nodes asset-kind asset-folders file-sort".Split(' ')) Mount(key, new ComboBox());
@@ -135,7 +142,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             var button = new Button(); Mount(key, button);
             button.Click += async (_, _) => await ActAsync(key);
         }
-        foreach (var key in "save-native scene assets contents settings assets-refresh settings-refresh open-project-config open-export-config output-toggle open-scene-creation contents-create-level new-scene history-undo history-redo hierarchy-add asset-drawer-toggle asset-drawer-close asset-refresh component-dialog-close scene-create-close output-close output-toggle-source component-add-ui contents-add contents-import contents-up contents-create-close contents-import-files asset-add asset-import contents-generated asset-generated new-scene-from-contents new-interface-from-contents new-material contents-relocate contents-new-project contents-open-project".Split(' '))
+        foreach (var key in "save-native scene assets contents settings assets-refresh settings-refresh open-project-config open-export-config output-toggle open-scene-creation contents-create-level new-scene history-undo history-redo hierarchy-add asset-drawer-toggle asset-drawer-close asset-refresh component-dialog-close scene-create-close output-close output-toggle-source component-add-ui contents-add contents-import contents-up contents-create-close contents-import-files asset-add asset-import contents-generated asset-generated new-scene-from-contents new-interface-from-contents new-material contents-relocate hud-attach-apply hud-attach-cancel contents-new-project contents-open-project".Split(' '))
         {
             var button = new Button(); Mount(key, button);
             button.Click += async (_, _) => await ActAsync(key);
@@ -339,6 +346,10 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                     break;
                 case "create-scene": await CreateSceneAsync(sceneCreation!, token); break;
                 case "clear-search": Input("project-search").Text = ""; break;
+                case "hud-attach-review": await ReviewPreparedHudAsync(token); break;
+                case "hud-attach-existing": await AttachExistingHudAsync(token); break;
+                case "hud-attach-apply": await ApplyPreparedHudReviewAsync(token); break;
+                case "hud-attach-cancel": CancelPreparedHudReview(); break;
                 case "new-script": case "new-folder": case "import-asset":
                 case "new-scene-from-contents": case "new-interface-from-contents": case "new-material":
                 case "contents-new-folder": case "contents-new-script": case "contents-new-material":
@@ -499,7 +510,13 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                     {
                         PersistDraftNow();
                         var revision = _sourceRevision;
-                        _source = await _workspace.SaveAsync(_project.Root, _source, Input("source").Text ?? "", token);
+                        var saved = _source;
+                        var draft = Input("source").Text ?? "";
+                        try { await DemandPreparedHudDraftSaveAsync(saved, draft, token); }
+                        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+                        { RevealPreparedHudFailure(error); throw; }
+                        _source = await _workspace.SaveAsync(_project.Root, saved, draft, token);
+                        RetirePreparedHudReviews();
                         if (_source.RelativePath.EndsWith(".tscn", StringComparison.OrdinalIgnoreCase))
                             _signalListingChange?.Invoke(_project.Root);
                         RememberSceneLevel(_project, _source.RelativePath, Input("source").Text ?? "");
@@ -551,11 +568,15 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 {
                     DemandSaved();
                     IDisposable? engineLease = null;
+                    GamesSavedHudPlayCapture? savedHud = null;
                     using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
                     _ownedRunCancellation = runCancellation;
                     try
                     {
                         GodotEmbeddedWindow? embedded = null;
+                        string? qualifiedHudRoot = null, qualifiedHudScene = null;
+                        HomeCompletedGamesHudReview? completedHud = null;
+                        Guid? hudSetup = null;
                         if (action == "run-engine")
                         {
                             await StartScenePreviewAsync(token);
@@ -565,11 +586,31 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                             var saved = await _workspace.ReadAsync(Project().Root, displayed.RelativePath, runCancellation.Token);
                             if (saved.Sha256 != displayed.Sha256)
                                 throw new InvalidOperationException("The scene changed on disk. Reload and review it before starting the engine.");
+                            try
+                            {
+                                var hudRoot = Project().Root;
+                                if (GamesSavedHudPlayDeclaration.HasCanonicalOptIn(saved.Text))
+                                    hudSetup = GodotSceneDocument.Parse(hudRoot, saved.RelativePath, saved.Text)
+                                        .ReadCanonicalSavedHud().SetupOperationId;
+                                if (hudSetup is { } original)
+                                    completedHud = await (_qualifyCompletedHud ?? throw new UnauthorizedAccessException(
+                                        "The original completed HUD review is unavailable in this Games window."))
+                                        (hudRoot, saved, original, runCancellation.Token);
+                                DemandUnchangedSource(launchRevision);
+                                if (!ReferenceEquals(_source, displayed) || Project().Root != hudRoot)
+                                    throw new UnauthorizedAccessException("The original game scene changed during HUD review.");
+                                savedHud = await GamesSavedHudPlayCapture.CaptureAsync(hudRoot, saved, runCancellation.Token, completedHud);
+                            }
+                            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+                            {
+                                RevealSavedHudPlayRefusal(error);
+                                throw;
+                            }
                             _leavePreviewAfterEngine = false;
                             _enginePreview = true; Present();
                             // C# gameplay loads from a built assembly, so a first
                             // Play builds the project before the engine starts.
-                            await PrepareCsharpGameplayAsync(runCancellation.Token);
+                            await PrepareCsharpGameplayAsync(runCancellation.Token, savedHud);
                             var deadline = DateTime.UtcNow.AddSeconds(8);
                             while (!_embeddedHost.IsReady && DateTime.UtcNow < deadline)
                                 await Task.Delay(25, runCancellation.Token);
@@ -580,6 +621,40 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                             DemandUnchangedSource(launchRevision); DemandSaved();
                             if (!ReferenceEquals(_source, displayed)) throw new InvalidOperationException("The preview source changed before engine launch.");
                             await PrepareImportedAssetsAsync(displayed.RelativePath, runCancellation.Token);
+                            if (savedHud is not null)
+                            {
+                                DemandSaved(); DemandUnchangedSource(launchRevision);
+                                if (!ReferenceEquals(_source, displayed))
+                                    throw new InvalidOperationException("The preview source changed before engine launch.");
+                                qualifiedHudRoot = Project().Root;
+                                qualifiedHudScene = _previewDocument?.SceneRelativePath
+                                    ?? throw new InvalidOperationException("The saved Play scene is unavailable.");
+                                try
+                                {
+                                    if (hudSetup is { } original)
+                                    {
+                                        var finalReview = await _qualifyCompletedHud!(qualifiedHudRoot, saved, original, runCancellation.Token);
+                                        if (finalReview.Checkpoint.IntentSha256 != completedHud!.Checkpoint.IntentSha256
+                                            || !finalReview.Checkpoint.Receipts.SequenceEqual(completedHud.Checkpoint.Receipts))
+                                            throw new UnauthorizedAccessException("The completed game HUD review changed while C# was building.");
+                                        DemandSaved(); DemandUnchangedSource(launchRevision);
+                                        if (!ReferenceEquals(_source, displayed))
+                                            throw new UnauthorizedAccessException("The game scene changed while confirming its HUD setup.");
+                                    }
+                                    await savedHud.RecheckAfterBuildAsync(qualifiedHudRoot, qualifiedHudScene, runCancellation.Token);
+                                }
+                                catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+                                {
+                                    RevealSavedHudPlayRefusal(error);
+                                    throw;
+                                }
+                                // The admission used these exact values. Do not start whatever
+                                // happens to be current after awaited byte checks finish.
+                                DemandUnchangedSource(launchRevision); DemandSaved();
+                                if (!ReferenceEquals(_source, displayed) || Project().Root != qualifiedHudRoot
+                                    || _previewDocument?.SceneRelativePath != qualifiedHudScene)
+                                    throw new InvalidOperationException("The saved HUD project or scene changed before Play.");
+                            }
                             engineLease = _embeddedHost.AcquireRun(out var target);
                             embedded = target;
                         }
@@ -588,7 +663,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                         var generation = _runGeneration;
                         using var progress = new CoalescedRunProgress(value =>
                         { if (!_disposed && _receivingRunOutput && generation == _runGeneration) Input("output").Text = value; });
-                        var result = await _runner.RunAsync(Executable(), Project().Root,
+                        var result = await _runner.RunAsync(Executable(), qualifiedHudRoot ?? Project().Root,
                             action == "run-engine" ? GodotLaunchMode.Run : GodotLaunchMode.Check, progress, runCancellation.Token,
                             embeddedWindow: embedded,
                             ensureEmbeddedAsync: embedded is null ? null : async (owned, cancellation) =>
@@ -600,12 +675,13 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                                         PresentAuthoring();
                                 });
                             },
-                            sceneRelativePath: embedded is null ? null : _previewDocument?.SceneRelativePath);
+                            sceneRelativePath: embedded is null ? null : qualifiedHudScene ?? _previewDocument?.SceneRelativePath);
                         PresentRunResult(result);
                     }
                     finally
                     {
-                        engineLease?.Dispose();
+                        try { engineLease?.Dispose(); }
+                        finally { savedHud?.Dispose(); }
                         _enginePreview = false; _receivingRunOutput = false; _ownedRunCancellation = null;
                         if (_leavePreviewAfterEngine) ReturnToAuthoringAfterRun();
                         else if (IsPreview) ResetScenePreview();
@@ -669,7 +745,8 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         {
             // Mounted startup synchronizes only inside the admitted action. Do
             // not try to launch the renderer in finally if admission refused it.
-            if (action != "authoring-mounted" && !_disposed && !_retiring && !token.IsCancellationRequested)
+            if (action != "authoring-mounted" && !_disposed && !_retiring && !token.IsCancellationRequested
+                && (action != "hud-attach-existing" || IsEffectivelyVisible))
                 await SynchronizeEngineAuthoringSafelyAsync(token);
             _busy = false;
             if (!_disposed) Present();
@@ -1004,6 +1081,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 throw new InvalidOperationException($"A recovery draft already exists for this {createdKind}. The current source and recovery draft were retained; open it in Development to review it.");
             if (reuseDraftStore) ClearDraft();
             else ReleaseCleanDraft();
+            RetirePreparedHudReviews();
             _draftStore = candidate; candidate = null;
             _source = recovered?.Base ?? opened;
             FollowOpenedScene(relative);
@@ -1097,6 +1175,13 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
     {
         CuiPropertyPresentation.Set(_controls[key], "Text", text, CuiPropertyLevel.Instance, "Games", order: 2);
         if (key == "status") { _statusRevision++; _statusMessage = text; }
+    }
+    private void RevealSavedHudPlayRefusal(Exception error)
+    {
+        if (_disposed) return;
+        _showOutput = true;
+        Label("diagnostic-summary", "Play did not start. Review the saved HUD attachment and try again.");
+        Input("output").Text = error.Message;
     }
     private void Enabled(string key, bool value) => CuiPropertyPresentation.Set(_controls[key], "IsEnabled", value, CuiPropertyLevel.Instance, "Games", order: 2);
     // Run and Stop are host-mounted buttons. Their picture gate is applied
@@ -1257,6 +1342,9 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         _bindings.Set("Games.ContentsView", !pictureDocument && destination == "assets");
         _bindings.Set("Games.SettingsView", !pictureDocument && destination == "settings");
         _bindings.Set("Games.ContentsCreate", _showContentsCreate);
+        _bindings.Set("Games.HudAttachReview", _pendingHudReview is not null);
+        Enabled("hud-attach-apply", _pendingHudReview is not null && !_busy);
+        Enabled("hud-attach-cancel", _pendingHudReview is not null && !_busy);
         // The native engine surface is a raised child window, not page content.
         // A CUI modal or menu cannot cover it, so remove the surface while either
         // is open and restore the same visible region when the last one closes.
@@ -1336,6 +1424,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         ClearAssetPreview();
         ClearPicturePreview();
         _runner.StateChanged -= OnEngineStateChanged;
+        RetirePreparedHudReviews();
         _sceneTreePopup?.Dispose();
         _sceneTreePopup = null;
         _embeddedHost.Dispose();

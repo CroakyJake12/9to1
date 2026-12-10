@@ -1747,6 +1747,41 @@ public sealed class GamesWorkspaceSprintTests
     }
 
     [AvaloniaFact]
+    public async Task Hud_support_names_without_an_original_completed_review_stay_visible_in_Games_Contents()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        const string rootPreimage = ".9to1-games-hud-5cac8b6100eb4e2386a161ea6cb18482-2";
+        const string scenePreimage = ".9to1-games-hud-5cac8b6100eb4e2386a161ea6cb18482-3";
+        const string manifest = "9to1-game-hud-runtime.sha256";
+        Directory.CreateDirectory(Path.Combine(rig.Project, "Hud"));
+        File.WriteAllText(Path.Combine(rig.Project, rootPreimage), "A user-authored collision");
+        File.WriteAllText(Path.Combine(rig.Project, scenePreimage), "Another user-authored collision");
+        File.WriteAllText(Path.Combine(rig.Project, "Hud", manifest), "User-owned contents");
+        File.WriteAllText(Path.Combine(rig.Project, "Hud", "Designer.cui"), "<Cui />");
+        File.WriteAllText(Path.Combine(rig.Project, "Action.cs"), "// gameplay");
+
+        using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token);
+        using var mount = new Mount(page);
+        await page.InitializeAsync(token);
+        await page.OpenProjectAsync(rig.Project, token);
+        await page.ActAsync("contents");
+        mount.Refresh();
+        Assert.Contains(VisibleFiles(), item => item.EndsWith(" · " + rootPreimage, StringComparison.Ordinal));
+        Assert.Contains(VisibleFiles(), item => item.EndsWith(" · " + scenePreimage, StringComparison.Ordinal));
+        Assert.Contains(VisibleFiles(), item => item.EndsWith(" · Action.cs", StringComparison.Ordinal));
+
+        var folders = Control<SelectingItemsControl>(page, "contents-folders");
+        folders.SelectedItem = folders.Items.Cast<object>().Single(item => item.ToString() == "Hud");
+        mount.Refresh();
+        Assert.Contains(VisibleFiles(), item => item.EndsWith(" · Hud/" + manifest, StringComparison.Ordinal));
+        Assert.Contains(VisibleFiles(), item => item.EndsWith(" · Hud/Designer.cui", StringComparison.Ordinal));
+
+        string[] VisibleFiles() => Control<SelectingItemsControl>(page, "files").Items.Cast<object>()
+            .Select(item => item.ToString() ?? "").ToArray();
+    }
+
+    [AvaloniaFact]
     public async Task Generated_engine_metadata_is_hidden_from_contents_until_explicitly_revealed()
     {
         var token = TestContext.Current.CancellationToken;
