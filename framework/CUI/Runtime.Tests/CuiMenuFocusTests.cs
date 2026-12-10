@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Platform;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Threading;
@@ -136,5 +137,24 @@ public sealed class CuiMenuFocusTests
         public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
         { Assert.Equal("Begin", command); ActionCount++; Other.Focus(); return ValueTask.CompletedTask; }
         public void Dispose() { Window.Close(); Loader.Dispose(); }
+    }
+
+    [Fact]
+    public async Task Menu_interaction_handler_detach_is_idempotent_under_reentrant_detach()
+    {
+        await using var session = HeadlessUnitTestSession.StartNew(typeof(CuiBundledFontTestApplication));
+        await session.Dispatch(() =>
+        {
+            var handler = new DefaultMenuInteractionHandler(false);
+            var menu = new CuiMenu();
+            // Detach without attach, double attach, and double detach
+            // happen when a menu closes itself during popup-host
+            // detachment; none of them may throw.
+            handler.Detach(menu);
+            handler.Attach(menu);
+            handler.Attach(menu);
+            handler.Detach(menu);
+            handler.Detach(menu);
+        }, CancellationToken.None);
     }
 }

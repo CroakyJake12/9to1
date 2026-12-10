@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using PopupPositioning = Avalonia.Controls.Primitives.PopupPositioning;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
@@ -361,12 +362,16 @@ internal sealed partial class GamesWorkspacePage
             MinWidth = 260,
             Child = panel
         };
-        if (this.TryFindResource("CuiPanelBrush", out var brush) && brush is IBrush panelBrush)
-            border.Background = panelBrush;
+        border.Bind(Border.BackgroundProperty, anchorControl.GetResourceObservable("CuiPopupSurfaceBrush"));
+        border.Bind(Border.BorderBrushProperty, anchorControl.GetResourceObservable("CuiPopupBorderBrush"));
+        border.Bind(Border.CornerRadiusProperty, anchorControl.GetResourceObservable("CuiPopupRadius"));
         _cameraPopup = new Popup
         {
             PlacementTarget = anchorControl,
-            Placement = PlacementMode.Bottom,
+            Placement = PlacementMode.AnchorAndGravity,
+            PlacementAnchor = PopupPositioning.PopupAnchor.BottomRight,
+            PlacementGravity = PopupPositioning.PopupGravity.BottomLeft,
+            PlacementConstraintAdjustment = PopupPositioning.PopupPositionerConstraintAdjustment.All,
             // Same hosting as the canonical Chat popups: an overlay-layer
             // surface on Linux renders in the owner window instead of a
             // detached native popup that never becomes visible here.

@@ -283,6 +283,11 @@ namespace Avalonia.Controls.Platform
 
         internal void AttachCore(IMenu menu)
         {
+            if (Menu == menu)
+            {
+                return;
+            }
+
             if (Menu != null)
             {
                 throw new NotSupportedException("DefaultMenuInteractionHandler is already attached.");
@@ -326,9 +331,12 @@ namespace Avalonia.Controls.Platform
 
         internal void DetachCore(IMenu menu)
         {
+            // Detach can be delivered reentrantly (a menu closing itself
+            // while its popup host detaches the subtree), so a repeated
+            // or unmatched detach is a no-op rather than a crash.
             if (Menu != menu)
             {
-                throw new NotSupportedException("DefaultMenuInteractionHandler is not attached to the menu.");
+                return;
             }
 
             Menu.GotFocus -= GotFocus;
