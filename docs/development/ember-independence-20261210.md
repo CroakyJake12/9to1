@@ -454,6 +454,23 @@ journey by agent self-review; Separation/Authenticity **PASS**; Refinement
 **PARTIAL** (navigation via synthetic input on a shared desktop is fragile;
 product keyboard paths themselves worked throughout).
 
+**Nested repeat bodies implemented (procedure supervisor):** repeat nodes may
+now appear in another repeat's body (direct-parent uniqueness retained,
+containment cycles and depth > 8 rejected at admission). Iteration identity
+is the dotted owner-counter path (`"1.2"` = outer 1, inner 2); an inner loop
+restarts from iteration 1 on each outer advance with prior evidence retained
+under its own keys, and Scheduler idempotency keys include the full path.
+Tests: `test_nested_repeat_inner_loop_runs_fresh_each_outer_iteration`
+(counts 4/4/2/2 across two outer passes, keys `{1.1,1.2,2.1,2.2}`) and
+depth-limit rejection — `test_procedure` now 13/13; swarm/admission
+regressions 34/34. Remaining open items and evidence status (no owner
+contact/refusal evidence exists in this session — owners below are from the
+assignment records, not refusals): Files→Stacks publisher (Elliot; contracts
+only on `0077f195c` as of the read-only check), picker/context wiring
+(Home/Haven lane), live-model procedure acceptance and VRAM arbitration
+(Volta/GPU owner), CUI procedure authoring surface (Home/Build lane). None
+is claimed blocked-by-refusal; each remains open with its named owner.
+
 ## Live third-party / other-lane state (read-only, this session)
 
 - Recent branch tips after `fe6662af2` include Elliot Stacks work

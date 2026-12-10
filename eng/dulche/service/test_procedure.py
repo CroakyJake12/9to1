@@ -501,5 +501,69 @@ class ProcedureTests(unittest.TestCase):
         self.assertTrue(any("retained, not replayed" in n for n in result["revision_notes"]))
 
 
+    def test_nested_repeat_inner_loop_runs_fresh_each_outer_iteration(self):
+        inner_calls = {"review": 0}
+        outer_calls = {"review": 0}
+
+        def inner_review(spec, model):
+            inner_calls["review"] += 1
+            # Inner loop needs two passes in every outer pass.
+            return {"verdict": "pass" if inner_calls["review"] % 2 == 0 else "fail"}
+
+        def outer_review(spec, model):
+            outer_calls["review"] += 1
+            return {"verdict": "pass" if outer_calls["review"] >= 2 else "fail"}
+
+        self.ctx.engines.script[("r-in", None)] = inner_review
+        self.ctx.engines.script[("r-out", None)] = outer_review
+        pid = self.create(self.body([
+            {"id": "w", "kind": "execute", "profile_key": "work:current",
+             "instruction": "Draft", "acceptance": "draft exists"},
+            {"id": "r-in", "kind": "review", "profile_key": "review:current",
+             "depends_on": ["w"], "instruction": "Inner review", "acceptance": "pass"},
+            {"id": "inner", "kind": "repeat", "body": ["w", "r-in"],
+             "exit_condition": {"source_node": "r-in", "field": "verdict", "equals": "pass"},
+             "max_iterations": 3, "max_no_progress_iterations": 3},
+            {"id": "w-out", "kind": "execute", "profile_key": "coord:current",
+             "depends_on": ["inner"], "instruction": "Outer work", "acceptance": "done",
+             "inputs_from": ["inner"]},
+            {"id": "r-out", "kind": "review", "profile_key": "review:current",
+             "depends_on": ["w-out"], "instruction": "Outer review", "acceptance": "pass",
+             "inputs_from": ["w-out"]},
+            {"id": "outer", "kind": "repeat", "body": ["inner", "w-out", "r-out"],
+             "exit_condition": {"source_node": "r-out", "field": "verdict", "equals": "pass"},
+             "max_iterations": 3, "max_no_progress_iterations": 3},
+            {"id": "after", "kind": "execute", "profile_key": "coord:current",
+             "depends_on": ["outer"], "instruction": "Ship", "acceptance": "shipped"},
+        ]), "k-nested")["id"]
+        result = self.until(pid, lambda v: v["state"] == "completed")
+        self.assertEqual("completed", result["state"])
+        # Inner loop ran twice per outer pass, outer loop twice:
+        self.assertEqual(4, self.ctx.engines.count("w"))
+        self.assertEqual(4, self.ctx.engines.count("r-in"))
+        self.assertEqual(2, self.ctx.engines.count("w-out"))
+        self.assertEqual(2, self.ctx.engines.count("r-out"))
+        self.assertEqual("completed", result["nodes"]["after"]["state"])
+        doc = self.p._get(pid)
+        self.assertEqual({"1.1", "1.2", "2.1", "2.2"},
+                         set(doc["execution"]["w"]["iterations"].keys()))
+        self.assertEqual({"1", "2"}, set(doc["execution"]["inner"]["iterations"].keys()))
+
+    def test_repeat_nesting_beyond_depth_eight_is_rejected_at_admission(self):
+        nodes = [{"id": "w", "kind": "execute", "profile_key": "work:current",
+                  "instruction": "W", "acceptance": "done"}]
+        inner_id = "w"
+        for depth in range(9):
+            rid = f"loop{depth}"
+            nodes.append({
+                "id": rid, "kind": "repeat", "body": [inner_id],
+                "exit_condition": {"source_node": inner_id, "completed": True},
+                "max_iterations": 2, "max_no_progress_iterations": 2,
+            })
+            inner_id = rid
+        with self.assertRaises(Fault):
+            self.create(self.body(nodes), "k-too-deep")
+
+
 if __name__ == "__main__":
     unittest.main()

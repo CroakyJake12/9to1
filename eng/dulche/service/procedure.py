@@ -472,14 +472,17 @@ def normalize_graph(raw):
         if node["id"] in refs and node["kind"] != "repeat":
             raise Fault(400, f"Node '{node['id']}' references itself")
 
-    # Repeat bodies: disjoint, no nesting, no explicit edge back to the repeat.
+    # Repeat bodies: each node has at most one DIRECT parent repeat; nesting is
+    # expressed by a repeat node appearing in another repeat's body. Depth is
+    # bounded so admission stays inspectable. No explicit edge back to the
+    # owning repeat: entry is implicit.
     body_of = {}
     for node in nodes:
         if node["kind"] != "repeat":
             continue
         for member in node["body"]:
-            if by_id[member]["kind"] == "repeat":
-                raise Fault(400, "Nested repeat nodes are not supported; flatten the loop explicitly")
+            if member == node["id"]:
+                raise Fault(400, f"Repeat node '{node['id']}' cannot contain itself")
             if member in body_of:
                 raise Fault(400, f"Node '{member}' belongs to more than one repeat body")
             body_of[member] = node["id"]
@@ -492,6 +495,17 @@ def normalize_graph(raw):
         for ref in sourced:
             if ref not in node["body"]:
                 raise Fault(400, f"Repeat '{node['id']}' exit condition must inspect its own body")
+
+    def _depth(nid, trail):
+        if nid not in body_of:
+            return 0
+        if nid in trail:
+            raise Fault(400, f"Repeat containment contains a cycle at '{nid}'")
+        return 1 + _depth(body_of[nid], trail | {nid})
+
+    for node in nodes:
+        if _depth(node["id"], frozenset()) > 8:
+            raise Fault(400, f"Repeat nesting at node '{node['id']}' exceeds the supported depth of 8")
 
     # Acyclicity of control+data edges once repeat-mediated edges are removed.
     def edges():
@@ -814,7 +828,7 @@ class Procedure:
                 state["definition_sha256"] = _node_hash(new_node)
                 if state["state"] in ("blocked", "failed", "review_failed", "interrupted"):
                     state["state"] = "pending"
-                    state["iterations"][str(state["iteration"])]["state"] = "pending"
+                    self._iteration(doc, nid)["state"] = "pending"
             for nid in list(effective):
                 if nid not in new_nodes:
                     state = doc["execution"].get(nid)
@@ -1034,16 +1048,51 @@ class Procedure:
         return {n["id"]: n for n in doc["graph"]["nodes"]}
 
     def _body_of(self, doc):
-        result = {}
+        """Map node -> tuple of owning repeat ids, outermost first."""
+        direct = {}
         for node in doc["graph"]["nodes"]:
             if node["kind"] == "repeat":
                 for member in node["body"]:
-                    result[member] = node["id"]
+                    direct[member] = node["id"]
+        result = {}
+
+        def chain(nid, trail=frozenset()):
+            if nid in result:
+                return result[nid]
+            parent = direct.get(nid)
+            if parent is None or parent in trail:
+                result[nid] = ()
+                return ()
+            owners = chain(parent, trail | {nid}) + (parent,)
+            result[nid] = owners
+            return owners
+
+        for nid in direct:
+            chain(nid)
         return result
+
+    def _iter_key(self, doc, nid):
+        """Dotted loop-iteration identity: owners' current counters joined.
+
+        Non-loop nodes keep the legacy "1" key; single-loop members keep the
+        plain counter ("2"); nested members use "outer.inner" ("1.2")."""
+        owners = self._body_of(doc).get(nid, ())
+        if not owners:
+            return "1"
+        return ".".join(str(doc["execution"][owner]["iteration"]) for owner in owners)
 
     def _iteration(self, doc, nid):
         state = doc["execution"][nid]
-        return state["iterations"].setdefault(str(state["iteration"]), self._fresh_iteration(self._nodes_by_id(doc)[nid]))
+        key = self._iter_key(doc, nid)
+        if key not in state["iterations"] and key != "1":
+            # Drop the pristine seed record created at admission; dotted keys
+            # are authoritative for loop members.
+            seed = state["iterations"].get("1")
+            if seed is not None and seed.get("state") == "pending" and not seed.get("attempts") \
+                    and seed.get("evidence") is None \
+                    and all(not w.get("attempts") for w in seed.get("workers", {}).values()):
+                del state["iterations"]["1"]
+        return state["iterations"].setdefault(key, self._fresh_iteration(self._nodes_by_id(doc)[nid]))
 
     def _run_state(self, run):
         if not run:
@@ -1075,27 +1124,30 @@ class Procedure:
         state = doc["execution"].get(nid)
         if not state:
             return None
-        iteration = state["iterations"].get(str(state["iteration"]))
+        iteration = state["iterations"].get(self._iter_key(doc, nid))
         return iteration.get("evidence") if iteration else None
 
     def _node_iteration_state(self, doc, nid, iteration_number=None):
+        # iteration_number is retained for call-site compatibility; the current
+        # dotted loop-path key is authoritative (see _iter_key).
         state = doc["execution"].get(nid)
         if not state:
             return "pending"
-        iteration = state["iterations"].get(str(iteration_number or state["iteration"]))
+        iteration = state["iterations"].get(self._iter_key(doc, nid))
         return iteration["state"] if iteration else "pending"
 
     def _is_completed(self, doc, nid, body_of, *, for_node=None):
         state = doc["execution"].get(nid)
         if not state:
             return False
-        if nid in body_of:
-            owner = body_of[nid]
-            if for_node is not None and body_of.get(for_node) == owner:
+        owners = body_of.get(nid, ())
+        if owners:
+            for_owners = body_of.get(for_node, ()) if for_node is not None else ()
+            if for_owners and for_owners[-1] == owners[-1]:
                 return self._node_iteration_state(doc, nid) == "completed"
-            if self._node_iteration_state(doc, owner) != "completed":
+            if any(self._node_iteration_state(doc, owner) != "completed" for owner in owners):
                 return False
-            return state["iterations"][str(state["iteration"])]["state"] == "completed"
+            return self._node_iteration_state(doc, nid) == "completed"
         return self._node_iteration_state(doc, nid) == "completed"
 
     def _is_terminal(self, doc, nid, body_of, *, for_node=None):
@@ -1105,7 +1157,7 @@ class Procedure:
         state = doc["execution"].get(nid)
         if not state:
             return "unknown node"
-        iteration = state["iterations"].get(str(state["iteration"]), {})
+        iteration = state["iterations"].get(self._iter_key(doc, nid), {})
         return iteration.get("reason") or f"node is {state['state']}"
 
     # -- evidence capture -----------------------------------------------------
@@ -1168,12 +1220,18 @@ class Procedure:
         return inputs, None
 
     def _dispatch_unit(self, doc, nid, sub_id, unit, iteration_number):
-        """Admit one unit as a canonical Scheduler run. Returns True if admitted."""
+        """Admit one unit as a canonical Scheduler run. Returns True if admitted.
+
+        The iteration record is keyed by the node's full dotted loop path;
+        the payload iteration reported to the model is the innermost loop
+        counter (1 outside any loop), preserving the single-loop contract."""
         nodes = self._nodes_by_id(doc)
         node = nodes[nid]
         state = doc["execution"][nid]
+        owners = self._body_of(doc).get(nid, ())
+        iteration_number = doc["execution"][owners[-1]]["iteration"] if owners else 1
         iteration = state["iterations"].setdefault(
-            str(iteration_number), self._fresh_iteration(node)
+            self._iter_key(doc, nid), self._fresh_iteration(node)
         )
         slot = iteration if sub_id is None else iteration["workers"][sub_id]
         binding_key = f"node:{nid}" if sub_id is None else f"node:{nid}:worker:{sub_id}"
@@ -1191,7 +1249,7 @@ class Procedure:
             attempt_number = len(slot["attempts"]) + 1
             key = (
                 f"procedure:{doc['id']}:{binding_key}:r{doc['revisions'][-1]['revision']}"
-                f":i{iteration_number}:a{attempt_number}"
+                f":i{self._iter_key(doc, nid)}:a{attempt_number}"
             )
             reused = None
         # Reconcile a lost admission acknowledgement by exact idempotency key:
@@ -1501,15 +1559,16 @@ class Procedure:
         if state["state"] in TERMINAL_NODE:
             return False
         if state["state"] == "pending":
-            # Entry gate: every outside-body dependency must be complete.
+            # Entry gate: every dependency outside this repeat's direct body
+            # must be complete.
             for dep in node["depends_on"]:
-                if dep in body_of:
+                if dep in node["body"]:
                     continue
                 if not self._is_completed(doc, dep, body_of, for_node=node["id"]):
                     return False
                 # find blocked outside dep -> propagate below in dispatch loop
             for dep in node["depends_on"]:
-                if dep in body_of:
+                if dep in node["body"]:
                     continue
                 if self._node_iteration_state(doc, dep) in ("blocked", "failed", "blocked_review", "review_failed"):
                     iteration = self._iteration(doc, node["id"])
@@ -1593,25 +1652,35 @@ class Procedure:
             state["state"] = "blocked"
             return True
         # Advance to the next iteration. Prior iteration evidence is retained
-        # under its own iteration record; body nodes start fresh units.
+        # under its own dotted iteration record; body nodes start fresh units.
+        # A nested repeat member restarts its own loop from iteration 1
+        # (recursively) for the new outer pass.
         state["iteration"] = current + 1
         loop["iteration"] = current + 1
-        for member in node["body"]:
-            mstate = doc["execution"][member]
+
+        def reset_member(member_id):
+            mstate = doc["execution"][member_id]
             adopted = mstate.get("pending_definition")
+            member_node = self._nodes_by_id(doc)[member_id]
             if adopted is not None:
-                nodes = self._nodes_by_id(doc)
-                nodes[member] = adopted
+                member_node = adopted
                 doc["graph"]["nodes"] = [
-                    adopted if n["id"] == member else n for n in doc["graph"]["nodes"]
+                    adopted if n["id"] == member_id else n for n in doc["graph"]["nodes"]
                 ]
                 mstate["pending_definition"] = None
                 mstate["definition_sha256"] = _node_hash(adopted)
-            mstate["iteration"] = current + 1
-            mstate["iterations"][str(current + 1)] = self._fresh_iteration(
-                self._nodes_by_id(doc)[member]
-            )
             mstate["state"] = "pending"
+            # Materialize the fresh record for the new dotted key so mirrors
+            # and dispatch see the new pass immediately.
+            mstate["iterations"][self._iter_key(doc, member_id)] = self._fresh_iteration(member_node)
+            if member_node["kind"] == "repeat":
+                mstate["iteration"] = 1
+                mstate["loop"] = None
+                for child in member_node["body"]:
+                    reset_member(child)
+
+        for member in node["body"]:
+            reset_member(member)
         iteration["state"] = "running"
         return True
 
@@ -1739,9 +1808,10 @@ class Procedure:
             if self._is_completed(doc, dep, body_of, for_node=node["id"]):
                 continue
             dep_state = self._node_iteration_state(doc, dep)
-            owner = body_of.get(dep)
-            if owner and body_of.get(node["id"]) != owner and self._node_iteration_state(doc, owner) == "blocked":
-                return False, f"dependency '{dep}' is blocked inside repeat '{owner}'"
+            for_owners = body_of.get(node["id"], ())
+            for owner in body_of.get(dep, ()):
+                if owner not in for_owners and self._node_iteration_state(doc, owner) == "blocked":
+                    return False, f"dependency '{dep}' is blocked inside repeat '{owner}'"
             if dep_state in ("blocked", "failed", "blocked_review", "review_failed"):
                 return False, f"dependency '{dep}' did not complete ({dep_state})"
             return False, None
@@ -1763,13 +1833,11 @@ class Procedure:
                 continue
             if node["kind"] == "repeat":
                 continue
-            # Body members dispatch only while their repeat loop is running
-            # in the same iteration.
-            owner = body_of.get(nid)
-            if owner:
-                owner_state = doc["execution"][owner]
-                if owner_state["state"] != "running" or owner_state["iteration"] != state["iteration"]:
-                    continue
+            # Body members dispatch only while every owning repeat loop is
+            # running (their dotted iteration key derives from those counters).
+            owners = body_of.get(nid, ())
+            if owners and any(doc["execution"][owner]["state"] != "running" for owner in owners):
+                continue
             ready, blocked = self._deps_ready(doc, node, body_of)
             if blocked:
                 iteration = self._iteration(doc, nid)
@@ -1833,8 +1901,7 @@ class Procedure:
             if nid not in nodes:
                 continue
             if nid in body_of:
-                owner_state = doc["execution"][body_of[nid]]
-                if owner_state["state"] == "running":
+                if any(doc["execution"][owner]["state"] == "running" for owner in body_of[nid]):
                     states.append("running")
                 else:
                     states.append(state["state"])
@@ -1932,10 +1999,10 @@ class Procedure:
             # Explicit resume re-opens blocked/failed (never completed or
             # review-blocked) units for re-evaluation. Attempt history and
             # evidence are retained; Scheduler runs resume at saved steps.
-            for state in doc["execution"].values():
+            for nid, state in doc["execution"].items():
                 if state["state"] in ("blocked", "failed", "review_failed"):
                     state["state"] = "pending"
-                    iteration = state["iterations"][str(state["iteration"])]
+                    iteration = self._iteration(doc, nid)
                     iteration["state"] = "pending"
                     iteration.pop("reason", None)
             self._save(doc)
@@ -1980,7 +2047,7 @@ class Procedure:
             node = nodes.get(nid)
             if node is None:
                 continue
-            iteration = state["iterations"].get(str(state["iteration"]), {})
+            iteration = state["iterations"].get(self._iter_key(doc, nid), {})
             attempts = list(iteration.get("attempts", []))
             workers = {}
             for sub_id, slot in iteration.get("workers", {}).items():
