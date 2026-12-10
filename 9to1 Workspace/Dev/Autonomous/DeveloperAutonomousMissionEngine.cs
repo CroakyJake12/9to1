@@ -188,7 +188,9 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
                 task.CurrentRevision ?? task.BaseRevision, cancellationToken).ConfigureAwait(false);
             var integrationHead = await DeveloperAutonomousWorkspaceTools.RunGitAsync(saved.RepositoryRoot,
                 ["rev-parse", "--verify", "refs/heads/" + saved.IntegrationBranch + "^{commit}"], 30, cancellationToken).ConfigureAwait(false);
-            if (integrationHead != saved.CurrentRevision)
+            var expectedIntegrationHead = await DeveloperAutonomousWorkspaceTools.RunGitAsync(saved.RepositoryRoot,
+                ["rev-parse", "--verify", saved.CurrentRevision + "^{commit}"], 30, cancellationToken).ConfigureAwait(false);
+            if (integrationHead != expectedIntegrationHead)
                 throw new InvalidOperationException("The retained integration branch changed after the reviewed mission revision.");
             var diff = await DeveloperAutonomousWorkspaceTools.CaptureDiffAsync(worktree, cancellationToken).ConfigureAwait(false);
             if (diff.DiffSha256 != request.ExpectedDiffSha256)
@@ -345,7 +347,8 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
         }
 
         var baseRev = !string.IsNullOrWhiteSpace(_options.BaseRevision)
-            ? _options.BaseRevision
+            ? await DeveloperAutonomousWorkspaceTools.RunGitAsync(repoRoot,
+                ["rev-parse", "--verify", _options.BaseRevision + "^{commit}"], 30, cancellationToken).ConfigureAwait(false)
             : await DeveloperAutonomousWorkspaceTools.ResolveHeadRevisionAsync(repoRoot, cancellationToken).ConfigureAwait(false);
 
         var missionId = "m-" + DateTimeOffset.UtcNow.ToString("yyyyMMddHHmmss") + "-" + Guid.NewGuid().ToString("N")[..6];
