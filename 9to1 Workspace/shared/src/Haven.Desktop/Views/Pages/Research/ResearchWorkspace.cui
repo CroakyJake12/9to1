@@ -51,11 +51,11 @@
             <Container Type="Vertical Stack" CellGap="14" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="17" accessible-name="Review research plan">
               <Text Text="{Binding research.title}" FontSize="20" FontRole="SectionTitle" TextWrapping="Wrap" />
               <Text Text="{Binding research.reviewSteps}" TextWrapping="Wrap" />
-              <Container Type="Grid" ColumnSizes="Auto 1fr" CellGap="10">
-                <Text Text="Budget" FontWeight="650" /><Text Grid.Column="1" Text="{Binding research.reviewBudget}" TextWrapping="Wrap" />
-                <Text Text="Deliverable" FontWeight="650" /><Text Grid.Column="1" Text="{Binding research.reviewDeliverable}" TextWrapping="Wrap" />
-                <Text Text="Sources" FontWeight="650" /><Text Grid.Column="1" Text="{Binding research.reviewSources}" TextWrapping="Wrap" />
-                <Text Text="Plan" FontWeight="650" /><Text Grid.Column="1" Text="{Binding research.reviewRevision}" TextWrapping="Wrap" />
+              <Container Type="Vertical Stack" CellGap="6">
+                <Container Type="Wrap" CellGap="8"><Text Text="Budget" FontWeight="650" /><Text Text="{Binding research.reviewBudget}" TextWrapping="Wrap" /></Container>
+                <Container Type="Wrap" CellGap="8"><Text Text="Deliverable" FontWeight="650" /><Text Text="{Binding research.reviewDeliverable}" TextWrapping="Wrap" /></Container>
+                <Container Type="Wrap" CellGap="8"><Text Text="Sources" FontWeight="650" /><Text Text="{Binding research.reviewSources}" TextWrapping="Wrap" /></Container>
+                <Container Type="Wrap" CellGap="8"><Text Text="Plan" FontWeight="650" /><Text Text="{Binding research.reviewRevision}" TextWrapping="Wrap" /></Container>
               </Container>
               <Text Text="Starting runs only with the choices above. If the research runtime is unavailable, the plan stays saved and nothing is labelled started or completed." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
               <Container Type="Wrap" CellGap="8">
