@@ -1,3 +1,4 @@
+using Haven.Core;
 using HavenOS.Home.Core;
 
 namespace HavenOS.Home;
@@ -9,6 +10,11 @@ public sealed partial class HomeModelPickerCuiSurface
     private bool _preparationWaiting;
     private bool _canStopPreparationWait;
     private string? _operationMessage;
+    // Requested reasoning scale (s4.C.b.i.9): 0-100 step 10, retained per role
+    // independently of the effective advertised level. Session retention on
+    // this surface; cross-restart persistence stays with the route/profile
+    // owners that already store the effective SelectedReasoningId.
+    private readonly Dictionary<string, int> _requestedReasoningByRole = new(StringComparer.Ordinal);
 
     public bool TryGetReasoningSelection(double value, out HomeModelPickerReasoningLevelSelection? selection)
     {
@@ -16,11 +22,22 @@ public sealed partial class HomeModelPickerCuiSurface
         if (!double.IsFinite(value) || _preparationWaiting || State.IsBusy ||
             State.HasUnsavedChanges || State.RouteRefreshRequired || State.PendingAuditRequestId is not null) return false;
         var choices = CompactReasoningChoices;
-        var ordinal = (int)Math.Round(value);
-        if (ordinal < 0 || ordinal >= choices.Count) return false;
+        var requested = ReasoningScale.SnapRequestedPercentage((int)Math.Round(value));
+        if (!ReasoningScale.TryMapRequestedToEffectiveOrdinal(requested, choices.Count, out var ordinal)) return false;
+        _requestedReasoningByRole[CompactRole] = requested;
         if (choices[ordinal].IsSelected) return true;
         return choices[ordinal].TryGetValue("Selection", out var row) &&
             (selection = row as HomeModelPickerReasoningLevelSelection) is not null;
+    }
+
+    private int RequestedReasoningForCurrentRole()
+    {
+        if (_requestedReasoningByRole.TryGetValue(CompactRole, out var stored)) return stored;
+        var choices = CompactReasoningChoices;
+        if (choices.Count <= 1) return ReasoningScale.RequestedMinimumPercentage;
+        var effective = Math.Max(0, choices.ToList().FindIndex(choice => choice.IsSelected));
+        return ReasoningScale.SnapRequestedPercentage(
+            (int)Math.Round(100.0 * effective / (choices.Count - 1)));
     }
 
     public bool SetModelQuery(string? query)
@@ -83,9 +100,10 @@ public sealed partial class HomeModelPickerCuiSurface
         switch (path)
         {
             case "CompactModelQuery": value = _modelQuery; return true;
-            case "CompactReasoningMaximum": value = Math.Max(0, CompactReasoningChoices.Count - 1); return true;
+            case "CompactReasoningMaximum":
+                value = CompactReasoningChoices.Count > 0 ? ReasoningScale.RequestedMaximumPercentage : 0; return true;
             case "CompactReasoningOrdinal":
-                value = Math.Max(0, CompactReasoningChoices.ToList().FindIndex(choice => choice.IsSelected)); return true;
+                value = RequestedReasoningForCurrentRole(); return true;
             case "CompactModelsEmpty":
                 value = _catalogueObserved && CompactCatalogueRows().Length == 0; return true;
             case "CompactModelsEmptyMessage":

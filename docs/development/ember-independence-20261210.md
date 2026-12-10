@@ -485,6 +485,21 @@ exhausted-then-skip with protected resident recorded, non-VRAM failures never
 defer — `test_procedure` now 16/16. Full s13.C.13 arbitration with actual
 eviction/restore still needs the GPU/Volta owner's residency machinery.
 
+**Picker requested-reasoning wiring (s4.C.b.i.9):** the compact (and settings)
+slider now uses the requested 0–100 step-10 scale: `CompactReasoningMaximum`
+is 100, tick/small/large change are 10, Quick/Deep captions sit under the
+compact slider, `TryGetReasoningSelection` snaps via
+`ReasoningScale.SnapRequestedPercentage` and maps to the effective advertised
+ordinal via `TryMapRequestedToEffectiveOrdinal` (unavailable when no level is
+advertised; one level fixed), and the requested value is retained per role on
+the surface (`_requestedReasoningByRole`, seeded from the effective level).
+Mounted test `Compact_picker_reasoning_slider_uses_requested_scale_with_per_role_retention`
+failed before (maximum was the ordinal count-1) and passes after; all 81
+HomeModelPicker tests pass guarded. Boundary: retention is session-level on
+the picker surface; cross-restart requested persistence would need a profile
+field owned by the Home/Dulche profile lane (effective selection already
+persists via the existing route commit).
+
 ## Live third-party / other-lane state (read-only, this session)
 
 - Recent branch tips after `fe6662af2` include Elliot Stacks work

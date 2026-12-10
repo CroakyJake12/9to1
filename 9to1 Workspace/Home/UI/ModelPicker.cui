@@ -107,9 +107,13 @@
               <If condition="{Binding HasCompactReasoningChoices}">
                 <Input id="compact-model-reasoning-slider" Type="Slider" Minimum="0"
                        Maximum="{Binding CompactReasoningMaximum}" Value="{Binding CompactReasoningOrdinal, Mode=TwoWay}"
-                       TickFrequency="1" IsSnapToTickEnabled="true" SmallChange="1" LargeChange="1"
-                       AccessibleName="Reasoning effort" AccessibleDescription="Select an advertised reasoning level."
+                       TickFrequency="10" IsSnapToTickEnabled="true" SmallChange="10" LargeChange="10"
+                       AccessibleName="Reasoning effort" AccessibleDescription="Requested reasoning from Quick to Deep. The effective supported level is shown beside the slider."
                        IsEnabled="{Binding CanCommitReasoningLevel, fallback=false}" MinHeight="44" Height="44" HorizontalAlignment="Stretch" />
+                <Container Type="Grid" ColumnSizes="1fr Auto">
+                  <Text Text="Quick" FontSize="11" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Text Column="1" Text="Deep" FontSize="11" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" />
+                </Container>
                 <Container Type="Wrap" CellGap="4">
                   <Repeat Source="{Binding CompactReasoningChoices}" As="choice" Key="{Binding choice.Identity}" Panel="Wrap">
                     <Button Action="SelectReasoningLevel" Content="{Binding choice.Label}"
@@ -338,8 +342,8 @@
                     <If condition="{Binding HasCompactReasoningChoices}">
                       <Input id="settings-model-reasoning-slider" Type="Slider" Minimum="0"
                              Maximum="{Binding CompactReasoningMaximum}" Value="{Binding CompactReasoningOrdinal, Mode=TwoWay}"
-                             TickFrequency="1" IsSnapToTickEnabled="true" SmallChange="1" LargeChange="1"
-                             AccessibleName="Reasoning effort" AccessibleDescription="Select an advertised reasoning level."
+                             TickFrequency="10" IsSnapToTickEnabled="true" SmallChange="10" LargeChange="10"
+                             AccessibleName="Reasoning effort" AccessibleDescription="Requested reasoning from Quick to Deep. The effective supported level is shown beside the slider."
                              IsEnabled="{Binding CanCommitReasoningLevel, fallback=false}" MinHeight="44" Height="44" HorizontalAlignment="Stretch" />
                       <Container Type="Wrap" CellGap="4">
                         <Repeat Source="{Binding CompactReasoningChoices}" As="choice" Key="{Binding choice.Identity}" Panel="Wrap">
