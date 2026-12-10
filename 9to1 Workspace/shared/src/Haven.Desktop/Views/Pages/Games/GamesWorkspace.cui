@@ -232,6 +232,9 @@
                         <Button id="games-fit-scene" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Editor camera: frame selection or scene (F)" AccessibleName="Frame the selected object, or the whole scene when nothing is selected">
                         <Image Source="icon:fit" Width="16" Height="16" id="games-auto-138" />
                         </Button>
+                        <Button id="games-camera-settings" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Editor camera settings" AccessibleName="Open editor camera settings">
+                          <Image Source="icon:sliders" Width="16" Height="16" />
+                        </Button>
                         <Button id="games-zoom-out" Width="26" Height="26" MinWidth="26" MinHeight="26" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="5" Tooltip="Zoom out" AccessibleName="Zoom the viewport out" IsVisible="{Binding Games.EngineTwoD}">
                         <Image Source="icon:zoom-out" Width="14" Height="14" id="games-auto-197" />
                         </Button>

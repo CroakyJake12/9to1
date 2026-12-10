@@ -37,7 +37,8 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         bool? AssetDrawer = null, bool? TreePinned = null, string? TreeSide = null,
         bool? SnapMoveEnabled = null, double? SnapMoveIncrement = null,
         bool? SnapRotateEnabled = null, double? SnapRotateIncrement = null,
-        bool? SnapScaleEnabled = null, double? SnapScaleIncrement = null);
+        bool? SnapScaleEnabled = null, double? SnapScaleIncrement = null,
+        double? CameraSpeed = null, double? CameraFieldOfViewDegrees = null);
     private readonly IGodotProjectWorkspace _workspace;
     private readonly GodotProcessRunner _runner;
     private readonly string _statePath;

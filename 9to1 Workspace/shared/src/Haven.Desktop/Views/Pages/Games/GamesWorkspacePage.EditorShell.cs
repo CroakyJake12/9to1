@@ -1171,7 +1171,8 @@ internal sealed partial class GamesWorkspacePage
             TreePinned = _treePinned, TreeSide = _treeSide,
             SnapMoveEnabled = _sceneViewport.SnapSettings.MoveEnabled, SnapMoveIncrement = _sceneViewport.SnapSettings.MoveIncrement,
             SnapRotateEnabled = _sceneViewport.SnapSettings.RotateEnabled, SnapRotateIncrement = _sceneViewport.SnapSettings.RotateIncrement,
-            SnapScaleEnabled = _sceneViewport.SnapSettings.ScaleEnabled, SnapScaleIncrement = _sceneViewport.SnapSettings.ScaleIncrement
+            SnapScaleEnabled = _sceneViewport.SnapSettings.ScaleEnabled, SnapScaleIncrement = _sceneViewport.SnapSettings.ScaleIncrement,
+            CameraSpeed = _sceneViewport.CameraSpeed, CameraFieldOfViewDegrees = _sceneViewport.FieldOfViewDegrees
         };
         _layoutSaveTimer.Stop(); _layoutSaveTimer.Start();
     }
@@ -1187,6 +1188,8 @@ internal sealed partial class GamesWorkspacePage
             _showAssetDrawer = _preferences.AssetDrawer ?? _showAssetDrawer;
             _treePinned = _preferences.TreePinned ?? _treePinned;
             _treeSide = _preferences.TreeSide is "right" ? "right" : "left";
+            if (_preferences.CameraSpeed is { } cameraSpeed) _sceneViewport.CameraSpeed = cameraSpeed;
+            if (_preferences.CameraFieldOfViewDegrees is { } cameraFov) _sceneViewport.FieldOfViewDegrees = cameraFov;
             _sceneViewport.SnapSettings.Restore(_preferences.SnapMoveEnabled, _preferences.SnapMoveIncrement,
                 _preferences.SnapRotateEnabled, _preferences.SnapRotateIncrement,
                 _preferences.SnapScaleEnabled, _preferences.SnapScaleIncrement);

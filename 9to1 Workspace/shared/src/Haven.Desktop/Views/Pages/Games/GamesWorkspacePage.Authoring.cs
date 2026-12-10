@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
+using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
@@ -132,7 +133,7 @@ internal sealed partial class GamesWorkspacePage
      "apply-property", "entity-source", "apply-viewport", "run-engine", "add-component", "assign-asset", "attach-script",
      "source-pane", "toggle-outliner", "toggle-details", "selected-properties", "toggle-output", "viewport-maximise",
      "projection-perspective", "projection-orthographic", "apply-level-lighting", "setup-level-runtime", "mark-level", "snap-toggle",
-     "entity-properties", "entity-copy", "entity-delete", "entity-overflow"];
+     "entity-properties", "entity-copy", "entity-delete", "entity-overflow", "camera-settings"];
 
     private string _snapStatus = "";
     private GamesSceneTool _snapShownTool;
@@ -214,6 +215,115 @@ internal sealed partial class GamesWorkspacePage
         menu.Items.Add(rename);
         menu.Items.Add(source);
         menu.Open(anchorControl);
+    }
+
+    private Popup? _cameraPopup;
+
+    /// <summary>Editor-camera settings (Games V3.1 §10): movement speed,
+    /// perspective field of view, attach-to-entity follow and reset.
+    /// Speed/FOV persist in Games editor preferences; attaching never
+    /// modifies a gameplay camera.</summary>
+    private void ShowCameraSettingsPopup()
+    {
+        if (!_controls.TryGetValue("camera-settings", out var anchor) || anchor is not Control anchorControl) return;
+        _cameraPopup?.IsOpen = false;
+        var panel = new StackPanel { Spacing = 8, MinWidth = 240 };
+        panel.Children.Add(new TextBlock { Text = "Editor camera", FontSize = 15, FontWeight = FontWeight.SemiBold });
+        var speedLabel = new TextBlock { Text = $"Movement speed {_sceneViewport.CameraSpeed:0.0}" };
+        var speed = new Slider
+        {
+            Minimum = 0.1, Maximum = 5, TickFrequency = 0.1, SmallChange = 0.1, LargeChange = 0.5,
+            Value = _sceneViewport.CameraSpeed, Width = 220
+        };
+        AutomationProperties.SetName(speed, "Editor camera movement speed");
+        speed.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == Slider.ValueProperty)
+            {
+                _sceneViewport.CameraSpeed = speed.Value;
+                speedLabel.Text = $"Movement speed {speed.Value:0.0}";
+                PersistLayoutPreference();
+            }
+        };
+        panel.Children.Add(speedLabel);
+        panel.Children.Add(speed);
+        var fovLabel = new TextBlock { Text = $"Field of view {_sceneViewport.FieldOfViewDegrees:0}°" };
+        var fov = new Slider
+        {
+            Minimum = 10, Maximum = 120, TickFrequency = 1, SmallChange = 1, LargeChange = 5,
+            Value = _sceneViewport.FieldOfViewDegrees, Width = 220,
+            IsVisible = _sceneViewport.ViewKind == GamesSceneViewKind.Perspective3D
+        };
+        AutomationProperties.SetName(fov, "Editor camera field of view");
+        fov.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == Slider.ValueProperty)
+            {
+                _sceneViewport.FieldOfViewDegrees = fov.Value;
+                fovLabel.Text = $"Field of view {fov.Value:0}°";
+                PersistLayoutPreference();
+            }
+        };
+        panel.Children.Add(fovLabel);
+        panel.Children.Add(fov);
+        var paths = (_sceneDocument?.Nodes ?? []).Select(node => node.NodePath).Distinct(StringComparer.Ordinal).ToArray();
+        var attachBox = new ComboBox { Width = 220, PlaceholderText = "Attach camera to entity" };
+        AutomationProperties.SetName(attachBox, "Entity for editor camera attachment");
+        foreach (var path in paths)
+        {
+            var node = _sceneDocument!.Nodes.First(candidate => candidate.NodePath == path);
+            attachBox.Items.Add($"{node.Name} ({path})");
+        }
+        panel.Children.Add(attachBox);
+        var attachRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        var attach = new Button { Content = "Attach camera", MinHeight = 32 };
+        AutomationProperties.SetName(attach, "Attach editor camera to the selected entity");
+        attach.Click += (_, _) =>
+        {
+            if (attachBox.SelectedIndex >= 0 && attachBox.SelectedIndex < paths.Length)
+            {
+                _sceneViewport.FollowNodePath = paths[attachBox.SelectedIndex];
+                _sceneViewport.RaiseViewChanged();
+            }
+        };
+        var detach = new Button { Content = "Detach", MinHeight = 32, IsVisible = _sceneViewport.FollowNodePath is not null };
+        AutomationProperties.SetName(detach, "Detach editor camera from its entity");
+        detach.Click += (_, _) =>
+        {
+            _sceneViewport.FollowNodePath = null;
+            detach.IsVisible = false;
+            _sceneViewport.RaiseViewChanged();
+        };
+        attachRow.Children.Add(attach);
+        attachRow.Children.Add(detach);
+        panel.Children.Add(attachRow);
+        var reset = new Button { Content = "Reset camera", MinHeight = 32, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left };
+        AutomationProperties.SetName(reset, "Reset editor camera");
+        reset.Click += (_, _) =>
+        {
+            _sceneViewport.ResetCamera();
+            speed.Value = _sceneViewport.CameraSpeed;
+            fov.Value = _sceneViewport.FieldOfViewDegrees;
+            detach.IsVisible = false;
+            PersistLayoutPreference();
+        };
+        panel.Children.Add(reset);
+        var border = new Border
+        {
+            Padding = new Thickness(14),
+            CornerRadius = new CornerRadius(10),
+            Child = panel
+        };
+        if (this.TryFindResource("CuiPanelBrush", out var brush) && brush is IBrush panelBrush)
+            border.Background = panelBrush;
+        _cameraPopup = new Popup
+        {
+            PlacementTarget = anchorControl,
+            Placement = PlacementMode.Bottom,
+            IsLightDismissEnabled = true,
+            Child = border
+        };
+        _cameraPopup.Open();
     }
 
     private void CommitSnapIncrement()
@@ -796,6 +906,8 @@ internal sealed partial class GamesWorkspacePage
                 await ActAsync("delete-scene-leaf"); break;
             case "entity-overflow":
                 ShowEntityOverflowMenu(); break;
+            case "camera-settings":
+                ShowCameraSettingsPopup(); break;
             case "snap-toggle":
             {
                 var snap = _sceneViewport.SnapSettings;

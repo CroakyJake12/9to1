@@ -187,6 +187,38 @@ internal sealed class GamesSceneViewport : Control
     /// configuration is enabled; the axis constraint applies before quantising.</summary>
     public GamesSnapSettings SnapSettings { get; set; } = new();
 
+    /// <summary>Editor-camera movement speed multiplier for pan/orbit drags
+    /// (Games V3.1 §10). Stored separately from gameplay camera state.</summary>
+    public double CameraSpeed
+    {
+        get => _cameraSpeed;
+        set => _cameraSpeed = double.IsFinite(value) ? Math.Clamp(value, 0.1, 5) : 1;
+    }
+    private double _cameraSpeed = 1;
+
+    /// <summary>Perspective editor-camera field of view in degrees.
+    /// Ignored by orthographic/2D projections.</summary>
+    public double FieldOfViewDegrees
+    {
+        get => _fieldOfViewDegrees;
+        set => _fieldOfViewDegrees = double.IsFinite(value) ? Math.Clamp(value, 10, 120) : 45;
+    }
+    private double _fieldOfViewDegrees = 45;
+
+    /// <summary>Entity the editor camera follows (attachment), or null.
+    /// Following never modifies any gameplay camera.</summary>
+    public string? FollowNodePath { get; set; }
+
+    public void ResetCamera()
+    {
+        CancelDrag();
+        _pan = default; _yaw = 0.65; _pitch = 0.55;
+        _cameraSpeed = 1; _fieldOfViewDegrees = 45; FollowNodePath = null;
+        FitToSceneCore();
+        InvalidateVisual();
+        RaiseViewChanged();
+    }
+
     public bool ShowHudOverlay
     {
         get => _showHudOverlay;
@@ -211,7 +243,7 @@ internal sealed class GamesSceneViewport : Control
     /// <summary>Raised when camera, selection or bounds change so hosts can
     /// reposition selection-anchored overlays (entity toolbar).</summary>
     internal event EventHandler? ViewChanged;
-    private void RaiseViewChanged() => ViewChanged?.Invoke(this, EventArgs.Empty);
+    internal void RaiseViewChanged() => ViewChanged?.Invoke(this, EventArgs.Empty);
     public event EventHandler<GamesViewportTransformEventArgs>? TransformProposed;
 
     /// <summary>Explicit selection from a pointer/keyboard/hierarchy action. Assigning
@@ -247,7 +279,7 @@ internal sealed class GamesSceneViewport : Control
             _target = (min + max) / 2;
             var size = max - min;
             var radius = Math.Max(0.5, size.Length() / 2d);
-            _distance = Math.Clamp(radius / Math.Sin(FieldOfView / 2) * 1.35, 0.1, 1e10);
+            _distance = Math.Clamp(radius / Math.Sin(FieldOfViewDegrees * Math.PI / 360) * 1.35, 0.1, 1e10);
             var vertical = IsCanvas2D ? size.Y : size.Z;
             _pixelsPerUnit = Math.Clamp(Math.Min(area.Width / Math.Max(1, size.X * 1.4),
                 area.Height / Math.Max(1, vertical * 1.4)), 0.0000001, 10000);
@@ -290,6 +322,8 @@ internal sealed class GamesSceneViewport : Control
         // Rendering may calculate its initial camera, but must never invalidate
         // another render or change pointer capture from inside the render pass.
         if (_needsFit) FitToSceneCore();
+        if (FollowNodePath is { } follow && _nodes.FirstOrDefault(n => n.NodePath == follow) is { } followed)
+            _target = followed.WorldPosition;
         UpdateProjection();
     }
 
@@ -307,7 +341,7 @@ internal sealed class GamesSceneViewport : Control
         var projection = _orthographic && ViewKind == GamesSceneViewKind.Perspective3D
             ? Matrix4x4.CreateOrthographic((float)Math.Max(0.01, _distance * 0.9),
                 (float)Math.Max(0.01, _distance * 0.9 / aspect), near, far)
-            : Matrix4x4.CreatePerspectiveFieldOfView((float)FieldOfView, aspect, near, far);
+            : Matrix4x4.CreatePerspectiveFieldOfView((float)(FieldOfViewDegrees * Math.PI / 180), aspect, near, far);
         _viewProjection = Matrix4x4.CreateLookAt(camera, _target, Vector3.UnitY) * projection;
     }
 
@@ -762,9 +796,9 @@ internal sealed class GamesSceneViewport : Control
         base.OnPointerMoved(e);
         if (_drag == DragKind.None || _pointer != e.Pointer) return;
         var point = e.GetPosition(this); var delta = point - _lastPointer; _lastPointer = point;
-        if (_drag == DragKind.Pan) _pan += delta;
+        if (_drag == DragKind.Pan) _pan += new Vector(delta.X * CameraSpeed, delta.Y * CameraSpeed);
         else if (_drag == DragKind.Orbit)
-        { _yaw -= delta.X / 180; _pitch = Math.Clamp(_pitch + delta.Y / 180, -1.45, 1.45); }
+        { _yaw -= delta.X * CameraSpeed / 180; _pitch = Math.Clamp(_pitch + delta.Y * CameraSpeed / 180, -1.45, 1.45); }
         else if (_dragNode is not null && new Vector(point.X - _dragStart.X, point.Y - _dragStart.Y).Length >= 3)
         {
             _proposal = _drag == DragKind.ResizeHud
@@ -855,7 +889,7 @@ internal sealed class GamesSceneViewport : Control
         if (ViewKind == GamesSceneViewKind.Perspective3D)
         {
             Project(node.WorldPosition, false, out _, out var depth);
-            var units = 2 * Math.Max(0.001, depth) * Math.Tan(FieldOfView / 2) / Math.Max(1, DrawingArea.Height);
+            var units = 2 * Math.Max(0.001, depth) * Math.Tan(FieldOfViewDegrees * Math.PI / 360) / Math.Max(1, DrawingArea.Height);
             return _cameraRight * (float)(delta.X * units) - _cameraUp * (float)(delta.Y * units);
         }
         return node.Is2D ? new((float)(delta.X / _pixelsPerUnit), (float)(delta.Y / _pixelsPerUnit), 0) :
