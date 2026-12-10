@@ -393,6 +393,31 @@ declared run target or saved stage. Updated checks: Functionality remains
 PARTIAL (edit/save verified; test execution NOT VERIFIED), Refinement
 improves (no fake-enabled run buttons), Separation/Authenticity PASS.
 
+### Declared run-target route (mounted proof + live gap)
+
+New mounted test `Manual_console_run_target_reviews_saves_then_runs_real_command`
+passes end-to-end against the genuine Home/Files fixture: New target →
+exact command/timeout → Review declaration → Save (no execution on save —
+artifact absent) → Run target with separate execution admission →
+`ProcessSucceeded`, ProcessOutput contains the command output, and the
+command's file artifact exists on disk. So the declared-target manual
+execution route itself works.
+
+The live candidate run of the saved `run` target
+(`/home/jacob/.dotnet/dotnet run`) still did not prove success ("No
+original process result…", retained causes not surfaced in the UI beyond
+that status line, no `bin/obj`). Discriminators not completed live:
+absolute-path executable parsing in `WorkspaceToolProcessRequestFactory`,
+PATH-less spawn environment, or physical outcome validation in the product
+composition vs the fixture rig. A second printf target creation attempt in
+the live UI was abandoned after synthetic-input navigation repeatedly
+landed in the stage editor (nothing was saved). Owner handoff: surface
+`OriginalErrors` text for manual runs in the Output panel (observability),
+and confirm the product-composition physical invocation path for declared
+targets against the fixture rig (Home/Files process owners). Seven checks:
+Functionality remains PARTIAL (declared route mounted-verified, live run
+unproven), Integration PARTIAL (Files publisher still missing).
+
 ## Live third-party / other-lane state (read-only, this session)
 
 - Recent branch tips after `fe6662af2` include Elliot Stacks work

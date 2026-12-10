@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Haven.Desktop.Services;
 using Haven.Desktop.Views.Pages.Development;
 using Xunit;
 
@@ -267,6 +268,57 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
         finally
         {
             if (window is not null) { window.Content = null; window.Close(); }
+            try { if (page is not null) await page.CloseAndDrainAsync(); }
+            finally { try { await f.Dev.CloseAndDrainAsync(); } finally { await reader.Lifetime.DisposeAsync(); } }
+        }
+    }
+
+    // Live-journey regression (2026-12-10): a declared manual console run
+    // target must review, save without executing, then run through its own
+    // Home execution admission and prove completion with real output and a
+    // real file artifact. The candidate journey reached the run approval
+    // but the manual Run did not prove success (no process result), while
+    // the explicit Terminal command is unavailable by design in manual pages.
+    [AvaloniaFact]
+    public async Task Manual_console_run_target_reviews_saves_then_runs_real_command()
+    {
+        Assert.SkipWhen(!OperatingSystem.IsLinux(), "The genuine Home/Files/kernel fixture requires Linux.");
+        var f = await Fixture.CreateAsync(); var reader = await ActualOptionalReaderFixture(true);
+        DeveloperProjectWorkbenchPage? page = null;
+        try
+        {
+            page = await ManualFileNavigationPage(f, reader, configureMetadata: true);
+            Assert.True(page.IsActionAvailable("dev.new-run-target"));
+            await page.DispatchAsync("dev.new-run-target", null, OriginalTestBodyToken);
+            Assert.True(page.TrySetValue("RunEditCommand", "printf 'native configured target'; printf ran > native-target.txt"));
+            Assert.True(page.TrySetValue("RunEditTimeout", "20"));
+            Assert.False(page.IsActionAvailable("dev.save-run-target"));
+            await page.DispatchAsync("dev.review-run-target", null, OriginalTestBodyToken);
+            Assert.True(page.IsActionAvailable("dev.save-run-target"));
+            var save = page.DispatchAsync("dev.save-run-target", null, OriginalTestBodyToken).AsTask();
+            await reader.AcceptRead(save); await save;
+            var saved = Assert.IsType<DeveloperRunConfigurationEditObservation>(
+                typeof(DeveloperProjectWorkbenchPage).GetProperty("OriginalRunConfigurationEdit")!.GetValue(page));
+            Assert.True(saved.OriginalStoreResult!.Succeeded, saved.OriginalStoreResult.Error?.Message);
+            Assert.Empty(saved.OriginalErrors);
+            var current = saved.OriginalStoreResult.Value!.Project;
+            Assert.False(File.Exists(Path.Combine(current.Root.Location, "native-target.txt")),
+                "Saving a declaration must not execute it.");
+            Assert.True(page.IsActionAvailable("dev.run-selected-target"));
+            var run = page.DispatchAsync("dev.run-selected-target", null, OriginalTestBodyToken).AsTask();
+            await reader.AcceptRead(run); await reader.AcceptExecute(run); await run;
+            var observation = Assert.IsType<DeveloperManualProcessObservation>(
+                typeof(DeveloperProjectWorkbenchPage).GetProperty("OriginalManualRunObservation")!.GetValue(page));
+            Assert.True(observation.ProcessSucceeded,
+                string.Join(" | ", observation.OriginalErrors.Select(error => error.Message)));
+            Assert.True(page.TryGetValue("ProcessOutput", out var output));
+            Assert.Contains("native configured target", Assert.IsType<string>(output));
+            Assert.Equal("ran", await File.ReadAllTextAsync(
+                Path.Combine(current.Root.Location, "native-target.txt"), OriginalTestBodyToken));
+            Assert.Equal(0, f.Tools.ProcessCalls); Assert.Equal(0, f.Tools.WriteCalls);
+        }
+        finally
+        {
             try { if (page is not null) await page.CloseAndDrainAsync(); }
             finally { try { await f.Dev.CloseAndDrainAsync(); } finally { await reader.Lifetime.DisposeAsync(); } }
         }
