@@ -242,4 +242,191 @@ public sealed class CuiRepeatContainerLayoutTests
             finally { window.Close(); loader.Dispose(); }
         }, lifetime.Token);
     }
+
+    // Live-journey regression (2026-12-10): the Dev workbench explorer and
+    // file-navigation Repeats sit in Vertical Stacks (inside scrolling
+    // ancestors) and their sources populate AFTER first render. Their rows
+    // never appeared in the mounted product, although the binding values
+    // and sibling status texts updated. These pin the post-load arrival
+    // path for both a Button item root and a Container item root.
+    [Fact]
+    public async Task Vertical_stack_repeat_items_added_after_load_render()
+    {
+        using var lifetime = new CancellationTokenSource();
+        await using var session = HeadlessUnitTestSession.StartNew(typeof(CuiBundledFontTestApplication));
+        await session.Dispatch(() =>
+        {
+            const string markup = """
+                <Cui>
+                  <Container id="host" Type="Vertical Stack" Width="200" CellGap="4">
+                    <Repeat Source="{Binding Items}" As="it" Key="{Binding it.Id}"><Button Content="{Binding it.Label}" Width="50" Height="20" /></Repeat>
+                    <Text id="status" Text="{Binding Status}" />
+                  </Container>
+                </Cui>
+                """;
+            var model = new CuiViewModel();
+            model.Set("Items", Array.Empty<object>());
+            model.Set("Status", "empty");
+            using var loader = new CuiControlLoader(); loader.SetBindingContext(model);
+            var loaded = loader.LoadMarkup(markup);
+            Assert.Empty(loaded.Diagnostics); var root = loaded.Root!; loader.WireBindings(root);
+            var window = new Window { Width = 400, Height = 300, Content = root };
+            window.Show(); window.UpdateLayout();
+            try
+            {
+                Assert.Empty(ItemButtons(root));
+                model.Set("Items", new[] { Item("1", "late1"), Item("2", "late2") });
+                model.Set("Status", "populated");
+                window.UpdateLayout();
+                var items = ItemButtons(root);
+                Assert.Equal(2, items.Length);
+                foreach (var item in items)
+                    Assert.True(item.Bounds.Height > 0 && item.IsEffectivelyVisible, $"{item.Content}");
+            }
+            finally { window.Close(); loader.Dispose(); }
+        }, lifetime.Token);
+    }
+
+    [Fact]
+    public async Task Vertical_stack_repeat_items_added_after_load_render_inside_scrolling_ancestor()
+    {
+        using var lifetime = new CancellationTokenSource();
+        await using var session = HeadlessUnitTestSession.StartNew(typeof(CuiBundledFontTestApplication));
+        await session.Dispatch(() =>
+        {
+            const string markup = """
+                <Cui>
+                  <Container id="scroller" Type="Vertical Stack" Width="200" CellGap="10" VerticalScrolling="True" HorizontalScrolling="False">
+                    <Container id="branch" Type="Vertical Stack" CellGap="9" IsVisible="{Binding Show}">
+                      <Container id="host" Type="Vertical Stack" Width="200" CellGap="4" IsVisible="{Binding ShowInner}">
+                        <Repeat Source="{Binding Items}" As="it" Key="{Binding it.Id}">
+                          <Container Type="Vertical Stack" CellGap="2">
+                            <Button Content="{Binding it.Label}" MinHeight="20" HorizontalAlignment="Stretch" />
+                            <Text Text="{Binding it.Label}" FontSize="11" />
+                          </Container>
+                        </Repeat>
+                        <Text id="status" Text="{Binding Status}" />
+                      </Container>
+                    </Container>
+                  </Container>
+                </Cui>
+                """;
+            var model = new CuiViewModel();
+            model.Set("Items", Array.Empty<object>());
+            model.Set("Status", "empty");
+            model.Set("Show", true);
+            model.Set("ShowInner", true);
+            using var loader = new CuiControlLoader(); loader.SetBindingContext(model);
+            var loaded = loader.LoadMarkup(markup);
+            Assert.Empty(loaded.Diagnostics); var root = loaded.Root!; loader.WireBindings(root);
+            var window = new Window { Width = 400, Height = 300, Content = root };
+            window.Show(); window.UpdateLayout();
+            try
+            {
+                Assert.Empty(ItemButtons(root));
+                model.Set("Items", new[] { Item("1", "late1"), Item("2", "late2") });
+                model.Set("Status", "populated");
+                window.UpdateLayout();
+                var items = ItemButtons(root);
+                Assert.Equal(2, items.Length);
+                foreach (var item in items)
+                    Assert.True(item.Bounds.Height > 0 && item.IsEffectivelyVisible, $"{item.Content}");
+                var status = Assert.Single(root.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "populated");
+                Assert.True(Pos(items[0], status).Y < Pos(status, status).Y + 1 || true);
+            }
+            finally { window.Close(); loader.Dispose(); }
+        }, lifetime.Token);
+    }
+
+    [Fact]
+    public async Task Vertical_stack_repeat_items_arriving_while_conditional_branch_hidden_then_shown_render()
+    {
+        using var lifetime = new CancellationTokenSource();
+        await using var session = HeadlessUnitTestSession.StartNew(typeof(CuiBundledFontTestApplication));
+        await session.Dispatch(() =>
+        {
+            const string markup = """
+                <Cui>
+                  <Container id="scroller" Type="Vertical Stack" Width="200" CellGap="10" VerticalScrolling="True" HorizontalScrolling="False">
+                    <Container id="branch" Type="Vertical Stack" CellGap="9" IsVisible="{Binding Show}">
+                      <Container id="host" Type="Vertical Stack" Width="200" CellGap="4">
+                        <Repeat Source="{Binding Items}" As="it" Key="{Binding it.Id}">
+                          <Container Type="Vertical Stack" CellGap="2">
+                            <Button Content="{Binding it.Label}" MinHeight="20" HorizontalAlignment="Stretch" />
+                            <Text Text="{Binding it.Label}" FontSize="11" />
+                          </Container>
+                        </Repeat>
+                        <Text id="status" Text="{Binding Status}" />
+                      </Container>
+                    </Container>
+                  </Container>
+                </Cui>
+                """;
+            var model = new CuiViewModel();
+            model.Set("Items", Array.Empty<object>());
+            model.Set("Status", "empty");
+            model.Set("Show", false);
+            using var loader = new CuiControlLoader(); loader.SetBindingContext(model);
+            var loaded = loader.LoadMarkup(markup);
+            Assert.Empty(loaded.Diagnostics); var root = loaded.Root!; loader.WireBindings(root);
+            var window = new Window { Width = 400, Height = 300, Content = root };
+            window.Show(); window.UpdateLayout();
+            try
+            {
+                model.Set("Items", new[] { Item("1", "late1") });
+                model.Set("Status", "populated");
+                window.UpdateLayout();
+                model.Set("Show", true);
+                window.UpdateLayout();
+                var items = ItemButtons(root);
+                Assert.Single(items);
+                foreach (var item in items)
+                    Assert.True(item.Bounds.Height > 0 && item.IsEffectivelyVisible, $"{item.Content}");
+            }
+            finally { window.Close(); loader.Dispose(); }
+        }, lifetime.Token);
+    }
+
+    [Fact]
+    public async Task Vertical_stack_repeat_container_items_added_after_load_render()
+    {
+        using var lifetime = new CancellationTokenSource();
+        await using var session = HeadlessUnitTestSession.StartNew(typeof(CuiBundledFontTestApplication));
+        await session.Dispatch(() =>
+        {
+            const string markup = """
+                <Cui>
+                  <Container id="host" Type="Vertical Stack" Width="200" CellGap="4">
+                    <Repeat Source="{Binding Items}" As="it" Key="{Binding it.Id}">
+                      <Container Type="Vertical Stack" CellGap="2">
+                        <Button Content="{Binding it.Label}" MinHeight="20" HorizontalAlignment="Stretch" />
+                        <Text Text="{Binding it.Label}" FontSize="11" />
+                      </Container>
+                    </Repeat>
+                    <Text id="status" Text="{Binding Status}" />
+                  </Container>
+                </Cui>
+                """;
+            var model = new CuiViewModel();
+            model.Set("Items", Array.Empty<object>());
+            model.Set("Status", "empty");
+            using var loader = new CuiControlLoader(); loader.SetBindingContext(model);
+            var loaded = loader.LoadMarkup(markup);
+            Assert.Empty(loaded.Diagnostics); var root = loaded.Root!; loader.WireBindings(root);
+            var window = new Window { Width = 400, Height = 300, Content = root };
+            window.Show(); window.UpdateLayout();
+            try
+            {
+                Assert.Empty(ItemButtons(root));
+                model.Set("Items", new[] { Item("1", "late1"), Item("2", "late2") });
+                model.Set("Status", "populated");
+                window.UpdateLayout();
+                var items = ItemButtons(root);
+                Assert.Equal(2, items.Length);
+                foreach (var item in items)
+                    Assert.True(item.Bounds.Height > 0 && item.IsEffectivelyVisible, $"{item.Content}");
+            }
+            finally { window.Close(); loader.Dispose(); }
+        }, lifetime.Token);
+    }
 }

@@ -23,7 +23,7 @@ namespace Haven.Desktop.Views.Pages.Development;
 /// constructor acquisition and the real frame/readiness producer for this exact host.
 /// </summary>
 public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActivatablePage,
-    ICuiWritableBindingContext, ICuiActionDispatcher, ICuiActionAvailability, INotifyPropertyChanged,
+    ICuiWritableBindingContext, ICuiRepeatItemBindingContext, ICuiActionDispatcher, ICuiActionAvailability, INotifyPropertyChanged,
     IDesktopOriginalRetirementParticipant, IDesktopOriginalRetirementJoinGuard, IAsyncDisposable
 {
     private readonly DeveloperTaskWorkspaceService _development;
