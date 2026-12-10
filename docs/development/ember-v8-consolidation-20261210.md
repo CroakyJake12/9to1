@@ -152,6 +152,32 @@ Git/project actions; Collaborate/Version history/Comments surfaces were
 not found as distinct Build toolbar commands in the audit — NOT VERIFIED,
 tracked as remaining V4 gap (do not fabricate).
 
+## 8. Final integration and cleanup (2026-12-10)
+
+- Local main integrated: fast-forwarded `main` in
+  `/home/jacob/Documents/GitHub/9to1` to candidate tip (668 commits ahead
+  of origin/main). **No push** (not authorised). Rollback: reset local
+  main to `c60d8b75e` from bundle/candidate history; verified bundle in
+  §2 restores every ref.
+- Cleanup (safe-by-construction, git refusals respected):
+  - Ancestor pass: removed 73 merged branches + 32 clean worktrees.
+  - Patch-equivalence pass (`git cherry main <branch>` all `-`):
+    removed 132 proven-equivalent branches + 82 clean worktrees.
+  - Skipped (retained): 14 equivalent-but-blocked (dirty worktree or
+    submodule-containing worktree - git refuses removal), all
+    not-ancestor/unique branches (142), detached worktrees, dirty
+    worktrees, and excluded lanes (main, candidate, Ember 3 publisher,
+    paused independence checkpoint).
+  - Counts: local branches 365 -> 160; registered worktrees 389 -> 275.
+  - Reports: archive `inventory/cleanup-report.json`,
+    `inventory/cleanup-equivalence-report.json`,
+    `inventory/patch-equivalence.json`.
+- Remaining branches/worktrees are unresolved or active lanes by design
+  (unique patches, dirty/detached/submodule worktrees, Elliot
+  Git-association lane, repair escrow lines) - retained in place and in
+  the verified bundle. Deleting them needs per-lane reconciliation, not
+  bulk removal.
+
 ## 7. Verification evidence (append as runs complete)
 
 - Authority hashes: `sha256sum -c SHA256SUMS` in authority package — all OK
