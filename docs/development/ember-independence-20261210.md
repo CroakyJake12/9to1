@@ -247,6 +247,65 @@ remain with the Home/Haven lane per residual 1–2 below; C# Home-approved
 Basalt live selection and V100 remain gated on their owners. No GPU was
 used by this lane; no main/push/production change.
 
+## Live isolated-candidate journey (2026-12-10, from `9c54469e1`)
+
+An isolated candidate was built from this branch and driven through the
+actual Haven UI with real pointer/keyboard input (xdotool on the native
+display; screenshots under `/tmp/opencode/procedure-candidate/shot-*.png`,
+session-local evidence, not committed):
+
+- **Build:** guarded publish under `flock --close` + `guarded_lowmem_build.py`
+  (exit 0, 130 s, receipt `/tmp/opencode/procedure-candidate/publish.log.guard.json`),
+  self-contained linux-x64 to a fresh runtime dir, frozen read-only.
+  Source `9c54469e1`; `Haven` sha256 `87e38bef…2098d`, `Haven.dll` sha256
+  `fd6ff63a…ceba` (`runtime.sha256`). `live_preview.py prepare` was **not**
+  used: it requires a coordinator admission receipt the guard does not
+  supply, and no admission was manufactured. The candidate was launched
+  directly with an isolated profile (`HAVEN_DATA_DIR=/tmp/opencode/procedure-candidate/profile`,
+  `CUDA_VISIBLE_DEVICES=-1`), the repaired-launcher custody pattern.
+- **Environment finding:** under bare Xvfb (no WM) the native folder picker
+  never maps (its portal dialog opened on the host display instead); the
+  journey therefore ran on the real desktop display with the same isolated
+  profile. The first Xvfb instance's stale Home lease blocked a second
+  instance until its exact PID was terminated — recorded, scoped to our
+  own launched processes only.
+- **Journey (all steps through the UI):** Welcome → Continue locally → Apps
+  → Files → *Choose an empty folder* (native picker) →
+  `/tmp/opencode/procedure-candidate/workspace` registered (8 app folders
+  created, Files shows them Synced) → Build → New project: name
+  `DisposableJourney`, destination picker-chosen, template `C# Console` →
+  Create project → real Home permission requests accepted once each
+  (`dev.project.source.read`, `dev.project.setup.commit`, per-file reads;
+  permissions window showed 0 pending after each) → project registered and
+  opened, `App.csproj` + `Program.cs` written into the workspace →
+  Refresh project/Project files ("2 entries in this folder", "Project files
+  refreshed") → Search/Go-to-file `Program.cs` ("1 matches · page 1 of 1").
+- **Concrete blocker found in this candidate:** explorer and search-result
+  Repeat rows do not render (status texts update; row buttons are invisible
+  and absent from the keyboard tab order in both panels), and
+  Next-matching-file only re-triggers read approvals without opening the
+  document (`0 / 8 open documents` throughout). The edit → save → test
+  steps therefore could not be performed through the UI. Files also does
+  not surface the Build project folder in the workspace root (8 app
+  folders only, before and after refresh) — the Files→Stacks/Build
+  publisher joint remains Elliot-lane territory, now also observed live.
+
+Seven s2.A.xvi checks for this journey (agent self-review, not independent
+human acceptance): (1) Usability **FAIL** — setup/create flows discoverable,
+but opening a project file was not achievable; (2) Product Fit **FAIL** —
+creation conforms, the required edit workflow does not complete;
+(3) Functionality **FAIL** — real persistence for workspace/project/search,
+no edit/save/test; (4) Integration **FAIL** — Build↔Files-workspace
+prerequisite and Home permissions genuinely integrated, Files does not
+surface the Build project (publisher missing); (5) Separation/Authenticity
+**PASS** — honest refusals, real approvals and pending counts, no fake
+success states observed; (6) User Fit **FAIL** — a developer cannot close
+the edit/test loop in this candidate; (7) Refinement **FAIL** — generally
+coherent presentation, but invisible explorer/search rows are a visible
+functional defect. Stacks and Spaces were not exercised in this journey:
+Stacks still needs Elliot's publisher commits (coordination request
+above); Spaces was verified only to the extent of prior sessions.
+
 ## Live third-party / other-lane state (read-only, this session)
 
 - Recent branch tips after `fe6662af2` include Elliot Stacks work
