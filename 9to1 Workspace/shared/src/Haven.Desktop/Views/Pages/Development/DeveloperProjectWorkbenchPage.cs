@@ -440,9 +440,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             value = path switch
             {
                 "ProjectTitle" => _project.Project.Name,
-                "ProjectSummary" => _manual
-                    ? $"Workspace {_project.Reference.WorkspaceId:D} / revision {_project.Reference.WorkspaceRevision}\nProject {_project.Reference.ProjectId:D} / revision {_project.Reference.ProjectRevision}\nRoot {_project.Reference.RootId:D}; {_project.Root.EnvironmentId}\nRepository {_project.Repository?.CanonicalRepositoryId ?? "not configured"}\nManual open — no AI task or model. Reads and reviewed edits use the current Home permissions; process execution requires separate execution authority."
-                    : $"Workspace {_project.Reference.WorkspaceId:D} / revision {_project.Reference.WorkspaceRevision}\nProject {_project.Reference.ProjectId:D} / revision {_project.Reference.ProjectRevision}\nRoot {_project.Reference.RootId:D}; {_project.Root.EnvironmentId}\nRepository {_project.Repository?.CanonicalRepositoryId ?? "not configured"}\nTask {_taskId:D}; run {_runId:D}",
+                "ProjectSummary" => _project.Repository is { ProviderId: "git" } ? "Git connected" : "Git not connected",
                 "Files" => _files, "SourcePath" => _sourcePath, "SearchQuery" => _searchQuery, "SearchResults" => _searchResults,
                 "CanStructuredSearch" => !_pending && _manualReader is not null,
                 "CanSearchNextPage" => IsActionAvailable("dev.search-next-page"),

@@ -543,9 +543,11 @@
           </Container>
         </Container>
         <Container Type="Vertical Stack" id="dev-project-context" CellGap="18" Padding="24" IsVisible="{Binding LayoutProjectVisible}" VerticalScrolling="True" HorizontalScrolling="False" Background="{Resource CuiPanelBrush}">
-          <Text Text="Project and source control" FontSize="18" FontRole="SectionTitle" />
-          <Text text="{Binding ProjectSummary}" text-wrapping="Wrap" accessible-name="Existing project and task" foreground="{Resource CuiTextSoftBrush}" />
-          <Text text="{Binding ProjectSourceSummary}" text-wrapping="Wrap" accessible-name="Last captured saved source" foreground="{Resource CuiTextSoftBrush}" />
+          <Container Type="Vertical Stack" CellGap="4">
+            <Text Text="Project and source control" FontSize="18" FontRole="SectionTitle" TextWrapping="Wrap" />
+            <Text id="dev-project-summary-name" Text="{Binding ProjectTitle}" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <Text id="dev-project-summary-git" Text="{Binding ProjectSummary}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          </Container>
           <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding OffersOriginalGitEnrollment}">
             <Text text="Connect this project to the Git worktree already in its folder. This won’t touch project files or switch branches." text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" />
             <Container Type="Wrap" CellGap="6">

@@ -31,6 +31,66 @@ namespace HavenOS.Apps.Dev.Tests;
 public sealed partial class DeveloperTaskWorkspaceServiceTests
 {
     [AvaloniaFact]
+    public async Task Mounted_Build_project_summary_shows_the_project_and_connection_without_internal_details()
+    {
+        Assert.SkipWhen(!OperatingSystem.IsLinux(), "The saved original project fixture requires Linux.");
+        var token = OriginalTestBodyToken;
+        var fixture = await Fixture.CreateAsync();
+        var reader = await ActualOptionalReaderFixture(canonicalSavedProject: true);
+        try
+        {
+            var bound = Assert.IsType<DeveloperResolvedProject>(reader.Saved);
+            var repository = Assert.IsType<DeveloperSourceControlBinding>(bound.Repository);
+            Assert.Equal("git", repository.ProviderId);
+            var projectName = "Workbench UI example with a longer project name to read";
+            foreach (var connected in new[] { true, false })
+            {
+                // Controlled presentation variation only; no repository inspection or approval is run.
+                var project = bound with { Project = bound.Project with { Name = projectName },
+                    Repository = connected ? repository : null };
+                var page = await ManualFileNavigationPage(fixture, reader with { Saved = project },
+                    componentReadiness: new PreviewComponentReadiness());
+                var window = new Window { Width = 1440, Height = 900, Content = page };
+                try
+                {
+                    await page.ActivateAsync(token);
+                    window.Show();
+                    window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                    await page.DispatchAsync("dev.layout.project", null, token);
+                    foreach (var size in new[] { new Size(1440, 900), new Size(720, 650) })
+                    {
+                        window.Width = size.Width; window.Height = size.Height;
+                        window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                        var section = WorkbenchControl<Control>(page, "dev-project-context");
+                        var name = WorkbenchControl<TextBlock>(page, "dev-project-summary-name");
+                        var git = WorkbenchControl<TextBlock>(page, "dev-project-summary-git");
+                        string[] text = section.GetVisualDescendants().OfType<TextBlock>()
+                            .Where(block => block.IsEffectivelyVisible).Select(block => block.Text ?? "").ToArray();
+                        Assert.Contains("Project and source control", text);
+                        Assert.Contains(name, section.GetVisualDescendants());
+                        Assert.Contains(git, section.GetVisualDescendants());
+                        Assert.True(name.IsEffectivelyVisible && git.IsEffectivelyVisible);
+                        Assert.Equal(projectName, name.Text);
+                        Assert.Equal(connected ? "Git connected" : "Git not connected", git.Text);
+                        Assert.Equal(TextWrapping.Wrap, name.TextWrapping);
+                        Assert.InRange(name.Bounds.Width, 1, section.Bounds.Width);
+                        Assert.InRange(git.Bounds.Width, 1, section.Bounds.Width);
+                        Assert.DoesNotContain(text, item => item.Contains(bound.Reference.WorkspaceId.ToString("D")) ||
+                            item.Contains(bound.Reference.ProjectId.ToString("D")) || item.Contains(bound.Reference.RootId.ToString("D")) ||
+                            item.Contains(repository.CanonicalRepositoryId) || item.Contains("SHA-256") ||
+                            item.Contains("Home permissions") || item.Contains("execution authority"));
+                    }
+                    Assert.Empty(NativeSourceTabs(page));
+                }
+                finally { try { await page.CloseAndDrainAsync(); } finally { window.Close(); } }
+            }
+            Assert.Equal(0, fixture.Tools.ProcessCalls);
+            Assert.Equal(0, fixture.Tools.WriteCalls);
+        }
+        finally { try { await fixture.Dev.CloseAndDrainAsync(); } finally { await reader.Lifetime.DisposeAsync(); } }
+    }
+
+    [AvaloniaFact]
     public async Task Build_stream_publication_coalesces_bursts_without_rebinding_unrelated_project_rows()
     {
         // The original engine's presentation callbacks, real Page/Dev source state and
