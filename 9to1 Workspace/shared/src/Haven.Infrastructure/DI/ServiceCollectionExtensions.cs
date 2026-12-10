@@ -214,6 +214,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IHuggingFaceModelService>(provider => HuggingFaceModelService.Create(
             provider.GetRequiredService<IProviderSecretStore>(), provider.GetRequiredService<IAppPaths>()));
         services.AddSingleton<IModelFallbackOrderStore, VersionedModelFallbackOrderStore>();
+        services.AddSingleton<IFallbackGroupStore, VersionedModelFallbackGroupStore>();
         services.AddSingleton<IModelPersonalisationStore, VersionedModelPersonalisationStore>();
         services.AddSingleton<IModelPermissionStore, VersionedModelPermissionStore>();
         services.AddSingleton<ModelPersonalityService>();

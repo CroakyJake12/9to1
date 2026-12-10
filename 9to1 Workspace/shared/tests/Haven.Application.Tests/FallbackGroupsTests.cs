@@ -103,4 +103,53 @@ public sealed class FallbackGroupsTests
         Assert.Empty(unset.Chain);
         Assert.Null(FallbackGroupCatalogue.WithDefaultOnly().ResolveGroup(null, Eligible("alpha")));
     }
+
+    [Fact]
+    public void Takeover_opt_in_gates_fallback_members_but_not_primary_or_authored()
+    {
+        var catalogue = FallbackGroupCatalogue.WithDefaultOnly()
+            .WithGroup(FallbackGroup.Create("g", "G", "alpha", ["beta", "gamma"],
+                takeoverProfileKeys: ["gamma"]));
+        // beta is eligible but did not opt into takeover, so gamma wins for fallbacks.
+        Assert.Equal("gamma", catalogue.ResolveGroup("g", Eligible("beta", "gamma")));
+        Assert.Equal("gamma", catalogue.ResolveExplicitModel("alpha", "g", Eligible("beta", "gamma")));
+        // The primary needs no takeover flag.
+        Assert.Equal("alpha", catalogue.ResolveGroup("g", Eligible("alpha", "gamma")));
+        Assert.Throws<ArgumentException>(() =>
+            FallbackGroup.Create("bad", "Bad", "alpha", ["beta"], takeoverProfileKeys: ["delta"]));
+    }
+
+    [Fact]
+    public void Binding_substitutes_persists_scope_and_fails_back_on_recovery_probe()
+    {
+        var catalogue = FallbackGroupCatalogue.WithDefaultOnly()
+            .WithGroup(FallbackGroup.Create("workers", "Workers", "alpha", ["beta"]))
+            .WithGroup(FallbackGroup.Create("review", "Review", "alpha", ["gamma"]));
+        var binding = FallbackBinding.Resolve("proc-1:node:work", "alpha", "workers", catalogue,
+            Eligible("beta", "gamma"));
+        Assert.NotNull(binding);
+        Assert.Equal("beta", binding!.EffectiveProfileKey);
+        Assert.Null(FallbackBinding.Resolve("proc-1:node:work", "alpha", "workers", catalogue, Eligible()));
+
+        // Probe while alpha is still down: no change, no spurious history.
+        var probed = binding.ProbeForFailback(catalogue, Eligible("beta"));
+        Assert.Equal("beta", probed.EffectiveProfileKey);
+        Assert.Equal(binding.History.Count, probed.History.Count);
+
+        // Alpha recovers: failback promotes it and records the transition.
+        var recovered = binding.ProbeForFailback(catalogue, Eligible("alpha", "beta"));
+        Assert.Equal("alpha", recovered.EffectiveProfileKey);
+        Assert.Equal("failback", recovered.History[^1].Kind);
+        Assert.Equal("beta", recovered.History[^1].FromProfileKey);
+        Assert.Equal("alpha", recovered.History[^1].ToProfileKey);
+
+        // Group scope: the same authored profile in the review group is unaffected.
+        var reviewBinding = FallbackBinding.Resolve("proc-1:node:review", "alpha", "review", catalogue,
+            Eligible("gamma"));
+        Assert.Equal("gamma", reviewBinding!.EffectiveProfileKey);
+
+        // Failure advances within the same chain only.
+        var advanced = binding.AdvanceAfterFailure(catalogue, Eligible("alpha"));
+        Assert.Null(advanced);
+    }
 }

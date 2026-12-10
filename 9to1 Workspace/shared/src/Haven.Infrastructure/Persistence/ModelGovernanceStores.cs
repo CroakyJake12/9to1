@@ -43,6 +43,66 @@ public sealed class VersionedModelFallbackOrderStore : IModelFallbackOrderStore
             .ToArray();
 }
 
+/// <summary>One persisted fallback group (s13.C.20). <see cref="Takeover"/> null means every
+/// fallback member is takeover-enabled (the authored-without-restriction form).</summary>
+public sealed record ModelFallbackGroupEntry(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("primary")] string? Primary,
+    [property: JsonPropertyName("fallbacks")] IReadOnlyList<string> Fallbacks,
+    [property: JsonPropertyName("takeover")] IReadOnlyList<string>? Takeover);
+
+/// <summary>Persisted fallback-group catalogue document.</summary>
+public sealed record ModelFallbackGroupDocument(
+    [property: JsonPropertyName("groups")] IReadOnlyList<ModelFallbackGroupEntry> Groups);
+
+/// <summary>
+/// Canonical persisted fallback groups, in the same ModelGovernance settings-store family
+/// as the global fallback order (no parallel store). The permanent Default group is always
+/// present; malformed entries are skipped rather than discarding the whole catalogue.
+/// </summary>
+public sealed class VersionedModelFallbackGroupStore : IFallbackGroupStore
+{
+    private const string Key = "models.fallback-groups.v1";
+    private readonly IVersionedSettingsStore _settings;
+
+    public VersionedModelFallbackGroupStore(IVersionedSettingsStore settings) => _settings = settings;
+
+    public async Task<FallbackGroupCatalogue> GetCatalogueAsync(CancellationToken cancellationToken)
+    {
+        var document = await _settings.GetAsync<ModelFallbackGroupDocument>(Key, cancellationToken).ConfigureAwait(false);
+        var catalogue = FallbackGroupCatalogue.WithDefaultOnly();
+        if (document?.Groups is null) return catalogue;
+        foreach (var entry in document.Groups)
+        {
+            if (entry is null || string.IsNullOrWhiteSpace(entry.Id) || string.IsNullOrWhiteSpace(entry.Name))
+                continue;
+            try
+            {
+                catalogue = catalogue.WithGroup(FallbackGroup.Create(
+                    entry.Id, entry.Name, entry.Primary, entry.Fallbacks ?? [], entry.Takeover));
+            }
+            catch (ArgumentException)
+            {
+                // A malformed persisted group must not take the Default group down with it.
+            }
+        }
+        return catalogue;
+    }
+
+    public Task SaveCatalogueAsync(FallbackGroupCatalogue catalogue, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(catalogue);
+        var entries = catalogue.Groups.Select(group => new ModelFallbackGroupEntry(
+            group.Id,
+            group.Name,
+            group.PrimaryProfileKey,
+            group.FallbackProfileKeys.ToArray(),
+            group.TakeoverProfileKeys?.ToArray())).ToArray();
+        return _settings.SetAsync(Key, new ModelFallbackGroupDocument(entries), cancellationToken);
+    }
+}
+
 /// <summary>Persisted shared personality defaults plus per-model entries.</summary>
 public sealed record ModelPersonalisationDocument(
     [property: JsonPropertyName("shared")] ModelPersonality? Shared,
