@@ -290,3 +290,11 @@ At this exact source: Assistant navigation/prompt 28/28, Desktop pointer/Assista
 **Strata comparison:** not run — canonical load requires the fresh RTX thermal guard (unit inactive, no RTX reading in status); starting it is outside this lane's custody. NVFP4-vs-GGUF precision mismatch also recorded.
 
 Full record: `docs/development/dulche-integration-20261209.md`. Evidence: `~/.local/state/9to1-basalt-qualification-20261209/managed-exercise-20261209/`.
+
+## Ember independence integration — Partial result, lossless procedure snapshot, requested reasoning · 10 December 2026
+
+**Source:** `private/ember-independence-20261210` from `fe6662af2` (private integration candidate; no push/merge/deployment). Exact spec/Atlas register verified (Spec SHA `ff7d26ed…`, Atlas SHA `8c57d0ab…`, both match SOURCE-REGISTER). Full record: `docs/development/ember-independence-20261210.md`.
+
+**Implemented:** (1) Python Dulche agent-apply records `partial_result=true` when an admitted apply leaves sessions `refused_retained` under the previous allocation (s4.C.b.i.5), with the C# status text surfacing "Partial result" and deriving it for pre-flag attempts; verified fake-engine CPU 15/15 (`CUDA_VISIBLE_DEVICES=-1`), no GPU. (2) `CollaborativeConversation` snapshot/restore now carries verbatim assignment records (Running/Declined/Blocked, reasons, evidence) instead of resurrecting them as Assigned (s4.C.a.ii.6.f); legacy snapshots still derive. (3) `ReasoningScale` gains the s4.C.b.i.9 requested 0–100 step-10 snapper and requested→effective-ordinal mapper (one level fixed; unusable/colliding scales unavailable); existing 25–100 effort scale unchanged.
+
+**Not verified:** all C# changes (SDK serial lock held by another lane's live Haven custody for the whole session; guarded tests recorded as NOT VERIFIED in the handoff, commands listed there). No live app, no GPU, no model load. Picker slider wiring, Fallback Groups (s13.C.12–20), context-token Application-state page, Whitelist/Greylist/Blacklist (s13.C.11), and the Files→Stacks publisher remain open residuals with owners named in the handoff; V7 open details (i.8/i.11 absent, placement/feasibility/Mesh mechanics) recorded unresolved, not invented.
