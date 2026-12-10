@@ -498,6 +498,45 @@ public sealed partial class HomeDulcheIntegrationTests
     }
 
     [AvaloniaFact]
+    public async Task Agent_concurrency_apply_with_retained_sessions_surfaces_partial_result()
+    {
+        // s4.C.b.i.5: one session confirmed under the new allocation and another retained
+        // under the previous allocation must read as a Partial result, never blanket success.
+        var root = Directory.CreateTempSubdirectory("dulche-agent-apply-partial-");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var handler = new ModelPresentationHandler
+        {
+            ApplyResponse = JsonNode.Parse("""
+                {"id":"attempt-partial","model_id":"one","profile_id":"fast","state":"succeeded","partial_result":true,"admitted":true,
+                 "confirmed_slots":3,"guaranteed_context_tokens_per_worker":4096,
+                 "limiting_factor":"requests-per-endpoint","reason":"Confirmed 3 worker slot(s) guaranteeing 4096 tokens per worker.",
+                 "requested":{"mode":"dynamic","maximum_workers":4},"retry_of":null,"restore_of":null,
+                 "sessions":[{"run_id":"run-1","model":"one","outcome":"confirmed","confirmed_slots":3,
+                              "guaranteed_context_tokens_per_worker":4096,"reason":"Confirmed under the applied allocation."},
+                             {"run_id":"run-2","model":"one","outcome":"refused_retained","confirmed_slots":3,
+                              "guaranteed_context_tokens_per_worker":4096,"reason":"Retained its previous allocation."}]}
+                """)
+        };
+        var page = new DiscoverView(new HomeDiscoverCatalog([]), null, null,
+            new DulcheLocalClient(new UserPreferencesService(new Paths(root.FullName)), handler));
+        var window = new Window { Width = 1000, Height = 800, Content = page };
+        try
+        {
+            window.Show(); await page.ActivateAsync(timeout.Token); await OpenFirstModelAsync(page, timeout.Token);
+            await SelectModelSectionAsync(page, "dulche-view-performance", timeout.Token);
+            ModelUiControl<ComboBox>(page, "dulche-profiles").SelectedIndex = 1;
+            await SelectModelSectionAsync(page, "dulche-profile-agent-apply", timeout.Token);
+            var applied = await handler.Commands.Reader.ReadAsync(timeout.Token);
+            Assert.Equal("/v1/models/one/profiles/fast/agent-apply", applied.Path);
+            var status = ModelUiControl<TextBlock>(page, "dulche-agent-apply-status").Text;
+            Assert.Contains("Partial result", status);
+            Assert.Contains("run-1: confirmed (3 slot(s), 4096 guaranteed tokens)", status);
+            Assert.Contains("run-2: refused_retained (3 slot(s), 4096 guaranteed tokens)", status);
+        }
+        finally { await page.CloseAndDrainAsync(); window.Content = null; window.Close(); root.Delete(true); }
+    }
+
+    [AvaloniaFact]
     public async Task A_model_without_its_own_capability_cannot_inherit_another_models_optimiser_or_adapter_support()
     {
         var root = Directory.CreateTempSubdirectory("dulche-capability-scope-");

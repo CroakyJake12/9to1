@@ -591,10 +591,21 @@ internal sealed partial class HomeDulchePanel
         var header = admitted
             ? $"Apply {state} (profile {profileId}): confirmed {Allocation("confirmed_slots", "guaranteed_context_tokens_per_worker")}, limited by {Value(attempt, "limiting_factor")}. {reason}"
             : $"Apply {state} (profile {profileId}): refused. {reason} Previous allocation retained.";
+        var sessionRows = Rows(attempt["sessions"]).OfType<JsonObject>().ToArray();
+        // s4.C.b.i.5: mixed per-session acknowledgements surface as a Partial result, not
+        // a blanket success. New attempts carry the service-computed flag; attempts recorded
+        // before it existed derive the same rollup from their session outcomes.
+        var reportedPartial = attempt["partial_result"] is JsonValue partialFlag
+            && partialFlag.TryGetValue<bool>(out var partialValue) && partialValue;
+        var retainedCount = sessionRows.Count(session => Value(session, "outcome") == "refused_retained");
+        var partialResult = admitted && (reportedPartial
+            || (attempt["partial_result"] is null && retainedCount > 0));
+        if (partialResult)
+            header += $" Partial result: {retainedCount} session(s) retained their previous allocation; the apply did not confirm every session.";
         if (requested is not null && Value(attempt, "retry_of").Length == 0 && Value(attempt, "restore_of").Length == 0)
             header += $" Requested mode {Value(requested, "mode")}, maximum {Value(requested, "maximum_workers")} workers.";
         var lines = new List<string> { header.Trim() };
-        foreach (var session in Rows(attempt["sessions"]).OfType<JsonObject>())
+        foreach (var session in sessionRows)
         {
             var run = Value(session, "run_id");
             var outcome = Value(session, "outcome");
