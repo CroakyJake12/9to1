@@ -481,3 +481,21 @@ interactions + persistence); remaining Spaces gaps unchanged
 (Shopping dedicated surface, Assumptions Bank, Export Recovery,
 populated subagent/thinking/running/generated-file states,
 populated Assistants under Root composition).
+
+Shopping dedicated surface IMPLEMENTED + native-verified
+(final21, screenshots s21-* archived): Shopping opens its typed
+workspace with requirement chips, revisioned requirements editor
+(label/value fields, Required/Preferred treatment, height-
+adjustment row, validation, discard), search + match-class
+filters, spec result-free candidate state (no product provider
+exists in this host - no fabricated products shown), Compare
+explanation flow (<2 selected) and gated Save-shortlist with
+saved-shortlists empty state. Requirements persist in the
+canonical settings store (revision 2 + chips verified after
+save). NOT implemented (need a real product provider):
+candidate cards with prices/offers, comparison table from real
+offers, offer page, purchase handoff and price watch - recorded
+as remaining, not faked. Count update: spaces-shopping VERIFIED
+for requirements/result-free/compare-gate surfaces; candidate/
+offer/purchase sub-flows REMAINING pending provider (Ember 3
+live lane).
