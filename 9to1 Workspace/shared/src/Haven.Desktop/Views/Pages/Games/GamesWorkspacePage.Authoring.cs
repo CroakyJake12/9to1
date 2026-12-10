@@ -139,6 +139,7 @@ internal sealed partial class GamesWorkspacePage
     private GamesSceneTool _snapShownTool;
 
     private Control? _entityToolbarControl;
+    private int _entityToolbarRetries;
     private Control? _contentsStripControl;
     private readonly List<string> _contentsPinned = [];
     private readonly List<string> _contentsRecent = [];
@@ -165,10 +166,16 @@ internal sealed partial class GamesWorkspacePage
         if (toolbar is null)
         {
             // The bound container realizes on the next layout pass after
-            // visibility is requested; retry once it is in the tree.
-            Avalonia.Threading.Dispatcher.UIThread.Post(PresentEntityToolbar, Avalonia.Threading.DispatcherPriority.Loaded);
+            // visibility is requested; retry at Background priority (after
+            // layout) a bounded number of times until it is in the tree.
+            if (_entityToolbarRetries < 10)
+            {
+                _entityToolbarRetries++;
+                Avalonia.Threading.Dispatcher.UIThread.Post(PresentEntityToolbar, Avalonia.Threading.DispatcherPriority.Background);
+            }
             return;
         }
+        _entityToolbarRetries = 0;
         var frame = toolbar!.Parent as Control;
         if (frame is null || frame.Bounds.Width <= 0 || frame.Bounds.Height <= 0)
         {
