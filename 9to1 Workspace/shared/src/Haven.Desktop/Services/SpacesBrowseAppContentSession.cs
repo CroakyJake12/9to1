@@ -319,6 +319,8 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
                         await OpenAssistantOnUiAsync(null, null, _routeEpoch, token);
                     else if (initialSelection.Id == SpaceRegistry.ResearchSpaceId)
                         await OpenResearchWorkspaceAsync("plan", null, null, token);
+                    else if (initialSelection.Id == SpaceRegistry.ShoppingSpaceId)
+                        await OpenShoppingWorkspaceAsync("candidates", token);
                     else
 #endif
                     if (initialSelection.Id != SpaceRegistry.StudySpaceId)
@@ -636,6 +638,9 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
             else if (_publishedResearchRoute is { } research &&
                 ReferenceEquals(_spacesPage?.SpaceWorkspaceContent, research.Page))
                 _address = research.Address;
+            else if (_publishedShoppingRoute is { } shopping &&
+                ReferenceEquals(_spacesPage?.SpaceWorkspaceContent, shopping.Page))
+                _address = shopping.Address;
             else if (_publishedChatRoute is { } chat)
                 _address = chat.Address;
             else if (_publishedTaskRoute is { } task && ReferenceEquals(_spacesPage?.SpaceWorkspaceContent, task.Page))
@@ -670,6 +675,7 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
         _publishedAssistantRoute = null;
         _publishedTaskRoute = null;
         _publishedResearchRoute = null;
+        _publishedShoppingRoute = null;
         _routeEpoch++;
         _chatPage = chat;
         _publishedChatRoute = new(chat, ConversationAddress(chat));
@@ -694,6 +700,7 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
         _publishedChatRoute = null;
         _publishedTaskRoute = null;
         _publishedResearchRoute = null;
+        _publishedShoppingRoute = null;
         _routeEpoch++;
         UpdateAddress(home?.Controller.State.Selection?.Id);
     }
@@ -813,6 +820,11 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
         if (registeredSpaceId == SpaceRegistry.ResearchSpaceId)
         {
             await OpenResearchWorkspaceAsync("plan", null, null, token);
+            return;
+        }
+        if (registeredSpaceId == SpaceRegistry.ShoppingSpaceId)
+        {
+            await OpenShoppingWorkspaceAsync("candidates", token);
             return;
         }
         if (await TryRestoreRetainedSpaceChatAsync(actualSpace, token)) return;
@@ -1115,6 +1127,8 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
             ? new List<SpacesHomeSidebarRow>(await ReadStudySidebarAsync(selection, token).ConfigureAwait(false))
             : selection.Id == SpaceRegistry.ResearchSpaceId
                 ? new List<SpacesHomeSidebarRow>(await ReadResearchSidebarAsync(selection, token).ConfigureAwait(false))
+            : selection.Id == SpaceRegistry.ShoppingSpaceId
+                ? new List<SpacesHomeSidebarRow>(await ReadShoppingSidebarAsync(selection, token).ConfigureAwait(false))
             : new List<SpacesHomeSidebarRow>();
         var attached = selection.Capabilities
             .Where(capability => string.Equals(capability.Kind, nameof(SpaceCapabilityKind.Plugin), StringComparison.Ordinal)
@@ -1913,6 +1927,12 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
             _spacesPage?.Controller.State.Selection?.Id == SpaceRegistry.ResearchSpaceId)
         {
             await OpenResearchSidebarAsync(sidebarItemId, token);
+            return;
+        }
+        if (sidebarItemId.StartsWith("shopping:", StringComparison.Ordinal) &&
+            _spacesPage?.Controller.State.Selection?.Id == SpaceRegistry.ShoppingSpaceId)
+        {
+            await OpenShoppingSidebarAsync(sidebarItemId, token);
             return;
         }
         if (_studyPage?.HasDraft == true) throw new SpacesWorkspaceActionRefusal("Save or clear the Study draft before leaving this view.");

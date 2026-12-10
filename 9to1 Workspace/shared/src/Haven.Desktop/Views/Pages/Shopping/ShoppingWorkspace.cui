@@ -1,0 +1,109 @@
+<Cui id="shopping.workspace" version="1">
+  <Actions>
+    <Action name="OpenEditor" command="shopping.edit-open" />
+    <Action name="SaveRequirements" command="shopping.edit-save" />
+    <Action name="DiscardRequirements" command="shopping.edit-discard" />
+    <Action name="AddRequirement" command="shopping.edit-add" />
+    <Action name="RemoveRequirement" command="shopping.edit-remove" parameter="{Binding row}" />
+    <Action name="OpenCompare" command="shopping.compare-open" />
+    <Action name="BackToCandidates" command="shopping.candidates-open" />
+    <Action name="SaveShortlist" command="shopping.shortlist-save" />
+    <Action name="RemoveShortlist" command="shopping.shortlist-remove" parameter="{Binding row}" />
+    <Action name="OpenShortlist" command="shopping.shortlist-open" parameter="{Binding row}" />
+  </Actions>
+  <Theme Name="user_preference">
+    <Page id="shopping-workspace" role="main" accessible-name="Shopping workspace">
+      <Container Type="Overlay" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
+        <Container id="shopping-content" Type="Vertical Stack" Padding="32,28,32,30" CellGap="18" VerticalScrolling="True" HorizontalScrolling="False" Background="{Resource CuiBackgroundBrush}">
+          <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="20">
+            <Container Type="Vertical Stack" CellGap="6">
+              <Text Text="Shopping" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />
+              <Container Type="Wrap" CellGap="10">
+                <Text Text="{Binding shopping.title}" FontSize="27" FontWeight="900" TextWrapping="Wrap" Foreground="{Resource CuiTextBrush}" />
+                <Text Text="{Binding shopping.revisionLabel}" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+              </Container>
+            </Container>
+            <Button id="shopping-compare-open" Column="1" action="OpenCompare" Content="{Binding shopping.compareLabel}" MinHeight="40" CornerRadius="14" Padding="16,9" AccentRole="Primary" HorizontalAlignment="Right" VerticalAlignment="Top" accessible-name="Compare selected candidates" />
+          </Container>
+          <Text Text="{Binding shopping.status}" IsVisible="{Binding shopping.hasStatus}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" accessible-name="Shopping status" />
+          <If Condition="{Binding shopping.viewCandidates}">
+            <Container Type="Vertical Stack" CellGap="14">
+              <Container Type="Wrap" CellGap="8" accessible-name="Requirement chips">
+                <Repeat Source="{Binding shopping.requirements}" As="row" Key="{Binding row.id}">
+                  <Container Type="Overlay" Padding="12,6" Background="{Resource CuiPanelBrush}" CornerRadius="17">
+                    <Text Text="{Binding row.chip}" FontSize="13" FontWeight="650" />
+                  </Container>
+                </Repeat>
+                <Text Text="No requirements yet. Edit requirements to add what a good match must satisfy." IsVisible="{Binding shopping.noRequirements}" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+                <Button action="OpenEditor" Content="⚙ Edit requirements" MinHeight="34" CornerRadius="17" Padding="14,7" accessible-name="Edit requirements" />
+              </Container>
+              <Container Type="Wrap" CellGap="10">
+                <Input Type="Text" Value="{Binding shopping.searchText, mode=TwoWay}" Width="320" MinHeight="40" placeholdertext="Search candidates" accessible-name="Search candidates" />
+                <Input Type="Select" ItemsSource="{Binding shopping.matchOptions}" SelectedIndex="{Binding shopping.matchIndex, mode=TwoWay}" Width="200" accessible-name="Match class" />
+              </Container>
+              <Container Type="Vertical Stack" CellGap="10" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="17">
+                <Text Text="No candidates match" FontSize="16" FontRole="SectionTitle" />
+                <Text Text="No candidates are available in this host: product search is not configured, so nothing is shown as a recommendation. Your requirements and filters above are kept exactly as set; missing or unknown requirements are never silently relaxed." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              </Container>
+            </Container>
+          </If>
+          <If Condition="{Binding shopping.viewEditor}">
+            <Container Type="Vertical Stack" CellGap="14" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="17">
+              <Text Text="Edit requirements" FontSize="18" FontRole="SectionTitle" />
+              <Repeat Source="{Binding shopping.draftRequirements}" As="row" Key="{Binding row.id}">
+                <Container Type="Grid" ColumnSizes="1fr 1fr Auto Auto" CellGap="10" Padding="0,4">
+                  <Input Type="Text" Value="{Binding row.label, mode=TwoWay}" MinHeight="38" placeholdertext="Requirement label" accessible-name="Requirement label" />
+                  <Input Column="1" Type="Text" Value="{Binding row.value, mode=TwoWay}" MinHeight="38" placeholdertext="Required value" accessible-name="Requirement value" />
+                  <Input Column="2" Type="Select" ItemsSource="{Binding shopping.treatmentOptions}" SelectedIndex="{Binding row.treatmentIndex, mode=TwoWay}" Width="150" accessible-name="Requirement treatment" />
+                  <Button Column="3" action="RemoveRequirement" Content="Remove" MinHeight="38" accessible-name="Remove this requirement" />
+                </Container>
+              </Repeat>
+              <Container Type="Grid" ColumnSizes="Auto 1fr" CellGap="10">
+                <Input Type="Switch" Checked="{Binding shopping.heightAdjustment, mode=TwoWay}" VerticalAlignment="Center" accessible-name="Height adjustment requirement" />
+                <Text Column="1" Text="Height adjustment counts as a requirement (its treatment is chosen separately above)." TextWrapping="Wrap" VerticalAlignment="Center" />
+              </Container>
+              <Text Text="Saving creates a new requirement revision and re-evaluates candidates against it. Discard keeps the previous revision unchanged." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
+              <Container Type="Wrap" CellGap="8">
+                <Button action="AddRequirement" Content="＋ Add requirement" MinHeight="40" CornerRadius="14" Padding="16,9" accessible-name="Add requirement" />
+                <Button action="SaveRequirements" Content="✓ Save requirements" MinHeight="40" CornerRadius="14" Padding="16,9" AccentRole="Primary" accessible-name="Save requirements" />
+                <Button action="DiscardRequirements" Content="Discard changes" MinHeight="40" CornerRadius="14" Padding="16,9" accessible-name="Discard requirement changes" />
+              </Container>
+              <Text Text="{Binding shopping.revisionLabel}" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />
+            </Container>
+          </If>
+          <If Condition="{Binding shopping.viewCompare}">
+            <Container Type="Vertical Stack" CellGap="14">
+              <Container Type="Vertical Stack" CellGap="12" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="17">
+                <Text Text="Compare selected" FontSize="18" FontRole="SectionTitle" />
+                <Text Text="Choose at least two candidates to compare. Comparison selection is separate from saving, and no selection here authorises a purchase." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                <Button action="BackToCandidates" Content="← Choose candidates" MinHeight="40" CornerRadius="14" Padding="16,9" AccentRole="Primary" HorizontalAlignment="Left" accessible-name="Choose candidates to compare" />
+              </Container>
+              <Container Type="Vertical Stack" CellGap="12" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="17">
+                <Text Text="Save this comparison" FontSize="16" FontRole="SectionTitle" />
+                <Container Type="Wrap" CellGap="10">
+                  <Input Type="Text" Value="{Binding shopping.shortlistName, mode=TwoWay}" Width="280" MinHeight="40" placeholdertext="Shortlist name" accessible-name="Shortlist name" />
+                  <Button action="SaveShortlist" Content="🔖 Save shortlist" MinHeight="40" CornerRadius="14" Padding="16,9" AccentRole="Primary" IsEnabled="{Binding shopping.canSaveShortlist}" accessible-name="Save shortlist" />
+                </Container>
+                <Text Text="A shortlist can be saved only from a valid comparison of at least two selected candidates." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
+              </Container>
+              <Container Type="Vertical Stack" CellGap="10" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="17">
+                <Text Text="Saved shortlists" FontSize="16" FontRole="SectionTitle" />
+                <Text Text="No saved shortlists yet. Saved comparisons will appear here with their requirement revision and checked offers." IsVisible="{Binding shopping.shortlistsEmpty}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Repeat Source="{Binding shopping.shortlists}" As="row" Key="{Binding row.id}">
+                  <Container Type="Grid" ColumnSizes="1fr Auto Auto" CellGap="10" Padding="0,6">
+                    <Container Type="Vertical Stack" CellGap="2">
+                      <Text Text="{Binding row.title}" FontWeight="650" TextWrapping="Wrap" />
+                      <Text Text="{Binding row.detail}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                    </Container>
+                    <Button Column="1" action="OpenShortlist" Content="Open comparison" MinHeight="36" accessible-name="Open this shortlist" />
+                    <Button Column="2" action="RemoveShortlist" Content="Remove shortlist" MinHeight="36" accessible-name="Remove this shortlist" />
+                  </Container>
+                </Repeat>
+              </Container>
+            </Container>
+          </If>
+        </Container>
+      </Container>
+    </Page>
+  </Theme>
+</Cui>
