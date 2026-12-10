@@ -16,7 +16,7 @@ namespace Haven.Desktop.Views.Pages.Development;
 /// for a legacy panel restores every section to its original cell.</summary>
 public sealed partial class DeveloperProjectWorkbenchPage
 {
-    private sealed record WorkspacePlacement(Control Control, Panel Parent, int Index, int Column, int Row, int ColumnSpan, int RowSpan);
+    private sealed record WorkspacePlacement(Control Control, Avalonia.Visual Parent, int Index, int Column, int Row, int ColumnSpan, int RowSpan);
 
     private static readonly (string Tool, string Title, string SectionId)[] WorkspaceTools =
     [
@@ -83,8 +83,11 @@ public sealed partial class DeveloperProjectWorkbenchPage
         foreach (var (tool, _, sectionId) in WorkspaceTools)
         {
             if (FindAuthored(sectionId) is not Control section) continue;
-            if (ParentPanel(section) is not Panel parent) continue;
-            var index = parent.Children.IndexOf(section);
+            if (section.Parent is not Avalonia.Visual parent) continue;
+            // CUI cells host sections under a Border cell inside the layout
+            // panel; record the real visual parent (and panel index when the
+            // parent is a panel) so restoration returns the section exactly.
+            var index = parent is Panel panel ? panel.Children.IndexOf(section) : -1;
             _workspacePlacements.Add(new WorkspacePlacement(section, parent, index,
                 Grid.GetColumn(section), Grid.GetRow(section), Grid.GetColumnSpan(section), Grid.GetRowSpan(section)));
         }
@@ -96,8 +99,10 @@ public sealed partial class DeveloperProjectWorkbenchPage
         var sectionId = WorkspaceTools.First(t => t.Tool == tool).SectionId;
         var section = FindAuthored(sectionId) ?? new TextBlock { Text = "No content available." };
         // Detach from the fixed grid cell; the tile ScrollViewer adopts it.
+        // CUI cells sit under Border/ContentControl hosts, not only Panels.
         if (section.Parent is Panel panel) panel.Children.Remove(section);
         else if (section.Parent is ContentControl content && ReferenceEquals(content.Content, section)) content.Content = null;
+        else if (section.Parent is Decorator decorator && ReferenceEquals(decorator.Child, section)) decorator.Child = null;
         return section;
     }
 
@@ -206,9 +211,16 @@ public sealed partial class DeveloperProjectWorkbenchPage
         _workspaceEditing = false;
         foreach (var placement in _workspacePlacements.OrderBy(p => p.Index))
         {
-            if (placement.Control.Parent is Panel current) current.Children.Remove(placement.Control);
-            var index = Math.Min(placement.Index, placement.Parent.Children.Count);
-            placement.Parent.Children.Insert(index, placement.Control);
+            if (placement.Control.Parent is Panel currentPanel) currentPanel.Children.Remove(placement.Control);
+            else if (placement.Control.Parent is ContentControl currentContent && ReferenceEquals(currentContent.Content, placement.Control)) currentContent.Content = null;
+            else if (placement.Control.Parent is Decorator currentDecorator && ReferenceEquals(currentDecorator.Child, placement.Control)) currentDecorator.Child = null;
+            if (placement.Parent is Panel parentPanel)
+            {
+                var index = Math.Min(Math.Max(placement.Index, 0), parentPanel.Children.Count);
+                parentPanel.Children.Insert(index, placement.Control);
+            }
+            else if (placement.Parent is Decorator parentDecorator) parentDecorator.Child = placement.Control;
+            else if (placement.Parent is ContentControl parentContent) parentContent.Content = placement.Control;
             Grid.SetColumn(placement.Control, placement.Column);
             Grid.SetRow(placement.Control, placement.Row);
             Grid.SetColumnSpan(placement.Control, placement.ColumnSpan);

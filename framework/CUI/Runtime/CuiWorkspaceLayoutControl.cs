@@ -142,6 +142,7 @@ public sealed class CuiWorkspaceLayoutControl : Panel, IDisposable
             if (ReferenceEquals(tile.Body.Content, body)) tile.Body.Content = null;
         if (body.Parent is Panel panel) panel.Children.Remove(body);
         else if (body.Parent is ContentControl content && ReferenceEquals(content.Content, body)) content.Content = null;
+        else if (body.Parent is Decorator decorator && ReferenceEquals(decorator.Child, body)) decorator.Child = null;
         _bodies.Remove(tool);
     }
 
