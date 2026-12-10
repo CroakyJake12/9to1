@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -10,6 +11,9 @@ using Haven.Core;
 using Haven.Application;
 using Haven.Application.Games;
 using Haven.Infrastructure.Games;
+using Haven.Infrastructure.Native.Linux;
+using HavenOS.Home.Core;
+using HavenOS.Home.PermissionsTrustNotifications;
 using Haven.Desktop.Services;
 using Haven.Desktop.Views.Pages.Games;
 using Haven.Desktop.Views.Shell;
@@ -328,6 +332,218 @@ public sealed class GamesWorkspaceTests
             Assert.Empty(Directory.GetFiles(directory, "draft-*.json"));
         }
         finally { Directory.Delete(root, true); }
+    }
+
+    public static bool IsQualifiedHudFixturePlatform => OperatingSystem.IsLinux()
+        && System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.X64;
+
+    [AvaloniaFact(SkipUnless = nameof(IsQualifiedHudFixturePlatform), Skip = "Requires original Linux x64 file identity.")]
+    public async Task Cold_published_scene_drawer_resolves_original_HUD_audit_and_reveals_generated_artifacts()
+    {
+        using var guard = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        guard.CancelAfter(TimeSpan.FromSeconds(20));
+        var token = guard.Token;
+        var root = Directory.CreateTempSubdirectory("9to1-games-hud-drawer-").FullName;
+        var project = Directory.CreateDirectory(Path.Combine(root, "project")).FullName;
+        var paths = new Paths(Path.Combine(root, "prefs"));
+        var borrowed = new BorrowedFixture();
+        GamesBrowseAppContentSession? session = null;
+        try
+        {
+            var fixture = await CompleteHudDrawerReviewAsync(root, project, token);
+            using (var manager = new GamesWorkspacePage(paths, "test", _ => Task.CompletedTask, token))
+            {
+                using var managerMount = new MountedPage(manager);
+                await manager.InitializeAsync(token);
+                await manager.OpenProjectAsync(project, token);
+            }
+
+            var address = GamesLevelDocumentRoute.For(project, "scenes/Main.tscn");
+            var request = new BrowseAppContentRequest(Guid.NewGuid(), address, "test", BrowserTabPrivacy.Standard);
+            var listings = new GamesProjectListingChanges();
+            var proofReads = 0;
+            session = new GamesBrowseAppContentSession(request, paths,
+                CancellationTokenSource.CreateLinkedTokenSource(token), null, null,
+                level: GamesLevelDocumentRoute.Parse(address), listingChanges: listings,
+                qualifyCompletedHud: async (actualRoot, actualScene, operation, current) =>
+                {
+                    Assert.Equal(project, actualRoot);
+                    Assert.Equal("scenes/Main.tscn", actualScene.RelativePath);
+                    Assert.Equal(fixture.Intent.Effects[3].AfterSha256, actualScene.Sha256);
+                    Assert.Equal(fixture.Intent.OperationId, operation);
+                    var read = await fixture.Broker.ReadCompletedGamesHudForPlayAsync(
+                        fixture.Store, fixture.Profiles, fixture.Actor, operation, current);
+                    System.Threading.Interlocked.Increment(ref proofReads);
+                    return read;
+                });
+            session.AttachBorrowed(borrowed);
+            await session.InitializeAsync(token);
+            Assert.Equal(0, proofReads); // Cold page construction must never consume a proof attempt.
+            var page = Assert.IsType<GamesWorkspacePage>(session.OriginalNativeView);
+            using var mount = new MountedPage(page);
+            var artifacts = new[] { Path.GetFileName(fixture.Backup(2)), Path.GetFileName(fixture.Backup(3)),
+                Path.GetFileName(GamesHudGeneratedContents.RuntimeManifest) };
+            await UntilAsync(() => proofReads == 1 && artifacts.All(name => !Tiles().Contains(name)));
+            Assert.Contains("InputLoop.cs", Tiles());
+            Assert.Contains("Menu.cui", Tiles());
+            await page.ActAsync("asset-generated"); mount.UpdateLayout();
+            Assert.All(artifacts, name => Assert.Contains(name, Tiles()));
+            await page.ActAsync("asset-generated"); mount.UpdateLayout();
+            Assert.All(artifacts, name => Assert.DoesNotContain(name, Tiles()));
+
+            File.WriteAllText(fixture.Backup(2), "User edited this copy");
+            listings.Changed("test", project);
+            Assert.Same(page, session.OriginalNativeView);
+            await UntilAsync(() => proofReads >= 2 && Tiles().Contains(artifacts[0]) && !Tiles().Contains(artifacts[1])
+                && !Tiles().Contains(artifacts[2]));
+            Assert.Equal("User edited this copy", File.ReadAllText(fixture.Backup(2)));
+            Assert.False(page.HasDirtySource);
+
+            string[] Tiles() => page.GetVisualDescendants().OfType<ListBox>()
+                .Single(control => control.Name == "games-asset-tiles" && control.IsEffectivelyVisible)
+                .Items.Cast<object>().Select(item => item.ToString() ?? "").ToArray();
+            async Task UntilAsync(Func<bool> condition)
+            {
+                while (true)
+                {
+                    token.ThrowIfCancellationRequested(); mount.UpdateLayout();
+                    if (condition()) return;
+                    await Task.Delay(15, token);
+                }
+            }
+        }
+        finally
+        {
+            borrowed.Release.TrySetResult();
+            if (session is { IsPublicationCurrent: true })
+            {
+                var close = await session.PrepareCloseAsync(token);
+                Assert.NotNull(close);
+                await close!.BeginClose();
+            }
+            Directory.Delete(root, true);
+        }
+    }
+
+    private sealed record HudDrawerFixture(HomeResourceOperationBroker Broker, FileHomeCoreStateStore Store,
+        HomeLocalProfileIdentity Profiles, AuthenticatedResourceActor Actor, HomeGamesHudAttachmentIntent Intent,
+        DrawerFileEffects Observation)
+    {
+        internal string Backup(int i) => Path.Combine(Observation.Root, Observation.BackupRelative(i));
+    }
+
+    // Uses actual Home approval, claim, guarded journal, terminal audit and opaque
+    // readback with real checked Linux inodes. The controlled file owner is only a
+    // component fixture; it makes no claim about installed runtime signing.
+    private static async Task<HudDrawerFixture> CompleteHudDrawerReviewAsync(string root, string project, CancellationToken token)
+    {
+        const string actionScript = "Logic/InputLoop.cs";
+        const string hud = "<Cui><Button Text=\"Menu\" /></Cui>";
+        const string csharp = "// exact C#";
+        const string projectText = "<Project Sdk=\"Godot.NET.Sdk/4.7.2\"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>";
+        const string scene = "[gd_scene load_steps=2 format=3]\n\n[ext_resource type=\"Script\" path=\"res://Logic/InputLoop.cs\" id=\"root\"]\n\n[node name=\"Main\" type=\"Node2D\"]\nscript = ExtResource(\"root\")\n";
+        foreach (var folder in new[] { "Hud", "scenes", "Logic" }) Directory.CreateDirectory(Path.Combine(project, folder));
+        File.WriteAllText(Path.Combine(project, "project.godot"),
+            "config_version=5\n[application]\nconfig/name=\"Cold drawer\"\nrun/main_scene=\"res://scenes/Main.tscn\"\n");
+        File.WriteAllText(Path.Combine(project, "Hud/Menu.cui"), hud);
+        File.WriteAllText(Path.Combine(project, actionScript), csharp);
+        File.WriteAllText(Path.Combine(project, "Arcade.csproj"), projectText);
+        File.WriteAllText(Path.Combine(project, "scenes/Main.tscn"), scene);
+        var operation = Guid.NewGuid();
+        var plan = GamesHudExistingProjectEdit.Prepare(GodotSceneDocument.Parse(project, "scenes/Main.tscn", scene),
+            new("Hud/Menu.cui", DrawerFileEffects.Hash(hud), "menu.resume", GamesSavedHudPlayDeclaration.PinnedRuntimeManifestSha256),
+            "Arcade.csproj", projectText, actionScript, GamesSavedHudPlayDeclaration.CompanionSha256,
+            GamesSavedHudPlayDeclaration.PinnedRuntimeManifestSha256, operation);
+        string[] payload = ["// fixture companion", "bounded fixture manifest", plan.ProjectText, plan.SceneText];
+        var exact = GamesHudAttachmentRecoveryShape.ClosedFootprint("Arcade.csproj", "scenes/Main.tscn",
+            DrawerFileEffects.Hash(payload[0]), DrawerFileEffects.Hash(payload[1]), DrawerFileEffects.Hash(projectText),
+            DrawerFileEffects.Hash(payload[2]), DrawerFileEffects.Hash(scene), DrawerFileEffects.Hash(payload[3]));
+        var intent = new HomeGamesHudAttachmentIntent(operation, Guid.NewGuid(), Guid.NewGuid(), "1", new('a', 64), "Hud/Menu.cui",
+            DrawerFileEffects.Hash(hud), "menu.resume", new('b', 64), new('c', 64), new('d', 64), new('e', 64), new('f', 64),
+            DateTimeOffset.UtcNow.AddMinutes(2), exact.ToImmutableArray(), actionScript, DrawerFileEffects.Hash(csharp));
+        var store = new FileHomeCoreStateStore(Path.Combine(root, "home.json"));
+        var profiles = new HomeLocalProfileIdentity(store, new OperatingSystemPrincipalSource());
+        var actor = await profiles.GetCurrentAsync(token) ?? throw new InvalidOperationException("Fixture has no original Home actor.");
+        var policy = new HomeGamesHudAttachmentActionPolicySource();
+        var permissions = new HomePermissionTrustService(store, policy.TryGet);
+        var observation = new DrawerFileEffects(project, intent, actor);
+        var broker = new HomeResourceOperationBroker(new ResourceAuthorizationService(profiles, [observation]), permissions);
+        var scope = intent.DescribeHomeScope();
+        var args = intent.DescribeHomeArguments();
+        var review = await broker.AuthorizeOriginalWriteForActorAsync(actor, observation, "games",
+            HomeGamesHudAttachmentIntent.HomeAction, [scope], args, "Review exact disposable game files", null, "hud-drawer", token);
+        Assert.Equal(HomePermissionRequestState.PendingApproval, review.State);
+        Assert.True((await permissions.DecideAsync(review.RequestId, HomeApprovalChoice.Accept, cancellationToken: token)).Succeeded);
+        var capability = await broker.BeginExecutionCapabilityAsync(review.RequestId, args, token);
+        Assert.NotNull(capability);
+        Assert.Equal(HomeResourceClaimDisposition.Claimed, (await broker.ClaimExecutionObservedAsync(capability!, "games",
+            HomeGamesHudAttachmentIntent.HomeAction, [scope], args, token)).Disposition);
+        var terminal = await broker.PublishReviewedGamesHudAsync(store, profiles, capability!, actor, observation, intent, payload, token);
+        Assert.True(terminal.Cursor.Terminal);
+        Assert.True((await broker.CompleteExecutionAsync(capability!, new(HomePermissionRequestState.Succeeded,
+            HomeGamesHudAttachmentIntent.CompletedOutcomeCode, "Exact reviewed disposable HUD saved.", [new(scope.Kind, scope.Id)]), token)).Succeeded);
+        return new(broker, store, profiles, actor, intent, observation);
+    }
+
+    private sealed class DrawerFileEffects(string root, HomeGamesHudAttachmentIntent intent, AuthenticatedResourceActor actor)
+        : IHomeOriginalGamesHudReview, IHomeGamesHudNativeEffectOwner, IOriginalCanonicalWriteResolver
+    {
+        internal string Root => root;
+        internal static string Hash(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+        public ResourceScope OriginalScope { get; } = intent.DescribeHomeScope();
+        public string ResourceKind => OriginalScope.Kind;
+        public IHomeGamesHudNativeEffectOwner NativeEffectOwner => this;
+        public bool IsIssuedOriginalWrite(IOriginalCanonicalWriteContext context, AuthenticatedResourceActor actual,
+            string action, ResourceScope scope) => ReferenceEquals(context, this) && actual == actor &&
+            action == HomeGamesHudAttachmentIntent.HomeAction && scope == OriginalScope;
+        public ValueTask<ResourceAccessDecision> EvaluateAsync(AuthenticatedResourceActor actual, string action, ResourceScope scope,
+            CancellationToken token) => ValueTask.FromResult(Decision(false, actual, scope));
+        public ValueTask<ResourceAccessDecision> EvaluateOriginalWriteAsync(IOriginalCanonicalWriteContext context,
+            AuthenticatedResourceActor actual, string action, ResourceScope scope, CancellationToken token)
+            => ValueTask.FromResult(Decision(IsIssuedOriginalWrite(context, actual, action, scope), actual, scope));
+        private static ResourceAccessDecision Decision(bool allowed, AuthenticatedResourceActor actual, ResourceScope scope) =>
+            new(allowed, "DISPOSABLE_HUD_DRAWER_FIXTURE", actual.ActorId, scope.Revision, actual.OrganisationId);
+        public Task ValidateOriginalHudRuntimeAsync(HomeGamesHudAttachmentIntent original, IReadOnlyList<string> payload, CancellationToken token)
+            => ReferenceEquals(original, intent) ? Task.CompletedTask : throw new UnauthorizedAccessException();
+        public Task<GamesHudRecoveryProgress> InspectOriginalProgressAsync(GamesHudRecoveryJournalCursor cursor, CancellationToken token)
+            => Task.FromResult(InspectOwnedPublicationProgress(intent.Effects, cursor));
+        public GamesHudRecoveryProgress InspectOwnedPublicationProgress(IReadOnlyList<GamesHudRecoveryFileEffect> effects,
+            GamesHudRecoveryJournalCursor cursor) => GamesHudAttachmentRecoveryShape.Inspect(effects, cursor,
+            effects.Select(e => File.Exists(Path.Combine(root, e.Path))
+                ? new GamesHudRecoveryObservedFile(e.Path, GamesHudRecoveryObservedKind.Regular, Hash(File.ReadAllText(Path.Combine(root, e.Path))))
+                : new GamesHudRecoveryObservedFile(e.Path, GamesHudRecoveryObservedKind.Absent, null)).ToArray());
+        internal string BackupRelative(int index)
+        {
+            var path = intent.Effects[index].Path;
+            return path[..(path.LastIndexOf('/') + 1)] + $".9to1-games-hud-{intent.OperationId:N}-{index}";
+        }
+        public async Task<HomeGamesHudEffectReceipt> PublishOriginalHudEffectAsync(HomeGamesHudEffectPermit permit,
+            string reviewedText, CancellationToken token)
+        {
+            var path = permit.Effect.Path;
+            var target = Path.Combine(root, path);
+            var stage = target + ".fixture-stage";
+            File.WriteAllText(stage, reviewedText);
+            return await permit.CommitOnceAsync(this, path, Hash(reviewedText), () =>
+            {
+                string? preimage = null;
+                if (permit.Effect.BeforeSha256 is null)
+                    File.Move(stage, target, overwrite: false);
+                else
+                {
+                    var relative = BackupRelative(permit.Index);
+                    File.Replace(stage, target, Path.Combine(root, relative));
+                    preimage = Identity(relative);
+                }
+                return new HomeGamesHudEffectReceipt(permit.Index, path, Hash(File.ReadAllText(target)), Identity(path), preimage);
+            }, token);
+        }
+        private string Identity(string relative)
+        {
+            using var directory = LinuxOriginalDownloadPaths.OpenAbsoluteDirectory(root, mutable: false);
+            using var entry = LinuxOriginalDownloadPaths.OpenAt(directory, relative, 0x80000UL | 0x800UL);
+            return GamesHudNativeIdentityProof.Fingerprint(LinuxOriginalDownloadPaths.ReadIdentity(entry));
+        }
     }
 
     private sealed class BorrowedFixture : IBuildBorrowedResources

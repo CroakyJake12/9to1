@@ -71,12 +71,23 @@ internal sealed partial class GamesWorkspacePage
     }
 
     private bool IsRetainedContents() => _initialized && !_disposed && !_retiring
-        && _levelDocument is null && _codeDocument is null && _pictureDocument is null
-        && _activeView == "assets";
+        && _codeDocument is null && _pictureDocument is null
+        && (_levelDocument is null ? _activeView == "assets"
+            : IsSceneSource && (_activeView == "assets" || IsAuthoring && _showAssetDrawer));
 
     private GodotProjectSnapshot? _hudContentsProofProject;
     private readonly HashSet<string> _verifiedHudContentsArtifacts = new(StringComparer.Ordinal);
     private long _hudContentsProofVersion;
+    private bool _hudContentsPublished;
+
+    // Only the owning, successfully initialized Games session can activate
+    // this read-only view. Initial page construction intentionally cannot
+    // cache a refusal from a route which Home has not published yet.
+    internal void ActivatePublishedHudContents()
+    {
+        _hudContentsPublished = true;
+        if (_project is { } project) ScheduleHudGeneratedContents(project);
+    }
 
     private bool IsGeneratedContentsFile(GodotProjectFile file) => IsGeneratedProjectFile(file)
         || _project is { } project && ReferenceEquals(_hudContentsProofProject, project)
@@ -85,6 +96,7 @@ internal sealed partial class GamesWorkspacePage
 
     private void ScheduleHudGeneratedContents(GodotProjectSnapshot project)
     {
+        if (!_hudContentsPublished || _disposed || _retiring) return;
         var version = _observeListingVersion?.Invoke(project.Root) ?? 0;
         if (ReferenceEquals(project, _hudContentsProofProject) && _hudContentsProofVersion == version) return;
         _hudContentsProofProject = project;
@@ -135,7 +147,11 @@ internal sealed partial class GamesWorkspacePage
                 await _authorize(token);
                 if (!OwnsSnapshot()) return;
                 _verifiedHudContentsArtifacts.UnionWith(verified);
-                PresentFiles();
+                // Both lists and the Scene thumbnail drawer read this same
+                // authenticated classification. Refreshing just the list
+                // leaves an already-mounted drawer displaying its old items.
+                PresentContentsBrowser();
+                PresentAuthoring();
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException

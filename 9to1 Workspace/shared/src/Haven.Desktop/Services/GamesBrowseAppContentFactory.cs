@@ -284,6 +284,7 @@ internal sealed class GamesBrowseAppContentSession : IBrowseNativeAppContentSess
             Dispatcher.UIThread.VerifyAccess();
             if (!IsPublicationCurrent || _page is null) throw new InvalidOperationException("The Games view is not ready.");
             Borrowed.CheckOriginalAppContentProfile(_request.ProfileId);
+            _page.ActivatePublishedHudContents();
             _page.ScheduleChangedContentsListing();
             return _page;
         }
