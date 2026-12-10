@@ -138,6 +138,7 @@
     <EmbeddedResource Include="Views/Pages/Present/UI/PresentFreehandTools.cui" LogicalName="Haven.Desktop.Present.PresentFreehandTools.cui" />
     <EmbeddedResource Include="Views/Pages/Present/UI/PresentFreehandInput.cui" LogicalName="Haven.Desktop.Present.PresentFreehandInput.cui" />
     <EmbeddedResource Include="Views/Pages/Study/StudyWorkspace.cui" LogicalName="Haven.Desktop.Study.Workspace.cui" />
+    <EmbeddedResource Include="Views/Pages/Research/ResearchWorkspace.cui" LogicalName="Haven.Desktop.Research.Workspace.cui" />
     <EmbeddedResource Include="Views/Pages/Spaces/SpaceDetailsDecision.cui" LogicalName="Haven.Desktop.Spaces.SpaceDetailsDecision.cui" />
     <EmbeddedResource Include="Views/Pages/Chat/ChatRecovery.cui" LogicalName="Haven.Desktop.Chat.Recovery.cui" />
     <EmbeddedResource Include="Views/Pages/Chat/ChatConversationHeader.cui" LogicalName="Haven.Desktop.Chat.ConversationHeader.cui" />

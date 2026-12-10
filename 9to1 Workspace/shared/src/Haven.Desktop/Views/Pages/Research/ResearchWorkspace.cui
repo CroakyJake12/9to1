@@ -1,0 +1,216 @@
+<Cui id="research.workspace" version="1">
+  <Actions>
+    <Action name="TabConversation" command="research.tab-conversation" />
+    <Action name="TabSources" command="research.tab-sources" />
+    <Action name="TabPlan" command="research.tab-plan" />
+    <Action name="TabFindings" command="research.tab-findings" />
+    <Action name="TabReport" command="research.tab-report" />
+    <Action name="TabOutputs" command="research.tab-outputs" />
+    <Action name="StepAdd" command="research.step-add" />
+    <Action name="StepRemove" command="research.step-remove" parameter="{Binding row}" />
+    <Action name="ReviewOpen" command="research.review" />
+    <Action name="ReviewStart" command="research.review-start" />
+    <Action name="ReviewEdit" command="research.review-edit" />
+    <Action name="SourceToggle" command="research.source-toggle" parameter="{Binding row}" />
+    <Action name="SourceInspect" command="research.source-inspect" parameter="{Binding row}" />
+    <Action name="SourceAdd" command="research.source-add" />
+    <Action name="SourcePick" command="research.source-pick" />
+    <Action name="WebToggle" command="research.web-toggle" />
+    <Action name="NoteSave" command="research.note-save" />
+    <Action name="ReportSave" command="research.report-save" />
+    <Action name="ReportExport" command="research.report-export" />
+    <Action name="ReportWrite" command="research.report-write" />
+    <Action name="OutputOpen" command="research.output-open" parameter="{Binding row}" />
+    <Action name="ProjectOpen" command="research.project-open" parameter="{Binding row}" />
+    <Action name="NewResearch" command="research.new-research" />
+  </Actions>
+  <Theme Name="user_preference">
+    <Page id="research-workspace" role="main" accessible-name="Research workspace">
+      <Container Type="Overlay" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
+        <Container id="research-content" Type="Vertical Stack" Padding="32,28,32,30" CellGap="18" VerticalScrolling="True" HorizontalScrolling="False" Background="{Resource CuiBackgroundBrush}">
+          <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="20">
+            <Container Type="Vertical Stack" CellGap="6">
+              <Text Text="Research" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />
+              <Container Type="Wrap" CellGap="10">
+                <Text Text="{Binding research.title}" FontSize="27" FontWeight="900" TextWrapping="Wrap" Foreground="{Resource CuiTextBrush}" />
+                <Text Text="{Binding research.phaseLabel}" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+              </Container>
+            </Container>
+            <Button id="research-review-open" Column="1" action="ReviewOpen" Content="▶ Review plan" MinHeight="40" CornerRadius="14" Padding="16,9" AccentRole="Primary" HorizontalAlignment="Right" VerticalAlignment="Top" IsVisible="{Binding research.canReview}" accessible-name="Review research plan" />
+          </Container>
+          <Container Type="Wrap" CellGap="8" accessible-name="Research tabs">
+            <Button action="TabConversation" Content="Conversation" MinHeight="34" CornerRadius="17" Padding="14,7" Selected="{Binding research.tabConversation}" accessible-name="Research conversation" />
+            <Button action="TabSources" Content="Sources" MinHeight="34" CornerRadius="17" Padding="14,7" Selected="{Binding research.tabSources}" accessible-name="Research sources" />
+            <Button action="TabPlan" Content="Plan" MinHeight="34" CornerRadius="17" Padding="14,7" Selected="{Binding research.tabPlan}" accessible-name="Research plan" />
+            <Button action="TabFindings" Content="Findings" MinHeight="34" CornerRadius="17" Padding="14,7" Selected="{Binding research.tabFindings}" accessible-name="Research findings" />
+            <Button action="TabReport" Content="Report" MinHeight="34" CornerRadius="17" Padding="14,7" Selected="{Binding research.tabReport}" accessible-name="Research report" />
+            <Button action="TabOutputs" Content="Outputs" MinHeight="34" CornerRadius="17" Padding="14,7" Selected="{Binding research.tabOutputs}" accessible-name="Research outputs" />
+          </Container>
+          <Text Text="{Binding research.status}" IsVisible="{Binding research.hasStatus}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" accessible-name="Research status" />
+          <If Condition="{Binding research.reviewOpen}">
+            <Container Type="Vertical Stack" CellGap="14" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="17" accessible-name="Review research plan">
+              <Text Text="{Binding research.title}" FontSize="20" FontRole="SectionTitle" TextWrapping="Wrap" />
+              <Text Text="{Binding research.reviewSteps}" TextWrapping="Wrap" />
+              <Container Type="Grid" ColumnSizes="Auto 1fr" CellGap="10">
+                <Text Text="Budget" FontWeight="650" /><Text Grid.Column="1" Text="{Binding research.reviewBudget}" TextWrapping="Wrap" />
+                <Text Text="Deliverable" FontWeight="650" /><Text Grid.Column="1" Text="{Binding research.reviewDeliverable}" TextWrapping="Wrap" />
+                <Text Text="Sources" FontWeight="650" /><Text Grid.Column="1" Text="{Binding research.reviewSources}" TextWrapping="Wrap" />
+                <Text Text="Plan" FontWeight="650" /><Text Grid.Column="1" Text="{Binding research.reviewRevision}" TextWrapping="Wrap" />
+              </Container>
+              <Text Text="Starting runs only with the choices above. If the research runtime is unavailable, the plan stays saved and nothing is labelled started or completed." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
+              <Container Type="Wrap" CellGap="8">
+                <Button action="ReviewStart" Content="▶ Start research" MinHeight="40" CornerRadius="14" Padding="16,9" AccentRole="Primary" accessible-name="Start research" />
+                <Button action="ReviewEdit" Content="Edit plan" MinHeight="40" CornerRadius="14" Padding="16,9" accessible-name="Edit research plan" />
+                <Button action="TabConversation" Content="Return to conversation" MinHeight="40" CornerRadius="14" Padding="16,9" accessible-name="Return to research conversation" />
+              </Container>
+            </Container>
+          </If>
+          <If Condition="{Binding research.tabPlan}">
+            <Container Type="Grid" ColumnSizes="2fr 1fr" CellGap="24">
+              <Container Type="Vertical Stack" CellGap="14" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="17">
+                <Text Text="Research plan" FontSize="16" FontRole="SectionTitle" />
+                <Repeat Source="{Binding research.steps}" As="row" Key="{Binding row.id}">
+                  <Container Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="10" Padding="0,4">
+                    <Text Text="{Binding row.number}" FontWeight="650" VerticalAlignment="Center" />
+                    <Input Column="1" Type="Text" Value="{Binding row.text, mode=TwoWay}" MinHeight="36" accessible-name="Research plan step" />
+                    <Button Column="2" action="StepRemove" Content="Remove" MinHeight="36" accessible-name="Remove this plan step" />
+                  </Container>
+                </Repeat>
+                <Text Text="{Binding research.planEmpty}" IsVisible="{Binding research.hasNoSteps}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Container Type="Wrap" CellGap="10">
+                  <Button action="StepAdd" Content="＋ Add step" MinHeight="40" CornerRadius="14" Padding="16,9" accessible-name="Add research plan step" />
+                  <Button action="ReviewOpen" Content="Review &amp; start →" MinHeight="40" CornerRadius="14" Padding="16,9" AccentRole="Primary" accessible-name="Review and start research" />
+                </Container>
+              </Container>
+              <Container Type="Vertical Stack" CellGap="12" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="17">
+                <Text Text="Budget &amp; deliverable" FontSize="16" FontRole="SectionTitle" />
+                <Text Text="Research budget" FontWeight="650" />
+                <Input Type="Select" ItemsSource="{Binding research.budgetOptions}" SelectedIndex="{Binding research.budgetIndex, mode=TwoWay}" Width="220" accessible-name="Research budget" />
+                <Text Text="{Binding research.budgetHelp}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
+                <If Condition="{Binding research.budgetCustom}">
+                  <Container Type="Vertical Stack" CellGap="6">
+                    <Text Text="Active-time cap (days, up to 28)" FontWeight="650" />
+                    <Input Type="Number" Value="{Binding research.customDays, mode=TwoWay}" Width="160" accessible-name="Research active-time cap in days" />
+                  </Container>
+                </If>
+                <Text Text="Deliverable" FontWeight="650" />
+                <Input Type="Select" ItemsSource="{Binding research.deliverableOptions}" SelectedIndex="{Binding research.deliverableIndex, mode=TwoWay}" Width="220" accessible-name="Research deliverable" />
+                <Text Text="Report produces one saved report. Report &amp; Artifacts also lists each exported file in Outputs." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
+                <Container Type="Wrap" CellGap="8">
+                  <Text Text="{Binding research.planRevisionLabel}" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Text Text="{Binding research.phaseLabel}" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />
+                </Container>
+              </Container>
+            </Container>
+          </If>
+          <If Condition="{Binding research.tabSources}">
+            <Container Type="Vertical Stack" CellGap="14" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="17">
+              <Text Text="Selected sources" FontSize="16" FontRole="SectionTitle" />
+              <Repeat Source="{Binding research.sources}" As="row" Key="{Binding row.id}">
+                <Container Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="12" Padding="0,6">
+                  <Input Type="Switch" Checked="{Binding row.included, mode=TwoWay}" VerticalAlignment="Center" accessible-name="{Binding row.toggleLabel}" />
+                  <Container Column="1" Type="Vertical Stack" CellGap="2">
+                    <Text Text="{Binding row.name}" FontWeight="650" TextWrapping="Wrap" />
+                    <Text Text="{Binding row.detail}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                  </Container>
+                  <Button Column="2" action="SourceInspect" Content="Inspect" MinHeight="36" accessible-name="Inspect this source" />
+                </Container>
+              </Repeat>
+              <Text Text="No sources are attached to this Space yet. Add a reference below or use the composer attach menu in the conversation." IsVisible="{Binding research.sourcesEmpty}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+              <Text Text="{Binding research.sourceDetail}" IsVisible="{Binding research.hasSourceDetail}" TextWrapping="Wrap" accessible-name="Source details" />
+              <Container Type="Wrap" CellGap="10">
+                <Input Type="Text" Value="{Binding research.sourceReference, mode=TwoWay}" Width="360" MinHeight="40" placeholdertext="Supplied source reference (file path)" accessible-name="Supplied source reference" />
+                <Button action="SourceAdd" Content="＋ Add reference" MinHeight="40" CornerRadius="14" Padding="16,9" AccentRole="Primary" accessible-name="Add source reference" />
+                <Button action="SourcePick" Content="Pick file…" MinHeight="40" CornerRadius="14" Padding="16,9" accessible-name="Pick a source file" />
+              </Container>
+              <Container Type="Grid" ColumnSizes="Auto 1fr" CellGap="10">
+                <Input Type="Switch" Checked="{Binding research.webIncluded, mode=TwoWay}" VerticalAlignment="Center" accessible-name="Include public web sources" />
+                <Text Column="1" Text="Public web" FontWeight="650" VerticalAlignment="Center" />
+              </Container>
+              <Text Text="Including a source or enabling public web records your choice for this research. It does not broaden any existing web, account or file permission; access is still checked when a source is used." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
+            </Container>
+          </If>
+          <If Condition="{Binding research.tabFindings}">
+            <Container Type="Vertical Stack" CellGap="14">
+              <Container Type="Vertical Stack" CellGap="10" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="17">
+                <Text Text="Findings" FontSize="16" FontRole="SectionTitle" />
+                <Text Text="No findings are recorded yet. Findings appear here when a research run records evidence with its source; nothing is shown as verified without support." IsVisible="{Binding research.findingsEmpty}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                <Repeat Source="{Binding research.findings}" As="row" Key="{Binding row.id}">
+                  <Container Type="Vertical Stack" CellGap="4" Padding="12" Background="{Resource CuiBackgroundBrush}" CornerRadius="8">
+                    <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="10">
+                      <Text Text="{Binding row.heading}" FontWeight="650" TextWrapping="Wrap" />
+                      <Button Column="1" action="SourceInspect" Content="Inspect evidence" MinHeight="32" accessible-name="Inspect evidence for this finding" />
+                    </Container>
+                    <Text Text="{Binding row.body}" TextWrapping="Wrap" />
+                    <Text Text="{Binding row.detail}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                  </Container>
+                </Repeat>
+                <Text Text="{Binding research.evidenceDetail}" IsVisible="{Binding research.hasEvidenceDetail}" TextWrapping="Wrap" accessible-name="Evidence details" />
+              </Container>
+              <Container Type="Vertical Stack" CellGap="10" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="17">
+                <Text Text="Working note" FontSize="16" FontRole="SectionTitle" />
+                <Input Type="Text" Value="{Binding research.noteText, mode=TwoWay}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="120" accessible-name="Research working note" />
+                <Button action="NoteSave" Content="Save note" MinHeight="40" CornerRadius="14" Padding="16,9" AccentRole="Primary" HorizontalAlignment="Left" accessible-name="Save working note" />
+              </Container>
+            </Container>
+          </If>
+          <If Condition="{Binding research.tabReport}">
+            <Container Type="Vertical Stack" CellGap="14" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="17">
+              <Container Type="Wrap" CellGap="10">
+                <Text Text="{Binding research.reportStateLabel}" FontSize="14" FontWeight="650" />
+                <Text Text="{Binding research.reportRevisionLabel}" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+              </Container>
+              <Input Type="Text" Value="{Binding research.reportText, mode=TwoWay}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="240" accessible-name="Research report" />
+              <Container Type="Wrap" CellGap="8">
+                <Button action="ReportWrite" Content="Open in Write" MinHeight="40" CornerRadius="14" Padding="16,9" AccentRole="Primary" accessible-name="Open report in Write" />
+                <Button action="ReportSave" Content="Save incomplete report" MinHeight="40" CornerRadius="14" Padding="16,9" accessible-name="Save incomplete report" />
+                <Button action="ReportExport" Content="Export text" MinHeight="40" CornerRadius="14" Padding="16,9" accessible-name="Export report text" />
+              </Container>
+              <Text Text="{Binding research.reportHelp}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
+            </Container>
+          </If>
+          <If Condition="{Binding research.tabOutputs}">
+            <Container Type="Vertical Stack" CellGap="10" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="17">
+              <Text Text="Outputs" FontSize="16" FontRole="SectionTitle" />
+              <Text Text="No outputs are saved yet. Exported reports appear here with their revision; planned deliverables are not listed until a file exists." IsVisible="{Binding research.outputsEmpty}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+              <Repeat Source="{Binding research.outputs}" As="row" Key="{Binding row.id}">
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12" Padding="0,6">
+                  <Container Type="Vertical Stack" CellGap="2">
+                    <Text Text="{Binding row.title}" FontWeight="650" TextWrapping="Wrap" />
+                    <Text Text="{Binding row.detail}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                  </Container>
+                  <Button Column="1" action="OutputOpen" Content="Open ↗" MinHeight="36" accessible-name="Open this output" />
+                </Container>
+              </Repeat>
+            </Container>
+          </If>
+          <If Condition="{Binding research.tabList}">
+            <Container Type="Vertical Stack" CellGap="14" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="17">
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="16">
+                <Text Text="My research" FontSize="16" FontRole="SectionTitle" VerticalAlignment="Center" />
+                <Button Column="1" action="NewResearch" Content="＋ New research" MinHeight="40" CornerRadius="14" Padding="16,9" AccentRole="Primary" accessible-name="Start new research" />
+              </Container>
+              <Text Text="No saved research projects yet. Start a research conversation and its plan, sources and report will be listed here." IsVisible="{Binding research.projectsEmpty}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+              <Repeat Source="{Binding research.projects}" As="row" Key="{Binding row.id}">
+                <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12" Padding="0,6">
+                  <Container Type="Vertical Stack" CellGap="2">
+                    <Text Text="{Binding row.title}" FontWeight="650" TextWrapping="Wrap" />
+                    <Text Text="{Binding row.detail}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                  </Container>
+                  <Button Column="1" action="ProjectOpen" Content="Open ↗" MinHeight="36" accessible-name="Open this research project" />
+                </Container>
+              </Repeat>
+            </Container>
+          </If>
+          <If Condition="{Binding research.tabConversation}">
+            <Container Type="Vertical Stack" CellGap="12" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="17">
+              <Text Text="Research conversation" FontSize="16" FontRole="SectionTitle" />
+              <Text Text="Follow-ups stay in this research conversation. Its draft, sources and plan are preserved while you work in the other tabs." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              <Button action="TabConversation" Content="Open conversation" MinHeight="40" CornerRadius="14" Padding="16,9" AccentRole="Primary" HorizontalAlignment="Left" accessible-name="Open research conversation" />
+            </Container>
+          </If>
+        </Container>
+      </Container>
+    </Page>
+  </Theme>
+</Cui>

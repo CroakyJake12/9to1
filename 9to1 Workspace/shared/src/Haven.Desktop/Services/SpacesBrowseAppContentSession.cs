@@ -317,6 +317,8 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
 #if !ANDROID
                     if (initialSelection.Id == SpaceRegistry.AgentSpaceId)
                         await OpenAssistantOnUiAsync(null, null, _routeEpoch, token);
+                    else if (initialSelection.Id == SpaceRegistry.ResearchSpaceId)
+                        await OpenResearchWorkspaceAsync("plan", null, null, token);
                     else
 #endif
                     if (initialSelection.Id != SpaceRegistry.StudySpaceId)
@@ -631,6 +633,9 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
             // no longer identified the Space surface actually presented.
             else if (_publishedBuilderRoute is { } builder)
                 _address = builder.Address;
+            else if (_publishedResearchRoute is { } research &&
+                ReferenceEquals(_spacesPage?.SpaceWorkspaceContent, research.Page))
+                _address = research.Address;
             else if (_publishedChatRoute is { } chat)
                 _address = chat.Address;
             else if (_publishedTaskRoute is { } task && ReferenceEquals(_spacesPage?.SpaceWorkspaceContent, task.Page))
@@ -664,6 +669,7 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
         _publishedDetailsRoute = null;
         _publishedAssistantRoute = null;
         _publishedTaskRoute = null;
+        _publishedResearchRoute = null;
         _routeEpoch++;
         _chatPage = chat;
         _publishedChatRoute = new(chat, ConversationAddress(chat));
@@ -687,6 +693,7 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
         DeactivatePublishedOrganisation();
         _publishedChatRoute = null;
         _publishedTaskRoute = null;
+        _publishedResearchRoute = null;
         _routeEpoch++;
         UpdateAddress(home?.Controller.State.Selection?.Id);
     }
@@ -801,6 +808,11 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
             if (currentChat is not null) await currentChat.PrepareWorkspaceNavigationAsync();
             if (!ReferenceEquals(currentChat, _chatPage)) throw new SpacesWorkspaceActionRefusal("The current chat changed while saving its draft.");
             await OpenStudyWorkspaceAsync(Haven.Desktop.Views.Pages.Study.StudyWorkspaceRoute.Overview, null, token);
+            return;
+        }
+        if (registeredSpaceId == SpaceRegistry.ResearchSpaceId)
+        {
+            await OpenResearchWorkspaceAsync("plan", null, null, token);
             return;
         }
         if (await TryRestoreRetainedSpaceChatAsync(actualSpace, token)) return;
@@ -1101,6 +1113,8 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
     {
         var rows = selection.Id == SpaceRegistry.StudySpaceId
             ? new List<SpacesHomeSidebarRow>(await ReadStudySidebarAsync(selection, token).ConfigureAwait(false))
+            : selection.Id == SpaceRegistry.ResearchSpaceId
+                ? new List<SpacesHomeSidebarRow>(await ReadResearchSidebarAsync(selection, token).ConfigureAwait(false))
             : new List<SpacesHomeSidebarRow>();
         var attached = selection.Capabilities
             .Where(capability => string.Equals(capability.Kind, nameof(SpaceCapabilityKind.Plugin), StringComparison.Ordinal)
@@ -1893,6 +1907,12 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
             _spacesPage?.Controller.State.Selection?.Id == SpaceRegistry.StudySpaceId)
         {
             await OpenStudySidebarAsync(sidebarItemId, token);
+            return;
+        }
+        if (sidebarItemId.StartsWith("research:", StringComparison.Ordinal) &&
+            _spacesPage?.Controller.State.Selection?.Id == SpaceRegistry.ResearchSpaceId)
+        {
+            await OpenResearchSidebarAsync(sidebarItemId, token);
             return;
         }
         if (_studyPage?.HasDraft == true) throw new SpacesWorkspaceActionRefusal("Save or clear the Study draft before leaving this view.");
