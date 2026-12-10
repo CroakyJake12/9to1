@@ -52,3 +52,8 @@ camera settings rebuilt as in-page CUI panel, fully verified
 Shopping dedicated surfaces, Assumptions Bank, Export Recovery,
 generated-files receipts, populated subagent/thinking/running
 (needs Root composition + live runs; Ember 3 lane).
+Research dedicated surface implemented+verified (plan/sources/
+findings/report/outputs/review, persisted across restart).
+Remaining Spaces: Shopping surface, Assumptions Bank, Export
+Recovery, populated subagent/thinking/running/generated-files,
+populated Assistants (Root composition).
