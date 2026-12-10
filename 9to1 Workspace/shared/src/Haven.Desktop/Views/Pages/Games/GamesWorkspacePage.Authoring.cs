@@ -173,7 +173,12 @@ internal sealed partial class GamesWorkspacePage
             PostEntityToolbarRetry();
             return;
         }
-        var frame = toolbar!.Parent as Control;
+        // The toolbar's immediate parent is its content-sized layout
+        // cell, not the viewport frame; placement must be computed
+        // against the frame itself.
+        var frame = this.GetVisualDescendants().OfType<Control>()
+            .FirstOrDefault(c => AutomationProperties.GetAutomationId(c) == "games-scene-viewport-frame")
+            ?? toolbar!.Parent as Control;
         if (frame is null || frame.Bounds.Width <= 0 || frame.Bounds.Height <= 0)
         {
             // Keep the container visible so the layout pass can arrange
@@ -185,6 +190,11 @@ internal sealed partial class GamesWorkspacePage
         }
         _entityToolbarAttempts = 0;
         var origin = _sceneViewport.TranslatePoint(bounds.TopLeft, frame) ?? bounds.TopLeft;
+        // Measure without the previous placement margin: DesiredSize
+        // includes Margin, so re-presenting with an old margin would
+        // inflate the measured size and reject every candidate spot.
+        CuiPropertyPresentation.Set(toolbar, "Margin", new Thickness(0),
+            CuiPropertyLevel.Instance, "Games entity toolbar", order: 3);
         toolbar.Measure(Size.Infinity);
         var width = Math.Max(toolbar.DesiredSize.Width, 130);
         var height = Math.Max(toolbar.DesiredSize.Height, 36);
@@ -207,7 +217,9 @@ internal sealed partial class GamesWorkspacePage
             }
         }
         _bindings.Set("Games.EntityToolbarVisible", chosen is not null);
-        if (chosen is { } spot) toolbar.Margin = new Thickness(spot.X, spot.Y, 0, 0);
+        if (chosen is { } spot)
+            CuiPropertyPresentation.Set(toolbar, "Margin", new Thickness(spot.X, spot.Y, 0, 0),
+                CuiPropertyLevel.Instance, "Games entity toolbar", order: 3);
         var ready = _initialized && !_busy && !_loadingProject && !_retiring && !IsPreview
             && IsSceneSource && _sceneDocument is not null;
         var editable = ready && selected?.IsEditable == true;
@@ -346,6 +358,7 @@ internal sealed partial class GamesWorkspacePage
         {
             Padding = new Thickness(14),
             CornerRadius = new CornerRadius(10),
+            MinWidth = 260,
             Child = panel
         };
         if (this.TryFindResource("CuiPanelBrush", out var brush) && brush is IBrush panelBrush)
@@ -354,9 +367,16 @@ internal sealed partial class GamesWorkspacePage
         {
             PlacementTarget = anchorControl,
             Placement = PlacementMode.Bottom,
+            // Same hosting as the canonical Chat popups: an overlay-layer
+            // surface on Linux renders in the owner window instead of a
+            // detached native popup that never becomes visible here.
+            ShouldUseOverlayLayer = OperatingSystem.IsLinux(),
+            OverlayDismissEventPassThrough = true,
+            WindowManagerAddShadowHint = false,
             IsLightDismissEnabled = true,
             Child = border
         };
+        CuiPopupPresentation.RequestTransparency(_cameraPopup);
         _cameraPopup.Open();
     }
 

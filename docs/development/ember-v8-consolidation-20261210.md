@@ -268,3 +268,59 @@ DeveloperProjectWorkbenchPage* and DeveloperWorkbench.cui return none.
   independent human reviewer); entry/discoverability/recognition PASS
   by mounted tests + native screenshots, efficiency/feedback/control/
   accessibility NOT VERIFIED by independent reviewer.
+
+## Spaces Atlas parity (owner scope update, 2026-12-10)
+
+Atlas V8 defines 37 Spaces screens (manifest extraction
+`/tmp/opencode/spaces-atlas-screens.txt` during recon; titles +
+requirement IDs recorded there). Specification V8 chapter s4.B.a
+(Core Spaces: Chat, Agent/Tasks, Assistant, Study, Research,
+Shopping, Translate, Roleplay/Experiences + creation/discovery)
+is the functional authority. Ember 3 owns native Dulche procedure
+execution/live acceptance; this lane owns visual/interaction parity
+and integrates his reviewed changes without competing edits.
+
+Counted checklist (statuses are inventory hypotheses until each
+route is natively compared against Atlas; VERIFIED requires native
+interaction evidence, not keyword presence):
+
+- VERIFIED against Atlas natively: 0/37.
+- IMPLEMENTED-PRESENT (code/.cui exists; Atlas route-by-route
+  fidelity not yet verified): spaces-chat (ChatSpace.cui +
+  conversation workspace, model picker, transcript),
+  spaces-compose (ChatComposer.cui draft/composer),
+  spaces-attachments + spaces-attach-files/skills/apps/
+  specialists/assistants (AddMenu suites exist:
+  ChatAddMenuAtlasTests etc.), spaces-running (approval/run
+  summary surfaces), spaces-specialists, spaces-assistants +
+  spaces-assistant-alex/maya/rowan (AssistantTeams),
+  spaces-manage (SpaceDetails/settings), spaces-temporary
+  (temporary chat bindings), spaces-thinking (thinking/activity
+  bindings), spaces-formatting (composer formatting present),
+  spaces-permissions (drawer present in composer; fidelity vs
+  Atlas scoped-permissions notes NOT VERIFIED),
+  spaces-experiences (ExperienceState), spaces-workbench
+  (SpaceTasksDashboard.cui: delegate/blank/refresh/scope),
+  spaces-presentation (response presentation/Markdown),
+  spaces-work-output (linked task output, partial evidence),
+  spaces-study/research/shopping/translate (Space types/templates
+  via builder; dedicated route fidelity NOT VERIFIED),
+  spaces-generative-ui (backend bindings present; planner UI
+  fidelity NOT VERIFIED).
+- REMAINING (no surface found in Spaces/Chat inventory; confirm
+  route-by-route, then implement in shared CUI wired to real
+  services - no fake controls): spaces-emoji (native Unicode
+  emoji picker in expanded composer), spaces-subagents +
+  spaces-subagent-detail (coordinator identity/scope/state/
+  budget/stop-retry surfaces over real procedure backend),
+  spaces-assumptions (Assumptions Bank screen),
+  spaces-work-log (Action Log screen), spaces-generated-files
+  (completed-file receipts with Open/Download to owning apps),
+  spaces-export-recovery (export failure scoped recovery),
+  spaces-present-working / spaces-canvas-working (subagent work
+  in progress views; dependent on subagents surfaces).
+
+Existing Spaces/Chat automated coverage is extensive
+(ChatSpace* suites, ChatAddMenu* suites, Spaces Collaborative/
+Procedure 11/11 earlier) - parity work must preserve it and add
+only targeted Atlas-fidelity checks where gaps are proven.
