@@ -26,6 +26,11 @@ native Xvfb launch + screenshots archived. Workbench class 111 pass /
 regressions). Cleanup: 365->160 branches, 389->271 worktrees (proven
 merged/equivalent + clean only). Remaining: 160 branches / 271 worktrees
 are unique, dirty, detached, submodule or active lanes - retained.
-NOT VERIFIED: live joint clickthrough on candidate runtime, independent
-human UI/UX review, Games entity toolbar / contents strip / camera
-settings menu, Build Collaborate/Version-history/Comments surfaces.
+Live joint clickthrough on candidate runtime VERIFIED (Build create ->
+approvals -> publisher Stacks project -> Files listing; Edit-layout
+tiles native). Workbench defects all resolved (117 pass/1 documented
+skip). Games entity toolbar, camera settings menu and contents strip
+implemented + tested (Games regression 43 pass). NOT VERIFIED:
+independent human UI/UX review (unavailable), native Games screenshot
+of new overlays, Build Collaborate/Version-history/Comments (no real
+workbench surfaces exist; not fabricated).
