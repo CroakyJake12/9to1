@@ -63,7 +63,7 @@
             </Container>
 
             <!-- SCENE EDITOR -->
-            <Container Type="Grid" RowSizes="Auto Auto 1fr" CellGap="0" IsVisible="{Binding Games.Scene}" ClipToBounds="True" id="games-auto-66">
+            <Container Type="Grid" RowSizes="Auto 1fr" CellGap="0" IsVisible="{Binding Games.Scene}" ClipToBounds="True" id="games-auto-66">
               <Container Row="0" Type="Overlay" Padding="10 4 10 3" HorizontalScrolling="False" VerticalScrolling="False" id="games-auto-67">
                 <Container Type="Toolbar" CellGap="2" HorizontalAlignment="Left" VerticalAlignment="Center" AccessibleName="Scene editor toolbar" id="games-auto-68">
                   <Container Type="Horizontal Stack" CellGap="2" VerticalAlignment="Center" id="games-auto-69">
@@ -73,32 +73,8 @@
                     <Button id="games-open-scene" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Open a scene (Ctrl+O)" AccessibleName="Open a scene from this project">
                       <Image Source="icon:folder-open" Width="16" Height="16" id="games-auto-74" />
                     </Button>
-                    <Button id="games-save-scene" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Save scene (Ctrl+S)" AccessibleName="Save the scene draft to the project">
-                      <Image Source="icon:save" Width="16" Height="16" id="games-auto-77" />
-                    </Button>
                   </Container>
                   <Container Type="Separator" Width="1" Height="18" Margin="5 0" Background="{Resource CuiLineBrush}" id="games-auto-80" />
-                  <Container Type="Horizontal Stack" CellGap="2" VerticalAlignment="Center" id="games-auto-81">
-                    <Button id="games-history-undo" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Undo (Ctrl+Z)" AccessibleName="Undo the last scene edit">
-                      <Image Source="icon:undo" Width="16" Height="16" id="games-auto-83" />
-                    </Button>
-                    <Button id="games-history-redo" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Redo (Ctrl+Shift+Z)" AccessibleName="Redo the last undone scene edit">
-                      <Image Source="icon:redo" Width="16" Height="16" id="games-auto-86" />
-                    </Button>
-                  </Container>
-                  <Container Type="Separator" Width="1" Height="18" Margin="5 0" Background="{Resource CuiLineBrush}" id="games-auto-89" />
-                  <Container Type="Horizontal Stack" CellGap="2" VerticalAlignment="Center" id="games-auto-90">
-                    <Button id="games-preview-toggle" Width="32" Height="30" MinWidth="32" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" AccentRole="Primary" Tooltip="Play or pause (F5)" AccessibleName="Play or pause the embedded scene">
-                      <Image Source="icon:play" Width="16" Height="16" id="games-auto-92" />
-                    </Button>
-                    <Button id="games-preview-restart" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Restart (F6)" AccessibleName="Restart the embedded scene">
-                      <Image Source="icon:refresh" Width="16" Height="16" id="games-auto-95" />
-                    </Button>
-                    <Button id="games-stop-preview" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Stop (Shift+F5)" AccessibleName="Stop the embedded scene">
-                      <Image Source="icon:stop" Width="15" Height="15" id="games-auto-98" />
-                    </Button>
-                  </Container>
-                  <Container Type="Separator" Width="1" Height="18" Margin="5 0" Background="{Resource CuiLineBrush}" id="games-auto-101" />
 
                   <Container Type="Separator" Width="1" Height="18" Margin="5 0" Background="{Resource CuiLineBrush}" id="games-auto-119" />
                   <Container Type="Horizontal Stack" CellGap="2" VerticalAlignment="Center" AccessibleName="Viewport view options" id="games-auto-120">
@@ -117,9 +93,6 @@
                   <Container Type="Separator" Width="1" Height="18" Margin="5 0" Background="{Resource CuiLineBrush}" id="games-auto-133" />
                   <Container Type="Horizontal Stack" CellGap="2" VerticalAlignment="Center" id="games-auto-134">
                   <Container Type="Horizontal Stack" CellGap="2" VerticalAlignment="Center" id="games-auto-136">
-                    <Button id="games-fit-scene" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Frame selection or scene (F)" AccessibleName="Frame the selected object, or the whole scene when nothing is selected">
-                      <Image Source="icon:fit" Width="16" Height="16" id="games-auto-138" />
-                    </Button>
                     <Input id="games-scene-picker" Type="Select" AccessibleName="Project scene" Width="190" MinHeight="28" FontSize="12" Tooltip="Switch the open scene" />
                   </Container>
                   <Container Type="Separator" Width="1" Height="18" Margin="5 0" Background="{Resource CuiLineBrush}" id="games-auto-142" />
@@ -144,23 +117,7 @@
               </Container>
               </Container>
 
-              <Container Row="1" Type="Grid" ColumnSizes="94 1fr 94" Padding="10 1 10 4" CellGap="6" id="games-viewport-tools-band">
-                <Button id="games-outliner-toggle" Column="{Binding Games.SceneTreeLauncherColumn}" Content="Scene Tree" Padding="9 3" FontSize="12" FontWeight="650" MinHeight="28" CornerRadius="{Resource CuiCardRadius}" Tooltip="Scene Tree" AccessibleName="Show or collapse the Scene Tree" Selected="{Binding Games.Outliner}" />
-                <Button id="games-selected-properties" Column="{Binding Games.PropertiesLauncherColumn}" Content="Properties" Padding="9 3" FontSize="12" FontWeight="650" MinHeight="28" CornerRadius="{Resource CuiCardRadius}" Tooltip="Properties of the selected entity" AccessibleName="Show or hide selected entity properties" IsVisible="{Binding Games.SelectedPropertiesAction}" Selected="{Binding Games.Details}" />
-                  <Container Type="Horizontal Stack" CellGap="3" Padding="5" HorizontalAlignment="Center" VerticalAlignment="Center" Background="{Resource CuiPanel2Brush}" CornerRadius="{Resource CuiCardRadius}" AccessibleName="Scene tools" Column="1" id="games-auto-102">
-                    <Button id="games-tool-select" Content="Select" FontSize="12" FontWeight="650" MinHeight="28" Padding="10 4" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="{Binding Games.SelectToolTip}" AccessibleName="Select tool" Selected="{Binding Games.ToolSelect}" />
-                    <Button id="games-tool-pan" Content="Pan" FontSize="12" FontWeight="650" MinHeight="28" Padding="10 4" CornerRadius="8" Background="{Resource CuiTransparentBrush}" BorderWidth="0" Tooltip="Drag to move around the scene without moving objects" AccessibleName="Pan tool" Selected="{Binding Games.ToolPan}" IsVisible="{Binding Games.PanAvailable}" />
-                    <Button id="games-tool-move" Content="Move" FontSize="12" FontWeight="650" MinHeight="28" Padding="10 4" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="{Binding Games.MoveToolTip}" AccessibleName="Move tool" Selected="{Binding Games.ToolMove}" />
-                    <Button id="games-tool-rotate" Content="Rotate" FontSize="12" FontWeight="650" MinHeight="28" Padding="10 4" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Rotate (E)" AccessibleName="Rotate tool" Selected="{Binding Games.ToolRotate}" IsVisible="{Binding Games.WorldTransformTools}" />
-                    <Button id="games-tool-scale" Content="Scale" FontSize="12" FontWeight="650" MinHeight="28" Padding="10 4" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Scale (R)" AccessibleName="Scale tool" Selected="{Binding Games.ToolScale}" IsVisible="{Binding Games.WorldTransformTools}" />
-                    <Button id="games-tool-resize" Content="Resize" FontSize="12" FontWeight="650" MinHeight="28" Padding="10 4" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Resize the selected UI element" AccessibleName="Resize UI element" Selected="{Binding Games.ToolResize}" IsVisible="{Binding Games.Hud}" />
-                  </Container>
-                  <Container Column="1" Type="Horizontal Stack" CellGap="4" HorizontalAlignment="Right" VerticalAlignment="Center" IsVisible="{Binding Games.MoveSpaceVisible}" id="games-move-space-context">
-                    <Text id="games-move-space-label" Text="Move in" FontSize="11" FontWeight="650" VerticalAlignment="Center" />
-                    <Input id="games-move-space" Type="Select" Width="132" MinHeight="28" FontSize="12" AccessibleName="Move in coordinate plane or axis" />
-                  </Container>
-              </Container>
-              <Container Row="2" Type="Grid" RowSizes="1fr Auto" ColumnSizes="1fr" CellGap="0" ClipToBounds="True" id="games-auto-163">
+              <Container Row="1" Type="Grid" RowSizes="1fr Auto" ColumnSizes="1fr" CellGap="0" ClipToBounds="True" id="games-auto-163">
                 <Container Row="0" Type="Grid" ColumnSizes="{Binding Games.SceneColumns}" RowSizes="{Binding Games.SceneRows}" CellGap="0" ClipToBounds="True" id="games-auto-164">
                   <!-- Hierarchy -->
                   <Container Type="Grid" RowSizes="Auto Auto 1fr Auto" CellGap="5" Padding="10 9" Background="{Resource CuiPanel2Brush}" IsVisible="{Binding Games.Outliner}" Row="{Binding Games.HierarchyRow}" Column="{Binding Games.HierarchyColumn}" VerticalScrolling="False" ClipToBounds="False" id="games-scene-tree-panel" Margin="4 0 0 0" CornerRadius="{Resource CuiCardRadius}" >
@@ -204,23 +161,88 @@
                   <Container Type="Grid" RowSizes="1fr" ColumnSizes="1fr" Row="{Binding Games.ViewportRow}" Column="{Binding Games.ViewportColumn}" ColumnSpan="{Binding Games.ViewportColumnSpan}" ClipToBounds="True" Background="{Resource CuiSceneViewportBrush}" id="games-scene-viewport-frame">
                     <Container id="games-scene-viewport" Row="0" IsVisible="{Binding Games.DataViewport}" Type="Overlay" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="{Resource CuiSceneViewportBrush}" />
                     <Container id="games-play-host" Row="0" Type="Overlay" IsVisible="{Binding Games.EngineSurface}" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="{Resource CuiSceneViewportBrush}" />
-                    <Container Type="Overlay" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="9" Padding="10 4" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" id="games-auto-188">
+<Container Type="Horizontal Stack" CellGap="9" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="9">
+                        <Container Type="Horizontal Stack" CellGap="2" Padding="3" Background="{Resource CuiPanel2Brush}" CornerRadius="{Resource CuiCardRadius}" AccessibleName="Transform tools">
+                          <Button id="games-tool-select" Width="38" Height="38" MinWidth="38" MinHeight="38" Padding="5" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="{Binding Games.SelectToolTip}" AccessibleName="Select tool" Selected="{Binding Games.ToolSelect}">
+                            <Image Source="icon:select" Width="20" Height="20" />
+                          </Button>
+                          <Button id="games-tool-pan" Width="38" Height="38" MinWidth="38" MinHeight="38" Padding="5" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Pan (drag with right mouse button in any mode)" AccessibleName="Pan tool" Selected="{Binding Games.ToolPan}" IsVisible="{Binding Games.PanAvailable}">
+                            <Image Source="icon:pan" Width="20" Height="20" />
+                          </Button>
+                          <Button id="games-tool-move" Width="38" Height="38" MinWidth="38" MinHeight="38" Padding="5" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="{Binding Games.MoveToolTip}" AccessibleName="Move tool" Selected="{Binding Games.ToolMove}">
+                            <Image Source="icon:move" Width="20" Height="20" />
+                          </Button>
+                          <Button id="games-tool-rotate" Width="38" Height="38" MinWidth="38" MinHeight="38" Padding="5" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Rotate (E)" AccessibleName="Rotate tool" Selected="{Binding Games.ToolRotate}" IsVisible="{Binding Games.WorldTransformTools}">
+                            <Image Source="icon:rotate-right" Width="20" Height="20" />
+                          </Button>
+                          <Button id="games-tool-scale" Width="38" Height="38" MinWidth="38" MinHeight="38" Padding="5" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Scale (R)" AccessibleName="Scale tool" Selected="{Binding Games.ToolScale}" IsVisible="{Binding Games.WorldTransformTools}">
+                            <Image Source="icon:scale" Width="20" Height="20" />
+                          </Button>
+                          <Button id="games-tool-resize" Width="38" Height="38" MinWidth="38" MinHeight="38" Padding="5" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Resize the selected UI element" AccessibleName="Resize UI element" Selected="{Binding Games.ToolResize}" IsVisible="{Binding Games.Hud}">
+                            <Image Source="icon:expand" Width="20" Height="20" />
+                          </Button>
+                        </Container>
+                        <Container Type="Horizontal Stack" CellGap="4" Padding="5" Background="{Resource CuiPanel2Brush}" CornerRadius="{Resource CuiCardRadius}" AccessibleName="Tool settings" IsVisible="{Binding Games.SnapToolSettingsVisible}">
+                          <Button id="games-snap-toggle" Width="38" Height="38" MinWidth="38" MinHeight="38" Padding="5" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Toggle snapping for the active tool" AccessibleName="Toggle snapping for the active tool" Selected="{Binding Games.SnapEnabled}">
+                            <Image Source="icon:magnet" Width="20" Height="20" />
+                          </Button>
+                          <Container Type="Horizontal Stack" CellGap="3" VerticalAlignment="Center" IsVisible="{Binding Games.SnapEnabled}">
+                            <Input id="games-snap-increment" Type="Text" Width="58" MinHeight="30" FontSize="12" AccessibleName="Snap increment for the active tool" Tooltip="Snap increment for the active tool" />
+                            <Text id="games-snap-unit" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+                          </Container>
+                          <Text id="games-snap-status" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+                        <Container Type="Horizontal Stack" CellGap="4" HorizontalAlignment="Right" VerticalAlignment="Center" IsVisible="{Binding Games.MoveSpaceVisible}" id="games-move-space-context">
+                        <Text id="games-move-space-label" Text="Move in" FontSize="11" FontWeight="650" VerticalAlignment="Center" />
+                        <Input id="games-move-space" Type="Select" Width="132" MinHeight="28" FontSize="12" AccessibleName="Move in coordinate plane or axis" />
+                        </Container>
+                        </Container>
+                    </Container>
+                    <Container Type="Vertical Stack" CellGap="4" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="9 56 9 9">
+                        <Button id="games-outliner-toggle" Content="Scene Tree" Padding="9 6" FontSize="12" FontWeight="650" MinHeight="28" CornerRadius="{Resource CuiCardRadius}" Tooltip="Scene Tree" AccessibleName="Show or collapse the Scene Tree" Selected="{Binding Games.Outliner}" />
+                        <Button id="games-selected-properties" Content="Properties" Padding="9 6" FontSize="12" FontWeight="650" MinHeight="28" CornerRadius="{Resource CuiCardRadius}" Tooltip="Properties of the selected entity" AccessibleName="Show or hide selected entity properties" IsVisible="{Binding Games.SelectedPropertiesAction}" Selected="{Binding Games.Details}" />
+                    </Container>
+                    <Container Type="Horizontal Stack" CellGap="9" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="9">
+                      <Container Type="Horizontal Stack" CellGap="2" Padding="3" Background="{Resource CuiPanelBrush}" CornerRadius="7" AccessibleName="History">
+                        <Button id="games-save-scene" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Save scene (Ctrl+S)" AccessibleName="Save the scene draft to the project">
+                        <Image Source="icon:save" Width="16" Height="16" id="games-auto-77" />
+                        </Button>
+                        <Button id="games-history-undo" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Undo (Ctrl+Z)" AccessibleName="Undo the last scene edit">
+                        <Image Source="icon:undo" Width="16" Height="16" id="games-auto-83" />
+                        </Button>
+                        <Button id="games-history-redo" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Redo (Ctrl+Shift+Z)" AccessibleName="Redo the last undone scene edit">
+                        <Image Source="icon:redo" Width="16" Height="16" id="games-auto-86" />
+                        </Button>
+                      </Container>
+                      <Container Type="Horizontal Stack" CellGap="2" Padding="3" Background="{Resource CuiPanelBrush}" CornerRadius="7" AccessibleName="Editor camera">
+                        <Button id="games-fit-scene" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Editor camera: frame selection or scene (F)" AccessibleName="Frame the selected object, or the whole scene when nothing is selected">
+                        <Image Source="icon:fit" Width="16" Height="16" id="games-auto-138" />
+                        </Button>
+                        <Button id="games-zoom-out" Width="26" Height="26" MinWidth="26" MinHeight="26" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="5" Tooltip="Zoom out" AccessibleName="Zoom the viewport out" IsVisible="{Binding Games.EngineTwoD}">
+                        <Image Source="icon:zoom-out" Width="14" Height="14" id="games-auto-197" />
+                        </Button>
+                        <Button id="games-zoom-in" Width="26" Height="26" MinWidth="26" MinHeight="26" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="5" Tooltip="Zoom in" AccessibleName="Zoom the viewport in" IsVisible="{Binding Games.EngineTwoD}">
+                        <Image Source="icon:zoom-in" Width="14" Height="14" id="games-auto-200" />
+                        </Button>
+                        <Button id="games-focus-game" Width="26" Height="26" MinWidth="26" MinHeight="26" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="5" Tooltip="Focus the game" AccessibleName="Focus the embedded game for input" IsVisible="{Binding Games.EngineSurface}">
+                        <Image Source="icon:target" Width="14" Height="14" id="games-auto-203" />
+                        </Button>
+                      </Container>
+                      <Container Type="Horizontal Stack" CellGap="2" Padding="3" Background="{Resource CuiPanelBrush}" CornerRadius="7" AccessibleName="Preview">
+                        <Button id="games-preview-toggle" Width="32" Height="30" MinWidth="32" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" AccentRole="Primary" Tooltip="Play or pause (F5)" AccessibleName="Play or pause the embedded scene">
+                        <Image Source="icon:play" Width="16" Height="16" id="games-auto-92" />
+                        </Button>
+                        <Button id="games-preview-restart" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Restart (F6)" AccessibleName="Restart the embedded scene">
+                        <Image Source="icon:refresh" Width="16" Height="16" id="games-auto-95" />
+                        </Button>
+                        <Button id="games-stop-preview" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Stop (Shift+F5)" AccessibleName="Stop the embedded scene">
+                        <Image Source="icon:stop" Width="15" Height="15" id="games-auto-98" />
+                        </Button>
+                      </Container>
+                    </Container>
+                                        <Container Type="Overlay" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="9" Padding="10 4" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" id="games-auto-188">
                       <Container Type="Horizontal Stack" CellGap="7" id="games-auto-189">
                         <Text id="games-viewport-mode" FontSize="11" FontWeight="650" VerticalAlignment="Center" />
                         <Text id="games-viewport-space" Text="World" FontSize="10" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
-                      </Container>
-                    </Container>
-                    <Container Type="Overlay" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="9" id="games-auto-194">
-                      <Container Type="Horizontal Stack" CellGap="2" Padding="3" Background="{Resource CuiPanelBrush}" CornerRadius="7" id="games-auto-195">
-                        <Button id="games-zoom-out" Width="26" Height="26" MinWidth="26" MinHeight="26" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="5" Tooltip="Zoom out" AccessibleName="Zoom the viewport out" IsVisible="{Binding Games.EngineTwoD}">
-                          <Image Source="icon:zoom-out" Width="14" Height="14" id="games-auto-197" />
-                        </Button>
-                        <Button id="games-zoom-in" Width="26" Height="26" MinWidth="26" MinHeight="26" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="5" Tooltip="Zoom in" AccessibleName="Zoom the viewport in" IsVisible="{Binding Games.EngineTwoD}">
-                          <Image Source="icon:zoom-in" Width="14" Height="14" id="games-auto-200" />
-                        </Button>
-                        <Button id="games-focus-game" Width="26" Height="26" MinWidth="26" MinHeight="26" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="5" Tooltip="Focus the game" AccessibleName="Focus the embedded game for input" IsVisible="{Binding Games.EngineSurface}">
-                          <Image Source="icon:target" Width="14" Height="14" id="games-auto-203" />
-                        </Button>
                       </Container>
                     </Container>
                     <Container Type="Overlay" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="9" MaxWidth="620" id="games-auto-207">

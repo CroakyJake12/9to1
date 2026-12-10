@@ -26,7 +26,6 @@ public sealed partial class DeveloperProjectWorkbenchPage
             {
                 nameof(ProjectEntryItem.SelectionKey) => (true, (object?)entry.SelectionKey),
                 nameof(ProjectEntryItem.Name) => (true, entry.Name),
-                nameof(ProjectEntryItem.Details) => (true, entry.Details),
                 nameof(ProjectEntryItem.AccessibleName) => (true, entry.AccessibleName),
                 nameof(ProjectEntryItem.CanOpen) => (true, entry.CanOpen),
                 _ => (false, (object?)null)

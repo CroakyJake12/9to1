@@ -114,6 +114,40 @@ grouping/ungrouping, Edit layout, document tools on Build toolbar) and
 Games V3.1 immersive editor acceptance (§14 list). Baseline build/test
 evidence recorded below as it completes.
 
+## 6a. Parity audit findings (2026-12-10, candidate source inspection)
+
+Build (pre-V4 candidate): fixed binding-driven panel modes
+(Code/Visual/Code+Visual/Code+Test/Test) in DeveloperWorkbench.cui.
+V4 gaps: no tile workspace, no editor-only snapped corner resizing, no
+seamless normal mode, no title-on-title grouping, no catalogue/popped
+manager, no Fixed/Adaptive/FixedStates states. Implementation in this
+candidate: shared `CuiWorkspaceLayoutControl` + model in framework/CUI,
+hosted by DeveloperProjectWorkbenchPage.Workspace.cs (existing sections
+become tiles; legacy panel commands restore the fixed arrangement).
+
+Games (pre-V3.1 candidate): docked band layout. Gaps found: transform
+tools were text buttons in a reserved band (not icon toolbar over the
+viewport); no tool-settings/snapping at all (quantisation absent);
+history/camera/preview shared one toolbar row; contents drawer is a
+full-width bottom panel (V3.1: above a bottom-left strip — strip with
+pinned/recent slots NOT yet implemented, recorded gap); dimension/view
+switches exist in the top toolbar (kept as existing HUD/view capability,
+outside the viewport — recorded deviation vs §14 wording); camera
+settings menu (speed/attach/reset/FOV) absent (fit/zoom only); 2D axis
+selector absent (move-space constraint is 3D-only).
+Implemented in this candidate: icon transform toolbar over viewport
+top-left, tool-settings with per-mode snap config (magnet/increment/unit,
+persisted in Games preferences, invalid values rejected with message),
+axis select moved into tool-settings, three separate History/Camera/
+Preview toolbars over viewport top-right, tree button below transform
+toolbar. drag quantisation applies the mode config after axis constraint.
+
+Haven shell document tools (Source control/Collaborate/Version history/
+Comments on Build toolbar, not address row): existing Build header has
+Git/project actions; Collaborate/Version history/Comments surfaces were
+not found as distinct Build toolbar commands in the audit — NOT VERIFIED,
+tracked as remaining V4 gap (do not fabricate).
+
 ## 7. Verification evidence (append as runs complete)
 
 - Authority hashes: `sha256sum -c SHA256SUMS` in authority package — all OK

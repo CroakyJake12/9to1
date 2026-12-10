@@ -130,7 +130,32 @@ internal sealed partial class GamesWorkspacePage
      "focus-game", "zoom-in", "zoom-out", "toggle-branch", "apply-transform", "apply-hud",
      "apply-property", "entity-source", "apply-viewport", "run-engine", "add-component", "assign-asset", "attach-script",
      "source-pane", "toggle-outliner", "toggle-details", "selected-properties", "toggle-output", "viewport-maximise",
-     "projection-perspective", "projection-orthographic", "apply-level-lighting", "setup-level-runtime", "mark-level"];
+     "projection-perspective", "projection-orthographic", "apply-level-lighting", "setup-level-runtime", "mark-level", "snap-toggle"];
+
+    private string _snapStatus = "";
+    private GamesSceneTool _snapShownTool;
+
+    private void CommitSnapIncrement()
+    {
+        if (_controls.TryGetValue("snap-increment", out var field) && field is TextBox text)
+        {
+            var snap = _sceneViewport.SnapSettings;
+            var tool = _sceneViewport.Tool;
+            var parsed = double.TryParse(text.Text, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var value);
+            var accepted = parsed && tool switch
+            {
+                GamesSceneTool.Move => snap.TrySetMoveIncrement(value),
+                GamesSceneTool.Rotate => snap.TrySetRotateIncrement(value),
+                GamesSceneTool.Scale => snap.TrySetScaleIncrement(value),
+                _ => false
+            };
+            _snapStatus = accepted ? "" :
+                $"Enter a positive finite number for the {tool.ToString().ToLowerInvariant()} increment.";
+            if (accepted) PersistLayoutPreference();
+            Label("snap-status", _snapStatus);
+        }
+    }
 
     private void MountAuthoringControls()
     {
@@ -192,6 +217,15 @@ internal sealed partial class GamesWorkspacePage
         // the panel open over the live engine surface.
         Mount("scene-tree-pin", new Button());
         Mount("scene-tree-drag", new Button());
+        Mount("snap-increment", new TextBox());
+        Mount("snap-unit", new TextBlock());
+        Mount("snap-status", new TextBlock());
+        var snapIncrement = (TextBox)_controls["snap-increment"];
+        snapIncrement.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter) { CommitSnapIncrement(); e.Handled = true; }
+        };
+        snapIncrement.LostFocus += (_, _) => CommitSnapIncrement();
         // A full 3D transform row labels Position/Rotation/Scale beside three
         // 62 px axis fields. A narrower inspector would clip the Z value, so the
         // panel keeps a minimum that still fits the dense editor layout.
@@ -671,6 +705,20 @@ internal sealed partial class GamesWorkspacePage
             case "tool-rotate": _engineResizeTool = false; _sceneViewport.Tool = GamesSceneTool.Rotate; break;
             case "tool-scale": _engineResizeTool = false; _sceneViewport.Tool = GamesSceneTool.Scale; break;
             case "tool-resize": _engineResizeTool = true; _sceneViewport.Tool = GamesSceneTool.Select; break;
+            case "snap-toggle":
+            {
+                var snap = _sceneViewport.SnapSettings;
+                switch (_sceneViewport.Tool)
+                {
+                    case GamesSceneTool.Move: snap.SetMoveEnabled(!snap.MoveEnabled); break;
+                    case GamesSceneTool.Rotate: snap.SetRotateEnabled(!snap.RotateEnabled); break;
+                    case GamesSceneTool.Scale: snap.SetScaleEnabled(!snap.ScaleEnabled); break;
+                    default: throw new InvalidOperationException("Choose Move, Rotate or Scale to change snapping.");
+                }
+                _snapStatus = "";
+                PersistLayoutPreference();
+                break;
+            }
             case "apply-transform":
                 ApplyTransform(NumberVector("position"), NumberVector("rotation"), NumberVector("scale")); break;
             case "apply-viewport":
@@ -1431,6 +1479,44 @@ internal sealed partial class GamesWorkspacePage
         _bindings.Set("Games.ToolMove", _sceneViewport.Tool == GamesSceneTool.Move);
         _bindings.Set("Games.ToolRotate", _sceneViewport.Tool == GamesSceneTool.Rotate);
         _bindings.Set("Games.ToolScale", _sceneViewport.Tool == GamesSceneTool.Scale);
+        var snapSettings = _sceneViewport.SnapSettings;
+        var snapTool = _sceneViewport.Tool;
+        var snapVisible = IsAuthoring && !IsPreview && (snapTool is (GamesSceneTool.Move or GamesSceneTool.Rotate or GamesSceneTool.Scale));
+        _bindings.Set("Games.SnapToolSettingsVisible", snapVisible);
+        _bindings.Set("Games.SnapEnabled", snapTool switch
+        {
+            GamesSceneTool.Move => snapSettings.MoveEnabled,
+            GamesSceneTool.Rotate => snapSettings.RotateEnabled,
+            GamesSceneTool.Scale => snapSettings.ScaleEnabled,
+            _ => false
+        });
+        _bindings.Set("Games.SnapUnit", snapTool switch
+        {
+            GamesSceneTool.Rotate => "degrees",
+            GamesSceneTool.Scale => "scale factor",
+            _ => "units"
+        });
+        Label("snap-unit", snapTool switch
+        {
+            GamesSceneTool.Rotate => "degrees",
+            GamesSceneTool.Scale => "scale factor",
+            _ => "units"
+        });
+        Label("snap-status", _snapStatus);
+        if (snapVisible && _snapShownTool != snapTool)
+        {
+            _snapShownTool = snapTool;
+            if (_controls.TryGetValue("snap-increment", out var snapField) && snapField is TextBox snapText)
+            {
+                var shown = snapTool switch
+                {
+                    GamesSceneTool.Rotate => snapSettings.RotateIncrement,
+                    GamesSceneTool.Scale => snapSettings.ScaleIncrement,
+                    _ => snapSettings.MoveIncrement
+                };
+                snapText.Text = shown.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+            }
+        }
         Label("scene-heading", _sceneDocument?.SceneRelativePath ?? "Choose a scene");
         var scenePath = _sceneDocument?.SceneRelativePath;
         // project.godot stores the startup scene as a res:// reference; compare it

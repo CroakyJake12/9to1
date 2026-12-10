@@ -182,6 +182,11 @@ internal sealed class GamesSceneViewport : Control
         set { if (_tool == value) return; CancelDrag(); _tool = value; InvalidateVisual(); }
     }
 
+    /// <summary>Per-mode snapping configurations (Games V3.1 §4). Drag deltas
+    /// are quantised from the original transformation when the active mode's
+    /// configuration is enabled; the axis constraint applies before quantising.</summary>
+    public GamesSnapSettings SnapSettings { get; set; } = new();
+
     public bool ShowHudOverlay
     {
         get => _showHudOverlay;
@@ -774,28 +779,34 @@ internal sealed class GamesSceneViewport : Control
             {
                 var scale = HudScale;
                 if (scale <= 0) return null;
-                var movedBounds = new Rect(hud.X + delta.X / scale, hud.Y + delta.Y / scale, hud.Width, hud.Height);
+                var hudDeltaX = SnapSettings.MoveEnabled ? GamesSnapSettings.Quantize(delta.X / scale, SnapSettings.MoveIncrement) : delta.X / scale;
+                var hudDeltaY = SnapSettings.MoveEnabled ? GamesSnapSettings.Quantize(delta.Y / scale, SnapSettings.MoveIncrement) : delta.Y / scale;
+                var movedBounds = new Rect(hud.X + hudDeltaX, hud.Y + hudDeltaY, hud.Width, hud.Height);
                 return Finite(movedBounds) ? new(node.NodePath, node.Position, node.RotationDegrees, node.Scale, movedBounds) : null;
             }
             var worldDelta = ScreenDeltaToWorld(node, delta);
             if (_dragMoveConstraint != MoveSpace.View && !TryConstrainedMove(
                 _dragMoveConstraint, _dragProjection, _dragArea, _dragPan, node.WorldPosition, delta, out worldDelta))
                 return null;
+            // Axis constraint first, then quantise the delta from the original
+            // transformation (Games V3.1 D11).
+            worldDelta = SnapSettings.QuantizeMoveDelta(worldDelta);
             if (_dragMoveConstraint != MoveSpace.View && worldDelta.LengthSquared() < 1e-12f)
                 return null;
             return TryMoveByWorldDelta(node, worldDelta, out var moved) ? moved : null;
         }
         if (Tool == GamesSceneTool.Rotate)
-            return TryRotate(node, delta.X * 0.5, out var rotated) ? rotated : null;
+            return TryRotate(node, SnapSettings.QuantizeRotateDelta(delta.X * 0.5), out var rotated) ? rotated : null;
         if (Tool == GamesSceneTool.Scale)
-            return TryScale(node, Math.Exp(Math.Clamp((delta.X - delta.Y) / 150, -20, 20)), out var scaled) ? scaled : null;
+            return TryScale(node, SnapSettings.QuantizeScaleMultiplier(Math.Exp(Math.Clamp((delta.X - delta.Y) / 150, -20, 20))), out var scaled) ? scaled : null;
         return null;
     }
 
     private GamesViewportTransformEventArgs? BuildHudResizeProposal(GamesViewportNode node, Vector delta, int corner)
     {
         if (node.HudBounds is not { } bounds || !node.CanTransform || HudScale <= 0) return null;
-        var x = delta.X / HudScale; var y = delta.Y / HudScale;
+        var x = SnapSettings.MoveEnabled ? GamesSnapSettings.Quantize(delta.X / HudScale, SnapSettings.MoveIncrement) : delta.X / HudScale;
+        var y = SnapSettings.MoveEnabled ? GamesSnapSettings.Quantize(delta.Y / HudScale, SnapSettings.MoveIncrement) : delta.Y / HudScale;
         var minimum = node.HudMinimumSize ?? default;
         var left = bounds.Left; var top = bounds.Top; var right = bounds.Right; var bottom = bounds.Bottom;
         if (corner is 0 or 2) left = Math.Min(left + x, right - minimum.Width);

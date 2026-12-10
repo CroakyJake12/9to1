@@ -252,6 +252,12 @@ public static class HavenIconCatalog
             Line((13.5, 10), (13.5, 17)), Line((10, 13.5), (17, 13.5))),
         "move" => Geometry(Line((3, 9), (17, 9)), Line((14, 6), (17, 9), (14, 12)),
             Line((7, 15), (21, 15)), Line((18, 12), (21, 15), (18, 18))),
+        // Games V3.1 tool-settings magnet and pan (hand) glyphs, same 24-unit
+        // open-stroke treatment as the rest of the catalogue.
+        "magnet" => Geometry(Line((6, 3), (6, 13)), Arc((6, 13), (18, 13), (6, 6)), Line((18, 13), (18, 3)),
+            Line((6, 8), (10, 8)), Line((14, 8), (18, 8))),
+        "pan" => Geometry(Line((7, 13), (7, 6)), Line((10, 13), (10, 5)), Line((13, 13), (13, 6)), Line((16, 13), (16, 9)),
+            Line((7, 13), (7, 17)), Arc((7, 17), (16, 17), (4.5, 4)), Line((16, 17), (16, 13))),
         "link" => Geometry(Circle(8.5, 15.5, 3.6), Circle(15.5, 8.5, 3.6), Line((11, 13), (13, 11))),
         "swap-vertical" => Geometry(Line((8, 4), (8, 18)), Line((5, 7), (8, 4), (11, 7)),
             Line((16, 20), (16, 6)), Line((13, 17), (16, 20), (19, 17))),

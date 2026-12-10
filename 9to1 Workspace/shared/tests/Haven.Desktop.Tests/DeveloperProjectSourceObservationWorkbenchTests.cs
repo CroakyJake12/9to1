@@ -414,6 +414,62 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
         }
     }
 
+    // Build V4 workspace editor (2026-12-10): Edit layout hosts the genuine
+    // workbench sections as tiles in the shared CUI workspace layout, Done
+    // presents the seamless normal workspace (sidebar gone), and returning
+    // to a legacy panel restores every section to its original cell.
+    [AvaloniaFact]
+    public async Task Workspace_edit_layout_hosts_sections_then_legacy_panel_restores_them()
+    {
+        Assert.SkipWhen(!OperatingSystem.IsLinux(), "The genuine Home/Files/kernel fixture requires Linux.");
+        var f = await Fixture.CreateAsync(); var reader = await ActualOptionalReaderFixture(true);
+        DeveloperProjectWorkbenchPage? page = null; Window? window = null;
+        try
+        {
+            page = await ManualFileNavigationPage(f, reader, componentReadiness: new PreviewComponentReadiness());
+            window = new Window { Width = 1400, Height = 900, Content = page };
+            window.Show();
+            await page.ActivateAsync(OriginalTestBodyToken);
+            Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+
+            Control? ById(string id) => page!.GetVisualDescendants().OfType<Control>()
+                .FirstOrDefault(c => AutomationProperties.GetAutomationId(c) == id);
+            Assert.NotNull(ById("dev-workspace-edit"));
+            Assert.Null(ById("dev-workspace-layout"));
+
+            await page.DispatchAsync("dev.layout.workspace-edit", null, OriginalTestBodyToken);
+            Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+
+            Assert.NotNull(ById("dev-workspace-done"));
+            Assert.NotNull(ById("dev-workspace-sidebar"));
+            Assert.NotNull(ById("dev-workspace-card-code"));
+            var layout = ById("dev-workspace-layout");
+            Assert.NotNull(layout);
+            var explorer = ById("dev-explorer-section");
+            Assert.NotNull(explorer);
+            Assert.Contains(layout!.GetVisualDescendants(), c => ReferenceEquals(c, explorer));
+
+            await page.DispatchAsync("dev.layout.workspace-done", null, OriginalTestBodyToken);
+            Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            Assert.NotNull(ById("dev-workspace-layout"));
+            Assert.Null(ById("dev-workspace-sidebar"));
+            Assert.Contains(layout!.GetVisualDescendants(), c => ReferenceEquals(c, explorer));
+
+            await page.DispatchAsync("dev.layout.code", null, OriginalTestBodyToken);
+            Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            Assert.Null(ById("dev-workspace-layout"));
+            var main = ById("dev-workbench-main");
+            Assert.NotNull(main);
+            Assert.Contains(main!.GetVisualDescendants(), c => ReferenceEquals(c, explorer));
+        }
+        finally
+        {
+            if (window is not null) { window.Content = null; window.Close(); }
+            try { if (page is not null) await page.CloseAndDrainAsync(); }
+            finally { try { await f.Dev.CloseAndDrainAsync(); } finally { await reader.Lifetime.DisposeAsync(); } }
+        }
+    }
+
     private static DeveloperProjectViewSourceObservation? CapturedProjectViewSource(DeveloperProjectWorkbenchPage page) =>
         (DeveloperProjectViewSourceObservation?)typeof(DeveloperProjectWorkbenchPage)
             .GetProperty("OriginalProjectViewSourceObservation", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(page);

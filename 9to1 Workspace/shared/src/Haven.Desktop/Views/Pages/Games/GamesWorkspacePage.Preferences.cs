@@ -187,7 +187,13 @@ internal sealed partial class GamesWorkspacePage
             // The floating tree's pin and side are page preferences too. A side the owner
             // snapped this page to is published; otherwise the latest saved side wins.
             TreePinned = local.TreePinned != baseline.TreePinned ? local.TreePinned : current.TreePinned,
-            TreeSide = local.TreeSide != baseline.TreeSide ? local.TreeSide : current.TreeSide
+            TreeSide = local.TreeSide != baseline.TreeSide ? local.TreeSide : current.TreeSide,
+            SnapMoveEnabled = local.SnapMoveEnabled != baseline.SnapMoveEnabled ? local.SnapMoveEnabled : current.SnapMoveEnabled,
+            SnapMoveIncrement = local.SnapMoveIncrement != baseline.SnapMoveIncrement ? local.SnapMoveIncrement : current.SnapMoveIncrement,
+            SnapRotateEnabled = local.SnapRotateEnabled != baseline.SnapRotateEnabled ? local.SnapRotateEnabled : current.SnapRotateEnabled,
+            SnapRotateIncrement = local.SnapRotateIncrement != baseline.SnapRotateIncrement ? local.SnapRotateIncrement : current.SnapRotateIncrement,
+            SnapScaleEnabled = local.SnapScaleEnabled != baseline.SnapScaleEnabled ? local.SnapScaleEnabled : current.SnapScaleEnabled,
+            SnapScaleIncrement = local.SnapScaleIncrement != baseline.SnapScaleIncrement ? local.SnapScaleIncrement : current.SnapScaleIncrement
         };
     }
 
@@ -208,6 +214,9 @@ internal sealed partial class GamesWorkspacePage
                 throw new InvalidDataException("The Games workspace contains an invalid panel size. Its contents were preserved.");
         if (preferences.TreeSide is { } side && side is not ("left" or "right"))
             throw new InvalidDataException("The Games workspace contains an invalid floating tree side. Its contents were preserved.");
+        foreach (var increment in new[] { preferences.SnapMoveIncrement, preferences.SnapRotateIncrement, preferences.SnapScaleIncrement })
+            if (increment is { } value && !GamesSnapSettings.IsValidIncrement(value))
+                throw new InvalidDataException("The Games workspace contains an invalid transform snap increment. Its contents were preserved.");
         var seen = new HashSet<string>(PreferencePathComparer);
         foreach (var project in preferences.Projects ?? [])
         {

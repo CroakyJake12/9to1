@@ -38,6 +38,15 @@
               <Button FontSize="13" FontWeight="Medium" CornerRadius="6" Content="Test" Action="dev.layout.test" id="dev-view-test" Selected="{Binding LayoutTestSelected}" Padding="8 5" MinHeight="36" BorderWidth="0" />
             </Container>
             <Button FontSize="13" FontWeight="Medium" CornerRadius="6" Content="Tools" Action="dev.layout.toggle-tools" id="dev-workbench-tools" Selected="{Binding LayoutToolsVisible}" MinHeight="36" Padding="8 5" />
+            <Button FontSize="13" FontWeight="Medium" CornerRadius="6" Content="Source control" Action="dev.layout.project" id="dev-source-control" AccessibleName="Open source control and Git panel" MinHeight="36" Padding="8 5" />
+            <Button FontSize="13" FontWeight="Medium" CornerRadius="6" Content="Edit layout" Action="dev.layout.workspace-edit" id="dev-workspace-edit" AccessibleName="Edit workspace layout" MinHeight="36" Padding="8 5" IsVisible="{Binding WorkspaceInactive}" />
+            <Container Type="Wrap" CellGap="2" IsVisible="{Binding WorkspaceEditing}">
+              <Button FontSize="13" FontWeight="Medium" CornerRadius="6" Content="{Binding WorkspacePoppedLabel}" Action="dev.layout.workspace-popped" id="dev-workspace-popped" AccessibleName="Popped-out windows" MinHeight="36" Padding="8 5" IsVisible="{Binding WorkspaceHasPopped}" />
+              <Button FontSize="13" FontWeight="Medium" CornerRadius="6" Content="Fixed" Action="dev.layout.workspace-type-fixed" id="dev-workspace-type-fixed" Selected="{Binding WorkspaceTypeFixed}" AccessibleName="Fixed workspace layout" MinHeight="36" Padding="8 5" />
+              <Button FontSize="13" FontWeight="Medium" CornerRadius="6" Content="Adaptive" Action="dev.layout.workspace-type-adaptive" id="dev-workspace-type-adaptive" Selected="{Binding WorkspaceTypeAdaptive}" AccessibleName="Adaptive workspace layout" MinHeight="36" Padding="8 5" />
+              <Button FontSize="13" FontWeight="Medium" CornerRadius="6" Content="Fixed States" Action="dev.layout.workspace-type-fixedstates" id="dev-workspace-type-fixedstates" Selected="{Binding WorkspaceTypeFixedStates}" AccessibleName="Fixed States workspace layout" MinHeight="36" Padding="8 5" />
+              <Button FontSize="13" FontWeight="Medium" CornerRadius="6" Content="Done" Action="dev.layout.workspace-done" id="dev-workspace-done" AccessibleName="Finish editing workspace layout" MinHeight="36" Padding="8 5" />
+            </Container>
           </Container>
         </Container>
         <Container Type="Wrap" CellGap="6" IsVisible="{Binding LayoutToolsVisible}" Padding="0 3">

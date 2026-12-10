@@ -1168,7 +1168,10 @@ internal sealed partial class GamesWorkspacePage
         {
             HierarchyWidth = _hierarchyWidth, InspectorWidth = _inspectorWidth,
             AssetDrawerHeight = _assetDrawerHeight, AssetDrawer = _showAssetDrawer,
-            TreePinned = _treePinned, TreeSide = _treeSide
+            TreePinned = _treePinned, TreeSide = _treeSide,
+            SnapMoveEnabled = _sceneViewport.SnapSettings.MoveEnabled, SnapMoveIncrement = _sceneViewport.SnapSettings.MoveIncrement,
+            SnapRotateEnabled = _sceneViewport.SnapSettings.RotateEnabled, SnapRotateIncrement = _sceneViewport.SnapSettings.RotateIncrement,
+            SnapScaleEnabled = _sceneViewport.SnapSettings.ScaleEnabled, SnapScaleIncrement = _sceneViewport.SnapSettings.ScaleIncrement
         };
         _layoutSaveTimer.Stop(); _layoutSaveTimer.Start();
     }
@@ -1184,6 +1187,9 @@ internal sealed partial class GamesWorkspacePage
             _showAssetDrawer = _preferences.AssetDrawer ?? _showAssetDrawer;
             _treePinned = _preferences.TreePinned ?? _treePinned;
             _treeSide = _preferences.TreeSide is "right" ? "right" : "left";
+            _sceneViewport.SnapSettings.Restore(_preferences.SnapMoveEnabled, _preferences.SnapMoveIncrement,
+                _preferences.SnapRotateEnabled, _preferences.SnapRotateIncrement,
+                _preferences.SnapScaleEnabled, _preferences.SnapScaleIncrement);
             ((GamesPanelSplitter)_controls["hierarchy-resize"]).SetValue(_hierarchyWidth);
             ((GamesPanelSplitter)_controls["inspector-resize"]).SetValue(_inspectorWidth);
             ((GamesPanelSplitter)_controls["asset-drawer-resize"]).SetValue(_assetDrawerHeight);

@@ -34,7 +34,10 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
     private sealed record Preferences(int Schema = 1, string? Executable = null,
         ProjectChoice[]? Projects = null, string? SelectedRoot = null, string? SelectedFile = null,
         double? HierarchyWidth = null, double? InspectorWidth = null, double? AssetDrawerHeight = null,
-        bool? AssetDrawer = null, bool? TreePinned = null, string? TreeSide = null);
+        bool? AssetDrawer = null, bool? TreePinned = null, string? TreeSide = null,
+        bool? SnapMoveEnabled = null, double? SnapMoveIncrement = null,
+        bool? SnapRotateEnabled = null, double? SnapRotateIncrement = null,
+        bool? SnapScaleEnabled = null, double? SnapScaleIncrement = null);
     private readonly IGodotProjectWorkspace _workspace;
     private readonly GodotProcessRunner _runner;
     private readonly string _statePath;

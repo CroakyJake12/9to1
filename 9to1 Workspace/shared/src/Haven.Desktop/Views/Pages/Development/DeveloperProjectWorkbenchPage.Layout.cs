@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using CakeOS.Cui.Runtime;
 using HavenOS.Apps.Dev;
 
 namespace Haven.Desktop.Views.Pages.Development;
@@ -66,11 +67,13 @@ public sealed partial class DeveloperProjectWorkbenchPage
         var details = _workbenchFind || _workbenchLineEndings || _workbenchReview || _manualRecoveryCandidates.Count != 0;
         var detailsBesideEditor = details && !split && _workbenchWidth - (explorer ? WorkbenchExplorerWidth : 0) >= 900;
         var outputVisible = ShowsWorkbenchOutput;
+        if (TryGetWorkspaceLayoutValue(path, out value)) return true;
         value = path switch
         {
             "LayoutProjectLocation" => _project.Root.Location + " · " + _project.Root.EnvironmentId,
-            "LayoutMainColumns" => (offset == 1 ? "232 " : "") + (splitAcross ? "3fr 2fr" : "1fr"),
-            "LayoutMainRows" => !splitDown ? "1fr Auto" : splitVisual ? "2fr 3fr Auto" :
+            "LayoutMainColumns" => _workspaceActive ? (_workspaceEditing ? "1fr Auto" : "1fr") :
+                (offset == 1 ? "232 " : "") + (splitAcross ? "3fr 2fr" : "1fr"),
+            "LayoutMainRows" => _workspaceActive ? "1fr" : !splitDown ? "1fr Auto" : splitVisual ? "2fr 3fr Auto" :
                 _operationLiveTestView is null ? "1fr Auto Auto" : "3fr 2fr Auto",
             "LayoutHeaderColumns" => compactHeader ? "1fr" : "Auto 1fr",
             "LayoutHeaderRows" => compactHeader ? "Auto Auto" : "Auto",
@@ -86,15 +89,15 @@ public sealed partial class DeveloperProjectWorkbenchPage
             "LayoutOutputColumn" => 0,
             "LayoutPreviewColumn" => splitVisual && splitAcross ? offset + 1 : 0,
             "LayoutPreviewRow" => splitVisual && splitDown ? 1 : 0,
-            "LayoutExplorerVisible" => _workbenchPanel == "files" || workspace && explorer,
-            "LayoutEditorVisible" => code || split,
+            "LayoutExplorerVisible" => _workspaceActive || _workbenchPanel == "files" || workspace && explorer,
+            "LayoutEditorVisible" => _workspaceActive || code || split,
             "LayoutEditorContextColumns" => compactEditorHeader ? "1fr" : "1fr Auto",
             "LayoutEditorContextRows" => compactEditorHeader ? "Auto Auto" : "Auto",
             "LayoutEditorActionsRow" => compactEditorHeader ? 1 : 0,
             "LayoutEditorActionsColumn" => compactEditorHeader ? 0 : 1,
             "LayoutShowSourceTabsStatus" => _queueHavenSourceDocument is null && _sourceTabs.Count > 1,
             "LayoutShowLegacySourceTabs" => _queueHavenSourceDocument is null,
-            "LayoutTestVisible" => splitTest || test,
+            "LayoutTestVisible" => _workspaceActive || splitTest || test,
             "LayoutSplitSelected" => splitTest,
             "LayoutCodeVisualSelected" => splitVisual,
             "LayoutTestSelected" => test,
@@ -102,7 +105,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
             "DraftPreviewShowDetails" => _draftPreviewShowDetails,
             "DraftPreviewShowComponents" => ShowsCuiComponentsRail,
             "DraftPreviewShowTextTools" => _draftPreviewShowTextTools,
-            "LayoutPreviewVisible" => preview || splitVisual,
+            "LayoutPreviewVisible" => _workspaceActive || preview || splitVisual,
             "LayoutMissionVisible" => _workbenchPanel == "mission",
             "LayoutProjectVisible" => _workbenchPanel == "project",
             "LayoutCodeSelected" => code,
@@ -147,6 +150,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
     }
 
     private static bool IsWorkbenchLayoutCommand(string command) => command is
+        "dev.layout.workspace-edit" or "dev.layout.workspace-done" or "dev.layout.workspace-popped" or
+        "dev.layout.workspace-type-fixed" or "dev.layout.workspace-type-adaptive" or "dev.layout.workspace-type-fixedstates" or
         "dev.layout.code" or "dev.layout.split" or "dev.layout.split-visual" or "dev.layout.test" or
         "dev.layout.toggle-explorer" or "dev.layout.toggle-tools" or "dev.layout.files" or "dev.layout.preview" or "dev.layout.preview-from-test" or "dev.layout.mission" or "dev.layout.project" or
         "dev.layout.explorer-files" or "dev.layout.explorer-search" or "dev.layout.explorer-create" or
@@ -172,8 +177,18 @@ public sealed partial class DeveloperProjectWorkbenchPage
                     command is "dev.preview.components" or "dev.preview.open-components-full" or "dev.preview.toggle-inspector" or
                     "dev.preview.text-tools" or "dev.preview.stack-tools" or "dev.preview.canvas-tools")
                     _canvasPositionForm = null;
+                if (_workspaceActive && command is ("dev.layout.code" or "dev.layout.split" or "dev.layout.split-visual" or
+                        "dev.layout.test" or "dev.layout.preview" or "dev.layout.preview-from-test" or
+                        "dev.layout.files" or "dev.layout.mission" or "dev.layout.project"))
+                    ExitWorkspace(notify: false);
                 switch (command)
                 {
+                    case "dev.layout.workspace-edit": EnterWorkspace(notify: false); break;
+                    case "dev.layout.workspace-done": SetWorkspaceEditing(false, notify: false); break;
+                    case "dev.layout.workspace-popped": ShowWorkspacePoppedMenu(); break;
+                    case "dev.layout.workspace-type-fixed": SetWorkspaceKind(CuiWorkspaceLayoutKind.Fixed, notify: false); break;
+                    case "dev.layout.workspace-type-adaptive": SetWorkspaceKind(CuiWorkspaceLayoutKind.Adaptive, notify: false); break;
+                    case "dev.layout.workspace-type-fixedstates": SetWorkspaceKind(CuiWorkspaceLayoutKind.FixedStates, notify: false); break;
                     case "dev.layout.code": _workbenchPanel = "code"; _workbenchTools = false; break;
                     case "dev.layout.split": _workbenchPanel = "split"; _workbenchTools = false; break;
                     case "dev.layout.split-visual":
@@ -189,7 +204,14 @@ public sealed partial class DeveloperProjectWorkbenchPage
                     case "dev.layout.test": _workbenchPanel = "test"; _workbenchTools = false; break;
                     case "dev.layout.toggle-tools": _workbenchTools = !_workbenchTools; break;
                     case "dev.layout.toggle-explorer":
-                        if (_workbenchWidth < WorkbenchExplorerThreshold)
+                        if (_workspaceActive && _workspaceControl is not null)
+                        {
+                            _workspaceControl.Model.ToggleTool("explorer");
+                            _workspaceControl.Refresh();
+                            SaveWorkspaceState();
+                            RefreshWorkspaceSidebarCards();
+                        }
+                        else if (_workbenchWidth < WorkbenchExplorerThreshold)
                         {
                             _workbenchPanel = _workbenchPanel == "files" ? "code" : "files";
                             _workbenchExplorerHidden = false;
