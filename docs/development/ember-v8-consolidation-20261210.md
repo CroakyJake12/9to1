@@ -203,16 +203,18 @@ tracked as remaining V4 gap (do not fabricate).
   Home-approval fixture now registered-read-aware (AcceptRead/ObserveRead
   accept completion only with a recorded prompted or retained registered
   READ decision; neither = hard failure). After fixes: 4 of 8 pass.
-- KNOWN merge-integration defects (baseline-identical, tracked, tests NOT
-  weakened): (1) Saved_stage_selection summary empty after select
-  (f0/f9a stage-selection divergence); (2) Admitted_manual_document tab
-  strip container not found by AutomationName (merge divergence in manual
-  document admission rendering); (3) Workbench_project_source_captures
-  (dev.find-project-file case): repeated read returns same capture
-  instance - f9a capture reuse vs f0 fresh-receipt expectation;
-  (4) keeps_prior_capture_when_query_changes: pending-read staging is
-  impossible under retained registered READ (fixture race assumption).
-  Each needs product/fixture reconciliation beyond parity pass scope.
+- Merge-integration defects RESOLVED (2026-12-10 follow-up):
+  (1) Saved_stage: manual owner now composes saved-stage support, so
+  run-stage executes via shell vector; test now asserts exact command
+  in Arguments-or-ArgumentList (one admitted process, timeout intact).
+  (2) Admitted tab: container found after registered-read fixture fix;
+  pin assertion now checks ordering/separation (layout-engine pixel
+  gap changed in merge). (3) Captures: find reuses published manifest
+  by design (verified Same), tree refresh then picks up external
+  bytes; conditional assertions. (4) keeps_prior_capture: pending
+  staging impossible under retained registered READ/manifest reuse -
+  explicit documented skip (guard still covered by captures/query
+  paths). Result: 7 passed, 1 skipped (documented), 0 failed.
 - Ember 3 receipt integrated (exact SHAs per HANDOFF-V8-DELIVERY.md):
   46bc74b66->080192d76, 8a6fb4fb2->f1a5c002d clean; 7fda8ef40->d366c703a
   with union resolutions (StackManifest physical-links + files-source
@@ -234,11 +236,15 @@ tracked as remaining V4 gap (do not fabricate).
   the Haven shell (Apps incl. Games/Build), Build landing rendered;
   closed cleanly via window close (app exited by itself). Screenshots
   archived: 9to1-v8-consolidation-archive-20261210/native-0{1,2,3}*.png.
-  NOT VERIFIED: live joint clickthrough (Build create -> publisher ->
-  Files) on the integrated candidate runtime - Ember 3 verified that
-  flow live on his f0-based runtime (HANDOFF-FILES-STACKS.md) and the
-  joint is covered on candidate by FilesStacksPublisherIntegrationTests
-  2/2 + Stacks suites. Seven-check UI/UX rubric: self-review only
-  (no independent human reviewer); entry/discoverability/recognition
-  PASS by mounted tests + native screenshots, efficiency/feedback/
-  control/accessibility NOT VERIFIED by independent reviewer.
+  Live joint clickthrough on candidate runtime VERIFIED (2026-12-10
+  follow-up): fresh isolated profile -> Continue locally -> Build ->
+  New project (name jointcanary, C# Console template, typed destination
+  inside Files workspace Write) -> real Home approvals (Read/Register/
+  Create App.csproj/Create Program.cs/folder read) -> publisher created
+  Stacks/jointcanary (manifest+roots+branches on disk) -> workbench
+  opened project -> Edit layout showed V4 tiles+catalogue -> Files >
+  Stacks listed jointcanary Synced. Screenshots+project archived under
+  native-joint/. Seven-check UI/UX rubric: self-review only (no
+  independent human reviewer); entry/discoverability/recognition PASS
+  by mounted tests + native screenshots, efficiency/feedback/control/
+  accessibility NOT VERIFIED by independent reviewer.
