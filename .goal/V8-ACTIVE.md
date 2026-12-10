@@ -17,7 +17,7 @@ Prior `.goal/CURRENT` and `ATLAS-V6-ACTIVE.md` preserved under
 `.goal/revisions/2026-12-10-before-v8/`.
 
 ## Final state (updated 2026-12-10 ~17:35 GMT)
-Candidate integrated to LOCAL main `3692aadb1` (fast-forward only, no
+Candidate integrated to LOCAL main `5a9c113ef` (fast-forward only, no
 push - not authorised; origin/main still `c60d8b75e`). Ember 3
 publisher integrated via reviewed receipt. Verification: CUI
 workspace 15/15; Desktop targeted 10/10; GamesWorkspaceTests 13/13;
@@ -35,8 +35,13 @@ crash found+fixed+verified, Assistant-route mount desync defect
 and Research/Shopping generic-shell gaps recorded in ledger
 counted checklist. Populated running/subagent/generated-file
 states NOT VERIFIED (Ember 3 owns live Dulche acceptance).
-Independent agent review: running separately, results filed at
-/tmp/opencode/v8-native/independent-review.md when complete.
+Independent agent review COMPLETE (separate opencode run): Goals
+1/2/4 FAIL, 3 NOT VERIFIED on screenshot evidence alone; valid
+defects accepted in ledger. Supplementary final8 captures after
+review verify Games move/properties and Build Done-return;
+game-template/run and populated Spaces states remain NOT
+VERIFIED in our evidence. Review archived:
+archive native-joint/independent-review.md.
 Remaining: 160 branches / 271 worktrees retained (unique/dirty/
 detached/active). Archive verified:
 `/home/jacob/Documents/9to1-v8-consolidation-archive-20261210/`
