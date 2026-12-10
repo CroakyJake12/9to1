@@ -125,20 +125,24 @@ candidate: shared `CuiWorkspaceLayoutControl` + model in framework/CUI,
 hosted by DeveloperProjectWorkbenchPage.Workspace.cs (existing sections
 become tiles; legacy panel commands restore the fixed arrangement).
 
-Games (pre-V3.1 candidate): docked band layout. Gaps found: transform
-tools were text buttons in a reserved band (not icon toolbar over the
-viewport); no tool-settings/snapping at all (quantisation absent);
-history/camera/preview shared one toolbar row; contents drawer is a
-full-width bottom panel (V3.1: above a bottom-left strip — strip with
-pinned/recent slots NOT yet implemented, recorded gap); dimension/view
-switches exist in the top toolbar (kept as existing HUD/view capability,
-outside the viewport — recorded deviation vs §14 wording); camera
-settings menu (speed/attach/reset/FOV) absent (fit/zoom only); 2D axis
-selector absent (move-space constraint is 3D-only); contextual entity
-toolbar (§6) absent — duplicate/delete exist via hierarchy actions but
-no floating Properties/Copy/Delete/overflow toolbar near the selection;
-contents strip slots (§9: folder button + pinned/recent shortcuts) absent
-— existing full-width drawer retained.
+Games (pre-V3.1 candidate): docked band layout. Implemented in this
+candidate: icon transform toolbar + tool-settings (per-mode snapping
+persisted/validated, drag quantisation after axis constraint) as
+viewport overlays; separate History/Camera/Preview toolbars; tree
+button below transform toolbar; contextual entity toolbar (§6:
+Properties/Copy/Delete/overflow positioned by projected bounds,
+following camera via ViewChanged); editor camera settings popup
+(speed/FOV/attach-to-entity/reset, persisted); contents strip (§9:
+folder toggle + 3 slots, explicit pins persisted, distinct recents
+from place/open, missing pins dropped+reported, drag-to-place via
+existing machinery + click-to-place + right-click pin/unpin).
+Recorded deviations: dimension/view switches remain in the top
+toolbar outside the viewport (existing HUD/view capability, §14
+wording conflict noted); 2D axis selector absent (move-space is
+3D-only in existing constraint system); placement is assign-to-
+selected semantics of the existing drop service (no free placement
+preview at drop point); entity-toolbar validity checks frame bounds
+only (not overlay occlusion).
 Implemented in this candidate: icon transform toolbar over viewport
 top-left, tool-settings with per-mode snap config (magnet/increment/unit,
 persisted in Games preferences, invalid values rejected with message),
@@ -146,11 +150,12 @@ axis select moved into tool-settings, three separate History/Camera/
 Preview toolbars over viewport top-right, tree button below transform
 toolbar. drag quantisation applies the mode config after axis constraint.
 
-Haven shell document tools (Source control/Collaborate/Version history/
-Comments on Build toolbar, not address row): existing Build header has
-Git/project actions; Collaborate/Version history/Comments surfaces were
-not found as distinct Build toolbar commands in the audit — NOT VERIFIED,
-tracked as remaining V4 gap (do not fabricate).
+Haven shell document tools: Source control button added on the Build
+toolbar (opens existing Git/project panel). Collaborate, Version
+history and Comments have no real surfaces in the Developer workbench
+(searched bindings/commands; legacy WorkspaceEditorView version
+dropdown is a different host) — buttons intentionally NOT fabricated;
+recorded as remaining gaps for a future pass with real owners.
 
 ## 8. Final integration and cleanup (2026-12-10)
 
@@ -195,8 +200,9 @@ tracked as remaining V4 gap (do not fabricate).
 - Ember 3 integration preview (git merge-tree HEAD c679be426):
   4 conflicted files (StackManifest, StackOriginalSourceStoreContracts,
   BuildBrowseAppContentFactory/Session); rest auto-merges.
-- Broader regression (guarded, --no-build): Games classes Passed 32,
-  Skipped 1. Workbench class: 111 passed, 7 failed. Baseline attribution
+- Broader regression (guarded): Games classes Passed 43, Skipped 1
+  (snap/viewport/camera/entity/strip included). Workbench class final:
+  Passed 117, Skipped 1 (documented keeps_prior staging skip), Failed 0. Baseline attribution
   at pre-parity merge commit 6b86efa04 (+2 compile fixes): identical 7
   failures - zero parity regressions. Fixed since: Git_transport test
   expectation (--untracked-files=all intentional since a4091182f);
