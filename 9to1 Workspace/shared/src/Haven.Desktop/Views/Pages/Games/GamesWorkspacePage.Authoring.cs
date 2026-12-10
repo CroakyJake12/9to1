@@ -139,7 +139,8 @@ internal sealed partial class GamesWorkspacePage
     private GamesSceneTool _snapShownTool;
 
     private Control? _entityToolbarControl;
-    private int _entityToolbarRetries;
+    private int _entityToolbarAttempts;
+    private bool _entityToolbarRetryPosted;
     private Control? _contentsStripControl;
     private readonly List<string> _contentsPinned = [];
     private readonly List<string> _contentsRecent = [];
@@ -159,6 +160,7 @@ internal sealed partial class GamesWorkspacePage
         // succeed after a prior pass has requested visibility.
         var wanted = !IsPreview && selected is not null && hasBounds;
         _bindings.Set("Games.EntityToolbarVisible", wanted);
+        if (!wanted) _entityToolbarAttempts = 0;
         _entityToolbarControl ??= this.GetVisualDescendants().OfType<Control>()
             .FirstOrDefault(c => AutomationProperties.GetAutomationId(c) == "games-entity-toolbar");
         var toolbar = _entityToolbarControl;
@@ -166,22 +168,22 @@ internal sealed partial class GamesWorkspacePage
         if (toolbar is null)
         {
             // The bound container realizes on the next layout pass after
-            // visibility is requested; retry at Background priority (after
-            // layout) a bounded number of times until it is in the tree.
-            if (_entityToolbarRetries < 10)
-            {
-                _entityToolbarRetries++;
-                Avalonia.Threading.Dispatcher.UIThread.Post(PresentEntityToolbar, Avalonia.Threading.DispatcherPriority.Background);
-            }
+            // visibility is requested; retry after layout until it is in
+            // the tree.
+            PostEntityToolbarRetry();
             return;
         }
-        _entityToolbarRetries = 0;
         var frame = toolbar!.Parent as Control;
         if (frame is null || frame.Bounds.Width <= 0 || frame.Bounds.Height <= 0)
         {
-            _bindings.Set("Games.EntityToolbarVisible", false);
+            // Keep the container visible so the layout pass can arrange
+            // its cell, then retry after layout. Hiding it here detaches
+            // the cell before it can ever be arranged, so the toolbar
+            // would never appear.
+            PostEntityToolbarRetry();
             return;
         }
+        _entityToolbarAttempts = 0;
         var origin = _sceneViewport.TranslatePoint(bounds.TopLeft, frame) ?? bounds.TopLeft;
         toolbar.Measure(Size.Infinity);
         var width = Math.Max(toolbar.DesiredSize.Width, 130);
@@ -212,6 +214,21 @@ internal sealed partial class GamesWorkspacePage
         if (_controls.TryGetValue("entity-delete", out var delete)) delete.IsEnabled = editable;
         if (_controls.TryGetValue("entity-copy", out var copy)) copy.IsEnabled = ready && selected is not null;
         if (_controls.TryGetValue("entity-properties", out var properties)) properties.IsEnabled = selected is not null;
+    }
+
+    /// <summary>Retry entity-toolbar presentation after the next layout
+    /// pass. Coalesced to at most one queued retry, with a bounded chain
+    /// so a page that never arranges cannot spin the dispatcher.</summary>
+    private void PostEntityToolbarRetry()
+    {
+        if (_entityToolbarRetryPosted || _entityToolbarAttempts >= 50) return;
+        _entityToolbarRetryPosted = true;
+        _entityToolbarAttempts++;
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            _entityToolbarRetryPosted = false;
+            PresentEntityToolbar();
+        }, Avalonia.Threading.DispatcherPriority.Background);
     }
 
     private void ShowEntityOverflowMenu()

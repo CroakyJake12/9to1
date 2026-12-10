@@ -442,6 +442,8 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 case "history-undo": case "history-redo": case "duplicate-entity": case "hierarchy-add": case "component-dialog-close": case "component-add-ui":
                 case "asset-drawer-toggle": case "asset-drawer-close": case "asset-refresh": case "scene-create-close": case "output-close": case "place-asset":
                 case "viewport-maximise":
+                case "snap-toggle": case "entity-properties": case "entity-copy": case "entity-delete": case "entity-overflow":
+                case "camera-settings": case "strip-folder":
                     await ActAuthoringAsync(action, token); break;
                 case "apply-engine-proposal": await ApplyEngineProposalAsync(); break;
                 case "apply-style": ApplyUiStyle(); break;
