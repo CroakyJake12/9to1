@@ -375,6 +375,23 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
         });
     }
 
+    private string? _foregroundDecisionPresentationRequest;
+    internal void SelectOriginalDecisionPresentation(string? requestId)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        _foregroundDecisionPresentationRequest = requestId;
+        SetOriginalModel("ShowManagementChrome", !IsForegroundHudReview(CurrentRequest));
+    }
+
+    private static bool IsHudAttachReview(HomePermissionRequest? request) =>
+        request?.Scope is { TargetAppId: "games", ActionName: HomeGamesHudAttachmentIntent.HomeAction,
+            IncludesAllObjects: false, Objects: [var target] }
+        && target.ObjectType == HomeGamesHudAttachmentIntent.RequiredResourceKind;
+
+    private bool IsForegroundHudReview(HomePermissionRequest? request) =>
+        request is not null && request.RequestId == _foregroundDecisionPresentationRequest
+        && IsHudAttachReview(request);
+
     private void Update()
     {
         RequireOriginalCurrent(_lifetime.Token);
@@ -383,9 +400,8 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
         _originalWarningGeneration = checked(_originalWarningGeneration + 1);
         var snapshot = _snapshot!;
         var request = CurrentRequest;
-        var hudAttach = request?.Scope is { TargetAppId: "games", ActionName: HomeGamesHudAttachmentIntent.HomeAction,
-            IncludesAllObjects: false, Objects: [var target] }
-            && target.ObjectType == HomeGamesHudAttachmentIntent.RequiredResourceKind;
+        var hudAttach = IsHudAttachReview(request);
+        SetOriginalModel("ShowManagementChrome", !IsForegroundHudReview(request));
         var grant = snapshot.Grants.Count == 0 ? null : snapshot.Grants[_grantIndex];
         _shownDigest = request is null ? null : Digest(request);
         if (request?.RequestId != _warningRequest) _warningRequest = null;

@@ -120,7 +120,7 @@ public sealed partial class HomeNativeApprovalWindowOwner(
             }
             review = new Review(cancellationToken);
             _current = review;
-            review.Open = OpenCoreAsync(start.Task, review, requestId, cancellationToken, expectedActor);
+            review.Open = OpenCoreAsync(start.Task, review, requestId, cancellationToken, observeDecision, expectedActor);
             _reviews.Add(review); // Actual frame/task custody before native acquisition.
             _work.Add(review.Open);
         }
@@ -235,7 +235,7 @@ public sealed partial class HomeNativeApprovalWindowOwner(
     }
 
     private async Task OpenCoreAsync(Task start, Review review, string? requestId, CancellationToken caller,
-        AuthenticatedResourceActor? expectedActor)
+        bool observeDecision, AuthenticatedResourceActor? expectedActor)
     {
         await start.ConfigureAwait(false);
         using var originalScope = CloudflareOriginalExecutionGuard.EnterOriginal(this);
@@ -258,6 +258,7 @@ public sealed partial class HomeNativeApprovalWindowOwner(
                 };
                 window.Closing += review.Closing;
                 DemandOpen(review, caller);
+                surface.SelectOriginalDecisionPresentation(observeDecision ? requestId : null);
                 return review.Initialization = surface.InitializeAsync(review.Lifetime.Token);
             }, errors).ConfigureAwait(false);
             if (errors.Count != 0) Throw(errors);
@@ -340,6 +341,7 @@ public sealed partial class HomeNativeApprovalWindowOwner(
                     review.Window is { IsVisible: true } && review.Surface is { } surface &&
                     ReferenceEquals(review.Window.Content, surface) && surface.HasOriginalDecisionSource(requestId)))
                     throw new InvalidOperationException("The exact canonical Home request is no longer reviewable.");
+                review.Surface!.SelectOriginalDecisionPresentation(observeDecision ? requestId : null);
                 review.Window!.Activate();
                 DemandOpen(review, caller);
                 return true;
