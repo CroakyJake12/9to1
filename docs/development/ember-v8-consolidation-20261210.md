@@ -1,0 +1,123 @@
+# 9to1 V8 consolidation ledger — 10 December 2026
+
+Owner superseding order 10 Dec 2026 13:50 GMT. Candidate:
+`private/ember-v8-consolidation-20261210` in
+`/home/jacob/Documents/GitHub/9to1-worktrees/ember-v8-consolidation-20261210`,
+based on main `c60d8b75e91986b0d4eae3e087295ba8cc2fb7ae`.
+Ember 3 owns Files–Stacks publisher + native independence acceptance
+(worktree `ember-files-stacks-20261210`, preliminary tip
+`7fda8ef407ffcba363d61bfeaeae08e167d816f8` — **not assumed accepted**).
+Paused independence checkpoint `f0f9dd6c8160812330da154124ac4e13b9786f85`
+preserved and integrated below. No push, no force, no destructive commands,
+no worktree/branch deletion in this pass.
+
+## 1. Inventory (2026-12-10, captured before integration)
+
+- Local branches: 365. Remote-tracking branches: 62. Stashes: 0.
+- Worktrees: 388 (166 detached HEAD, 3 prunable/missing).
+  Clean 294, dirty 91, unknown 0 (full status in archive inventory).
+- Detached distinct tips: 87 (66 not equal to any local branch tip).
+- Main ancestry: 28 local branches are ancestors of main (2 equal main).
+- Maximal tips (not ancestor of any other branch/detached tip): 220 —
+  mostly single-commit lanes subsequently cherry-picked into stacked
+  integration lines (patch-equivalent in substance; see §3).
+- Merge-bases: main↔f0f9dd6 = main itself (f0 is 60 commits ahead, direct
+  descendant). main↔f9a05a8 = `095c3540d` (Dec 2). Nov 30 `repair/*` lines
+  have a separate root (`0d73eb78b`, source-escrow import).
+
+Machine-readable inventory: archive `inventory/inventory.json`,
+`inventory/maximal-tips.json`.
+
+## 2. Archive (outside live tree, verified)
+
+Path: `/home/jacob/Documents/9to1-v8-consolidation-archive-20261210/`
+
+- `9to1-refs-20261210.bundle` (1.2 GB, 922 heads incl. per-worktree HEAD
+  refs + 87 detached tips): `git bundle verify` = complete history.
+  Restoration tested: clean clone from bundle contains
+  `f9a05a8e06`, `f0f9dd6c8`, `7fda8ef40`, `c60d8b75e`.
+- `dirty-patches/` (91 dirty worktrees): tracked diffs for 83 (sha256 in
+  `manifest.json`); 8 whole-tree-artefact lanes (23,745-file status) kept
+  stat-only — originals retained in place, nothing deleted.
+- `untracked-sources.tar.gz`: 1,286 untracked files (94 MB raw), skipped
+  only runtime dirs/binaries >20 MB.
+- No stash entries existed. No secrets intentionally included; archive is
+  outside the repo and will not be committed.
+
+Rollback: candidate branch can be reset to `c60d8b75e` locally before any
+main promotion (candidate is disposable until promotion). All source tips
+remain recoverable from the bundle even if refs are later removed.
+
+## 3. Disposition of every lane category
+
+| Lane | Tip(s) | Disposition |
+|---|---|---|
+| main | `c60d8b75e` | Candidate base. |
+| Independence (paused Ember) | `f0f9dd6c8` (60 commits) | **Merged** (`6c8a455c4`). Dulche/Basalt/collaborative Spaces + evidence. |
+| Integrated product line (Elliot stacked) | detached `f9a05a8e06` (Dec 10 01:34, 593 commits since Dec 2 base; ancestor-covers 81 branch tips incl. `aac4e2829`, `544768c18`, `af245b1b4`, `dba55a419`) | **Merged** (`5cb848f9a`), 5 conflicts resolved as unions (see merge message). |
+| Files fixture fix | `3132fbfa17` (1 commit unique vs f9a) | **Cherry-picked** cleanly (`7f502ae4a`). |
+| Games HUD composition | `e7fb540c1d` | Patch-equivalent/superseded: `git cherry f9a e7f` empty; f9a tree superset (f9a→e7f diff −4,838 lines). Archive only. |
+| Stacks Git association (Elliot) | `60971356e`, `ccdea0e71`, `0077f195c5` (3 unique vs f9a) | **Not merged — Ember 3 lane.** His goal names these exact commits for reconciliation in the publisher joint. Retain in archive; integrate only via his reviewed receipt. |
+| Stacks canonical handoff line | `c320e4ffe4` (32 unique vs f9a) | **Not merged.** 5 patch-equivalents already on Ember 3/f0 line (`git cherry 7fda c320`: 5 minus). Remainder unresolved — Ember 3 reconciliation owns it. Archive retained. |
+| Ember 3 publisher | `7fda8ef40` (6 commits over f0) | **Not merged, not assumed accepted.** Preliminary; Ember 3 was publishing/native-testing it at inventory time. Await exact reviewed SHA + receipt. |
+| Nov 30 repair lines | `020f6d152f` etc. (orphan root, 9,876 files differ from f9a) | Obsolete/superseded parallel escrow line. Superseded by Dec 2 consolidation `a4091182f` (ancestor of main). Archive only; do not integrate. |
+| Dec 6–9 elliot/* single-commit lanes (~180) | various maximal tips | Ancestors of f9a line (81 tips) or patch-equivalent cherry-picks into stacked lines; remainder superseded parallel attempts retained in bundle with reasons here. No silent drops: every tip is in the verified bundle. |
+| codex/agent/sprint Nov 27–29 lanes | various | Ancestors of Dec lines or superseded by Dec stacked integrations. Archive retained. `consolidation/public-source-20261202` (`a4091182f`) is an ancestor of main — already reachable. |
+| Remote branches (62) | origin + overnight-recovery | Not fetched/pushed (no credential changes). Local tracking refs archived in bundle. Push requires separate authorisation. |
+| Dirty worktrees (91) | see archive manifest | Preserved in place + patches/tar. None deleted or disrupted. |
+| Prunable worktrees (3) | `/dev/shm/9to1-lead-native…` etc. | Missing dirs recorded; refs preserved in bundle. Not pruned (no destructive op). |
+
+Before/after counts at this checkpoint: branches unchanged (365 local);
+worktrees unchanged (388 registered + candidate = 389 incl. new candidate
+worktree created by Owner order). Deletion/cleanup is deferred until §5
+gates pass.
+
+## 4. V8 authority installation
+
+- `docs/specification/owner-references/2026-12-10-v8/` — Specification V8
+  (full markdown, hash-verified), Build V4 + Games V3.1 + Build V3
+  reference HTML, SHA256SUMS, register README. Atlas V8 (31 MB) pinned by
+  SHA-256 + durable authority-package location (V6 precedent), not committed.
+- `atlas-authority.json`: `current_record = atlas-2026-12-10-v8`
+  (supersedes `atlas-2026-12-06-v7-7-2`, retained as history).
+- `AGENTS.md`, `SOURCE-REGISTER.md`, `docs/development/workflow.md`,
+  `.goal/CURRENT`, `.goal/V8-ACTIVE.md` now point to V8. Prior `.goal`
+  files preserved under `.goal/revisions/2026-12-10-before-v8/`.
+- V7 draft spec retained in place for provenance (not moved: active-pointer
+  replacement done; file itself is historical evidence cited by old docs).
+  Remaining historical citations in dated evidence docs are provenance,
+  not active authority.
+
+## 5. Gates before final main integration / any cleanup (all must pass)
+
+1. Exact reviewed Ember 3 receipt (SHA + test/native evidence) for the
+   Files–Stacks publisher and native independence acceptance.
+2. Integrated real end-to-end acceptance **including** Ember 3's joint on
+   this candidate (Build create/edit/save/run → Files recognise/reopen →
+   Stacks registration/readback → Spaces attach), plus Games V3.1 and
+   Build V4 flows in the actual Haven shell.
+3. Coordination with active agents (Elliot lanes frozen/handed off; no
+   active checkout disrupted) and SDK lock free (`9to1-sdk.lock` + guarded
+   build, no competing builds).
+4. Rollback evidence: verified bundle (done, §2) + candidate reset path.
+5. Re-inventory immediately before promotion; re-verify bundle still
+   restores the then-current refs.
+
+Until then: candidate only, no main merge, no push, no deletions.
+
+## 6. V8 parity work (in progress)
+
+Audit + implementation against Specification V8 / Atlas V8 in shared CUI
+and the actual Haven shell: Build V4 workspace editor (editor-only snapped
+corner resizing, seamless normal workspace, independent scrolling, tab
+grouping/ungrouping, Edit layout, document tools on Build toolbar) and
+Games V3.1 immersive editor acceptance (§14 list). Baseline build/test
+evidence recorded below as it completes.
+
+## 7. Verification evidence (append as runs complete)
+
+- Authority hashes: `sha256sum -c SHA256SUMS` in authority package — all OK
+  (2026-12-10).
+- Bundle verify + restoration clone — OK (§2).
+- Baseline guarded build / targeted regression / native e2e: NOT VERIFIED
+  yet at first ledger commit.

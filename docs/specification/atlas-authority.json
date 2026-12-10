@@ -1,29 +1,48 @@
 {
-  "schema_version": 1,
-  "scopes": {
-    "9to1-interface": {
-      "current_record": "atlas-2026-12-06-v7-7-2",
-      "records": {
-        "atlas-2026-12-06-v7-7-2": {
-          "label": "9to1 Interface Atlas V7.7.2",
-          "approved_at": "2026-12-06T13:12:55Z",
-          "approval_evidence": "The Owner supplied this exact Drive file as the updated Atlas on 6 December 2026. On 8 December 2026 at 17:56 GMT the Owner reaffirmed that it is the current reference, and required the register to accommodate its supersession.",
-          "scope": "Design of the 9to1 interfaces covered by this Atlas; applies subject to later explicit Owner amendments and approved behaviour requirements.",
-          "artifact": {
-            "url": "https://drive.google.com/file/d/1a3d3I0hM9xKHL-YX8SqP6O_JifehtPIG/view",
-            "sha256": "8c57d0ab952fc7bdf8f964444ba5834fcdb2df2155ee1434216ebd529f32a53b",
-            "size_bytes": 31684830,
-            "retained_revision": {
-              "provider": "google-drive",
-              "file_id": "1a3d3I0hM9xKHL-YX8SqP6O_JifehtPIG",
-              "revision_id": "0BzOqGZB4ON2yVTVrc1p6aGNsZTlOY3ZReUhBb1B2bFRxeWdzPQ",
-              "retention_verified_at": "2026-12-08",
-              "retention": "keepForever"
+    "schema_version": 1,
+    "scopes": {
+        "9to1-interface": {
+            "current_record": "atlas-2026-12-10-v8",
+            "records": {
+                "atlas-2026-12-06-v7-7-2": {
+                    "label": "9to1 Interface Atlas V7.7.2",
+                    "approved_at": "2026-12-06T13:12:55Z",
+                    "approval_evidence": "The Owner supplied this exact Drive file as the updated Atlas on 6 December 2026. On 8 December 2026 at 17:56 GMT the Owner reaffirmed that it is the current reference, and required the register to accommodate its supersession.",
+                    "scope": "Design of the 9to1 interfaces covered by this Atlas; applies subject to later explicit Owner amendments and approved behaviour requirements.",
+                    "artifact": {
+                        "url": "https://drive.google.com/file/d/1a3d3I0hM9xKHL-YX8SqP6O_JifehtPIG/view",
+                        "sha256": "8c57d0ab952fc7bdf8f964444ba5834fcdb2df2155ee1434216ebd529f32a53b",
+                        "size_bytes": 31684830,
+                        "retained_revision": {
+                            "provider": "google-drive",
+                            "file_id": "1a3d3I0hM9xKHL-YX8SqP6O_JifehtPIG",
+                            "revision_id": "0BzOqGZB4ON2yVTVrc1p6aGNsZTlOY3ZReUhBb1B2bFRxeWdzPQ",
+                            "retention_verified_at": "2026-12-08",
+                            "retention": "keepForever"
+                        }
+                    },
+                    "supersedes_record": null
+                },
+                "atlas-2026-12-10-v8": {
+                    "label": "9to1 Atlas V8 (Specification V8 visual authority)",
+                    "approved_at": "2026-12-10T13:50:00Z",
+                    "approval_evidence": "Owner superseding order 10 December 2026: Specification V8 is canonical; 9to1-Atlas-V8.html is the single active visual authority, integrating Atlas V7.7.2, Games V3.1 scene route and approved Build V4 workspace-editor design. Hashes verified against SHA256SUMS in /home/jacob/Documents/9to1-v8-authority on 2026-12-10.",
+                    "scope": "Design of the 9to1 interfaces covered by this Atlas; applies subject to later explicit Owner amendments and approved behaviour requirements. Games V3.1 scene-editor route and Build V4 routes (build-code, build-workspace-editor) included.",
+                    "artifact": {
+                        "url": "https://drive.google.com/file/d/1a3d3I0hM9xKHL-YX8SqP6O_JifehtPIG/view",
+                        "sha256": "0c604f26a803b185d0909645e619bbea3be14270c3b74408752d3fdabd37bf89",
+                        "size_bytes": 32119453,
+                        "retained_revision": {
+                            "provider": "local-authority-package",
+                            "file_id": "/home/jacob/Documents/9to1-v8-authority/9to1-Atlas-V8.html",
+                            "revision_id": "sha256:0c604f26a803b185d0909645e619bbea3be14270c3b74408752d3fdabd37bf89",
+                            "retention_verified_at": "2026-12-10",
+                            "retention": "pinned-by-sha256sum"
+                        }
+                    },
+                    "supersedes_record": "atlas-2026-12-06-v7-7-2"
+                }
             }
-          },
-          "supersedes_record": null
         }
-      }
     }
-  }
 }

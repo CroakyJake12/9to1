@@ -171,7 +171,7 @@ The following examples define reuse boundaries. They do not establish implementa
 - Use the Specification to determine what the product must do. Use the Atlas to determine how the covered interfaces must look and how the End User must interact with them. Apply both sources to the same implementation.
 - Do not treat an omission in the Atlas as permission to remove a requirement from the Specification. If the Specification and Atlas give conflicting instructions for the same behaviour, apply the latest applicable explicit Owner decision. If there is no such decision, record the conflict and obtain an Owner decision.
 - Use the latest approved requirements for each feature. Retain earlier approved requirements that have not been replaced. Do not treat a proposal or draft as approved without evidence.
-- Identify the current approved specification and Atlas from the current Owner instructions and source register. On the development PC, the V7 working draft at `docs/specification/9to1 Spec (Latest v7 Draft).md` is a reference until a newer applicable source replaces it. Confirm its approval status before use. Do not treat the filename as evidence of approval or currency.
+- Identify the current approved specification and Atlas from the current Owner instructions and source register. Specification V8 (10 December 2026) is canonical: see `docs/specification/owner-references/2026-12-10-v8/README.md` and `docs/specification/SOURCE-REGISTER.md`. The V7 working draft is retained for provenance only and is not a standalone active authority. Confirm the applicable V8 hash before use. Do not treat a filename as evidence of approval or currency.
 - Record the applicable specification version, Atlas revision, requirement IDs and user flow. If requirements conflict, use the latest applicable Owner decision. Ask the Owner to resolve a material conflict that remains. Continue independent work.
 - Subsystem instructions can add rules. They must not override these rules without explicit Owner permission.
 - Do not change these rules to avoid a requirement. Keep historical schedules and worker assignments in dated task records.
@@ -391,6 +391,7 @@ Assess actual rendered screens during a visual check or an interaction test. Inc
 - [Feature inventory](docs/development/refactor-2026-11-18/feature-inventory.md)
 - [GPU compatibility requirements](eng/dulche/vendor/volta-forever/SPEC.md)
 - [GPU implementation evidence](docs/development/gpu-connections-20261128.md)
+- [Specification V8 and Atlas V8 source register](docs/specification/owner-references/2026-12-10-v8/README.md)
 - [V6 Agent and Atlas v5.2 source register](docs/specification/owner-references/2026-11-27-v6-agent-atlas-v5.2/README.md)
 - [November 22 specification and Atlas v4 source register](docs/specification/owner-references/2026-11-22-atlas-v4/README.md)
 - [Historical cloud handoff](docs/development/CLOUD-HANDOFF-2026-11-22.md)
