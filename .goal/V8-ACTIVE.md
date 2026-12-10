@@ -17,7 +17,7 @@ Prior `.goal/CURRENT` and `ATLAS-V6-ACTIVE.md` preserved under
 `.goal/revisions/2026-12-10-before-v8/`.
 
 ## Final state (updated 2026-12-10 ~17:35 GMT)
-Candidate integrated to LOCAL main `5a9c113ef` (fast-forward only, no
+Candidate integrated to LOCAL main `e69d82911` (fast-forward only, no
 push - not authorised; origin/main still `c60d8b75e`). Ember 3
 publisher integrated via reviewed receipt. Verification: CUI
 workspace 15/15; Desktop targeted 10/10; GamesWorkspaceTests 13/13;
@@ -46,3 +46,9 @@ Remaining: 160 branches / 271 worktrees retained (unique/dirty/
 detached/active). Archive verified:
 `/home/jacob/Documents/9to1-v8-consolidation-archive-20261210/`
 (screenshots incl. native-joint/spaces-tour/).
+Assistant desync fixed+verified (selection revert on refusal);
+camera settings rebuilt as in-page CUI panel, fully verified
+(slider/attach/detach/reset/toggle). Remaining: Research/
+Shopping dedicated surfaces, Assumptions Bank, Export Recovery,
+generated-files receipts, populated subagent/thinking/running
+(needs Root composition + live runs; Ember 3 lane).
