@@ -418,6 +418,22 @@ targets against the fixture rig (Home/Files process owners). Seven checks:
 Functionality remains PARTIAL (declared route mounted-verified, live run
 unproven), Integration PARTIAL (Files publisher still missing).
 
+**Error surfacing fix (`4c98fd277`) + mounted proof:** manual-run publish now
+appends retained `OriginalErrors` to `ProcessOutput` under `[retained errors]`
+(previously invisible beyond the generic status line). The mounted
+`Manual_console_run_target_reviews_saves_then_runs_real_command` test passes
+end-to-end in the Home/Files fixture (review → save without executing →
+separate execution approval → `ProcessSucceeded`, real output, real file
+artifact), so the declared-target route itself is sound; the live absolute-
+path `dotnet run` failure is composition/command-specific and its retained
+cause now has a UI surface to read on the next live run. Live rerun of the
+run step in this session was abandoned after repeated synthetic-input focus
+races with other desktop windows (nothing further was saved or altered;
+project file on disk still contains the verified edited line). Seven checks
+unchanged from the previous section except Refinement/Functionality note the
+new error surfacing; live test execution remains NOT VERIFIED pending a
+rerun that reads the retained cause.
+
 ## Live third-party / other-lane state (read-only, this session)
 
 - Recent branch tips after `fe6662af2` include Elliot Stacks work
