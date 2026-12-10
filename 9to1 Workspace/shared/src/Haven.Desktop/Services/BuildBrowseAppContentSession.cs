@@ -590,7 +590,7 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
             Func<DeveloperProjectReference, CancellationToken, Task>? publisher;
             lock (_gate) publisher = _stacksPublisher;
             if (publisher is not null)
-                await publisher(resolved.Reference, token).ConfigureAwait(false);
+                await publisher(resolved.Reference, token);
         }
         if (template is { ProviderId: "9to1.starters", TemplateId: "start-ai" } && !page.HasRetainedTemplateImportFailure)
         {

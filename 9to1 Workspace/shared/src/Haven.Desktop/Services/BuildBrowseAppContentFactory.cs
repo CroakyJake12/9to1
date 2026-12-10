@@ -187,7 +187,7 @@ internal sealed partial class BuildBrowseAppContentFactory : IBrowseAppContentFa
                 // same manual registration recovers the retained attempt and republishes
                 // idempotently instead of duplicating the project.
                 if (stacksPublisher is not null)
-                    await PublishToStacksAsync(stacksPublisher, reference, ct).ConfigureAwait(false);
+                    await PublishToStacksAsync(stacksPublisher, reference, ct);
                 return reference;
             });
             if (stacksPublisher is not null)
@@ -195,7 +195,7 @@ internal sealed partial class BuildBrowseAppContentFactory : IBrowseAppContentFa
                 // Template files are created after registration, so publication runs
                 // from the session once those exact files exist and were verified.
                 session.AttachStacksPublisher(async (reference, ct) =>
-                    await PublishToStacksAsync(stacksPublisher, reference, ct).ConfigureAwait(false));
+                    await PublishToStacksAsync(stacksPublisher, reference, ct));
             }
             var templateEntry = new DeveloperTemplateProjectEntryAdapter(manualAdapter, templateMaterializer);
             session.AttachTemplateProjectAgents(templateCatalog, templateMaterializer,
@@ -242,7 +242,7 @@ internal sealed partial class BuildBrowseAppContentFactory : IBrowseAppContentFa
     private static async Task PublishToStacksAsync(FilesStacksPublisher publisher,
         DeveloperProjectReference reference, CancellationToken token)
     {
-        var published = await publisher.RegisterExistingBuildProjectAsync(reference, token).ConfigureAwait(false);
+        var published = await publisher.RegisterExistingBuildProjectAsync(reference, token);
         if (!published.IsSuccess)
             throw new InvalidOperationException(
                 "The Build project was registered, but its Files/Stacks publication did not complete: " +
