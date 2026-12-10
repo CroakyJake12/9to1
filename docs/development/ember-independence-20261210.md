@@ -520,6 +520,23 @@ metadata-owner design. Seven-check impact: Integration remains FAIL for the
 Files↔Build/Stacks joint specifically (all other integration seams verified
 live); other checks unchanged from the run section above.
 
+**Procedure authoring slice (converter seam):** `ProcedureAuthoring.ToProcedureGraph`
+(Haven.Application) converts a `CollaborativeProcedureGraph` over coordinator
+assignments into the procedure.py graph format — execute/review kinds by
+participant role, `model:profile` keys from participant bindings (or explicit
+role bindings), instruction/acceptance from assignment text, typed
+`depends_on` with handoff `inputs_from` — reusing topological validation plus
+roster/assignment preflight, reporting every error without substituting.
+Verified by `ProcedureAuthoringTests` (4/4) and a Python admission test
+consuming the exact exported shape (procedure suite now 17/17). Panel seam
+handoff (Home/Build lane): attach the editor beside the existing Chat Space
+`chat.execute-procedure` action (`ChatSpacePage.cs:275`, currently builds a
+linear graph from waiting assignments with no authoring surface); bindings
+should edit `CollaborativeProcedureStep` rows (Description/Participant/
+DependsOn) and surface `ProcedureGraphExport.Errors` verbatim. The full
+s4.B.a.iii node-canvas editor remains Build-lane work; no second editor was
+created here.
+
 ## Live third-party / other-lane state (read-only, this session)
 
 - Recent branch tips after `fe6662af2` include Elliot Stacks work

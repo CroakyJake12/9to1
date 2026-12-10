@@ -641,5 +641,31 @@ class ProcedureTests(unittest.TestCase):
         self.assertFalse(any(h["event"].startswith("vram") for h in history))
 
 
+    def test_admits_graph_exported_from_collaborative_authoring_shape(self):
+        # Mirror of ProcedureAuthoring.ToProcedureGraph output (C#): execute
+        # plan->code with review kind, profile keys "model:profile", and
+        # inputs_from equal to depends_on (dependency handoff).
+        self.ctx.engines.script[("check", None)] = lambda spec, model: {"verdict": "pass"}
+        nodes = [
+            {"id": "plan", "kind": "execute", "profile_key": "coord:current",
+             "instruction": "Plan the change",
+             "acceptance": "Complete assignment 't-plan': Plan the change",
+             "depends_on": [], "inputs_from": []},
+            {"id": "code", "kind": "execute", "profile_key": "work:current",
+             "instruction": "Implement it",
+             "acceptance": "Complete assignment 't-code': Implement it",
+             "depends_on": ["plan"], "inputs_from": ["plan"]},
+            {"id": "check", "kind": "review", "profile_key": "review:current",
+             "instruction": "Review the implementation",
+             "acceptance": "Complete assignment 't-check': Review it",
+             "depends_on": ["code"], "inputs_from": ["code"]},
+        ]
+        pid = self.create(self.body(nodes), "k-authoring-shape")["id"]
+        result = self.until(pid, lambda v: v["state"] == "completed")
+        self.assertEqual("completed", result["state"])
+        self.assertEqual(["plan", "code", "check"],
+                         [n for (_m, n, _w, _i) in self.ctx.engines.calls])
+
+
 if __name__ == "__main__":
     unittest.main()
