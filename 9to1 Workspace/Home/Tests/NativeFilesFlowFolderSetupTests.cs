@@ -9,13 +9,13 @@ using Xunit;
 
 namespace HavenOS.Home.Tests;
 
-/// <summary>Real first-use setup in the unchanged eight-app Files workspace. A retained
+/// <summary>Real first-use setup in the unchanged nine-app Files workspace (including the canonical Stacks folder). A retained
 /// source can refuse or delay an actual Home task; it never supplies a grant, directory
 /// registration or successful provider result. These cases establish no restart inode
 /// continuity, visible Flow route or permission to adopt an unregistered directory.</summary>
 public sealed class NativeFilesFlowFolderSetupTests
 {
-    private static readonly string[] OriginalApps = ["boards", "canvas", "games", "media", "picture", "present", "sites", "write"];
+    private static readonly string[] OriginalApps = ["boards", "canvas", "games", "media", "picture", "present", "sites", "stacks", "write"];
     private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
 
     public sealed class OriginalSetupFactAttribute : FactAttribute

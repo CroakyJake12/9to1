@@ -227,6 +227,7 @@
     <!-- Genuine separate manual Home WRITE + protected SQLite create-only composition, including its original rig. -->
     <Compile Include="CanonicalCompatibleTaskContextCompositionTests.Rig.cs;CanonicalCompatibleTaskContextCompositionTests.Tests.cs" />
     <Compile Include="DeveloperTemplateProjectEntryAdapterTests.cs" />
+    <Compile Include="FilesStacksPublisherIntegrationTests.cs" />
     <Compile Include="OriginalAutomationLibraryDesktopTests.cs" />
     <Compile Include="OriginalAutomationLibraryChangesTests.cs" />
     <Compile Include="OriginalAutomationLibraryChangesTests.Decline.cs" />

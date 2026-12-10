@@ -32,6 +32,9 @@ public static class FilesNativeHostComposition
             new FilesArtifactResourceResolver(provider.GetRequiredService<NativeFilesWorkspaceAuthority>()));
         services.AddSingleton<ICanonicalResourceAccessResolver>(provider => provider.GetRequiredService<FilesArtifactResourceResolver>());
         services.TryAddSingleton<FilesOriginalChildFolderReadSource>();
+        services.TryAddSingleton<FilesStacksPublisher>();
+        services.TryAddSingleton<IFilesOwningAppCreationRouter>(provider =>
+            provider.GetRequiredService<FilesStacksPublisher>());
         services.AddSingleton<IHomeLocalStoreEvidenceProvider>(provider => provider.GetRequiredService<NativeFilesWorkspaceService>());
         return services;
     }

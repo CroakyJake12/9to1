@@ -869,7 +869,7 @@ public sealed class FlowOriginalOwnerTests
         var selected = pair.Selected;
         var otherBefore = await rig.CaptureDestinationAsync(pair.Alternative);
         var originalMap = selected.Configuration.AppFolders.ToArray();
-        Assert.Equal(8, originalMap.Length); Assert.DoesNotContain("flow", selected.Configuration.AppFolders.Keys);
+        Assert.Equal(9, originalMap.Length); Assert.DoesNotContain("flow", selected.Configuration.AppFolders.Keys);
         var draft = FlowArtifact.CreateBlank("The explicitly selected original destination");
         var actual = rig.StartChosenDraft(draft, selected);
         var opened = await rig.JoinChosenDraftAsync(actual);
@@ -880,7 +880,7 @@ public sealed class FlowOriginalOwnerTests
         Assert.Equal(selected.Configuration.RootDirectory, rig.Workspace.Configuration.RootDirectory);
         Assert.Equal(selected.Configuration.LocationId, rig.Workspace.Configuration.LocationId);
         Assert.Equal(selected.Actor, rig.Workspace.Actor);
-        Assert.Equal(9, rig.Workspace.Configuration.AppFolders.Count);
+        Assert.Equal(10, rig.Workspace.Configuration.AppFolders.Count);
         Assert.All(originalMap, item => Assert.Equal(item.Value, rig.Workspace.Configuration.AppFolders[item.Key]));
         Assert.Null(owner.FileId); Assert.Null(owner.CasRevisionId); Assert.Null(owner.ContentRevision);
         var flowDirectory = Path.Combine(selected.Configuration.RootDirectory, "Flow");
@@ -1040,7 +1040,7 @@ public sealed class FlowOriginalOwnerTests
         var owner = Assert.IsType<FlowOriginalFileSession>(outcome.Owner);
         await rig.RefreshChosenWorkspaceAsync(pair.Selected);
         Assert.All(originalMap, item => Assert.Equal(item.Value, rig.Workspace.Configuration.AppFolders[item.Key]));
-        Assert.Equal(9, rig.Workspace.Configuration.AppFolders.Count);
+        Assert.Equal(10, rig.Workspace.Configuration.AppFolders.Count);
         Assert.DoesNotContain("not-a-configured-app", rig.Workspace.Configuration.AppFolders.Keys);
         Assert.NotEqual(callerMap["boards"], rig.Workspace.Configuration.AppFolders["boards"]);
         Assert.Null(owner.FileId); Assert.Empty(await rig.FlowItemsAsync());
@@ -1378,7 +1378,7 @@ public sealed class FlowOriginalOwnerTests
                 Assert.NotEqual(selected.Configuration.StoreId, alternative.Configuration.StoreId);
                 Assert.NotSame(selected.Provider, alternative.Provider);
                 Assert.Equal(root, alternative.Configuration.RootDirectory);
-                Assert.Equal(8, alternative.Configuration.AppFolders.Count);
+                Assert.Equal(9, alternative.Configuration.AppFolders.Count);
                 Assert.DoesNotContain("flow", alternative.Configuration.AppFolders.Keys);
             }
             catch (Exception original) { failure = original; }

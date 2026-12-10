@@ -146,7 +146,8 @@ public sealed class HomeWriteClassificationTests
         Assert.Null(actor.OrganisationId);
         Assert.Equal(fixture.Chosen, workspace.Configuration.RootDirectory);
         Assert.Equal(actor.ProfileId, workspace.Configuration.ProfileId);
-        Assert.Equal(8, workspace.Configuration.AppFolders.Count);
+        Assert.Equal(9, workspace.Configuration.AppFolders.Count);
+        Assert.Contains("stacks", workspace.Configuration.AppFolders.Keys);
         AssertConfiguration(workspace.Configuration, await fixture.Files.GetConfigurationAsync());
         var binding = await fixture.Ownership.GetVerifiedAsync("files", workspace.Configuration.StoreId.ToString("D"));
         Assert.NotNull(binding);

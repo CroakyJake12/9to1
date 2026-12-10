@@ -49,6 +49,7 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
     private Func<string, DeveloperProjectTemplateMaterialization, CancellationToken, Task<DeveloperProjectReference>>? _templateEntryAgent;
     private Func<DeveloperProjectReference, DeveloperProjectTemplateMaterialization, Task>? _templateOpenAgent;
     private Func<Control, string, bool, CancellationToken, Task<string?>>? _prepareProjectDestination;
+    private Func<DeveloperProjectReference, CancellationToken, Task>? _stacksPublisher;
     private DeveloperProjectCatalog? _templateCatalog;
     private DeveloperProjectTemplateMaterializer? _templateMaterializer;
     private readonly object _gate = new();
@@ -151,6 +152,15 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
     {
         ArgumentNullException.ThrowIfNull(presenter);
         lock (_gate) _presentSourceReview = presenter;
+    }
+
+    /// <summary>Attaches the Files-to-Stacks publisher callback. It runs only after a
+    /// template project's reviewed files were actually created, so the published
+    /// Stack captures the created source exactly. It grants nothing by itself.</summary>
+    internal void AttachStacksPublisher(Func<DeveloperProjectReference, CancellationToken, Task> publisher)
+    {
+        ArgumentNullException.ThrowIfNull(publisher);
+        lock (_gate) _stacksPublisher = publisher;
     }
 
     private IBuildBorrowedResources Borrowed
@@ -574,6 +584,13 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
                 // is visible. The page's retained original import task owns and surfaces this
                 // exception again during close/drain; unretained startup errors propagate.
             }
+        }
+        if (template is not null && !page.HasRetainedTemplateImportFailure)
+        {
+            Func<DeveloperProjectReference, CancellationToken, Task>? publisher;
+            lock (_gate) publisher = _stacksPublisher;
+            if (publisher is not null)
+                await publisher(resolved.Reference, token).ConfigureAwait(false);
         }
         if (template is { ProviderId: "9to1.starters", TemplateId: "start-ai" } && !page.HasRetainedTemplateImportFailure)
         {

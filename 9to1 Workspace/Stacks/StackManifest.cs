@@ -33,6 +33,11 @@ public sealed class StackManifest
     /// retain the ordinary virtual source route. These records are identity only.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<StackPhysicalBuildWorktreeLink>? PhysicalBuildWorktreeLinks { get; set; }
+
+    /// <summary>Optional explicit Files/Build source registrations. Virtual-only projects have
+    /// no registrations and retain the ordinary virtual source route. These records are identity only.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<StackFilesSourceRegistration>? FilesSourceRegistrations { get; set; }
 }
 
 public sealed class StackDomainRecord
@@ -269,6 +274,14 @@ public sealed partial class JsonFileStackProjectStore : IStackBorrowedOriginalSo
                 physicalLinks.Select(link => (link.BuildWorkspaceId, link.BuildRootId)).Distinct().Count() != physicalLinks.Count))
             throw new StackFailureException(StackFailureCode.SourceCorrupt,
                 "The original Stacks project has an invalid or ambiguous physical worktree link.", ManifestRelativePath, recoverable: true);
+        if (manifest.FilesSourceRegistrations is { } registrations &&
+            (registrations.Any(registration => registration is null || !registration.IsValidForProject(manifest.ProjectId)) ||
+            registrations.Select(registration => registration.BackingFolderId).Distinct().Count() != registrations.Count ||
+            registrations.Select(registration => registration.SourceFolderId).Distinct().Count() != registrations.Count))
+        {
+            throw new StackFailureException(StackFailureCode.SourceCorrupt,
+                "The Stack manifest contains an invalid or ambiguous Files source registration.", ManifestRelativePath, recoverable: true);
+        }
 
         StackDomainRecord[] mains = manifest.Domains.Where(static domain => domain.Kind == StackDomainKind.Main).ToArray();
         if (mains.Length != 1 || mains[0].Id != manifest.MainDomainId || mains[0].ParentId is not null)

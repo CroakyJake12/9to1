@@ -12,6 +12,7 @@
     <ProjectReference Include="../../Mail/HavenOS.Mail.csproj" />
     <ProjectReference Include="../../Home/HavenOS.Home.csproj" />
     <ProjectReference Include="../../shared/src/Haven.Application/Haven.Application.csproj" />
+    <ProjectReference Include="../../Stacks/HavenOS.Stacks.csproj" />
     <InternalsVisibleTo Include="Haven.Desktop.Tests" />
     <InternalsVisibleTo Include="HavenOS.Files.NativeUI.Tests" />
   </ItemGroup>

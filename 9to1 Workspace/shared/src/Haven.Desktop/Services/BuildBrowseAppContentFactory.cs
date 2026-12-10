@@ -170,6 +170,7 @@ internal sealed partial class BuildBrowseAppContentFactory : IBrowseAppContentFa
                 session.AttachGitEnrollment(gitEnrollment, ObserveOriginalGitEnrollmentDecisionAsync);
             var manualAdapter = CreateManualEntryAdapter(approvals is null ? null : PresentOriginalReviewAsync,
                 allowNativeLargeRegistration: approvals is not null && _approvalHost is not null);
+            var stacksPublisher = _services.GetService<FilesStacksPublisher>();
             session.AttachManualEntryAgent(async (root, ct) =>
             {
                 var configuration = await files.GetConfigurationAsync(ct)
@@ -180,8 +181,22 @@ internal sealed partial class BuildBrowseAppContentFactory : IBrowseAppContentFa
                     return registered;
                 if (!configuration.AppFolders.TryGetValue("write", out var writeFolder) || writeFolder.Value == Guid.Empty)
                     throw new InvalidOperationException("The configured Files root has no canonical write destination folder for a new manual project.");
-                return await manualAdapter.RegisterExistingFolderAsync(configuration.StoreId, writeFolder.Value, root, ct);
+                var reference = await manualAdapter.RegisterExistingFolderAsync(configuration.StoreId, writeFolder.Value, root, ct);
+                // Publish the exact registered Build project to Files/Stacks through the
+                // owning-app publisher. A refusal fails this stage honestly; retrying the
+                // same manual registration recovers the retained attempt and republishes
+                // idempotently instead of duplicating the project.
+                if (stacksPublisher is not null)
+                    await PublishToStacksAsync(stacksPublisher, reference, ct).ConfigureAwait(false);
+                return reference;
             });
+            if (stacksPublisher is not null)
+            {
+                // Template files are created after registration, so publication runs
+                // from the session once those exact files exist and were verified.
+                session.AttachStacksPublisher(async (reference, ct) =>
+                    await PublishToStacksAsync(stacksPublisher, reference, ct).ConfigureAwait(false));
+            }
             var templateEntry = new DeveloperTemplateProjectEntryAdapter(manualAdapter, templateMaterializer);
             session.AttachTemplateProjectAgents(templateCatalog, templateMaterializer,
                 async (root, materialization, ct) =>
@@ -222,6 +237,17 @@ internal sealed partial class BuildBrowseAppContentFactory : IBrowseAppContentFa
                 }, DispatcherPriority.Normal, token).GetTask().Unwrap();
         }
         catch { lifetime.Dispose(); throw; }
+    }
+
+    private static async Task PublishToStacksAsync(FilesStacksPublisher publisher,
+        DeveloperProjectReference reference, CancellationToken token)
+    {
+        var published = await publisher.RegisterExistingBuildProjectAsync(reference, token).ConfigureAwait(false);
+        if (!published.IsSuccess)
+            throw new InvalidOperationException(
+                "The Build project was registered, but its Files/Stacks publication did not complete: " +
+                published.Error!.Message +
+                " Retry the same project registration to publish it idempotently; no second project was created.");
     }
 
     // Build must not create a child and only THEN discover that the user's
