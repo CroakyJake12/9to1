@@ -500,6 +500,26 @@ the picker surface; cross-restart requested persistence would need a profile
 field owned by the Home/Dulche profile lane (effective selection already
 persists via the existing route commit).
 
+**Publisher joint blocker evidence (rechecked this session, read-only):**
+`IFilesService`/`IFilesOwningAppCreationRouter.CreateStackAsync` exist only as
+contracts (`9to1 Workspace/Files/CUI/Contracts/HostedFilesContracts.cs:359,396`):
+zero implementations in this tree, and likewise contracts-only on Elliot tips
+`0077f195c` (stacks-git-association), `dba55a419` (connect-git-cold-native),
+`c320e4ffe` (stacks-canonical-build-handoff). `StackEngine.CreateProjectAsync`
+also has zero production callers in this tree (tests only). Files listing
+source is the `DurableDriveProvider` store seeded at workspace setup with the
+8 app folders (`NativeFilesWorkspaceService.cs:161-185`); Build project folders
+created directly on disk are invisible to Files until registered through that
+provider — the registration/publisher step Elliot's branches are implementing
+("one-time Home and Files metadata owner" for Stacks Git association, 67 files
+differing under Stacks/Files). No synchronous contact channel to Elliot exists
+in this session and no refusal is claimed; per assignment instructions his
+exact reviewed publisher commits must be coordinated before integration (not
+cherry-picked), and a parallel registration path here would collide with that
+metadata-owner design. Seven-check impact: Integration remains FAIL for the
+Files↔Build/Stacks joint specifically (all other integration seams verified
+live); other checks unchanged from the run section above.
+
 ## Live third-party / other-lane state (read-only, this session)
 
 - Recent branch tips after `fe6662af2` include Elliot Stacks work
