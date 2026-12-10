@@ -119,7 +119,12 @@ internal sealed partial class SpacesBrowseAppContentSession
             !ReferenceEquals(_spacesPage.Controller.State.Selection, selection))
             throw new SpacesWorkspaceActionRefusal("The Research selection changed before its workspace could open.");
 
-        _researchPage.SetConversation(chat.ConversationId, chat.CurrentConversation.Title);
+        // An unsent conversation gets a new identity on every launch, so
+        // its project state lives in the stable draft slot until the
+        // conversation is saved (Refresh then migrates draft -> saved).
+        _researchPage.SetConversation(
+            chat.HasSavedConversationRoute ? chat.ConversationId : Guid.Empty,
+            chat.CurrentConversation.Title);
         _researchPage.SetTab(tab);
         await _researchPage.RefreshAsync(token);
 
@@ -193,7 +198,7 @@ internal sealed partial class SpacesBrowseAppContentSession
                     _chatPage = fresh;
                 }
                 ObserveConversationRoute(fresh);
-                _researchPage?.NewDraft();
+                if (_researchPage is not null) await _researchPage.NewDraftAsync(token);
                 await OpenResearchWorkspaceAsync("plan", fresh.ConversationId, fresh, token);
                 return;
             }

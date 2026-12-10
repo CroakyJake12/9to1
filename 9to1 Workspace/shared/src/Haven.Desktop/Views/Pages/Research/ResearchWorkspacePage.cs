@@ -78,7 +78,6 @@ internal sealed class ResearchWorkspacePage : UserControl, ICuiWritableBindingCo
     private ResearchProjectDto _dto = new();
     private SpaceDefinition? _space;
     private Guid _conversationId;
-    private Guid _draftKey = Guid.NewGuid();
     private string _title = "New research";
     private string _tab = "plan";
     private bool _reviewOpen;
@@ -101,8 +100,10 @@ internal sealed class ResearchWorkspacePage : UserControl, ICuiWritableBindingCo
 
     public new event PropertyChangedEventHandler? PropertyChanged;
     private bool CanInteract => !_retiring && _current();
-    private string Key() => _conversationId != Guid.Empty ? $"research:{_conversationId:N}" : $"research:draft:{_draftKey:N}";
-    private string DraftKey() => $"research:draft:{_draftKey:N}";
+    // One stable unsent-draft slot: a fresh GUID per page instance would
+    // orphan the previous draft across restarts.
+    private string Key() => _conversationId != Guid.Empty ? $"research:{_conversationId:N}" : "research:draft";
+    private string DraftKey() => "research:draft";
 
     internal void SetConversation(Guid conversationId, string? title)
     {
@@ -111,13 +112,13 @@ internal sealed class ResearchWorkspacePage : UserControl, ICuiWritableBindingCo
             : string.IsNullOrWhiteSpace(title) ? "Research project" : title;
     }
 
-    internal void NewDraft()
+    internal async Task NewDraftAsync(CancellationToken token)
     {
-        _draftKey = Guid.NewGuid();
         _conversationId = Guid.Empty;
         _title = "New research";
         _dto = new ResearchProjectDto();
         _tab = "plan"; _reviewOpen = false; _sourceDetail = ""; _evidenceDetail = "";
+        await _settings.RemoveAsync(DraftKey(), token);
     }
 
     internal void SetTab(string tab)

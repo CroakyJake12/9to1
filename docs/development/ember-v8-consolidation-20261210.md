@@ -451,3 +451,33 @@ Native-verified: toggle open/close, speed slider drag
 (1.0->3.6 label+persist), FOV hidden in 2D view, attach combo
 select Main, Attach -> Detach appears, Detach hides it,
 Reset restores 1.0 (f13-01..06, f15-03..05).
+
+Research dedicated surface IMPLEMENTED + native-verified
+(final16-20, screenshots r16/r17/r20 archived): Research rail/
+card now opens the typed workspace (Plan selected) instead of
+generic chat. Real backing: editable plan steps with revision
+counting, budget (Quick/Extended/Deep/Custom cap 1-28d) and
+deliverable persisted in the canonical settings store per
+conversation (stable draft slot until first save, then migrated);
+Selected sources from the Research Space's real file references
+(include/exclude persisted, Inspect shows path/permission/
+availability, Add by typed path or picker via registry, Public
+web choice recorded without broadening permissions); Findings
+honest empty state + persisted working note; Report with
+state/revision pills, revisioned incomplete save, text export
+to a real file (Outputs lists real exports); Review panel with
+summary rows and honest Start (runtime unavailable status, plan
+retained, nothing labelled started/completed); Conversation tab
+publishes the retained research chat; My research lists saved
+research conversations with phase/revision/deliverable.
+Persistence across restart verified (step survives relaunch).
+Deviations recorded: tab row is on the research surface;
+conversation mounts via sidebar/Conversation tab (Study
+precedent); Open in Write reports host unavailability instead
+of opening (no Write artifact API wired); findings list stays
+empty until a research runtime records evidence (Ember 3 lane).
+Count update: spaces-research now VERIFIED (surface +
+interactions + persistence); remaining Spaces gaps unchanged
+(Shopping dedicated surface, Assumptions Bank, Export Recovery,
+populated subagent/thinking/running/generated-file states,
+populated Assistants under Root composition).
