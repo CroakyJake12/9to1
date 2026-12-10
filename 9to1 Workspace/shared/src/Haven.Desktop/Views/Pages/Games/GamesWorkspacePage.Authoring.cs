@@ -1642,6 +1642,7 @@ internal sealed partial class GamesWorkspacePage
 
     private void PresentAuthoringInspector()
     {
+        PresentEntityToolbar();
         var selected = SelectedSceneNode();
         PresentMoveSpaceVisibility(selected);
         _bindings.Set("Games.SelectedPropertiesAction", IsAuthoring && !IsPreview && selected is not null);

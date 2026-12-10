@@ -149,6 +149,7 @@ internal sealed class GamesSceneViewport : Control
             _selectedPath = value;
             UpdateAccessibleName();
             InvalidateVisual();
+            RaiseViewChanged();
         }
     }
 
