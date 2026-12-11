@@ -156,6 +156,32 @@ internal sealed partial class WordWriteHavenScene
         }
     }
 
+    /// <summary>Zoom percentage menu: exact presets plus Fit width, Fit page and Actual size (s8.B.b.ii.6). Zoom changes the viewport only.</summary>
+    internal void OpenZoomMenu()
+    {
+        DismissPopup();
+        var items = new List<PopupMenuItem>();
+        foreach (var (label, zoom) in new[] { ("50%", .5), ("75%", .75), ("100%", 1d), ("125%", 1.25), ("150%", 1.5), ("200%", 2d) })
+        {
+            var target = zoom;
+            var current = Math.Abs(DocumentSurface.Zoom - target) < .001;
+            items.Add(new PopupMenuItem(current ? "\u2713 " + label : label,
+                () => OwnOriginalCallback(() => SetDocumentZoom(target))));
+        }
+        items.Add(new PopupMenuItem("Fit width", () => OwnOriginalCallback(() =>
+        {
+            DocumentSurface.ZoomToFitWidth();
+            UpdateStats();
+        })));
+        items.Add(new PopupMenuItem("Fit page", () => OwnOriginalCallback(() =>
+        {
+            DocumentSurface.ZoomToFitPage();
+            UpdateStats();
+        })));
+        items.Add(new PopupMenuItem("Actual size", () => OwnOriginalCallback(() => SetDocumentZoom(1))));
+        ShowPopup(ZoomMenuButton, items, "Write.Status.Zoom.Menu", "Zoom options");
+    }
+
     // ---- Properties (s8.B.b.iii.3) ----
 
     private void BuildPropertiesPane()
@@ -318,6 +344,10 @@ internal sealed partial class WordWriteHavenScene
         next.Invoked += (_, _) => OwnOriginalCallback(() => NavigateReview(1));
         navRow.Add(next);
         RightPaneBody.Add(navRow);
+        if (_reviewFilter != "Comments" && pending.Count > 1)
+        {
+            BuildBulkReviewControls(pending);
+        }
 
         var ordinal = 0;
         if (_reviewFilter != "Comments")
@@ -338,6 +368,62 @@ internal sealed partial class WordWriteHavenScene
         {
             RightPaneBody.Add(Caption(_reviewFilter == "All changes" ? "No changes. Suggestions and comments will appear here." : "No matches for this filter."));
         }
+    }
+
+    private bool _bulkConfirmAccept;
+    private List<Guid> _bulkEnumerated = [];
+
+    private void BuildBulkReviewControls(List<WriteSuggestion> pending)
+    {
+        var editor = _editor!;
+        var row = new Container { Name = "Write.ReviewPane.Bulk", Layout = HavenLayout.Horizontal };
+        var acceptAll = Btn("Write.ReviewPane.AcceptAll", $"Accept all ({pending.Count})", ButtonVariant.Primary);
+        acceptAll.Invoked += (_, _) => OwnOriginalCallback(() => BeginBulkConfirm(accept: true, pending));
+        row.Add(acceptAll);
+        var dismissAll = Btn("Write.ReviewPane.DismissAll", $"Dismiss all ({pending.Count})");
+        dismissAll.Invoked += (_, _) => OwnOriginalCallback(() => BeginBulkConfirm(accept: false, pending));
+        row.Add(dismissAll);
+        RightPaneBody.Add(row);
+        if (_bulkEnumerated.Count == 0) return;
+
+        // Enumerated confirmation (s8.B.b.iv.4): exactly the proposals listed
+        // here are decided; later arrivals are never included automatically.
+        var descriptions = pending.Where(value => _bulkEnumerated.Contains(value.Id))
+            .Select(value => $"{value.Author}: {value.Kind} \u201C{TruncateReview(value.OriginalText)}\u201D");
+        var staleCount = pending.Count(value => _bulkEnumerated.Contains(value.Id) && editor.AnchorStateOf(value) != WriteSuggestionAnchorState.Exact);
+        RightPaneBody.Add(Caption($"Confirm: {(_bulkConfirmAccept ? "accept" : "dismiss")} {string.Join("; ", descriptions)}. "
+            + (staleCount > 0 ? $"{staleCount} stale item(s) cannot be accepted and will be skipped." : "All enumerated items are ready.")));
+        var confirmRow = new Container { Name = "Write.ReviewPane.BulkConfirm", Layout = HavenLayout.Horizontal };
+        var confirm = Btn("Write.ReviewPane.BulkConfirmApply", _bulkConfirmAccept ? "Confirm accept" : "Confirm dismiss", ButtonVariant.Primary);
+        confirm.Invoked += (_, _) => OwnOriginalCallback(() =>
+        {
+            var ids = _bulkEnumerated.ToArray();
+            _bulkEnumerated = [];
+            var applied = 0;
+            foreach (var id in ids)
+            {
+                if (_bulkConfirmAccept ? editor.AcceptSuggestion(id) : editor.DismissSuggestion(id)) applied++;
+            }
+            RebuildAll();
+            SetStatus($"{(_bulkConfirmAccept ? "Accepted" : "Dismissed")} {applied} of {ids.Length} enumerated proposal(s). Later proposals are untouched.");
+        });
+        confirmRow.Add(confirm);
+        var cancel = Btn("Write.ReviewPane.BulkCancel", "Cancel");
+        cancel.Invoked += (_, _) => OwnOriginalCallback(() =>
+        {
+            _bulkEnumerated = [];
+            RebuildRightPane();
+            SetStatus("Bulk decision cancelled. All proposals are unchanged.");
+        });
+        confirmRow.Add(cancel);
+        RightPaneBody.Add(confirmRow);
+    }
+
+    private void BeginBulkConfirm(bool accept, List<WriteSuggestion> pending)
+    {
+        _bulkConfirmAccept = accept;
+        _bulkEnumerated = pending.Select(value => value.Id).ToList();
+        RebuildRightPane();
     }
 
     private void BuildSuggestionCard(WriteSuggestion suggestion, int ordinal)
@@ -604,6 +690,23 @@ internal sealed partial class WordWriteHavenScene
             errorText.Name = "Write.LayoutPane.Error";
             RightPaneBody.Add(errorText);
         }
+        var selectedSection = editor.SelectedSection;
+        RightPaneBody.Add(Caption($"Header and footer apply to section '{(string.IsNullOrWhiteSpace(selectedSection?.Title) ? "Section 1" : selectedSection!.Title)}'. Page-number fields stay fields; hiding decoration in Continuous does not delete them."));
+        var headerField = Field("Write.LayoutPane.SectionHeader", "Section header text", "Header text");
+        headerField.Text = selectedSection?.Header ?? string.Empty;
+        headerField.Invalidated += (_, _) => OwnOriginalCallback(() =>
+        {
+            if (editor.SetSectionHeaderFooter(header: true, headerField.Text)) RebuildAll();
+        });
+        RightPaneBody.Add(headerField);
+        var footerField = Field("Write.LayoutPane.SectionFooter", "Section footer text", "Footer text");
+        footerField.Text = selectedSection?.Footer ?? string.Empty;
+        footerField.Invalidated += (_, _) => OwnOriginalCallback(() =>
+        {
+            if (editor.SetSectionHeaderFooter(header: false, footerField.Text)) RebuildAll();
+        });
+        RightPaneBody.Add(footerField);
+
         var apply = Btn("Write.LayoutPane.Apply", "Apply", ButtonVariant.Primary);
         apply.Invoked += (_, _) => OwnOriginalCallback(() =>
         {

@@ -87,8 +87,22 @@ internal sealed partial class WordWriteHavenScene
         AddContextualAuthoringControls(block);
     }
 
+    private string _insertFilter = string.Empty;
+
+    private bool InsertMatches(string label) =>
+        _insertFilter.Length == 0 || label.Contains(_insertFilter, StringComparison.OrdinalIgnoreCase);
+
     private void InsertModern()
     {
+        var search = Field("Write.Insert.Search", "Search insert options", "Search insert\u2026");
+        search.Text = _insertFilter;
+        search.SetValue(HavenProperties.Width, HavenLength.Px(170));
+        search.Invalidated += (_, _) => OwnOriginalCallback(() =>
+        {
+            _insertFilter = search.Text ?? string.Empty;
+            RebuildRibbon();
+        });
+        RibbonContent.Add(search);
         AddInsert("Paragraph", NotesBlockKind.Paragraph);
         AddInsert("Heading 1", NotesBlockKind.Heading, style: "heading-1");
         AddInsert("Heading 2", NotesBlockKind.Heading, style: "heading-2");

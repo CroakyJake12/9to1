@@ -508,6 +508,97 @@ public sealed class WriteV8ParityTests
         }
     }
 
+    [AvaloniaFact]
+    public void Zoom_menu_offers_fit_and_actual_size()
+    {
+        var (scene, window, router) = Show(TwoSectionDocument());
+        try
+        {
+            Click(router, scene.ZoomMenuButton);
+            window.UpdateLayout();
+            var fitWidth = scene.Root.DescendantsAndSelf().OfType<HavenButton>()
+                .Single(button => button.Content?.ToString() == "Fit width");
+            Click(router, fitWidth);
+            window.UpdateLayout();
+            Assert.True(scene.DocumentSurface.Zoom != 1 || scene.DocumentSurface.Bounds.Width < 700,
+                $"Fit width should change zoom or fit the narrow surface, zoom={scene.DocumentSurface.Zoom} width={scene.DocumentSurface.Bounds.Width}.");
+            Click(router, scene.ZoomMenuButton);
+            window.UpdateLayout();
+            var actual = scene.Root.DescendantsAndSelf().OfType<HavenButton>()
+                .Single(button => button.Content?.ToString() == "Actual size");
+            Click(router, actual);
+            window.UpdateLayout();
+            Assert.Equal(1, scene.DocumentSurface.Zoom);
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+            scene.Dispose();
+        }
+    }
+
+    [AvaloniaFact]
+    public void Bulk_accept_enumerates_then_applies_only_listed_proposals()
+    {
+        var document = TwoSectionDocument();
+        var paragraph = document.Sections[1].Pages[0].Blocks[0];
+        paragraph.Runs = [new NotesTextRun { Text = "Source paragraph" }];
+        paragraph.PlainText = "Source paragraph";
+        var (scene, window, router) = Show(document);
+        try
+        {
+            var proposer = new WriteDocumentEditor(document);
+            Assert.True(proposer.SetMode(WriteEditingMode.Suggest));
+            Assert.True(proposer.ProposeTextChange(paragraph.Id, 0, 6, "Origin", "Jacob"));
+            Assert.True(proposer.ProposeTextChange(paragraph.Id, 7, 16, "passage", "Alex"));
+
+            scene.SetEditMode(WriteEditMode.Suggest);
+            window.UpdateLayout();
+            Click(router, Button(scene.RightPaneBody, "Write.ReviewPane.AcceptAll"));
+            window.UpdateLayout();
+            // Enumerated confirmation lists both; nothing applied yet.
+            Assert.All(document.Suggestions, suggestion => Assert.Equal(WriteSuggestionStatus.Proposed, suggestion.Status));
+            Click(router, Button(scene.RightPaneBody, "Write.ReviewPane.BulkConfirmApply"));
+            window.UpdateLayout();
+            Assert.All(document.Suggestions, suggestion => Assert.Equal(WriteSuggestionStatus.Accepted, suggestion.Status));
+            Assert.Equal("Origin passage", paragraph.PlainText);
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+            scene.Dispose();
+        }
+    }
+
+    [AvaloniaFact]
+    public void Layout_pane_section_header_footer_persist_on_the_section()
+    {
+        var document = TwoSectionDocument();
+        var (scene, window, router) = Show(document);
+        try
+        {
+            scene.OpenRightPane(WriteRightPaneMode.Layout);
+            window.UpdateLayout();
+            var header = scene.RightPaneBody.DescendantsAndSelf().OfType<HavenInput>()
+                .Single(input => input.Name == "Write.LayoutPane.SectionHeader");
+            router.Focus(header);
+            foreach (var character in "Research header")
+            {
+                router.TextInput(character.ToString());
+            }
+            window.UpdateLayout();
+            Assert.Equal("Research header", document.Sections[0].Header);
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+            scene.Dispose();
+        }
+    }
+
     private sealed class ParityNotesRepository : INotesRepository
     {
         private readonly List<NotesDocument> _documents = [];

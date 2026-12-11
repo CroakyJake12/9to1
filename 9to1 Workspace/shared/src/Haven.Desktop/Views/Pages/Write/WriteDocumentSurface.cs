@@ -94,6 +94,22 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
         InvalidateDocument();
     }
 
+    /// <summary>Zooms so the authored page width fits the viewport width (s8.B.b.ii.6).</summary>
+    public void ZoomToFitWidth()
+    {
+        if (_editor is null || Bounds.Width <= 1) return;
+        var pageWidth = Math.Max(72, _editor.Document.PageSetup.WidthPoints);
+        SetZoom(Math.Clamp((Bounds.Width - 80) / pageWidth, .5, 2.5));
+    }
+
+    /// <summary>Zooms so an authored page fits a typical 900px-tall reading viewport (s8.B.b.ii.6).</summary>
+    public void ZoomToFitPage()
+    {
+        if (_editor is null) return;
+        var pageHeight = Math.Max(72, _editor.Document.PageSetup.HeightPoints);
+        SetZoom(Math.Clamp(820 / pageHeight, .5, 2.5));
+    }
+
     public void SetZoom(double zoom)
     {
         var next = Math.Clamp(zoom, .5, 2.5);
