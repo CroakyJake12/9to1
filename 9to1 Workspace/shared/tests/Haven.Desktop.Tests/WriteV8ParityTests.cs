@@ -808,6 +808,37 @@ public sealed class WriteV8ParityTests
         }
     }
 
+    [AvaloniaFact]
+    public void Section_grip_drag_reorders_sections()
+    {
+        var document = TwoSectionDocument();
+        var (scene, window, router) = Show(document);
+        try
+        {
+            var sources = document.Sections[1];
+            var grip = scene.SectionsRows.DescendantsAndSelf().OfType<SectionGripElement>()
+                .Single(candidate => candidate.SectionId == sources.Id);
+            var targetRow = scene.SectionsRows.DescendantsAndSelf().OfType<HavenButton>()
+                .Single(button => button.Name == $"Write.Sections.Section.{document.Sections[0].Id:N}");
+            window.UpdateLayout();
+            var start = new HavenPoint(grip.Bounds.X + grip.Bounds.Width / 2, grip.Bounds.Y + grip.Bounds.Height / 2);
+            router.PointerPressed(start);
+            // Drag to the top band of the first section (before it).
+            router.PointerMoved(new HavenPoint(targetRow.Bounds.X + 20, targetRow.Bounds.Y + 2));
+            window.UpdateLayout();
+            Assert.Contains("Move 'Sources'", scene.StatusText.Content?.ToString() ?? string.Empty, StringComparison.Ordinal);
+            Assert.True(router.PointerReleased(new HavenPoint(targetRow.Bounds.X + 20, targetRow.Bounds.Y + 2)));
+            window.UpdateLayout();
+            Assert.Same(sources, document.Sections[0]);
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+            scene.Dispose();
+        }
+    }
+
     private sealed class ParityNotesRepository : INotesRepository
     {
         private readonly List<NotesDocument> _documents = [];

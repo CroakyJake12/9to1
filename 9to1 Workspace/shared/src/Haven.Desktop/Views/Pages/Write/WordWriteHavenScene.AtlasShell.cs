@@ -187,8 +187,12 @@ internal sealed partial class WordWriteHavenScene
 
     private void ApplySectionsPaneLayout() => ApplyPaneLayout();
 
+    private readonly Dictionary<Guid, HavenElement> _sectionRowElements = [];
+    private string? _dragStatus;
+
     private void RebuildSectionsPane()
     {
+        _sectionRowElements.Clear();
         SectionsRows.Children.ToList().ForEach(child => child.Parent?.Remove(child));
         if (_editor is null)
             return;
@@ -209,13 +213,27 @@ internal sealed partial class WordWriteHavenScene
             row.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.Stretch);
             var firstBlockId = blocks.FirstOrDefault()?.Id;
             row.Invoked += (_, _) => OwnOriginalCallback(() => RevealSectionBlock(firstBlockId));
-            SectionsRows.Add(row);
+            _sectionRowElements[section.Id] = row;
+            var rowHost = new Container { Name = $"Write.Sections.RowHost.{section.Id:N}", Layout = HavenLayout.Horizontal };
+            rowHost.SetValue(HavenProperties.Gap, HavenLength.Px(2));
+            if (_editMode == WriteEditMode.Edit)
+            {
+                var grip = new SectionGripElement(section.Id, OnSectionDragMoved, OnSectionDragEnded)
+                {
+                    Name = $"Write.Sections.Grip.{section.Id:N}"
+                };
+                grip.Accessibility.AccessibleName = $"Drag to reorder section {title}";
+                rowHost.Add(grip);
+            }
+            row.SetValue(HavenProperties.Width, HavenLength.Px(172));
+            rowHost.Add(row);
             var sectionMenu = Btn($"Write.Sections.SectionMenu.{section.Id:N}", "\u22EF");
             sectionMenu.Accessibility.AccessibleName = $"Section actions for {title}";
             sectionMenu.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.End);
             var menuSectionId = section.Id;
             sectionMenu.Invoked += (_, _) => OwnOriginalCallback(() => OpenSectionMenu(menuSectionId, sectionMenu));
-            SectionsRows.Add(sectionMenu);
+            rowHost.Add(sectionMenu);
+            SectionsRows.Add(rowHost);
 
             foreach (var heading in blocks.Where(block => block.Kind == NotesBlockKind.Heading))
             {
@@ -272,6 +290,61 @@ internal sealed partial class WordWriteHavenScene
             new PopupMenuItem("Reveal paragraph", () => OwnOriginalCallback(() => RevealSectionBlock(blockId)))
         };
         ShowPopup(anchor, items, $"Write.Sections.HeadingActions.{blockId:N}", "Heading actions");
+    }
+
+    private (NotesSection Target, WriteSectionPlacement Placement)? DragTargetAt(Guid draggedId, HavenPoint rootPoint)
+    {
+        if (_editor is null) return null;
+        foreach (var section in _editor.Document.Sections)
+        {
+            if (section.Id == draggedId) continue;
+            if (!_sectionRowElements.TryGetValue(section.Id, out var row)) continue;
+            var bounds = row.Bounds;
+            if (bounds.Width <= 0) continue;
+            var padding = bounds.Height; // Generous before/after bands around the row.
+            if (rootPoint.Y >= bounds.Y - padding && rootPoint.Y < bounds.Y + bounds.Height / 2)
+                return (section, WriteSectionPlacement.Before);
+            if (rootPoint.Y >= bounds.Y + bounds.Height / 2 && rootPoint.Y <= bounds.Bottom + padding)
+                return (section, WriteSectionPlacement.After);
+        }
+        return null;
+    }
+
+    private void OnSectionDragMoved(Guid sectionId, HavenPoint rootPoint)
+    {
+        if (_editor is null) return;
+        var dragged = _editor.Document.Sections.FirstOrDefault(section => section.Id == sectionId);
+        if (dragged is null) return;
+        var target = DragTargetAt(sectionId, rootPoint);
+        var message = target is { } hit
+            ? $"Move '{dragged.Title}' {hit.Placement.ToString().ToLowerInvariant()} '{hit.Target.Title}'"
+            : $"Move '{dragged.Title}': release over a section to drop, or outside the list to cancel";
+        if (message == _dragStatus) return;
+        _dragStatus = message;
+        SetStatus(message);
+    }
+
+    private void OnSectionDragEnded(Guid sectionId, HavenPoint rootPoint)
+    {
+        _dragStatus = null;
+        if (_editor is null) return;
+        var dragged = _editor.Document.Sections.FirstOrDefault(section => section.Id == sectionId);
+        if (dragged is null) return;
+        var target = DragTargetAt(sectionId, rootPoint);
+        if (target is not { } hit)
+        {
+            SetStatus($"Move cancelled: '{dragged.Title}' stays where it was.");
+            return;
+        }
+        if (_editor.MoveSection(sectionId, hit.Placement, hit.Target.Id))
+        {
+            RebuildAll();
+            SetStatus($"Moved section '{dragged.Title}' {hit.Placement.ToString().ToLowerInvariant()} '{hit.Target.Title}'.");
+        }
+        else
+        {
+            SetStatus("That move is not valid here; the section order is unchanged.");
+        }
     }
 
     private void RevealSectionBlock(Guid? blockId)
@@ -413,5 +486,67 @@ internal sealed partial class WordWriteHavenScene
     {
         _openPopup?.Dismiss();
         _openPopup = null;
+    }
+}
+
+/// <summary>
+/// Drag grip for a Sections pane row (s8.B.b.ii.3). Captures the pointer via
+/// the input router and reports root-space positions; the scene resolves the
+/// before/after target and shows the pending move in the status row.
+/// </summary>
+internal sealed class SectionGripElement : HavenElement, IHavenPointerInputTarget, IHavenDrawCommandSource
+{
+    private readonly Action<Guid, HavenPoint> _moved;
+    private readonly Action<Guid, HavenPoint> _ended;
+
+    public SectionGripElement(Guid sectionId, Action<Guid, HavenPoint> moved, Action<Guid, HavenPoint> ended)
+    {
+        SectionId = sectionId;
+        _moved = moved;
+        _ended = ended;
+        SetValue(HavenProperties.Width, HavenLength.Px(18));
+        SetValue(HavenProperties.MinHeight, HavenLength.Px(30));
+        Accessibility.Focusable = false;
+    }
+
+    public Guid SectionId { get; }
+
+    public bool PointerPressed(HavenPointerInput input) => true;
+
+    public bool PointerMoved(HavenPointerInput input)
+    {
+        _moved(SectionId, input.Position);
+        return true;
+    }
+
+    public bool PointerReleased(HavenPointerInput input)
+    {
+        _ended(SectionId, input.Position);
+        return true;
+    }
+
+    public bool PointerCancelled(HavenPointerInput input)
+    {
+        _ended(SectionId, input.Position);
+        return true;
+    }
+
+    public void Draw(HavenDrawingContext context, double opacity)
+    {
+        HavenBrush brush;
+        try
+        {
+            var token = GetValue(HavenProperties.Foreground) as string;
+            if (string.IsNullOrWhiteSpace(token)) token = "TextSecondary";
+            var color = Haven.Desktop.HavenUI.Backend.HavenAvaloniaThemeResolver.ResolveColor(token);
+            brush = new HavenSolidBrush(color.A, color.R, color.G, color.B);
+        }
+        catch (Exception)
+        {
+            brush = new HavenSolidBrush(180, 140, 140, 140);
+        }
+        var rect = new HavenRect(Bounds.X + 3, Bounds.Y + 4, Math.Max(6, Bounds.Width - 6), Math.Max(10, Bounds.Height - 8));
+        context.Add(new HavenTextCommand(rect,
+            new HavenTextLayout("\u283F", "Montserrat", 12d, 700, rect.Width, true), brush, opacity));
     }
 }
