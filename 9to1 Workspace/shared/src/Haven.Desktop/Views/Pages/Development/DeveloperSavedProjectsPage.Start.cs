@@ -1,5 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using CakeOS.Cui.Runtime;
 using Haven.Desktop.Services;
 using Haven.Desktop.Views.Pages.Home;
@@ -203,7 +205,19 @@ public sealed partial class DeveloperSavedProjectsPage
             }
             NotifyOriginal(original);
         });
+        // Specification s5.B.a.i.1: New project places focus in Project name.
+        if (command is "dev.start.new" or "dev.start.extension") FocusProjectNameInput();
         return ValueTask.CompletedTask;
+    }
+
+    private void FocusProjectNameInput()
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            var input = this.GetVisualDescendants().OfType<Control>()
+                .FirstOrDefault(control => Avalonia.Automation.AutomationProperties.GetAutomationId(control) == "dev-project-name");
+            input?.Focus();
+        });
     }
 
     private ValueTask BrowseStartFolderAsync(CancellationToken caller)

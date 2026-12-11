@@ -49,6 +49,7 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
     private Func<string, DeveloperProjectTemplateMaterialization, CancellationToken, Task<DeveloperProjectReference>>? _templateEntryAgent;
     private Func<DeveloperProjectReference, DeveloperProjectTemplateMaterialization, Task>? _templateOpenAgent;
     private Func<Control, string, bool, CancellationToken, Task<string?>>? _prepareProjectDestination;
+    private Func<CancellationToken, Task<string?>>? _defaultDestinationParent;
     private Func<DeveloperProjectReference, CancellationToken, Task>? _stacksPublisher;
     private DeveloperProjectCatalog? _templateCatalog;
     private DeveloperProjectTemplateMaterializer? _templateMaterializer;
@@ -129,7 +130,8 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
         DeveloperProjectTemplateMaterializer materializer,
         Func<string, DeveloperProjectTemplateMaterialization, CancellationToken, Task<DeveloperProjectReference>> register,
         Func<DeveloperProjectReference, DeveloperProjectTemplateMaterialization, Task> open,
-        Func<Control, string, bool, CancellationToken, Task<string?>>? prepareProjectDestination = null)
+        Func<Control, string, bool, CancellationToken, Task<string?>>? prepareProjectDestination = null,
+        Func<CancellationToken, Task<string?>>? defaultDestinationParent = null)
     {
         ArgumentNullException.ThrowIfNull(catalog); ArgumentNullException.ThrowIfNull(materializer);
         ArgumentNullException.ThrowIfNull(register); ArgumentNullException.ThrowIfNull(open);
@@ -138,6 +140,7 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
             _templateCatalog = catalog; _templateMaterializer = materializer;
             _templateEntryAgent = register; _templateOpenAgent = open;
             _prepareProjectDestination = prepareProjectDestination;
+            _defaultDestinationParent = defaultDestinationParent;
         }
     }
 
@@ -281,7 +284,8 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
                 _token, _token,
                 actual => { if (retained is not null && !ReferenceEquals(retained, actual)) throw new InvalidOperationException("The Build landing factory acquired multiple different partial pages."); retained = actual; _landing = actual; },
                 ManualEntryAgent, _templateCatalog, _templateMaterializer,
-                _templateEntryAgent, _templateOpenAgent, _prepareProjectDestination);
+                _templateEntryAgent, _templateOpenAgent, _prepareProjectDestination,
+                _defaultDestinationParent);
             if (!ReferenceEquals(retained, landing))
                 throw new InvalidOperationException("The SAME Build landing page was not retained before publication.");
             landing.RouteTimingId = _routeTimingId;

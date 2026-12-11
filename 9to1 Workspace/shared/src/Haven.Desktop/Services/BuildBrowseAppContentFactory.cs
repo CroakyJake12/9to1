@@ -211,7 +211,12 @@ internal sealed partial class BuildBrowseAppContentFactory : IBrowseAppContentFa
                 session.OpenExistingManualTemplateProjectAsync,
                 (owner, target, create, ct) => Dispatcher.UIThread.InvokeAsync<Task<string?>>(() =>
                     PrepareProjectDestinationAsync(filesRoute, owner, target, create, ct),
-                    DispatcherPriority.Normal, ct).GetTask().Unwrap());
+                    DispatcherPriority.Normal, ct).GetTask().Unwrap(),
+                // Specification s5.B.a.ii.1: the destination begins at Projects inside
+                // the configured Files workspace, so first use needs only a name.
+                async ct => (await files.GetConfigurationAsync(ct)) is { } configuration
+                    ? Path.Combine(configuration.RootDirectory, "Projects")
+                    : null);
             return session;
 
             Task<bool> ObserveOriginalGitEnrollmentDecisionAsync(string requestId, CancellationToken token)
@@ -310,10 +315,18 @@ internal sealed partial class BuildBrowseAppContentFactory : IBrowseAppContentFa
                 return "Choose a project destination outside the internal Files metadata directory.";
             // Only existing, direct parents may be used before the original
             // registration owner independently opens the kernel-bound project.
+            // The single exception is the app-created default Projects parent: a
+            // missing folder directly inside the Files root, created by the same
+            // explicit Check and create action after this containment check.
             var parent = create ? Path.GetDirectoryName(canonicalTarget) : canonicalTarget;
-            if (parent is null || !Directory.Exists(parent))
+            var parentMissing = parent is not null && !Directory.Exists(parent);
+            if (parent is null || !parentMissing && !Directory.Exists(parent))
                 return "Choose an existing local " + (create ? "parent folder." : "project folder.");
-            for (string? path = parent; path is not null; path = Path.GetDirectoryName(path))
+            if (parentMissing &&
+                !string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetDirectoryName(parent) ?? "")),
+                    canonicalRoot, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+                return "Choose an existing local parent folder.";
+            for (string? path = parentMissing ? canonicalRoot : parent; path is not null; path = Path.GetDirectoryName(path))
                 if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
                     return "Choose a direct Files workspace folder rather than a symbolic link or redirected directory.";
             if (create)

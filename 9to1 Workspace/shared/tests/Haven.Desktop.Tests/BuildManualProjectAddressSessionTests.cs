@@ -79,7 +79,9 @@ public sealed partial class CanonicalCompatibleTaskContextCompositionTests
                 Assert.Equal((Guid.Empty, Guid.Empty, Guid.Empty), page.OriginalReadinessContext);
                 Assert.Null(page.OriginalDeveloperObservation); Assert.Null(page.OriginalSourcePass);
                 Assert.True(page.TryGetValue("ProjectSummary", out var summary));
-                Assert.Contains(reference.ProjectId.ToString("D"), Assert.IsType<string>(summary));
+                // The repository-bound fixture project reports its Git binding
+                // (the summary surface is the Git status, not an identity dump).
+                Assert.Equal("Git connected", Assert.IsType<string>(summary));
                 Assert.True(session.IsPublicationCurrent);
             }
             finally { await session.CloseAndDrainAsync(); }
@@ -311,7 +313,10 @@ public sealed partial class CanonicalCompatibleTaskContextCompositionTests
     {
         Dispatcher.UIThread.VerifyAccess();
         var method = typeof(BuildBrowseAppContentSession).GetMethod("OpenExistingManualProjectCoreAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        return (Task)method.Invoke(session, [reference, token, null])!;
+        // The core now also takes the template materialization, document path and
+        // restored-explorer state (all absent for a plain manual open); reflection
+        // invocation must supply every parameter explicitly.
+        return (Task)method.Invoke(session, [reference, token, null, null, false])!;
     }
 
     private static async Task WaitForAddressGateAsync(Task entered, Task original, CancellationToken token)
