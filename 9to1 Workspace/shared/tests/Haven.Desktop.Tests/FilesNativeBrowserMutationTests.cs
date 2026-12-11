@@ -426,6 +426,62 @@ public sealed partial class FilesNativeBrowserMutationTests
     }
 
     [Fact]
+    public async Task Duplicate_and_purge_require_Home_review_and_keep_both_or_remove_permanently()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        async Task<HostedItemId> Create(Guid parent, string name)
+        {
+            var page = await h.Browser.ListAsync(h.Workspace.Actor, parent, token: token);
+            var request = await h.Browser.PrepareNativeMutationAsync(page, null, h.Workspace.Actor,
+                "CreateFolder", name, () => true, "files-copy-control", token);
+            Assert.True((await h.Permissions.DecideAsync(request.Approval.RequestId, HomeApprovalChoice.Accept, cancellationToken: token)).Succeeded);
+            return (await h.Browser.ApplyNativeMutationAsync(request, token)).Operation!.Value!.ItemId;
+        }
+        async Task ReviewAndApply(FilesNativeBrowserService.PreparedMutation prepared)
+        {
+            Assert.Equal(HomePermissionRequestState.PendingApproval, prepared.Approval.State);
+            Assert.True((await h.Browser.ApplyNativeMutationAsync(prepared, token)).AwaitingHomeReview);
+            Assert.True((await h.Permissions.DecideAsync(prepared.Approval.RequestId, HomeApprovalChoice.Accept, cancellationToken: token)).Succeeded);
+            var result = await h.Browser.ApplyNativeMutationAsync(prepared, token);
+            Assert.True(result.Operation!.IsSuccess, result.Operation.Error?.Message); Assert.True(result.AuditRecorded);
+        }
+        var folder = await Create(h.Parent.Value, "Original");
+        var child = await Create(folder.Value, "Child");
+        var page = await h.Browser.ListAsync(h.Workspace.Actor, h.Parent.Value, token: token);
+        var row = Assert.Single(page.Items);
+        Assert.True(h.Browser.CanCopyNativeSelection(page, row));
+        var copy = await h.Browser.PrepareNativeMutationAsync(page, row, h.Workspace.Actor,
+            "Copy", row.Name, () => true, "files-copy-control", token);
+        await ReviewAndApply(copy);
+        var afterCopy = await h.Browser.ListAsync(h.Workspace.Actor, h.Parent.Value, token: token);
+        Assert.Equal(2, afterCopy.Items.Count);
+        var duplicate = afterCopy.Items.Single(item => item.Name == "Original (copy)");
+        Assert.NotEqual(folder, duplicate.Id);
+        var copiedChild = Assert.Single((await h.Browser.ListAsync(h.Workspace.Actor, duplicate.Id.Value, token: token)).Items);
+        Assert.Equal("Child", copiedChild.Name);
+        Assert.NotEqual(child, copiedChild.Id);
+        Assert.True((await h.Workspace.Provider.GetAsync(child, token)).IsSuccess);
+
+        var deletion = await h.Browser.PrepareNativeMutationAsync(afterCopy,
+            afterCopy.Items.Single(item => item.Id == folder), h.Workspace.Actor,
+            "Delete", "Original", () => true, "files-copy-control", token);
+        await ReviewAndApply(deletion);
+        var trash = await h.Browser.ListAsync(h.Workspace.Actor, token: token, isTrash: true);
+        var trashed = Assert.Single(trash.Items);
+        Assert.True(h.Browser.CanPurgeNativeSelection(trash, trashed));
+        var purge = await h.Browser.PrepareNativeMutationAsync(trash, trashed, h.Workspace.Actor,
+            "Purge", trashed.Name, () => true, "files-copy-control", token);
+        await ReviewAndApply(purge);
+        Assert.False((await h.Workspace.Provider.GetAsync(folder, token)).IsSuccess);
+        Assert.False((await h.Workspace.Provider.GetAsync(child, token)).IsSuccess);
+        Assert.False((await h.Workspace.Provider.GetTrashedAsync(folder, token)).IsSuccess);
+        Assert.Empty((await h.Browser.ListAsync(h.Workspace.Actor, token: token, isTrash: true)).Items);
+        Assert.True((await h.Workspace.Provider.GetAsync(duplicate.Id, token)).IsSuccess);
+        Assert.Contains((await h.Workspace.Provider.GetChangesAsync(null, 100, token)).Items, change => change.Kind == "Purge");
+    }
+
+    [Fact]
     public async Task Move_requires_original_pages_and_Home_review_then_preserves_identity_and_subtree_once()
     {
         var token = TestContext.Current.CancellationToken;
