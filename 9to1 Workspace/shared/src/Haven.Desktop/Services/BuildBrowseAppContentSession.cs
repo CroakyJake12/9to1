@@ -180,14 +180,22 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
             if (factory is not null) lock (_gate) _aiBarFactory = factory;
         }
         if (factory is null) return;
-        var state = factory.Create(
-            new DeveloperAppAiContext(page.CaptureSharedAiContext),
-            new DeveloperAppAiActions(
-                page.ExecuteSharedAiOpenFileAsync,
-                page.SharedAiInspectJson,
-                page.ExecuteSharedAiRefreshPreviewAsync));
-        lock (_gate) _aiBarStates.Add(state);
-        page.BindSharedAiBar(state);
+        try
+        {
+            var state = factory.Create(
+                new DeveloperAppAiContext(page.CaptureSharedAiContext),
+                new DeveloperAppAiActions(
+                    page.ExecuteSharedAiOpenFileAsync,
+                    page.SharedAiInspectJson,
+                    page.ExecuteSharedAiRefreshPreviewAsync));
+            lock (_gate) _aiBarStates.Add(state);
+            // BindSharedAiBar verifies UI-thread access; the factory resolution above
+            // may continue off-thread, so marshal the bind itself. Any fault here
+            // leaves the bar honestly absent rather than failing project open.
+            await Dispatcher.UIThread.InvokeAsync(() => page.BindSharedAiBar(state)).GetTask().ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch { /* Shared bar unavailable in this session; workbench remains fully usable. */ }
     }
 
     internal void AttachGitEnrollment(HomeDeveloperGitEnrollmentReview owner, Func<string, CancellationToken, Task<bool>> present)
