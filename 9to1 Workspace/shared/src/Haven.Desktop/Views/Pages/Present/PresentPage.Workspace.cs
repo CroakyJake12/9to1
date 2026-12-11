@@ -26,6 +26,7 @@ public sealed partial class PresentPage
         _route.ChartDataRequested += OnChartDataRequested;
         _route.ChartSourceRequested += OnChartSourceRequested;
         _route.ExportWithScopeRequested += OnExportWithScopeRequested;
+        _route.ExportCompatibilityCheckRequested += OnExportCompatibilityCheckRequested;
         _route.DistributeHorizontalRequested += OnDistributeHorizontalRequested;
         _route.DistributeVerticalRequested += OnDistributeVerticalRequested;
         _route.AiEditRequested += OnAiEditRequested;
@@ -313,9 +314,9 @@ public sealed partial class PresentPage
             : $"Chart linked to Data \u00b7 {sheet} {range} \u00b7 {(live ? "Live (follow latest acknowledged revision)" : "Pinned")}. Refresh rows from Data to update pinned data."));
     });
 
-    private void OnExportWithScopeRequested(string scope, int fromSlide, int toSlide, bool includeNotes) => RunOriginalPresentEvent(() =>
+    private (IReadOnlyList<Guid>? SlideIds, string? Error) ResolveExportScope(string scope, int fromSlide, int toSlide)
     {
-        if (Document is null) return;
+        if (Document is null) return (null, "No presentation is open.");
         IReadOnlyList<Guid>? slideIds = scope switch
         {
             "Selected" => CurrentSlide is { } current ? [current.Id] : null,
@@ -323,14 +324,59 @@ public sealed partial class PresentPage
             _ => null
         };
         if (scope == "Range" && slideIds is null)
+            return (null, $"Export range {fromSlide}\u2013{toSlide} is invalid for {Document.Slides.Count} slide(s).");
+        if (scope == "Selected" && slideIds is null)
+            return (null, "No slide is selected for the export scope.");
+        return (slideIds, null);
+    }
+
+    private void OnExportWithScopeRequested(string scope, int fromSlide, int toSlide, bool includeNotes) => RunOriginalPresentEvent(() =>
+    {
+        if (Document is null) return;
+        var (slideIds, error) = ResolveExportScope(scope, fromSlide, toSlide);
+        if (error is not null)
         {
-            PublishOriginalPresentSource(() => _route.SetStatus(
-                $"Export range {fromSlide}\u2013{toSlide} is invalid for {Document.Slides.Count} slide(s); nothing was exported."));
+            PublishOriginalPresentSource(() => _route.SetStatus(error + " Nothing was exported."));
             return;
         }
         _exportSlideIds = slideIds;
         _exportIncludeNotes = includeNotes;
         ObserveOriginalPresentEvent(async () => await RunBusyAsync(PickExportAsync, "export this presentation"));
+    });
+
+    // viii.1 preflight: show the compatibility report for the scoped export
+    // before any derived output is created.
+    private void OnExportCompatibilityCheckRequested(string scope, int fromSlide, int toSlide, bool includeNotes, string extension) => RunOriginalPresentEvent(() =>
+    {
+        if (Document is not { } document) return;
+        var (slideIds, error) = ResolveExportScope(scope, fromSlide, toSlide);
+        if (error is not null)
+        {
+            PublishOriginalPresentSource(() => _route.SetExportCompatibilityText(error));
+            return;
+        }
+        if (_exporter is not IPresentReportExportService reportExporter)
+        {
+            PublishOriginalPresentSource(() => _route.SetExportCompatibilityText(
+                "Compatibility reporting is unavailable in this host; export will proceed without a preflight report."));
+            return;
+        }
+        var snapshot = BuildExportSnapshot(document, slideIds, includeNotes);
+        if (slideIds is not null && snapshot.Slides.Count == 0)
+        {
+            PublishOriginalPresentSource(() => _route.SetExportCompatibilityText(
+                "Export scope contains no slides; nothing would be exported."));
+            return;
+        }
+        var report = AcquireOriginalPresentSource(() => reportExporter.PreviewExport(snapshot, "export" + extension));
+        LastCompatibilityReport = report;
+        var lines = report.Issues.Select(issue => $"\u2022 {issue.Description}").ToArray();
+        var text = report.HasBlockingIssues
+            ? $"Compatibility errors for {extension} (export blocked):\n" + string.Join("\n", lines)
+            : lines.Length == 0
+                ? $"No compatibility issues for {extension}. Export can proceed."
+                : $"Compatibility warnings for {extension} (export continues):\n" + string.Join("\n", lines);
+        PublishOriginalPresentSource(() => _route.SetExportCompatibilityText(text));
     });
 
     private IReadOnlyList<Guid>? ResolveExportRange(int fromSlide, int toSlide)
@@ -389,7 +435,7 @@ public sealed partial class PresentPage
         _route.ReturnToLibraryRequested -= OnReturnToLibraryRequested; _route.AiCreateRequested -= OnAiCreateRequested; _route.AiEditRequested -= OnAiEditRequested;
         _route.AddImageRequested -= OnAddImageRequested; _route.AddMediaRequested -= OnAddMediaRequested; _route.AddTableRequested -= OnAddTableRequested; _route.AddChartRequested -= OnAddChartRequested;
         _route.InlineTextChanged -= OnInlineTextChanged; _route.TableSizeRequested -= OnTableSizeRequested; _route.TableDataRequested -= OnTableDataRequested; _route.ChartTypeRequested -= OnChartTypeRequested; _route.ChartDataRequested -= OnChartDataRequested;
-        _route.ChartSourceRequested -= OnChartSourceRequested; _route.ExportWithScopeRequested -= OnExportWithScopeRequested;
+        _route.ChartSourceRequested -= OnChartSourceRequested; _route.ExportWithScopeRequested -= OnExportWithScopeRequested; _route.ExportCompatibilityCheckRequested -= OnExportCompatibilityCheckRequested;
         _route.DistributeHorizontalRequested -= OnDistributeHorizontalRequested; _route.DistributeVerticalRequested -= OnDistributeVerticalRequested;
         _route.ShapeFillRequested -= OnShapeFillRequested; _route.ShapeStrokeRequested -= OnShapeStrokeRequested; _route.ShapeStrokeWidthRequested -= OnShapeStrokeWidthRequested;
     }

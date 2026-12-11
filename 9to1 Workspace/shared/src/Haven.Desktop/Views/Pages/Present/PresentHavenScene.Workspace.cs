@@ -41,6 +41,7 @@ internal sealed partial class PresentHavenScene
     public event Action<string>? ChartDataRequested;
     public event Action<string, string, string, string, bool, long?>? ChartSourceRequested;
     public event Action<string, int, int, bool>? ExportWithScopeRequested;
+    public event Action<string, int, int, bool, string>? ExportCompatibilityCheckRequested;
     public event EventHandler? DistributeHorizontalRequested;
     public event EventHandler? DistributeVerticalRequested;
     public event EventHandler? AiEditRequested;
@@ -83,6 +84,8 @@ internal sealed partial class PresentHavenScene
     public Input ExportFromInput { get; private set; } = null!;
     public Input ExportToInput { get; private set; } = null!;
     public HavenButton ExportNotesToggleButton { get; private set; } = null!;
+    public Select ExportFormatSelect { get; private set; } = null!;
+    public HavenText ExportCompatibilityText { get; private set; } = null!;
     private bool _chartSourceLive;
     private bool _exportIncludeNotes;
     public Container PlaybackOverlay { get; private set; } = null!;
@@ -1401,16 +1404,39 @@ internal sealed partial class PresentHavenScene
             ExportNotesToggleButton.SetState(HavenElementState.Selected, _exportIncludeNotes);
         });
         ExportPanel.Add(ExportNotesToggleButton);
+        // viii.1 preflight: the compatibility report for the chosen format is
+        // shown here before any derived output is created.
+        ExportFormatSelect = new Select { Name = "Present.Export.Format", Items = new[] { "PowerPoint (.pptx)", "9to1 presentation (.9to1p)" } };
+        ExportFormatSelect.Accessibility.AccessibleName = "Format to check compatibility for";
+        ExportFormatSelect.SelectedIndex = 0;
+        ExportPanel.Add(ExportFormatSelect);
+        ExportCompatibilityText = new HavenText("Compatibility report appears here after checking.") { Name = "Present.Export.Compatibility", Level = TextLevel.Caption };
+        ExportPanel.Add(ExportCompatibilityText);
+        ExportPanel.Add(ActionButton("Present.Export.CheckCompatibility", "Check compatibility", ButtonVariant.Ghost, () =>
+        {
+            var (scope, from, to) = ReadExportScope();
+            var extension = ExportFormatSelect.SelectedIndex == 1 ? ".9to1p" : ".pptx";
+            ExportCompatibilityCheckRequested?.Invoke(scope, from, to, _exportIncludeNotes, extension);
+        }));
         ExportPanel.Add(ActionButton("Present.Export.Run", "Export…", ButtonVariant.Primary, () =>
         {
-            var scope = ExportScopeSelect.SelectedIndex switch { 1 => "Selected", 2 => "Range", _ => "All" };
-            var from = int.TryParse(ExportFromInput.Text?.Trim(), out var parsedFrom) ? parsedFrom : 1;
-            var to = int.TryParse(ExportToInput.Text?.Trim(), out var parsedTo) ? parsedTo : int.MaxValue;
+            var (scope, from, to) = ReadExportScope();
             SetExportPanelVisible(false);
             ExportWithScopeRequested?.Invoke(scope, from, to, _exportIncludeNotes);
         }));
         CanvasOverlay.Add(ExportPanel);
     }
+
+    private (string Scope, int From, int To) ReadExportScope()
+    {
+        var scope = ExportScopeSelect.SelectedIndex switch { 1 => "Selected", 2 => "Range", _ => "All" };
+        var from = int.TryParse(ExportFromInput.Text?.Trim(), out var parsedFrom) ? parsedFrom : 1;
+        var to = int.TryParse(ExportToInput.Text?.Trim(), out var parsedTo) ? parsedTo : int.MaxValue;
+        return (scope, from, to);
+    }
+
+    public void SetExportCompatibilityText(string text) =>
+        ExportCompatibilityText.Content = text;
 
     public void SetExportPanelVisible(bool visible)
     {
