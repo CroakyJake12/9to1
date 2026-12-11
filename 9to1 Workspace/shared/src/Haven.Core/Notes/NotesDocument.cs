@@ -187,6 +187,11 @@ public sealed class NotesSection
     /// </summary>
     public bool StartOnNewPage { get; set; }
     /// <summary>
+    /// Per-section page setup (Specification V8 s8.B.b.ii.7 scope selector);
+    /// null means this section inherits the document page setup.
+    /// </summary>
+    public NotesPageSetup? PageSetup { get; set; }
+    /// <summary>
     /// Gets or sets the stable identity of the parent authored section, or
     /// null for a top-level section (Specification V8 s8.B.b.ii.1-ii.3).
     /// Section identity never changes on rename, move or reorder.

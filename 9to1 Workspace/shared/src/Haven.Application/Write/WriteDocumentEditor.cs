@@ -489,6 +489,48 @@ public sealed partial class WriteDocumentEditor
         }, "Changed page layout");
         return true;
     }
+    /// <summary>Effective page setup for a section: its own setup when set, otherwise the document setup (s8.B.b.ii.7).</summary>
+    public NotesPageSetup EffectivePageSetup(NotesSection section) =>
+        section?.PageSetup ?? Document.PageSetup;
+
+    /// <summary>Applies a complete page layout to one section as one undoable change (s8.B.b.ii.7 scope = selected section). Returns false without changing anything for invalid dimensions or an unknown section.</summary>
+    public bool ApplyPageLayoutToSection(Guid sectionId, double widthPoints, double heightPoints, string orientation, double topPoints, double bottomPoints, double leftPoints, double rightPoints)
+    {
+        var section = Document.Sections.FirstOrDefault(value => value.Id == sectionId);
+        if (section is null) return false;
+        if (!double.IsFinite(widthPoints) || !double.IsFinite(heightPoints) || widthPoints < 72 || heightPoints < 72 || widthPoints > 5760 || heightPoints > 5760) return false;
+        Mutate(() =>
+        {
+            section.PageSetup ??= ClonePageSetup(Document.PageSetup);
+            section.PageSetup.WidthPoints = widthPoints;
+            section.PageSetup.HeightPoints = heightPoints;
+            section.PageSetup.MarginTopPoints = Math.Clamp(Finite(topPoints, section.PageSetup.MarginTopPoints), 0, 1000);
+            section.PageSetup.MarginBottomPoints = Math.Clamp(Finite(bottomPoints, section.PageSetup.MarginBottomPoints), 0, 1000);
+            section.PageSetup.MarginLeftPoints = Math.Clamp(Finite(leftPoints, section.PageSetup.MarginLeftPoints), 0, 1000);
+            section.PageSetup.MarginRightPoints = Math.Clamp(Finite(rightPoints, section.PageSetup.MarginRightPoints), 0, 1000);
+            var landscape = orientation.Equals("Landscape", StringComparison.OrdinalIgnoreCase);
+            section.PageSetup.Orientation = landscape ? "Landscape" : "Portrait";
+            var shortSide = Math.Min(section.PageSetup.WidthPoints, section.PageSetup.HeightPoints);
+            var longSide = Math.Max(section.PageSetup.WidthPoints, section.PageSetup.HeightPoints);
+            section.PageSetup.WidthPoints = landscape ? longSide : shortSide;
+            section.PageSetup.HeightPoints = landscape ? shortSide : longSide;
+        }, "Changed section page layout");
+        return true;
+    }
+
+    private static NotesPageSetup ClonePageSetup(NotesPageSetup source) => new()
+    {
+        WidthPoints = source.WidthPoints,
+        HeightPoints = source.HeightPoints,
+        MarginTopPoints = source.MarginTopPoints,
+        MarginRightPoints = source.MarginRightPoints,
+        MarginBottomPoints = source.MarginBottomPoints,
+        MarginLeftPoints = source.MarginLeftPoints,
+        Orientation = source.Orientation,
+        Background = source.Background,
+        ShowPageNumbers = source.ShowPageNumbers
+    };
+
     /// <summary>Sets a custom page size in points (s8.B.b.ii.7); unsupported dimensions stay editable values in the Layout pane rather than being discarded here beyond the supported clamp.</summary>
     public bool SetPageSize(double widthPoints, double heightPoints) { if (!double.IsFinite(widthPoints) || !double.IsFinite(heightPoints) || widthPoints < 72 || heightPoints < 72 || widthPoints > 5760 || heightPoints > 5760) return false; Mutate(() => { Document.PageSetup.WidthPoints = widthPoints; Document.PageSetup.HeightPoints = heightPoints; ApplyOrientation(Document.PageSetup.Orientation); }, "Changed page size"); return true; }
     public void SetPageNumbers(bool value) { if (Document.PageSetup.ShowPageNumbers == value) return; Mutate(() => Document.PageSetup.ShowPageNumbers = value, "Changed page numbers"); }
@@ -565,6 +607,32 @@ public sealed partial class WriteDocumentEditor
         MutateCore(() => Document.Comments.Add(new NotesComment { BlockId = block.Id, StartOffset = HasSelection ? SelectionStart : 0, EndOffset = HasSelection ? SelectionEnd : EditableText(block).Length, Text = text.Trim() }), "Added comment"); }
     public bool ReplyToComment(Guid commentId, string? text) { var comment = Document.Comments.FirstOrDefault(value => value.Id == commentId); if (comment is null || string.IsNullOrWhiteSpace(text)) return false; MutateCore(() => comment.Replies.Add(new NotesCommentReply { Text = text.Trim() }), "Replied to comment"); return true; }
     public bool SetCommentResolved(Guid commentId, bool resolved) { var comment = Document.Comments.FirstOrDefault(value => value.Id == commentId); if (comment is null) return false; MutateCore(() => { comment.State = resolved ? NotesCommentState.Resolved : NotesCommentState.Reopened; comment.ResolvedAt = resolved ? DateTimeOffset.UtcNow : null; }, resolved ? "Resolved comment" : "Reopened comment"); return true; }
+    public bool EditComment(Guid commentId, string? text)
+    {
+        var comment = Document.Comments.FirstOrDefault(value => value.Id == commentId);
+        var next = text?.Trim() ?? string.Empty;
+        if (comment is null || next.Length == 0 || comment.Text == next) return false;
+        MutateCore(() => comment.Text = next, "Edited comment");
+        return true;
+    }
+    /// <summary>Reattaches a comment to a host-chosen range whose current text equals the expected excerpt (s8.B.b.iv.5); never retargets on mismatch.</summary>
+    public bool ReattachComment(Guid commentId, Guid blockId, int startOffset, int endOffset, string? expectedText)
+    {
+        var comment = Document.Comments.FirstOrDefault(value => value.Id == commentId);
+        var block = TextBlocks().FirstOrDefault(candidate => candidate.Id == blockId);
+        if (comment is null || block is null) return false;
+        var current = EditableText(block);
+        if (startOffset < 0 || endOffset < startOffset || endOffset > current.Length) return false;
+        if (!string.Equals(current[startOffset..endOffset], expectedText, StringComparison.Ordinal)) return false;
+        MutateCore(() =>
+        {
+            comment.BlockId = blockId;
+            comment.StartOffset = startOffset;
+            comment.EndOffset = endOffset;
+        }, "Reattached comment");
+        return true;
+    }
+
     public bool DeleteComment(Guid commentId) { var comment = Document.Comments.FirstOrDefault(value => value.Id == commentId); if (comment is null) return false; MutateCore(() => Document.Comments.Remove(comment), "Deleted comment"); return true; }
     public bool ApplyAiChange(NotesAiChange change)
     {
@@ -587,6 +655,33 @@ public sealed partial class WriteDocumentEditor
     {
         ArgumentNullException.ThrowIfNull(change); if (change.Status != NotesAiChangeStatus.Proposed) return false;
         Mutate(() => { change.Status = NotesAiChangeStatus.Rejected; change.ReviewedAt = DateTimeOffset.UtcNow; change.ReviewedBy = Environment.UserName; }, "Rejected AI proposal"); return true;
+    }
+
+    /// <summary>Adds a named collaborator with viewer or editor role to the document record (s8.B.b.iv.6). Local document state only; presence stays with the shared collaboration owner.</summary>
+    public bool AddCollaborator(string? displayName, string? role)
+    {
+        var name = displayName?.Trim() ?? string.Empty;
+        if (name.Length == 0) return false;
+        if (Document.Collaboration.Collaborators.Any(value => value.DisplayName.Equals(name, StringComparison.OrdinalIgnoreCase))) return false;
+        var normalizedRole = string.Equals(role, "Editor", StringComparison.OrdinalIgnoreCase) ? "Editor" : "Viewer";
+        MutateCore(() => Document.Collaboration.Collaborators.Add(new NotesCollaborator { Id = Guid.NewGuid().ToString("N"), DisplayName = name, Role = normalizedRole }), "Added collaborator");
+        return true;
+    }
+    public bool RemoveCollaborator(string collaboratorId)
+    {
+        var collaborator = Document.Collaboration.Collaborators.FirstOrDefault(value => value.Id == collaboratorId);
+        if (collaborator is null) return false;
+        MutateCore(() => Document.Collaboration.Collaborators.Remove(collaborator), "Removed collaborator");
+        return true;
+    }
+    public bool SetCollaboratorRole(string collaboratorId, string? role)
+    {
+        var collaborator = Document.Collaboration.Collaborators.FirstOrDefault(value => value.Id == collaboratorId);
+        if (collaborator is null) return false;
+        var next = string.Equals(role, "Editor", StringComparison.OrdinalIgnoreCase) ? "Editor" : "Viewer";
+        if (collaborator.Role == next) return false;
+        MutateCore(() => collaborator.Role = next, "Changed collaborator role");
+        return true;
     }
 
     public void AddCitation(string title, string authors, string url) { if (string.IsNullOrWhiteSpace(title) && string.IsNullOrWhiteSpace(url)) return; Mutate(() => Document.Citations.Add(new NotesCitation { Key = "ref" + (Document.Citations.Count + 1), Title = title?.Trim() ?? string.Empty, Authors = authors?.Trim() ?? string.Empty, Url = url?.Trim() ?? string.Empty, AccessedAt = DateTimeOffset.UtcNow }), "Added citation"); }
