@@ -403,7 +403,11 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         ThrowIfCannotAccept();
         cancellationToken.ThrowIfCancellationRequested();
         var privacy = isPrivate ? BrowserTabPrivacy.Private : BrowserTabPrivacy.Standard;
-        var home = _internalContentFactory is not null ? NewTabAddress : AppContentAddress.Parse(_data.Settings.HomePage);
+        // A private tab must never enter the personal Home canvas (its factory refuses
+        // private privacy); it opens the dedicated private new-tab native page instead.
+        var home = isPrivate && _internalContentFactory is not null
+            ? AppContentAddress.Parse(BrowserNativePages.Address(BrowserNativePage.PrivateNewTab).AbsoluteUri)
+            : _internalContentFactory is not null ? NewTabAddress : AppContentAddress.Parse(_data.Settings.HomePage);
         var tab = await AddRuntimeAsync(Guid.NewGuid(), isPrivate ? "Private tab" : "New tab", home, privacy, string.Empty, cancellationToken).ConfigureAwait(false);
         SelectTabPresentation(tab.Id);
         _status = isPrivate

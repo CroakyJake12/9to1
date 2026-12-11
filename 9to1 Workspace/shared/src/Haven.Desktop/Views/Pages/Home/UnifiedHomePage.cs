@@ -222,7 +222,7 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
         command == "home.ask-ai" ? _aiAvailable && _section == "newtab" : command is
         "home.apps" or "home.dashboard" or "home.models" or "home.newtab" or "home.submit" or
         "home.mesh" or
-        "home.notifications" or "home.open-app" or "home.set-app-query" or "home.clear-app-query");
+        "home.open-app" or "home.set-app-query" or "home.clear-app-query");
 
     public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
     {

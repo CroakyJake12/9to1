@@ -59,6 +59,21 @@ internal sealed partial class NativeFilesDesktopRoute
             }
         }, token);
 
+    // Backfill is best-effort at open: a failure is reported, never fatal to opening Files.
+    internal Task<string?> EnsureOriginalKnownAppFoldersAsync(CancellationToken token) =>
+        RunOriginalSetupAsync(async cancellation =>
+        {
+            try
+            {
+                await OriginalSetupFiles().EnsureKnownAppFoldersAsync(cancellation);
+                return null;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException)
+            {
+                return "Some app folders could not be prepared: " + error.Message;
+            }
+        }, token);
+
     internal Task<NativeFilesWorkspaceConfiguration> ConfigureOriginalWorkspaceAsync(string selectedEmptyDirectory,
         CancellationToken token) => RunOriginalSetupAsync(async cancellation =>
         {

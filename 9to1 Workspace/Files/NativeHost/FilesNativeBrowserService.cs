@@ -100,7 +100,8 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
             page = new(trash.Items.Select(entry => entry.Metadata).ToArray(), trash.NextPageToken);
         }
         else page = await workspace.Provider.ListAsync(parentID is { } id ? new HostedItemId(id) : null,
-            new FilesSearchQuery(search, Limit: 100), cursor?.Offset, token).ConfigureAwait(false);
+            // A typed search scopes to this folder and below; an empty query is the folder listing itself.
+            new FilesSearchQuery(search, Limit: 100, Recursive: search.Length > 0), cursor?.Offset, token).ConfigureAwait(false);
         foreach (var item in page.Items)
             await RequireMetadataAsync(item, originalActor, workspace.Configuration.StoreId, token, isTrash).ConfigureAwait(false);
         var after = await workspace.Provider.GetStoreEvidenceAsync(workspace.Configuration.StoreId, token).ConfigureAwait(false);

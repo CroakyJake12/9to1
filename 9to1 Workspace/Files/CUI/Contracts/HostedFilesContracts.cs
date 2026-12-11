@@ -280,7 +280,7 @@ public sealed record FilesSyncState(
 	DateTimeOffset? LastServerContact,
 	FilesError? LastError);
 
-public sealed record FilesSearchQuery(string Text, FilesLocationId? LocationId = null, HostedItemId? ParentId = null, int Limit = 50, string? PageToken = null);
+public sealed record FilesSearchQuery(string Text, FilesLocationId? LocationId = null, HostedItemId? ParentId = null, int Limit = 50, string? PageToken = null, bool Recursive = false);
 public sealed record FilesPage<T>(IReadOnlyList<T> Items, string? NextPageToken);
 
 public sealed record FilesArtifactCreateRequest(

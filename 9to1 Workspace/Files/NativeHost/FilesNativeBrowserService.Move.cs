@@ -49,6 +49,8 @@ public sealed partial class FilesNativeBrowserService
         if (!targetResult.IsSuccess || targetResult.Value is not { Kind: HostedItemKind.Folder, CurrentRevisionId: not null } target)
             throw new InvalidOperationException("The original destination folder is unavailable.");
         await RequireMetadataAsync(target, actor, source.StoreID, token).ConfigureAwait(false);
+        if (destination.Items.Any(item => item.Name.Equals(row.Name, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException($"‘{target.Name}’ already contains an item named ‘{row.Name}’. Rename one of them before moving.");
         var parents = new List<FilesItemRevisionPrecondition> { new(target.Id, target.CurrentRevisionId) };
         var scopeItems = new List<HostedItemMetadata> { row, target };
         if (row.ParentId is { } sourceParent)
