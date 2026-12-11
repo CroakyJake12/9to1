@@ -31,12 +31,12 @@ public sealed class WriteRibbonLayoutTests
             Assert.Contains(groups, group => group.Name == "Write.Ribbon.Group.Formatting");
             Assert.Contains(groups, group => group.Name == "Write.Ribbon.Group.Paragraph");
             Assert.DoesNotContain(scene.RibbonContent.DescendantsAndSelf().OfType<HavenButton>(), button => button.Variant == ButtonVariant.Tertiary);
-            Assert.Equal(new HavenElement[] { scene.Header, scene.QuickBar, scene.Ribbon, scene.Ruler }, scene.Chrome.Children);
+            // V8 Atlas shell (s8.B.b.i.3): slim header, then the toolkit row; the
+            // legacy QuickBar and ruler are removed rather than duplicated.
+            Assert.Equal(new HavenElement[] { scene.Header, scene.Ribbon }, scene.Chrome.Children);
             Assert.Equal(new HavenElement[] { scene.Chrome, scene.Scroller, scene.StatusBar }, scene.Root.Children);
-            Assert.True(scene.Header.Bounds.Bottom <= scene.QuickBar.Bounds.Y + 0.1);
-            Assert.True(scene.QuickBar.Bounds.Bottom <= scene.Ribbon.Bounds.Y + 0.1);
-            Assert.True(scene.Ribbon.Bounds.Bottom <= scene.Ruler.Bounds.Y + 0.1);
-            Assert.True(scene.Ruler.Bounds.Bottom <= scene.Scroller.Bounds.Y + 0.1);
+            Assert.True(scene.Header.Bounds.Bottom <= scene.Ribbon.Bounds.Y + 0.1);
+            Assert.True(scene.Ribbon.Bounds.Bottom <= scene.Scroller.Bounds.Y + 0.1);
             Assert.True(scene.DocumentSurface.Bounds.Width > 760);
             Assert.True(scene.DocumentSurface.Bounds.Height > scene.Ribbon.Bounds.Height * 2);
         }
