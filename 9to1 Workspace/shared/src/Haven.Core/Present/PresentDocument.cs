@@ -398,6 +398,8 @@ public sealed class PresentElement
     public double RotationDegrees { get; set; }
     public double Opacity { get; set; } = 1;
     public bool Visible { get; set; } = true;
+    /// <summary>ii.9 explicit Auto-fit setting for text overflow.</summary>
+    public bool AutoFit { get; set; }
     public bool Locked { get; set; }
     // Connector endpoints (Kind == Connector): live target ids plus the last
     // known endpoint fractions used when a target was deleted (iii.3).

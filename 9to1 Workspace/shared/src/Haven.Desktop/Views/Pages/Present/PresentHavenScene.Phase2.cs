@@ -43,6 +43,8 @@ internal sealed partial class PresentHavenScene
     // s8.B.c.ii.8 Layers visibility/lock for the named object.
     public event Action<Guid, bool>? ElementVisibilityRequested;
     public event Action<Guid, bool>? ElementLockRequested;
+    public event EventHandler? AutoFitRequested;
+    public event Action<string>? OverflowActionRequested;
     public event Action<string>? ActionNodeAddRequested;
     public event Action<Guid, Guid>? ActionConnectRequested;
     public event Action<Guid>? ActionNodeDeleteRequested;
@@ -99,6 +101,7 @@ internal sealed partial class PresentHavenScene
     public Container TransformToolbar { get; private set; } = null!;
     public HavenText InspectorText { get; private set; } = null!;
     public HavenButton UnderlineButton { get; private set; } = null!;
+    public HavenButton AutoFitButton { get; private set; } = null!;
     public HavenButton BringForwardButton { get; private set; } = null!;
     public HavenButton SendBackwardButton { get; private set; } = null!;
     public Input PreciseXInput { get; private set; } = null!;
@@ -164,10 +167,13 @@ internal sealed partial class PresentHavenScene
         var bold = NewButton("Present.Object.Bold", "Bold");
         var italic = NewButton("Present.Object.Italic", "Italic");
         var underline = NewButton("Present.Object.Underline", "Underline");
+        var autoFit = NewButton("Present.Object.AutoFit", "Auto-fit");
+        autoFit.Accessibility.AccessibleName = "Toggle Auto-fit for the selected text object";
         var forward = NewButton("Present.Object.Forward", "Bring forward");
         var backward = NewButton("Present.Object.Backward", "Send backward");
-        foreach (var button in new[] { addText, addShape, copy, paste, delete, group, ungroup, front, back, forward, backward, bold, italic, underline }) ObjectToolbar.Add(button);
+        foreach (var button in new[] { addText, addShape, copy, paste, delete, group, ungroup, front, back, forward, backward, bold, italic, underline, autoFit }) ObjectToolbar.Add(button);
         UnderlineButton = underline;
+        AutoFitButton = autoFit;
         InspectorPane.Add(ObjectToolbar);
 
         TransformToolbar = NewToolbar("Present.Transform.Toolbar", 0);
@@ -201,6 +207,7 @@ internal sealed partial class PresentHavenScene
         SlideCanvas.ElementTextPreviewRequested += (elementId, value) => CanvasElementTextPreviewRequested?.Invoke(elementId, value);
         SlideCanvas.TextEditCommitRequested += (_, _) => CanvasTextEditCommitRequested?.Invoke(this, EventArgs.Empty);
         SlideCanvas.TextEditCancelRequested += (_, _) => CanvasTextEditCancelRequested?.Invoke(this, EventArgs.Empty);
+        SlideCanvas.OverflowBadgeClicked += elementId => ShowOverflowMenu(elementId);
         SlideCanvas.GroupEnteredChanged += breadcrumb => SetStatus(
             breadcrumb == "Slide" ? "Exited group · slide level." : $"Inside group: {breadcrumb} · Escape leaves this group.");
 
@@ -223,6 +230,7 @@ internal sealed partial class PresentHavenScene
         bold.Invoked += (_, _) => BoldRequested?.Invoke(this, EventArgs.Empty);
         italic.Invoked += (_, _) => ItalicRequested?.Invoke(this, EventArgs.Empty);
         underline.Invoked += (_, _) => UnderlineRequested?.Invoke(this, EventArgs.Empty);
+        autoFit.Invoked += (_, _) => AutoFitRequested?.Invoke(this, EventArgs.Empty);
         forward.Invoked += (_, _) => BringForwardRequested?.Invoke(this, EventArgs.Empty);
         backward.Invoked += (_, _) => SendBackwardRequested?.Invoke(this, EventArgs.Empty);
         BringForwardButton = forward; SendBackwardButton = backward;
@@ -242,7 +250,7 @@ internal sealed partial class PresentHavenScene
         _phase2Buttons =
         [
             ImportButton, PresentButton, UndoButton, RedoButton, DuplicateSlideButton, MoveSlideEarlierButton, MoveSlideLaterButton,
-            addText, addShape, copy, paste, delete, group, ungroup, front, back, forward, backward, bold, italic, underline,
+            addText, addShape, copy, paste, delete, group, ungroup, front, back, forward, backward, bold, italic, underline, autoFit,
             left, right, up, down, grow, shrink, rotateLeft, rotateRight, alignLeft, alignCenter, alignTop, alignMiddle
         ];
     }
@@ -306,7 +314,10 @@ internal sealed partial class PresentHavenScene
         var selectedElements = slide.Elements.Where(element => selected.Contains(element.Id)).ToArray();
         SyncPreciseInspector(document, selectedElements);
         if (selectedElements.Length == 1 && selectedElements[0].Kind is PresentElementKind.Text or PresentElementKind.Shape)
+        {
             UnderlineButton.SetState(HavenElementState.Selected, selectedElements[0].TextStyle.Underline);
+            AutoFitButton.SetState(HavenElementState.Selected, selectedElements[0].AutoFit);
+        }
         RefreshStatisticsPanel();
         RefreshActionsPanel(document);
         RefreshVariantsPanel(document);

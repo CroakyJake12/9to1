@@ -1858,6 +1858,19 @@ internal sealed partial class PresentHavenScene
 
     // s8.B.c.iii.1/iii.3 shape gallery: choosing a tile arms canvas placement
     // (click inserts default size, drag defines bounds, Escape cancels).
+    // ii.9 overflow badge choices for the exact affected object.
+    private void ShowOverflowMenu(Guid elementId)
+    {
+        CanvasSelectionRequested?.Invoke(elementId);
+        ShowWorkspacePopup(SlideCanvas, "Text overflow",
+        [
+            new PopupMenuItem("Resize box", () => OverflowActionRequested?.Invoke("resize")),
+            new PopupMenuItem("Reduce font size", () => OverflowActionRequested?.Invoke("font")),
+            new PopupMenuItem("Toggle Auto-fit", () => OverflowActionRequested?.Invoke("autofit"))
+        ]);
+        _ = elementId;
+    }
+
     private void ShowShapeGalleryMenu(HavenButton anchor)
     {
         var items = DocumentShapePresets.All.Select(preset =>

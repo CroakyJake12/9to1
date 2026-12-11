@@ -75,6 +75,7 @@ internal sealed partial class PresentSlideCanvas : HavenElement, IHavenDrawComma
     public event Action<Guid?>? SelectionRequested;
     public event Action<double, double, bool>? MoveSelectionRequested;
     public event Action<Guid, Guid>? ConnectorTargetRequested;
+    public event Action<Guid>? OverflowBadgeClicked;
     private Guid? _connectorFromId;
     public Guid? ConnectorSourceId => _connectorFromId;
 
@@ -137,6 +138,13 @@ internal sealed partial class PresentSlideCanvas : HavenElement, IHavenDrawComma
         ResetDirectGesture();
         _pointerStart = _pointerCurrent = input.LocalPosition;
 
+        // ii.9 overflow badge opens its exact affected content's choices.
+        foreach (var badge in _overflowBadges)
+            if (badge.Value.Contains(input.LocalPosition))
+            {
+                OverflowBadgeClicked?.Invoke(badge.Key);
+                return true;
+            }
         if (TryBeginInsertion(input)) return true;
 
         if (HitVectorHandle(input.LocalPosition) is { } vectorHandle)
@@ -288,6 +296,7 @@ internal sealed partial class PresentSlideCanvas : HavenElement, IHavenDrawComma
 
     public void Draw(HavenDrawingContext context, double opacity)
     {
+        _overflowBadges.Clear();
         if (_document is null || _slide is null || Bounds.Width <= 1 || Bounds.Height <= 1) return; var slideRect = SlideRectAbsolute();
         // The rounded paper frame belongs to the editing stage, not the document.
         // Authored content retains its full rectangular clip and coordinates below.

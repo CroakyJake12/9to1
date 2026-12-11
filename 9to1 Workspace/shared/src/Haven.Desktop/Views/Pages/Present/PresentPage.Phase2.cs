@@ -69,6 +69,8 @@ public sealed partial class PresentPage
         _route.SlideCanvas.ShapeInsertionRequested += OnShapeInsertionRequested;
         _route.ViewStateChanged += OnViewStateChanged;
         _route.ConnectorModeRequested += OnConnectorModeRequested;
+        _route.AutoFitRequested += OnAutoFitRequested;
+        _route.OverflowActionRequested += OnOverflowActionRequested;
         _route.SlideCanvas.ConnectorTargetRequested += OnConnectorTargetRequested;
         _route.SlideSelected += OnSlideSelected;
         _route.SlideReorderRequested += OnSlideReorderRequested;
@@ -415,6 +417,48 @@ public sealed partial class PresentPage
             _route.ApplyViewScale(scale);
     }
 
+
+
+    private void OnAutoFitRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null) return;
+        var element = _editor.SelectedElements.FirstOrDefault(item => item.Kind is PresentElementKind.Text or PresentElementKind.Shape);
+        if (element is null)
+        {
+            PublishOriginalPresentSource(() => _route.SetStatus("Select a text object to toggle Auto-fit."));
+            return;
+        }
+        _editor.SetAutoFit(_editor.Selection.SlideId, element.Id, !element.AutoFit);
+    });
+
+    private void OnOverflowActionRequested(string action) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null) return;
+        var element = _editor.SelectedElements.FirstOrDefault();
+        if (element is null) return;
+        switch (action)
+        {
+            case "resize":
+                _editor.SetSelectionGeometry(height: Math.Min(1, element.Height * 1.5));
+                break;
+            case "font":
+            {
+                var style = element.TextStyle;
+                _editor.SetSelectedTextStyle(new PresentTextStyle
+                {
+                    FontFamily = style.FontFamily,
+                    FontSizePoints = Math.Max(6, style.FontSizePoints * .85),
+                    Bold = style.Bold, Italic = style.Italic, Underline = style.Underline,
+                    Color = style.Color, HorizontalAlignment = style.HorizontalAlignment,
+                    VerticalAlignment = style.VerticalAlignment
+                });
+                break;
+            }
+            case "autofit":
+                _editor.SetAutoFit(_editor.Selection.SlideId, element.Id, !element.AutoFit);
+                break;
+        }
+    });
 
     private void OnConnectorModeRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
     {
@@ -771,6 +815,8 @@ public sealed partial class PresentPage
         _route.ElementLockRequested -= OnElementLockRequested; _route.SlideCanvas.ShapeInsertionRequested -= OnShapeInsertionRequested;
         _route.ViewStateChanged -= OnViewStateChanged;
         _route.ConnectorModeRequested -= OnConnectorModeRequested;
+        _route.AutoFitRequested -= OnAutoFitRequested;
+        _route.OverflowActionRequested -= OnOverflowActionRequested;
         _route.SlideCanvas.ConnectorTargetRequested -= OnConnectorTargetRequested;
         _route.SlideSelected -= OnSlideSelected; _route.SlideReorderRequested -= OnSlideReorderRequested; _route.ObjectSelectionToggled -= OnObjectSelectionToggled;
         _route.CanvasSelectionRequested -= OnCanvasSelectionRequested;

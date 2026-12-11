@@ -222,6 +222,16 @@ public sealed partial class PresentEditor
         return true;
     }
 
+    public bool SetAutoFit(Guid slideId, Guid elementId, bool autoFit)
+    {
+        var slide = RequireSlide(slideId);
+        var element = slide.Elements.FirstOrDefault(item => item.Id == elementId)
+            ?? throw new ArgumentOutOfRangeException(nameof(elementId));
+        if (element.AutoFit == autoFit) return false;
+        Mutate(() => element.AutoFit = autoFit);
+        return true;
+    }
+
     public bool SetSlideHidden(Guid slideId, bool hidden)
     {
         var slide = RequireSlide(slideId);

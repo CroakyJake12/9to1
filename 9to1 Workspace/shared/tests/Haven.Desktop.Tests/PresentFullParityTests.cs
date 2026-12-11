@@ -689,6 +689,49 @@ public sealed class PresentFullParityTests
         Assert.True(surviving.ConnectorToX > 0);
     }
 
+
+    [Fact]
+    public void Editor_autofit_toggle_is_undoable_state()
+    {
+        var document = TwoSlideDeck();
+        var editor = new PresentEditor(document);
+        var element = editor.SelectedSlide.Elements.First();
+        Assert.True(editor.SetAutoFit(editor.SelectedSlide.Id, element.Id, true));
+        Assert.True(element.AutoFit);
+        Assert.True(editor.Undo());
+        Assert.False(editor.SelectedSlide.Elements.Single(item => item.Id == element.Id).AutoFit);
+    }
+
+    [AvaloniaFact]
+    public void Canvas_draws_overflow_badge_for_clipped_text()
+    {
+        var scene = new PresentHavenScene();
+        var document = TwoSlideDeck();
+        var slide = document.Slides[0];
+        var body = slide.GetOrCreateBodyText();
+        body.Text = string.Join(" ", Enumerable.Repeat("overflow words here", 30));
+        body.Height = .06;
+        document.Normalize();
+        scene.SetDocument(document, 0, 1, 0);
+        scene.SetWorkspaceDocument(document, 0);
+        scene.SetPhase2Document(document, 0, [], true, true);
+        var host = new HavenSceneControl { Root = scene.Root };
+        var window = new Window { Width = 1400, Height = 900, Content = host };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            var texts = new HavenSceneRenderer().Render(scene.Root).OfType<HavenTextCommand>()
+                .Select(command => command.Layout.Text).ToArray();
+            Assert.Contains("!", texts);
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+        }
+    }
+
     private static void Invoke(HavenButton button)
     {
         var input = new HavenKeyInput(HavenKey.Enter, HavenKeyModifiers.None);

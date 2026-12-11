@@ -350,10 +350,24 @@ internal sealed partial class PresentSlideCanvas
         var text = editing ? _editingText : element.Text;
         if (string.IsNullOrWhiteSpace(text) && !editing) return;
         var layout = ElementTextDescriptor(element, rect, text);
-        DrawEditableText(context, rect, layout, layout.Paragraph!.Runs[0].Foreground, opacity * element.Opacity, editing);
+        // ii.9 Auto-fit (explicit per-object setting): shrink the shaped
+        // paragraph until it fits the box, never touching other slides.
+        if (!editing && element.AutoFit)
+        {
+            var scale = 1d;
+            for (var attempt = 0; attempt < 8 && layout.Paragraph!.Size.Height > rect.Height && scale > .1; attempt++)
+            {
+                scale *= Math.Clamp(rect.Height / Math.Max(1, layout.Paragraph.Size.Height), .1, .95);
+                layout = ElementTextDescriptor(element, rect, text, scale);
+            }
+        }
+        var overflow = !editing && layout.Paragraph!.Size.Height > rect.Height + .5;
+        DrawEditableText(context, rect, layout, layout.Paragraph!.Runs[0].Foreground, opacity * element.Opacity, editing, overflow ? element.Id : null);
     }
 
-    private void DrawEditableText(HavenDrawingContext context, HavenRect rect, HavenTextLayout layout, HavenBrush brush, double opacity, bool editing)
+    private readonly Dictionary<Guid, HavenRect> _overflowBadges = [];
+
+    private void DrawEditableText(HavenDrawingContext context, HavenRect rect, HavenTextLayout layout, HavenBrush brush, double opacity, bool editing, Guid? overflowElementId = null)
     {
         context.Add(new HavenPushClipCommand(rect));
         context.Add(new HavenTextCommand(rect, layout, brush, opacity));
@@ -364,5 +378,13 @@ internal sealed partial class PresentSlideCanvas
             context.Add(new HavenCaretCommand(rect, layout, new HavenTokenBrush("Accent"), opacity) { FullLayout = layout, CaretIndex = _textCaret });
         }
         context.Add(new HavenPopClipCommand(rect));
+        if (overflowElementId is { } badgeId)
+        {
+            var badge = new HavenRect(rect.Right - 20, rect.Y + 2, 18, 18);
+            _overflowBadges[badgeId] = badge;
+            context.Add(new HavenFillRoundedRectCommand(badge, new HavenTokenBrush("Accent"), 9, opacity));
+            context.Add(new HavenTextCommand(badge,
+                new HavenTextLayout("!", "Montserrat", 11, 700, badge.Width, true), new HavenTokenBrush("TextOnAccent"), opacity));
+        }
     }
 }
