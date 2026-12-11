@@ -24,10 +24,19 @@ public interface IFlowCuiHost
     /// authorised source selection. Placement insertion never invents one.</summary>
     Task<HomeProductivityObject?> AcquireSourcePlacementAsync(CancellationToken cancellationToken) =>
         Task.FromResult<HomeProductivityObject?>(null);
+    /// <summary>Explicit byte budget for native export serialization;
+    /// null means this host cannot export natively yet.</summary>
+    FlowArtifactByteBudget? ExportBudget => null;
     /// <summary>Fetch the current canonical content for a placed source
     /// object (Live refresh, e.iii.7). Null keeps the placed revision.</summary>
     Task<HomeProductivityObject?> RefreshSourcePlacementAsync(HomeProductivityObject current, CancellationToken cancellationToken) =>
         Task.FromResult<HomeProductivityObject?>(null);
+    /// <summary>Classify a placement the host could not refresh (e.iii.7):
+    /// "Section unavailable", "Original unavailable" or "Access required".
+    /// Null means the host cannot classify it; the workspace then uses the
+    /// honest generic "Source unavailable" placeholder label.</summary>
+    Task<string?> DescribeUnavailablePlacementAsync(HomeProductivityObject current, CancellationToken cancellationToken) =>
+        Task.FromResult<string?>(null);
 }
 
 /// <summary>Production host adapter over the original Flow factory. The
@@ -41,6 +50,7 @@ public sealed class FlowOriginalCuiHost(
     CancellationToken presentationLifetime,
     Action<Action> originalSource) : IFlowCuiHost
 {
+    public FlowArtifactByteBudget? ExportBudget => budget;
     public async Task<FlowOriginalFileSession> CreateBlankAsync(string title, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(factory);
@@ -72,6 +82,10 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
     private readonly SemaphoreSlim _operations = new(1, 1);
     private FlowOriginalFileSession? _session;
     private FlowHomeFileIntent? _lastIntent;
+    // Placements found unavailable by the last refresh attempt (e.iii.7),
+    // keyed by object ID with the host placeholder label. Cleared when a
+    // refresh succeeds for that placement or a new Flow is opened.
+    private readonly Dictionary<Guid, string> _unavailablePlacements = [];
     private bool _busy;
     private string _status = "Create a Flow or open one from Files";
 
@@ -98,6 +112,8 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
         && _session is not null
         ? _session.Artifact.PlacementPolicy(Outline[SelectedOutlineIndex].ObjectId) : null;
     public string FindText { get; private set; } = string.Empty;
+    public string TransferText { get; private set; } = string.Empty;
+    public bool CanExport => !_busy && _session is not null;
     public string FindSummary { get; private set; } = "Find not run yet.";
     public IReadOnlyList<string> PlacementWidthModes => ["Standard", "Full width", "Custom"];
     public int SelectedPlacementWidthIndex { get; private set; }
@@ -113,7 +129,7 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
         && Outline.Any(entry => entry.ObjectId is { } id && _session.Artifact.PlacementPolicy(id) is not null);
     public bool HasSession => _session is not null;
     public HomeProductivityCuiNotesRunSession? ActiveRunSession => _session?.Editor;
-    public IReadOnlyList<FlowOutlineEntry> Outline => _session is null ? [] : OutlineOf(_session.Artifact);
+    public IReadOnlyList<FlowOutlineEntry> Outline => _session is null ? [] : OutlineOf(_session.Artifact, _unavailablePlacements);
     public IReadOnlyList<string> OutlineLabels => Outline.Select(entry => entry.Label).ToArray();
     public int SelectedOutlineIndex { get; private set; } = -1;
 
@@ -131,7 +147,8 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
         return document;
     }
 
-    private static IReadOnlyList<FlowOutlineEntry> OutlineOf(FlowArtifact artifact)
+    private static IReadOnlyList<FlowOutlineEntry> OutlineOf(FlowArtifact artifact,
+        IReadOnlyDictionary<Guid, string>? unavailable = null)
     {
         var entries = new List<FlowOutlineEntry>();
         foreach (var item in artifact.Content.Objects)
@@ -150,6 +167,10 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
             }
             var caption = artifact.CaptionOf(item.ObjectId);
             if (!string.IsNullOrWhiteSpace(caption)) label += $" \u00b7 {caption}";
+            // e.iii.7 placeholder: the placed revision and its caption/layout
+            // stay, but the outline names the unavailable source honestly.
+            if (unavailable is not null && unavailable.TryGetValue(item.ObjectId, out var reason))
+                label = $"{reason} \u2014 {label}";
             entries.Add(new FlowOutlineEntry(item.ObjectId, label, item.ObjectType, isParagraph));
         }
         return entries;
@@ -176,6 +197,7 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
             "CanInsertPlacement" => CanInsertPlacement, "CanTogglePlacement" => CanTogglePlacement,
             "SelectedPlacementPolicy" => SelectedPlacementPolicy ?? "None",
             "FindText" => FindText, "FindSummary" => FindSummary, "CanFind" => CanFind,
+            "TransferText" => TransferText, "CanExport" => CanExport,
             "PlacementWidthModes" => PlacementWidthModes,
             "SelectedPlacementWidthIndex" => SelectedPlacementWidthIndex,
             "PlacementSpaceBeforeText" => PlacementSpaceBeforeText,
@@ -261,6 +283,8 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
         "9to1.Flow.InsertPlacement" => CanInsertPlacement,
         "9to1.Flow.TogglePlacementPolicy" => CanTogglePlacement,
         "9to1.Flow.Find" => CanFind,
+        "9to1.Flow.ExportNative" => CanExport,
+        "9to1.Flow.ExportHtml" => CanExport,
         "9to1.Flow.ApplyPlacementLayout" => CanApplyPlacementLayout,
         "9to1.Flow.RefreshPlacements" => CanRefreshPlacements,
         "9to1.Flow.SetCaption" => CanSetCaption,
@@ -390,6 +414,22 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
                         else await FinishIntentAsync(intent, "Source changed; placement policy preserved.", cancellationToken).ConfigureAwait(false);
                         break;
                     }
+                    case "9to1.Flow.ExportNative":
+                    {
+                        if (host.ExportBudget is not { } budget)
+                        {
+                            _status = "Native export unavailable: this host supplies no export byte budget.";
+                            break;
+                        }
+                        TransferText = System.Text.Encoding.UTF8.GetString(
+                            FlowArtifactCodec.Serialize(_session!.Artifact, budget));
+                        _status = "Native Flow export ready in the transfer box.";
+                        break;
+                    }
+                    case "9to1.Flow.ExportHtml":
+                        TransferText = _session!.Artifact.ToHtml();
+                        _status = "HTML export ready in the transfer box.";
+                        break;
                     case "9to1.Flow.DuplicateBlock":
                     {
                         var entry = Outline[SelectedOutlineIndex];
@@ -477,8 +517,20 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
         {
             if (_session.Artifact.PlacementPolicy(item.ObjectId) is null) continue;
             var refreshed = await host.RefreshSourcePlacementAsync(item, cancellationToken).ConfigureAwait(false);
-            if (refreshed is null) skipped++;
-            else fresh.Add(refreshed);
+            if (refreshed is null)
+            {
+                skipped++;
+                // e.iii.7: keep the placed revision, caption and layout, and
+                // label the outline entry with the host's placeholder reason.
+                var reason = await host.DescribeUnavailablePlacementAsync(item, cancellationToken)
+                    .ConfigureAwait(false) ?? "Source unavailable";
+                _unavailablePlacements[item.ObjectId] = reason;
+            }
+            else
+            {
+                _unavailablePlacements.Remove(item.ObjectId);
+                fresh.Add(refreshed);
+            }
         }
         if (fresh.Count == 0)
         {
@@ -495,6 +547,7 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
         var previous = _session;
         _session = session;
         _lastIntent = null;
+        _unavailablePlacements.Clear();
         SelectedOutlineIndex = Outline.Count > 0 ? 0 : -1;
         if (previous is not null && !ReferenceEquals(previous, session))
             await previous.DisposeAsync().ConfigureAwait(false);

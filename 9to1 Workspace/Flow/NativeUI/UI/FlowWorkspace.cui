@@ -39,6 +39,13 @@
         <Text text="Select a paragraph in the outline to edit it with the shared editor. Saving commits the reviewed revision to Files; use Check result if a save acknowledgement is uncertain." text-wrapping="Wrap" accessible-name="Flow editing guidance" />
       </Container>
     </Container>
-    <Text Row="2" text="{Binding Status}" accessible-name="Flow status line" />
+    <Container Row="2" Type="Vertical Stack" CellGap="4">
+      <Container Type="Wrap" Orientation="Horizontal" CellGap="8">
+        <Button id="flow-export-native" action="9to1.Flow.ExportNative" content="Export native" accessible-name="Export this Flow as native data" Interactive="{Binding CanExport}" />
+        <Button id="flow-export-html" action="9to1.Flow.ExportHtml" content="Export HTML" accessible-name="Export this Flow as HTML" Interactive="{Binding CanExport}" />
+      </Container>
+      <Input Type="Text" id="flow-transfer" text="{Binding TransferText}" accessible-name="Flow export text" PlaceholderText="Exported Flow appears here" />
+      <Text text="{Binding Status}" accessible-name="Flow status line" />
+    </Container>
   </Container>
 </Cui>

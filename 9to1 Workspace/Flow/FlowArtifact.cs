@@ -220,6 +220,39 @@ public sealed class FlowArtifact
         return WithObjects(objects);
     }
 
+    /// <summary>Readable HTML export (e.iv.4): paragraphs/headings/lists from
+    /// the shared notes projection; other objects degrade to their type label
+    /// with the source object retained in native export.</summary>
+    public string ToHtml()
+    {
+        static string Escape(string text) => text.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;");
+        var builder = new System.Text.StringBuilder();
+        builder.Append("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>")
+            .Append(Escape(Title)).Append("</title></head><body><h1>").Append(Escape(Title)).Append("</h1>");
+        foreach (var item in Content.Objects)
+        {
+            if (item.ObjectType == "text.paragraph" && item.SchemaVersion == 2)
+            {
+                var block = HomeNotesSharedObjects.Read(item);
+                var tag = block.Kind == NotesBlockKind.Heading ? "h2" : "p";
+                builder.Append('<').Append(tag).Append('>').Append(Escape(block.PlainText))
+                    .Append("</").Append(tag).Append('>');
+            }
+            else if (item.ObjectType == "text.heading" && item.SchemaVersion == 1)
+            {
+                var block = HomeNotesSharedObjects.Read(item);
+                builder.Append("<h2>").Append(Escape(block.PlainText)).Append("</h2>");
+            }
+            else
+            {
+                builder.Append("<p><em>").Append(Escape(item.ObjectType)).Append(" preserved in native Flow</em></p>");
+            }
+            if (CaptionOf(item.ObjectId) is { } caption)
+                builder.Append("<p><small>").Append(Escape(caption)).Append("</small></p>");
+        }
+        return builder.Append("</body></html>").ToString();
+    }
+
     public string? PlacementPolicy(Guid objectId)
     {
         var item = Content.Objects.FirstOrDefault(candidate => candidate.ObjectId == objectId);
