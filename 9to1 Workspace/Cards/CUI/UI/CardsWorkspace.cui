@@ -61,6 +61,23 @@
                 <Button id="cards-bulk-text-preview" action="9to1.Cards.BulkTextPreview" content="Preview bulk text" accessible-name="Preview bulk text changes per selected card" Interactive="{Binding CanBulkText}" />
                 <Button id="cards-bulk-text-apply" action="9to1.Cards.BulkApplyText" content="Apply bulk text" accessible-name="Apply text to selected cards through the shared editor" Interactive="{Binding CanBulkText}" />
               </Container>
+              <Container Type="Vertical Stack" CellGap="6" accessible-name="Bulk create cards">
+                <Text text="{Binding BulkCreateSummary}" accessible-name="Bulk create destination and row counts" />
+                <Input Type="Text" id="cards-bulk-create-front" text="{Binding BulkCreateFront, Mode=TwoWay}" accessible-name="Bulk create row front" PlaceholderText="Front of the new row" />
+                <Input Type="Text" id="cards-bulk-create-back" text="{Binding BulkCreateBack, Mode=TwoWay}" accessible-name="Bulk create row back" PlaceholderText="Back of the new row" />
+                <Container Type="Wrap" Orientation="Horizontal" CellGap="8">
+                  <Button id="cards-bulk-create-add" action="9to1.Cards.AddBulkCreateRow" content="Add row" accessible-name="Add the entered front and back as a bulk create row" Interactive="{Binding CanAddBulkCreateRow}" />
+                  <Input Type="Select" id="cards-bulk-create-rows" ItemsSource="{Binding BulkCreateRowLabels}" SelectedIndex="{Binding SelectedBulkCreateRowIndex, mode=TwoWay, type=int}" accessible-name="Choose a bulk create row" />
+                  <Button id="cards-bulk-create-remove" action="9to1.Cards.RemoveBulkCreateRow" content="Remove row" accessible-name="Remove the selected bulk create row" Interactive="{Binding CanRemoveBulkCreateRow}" />
+                </Container>
+                <Input Type="Text" id="cards-bulk-create-paste" text="{Binding BulkCreatePaste, Mode=TwoWay}" accessible-name="Paste tab-separated bulk create rows" PlaceholderText="Paste TSV rows: Front tab Back per line" />
+                <Container Type="Wrap" Orientation="Horizontal" CellGap="8">
+                  <Button id="cards-bulk-create-paste-btn" action="9to1.Cards.PasteBulkCreate" content="Paste TSV rows" accessible-name="Turn pasted tab-separated text into reviewable bulk create rows" Interactive="{Binding CanPasteBulkCreate}" />
+                  <Button id="cards-bulk-create-preview" action="9to1.Cards.PreviewBulkCreate" content="Preview cards" accessible-name="Preview each bulk create row and its errors" Interactive="{Binding CanPreviewBulkCreate}" />
+                  <Button id="cards-bulk-create-include-valid" action="9to1.Cards.ToggleBulkCreateIncludeValid" content="{Binding BulkCreateIncludeValidLabel}" accessible-name="Create valid rows only, excluding rows with errors" Interactive="{Binding CanCreateBulkCards}" />
+                  <Button id="cards-bulk-create-apply" action="9to1.Cards.CreateBulkCards" content="Create cards" accessible-name="Create the previewed bulk create cards in this set" Interactive="{Binding CanCreateBulkCards}" />
+                </Container>
+              </Container>
             </Container>
             <Text text="{Binding ReviewHint}" accessible-name="Personal review guidance" />
           </Container>

@@ -556,15 +556,6 @@ public static class CardSetOperations
         if (valid.Length == 0)
             throw Fail(CardFailureCode.InvalidContent, "No valid rows to import.");
 
-        static CardSide TextSide(string value)
-        {
-            var document = JsonSerializer.SerializeToElement(new Dictionary<string, object>
-            {
-                ["blocks"] = new object[] { new Dictionary<string, object> { ["type"] = "text", ["value"] = value } }
-            });
-            return new CardSide { DocumentFormat = "9to1.shared-productivity/1", Document = document, SearchText = value };
-        }
-
         var created = Create(ownerScope, title);
         var added = AddCards(created,
             valid.Select(row => (TextSide(row.Front!), TextSide(row.Back!))).ToArray(),
@@ -584,6 +575,77 @@ public static class CardSetOperations
         };
         Validate(grouped);
         return grouped;
+    }
+
+    /// <summary>
+    /// Plain-text draft for simplified Front/Back entry (bulk create grid and
+    /// Paste TSV, f.vii.5; delimited import, f.vii.2). The side is a real
+    /// structured text block, honestly carrying no rich formatting.
+    /// </summary>
+    public static CardDraft PlainTextDraft(string front, string back)
+    {
+        ArgumentNullException.ThrowIfNull(front);
+        ArgumentNullException.ThrowIfNull(back);
+        return new CardDraft(TextSide(front), TextSide(back));
+    }
+
+    internal static CardSide TextSide(string value)
+    {
+        var document = JsonSerializer.SerializeToElement(new Dictionary<string, object>
+        {
+            ["blocks"] = new object[] { new Dictionary<string, object> { ["type"] = "text", ["value"] = value } }
+        });
+        return new CardSide { DocumentFormat = "9to1.shared-productivity/1", Document = document, SearchText = value };
+    }
+
+    /// <summary>
+    /// Preview bulk-create rows (f.vii.5): each row needs both Front and Back;
+    /// completely empty rows are excluded with a visible count, never created.
+    /// </summary>
+    public static CardBulkCreatePreview PreviewBulkCreateRows(
+        IEnumerable<(string Front, string Back, string? Note)> rows)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        var previewRows = new List<CardBulkCreateRow>();
+        var excludedEmpty = 0;
+        var rowNumber = 0;
+        foreach (var (front, back, note) in rows)
+        {
+            rowNumber++;
+            if (string.IsNullOrWhiteSpace(front) && string.IsNullOrWhiteSpace(back))
+            {
+                excludedEmpty++;
+                continue;
+            }
+            string? error = string.IsNullOrWhiteSpace(front) ? "Front is empty."
+                : string.IsNullOrWhiteSpace(back) ? "Back is missing or empty." : null;
+            previewRows.Add(new CardBulkCreateRow(rowNumber, front ?? string.Empty, back ?? string.Empty, error, note));
+        }
+        return new CardBulkCreatePreview(previewRows, excludedEmpty);
+    }
+
+    /// <summary>
+    /// Parse Paste-TSV bulk-create text (f.vii.5): the first two tab columns
+    /// map to Front and Back; extra columns are reported on the row, rows
+    /// without both columns are malformed, and empty rows are excluded.
+    /// </summary>
+    public static CardBulkCreatePreview PreviewBulkCreateTsv(string tsv)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(tsv);
+        var parsed = new List<(string, string, string?)>();
+        foreach (var line in tsv.Replace("\r\n", "\n").Replace("\r", "\n").Split('\n'))
+        {
+            if (line.Length == 0)
+            {
+                parsed.Add((string.Empty, string.Empty, null));
+                continue;
+            }
+            var cells = line.Split('\t');
+            var note = cells.Length > 2
+                ? $"Extra columns ignored: {cells.Length - 2} beyond Front/Back." : null;
+            parsed.Add((cells[0], cells.Length > 1 ? cells[1] : string.Empty, note));
+        }
+        return PreviewBulkCreateRows(parsed);
     }
 
     private static List<string[]> ParseDelimitedRows(string text, char delimiter)
@@ -710,6 +772,18 @@ public sealed record CardDelimitedRowOutcome(
     string? Label = null,
     string? Subject = null,
     string? Topic = null);
+
+/// <summary>One bulk-create row (f.vii.5). RowNumber is the stable row
+/// identity within the draft; Error blocks creation unless the caller
+/// explicitly includes valid rows only. Note reports non-blocking issues.</summary>
+public sealed record CardBulkCreateRow(int RowNumber, string Front, string Back, string? Error, string? Note = null);
+
+/// <summary>Bulk-create preview: reviewable rows plus the excluded-empty count.</summary>
+public sealed record CardBulkCreatePreview(IReadOnlyList<CardBulkCreateRow> Rows, int ExcludedEmptyCount)
+{
+    public IReadOnlyList<CardBulkCreateRow> ValidRows => Rows.Where(row => row.Error is null).ToArray();
+    public IReadOnlyList<CardBulkCreateRow> ErrorRows => Rows.Where(row => row.Error is not null).ToArray();
+}
 
 /// <summary>Resolved mapping plus per-row outcomes from the mapping-page preview.</summary>
 public sealed record CardDelimitedImportPreview(
