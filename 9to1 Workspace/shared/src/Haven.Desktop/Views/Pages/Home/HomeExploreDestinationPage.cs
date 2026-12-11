@@ -255,7 +255,9 @@ internal sealed class HomeExploreDestinationPage : UserControl, ICuiActionDispat
                 return new HomeAppItem(mode.Key, mode.Name, mode.Description, mode.IconKey,
                     CanonicalId: mode.Id, Source: mode.Source, IsAvailable: available,
                     AvailabilityNote: !mode.IsEnabled ? "Disabled in this profile." : !available ? "This app has no available native workspace." : string.Empty,
-                    InstallState: mode.InstallState);
+                    InstallState: mode.InstallState,
+                    UnavailableReason: !mode.IsEnabled ? HomeAppUnavailableReason.DisabledInProfile :
+                        !available ? HomeAppUnavailableReason.NotYetImplemented : null);
             }).ToArray());
         });
     }

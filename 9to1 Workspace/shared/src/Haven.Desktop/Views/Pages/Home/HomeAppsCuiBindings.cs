@@ -19,14 +19,14 @@ namespace Haven.Desktop.Views.Pages.Home;
 public sealed record HomeAppItem(string Key, string Name, string Description, string IconKey,
     bool IsGroup = false, Guid? CanonicalId = null, ModeSource? Source = null,
     bool IsAvailable = true, bool IsInstalled = true, string AvailabilityNote = "",
-    ModeInstallState? InstallState = null)
+    ModeInstallState? InstallState = null, HomeAppUnavailableReason? UnavailableReason = null)
 {
     /// <summary>The accessible action a tile performs, so the launcher never relies on the visible
     /// name alone to say what activation does.</summary>
     public string OpenLabel => (IsAvailable ? "Open " : "Unavailable: ") + Name;
     public string StableIdentity => CanonicalId is { } id && id != Guid.Empty ? "mode:" + id.ToString("D") :
         (!IsInstalled ? "reference:" : "catalogue:") + Key;
-    public string Detail => IsAvailable ? Description : AvailabilityNote.Length > 0 ? AvailabilityNote : "Unavailable in this profile.";
+    public string Detail => IsAvailable ? Description : UnavailableReason is { } reason ? reason.ToMessage() : AvailabilityNote.Length > 0 ? AvailabilityNote : "Unavailable in this profile.";
 }
 
 /// <summary>A single member of a Home group. Real canonical members are projected from their actual

@@ -308,6 +308,7 @@
     <Compile Include="SitesNativeAuthoringSessionTests.cs;PowerShellTerminalSessionCancellationTests.cs" />
     <Compile Include="OriginalAutomationLibraryRunsTests.cs" />
     <Compile Include="ScheduledTaskRuntimeTests.cs" />
+    <Compile Include="HomeAppAvailabilityReasonTests.cs" />
     <Compile Include="UnifiedBoardsInitialRouteTests.cs" />
 </ItemGroup>
 </Project>

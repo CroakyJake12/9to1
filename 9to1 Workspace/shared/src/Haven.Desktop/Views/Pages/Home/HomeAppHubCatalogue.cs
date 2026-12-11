@@ -154,7 +154,8 @@ public static class HomeAppHubCatalogue
             var record = Find(spec, actual);
             if (record is null)
                 result.Add(new(spec.Key, spec.Name, spec.Description, spec.IconKey,
-                    Source: ModeSource.BuiltIn, IsAvailable: false, IsInstalled: false, AvailabilityNote: "Not installed in this profile."));
+                    Source: ModeSource.BuiltIn, IsAvailable: false, IsInstalled: false, AvailabilityNote: "Not installed in this profile.",
+                    UnavailableReason: HomeAppUnavailableReason.NotYetImplemented));
             else
             {
                 matched.Add(record.StableIdentity);
@@ -325,10 +326,12 @@ public static class HomeAppHubCatalogue
                 return installed with { Name = spec.Name, Description = spec.Description };
             if (spec is not null)
                 return new(spec.Key, spec.Name, spec.Description, spec.IconKey, Source: ModeSource.BuiltIn, IsAvailable: false,
-                    IsInstalled: false, AvailabilityNote: "Not installed in this profile.");
+                    IsInstalled: false, AvailabilityNote: "Not installed in this profile.",
+                    UnavailableReason: HomeAppUnavailableReason.NotYetImplemented);
         }
         return new(identity, "Unavailable app", "Saved app placement", "grid", IsAvailable: false,
-            IsInstalled: false, AvailabilityNote: "This saved app is no longer available. Its placement is kept: " + identity);
+            IsInstalled: false, AvailabilityNote: "This saved app is no longer available. Its placement is kept: " + identity,
+            UnavailableReason: HomeAppUnavailableReason.UnknownDestination);
     }
 
     internal static string AutoRows(int count, int columns) => string.Join(' ', Enumerable.Repeat("Auto", Math.Max(1, (count + columns - 1) / columns)));
