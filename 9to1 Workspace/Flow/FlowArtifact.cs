@@ -145,6 +145,29 @@ public sealed class FlowArtifact
         return WithObjects(objects);
     }
 
+    /// <summary>Replaces placed objects with fresh source content while
+    /// preserving each placement's own policy/layout stamps (e.iii.7).</summary>
+    public FlowArtifact WithReplacedObjects(IReadOnlyList<HomeProductivityObject> freshObjects)
+    {
+        ArgumentNullException.ThrowIfNull(freshObjects);
+        var freshById = freshObjects.ToDictionary(item => item.ObjectId);
+        var objects = Content.Objects.Select(current =>
+        {
+            if (!freshById.TryGetValue(current.ObjectId, out var fresh)) return current;
+            var extensions = new Dictionary<string, JsonElement>(
+                fresh.Extensions ?? new Dictionary<string, JsonElement>(), StringComparer.Ordinal);
+            if (current.Extensions is not null
+                && current.Extensions.TryGetValue("flow.placement", out var placement))
+                extensions["flow.placement"] = placement;
+            return fresh with
+            {
+                Layout = current.Layout,
+                Extensions = new ReadOnlyDictionary<string, JsonElement>(extensions)
+            };
+        }).ToArray();
+        return WithObjects(objects);
+    }
+
     public string? PlacementPolicy(Guid objectId)
     {
         var item = Content.Objects.FirstOrDefault(candidate => candidate.ObjectId == objectId);

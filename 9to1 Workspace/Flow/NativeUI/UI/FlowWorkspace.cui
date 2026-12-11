@@ -29,6 +29,7 @@
         <Input Type="Text" id="flow-placement-before" text="{Binding PlacementSpaceBeforeText, Mode=TwoWay}" accessible-name="Placement space before" PlaceholderText="Space before" Interactive="{Binding CanApplyPlacementLayout}" />
         <Input Type="Text" id="flow-placement-after" text="{Binding PlacementSpaceAfterText, Mode=TwoWay}" accessible-name="Placement space after" PlaceholderText="Space after" Interactive="{Binding CanApplyPlacementLayout}" />
         <Button id="flow-placement-apply" action="9to1.Flow.ApplyPlacementLayout" content="Apply placement layout" accessible-name="Apply width and spacing to the selected placement" Interactive="{Binding CanApplyPlacementLayout}" />
+        <Button id="flow-placement-refresh" action="9to1.Flow.RefreshPlacements" content="Refresh placements" accessible-name="Refresh placed source sections from their canonical owners" Interactive="{Binding CanRefreshPlacements}" />
       </Container>
       <Container Type="Vertical Stack" Column="1" CellGap="8" VerticalScrolling="True" accessible-name="Flow document">
         <Text text="{Binding Status}" text-wrapping="Wrap" accessible-name="Flow status" />

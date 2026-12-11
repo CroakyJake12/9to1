@@ -24,6 +24,10 @@ public interface IFlowCuiHost
     /// authorised source selection. Placement insertion never invents one.</summary>
     Task<HomeProductivityObject?> AcquireSourcePlacementAsync(CancellationToken cancellationToken) =>
         Task.FromResult<HomeProductivityObject?>(null);
+    /// <summary>Fetch the current canonical content for a placed source
+    /// object (Live refresh, e.iii.7). Null keeps the placed revision.</summary>
+    Task<HomeProductivityObject?> RefreshSourcePlacementAsync(HomeProductivityObject current, CancellationToken cancellationToken) =>
+        Task.FromResult<HomeProductivityObject?>(null);
 }
 
 /// <summary>Production host adapter over the original Flow factory. The
@@ -102,6 +106,8 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
     public string PlacementCustomWidthText { get; private set; } = string.Empty;
     public bool CanFind => !_busy && _session is not null && !string.IsNullOrWhiteSpace(FindText);
     public bool CanApplyPlacementLayout => CanTogglePlacement;
+    public bool CanRefreshPlacements => !_busy && _session is not null
+        && Outline.Any(entry => entry.ObjectId is { } id && _session.Artifact.PlacementPolicy(id) is not null);
     public bool HasSession => _session is not null;
     public HomeProductivityCuiNotesRunSession? ActiveRunSession => _session?.Editor;
     public IReadOnlyList<FlowOutlineEntry> Outline => _session is null ? [] : OutlineOf(_session.Artifact);
@@ -170,7 +176,7 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
             "PlacementSpaceBeforeText" => PlacementSpaceBeforeText,
             "PlacementSpaceAfterText" => PlacementSpaceAfterText,
             "PlacementCustomWidthText" => PlacementCustomWidthText,
-            "CanApplyPlacementLayout" => CanApplyPlacementLayout,
+            "CanApplyPlacementLayout" => CanApplyPlacementLayout, "CanRefreshPlacements" => CanRefreshPlacements,
             "OutlineLabels" => OutlineLabels,
             "SelectedOutlineIndex" => SelectedOutlineIndex,
             _ => null
@@ -244,6 +250,7 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
         "9to1.Flow.TogglePlacementPolicy" => CanTogglePlacement,
         "9to1.Flow.Find" => CanFind,
         "9to1.Flow.ApplyPlacementLayout" => CanApplyPlacementLayout,
+        "9to1.Flow.RefreshPlacements" => CanRefreshPlacements,
         _ => false
     };
 
@@ -344,6 +351,9 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
                     case "9to1.Flow.ApplyPlacementLayout":
                         await ApplyPlacementLayoutAsync(cancellationToken).ConfigureAwait(false);
                         break;
+                    case "9to1.Flow.RefreshPlacements":
+                        await RefreshPlacementsAsync(cancellationToken).ConfigureAwait(false);
+                        break;
                     case "9to1.Flow.DuplicateBlock":
                     {
                         var entry = Outline[SelectedOutlineIndex];
@@ -420,6 +430,28 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
             .ConfigureAwait(false);
         if (intent is null) _status = "Placement layout updated in the draft.";
         else await FinishIntentAsync(intent, "Placement layout updated.", cancellationToken).ConfigureAwait(false);
+    }
+
+
+    private async Task RefreshPlacementsAsync(CancellationToken cancellationToken)
+    {
+        var fresh = new List<HomeProductivityObject>();
+        var skipped = 0;
+        foreach (var item in _session!.Artifact.Content.Objects)
+        {
+            if (_session.Artifact.PlacementPolicy(item.ObjectId) is null) continue;
+            var refreshed = await host.RefreshSourcePlacementAsync(item, cancellationToken).ConfigureAwait(false);
+            if (refreshed is null) skipped++;
+            else fresh.Add(refreshed);
+        }
+        if (fresh.Count == 0)
+        {
+            _status = "No placements refreshed: the host source is unavailable for them. Placed revisions are unchanged.";
+            return;
+        }
+        var intent = await _session.ReplacePlacedObjectsAsync(fresh, cancellationToken).ConfigureAwait(false);
+        if (intent is null) _status = $"Refreshed {fresh.Count} placement(s) in the draft.";
+        else await FinishIntentAsync(intent, $"Refreshed {fresh.Count} placement(s) ({skipped} unavailable kept pinned).", cancellationToken).ConfigureAwait(false);
     }
 
     private async Task ReplaceSessionAsync(FlowOriginalFileSession session, CancellationToken cancellationToken)

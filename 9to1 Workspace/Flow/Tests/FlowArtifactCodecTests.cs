@@ -465,6 +465,26 @@ public sealed class FlowArtifactCodecTests
         Assert.Equal("Live", restored.PlacementPolicy(source.ObjectId));
     }
 
+
+    [Fact]
+    public void Artifact_replaced_objects_preserve_placement_stamp()
+    {
+        var blank = FlowArtifact.CreateBlank("Refresh");
+        var source = HomeNotesSharedObjects.Project(new NotesBlock
+        {
+            Kind = NotesBlockKind.Paragraph, StyleId = string.Empty, PlainText = "Old source",
+            Runs = [new NotesTextRun { Text = "Old source" }]
+        });
+        var placed = blank.WithInsertedObject(source, blank.Content.Objects[0].ObjectId)
+            .WithPlacement(source.ObjectId, live: true);
+        var freshBlock = HomeNotesSharedObjects.Read(placed.Content.Objects[1]);
+        freshBlock.PlainText = "New source";
+        var fresh = HomeNotesSharedObjects.Project(freshBlock) with { ObjectId = source.ObjectId };
+        var refreshed = placed.WithReplacedObjects([fresh]);
+        Assert.Equal("Live", refreshed.PlacementPolicy(source.ObjectId));
+        Assert.Equal("New source", HomeNotesSharedObjects.Read(refreshed.Content.Objects[1]).PlainText);
+    }
+
     private static FlowArtifact RichFlow()
     {
         var block = new NotesBlock
