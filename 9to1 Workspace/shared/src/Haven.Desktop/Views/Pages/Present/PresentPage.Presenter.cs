@@ -1,3 +1,5 @@
+using Haven.Core;
+
 namespace Haven.Desktop.Views.Pages.Present;
 
 public sealed partial class PresentPage
@@ -37,10 +39,12 @@ public sealed partial class PresentPage
         if (_playback.GoToSlide(slideId)) PublishOriginalPresentSource(() => _route.SetPresenterFrame(Document, _playback.Frame));
     });
 
-    private void OnPresenterStarted(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
+    private void OnPresenterStarted(object? sender, EventArgs e) => ShowPresenterFrame();
+
+    internal void ShowPresenterFrame(PresentDocument? source = null) => RunOriginalPresentEvent(() =>
     {
         if (_playback is null || Document is null) return;
-        PublishOriginalPresentSource(() => _route.SetPresenterFrame(Document, _playback.Frame));
+        PublishOriginalPresentSource(() => _route.SetPresenterFrame(source ?? Document, _playback.Frame));
     });
 
     private void OnPresenterAdvanceRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>

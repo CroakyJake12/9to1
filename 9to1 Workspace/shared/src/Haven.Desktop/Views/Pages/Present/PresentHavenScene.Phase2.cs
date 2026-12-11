@@ -11,6 +11,8 @@ internal sealed partial class PresentHavenScene
 {
     public event EventHandler? ImportRequested;
     public event EventHandler? PresentRequested;
+    public event EventHandler? PresentFromBeginningRequested;
+    public event EventHandler? PresentLastSavedRequested;
     public event EventHandler? UndoRequested;
     public event EventHandler? RedoRequested;
     public event EventHandler? DuplicateSlideRequested;

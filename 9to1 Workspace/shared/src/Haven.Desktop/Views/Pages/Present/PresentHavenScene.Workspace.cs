@@ -164,7 +164,7 @@ internal sealed partial class PresentHavenScene
         // presentation title and its saving state, primary Present at the right.
         Root.Remove(Header);
         Header.Remove(PositionText);
-        Header.Columns = "Auto Auto 1fr Auto Auto Auto";
+        Header.Columns = "Auto Auto 1fr Auto Auto Auto Auto";
         var appName = new HavenText("Present") { Name = "Present.Header.AppName", Level = TextLevel.H4 };
         appName.SetValue(HavenProperties.Column, 1);
         appName.SetValue(HavenProperties.FontSize, 15d);
@@ -181,6 +181,16 @@ internal sealed partial class PresentHavenScene
         Header.Add(SaveButton);
         PresentButton.Variant = ButtonVariant.Primary;
         Header.Add(PresentButton);
+        HavenButton presentOptions = null!;
+        presentOptions = ActionButton("Present.Header.PresentOptions", "▾", ButtonVariant.Secondary, () => ShowWorkspacePopup(presentOptions, "Present options",
+        [
+            new PopupMenuItem("From beginning", () => PresentFromBeginningRequested?.Invoke(this, EventArgs.Empty)),
+            new PopupMenuItem("From current slide", () => PresentRequested?.Invoke(this, EventArgs.Empty)),
+            new PopupMenuItem("Present last saved revision", () => PresentLastSavedRequested?.Invoke(this, EventArgs.Empty))
+        ]));
+        presentOptions.SetValue(HavenProperties.Column, 6);
+        presentOptions.Accessibility.AccessibleName = "Present options: from beginning, from current slide, or last saved revision";
+        Header.Add(presentOptions);
         EditorChrome = new Container { Name = "Present.EditorChrome", Layout = HavenLayout.Grid, Columns = "1fr", Rows = "64px 36px 44px" };
         EditorChrome.SetValue(HavenProperties.Row, 0);
         EditorChrome.SetValue(HavenProperties.Width, HavenLength.Percent(100));

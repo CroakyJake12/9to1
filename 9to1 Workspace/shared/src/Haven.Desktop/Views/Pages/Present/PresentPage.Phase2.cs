@@ -20,6 +20,8 @@ public sealed partial class PresentPage
         _importer = importer;
         _route.ImportRequested += OnImportRequested;
         _route.PresentRequested += OnPresentRequested;
+        _route.PresentFromBeginningRequested += OnPresentFromBeginningRequested;
+        _route.PresentLastSavedRequested += OnPresentLastSavedRequested;
         _route.UndoRequested += OnUndoRequested;
         _route.RedoRequested += OnRedoRequested;
         _route.DuplicateSlideRequested += OnDuplicateSlideRequested;
@@ -191,15 +193,74 @@ public sealed partial class PresentPage
         await RunBusyAsync(PickImportAsync, "import this PowerPoint presentation");
     });
 
-    private void OnPresentRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
+    private void OnPresentRequested(object? sender, EventArgs e)
+    {
+        // vi.1 start review: with unsaved edits, save first (acknowledged)
+        // before creating the playback snapshot; the presenter handler
+        // shows the frame for the synchronous path below.
+        if (_dirty && Document is not null)
+        {
+            ObserveOriginalPresentEvent(async () =>
+            {
+                if (await SaveAsync("Save before presenting"))
+                    RunOriginalPresentEvent(() =>
+                    {
+                        CreatePlaybackSession(fromBeginning: false);
+                        ShowPresenterFrame();
+                    });
+            });
+            return;
+        }
+        RunOriginalPresentEvent(() => CreatePlaybackSession(fromBeginning: false));
+    }
+
+    private void OnPresentFromBeginningRequested(object? sender, EventArgs e)
+    {
+        if (_dirty && Document is not null)
+        {
+            ObserveOriginalPresentEvent(async () =>
+            {
+                if (await SaveAsync("Save before presenting"))
+                    RunOriginalPresentEvent(() =>
+                    {
+                        CreatePlaybackSession(fromBeginning: true);
+                        ShowPresenterFrame();
+                    });
+            });
+            return;
+        }
+        RunOriginalPresentEvent(() =>
+        {
+            CreatePlaybackSession(fromBeginning: true);
+            ShowPresenterFrame();
+        });
+    }
+
+    private void OnPresentLastSavedRequested(object? sender, EventArgs e) => ObserveOriginalPresentEvent(async () =>
+    {
+        if (Document is not { } document) return;
+        var loaded = await AwaitOriginalPresentSource(() => _repository.LoadAsync(document.Id, CancellationToken.None));
+        if (loaded is null)
+        {
+            PublishOriginalPresentSource(() => _route.SetStatus("No saved revision is available to present yet."));
+            return;
+        }
+        RunOriginalPresentEvent(() =>
+        {
+            CreatePlaybackSession(fromBeginning: true, source: loaded);
+            ShowPresenterFrame(loaded);
+        });
+    });
+
+    private void CreatePlaybackSession(bool fromBeginning, PresentDocument? source = null)
     {
         if (Document is null) return;
-        _playback = new PresentPlaybackSession(Document);
-        if (CurrentSlide is { } slide) _playback.GoToSlide(slide.Id);
+        _playback = new PresentPlaybackSession(source ?? Document);
+        if (!fromBeginning && CurrentSlide is { } slide) _playback.GoToSlide(slide.Id);
         var frame = _playback.Frame;
-        PublishOriginalPresentSource(() => _route.SetStatus($"Presentation ready · slide {frame.SlideNumber} of {frame.SlideCount} · speaker notes and animation timing loaded"));
+        PublishOriginalPresentSource(() => _route.SetStatus($"Presentation ready \u00b7 slide {frame.SlideNumber} of {frame.SlideCount} \u00b7 speaker notes and animation timing loaded"));
         PublishOriginalPresentSource(() => _bus.Fire("Present.Playback.Started"));
-    });
+    }
 
     internal bool AdvancePlayback() => RunOriginalPresentSynchronous(() =>
     {
@@ -681,6 +742,8 @@ public sealed partial class PresentPage
         if (_editor is not null) _editor.Changed -= OnEditorChanged;
         _route.ImportRequested -= OnImportRequested;
         _route.PresentRequested -= OnPresentRequested;
+        _route.PresentFromBeginningRequested -= OnPresentFromBeginningRequested;
+        _route.PresentLastSavedRequested -= OnPresentLastSavedRequested;
         _route.UndoRequested -= OnUndoRequested;
         _route.RedoRequested -= OnRedoRequested;
         _route.DuplicateSlideRequested -= OnDuplicateSlideRequested;
