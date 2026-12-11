@@ -44,6 +44,8 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
     private readonly IGodotProjectWorkspace _workspace;
     private readonly GodotProcessRunner _runner;
     private readonly string _statePath;
+    private readonly string _dataDirectory;
+    private readonly Func<string>? _managedProjectsParentOverride;
     private readonly Func<CancellationToken, Task> _authorize;
     private readonly Func<string, Task, bool>? _navigate;
     private readonly Func<string, string, CancellationToken, Task<GamesBuildScriptHandoff.OpenDecision>>? _resolveBuildScript;
@@ -93,8 +95,11 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         Func<string, string, CancellationToken, Task<GamesBuildScriptHandoff.OpenDecision>>? resolveBuildScript = null,
         Func<string, long>? observeListingVersion = null, Func<string, long>? signalListingChange = null,
         Func<string, GodotSourceSnapshot, Guid, CancellationToken, Task<HomeCompletedGamesHudReview>>? qualifyCompletedHud = null,
-        Func<string, GodotSourceSnapshot, string, string, Action, CancellationToken, Task<GodotSourceSnapshot?>>? attachExistingHud = null)
+        Func<string, GodotSourceSnapshot, string, string, Action, CancellationToken, Task<GodotSourceSnapshot?>>? attachExistingHud = null,
+        Func<string>? managedProjectsParent = null)
     {
+        _managedProjectsParentOverride = managedProjectsParent;
+        _dataDirectory = paths.DataDirectory;
         _workspace = workspace ?? new LocalGodotProjectWorkspace(); _runner = runner ?? new();
         _authorize = authorize; _navigate = navigate; _prepareHelp = prepareHelp; _resolveBuildScript = resolveBuildScript;
         _observeListingVersion = observeListingVersion;
@@ -159,6 +164,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         Mount("asset-preview", _assetImage);
         MountAuthoringControls();
         MountSceneCreationControls();
+        MountNewProjectControls();
         MountGraphControls();
         MountProjectTaskControls();
         _loader.SetBindingContext(_bindings);
@@ -313,15 +319,16 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         var assetCopy = action == "copy-project-asset" ? CaptureProjectAssetCopy() : null;
         var exportAction = action is "inspect-csharp-exports" or "apply-csharp-export" ? CaptureCsharpExportAction(action) : null;
         var sceneCreation = action == "create-scene" ? CaptureSceneCreation() : null;
+        var newProject = action == "project-create" ? CaptureNewProject() : null;
         var graphAttachment = CaptureGraphAttachmentAction(action);
         var graphAction = graphAttachment is null && action.StartsWith("graph-", StringComparison.Ordinal) ? CaptureGraphAction(action) : null;
         var projectTask = CaptureProjectTaskAction(action);
         _busy = true; Present();
         var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _action = RunActionAsync(action, start.Task, sceneCreation, graphAction, graphAttachment, projectTask, leafAction, sceneCopy, assetCopy, exportAction); start.SetResult(); return _action;
+        _action = RunActionAsync(action, start.Task, sceneCreation, graphAction, graphAttachment, projectTask, leafAction, sceneCopy, assetCopy, exportAction, newProject); start.SetResult(); return _action;
     }
     private async Task RunActionAsync(string action, Task start, SceneCreationRequest? sceneCreation, GraphActionRequest? graphAction, GraphAttachmentRequest? graphAttachment,
-        ProjectTaskAction? projectTask, PlainSceneLeafAction? leafAction, SavedSceneCopyRequest? sceneCopy, ProjectAssetCopyRequest? assetCopy, CsharpExportAction? exportAction)
+        ProjectTaskAction? projectTask, PlainSceneLeafAction? leafAction, SavedSceneCopyRequest? sceneCopy, ProjectAssetCopyRequest? assetCopy, CsharpExportAction? exportAction, NewProjectRequest? newProject)
     {
         var mountedScene = action == "authoring-mounted" ? _sceneDocument : null;
         var mountedRevision = _sourceRevision;
@@ -331,7 +338,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         {
             await _authorize(token);
             if (projectTask is not null) { await ActProjectTaskAsync(projectTask, token); return; }
-            if (action is "create-scene" or "graph-new" or "graph-attach-open-scene" || ChangesAuthoringContext(action))
+            if (action is "create-scene" or "graph-new" or "graph-attach-open-scene" or "project-create" || ChangesAuthoringContext(action))
             { CancelUiPaletteDrag(); _pendingUiDrop = null; await StopEngineAuthoringAsync(); }
             if (graphAttachment is not null) { await ActGraphAttachmentAsync(graphAttachment, token); return; }
             if (graphAction is not null) { await ActGraphAsync(graphAction, token); return; }
@@ -461,8 +468,12 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 case "apply-engine-proposal": await ApplyEngineProposalAsync(); break;
                 case "apply-style": ApplyUiStyle(); break;
                 case "place-ui-component": PlaceUiComponent(); await RememberSceneSelectionAsync(); break;
-                case "new-project": await CreateProjectFromPickerAsync(token); break;
-                case "contents-new-project": await CreateProjectFromPickerAsync(token); break;
+                case "new-project": case "contents-new-project": OpenNewProjectDialog(); break;
+                case "project-create":
+                    if (newProject is null) throw new InvalidOperationException("The new game details were not captured. Retry creating the game.");
+                    await CreateProjectFromDialogAsync(newProject, token); break;
+                case "project-create-cancel": CloseNewProjectDialog(); break;
+                case "new-project-browse": await ChooseNewProjectParentAsync(token); break;
                 case "contents-open-project":
                     DemandSaved();
                     await OpenProjectFromPickerAsync(options => Picker().OpenFilePickerAsync(options), token);
@@ -768,7 +779,8 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 // behind the modal, so reporting only there looked like a dead
                 // button. Both places carry the same honest message.
                 Label("status", e.Message);
-                if (_showContentsCreate) { ContentsNotice(e.Message); FocusContentsPath(); }
+                if (_showNewProject) { NewProjectNotice(e.Message); FocusNewProjectName(); }
+                else if (_showContentsCreate) { ContentsNotice(e.Message); FocusContentsPath(); }
                 else if (_showSceneCreation) { SceneCreateNotice(e.Message); FocusSceneCreatePath(); }
             }
         }
@@ -1289,8 +1301,8 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         _bindings.Set("Games.EmptyProjects", projects.Length == 0);
         Label("empty-title", query.Length == 0 ? "Create or open a project" : "No matching projects");
         Label("empty-description", query.Length == 0
-            ? "Create a new game project in an empty folder, or open an existing project to edit its scenes, assets, gameplay and UI in Games."
-            : "Try another search, open a different project, or create one in an empty folder.");
+            ? "Name your game and choose where it lives. Games creates the project folder, main scene, starter C# script and starter CUI HUD for you — or open an existing project to edit its scenes, assets, gameplay and UI."
+            : "Try another search, open a different project, or create a new game.");
         PresentProjectCard();
     }
     private void PresentProjectCard()
@@ -1373,6 +1385,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         _bindings.Set("Games.ContentsView", !pictureDocument && destination == "assets");
         _bindings.Set("Games.SettingsView", !pictureDocument && destination == "settings");
         _bindings.Set("Games.ContentsCreate", _showContentsCreate);
+        PresentNewProject();
         _bindings.Set("Games.HudAttachReview", _pendingHudReview is not null);
         Enabled("hud-attach-apply", _pendingHudReview is not null && !_busy);
         Enabled("hud-attach-cancel", _pendingHudReview is not null && !_busy);

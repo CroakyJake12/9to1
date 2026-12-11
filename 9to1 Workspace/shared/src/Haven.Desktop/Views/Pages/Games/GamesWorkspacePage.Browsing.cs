@@ -218,6 +218,7 @@ internal sealed partial class GamesWorkspacePage
         if (key == Key.F6) { await ActAsync("preview-restart"); return true; }
         if (key != Key.Escape) return false;
         if (_pendingHudReview is not null) { CancelPreparedHudReview(); return true; }
+        if (_showNewProject) { CloseNewProjectDialog(); return true; }
         if (IsPreview || _enginePreview) { await ActAsync("stop-preview"); return true; }
         if (_treeFloating && !_treePinned) { _sceneTreePopup?.Dismiss(); OnSceneTreeDismissed(); return true; }
         if (_showContentsCreate) { CloseContentsCreate(); return true; }

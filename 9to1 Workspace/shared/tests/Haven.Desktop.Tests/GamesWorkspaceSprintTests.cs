@@ -15,6 +15,7 @@ using Haven.Application.Games;
 using Haven.Core;
 using Haven.Desktop.Services;
 using Haven.Desktop.Views.Pages.Games;
+using Haven.Infrastructure.Games;
 
 namespace Haven.Desktop.Tests;
 
@@ -433,6 +434,237 @@ public sealed class GamesWorkspaceSprintTests
         await page.ActAsync("projects"); mount.Refresh();
         Assert.Equal(rig.Project, Control<TextBlock>(page, "location").Text);
         Assert.Equal("Disposable Games workflow", Control<TextBlock>(page, "project").Text);
+    }
+
+    private static async Task SettleAsync(GamesWorkspacePage page, Mount mount, CancellationToken token)
+    {
+        for (var pass = 0; pass < 600; pass++)
+        {
+            mount.Refresh();
+            if (!page.HasActiveWork) return;
+            await Task.Delay(10, token);
+        }
+        mount.Refresh();
+        Assert.False(page.HasActiveWork, "The Games action did not settle.");
+    }
+
+    private sealed class FailingScriptWorkspace : IGodotProjectWorkspace, IGodotProjectFileOperations, IGodotProjectBootstrap, IGodotLevelRuntimeInstaller, IGodotCsharpProjectScaffolder, IGodotSourceWriteCapacity
+    {
+        private readonly LocalGodotProjectWorkspace _inner = new();
+        public long MaximumSourceUtf8Bytes => LocalGodotProjectWorkspace.MaximumSourceBytes;
+        public Task<GodotProjectSnapshot> OpenAsync(string selectedPath, CancellationToken token = default) => _inner.OpenAsync(selectedPath, token);
+        public Task<GodotSourceSnapshot> ReadAsync(string root, string relativePath, CancellationToken token = default) => _inner.ReadAsync(root, relativePath, token);
+        public Task<GodotSourceSnapshot> SaveAsync(string root, GodotSourceSnapshot expected, string text, CancellationToken token = default) => _inner.SaveAsync(root, expected, text, token);
+        public Task<GodotSourceSnapshot> CreateSourceAsync(string root, string relativePath, string text, CancellationToken token = default) =>
+            relativePath == "scripts/Main.cs"
+                ? throw new IOException("Simulated starter script failure.")
+                : _inner.CreateSourceAsync(root, relativePath, text, token);
+        public Task CreateDirectoryAsync(string root, string relativePath, CancellationToken token = default) => _inner.CreateDirectoryAsync(root, relativePath, token);
+        public Task<GodotProjectFile> ImportAssetAsync(string root, string sourcePath, string relativePath, CancellationToken token = default) => _inner.ImportAssetAsync(root, sourcePath, relativePath, token);
+        public Task<GodotAssetPreview> ReadAssetPreviewAsync(string root, string relativePath, CancellationToken token = default) => _inner.ReadAssetPreviewAsync(root, relativePath, token);
+        public Task<GodotSourceSnapshot> CreateProjectAsync(string selectedFolder, string projectName, string mainSceneRelativePath, CancellationToken token = default) => _inner.CreateProjectAsync(selectedFolder, projectName, mainSceneRelativePath, token);
+        public Task<GodotLevelRuntimeSnapshot> EnsureLevelRuntimeAsync(string root, CancellationToken token = default) => _inner.EnsureLevelRuntimeAsync(root, token);
+        public Task<GodotCsharpProjectSnapshot> EnsureCsharpProjectAsync(string root, string sdkVersion, string targetFramework, string? projectName = null, CancellationToken token = default) => _inner.EnsureCsharpProjectAsync(root, sdkVersion, targetFramework, projectName, token);
+    }
+
+    [AvaloniaFact]
+    public async Task New_game_dialog_creates_a_managed_project_from_a_name_and_registers_it()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        var managed = Path.Combine(rig.Root, "Games");
+        using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token, managedProjectsParent: () => managed);
+        using var mount = new Mount(page);
+        await page.InitializeAsync(token); mount.Refresh();
+        // Primary action on the empty Projects state is discoverable and opens
+        // the one Name + destination flow; no folder is prepared anywhere first.
+        mount.Click(Control<Button>(page, "new-project"));
+        await SettleAsync(page, mount, token);
+        Assert.True(page.IsNewProjectOpen);
+        Assert.Equal(managed, Control<TextBlock>(page, "new-project-destination").Text);
+        Assert.False(Directory.Exists(managed));
+        mount.Click(Control<TextBox>(page, "new-project-name"));
+        mount.Type("Star Garden"); mount.Refresh();
+        Assert.Equal("Star Garden", Control<TextBox>(page, "new-project-name").Text);
+        mount.Click(Control<Button>(page, "project-create"));
+        await SettleAsync(page, mount, token);
+        var root = Path.Combine(managed, "Star Garden");
+        Assert.False(page.IsNewProjectOpen);
+        Assert.True(File.Exists(Path.Combine(root, "project.godot")));
+        Assert.True(File.Exists(Path.Combine(root, "project.9to1game")));
+        var scene = File.ReadAllText(Path.Combine(root, "scenes", "main.tscn"));
+        Assert.Contains("[node name=\"Main\" type=\"Node2D\"]", scene);
+        var script = File.ReadAllText(Path.Combine(root, "scripts", "Main.cs"));
+        Assert.Contains("public partial class Main : Node", script);
+        var hud = File.ReadAllText(Path.Combine(root, "Hud", "main.cui"));
+        // The shared UI editor's static preview requires exactly one
+        // top-level Page (DEVCP003); a bare Container root must never regress.
+        Assert.Contains("<Cui version=\"1\">", hud);
+        Assert.Equal(2, hud.Split("<Page ", StringSplitOptions.None).Length);
+        Assert.Contains("Star Garden", hud);
+        // The shared UI editor's real static preview compiler must admit the
+        // starter HUD (named font weights, literal attributes, one Page).
+        var preview = HavenOS.Apps.Dev.DeveloperCuiDraftPreviewCompiler.Compile("Hud/main.cui", hud);
+        Assert.True(preview.Succeeded,
+            string.Join(Environment.NewLine, preview.Diagnostics.Select(d => d.Code + ": " + d.Message)));
+        Assert.Contains("Created a game project", Control<TextBlock>(page, "status").Text);
+        // Registration: the project is the open project and the one recent entry.
+        await page.ActAsync("projects"); mount.Refresh();
+        Assert.Equal(root, Control<TextBlock>(page, "location").Text);
+        Assert.Single(Control<SelectingItemsControl>(page, "recent").Items.Cast<object>());
+        Assert.Contains(root, Control<SelectingItemsControl>(page, "recent").Items.Cast<object>().Single().ToString()!);
+        // Reopen through the manifest entry point keeps the same single identity.
+        await page.OpenProjectAsync(Path.Combine(root, "project.9to1game"), token); mount.Refresh();
+        await page.ActAsync("projects"); mount.Refresh();
+        Assert.Single(Control<SelectingItemsControl>(page, "recent").Items.Cast<object>());
+        Assert.Equal(root, Control<TextBlock>(page, "location").Text);
+        Assert.Equal("Star Garden", Control<TextBlock>(page, "project").Text);
+    }
+
+    [AvaloniaFact]
+    public async Task Named_creation_supports_a_3d_main_scene()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token, managedProjectsParent: () => rig.Root);
+        using var mount = new Mount(page);
+        await page.InitializeAsync(token); mount.Refresh();
+        var created = await page.CreateNamedProjectAsync("Deep Space", rig.Root, "3d", token);
+        mount.Refresh();
+        var root = Path.Combine(rig.Root, "Deep Space");
+        Assert.Equal(root, created.Root);
+        Assert.Contains("[node name=\"Main\" type=\"Node3D\"]",
+            File.ReadAllText(Path.Combine(root, "scenes", "main.tscn")));
+        Assert.Contains("run/main_scene=\"res://scenes/main.tscn\"",
+            File.ReadAllText(Path.Combine(root, "project.godot")));
+        Assert.True(File.Exists(Path.Combine(root, "scripts", "Main.cs")));
+        Assert.True(File.Exists(Path.Combine(root, "Hud", "main.cui")));
+    }
+
+    [AvaloniaFact]
+    public async Task New_game_dialog_refuses_an_invalid_name_without_creating_anything()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        var managed = Path.Combine(rig.Root, "Games");
+        using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token, managedProjectsParent: () => managed);
+        using var mount = new Mount(page);
+        await page.InitializeAsync(token); mount.Refresh();
+        mount.Click(Control<Button>(page, "new-project"));
+        await SettleAsync(page, mount, token);
+        mount.Click(Control<TextBox>(page, "new-project-name"));
+        mount.Type("Bad/name"); mount.Refresh();
+        mount.Click(Control<Button>(page, "project-create"));
+        await SettleAsync(page, mount, token);
+        Assert.True(page.IsNewProjectOpen, "A refused name must keep the dialog open for correction.");
+        Assert.Contains("without", Control<TextBlock>(page, "new-project-notice").Text, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("Bad/name", Control<TextBox>(page, "new-project-name").Text);
+        Assert.False(Directory.Exists(managed), "An invalid name must not create the destination or any project folder.");
+        Assert.Equal("Create or open a project", Control<TextBlock>(page, "empty-title").Text);
+        // Escape cancels the same dialog without creating anything.
+        mount.PressEscape();
+        Assert.False(page.IsNewProjectOpen);
+        Assert.False(Directory.Exists(managed));
+        // And Cancel closes a reopened dialog the same way, keeping no phantom.
+        mount.Click(Control<Button>(page, "new-project"));
+        await SettleAsync(page, mount, token);
+        Assert.True(page.IsNewProjectOpen);
+        mount.Click(Control<Button>(page, "project-create-cancel"));
+        await SettleAsync(page, mount, token);
+        Assert.False(page.IsNewProjectOpen);
+        Assert.False(Directory.Exists(managed));
+        Assert.Equal("Create or open a project", Control<TextBlock>(page, "empty-title").Text);
+    }
+
+    [AvaloniaFact]
+    public async Task Named_creation_refuses_occupied_and_existing_project_destinations_untouched()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token, managedProjectsParent: () => rig.Root);
+        using var mount = new Mount(page);
+        await page.InitializeAsync(token); mount.Refresh();
+        var occupied = Path.Combine(rig.Root, "Kept");
+        Directory.CreateDirectory(occupied);
+        File.WriteAllText(Path.Combine(occupied, "keep.txt"), "keep this file");
+        var occupiedError = await Assert.ThrowsAsync<InvalidDataException>(
+            () => page.CreateNamedProjectAsync("Kept", rig.Root, "2d", token));
+        Assert.Contains("not empty", occupiedError.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("keep this file", File.ReadAllText(Path.Combine(occupied, "keep.txt")));
+        Assert.False(File.Exists(Path.Combine(occupied, "project.godot")));
+        var existing = Path.Combine(rig.Root, "Already");
+        Directory.CreateDirectory(existing);
+        File.WriteAllText(Path.Combine(existing, "project.godot"), "config_version=5\n");
+        var existingError = await Assert.ThrowsAsync<InvalidDataException>(
+            () => page.CreateNamedProjectAsync("Already", rig.Root, "2d", token));
+        Assert.Contains("Open existing project", existingError.Message, StringComparison.Ordinal);
+        Assert.Equal("Create or open a project", Control<TextBlock>(page, "empty-title").Text);
+    }
+
+    [AvaloniaFact]
+    public async Task A_scaffold_failure_removes_the_partial_project_and_registers_nothing()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        var managed = Path.Combine(rig.Root, "Games");
+        Directory.CreateDirectory(managed);
+        using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token,
+            workspace: new FailingScriptWorkspace(), managedProjectsParent: () => managed);
+        using var mount = new Mount(page);
+        await page.InitializeAsync(token); mount.Refresh();
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => page.CreateNamedProjectAsync("Partial", managed, "2d", token));
+        Assert.Contains("were removed", error.Message, StringComparison.Ordinal);
+        Assert.False(Directory.Exists(Path.Combine(managed, "Partial")),
+            "The folder Games created for the failed project must be removed again.");
+        Assert.Empty(Directory.EnumerateFileSystemEntries(managed));
+        mount.Refresh();
+        Assert.Equal("Create or open a project", Control<TextBlock>(page, "empty-title").Text);
+        var stateFiles = Directory.Exists(rig.Paths.DataDirectory)
+            ? Directory.GetFiles(rig.Paths.DataDirectory, "*", SearchOption.AllDirectories)
+            : [];
+        Assert.DoesNotContain(stateFiles, file => File.ReadAllText(file).Contains("Partial", StringComparison.Ordinal));
+    }
+
+    [AvaloniaFact]
+    public async Task Creation_registers_the_project_in_Files_through_the_build_handoff_and_reports_the_outcome()
+    {
+        var token = TestContext.Current.CancellationToken;
+        // Registered: the handoff returns an address for the starter script.
+        using (var rig = new Rig())
+        {
+            string? seenRoot = null, seenScript = null;
+            using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token,
+                resolveBuildScript: (root, script, _) =>
+                {
+                    seenRoot = root; seenScript = script;
+                    return Task.FromResult(new Haven.Desktop.Services.GamesBuildScriptHandoff.OpenDecision(
+                        Haven.Core.AppContentAddress.Parse("9to1://dev")));
+                });
+            using var mount = new Mount(page);
+            await page.InitializeAsync(token); mount.Refresh();
+            var created = await page.CreateNamedProjectAsync("Registered Garden", rig.Root, "2d", token);
+            mount.Refresh();
+            Assert.Equal(created.Root, seenRoot);
+            Assert.Equal("scripts/Main.cs", seenScript);
+            Assert.Contains("Registered in Files.", Control<TextBlock>(page, "status").Text, StringComparison.Ordinal);
+        }
+        // Declined: no Files claim is made; the declined notice reaches the status.
+        using (var rig = new Rig())
+        {
+            using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token,
+                resolveBuildScript: (_, _, _) => Task.FromResult(
+                    new Haven.Desktop.Services.GamesBuildScriptHandoff.OpenDecision(null,
+                        Haven.Desktop.Services.GamesBuildScriptHandoff.DeclinedApproval.Setup)));
+            using var mount = new Mount(page);
+            await page.InitializeAsync(token); mount.Refresh();
+            await page.CreateNamedProjectAsync("Declined Garden", rig.Root, "2d", token);
+            mount.Refresh();
+            var status = Control<TextBlock>(page, "status").Text ?? "";
+            Assert.Contains("Build registration declined.", status, StringComparison.Ordinal);
+            Assert.DoesNotContain("Registered in Files.", status, StringComparison.Ordinal);
+            Assert.Contains("listed in Games.", status, StringComparison.Ordinal);
+        }
     }
 
     [AvaloniaFact]

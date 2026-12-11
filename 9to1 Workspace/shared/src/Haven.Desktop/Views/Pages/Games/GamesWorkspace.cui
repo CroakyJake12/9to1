@@ -52,7 +52,7 @@
                 <Text id="games-empty-description" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="12" />
               </Container>
               <Container Type="Wrap" CellGap="8" id="games-auto-54">
-                <Button id="games-new-project" Content="New game project" AccentRole="Primary" AccessibleName="Create a local game project in an empty folder" MinHeight="34" Padding="14 6" FontWeight="650" />
+                <Button id="games-new-project" Content="New game project" AccentRole="Primary" AccessibleName="Name a new game and choose where Games creates it" MinHeight="34" Padding="14 6" FontWeight="650" />
                 <Button id="games-open" Content="Open existing project" AccessibleName="Choose an existing game project or 9to1 project manifest" MinHeight="34" Padding="14 6" FontWeight="600" />
                 <Button id="games-create-project" Content="Build template" AccessibleName="Create a game using Build project templates" MinHeight="34" Padding="14 6" FontWeight="600" Chromeless="True" />
                 <Button id="games-build" Content="Open Build projects" AccessibleName="Open Build projects" MinHeight="34" Padding="14 6" FontWeight="600" Chromeless="True" />
@@ -883,6 +883,35 @@
             </Container>
             <Text id="games-scene-create-notice" TextWrapping="Wrap" Height="30" ClipToBounds="True" Foreground="{Resource CuiTextSoftBrush}" FontSize="10" AccessibleName="Create scene status" />
             <Text id="games-scene-create-help" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="10" />
+          </Container>
+        </Container>
+
+        <!-- New game is a page-level dialog like Create scene, so Projects and
+             Contents can open it without switching views. One flow: the name
+             and a parent destination; Games creates the project folder itself. -->
+        <Container Row="1" Type="Overlay" IsVisible="{Binding Games.NewProject}" Background="#66000000" HorizontalAlignment="Center" VerticalAlignment="Center" id="games-new-project-layer">
+          <Container Type="Vertical Stack" CellGap="7" Padding="16" Width="460" IsHitTestVisible="True" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" id="games-new-project-dialog">
+            <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6" id="games-new-project-heading">
+              <Text Text="New game" FontSize="16" FontWeight="750" VerticalAlignment="Center" id="games-new-project-title" />
+              <Button id="games-new-project-close" Column="1" Width="32" Height="32" MinWidth="32" MinHeight="32" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="5" Tooltip="Close (Escape)" AccessibleName="Close the new game dialog">
+                <Image Source="icon:close" Width="17" Height="17" id="games-new-project-close-icon" />
+              </Button>
+            </Container>
+            <Text Text="Name" FontSize="12" FontWeight="650" id="games-new-project-name-label" />
+            <Input id="games-new-project-name" Type="Text" AccessibleName="New game name" PlaceholderText="My game" HorizontalAlignment="Stretch" MinHeight="34" FontSize="13" />
+            <Text Text="Destination" FontSize="12" FontWeight="650" Margin="0 4 0 0" id="games-new-project-destination-label" />
+            <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" id="games-new-project-destination-row">
+              <Text id="games-new-project-destination" TextWrapping="Wrap" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+              <Button id="games-new-project-browse" Column="1" Content="Choose folder…" FontWeight="600" Padding="11 5" MinHeight="30" AccessibleName="Choose a different folder to create the game in" />
+            </Container>
+            <Text Text="Main scene" FontSize="12" FontWeight="650" Margin="0 4 0 0" id="games-new-project-dimension-label" />
+            <Input id="games-new-project-dimension" Type="Select" AccessibleName="New game main scene dimension" HorizontalAlignment="Stretch" MinWidth="180" MinHeight="30" FontSize="12" />
+            <Text id="games-new-project-notice" TextWrapping="Wrap" MinHeight="30" Foreground="{Resource CuiTextSoftBrush}" FontSize="11" AccessibleName="New game status" />
+            <Text id="games-new-project-help" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="11" />
+            <Container Type="Horizontal Stack" CellGap="8" HorizontalAlignment="Right" Margin="0 6 0 0" id="games-new-project-actions">
+              <Button id="games-project-create-cancel" Content="Cancel" FontWeight="600" Padding="13 6" MinHeight="32" AccessibleName="Cancel creating a new game" />
+              <Button id="games-project-create" Content="Create game" AccentRole="Primary" FontWeight="650" Padding="14 6" MinHeight="32" AccessibleName="Create the new game project" />
+            </Container>
           </Container>
         </Container>
       </Container>
