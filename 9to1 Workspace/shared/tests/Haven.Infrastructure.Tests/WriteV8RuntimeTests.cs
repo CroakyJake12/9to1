@@ -128,6 +128,42 @@ public sealed class WriteV8RuntimeTests
     }
 
     [Fact]
+    public void Footnotes_insert_renumber_by_document_order_and_delete_with_marker()
+    {
+        var document = DocumentWithParagraph("First paragraph here.");
+        document.Sections[0].Pages[0].Blocks.Add(new NotesBlock
+        {
+            Kind = NotesBlockKind.Paragraph,
+            Order = 1,
+            PlainText = "Second paragraph here.",
+            Runs = [new NotesTextRun { Text = "Second paragraph here." }]
+        });
+        var editor = new WriteDocumentEditor(document);
+        var second = document.Sections[0].Pages[0].Blocks[1];
+        editor.SetDocumentCaret(second.Id, 7);
+        var late = editor.InsertFootnote("Note in second paragraph");
+        Assert.NotNull(late);
+        var first = document.Sections[0].Pages[0].Blocks[0];
+        editor.SetDocumentCaret(first.Id, 6);
+        var early = editor.InsertFootnote("Note in first paragraph");
+        Assert.NotNull(early);
+
+        Assert.Equal(1, editor.FootnoteMarker(early!));
+        Assert.Equal(2, editor.FootnoteMarker(late!));
+        Assert.True(editor.Undo()); // Undo second insert; first note renumbers.
+        Assert.Equal(1, editor.FootnoteMarker(late!));
+        Assert.True(editor.Redo());
+        Assert.True(editor.DeleteFootnote(early!.Id));
+        Assert.Equal(1, editor.FootnoteMarker(late!));
+
+        // Footnotes refused outside Edit mode with no silent bypass.
+        Assert.True(editor.SetMode(WriteEditingMode.Suggest));
+        Assert.Null(editor.InsertFootnote("Nope"));
+        Assert.True(editor.SetMode(WriteEditingMode.View));
+        Assert.Null(editor.InsertFootnote("Nope"));
+    }
+
+    [Fact]
     public void Paragraph_constraints_persist_and_toggle_independently()
     {
         var document = DocumentWithParagraph("Body");

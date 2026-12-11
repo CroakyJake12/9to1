@@ -371,6 +371,8 @@ public sealed class WriteDocumentSession
             if (blockIdMap.TryGetValue(bookmark.BlockId, out var mappedBookmark)) bookmark.BlockId = mappedBookmark;
         foreach (var change in copy.AiChanges)
             if (change.BlockId is { } blockId && blockIdMap.TryGetValue(blockId, out var mappedChange)) change.BlockId = mappedChange;
+        foreach (var footnote in copy.Footnotes)
+            if (blockIdMap.TryGetValue(footnote.BlockId, out var mappedFootnote)) footnote.BlockId = mappedFootnote;
         foreach (var suggestion in copy.Suggestions)
         {
             if (blockIdMap.TryGetValue(suggestion.BlockId, out var mappedSuggestion)) suggestion.BlockId = mappedSuggestion;

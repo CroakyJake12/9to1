@@ -774,6 +774,40 @@ public sealed class WriteV8ParityTests
         }
     }
 
+    [AvaloniaFact]
+    public void Footnote_catalogue_form_inserts_marker_and_review_lists_it()
+    {
+        var document = TwoSectionDocument();
+        var (scene, window, router) = Show(document);
+        try
+        {
+            scene.OpenRightPane(WriteRightPaneMode.Review);
+            window.UpdateLayout();
+            scene.OpenFootnoteForm();
+            window.UpdateLayout();
+            Assert.True(scene.FormIsOpen);
+            var text = scene.Root.DescendantsAndSelf().OfType<HavenInput>()
+                .Single(input => input.Name == "Write.Form.FootnoteText");
+            router.Focus(text);
+            foreach (var character in "Evidence note")
+            {
+                router.TextInput(character.ToString());
+            }
+            Click(router, Button(scene.Root, "Write.Form.Confirm"));
+            window.UpdateLayout();
+            var footnote = Assert.Single(document.Footnotes);
+            Assert.Equal("Evidence note", footnote.Text);
+            Assert.Contains(scene.RightPaneBody.DescendantsAndSelf().OfType<HavenButton>(),
+                button => button.Name == $"Write.ReviewPane.Footnote.{footnote.Id:N}.Reveal");
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+            scene.Dispose();
+        }
+    }
+
     private sealed class ParityNotesRepository : INotesRepository
     {
         private readonly List<NotesDocument> _documents = [];

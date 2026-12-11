@@ -40,6 +40,7 @@ public sealed partial class WriteDocumentEditor
             Document.Citations = restored.Citations;
             Document.Comments = restored.Comments;
             Document.Suggestions = restored.Suggestions;
+            Document.Footnotes = restored.Footnotes;
             Document.Revisions = restored.Revisions;
             Document.AiChanges = restored.AiChanges;
             Document.FlashcardReviews = restored.FlashcardReviews;

@@ -584,6 +584,7 @@ internal sealed partial class WordWriteHavenScene
                 _editor?.InsertPageBreak();
                 RebuildAll();
             });
+            Entry("Footnote", OpenFootnoteForm);
             Entry("Hyperlink", OpenLinkForm);
             if (entries.Children.Count == 0)
                 entries.Add(Caption("No insert options match your search."));
@@ -713,6 +714,29 @@ internal sealed partial class WordWriteHavenScene
         var close = Btn("Write.Shortcuts.Close", "Close", ButtonVariant.Primary);
         close.Invoked += (_, _) => OwnOriginalCallback(CloseForm);
         _formPanel!.Add(close);
+    }
+
+    internal void OpenFootnoteForm()
+    {
+        if (_editor is null) return;
+        BeginForm("Footnote", "A footnote marker is inserted at the caret and the note number follows document order.", "Write.FootnoteForm.");
+        var text = Field("Write.Form.FootnoteText", "Footnote text", "Footnote text");
+        text.Multiline = true;
+        _formPanel!.Add(text);
+        AddFormErrorAndButtons("Insert footnote", () =>
+        {
+            var note = _editor!.InsertFootnote(text.Text);
+            if (note is null)
+            {
+                ShowFormError(_editMode == WriteEditMode.Edit
+                    ? "Enter footnote text. Nothing was inserted."
+                    : "Footnotes can only be inserted in Edit mode. Stay in " + _editMode + " mode or switch to Edit.");
+                return;
+            }
+            CloseForm();
+            RebuildAll();
+            SetStatus($"Inserted footnote {_editor.FootnoteMarker(note)}.");
+        }, CloseForm);
     }
 
     internal bool RestoreFromSnapshot(NotesDocument snapshot)

@@ -437,6 +437,18 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
             }
         }
 
+        // Footnote markers (s8.B.b.iii.8): superscript numbers at anchor offsets.
+        foreach (var footnote in _editor.Document.Footnotes.Where(value => value.BlockId == block.Id))
+        {
+            var marker = _editor.FootnoteMarker(footnote);
+            if (marker <= 0) continue;
+            var caretRect = paragraph.CaretRect(Math.Clamp(footnote.Offset, 0, text.Length));
+            var markerRect = new HavenRect(origin.X + caretRect.X, origin.Y + caretRect.Y - 8 * _zoom, 16 * _zoom, 12 * _zoom);
+            context.Add(new HavenTextCommand(markerRect,
+                new HavenTextLayout(marker.ToString(System.Globalization.CultureInfo.InvariantCulture), "Montserrat", 9 * _zoom, 700, 16 * _zoom),
+                DefaultTextBrush(), opacity));
+        }
+
         if (State.HasFlag(HavenElementState.Focused) && _editor.DocumentCaret.BlockId == block.Id)
         {
             var caret = Math.Clamp(_editor.DocumentCaret.Offset, 0, text.Length);

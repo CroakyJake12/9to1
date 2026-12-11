@@ -66,6 +66,12 @@ public sealed class NotesDocument
     /// </summary>
     public List<NotesCitation> Citations { get; set; } = [];
     /// <summary>
+    /// Footnotes anchored to document positions (Specification V8 s8.B.b.iii.8).
+    /// Markers renumber by document order; note identity survives renumbering,
+    /// section movement and undo.
+    /// </summary>
+    public List<NotesFootnote> Footnotes { get; set; } = [];
+    /// <summary>
     /// Gets or sets the comments.
     /// </summary>
     public List<NotesComment> Comments { get; set; } = [];
@@ -159,6 +165,21 @@ public sealed class NotesPageSetup
     /// Gets or sets whether page numbers are shown.
     /// </summary>
     public bool ShowPageNumbers { get; set; } = true;
+}
+
+/// <summary>
+/// One footnote anchored at a stable block offset (Specification V8 s8.B.b.iii.8).
+/// </summary>
+public sealed class NotesFootnote
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    /// <summary>Anchor block identity.</summary>
+    public Guid BlockId { get; set; }
+    /// <summary>Anchor offset within the block text.</summary>
+    public int Offset { get; set; }
+    /// <summary>Note text (rich content is represented as plain text runs in v1 rendering).</summary>
+    public string Text { get; set; } = string.Empty;
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 }
 
 /// <summary>

@@ -375,6 +375,7 @@ internal sealed partial class WordWriteHavenScene
         }
 
         // Secondary Review workflows below the change cards (cards stay reachable first).
+        BuildFootnotesSection(editor);
         BuildAiProposalSection(editor);
         BuildNewCommentSection(editor);
         BuildSourcesSection(editor);
@@ -549,6 +550,35 @@ internal sealed partial class WordWriteHavenScene
         foreach (var citation in editor.Document.Citations)
         {
             RightPaneBody.Add(Caption($"{citation.Key} · {citation.Title} ({citation.Authors})"));
+        }
+    }
+
+    private void BuildFootnotesSection(WriteDocumentEditor editor)
+    {
+        var footnotes = editor.FootnotesInDocumentOrder();
+        RightPaneBody.Add(Caption($"Footnotes ({footnotes.Count})"));
+        foreach (var footnote in footnotes)
+        {
+            var marker = editor.FootnoteMarker(footnote);
+            var row = new Container { Name = $"Write.ReviewPane.Footnote.{footnote.Id:N}", Layout = HavenLayout.Vertical };
+            row.SetValue(HavenProperties.Gap, HavenLength.Px(4));
+            var reveal = Btn($"Write.ReviewPane.Footnote.{footnote.Id:N}.Reveal", $"{marker}. {TruncateReview(footnote.Text)}");
+            reveal.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.Start);
+            var blockId = footnote.BlockId;
+            var offset = footnote.Offset;
+            reveal.Invoked += (_, _) => OwnOriginalCallback(() => RevealSuggestionRange(blockId, offset, offset));
+            row.Add(reveal);
+            var delete = Btn($"Write.ReviewPane.Footnote.{footnote.Id:N}.Delete", $"Delete footnote {marker} and its marker", ButtonVariant.Danger);
+            delete.Invoked += (_, _) => OwnOriginalCallback(() =>
+            {
+                if (editor.DeleteFootnote(footnote.Id))
+                {
+                    RebuildAll();
+                    SetStatus($"Deleted footnote {marker}; later notes renumber automatically. Undo restores it.");
+                }
+            });
+            row.Add(delete);
+            RightPaneBody.Add(row);
         }
     }
 
@@ -1001,6 +1031,21 @@ internal sealed partial class WordWriteHavenScene
         var logicalPages = Math.Max(1, editor.Document.Sections.Sum(section => section.Pages.Count));
         var pageCount = editor.View == WriteDocumentView.Continuous ? logicalPages : Math.Max(laidPages, 1);
         RightPaneBody.Add(Caption($"Print uses the document's page setup ({editor.Document.PageSetup.WidthPoints:0} \u00D7 {editor.Document.PageSetup.HeightPoints:0} pt) even in Continuous view. Preview pages: {pageCount}."));
+        var pageRow = new Container { Name = "Write.Print.Pages", Layout = HavenLayout.Wrap };
+        pageRow.SetValue(HavenProperties.Gap, HavenLength.Px(4));
+        for (var pageNumber = 1; pageNumber <= Math.Min(pageCount, 24); pageNumber++)
+        {
+            var target = pageNumber;
+            var pageButton = Btn($"Write.Print.Page.{pageNumber}", pageNumber.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            pageButton.Invoked += (_, _) => OwnOriginalCallback(() =>
+            {
+                var pages = editor.Document.Sections.SelectMany(section => section.Pages).ToList();
+                var firstBlock = pages.ElementAtOrDefault(target - 1)?.Blocks.FirstOrDefault();
+                if (firstBlock is not null) RevealSectionBlock(firstBlock.Id);
+            });
+            pageRow.Add(pageButton);
+        }
+        RightPaneBody.Add(pageRow);
         RightPaneBody.Add(Caption("Destination: system print host. On this platform the print service currently requires Windows; attempting to print reports the actual failure and keeps these settings."));
         var copies = Field("Write.Print.Copies", "Copies", "1");
         copies.Text = "1";

@@ -684,6 +684,50 @@ public sealed partial class WriteDocumentEditor
         return true;
     }
 
+    /// <summary>Inserts a footnote at the document caret (s8.B.b.iii.8). Edit mode only: in Suggest/View the host explains the limitation instead of silently bypassing it.</summary>
+    public NotesFootnote? InsertFootnote(string? text)
+    {
+        var noteText = text?.Trim() ?? string.Empty;
+        if (!AllowsDirectEdit || noteText.Length == 0) return null;
+        var caret = DocumentCaret;
+        var blockId = caret.BlockId != Guid.Empty ? caret.BlockId : SelectedBlockId ?? Guid.Empty;
+        if (blockId == Guid.Empty) return null;
+        var footnote = new NotesFootnote { BlockId = blockId, Offset = Math.Max(0, caret.Offset), Text = noteText };
+        Mutate(() => Document.Footnotes.Add(footnote), "Inserted footnote");
+        return footnote;
+    }
+    /// <summary>Footnotes in document order; marker numbers are 1-based positions in this order and renumber automatically (ii.8/iii.8).</summary>
+    public IReadOnlyList<NotesFootnote> FootnotesInDocumentOrder()
+    {
+        var order = Blocks().Select((block, index) => (block.Id, Index: index)).ToDictionary(value => value.Id, value => value.Index);
+        return Document.Footnotes
+            .OrderBy(footnote => order.GetValueOrDefault(footnote.BlockId, int.MaxValue))
+            .ThenBy(footnote => footnote.Offset)
+            .ToArray();
+    }
+    public int FootnoteMarker(NotesFootnote footnote)
+    {
+        var ordered = FootnotesInDocumentOrder();
+        for (var index = 0; index < ordered.Count; index++)
+            if (ordered[index].Id == footnote.Id) return index + 1;
+        return 0;
+    }
+    public bool UpdateFootnoteText(Guid footnoteId, string? text)
+    {
+        var footnote = Document.Footnotes.FirstOrDefault(value => value.Id == footnoteId);
+        var next = text?.Trim() ?? string.Empty;
+        if (footnote is null || next.Length == 0 || footnote.Text == next) return false;
+        Mutate(() => footnote.Text = next, "Edited footnote");
+        return true;
+    }
+    public bool DeleteFootnote(Guid footnoteId)
+    {
+        var footnote = Document.Footnotes.FirstOrDefault(value => value.Id == footnoteId);
+        if (footnote is null) return false;
+        Mutate(() => Document.Footnotes.Remove(footnote), "Deleted footnote and its marker");
+        return true;
+    }
+
     public void AddCitation(string title, string authors, string url) { if (string.IsNullOrWhiteSpace(title) && string.IsNullOrWhiteSpace(url)) return; Mutate(() => Document.Citations.Add(new NotesCitation { Key = "ref" + (Document.Citations.Count + 1), Title = title?.Trim() ?? string.Empty, Authors = authors?.Trim() ?? string.Empty, Url = url?.Trim() ?? string.Empty, AccessedAt = DateTimeOffset.UtcNow }), "Added citation"); }
 
     public bool Undo() { if (Mode == WriteEditingMode.View || _undo.Count == 0) return false; _redo.Add(Clone(Document)); var restored = _undo[^1]; _undo.RemoveAt(_undo.Count - 1); Restore(restored); Changed?.Invoke(this, EventArgs.Empty); return true; }
@@ -761,7 +805,7 @@ public sealed partial class WriteDocumentEditor
 
 
     private static NotesDocument Clone(NotesDocument document) => JsonSerializer.Deserialize<NotesDocument>(JsonSerializer.Serialize(document, JsonOptions), JsonOptions) ?? throw new InvalidDataException("Write document state could not be cloned.");
-    private void Restore(NotesDocument source) { if (source.Id != Document.Id) throw new InvalidOperationException("Write history belongs to a different document."); /* Content undo retains the current acknowledged repository version. */ Document.SchemaVersion = source.SchemaVersion; Document.Id = source.Id; Document.Title = source.Title; Document.Language = source.Language; Document.CreatedAt = source.CreatedAt; Document.UpdatedAt = source.UpdatedAt; Document.LayoutMode = source.LayoutMode; Document.PageSetup = source.PageSetup; Document.Sections = source.Sections; Document.Styles = source.Styles; Document.Fields = source.Fields; Document.Bookmarks = source.Bookmarks; Document.Citations = source.Citations; Document.Comments = source.Comments; Document.Revisions = source.Revisions; Document.AiChanges = source.AiChanges; Document.FlashcardReviews = source.FlashcardReviews; Document.Collaboration = source.Collaboration; Document.Suggestions = source.Suggestions; /* Recovery is repository custody, not undoable content. */ Document.Metadata = source.Metadata; if (SelectedBlockId is { } selected && Blocks().All(block => block.Id != selected)) SelectedBlockId = Blocks().FirstOrDefault()?.Id; }
+    private void Restore(NotesDocument source) { if (source.Id != Document.Id) throw new InvalidOperationException("Write history belongs to a different document."); /* Content undo retains the current acknowledged repository version. */ Document.SchemaVersion = source.SchemaVersion; Document.Id = source.Id; Document.Title = source.Title; Document.Language = source.Language; Document.CreatedAt = source.CreatedAt; Document.UpdatedAt = source.UpdatedAt; Document.LayoutMode = source.LayoutMode; Document.PageSetup = source.PageSetup; Document.Sections = source.Sections; Document.Styles = source.Styles; Document.Fields = source.Fields; Document.Bookmarks = source.Bookmarks; Document.Citations = source.Citations; Document.Comments = source.Comments; Document.Revisions = source.Revisions; Document.AiChanges = source.AiChanges; Document.FlashcardReviews = source.FlashcardReviews; Document.Collaboration = source.Collaboration; Document.Suggestions = source.Suggestions; Document.Footnotes = source.Footnotes; /* Recovery is repository custody, not undoable content. */ Document.Metadata = source.Metadata; if (SelectedBlockId is { } selected && Blocks().All(block => block.Id != selected)) SelectedBlockId = Blocks().FirstOrDefault()?.Id; }
     private void ApplyOrientation(string orientation) { var landscape = orientation.Equals("Landscape", StringComparison.OrdinalIgnoreCase); Document.PageSetup.Orientation = landscape ? "Landscape" : "Portrait"; var shortSide = Math.Min(Document.PageSetup.WidthPoints, Document.PageSetup.HeightPoints); var longSide = Math.Max(Document.PageSetup.WidthPoints, Document.PageSetup.HeightPoints); Document.PageSetup.WidthPoints = landscape ? longSide : shortSide; Document.PageSetup.HeightPoints = landscape ? shortSide : longSide; }
     private static string NormaliseColour(string value, string fallback) { if (string.IsNullOrWhiteSpace(value)) return fallback; var text = value.Trim(); return text.StartsWith('#') && (text.Length == 7 || text.Length == 9) ? text.ToUpperInvariant() : fallback; }
     private static double Finite(double value, double fallback) => double.IsNaN(value) || double.IsInfinity(value) ? fallback : value;
