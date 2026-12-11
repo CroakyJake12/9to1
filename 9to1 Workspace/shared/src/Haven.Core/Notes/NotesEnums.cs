@@ -77,7 +77,12 @@ public enum NotesConflictState { None = 0, LocalAhead = 1, RemoteAhead = 2, Dive
 /// Kinds of user suggestions recorded in Write Suggest mode
 /// (Specification V8 s8.B.b.iv.2).
 /// </summary>
-public enum WriteSuggestionKind { Insertion = 0, Deletion = 1, Replacement = 2 }
+public enum WriteSuggestionKind { Insertion = 0, Deletion = 1, Replacement = 2, Formatting = 3 }
+/// <summary>
+/// Character formatting a formatting suggestion proposes (Specification V8
+/// s8.B.b.iv.2). None marks an ordinary text suggestion.
+/// </summary>
+public enum WriteSuggestionFormat { None = 0, Bold = 1, Italic = 2, Underline = 3, StrikeThrough = 4 }
 /// <summary>
 /// Review states of a user suggestion (Specification V8 s8.B.b.iv.3).
 /// </summary>

@@ -340,7 +340,11 @@ public sealed class WriteDocumentSession
         foreach (var change in copy.AiChanges)
             if (change.BlockId is { } blockId && blockIdMap.TryGetValue(blockId, out var mappedChange)) change.BlockId = mappedChange;
         foreach (var suggestion in copy.Suggestions)
+        {
             if (blockIdMap.TryGetValue(suggestion.BlockId, out var mappedSuggestion)) suggestion.BlockId = mappedSuggestion;
+            if (suggestion.EndBlockId is { } endBlockId && blockIdMap.TryGetValue(endBlockId, out var mappedEnd))
+                suggestion.EndBlockId = mappedEnd;
+        }
         return copy;
     }
 

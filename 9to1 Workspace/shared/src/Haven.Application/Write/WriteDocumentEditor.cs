@@ -155,6 +155,8 @@ public sealed partial class WriteDocumentEditor
 
     public void ToggleCharacter(WriteCharacterFormat format)
     {
+        if (Mode == WriteEditingMode.View) return;
+        if (Mode == WriteEditingMode.Suggest) { ProposeToggleCharacter(format); return; }
         if (HasDocumentSelection)
         {
             var current = SelectedRuns().ToArray();
@@ -188,6 +190,7 @@ public sealed partial class WriteDocumentEditor
 
     public void ToggleSelectionCharacter(WriteCharacterFormat format)
     {
+        if (Mode == WriteEditingMode.Suggest) { ProposeToggleCharacter(format); return; }
         if (HasDocumentSelection || !HasSelection) { ToggleCharacter(format); return; }
         if (SelectedBlock is not { } block || !TryActiveRun(out var run)) return;
         // Decide from the whole range before splitting, so mixed marks enable

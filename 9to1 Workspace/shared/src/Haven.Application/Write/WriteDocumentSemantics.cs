@@ -28,6 +28,20 @@ public enum WriteDocumentView
 }
 
 /// <summary>
+/// Exactness of a suggestion's anchor against current document content
+/// (Specification V8 s8.B.b.iv.3, iv.5). Exact anchors may be accepted;
+/// Stale anchors were changed by intervening edits; missing blocks are
+/// unresolved and recoverable by refresh or explicit reattachment.
+/// </summary>
+public enum WriteSuggestionAnchorState
+{
+    Exact = 0,
+    Stale = 1,
+    MissingAnchorBlock = 2,
+    MissingEndBlock = 3
+}
+
+/// <summary>
 /// Relative placement for authored-section creation and movement
 /// (Specification V8 s8.B.b.ii.2-ii.3).
 /// </summary>

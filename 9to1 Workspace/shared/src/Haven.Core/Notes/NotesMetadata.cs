@@ -334,6 +334,26 @@ public sealed class WriteSuggestion
     public int StartOffset { get; set; }
     /// <summary>Gets or sets the exclusive end offset of the anchored range.</summary>
     public int EndOffset { get; set; }
+    /// <summary>
+    /// Gets or sets the block in which the range ends, for proposals spanning
+    /// multiple blocks. Null (or equal to <see cref="BlockId"/>) means the
+    /// range ends in <see cref="BlockId"/> at <see cref="EndOffset"/>.
+    /// </summary>
+    public Guid? EndBlockId { get; set; }
+    /// <summary>
+    /// Gets or sets the character formatting proposed by a formatting
+    /// suggestion, or None for a text suggestion.
+    /// </summary>
+    public WriteSuggestionFormat Format { get; set; }
+    /// <summary>
+    /// Gets or sets the formatting value captured across the anchored range
+    /// when the range was uniform; null when the range was mixed.
+    /// </summary>
+    public bool? OriginalFormatEnabled { get; set; }
+    /// <summary>
+    /// Gets or sets the proposed formatting value for a formatting suggestion.
+    /// </summary>
+    public bool ProposedFormatEnabled { get; set; }
     /// <summary>Gets or sets the exact text currently at the anchored range.</summary>
     public string OriginalText { get; set; } = string.Empty;
     /// <summary>Gets or sets the proposed replacement text (empty for a deletion).</summary>
