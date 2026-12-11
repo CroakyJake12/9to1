@@ -173,6 +173,36 @@ public sealed class CardProductionOwnerTests : IDisposable
     }
 
 
+
+    [Fact]
+    public async Task Catalogue_native_json_export_import_roundtrips_losslessly()
+    {
+        var store = new CardFileCanonicalStore(_directory);
+        var set = await SeedSetAsync(store);
+        var catalogue = new CardFileSetCatalogue(_directory);
+        var json = await catalogue.ExportSetJsonAsync(set.SetId, default);
+        Assert.Contains("SchemaVersion", json, StringComparison.Ordinal);
+        var csv = await catalogue.ExportSetCsvAsync(set.SetId, default);
+        Assert.Contains("Mens rea", csv, StringComparison.Ordinal);
+        Assert.Contains("loses rich formatting", csv, StringComparison.Ordinal);
+
+        var otherDirectory = Path.Combine(Path.GetTempPath(), "cards-import-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var imported = await new CardFileSetCatalogue(otherDirectory).ImportSetJsonAsync(json, default);
+            Assert.NotEqual(set.SetId, imported.SetId);
+            Assert.Equal(set.Title, imported.Title);
+            Assert.Equal(set.Cards.Select(card => card.CardId).OrderBy(id => id),
+                imported.Cards.Select(card => card.CardId).OrderBy(id => id));
+            Assert.Equal("Mens rea", imported.Cards[0].Front.SearchText);
+        }
+        finally
+        {
+            if (Directory.Exists(otherDirectory)) Directory.Delete(otherDirectory, recursive: true);
+        }
+    }
+
+
     [Fact]
     public async Task Production_review_session_prepares_rates_advances_and_shows_history()
     {

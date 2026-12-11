@@ -19,6 +19,12 @@
         <Text text="Trash" accessible-name="Set trash heading" />
         <Input Type="Select" id="decks-trash-sets" ItemsSource="{Binding TrashLabels}" SelectedIndex="{Binding SelectedTrashIndex, mode=TwoWay, type=int}" accessible-name="Choose a trashed set" Interactive="{Binding CanRestoreSet}" />
         <Button id="decks-restore" action="9to1.Decks.RestoreSet" content="Restore set" accessible-name="Restore the selected trashed set with its identity" Interactive="{Binding CanRestoreSet}" />
+        <Input Type="Text" id="decks-transfer" text="{Binding TransferText, Mode=TwoWay}" accessible-name="Set transfer text for native JSON export and import" PlaceholderText="Native JSON export/import text" />
+        <Container Type="Wrap" Orientation="Horizontal" CellGap="8">
+          <Button id="decks-export-json" action="9to1.Decks.ExportJson" content="Export native JSON" accessible-name="Export the selected set as native editable JSON" Interactive="{Binding CanTransfer}" />
+          <Button id="decks-export-csv" action="9to1.Decks.ExportCsv" content="Export CSV" accessible-name="Export the selected set as CSV front and back text" Interactive="{Binding CanTransfer}" />
+          <Button id="decks-import-json" action="9to1.Decks.ImportJson" content="Import native JSON" accessible-name="Import a set from native JSON in the transfer box" Interactive="{Binding CanImport}" />
+        </Container>
       </Container>
     </Container>
     <Text Row="2" text="{Binding Status}" accessible-name="Decks status" />

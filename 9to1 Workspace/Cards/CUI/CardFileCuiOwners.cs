@@ -174,6 +174,12 @@ public interface ICardCuiSetCatalogue
     Task<bool> MoveSetToTrashAsync(Guid setId, CancellationToken cancellationToken);
     Task<IReadOnlyList<CardSetSummary>> ListTrashAsync(CancellationToken cancellationToken);
     Task<bool> RestoreSetAsync(Guid setId, CancellationToken cancellationToken);
+    /// <summary>s8.B.f.vii.2-3 native editable JSON export (lossless).</summary>
+    Task<string> ExportSetJsonAsync(Guid setId, CancellationToken cancellationToken);
+    /// <summary>Lossy CSV of front/back search text with an explicit loss note.</summary>
+    Task<string> ExportSetCsvAsync(Guid setId, CancellationToken cancellationToken);
+    /// <summary>Native JSON import into a new SetID (card identities retained).</summary>
+    Task<CardSet> ImportSetJsonAsync(string json, CancellationToken cancellationToken);
 }
 
 /// <summary>File-backed catalogue over the same directory as
@@ -248,6 +254,39 @@ public sealed class CardFileSetCatalogue(string directory) : ICardCuiSetCatalogu
         Directory.CreateDirectory(TrashDirectory);
         File.Move(source, TrashPath(setId), overwrite: false);
         return Task.FromResult(true);
+    }
+
+    public async Task<string> ExportSetJsonAsync(Guid setId, CancellationToken cancellationToken)
+    {
+        var set = JsonSerializer.Deserialize<CardSet>(
+            await File.ReadAllTextAsync(SetPath(setId), cancellationToken).ConfigureAwait(false), Json)
+            ?? throw new CardOperationException(CardFailureCode.CardNotFound, "The set to export was not found.");
+        return CardSetOperations.ExportJson(set);
+    }
+
+    public async Task<string> ExportSetCsvAsync(Guid setId, CancellationToken cancellationToken)
+    {
+        var set = JsonSerializer.Deserialize<CardSet>(
+            await File.ReadAllTextAsync(SetPath(setId), cancellationToken).ConfigureAwait(false), Json)
+            ?? throw new CardOperationException(CardFailureCode.CardNotFound, "The set to export was not found.");
+        static string Escape(string value) =>
+            value.Contains(',') || value.Contains('"') || value.Contains('\n')
+                ? "\"" + value.Replace("\"", "\"\"") + "\"" : value;
+        var lines = new List<string>
+        {
+            "# CSV export loses rich formatting, assets and review history; use Native JSON for an editable copy.",
+            "Front,Back"
+        };
+        lines.AddRange(set.Cards.Where(card => !card.IsDeleted)
+            .Select(card => $"{Escape(card.Front.SearchText)},{Escape(card.Back.SearchText)}"));
+        return string.Join("\n", lines);
+    }
+
+    public async Task<CardSet> ImportSetJsonAsync(string json, CancellationToken cancellationToken)
+    {
+        var imported = CardSetOperations.ImportJson(json);
+        var fresh = imported with { SetId = Guid.NewGuid(), ArtifactId = Guid.NewGuid() };
+        return await _store.CreateSetAsync(fresh, cancellationToken).ConfigureAwait(false);
     }
 
     public Task<bool> RestoreSetAsync(Guid setId, CancellationToken cancellationToken)

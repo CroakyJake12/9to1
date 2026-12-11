@@ -43,6 +43,9 @@ public sealed class DecksCuiWorkspace(
     public bool CanDuplicateSet => CanOpenSet;
     public bool CanTrashSet => CanOpenSet;
     public bool CanRestoreSet => !_busy && SelectedTrashIndex >= 0 && SelectedTrashIndex < _trash.Count;
+    public string TransferText { get; private set; } = string.Empty;
+    public bool CanTransfer => !_busy && SelectedSetIndex >= 0 && SelectedSetIndex < _sets.Count;
+    public bool CanImport => !_busy && !string.IsNullOrWhiteSpace(TransferText);
 
     public static CuiDocument LoadDocument()
     {
@@ -73,6 +76,7 @@ public sealed class DecksCuiWorkspace(
             "CanDuplicateSet" => CanDuplicateSet,
             "CanTrashSet" => CanTrashSet,
             "CanRestoreSet" => CanRestoreSet,
+            "TransferText" => TransferText, "CanTransfer" => CanTransfer, "CanImport" => CanImport,
             _ => null
         };
         return value is not null;
@@ -85,6 +89,10 @@ public sealed class DecksCuiWorkspace(
         {
             case "NewSetName" when value is string name:
                 _newSetName = name;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+                return true;
+            case "TransferText" when value is string text:
+                TransferText = text;
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
                 return true;
             case "SelectedSetIndex" when value is int index && index >= 0 && index < _sets.Count:
@@ -108,6 +116,9 @@ public sealed class DecksCuiWorkspace(
         "9to1.Decks.DuplicateSet" => CanDuplicateSet,
         "9to1.Decks.TrashSet" => CanTrashSet,
         "9to1.Decks.RestoreSet" => CanRestoreSet,
+        "9to1.Decks.ExportJson" => CanTransfer,
+        "9to1.Decks.ExportCsv" => CanTransfer,
+        "9to1.Decks.ImportJson" => CanImport,
         _ => false
     };
 
@@ -160,6 +171,22 @@ public sealed class DecksCuiWorkspace(
                             .ConfigureAwait(false);
                         await RefreshAsync(cancellationToken).ConfigureAwait(false);
                         _status = $"Moved “{title}” to trash. Restore keeps its identity.";
+                        break;
+                    }
+                    case "9to1.Decks.ExportJson":
+                        TransferText = await catalogue.ExportSetJsonAsync(_sets[SelectedSetIndex].SetId, cancellationToken).ConfigureAwait(false);
+                        _status = "Native JSON export ready in the transfer box (editable, lossless).";
+                        break;
+                    case "9to1.Decks.ExportCsv":
+                        TransferText = await catalogue.ExportSetCsvAsync(_sets[SelectedSetIndex].SetId, cancellationToken).ConfigureAwait(false);
+                        _status = "CSV export ready in the transfer box (rich formatting is lost; see its header note).";
+                        break;
+                    case "9to1.Decks.ImportJson":
+                    {
+                        var imported = await catalogue.ImportSetJsonAsync(TransferText, cancellationToken).ConfigureAwait(false);
+                        await RefreshAsync(cancellationToken).ConfigureAwait(false);
+                        SelectedSetIndex = IndexOf(imported.SetId);
+                        _status = $"Imported \u201c{imported.Title}\u201d as a new set.";
                         break;
                     }
                     case "9to1.Decks.RestoreSet":
