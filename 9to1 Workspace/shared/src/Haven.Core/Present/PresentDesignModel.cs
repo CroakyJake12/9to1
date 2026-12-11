@@ -300,6 +300,120 @@ public sealed class PresentTransition
     }
 }
 
+
+/// <summary>s8.B.c.v Actions graph node kinds. Transitions are the simple
+/// editor view of the Crossfade/NavigationRequest region owned per slide.</summary>
+public enum PresentActionNodeKind
+{
+    SlideEntry = 0,
+    NavigationRequest = 1,
+    Crossfade = 2,
+    Sequence = 3,
+    Wait = 4,
+    AdvanceToSlide = 5,
+    ChangeProperty = 6,
+    MediaStart = 7,
+    MediaStop = 8
+}
+
+public sealed class PresentActionNode
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public PresentActionNodeKind Kind { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public Guid? TargetSlideId { get; set; }
+    public Guid? TargetElementId { get; set; }
+    public string PropertyName { get; set; } = string.Empty;
+    public double DurationSeconds { get; set; }
+    public PresentEasingKind Easing { get; set; } = PresentEasingKind.EaseInOut;
+    public double X { get; set; }
+    public double Y { get; set; }
+    /// <summary>Set only for nodes generated from a slide transition (iv.2).</summary>
+    public Guid? OwnerSlideId { get; set; }
+
+    public void Normalize()
+    {
+        if (Id == Guid.Empty) Id = Guid.NewGuid();
+        Name ??= string.Empty;
+        PropertyName ??= string.Empty;
+        DurationSeconds = double.IsFinite(DurationSeconds) ? Math.Clamp(DurationSeconds, 0, 120) : 0;
+        X = double.IsFinite(X) ? X : 0;
+        Y = double.IsFinite(Y) ? Y : 0;
+    }
+}
+
+public sealed class PresentActionEdge
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid FromNodeId { get; set; }
+    public string FromPort { get; set; } = string.Empty;
+    public Guid ToNodeId { get; set; }
+    public string ToPort { get; set; } = string.Empty;
+
+    public void Normalize()
+    {
+        if (Id == Guid.Empty) Id = Guid.NewGuid();
+        FromPort ??= string.Empty;
+        ToPort ??= string.Empty;
+    }
+}
+
+public sealed class PresentActionGraph
+{
+    public List<PresentActionNode> Nodes { get; set; } = [];
+    public List<PresentActionEdge> Edges { get; set; } = [];
+    public long Revision { get; set; } = 1;
+
+    public void Normalize()
+    {
+        Nodes ??= [];
+        Edges ??= [];
+        foreach (var node in Nodes) node?.Normalize();
+        foreach (var edge in Edges) edge?.Normalize();
+        Nodes.RemoveAll(node => node is null);
+        Edges.RemoveAll(edge => edge is null);
+        var nodeIds = Nodes.Select(node => node.Id).ToHashSet();
+        Edges.RemoveAll(edge => !nodeIds.Contains(edge.FromNodeId) || !nodeIds.Contains(edge.ToNodeId));
+        if (Revision < 1) Revision = 1;
+    }
+}
+
+/// <summary>Typed port compatibility for the Actions graph (v.4).</summary>
+public static class PresentActionPorts
+{
+    public static IReadOnlyList<string> Inputs(PresentActionNodeKind kind) => kind switch
+    {
+        PresentActionNodeKind.SlideEntry => [],
+        PresentActionNodeKind.NavigationRequest => ["event"],
+        PresentActionNodeKind.Crossfade => ["navigation", "event"],
+        _ => ["event", "completion", "navigation"]
+    };
+
+    public static IReadOnlyList<string> Outputs(PresentActionNodeKind kind) => kind switch
+    {
+        PresentActionNodeKind.SlideEntry => ["event"],
+        PresentActionNodeKind.NavigationRequest => ["navigation"],
+        _ => ["completion"]
+    };
+
+    public static bool Compatible(PresentActionNodeKind from, string fromPort,
+        PresentActionNodeKind to, string toPort) =>
+        Outputs(from).Contains(fromPort) && Inputs(to).Contains(toPort);
+
+    public static (string FromPort, string ToPort)? FirstCompatible(
+        PresentActionNodeKind from, PresentActionNodeKind to)
+    {
+        foreach (var output in Outputs(from))
+        foreach (var input in Inputs(to))
+            if (output == input || output == "event" && input == "navigation" || output == "navigation" && input == "event")
+                return (output, input);
+        // Event/completion chain: entry flows into completion inputs.
+        if (Outputs(from).Contains("event") && Inputs(to).Count > 0) return ("event", Inputs(to)[0]);
+        if (Outputs(from).Contains("navigation") && Inputs(to).Count > 0) return ("navigation", Inputs(to)[0]);
+        return null;
+    }
+}
+
 public sealed class PresentAnimationCue
 {
     public Guid Id { get; set; } = Guid.NewGuid();

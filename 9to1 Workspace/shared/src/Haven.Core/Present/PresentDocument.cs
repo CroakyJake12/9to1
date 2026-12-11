@@ -32,6 +32,8 @@ public sealed class PresentDocument
     public PresentSlideSize SlideSize { get; set; } = PresentSlideSize.Widescreen();
     public PresentTheme Theme { get; set; } = new();
     public List<PresentLayoutDefinition> Layouts { get; set; } = [];
+    /// <summary>Unified Actions graph (s8.B.c.v); empty in older files.</summary>
+    public PresentActionGraph Actions { get; set; } = new();
     /// <summary>Masters (s8.B.c.ii.4); empty in older files until Normalize
     /// assigns the default master to every layout.</summary>
     public List<PresentMasterDefinition> Masters { get; set; } = [];
@@ -71,6 +73,7 @@ public sealed class PresentDocument
         Masters ??= [];
         Sections ??= [];
         Slides ??= [];
+        Actions ??= new PresentActionGraph();
         Recovery ??= new PresentRecoveryState();
         Metadata ??= new Dictionary<string, string>(StringComparer.Ordinal);
         SlideSize.Normalize();
@@ -82,6 +85,7 @@ public sealed class PresentDocument
             Layouts.Add(PresentLayoutDefinition.CreateBlank());
         }
         foreach (var layout in Layouts) layout?.Normalize();
+        Actions.Normalize();
         foreach (var master in Masters) master?.Normalize();
         DeduplicateIdentities(Masters, master => master!.Id, (master, id) => master!.Id = id, "9to1-present-master");
         if (Masters.Count == 0)

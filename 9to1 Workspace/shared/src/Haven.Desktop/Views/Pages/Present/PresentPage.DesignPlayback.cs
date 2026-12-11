@@ -25,6 +25,13 @@ public sealed partial class PresentPage
         _route.TransitionPreviewStopRequested += OnTransitionPreviewStopRequested;
         _route.MasterBackgroundRequested += OnMasterBackgroundRequested;
         _route.MasterPlaceholderRequested += OnMasterPlaceholderRequested;
+        _route.ActionNodeAddRequested += OnActionNodeAddRequested;
+        _route.ActionConnectRequested += OnActionConnectRequested;
+        _route.ActionNodeDeleteRequested += OnActionNodeDeleteRequested;
+        _route.ActionNodeDurationRequested += OnActionNodeDurationRequested;
+        _route.ActionNodeTargetSlideRequested += OnActionNodeTargetSlideRequested;
+        _route.BuildTransitionActionsRequested += OnBuildTransitionActionsRequested;
+        _route.ActionsPreviewRequested += OnActionsPreviewRequested;
         InitializePresenterPlayback();
     }
 
@@ -47,6 +54,13 @@ public sealed partial class PresentPage
         _route.TransitionPreviewStopRequested -= OnTransitionPreviewStopRequested;
         _route.MasterBackgroundRequested -= OnMasterBackgroundRequested;
         _route.MasterPlaceholderRequested -= OnMasterPlaceholderRequested;
+        _route.ActionNodeAddRequested -= OnActionNodeAddRequested;
+        _route.ActionConnectRequested -= OnActionConnectRequested;
+        _route.ActionNodeDeleteRequested -= OnActionNodeDeleteRequested;
+        _route.ActionNodeDurationRequested -= OnActionNodeDurationRequested;
+        _route.ActionNodeTargetSlideRequested -= OnActionNodeTargetSlideRequested;
+        _route.BuildTransitionActionsRequested -= OnBuildTransitionActionsRequested;
+        _route.ActionsPreviewRequested -= OnActionsPreviewRequested;
         StopTransitionPreview();
         DisposePresenterPlayback();
     }
@@ -88,6 +102,65 @@ public sealed partial class PresentPage
         PublishOriginalPresentSource(() => _route.SetPresenterVisible(false));
     }
 
+
+
+    private void OnActionNodeAddRequested(string kindName) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null) return;
+        if (Enum.TryParse<PresentActionNodeKind>(kindName, out var kind))
+            _editor.AddActionNode(kind);
+    });
+
+    private void OnActionConnectRequested(Guid fromNodeId, Guid toNodeId) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null) return;
+        if (!_editor.ConnectActions(fromNodeId, toNodeId))
+            PublishOriginalPresentSource(() => _route.SetStatus("Those action nodes cannot connect: their typed ports are incompatible or already connected."));
+    });
+
+    private void OnActionNodeDeleteRequested(Guid nodeId) => RunOriginalPresentEvent(() =>
+    {
+        _editor?.DeleteActionNodes([nodeId]);
+    });
+
+    private void OnActionNodeDurationRequested(Guid nodeId, double durationSeconds) => RunOriginalPresentEvent(() =>
+    {
+        _editor?.SetActionNodeDuration(nodeId, durationSeconds);
+    });
+
+    private void OnActionNodeTargetSlideRequested(Guid nodeId, Guid? slideId) => RunOriginalPresentEvent(() =>
+    {
+        _editor?.SetActionNodeTargetSlide(nodeId, slideId);
+    });
+
+    private void OnBuildTransitionActionsRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null) return;
+        var changed = _editor.BuildTransitionActions();
+        PublishOriginalPresentSource(() => _route.SetStatus(changed == 0
+            ? "Transition actions are already built and in sync."
+            : $"Built {changed} transition action node(s)/connection(s)."));
+    });
+
+    // v.7: preview is isolated — it reads the authored graph and reports its
+    // log without mutating the document or any audience session.
+    private void OnActionsPreviewRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null || Document is null) return;
+        var diagnostics = _editor.ValidateActions();
+        var errors = diagnostics.Where(diagnostic => diagnostic.IsError).ToArray();
+        if (errors.Length > 0)
+        {
+            PublishOriginalPresentSource(() => _route.SetActionsPreviewLog(
+                errors.Select(diagnostic => $"Cannot preview: [{diagnostic.Code}] {diagnostic.Message}").ToArray()));
+            return;
+        }
+        var result = PresentActionsPreview.Run(Document.Actions, Document);
+        var lines = result.Entries.Select(entry =>
+            $"{entry.ElapsedSeconds:0.##}s · {entry.Name} ({entry.Kind}) — {entry.Outcome}: {entry.Message}").ToList();
+        lines.Add($"Navigation advances: {result.NavigationAdvances} · total {result.TotalSeconds:0.##}s{(result.BudgetExceeded ? " · BUDGET EXCEEDED" : string.Empty)}");
+        PublishOriginalPresentSource(() => _route.SetActionsPreviewLog(lines));
+    });
 
     private void OnMasterBackgroundRequested(Guid masterId, string color) => RunOriginalPresentEvent(() =>
     {

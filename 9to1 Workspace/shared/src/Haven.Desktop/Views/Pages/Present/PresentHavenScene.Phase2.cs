@@ -40,6 +40,13 @@ internal sealed partial class PresentHavenScene
     // s8.B.c.ii.8 Layers visibility/lock for the named object.
     public event Action<Guid, bool>? ElementVisibilityRequested;
     public event Action<Guid, bool>? ElementLockRequested;
+    public event Action<string>? ActionNodeAddRequested;
+    public event Action<Guid, Guid>? ActionConnectRequested;
+    public event Action<Guid>? ActionNodeDeleteRequested;
+    public event Action<Guid, double>? ActionNodeDurationRequested;
+    public event Action<Guid, Guid?>? ActionNodeTargetSlideRequested;
+    public event EventHandler? BuildTransitionActionsRequested;
+    public event EventHandler? ActionsPreviewRequested;
     public event EventHandler? BringFrontRequested;
     public event EventHandler? SendBackRequested;
     public event EventHandler? BoldRequested;
@@ -289,6 +296,7 @@ internal sealed partial class PresentHavenScene
         if (selectedElements.Length == 1 && selectedElements[0].Kind is PresentElementKind.Text or PresentElementKind.Shape)
             UnderlineButton.SetState(HavenElementState.Selected, selectedElements[0].TextStyle.Underline);
         RefreshStatisticsPanel();
+        RefreshActionsPanel(document);
         _notesSlideNumber = slideIndex + 1;
         UpdateNotesHeading();
         UpdateSelectionStatus(selectedElements.Length, selectedElements.Length == 1 ? selectedElements[0].Kind.ToString() : null);

@@ -75,6 +75,7 @@ public sealed partial class PresentEditor
             slide.Transition.DurationSeconds = duration;
             slide.Transition.Easing = easing;
             slide.Transition.Direction = direction;
+            SyncTransitionOwnedNodes(slide);
         });
         return true;
     }

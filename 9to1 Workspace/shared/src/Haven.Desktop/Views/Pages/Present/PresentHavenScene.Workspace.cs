@@ -107,6 +107,17 @@ internal sealed partial class PresentHavenScene
     public HavenText VersionsText { get; private set; } = null!;
     public Container VersionsPanel { get; private set; } = null!;
     private string _statisticsScope = "All slides";
+    public Container ActionsPanel { get; private set; } = null!;
+    public HavenText ActionsDiagnosticsText { get; private set; } = null!;
+    public HavenText ActionsPreviewText { get; private set; } = null!;
+    private Container? _actionNodesContainer;
+    private Select? _actionFromSelect;
+    private Select? _actionToSelect;
+    private Select? _actionTargetSlideSelect;
+    private Input? _actionDurationInput;
+    private Guid? _selectedActionNodeId;
+    private Guid[] _actionNodeIds = [];
+    private Guid[] _actionSlideIds = [];
     private bool _statisticsExcludeHidden = true;
     private double _statisticsWpm = 130;
     private string _positionBase = string.Empty;
@@ -446,6 +457,7 @@ internal sealed partial class PresentHavenScene
 
         BuildStatisticsPanel();
         BuildHelpAndVersionsPanels();
+        BuildActionsPanel();
 
         // The presenter host was built into the legacy EditorHost, which the
         // Atlas workspace collapses; a Visible child of a Collapsed parent
@@ -925,6 +937,7 @@ internal sealed partial class PresentHavenScene
         new PopupMenuItem(_inspectorVisible ? "Close Properties" : "Properties", () => SetInspectorVisible(!_inspectorVisible)),
         new PopupMenuItem("Design, transitions and animations", ToggleAdvancedPanel),
         new PopupMenuItem("Text statistics", () => SetStatisticsVisible(StatisticsPanel.GetValue<HavenVisibility>(HavenProperties.Visibility) != HavenVisibility.Visible)),
+        new PopupMenuItem("Actions graph", () => SetActionsVisible(ActionsPanel.GetValue<HavenVisibility>(HavenProperties.Visibility) != HavenVisibility.Visible)),
         new PopupMenuItem("Fit to window", () => ApplyViewScale(1d)),
         new PopupMenuItem("Presentation library", () => ReturnToLibraryRequested?.Invoke(this, EventArgs.Empty))
     ]);
@@ -1175,6 +1188,171 @@ internal sealed partial class PresentHavenScene
         panel.SetValue(HavenProperties.ZIndex, zIndex);
         panel.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
         return panel;
+    }
+
+
+    // s8.B.c.v Actions workspace: catalogue, node selection, typed connect,
+    // inspector, diagnostics and isolated preview. Opening/selecting never
+    // executes an action; Preview runs the snapshot runner only.
+    private void BuildActionsPanel()
+    {
+        ActionsPanel = OverlayPanel("Present.ActionsPanel", 210);
+        ActionsPanel.SetValue(HavenProperties.Width, HavenLength.Px(360));
+        var heading = new Container { Name = "Present.Actions.Header", Layout = HavenLayout.Grid, Columns = "1fr Auto", Rows = "Auto" };
+        var title = new HavenText("Actions") { Level = TextLevel.H4 };
+        title.SetValue(HavenProperties.FontSize, 15d);
+        title.SetValue(HavenProperties.FontWeight, 650);
+        heading.Add(title);
+        var close = ActionButton("Present.Actions.Close", "X", ButtonVariant.Ghost, () => SetActionsVisible(false));
+        close.Accessibility.AccessibleName = "Close Actions";
+        close.SetValue(HavenProperties.Column, 1);
+        heading.Add(close);
+        ActionsPanel.Add(heading);
+        var info = new HavenText { Name = "Present.Actions.Info", Level = TextLevel.Caption };
+        info.SetValue(HavenProperties.Foreground, "TextSecondary");
+        ActionsPanel.Add(info);
+        ActionsPanel.SetValue(HavenProperties.Name, "Present.ActionsPanel");
+        var catalogue = ActionButton("Present.Actions.Add", "Add action…", ButtonVariant.Secondary, ShowActionCatalogue);
+        catalogue.Accessibility.AccessibleName = "Add action node";
+        ActionsPanel.Add(catalogue);
+        var buildTransitions = ActionButton("Present.Actions.BuildTransitions", "Build transition actions", ButtonVariant.Secondary,
+            () => BuildTransitionActionsRequested?.Invoke(this, EventArgs.Empty));
+        buildTransitions.Accessibility.AccessibleName = "Build transition-owned action nodes from slide transitions";
+        ActionsPanel.Add(buildTransitions);
+        _actionNodesContainer = new Container { Name = "Present.Actions.Nodes", Layout = HavenLayout.Wrap };
+        _actionNodesContainer.SetValue(HavenProperties.Gap, HavenLength.Px(4));
+        ActionsPanel.Add(_actionNodesContainer);
+        _actionDurationInput = new Input { Name = "Present.Actions.Duration", Placeholder = "Duration (s)" };
+        _actionDurationInput.Accessibility.AccessibleName = "Selected action duration in seconds";
+        _actionDurationInput.Invalidated += (_, _) =>
+        {
+            if (_suppressChanges) return;
+            if (_selectedActionNodeId is { } nodeId
+                && double.TryParse((_actionDurationInput.Text ?? string.Empty).Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var seconds)
+                && double.IsFinite(seconds) && seconds >= 0 && seconds <= 120)
+                ActionNodeDurationRequested?.Invoke(nodeId, seconds);
+            else if (_selectedActionNodeId is not null)
+                SetStatus("Action duration must be a finite number from 0 to 120 seconds. Your entry is kept.");
+        };
+        ActionsPanel.Add(_actionDurationInput);
+        _actionTargetSlideSelect = new Select { Name = "Present.Actions.TargetSlide" };
+        _actionTargetSlideSelect.Accessibility.AccessibleName = "Selected action target slide";
+        _actionTargetSlideSelect.SelectionChanged += (_, _) =>
+        {
+            if (_suppressChanges) return;
+            if (_selectedActionNodeId is { } nodeId && _actionTargetSlideSelect.SelectedIndex >= 0
+                && _actionTargetSlideSelect.SelectedIndex < _actionSlideIds.Length)
+                ActionNodeTargetSlideRequested?.Invoke(nodeId, _actionSlideIds[_actionTargetSlideSelect.SelectedIndex]);
+        };
+        ActionsPanel.Add(_actionTargetSlideSelect);
+        ActionsPanel.Add(ActionButton("Present.Actions.DeleteNode", "Delete selected action", ButtonVariant.Ghost, () =>
+        {
+            if (_selectedActionNodeId is { } nodeId) ActionNodeDeleteRequested?.Invoke(nodeId);
+        }));
+        var connectRow = new Container { Name = "Present.Actions.ConnectRow", Layout = HavenLayout.Wrap };
+        connectRow.SetValue(HavenProperties.Gap, HavenLength.Px(4));
+        _actionFromSelect = new Select { Name = "Present.Actions.From" };
+        _actionFromSelect.Accessibility.AccessibleName = "Connect from node";
+        _actionToSelect = new Select { Name = "Present.Actions.To" };
+        _actionToSelect.Accessibility.AccessibleName = "Connect to node";
+        connectRow.Add(_actionFromSelect);
+        connectRow.Add(_actionToSelect);
+        connectRow.Add(ActionButton("Present.Actions.Connect", "Connect", ButtonVariant.Secondary, () =>
+        {
+            if (_actionFromSelect.SelectedIndex >= 0 && _actionToSelect.SelectedIndex >= 0
+                && _actionFromSelect.SelectedIndex < _actionNodeIds.Length
+                && _actionToSelect.SelectedIndex < _actionNodeIds.Length)
+                ActionConnectRequested?.Invoke(_actionNodeIds[_actionFromSelect.SelectedIndex], _actionNodeIds[_actionToSelect.SelectedIndex]);
+        }));
+        ActionsPanel.Add(connectRow);
+        ActionsDiagnosticsText = new HavenText { Name = "Present.Actions.Diagnostics", Level = TextLevel.Caption };
+        ActionsPanel.Add(ActionsDiagnosticsText);
+        var previewRow = new Container { Name = "Present.Actions.PreviewRow", Layout = HavenLayout.Wrap };
+        previewRow.SetValue(HavenProperties.Gap, HavenLength.Px(4));
+        previewRow.Add(ActionButton("Present.Actions.Preview", "Preview", ButtonVariant.Primary,
+            () => ActionsPreviewRequested?.Invoke(this, EventArgs.Empty)));
+        previewRow.Add(ActionButton("Present.Actions.ResetPreview", "Reset preview", ButtonVariant.Ghost,
+            () => ActionsPreviewText.Content = "No preview run yet."));
+        ActionsPanel.Add(previewRow);
+        ActionsPreviewText = new HavenText("No preview run yet.") { Name = "Present.Actions.PreviewLog", Level = TextLevel.Caption };
+        ActionsPanel.Add(ActionsPreviewText);
+        CanvasOverlay.Add(ActionsPanel);
+    }
+
+    private void ShowActionCatalogue()
+    {
+        var anchor = ActionsPanel.DescendantsAndSelf().OfType<HavenButton>()
+            .FirstOrDefault(button => button.Name == "Present.Actions.Add");
+        if (anchor is null) return;
+        var items = Enum.GetValues<PresentActionNodeKind>().Select(kind =>
+        {
+            var captured = kind;
+            return new PopupMenuItem(captured.ToString(), () => ActionNodeAddRequested?.Invoke(captured.ToString()));
+        }).ToArray();
+        ShowWorkspacePopup(anchor, "Add action", items);
+    }
+
+    public void SetActionsVisible(bool visible)
+    {
+        if (ActionsPanel is null) return;
+        ActionsPanel.SetValue(HavenProperties.Visibility, visible ? HavenVisibility.Visible : HavenVisibility.Collapsed);
+        if (visible) RefreshActionsPanel(StatisticsDocument);
+    }
+
+    public void SetActionsPreviewLog(IReadOnlyList<string> lines)
+    {
+        if (ActionsPreviewText is null) return;
+        ActionsPreviewText.Content = lines.Count == 0 ? "No preview run yet." : string.Join("\n", lines);
+    }
+
+    private void RefreshActionsPanel(PresentDocument? document)
+    {
+        if (_actionNodesContainer is null || document is null) return;
+        document.Normalize();
+        var graph = document.Actions;
+        _actionNodeIds = graph.Nodes.Select(node => node.Id).ToArray();
+        _actionSlideIds = document.Slides.Select(slide => slide.Id).ToArray();
+        foreach (var child in _actionNodesContainer.Children.ToArray()) _actionNodesContainer.Remove(child);
+        foreach (var node in graph.Nodes)
+        {
+            var captured = node;
+            var label = captured.OwnerSlideId is not null ? $"◆ {captured.Name}" : captured.Name;
+            var button = ActionButton($"Present.Actions.Node.{captured.Id:N}", label, ButtonVariant.Ghost, () =>
+            {
+                _selectedActionNodeId = captured.Id;
+                RefreshActionsPanel(document);
+            });
+            button.Accessibility.AccessibleName = $"Action node {captured.Name} ({captured.Kind})";
+            button.SetState(HavenElementState.Selected, _selectedActionNodeId == captured.Id);
+            _actionNodesContainer.Add(button);
+        }
+        var info = ActionsPanel.DescendantsAndSelf().OfType<HavenText>()
+            .FirstOrDefault(text => text.Name == "Present.Actions.Info");
+        if (info is not null)
+            info.Content = $"Graph revision {graph.Revision} · {graph.Nodes.Count} node(s) · {graph.Edges.Count} connection(s). ◆ marks transition-owned nodes.";
+        var nodeNames = graph.Nodes.Select(node => node.Name).ToArray();
+        if (_actionFromSelect is not null) { _actionFromSelect.Items = nodeNames; _actionFromSelect.SelectedIndex = -1; }
+        if (_actionToSelect is not null) { _actionToSelect.Items = nodeNames; _actionToSelect.SelectedIndex = -1; }
+        if (_actionTargetSlideSelect is not null)
+        {
+            _suppressChanges = true;
+            try
+            {
+                _actionTargetSlideSelect.Items = document.Slides
+                    .Select(slide => string.IsNullOrWhiteSpace(slide.Title) ? "Untitled slide" : slide.Title.Trim()).ToArray();
+                var selected = graph.Nodes.FirstOrDefault(node => node.Id == _selectedActionNodeId);
+                _actionTargetSlideSelect.SelectedIndex = selected?.TargetSlideId is { } targetId
+                    ? Array.IndexOf(_actionSlideIds, targetId) : -1;
+                if (_actionDurationInput is not null && selected is not null)
+                    _actionDurationInput.Text = selected.DurationSeconds.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+            }
+            finally { _suppressChanges = false; }
+        }
+        var diagnostics = PresentActionGraphValidator.Validate(graph, document);
+        ActionsDiagnosticsText.Content = diagnostics.Count == 0
+            ? "No diagnostics. Graph is ready to preview."
+            : string.Join("\n", diagnostics.Select(diagnostic =>
+                $"{(diagnostic.IsError ? "Error" : "Warning")} [{diagnostic.Code}] {diagnostic.Message}"));
     }
 
     private void ToggleAdvancedPanel()

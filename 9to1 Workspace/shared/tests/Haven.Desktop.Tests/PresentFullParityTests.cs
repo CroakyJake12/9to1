@@ -360,6 +360,76 @@ public sealed class PresentFullParityTests
         Assert.Equal("#FFF7ED", restored.Masters[0].BackgroundColor);
     }
 
+
+    [Fact]
+    public void Actions_graph_builds_transition_region_validates_and_previews_with_one_navigation()
+    {
+        var document = TwoSlideDeck();
+        var editor = new PresentEditor(document);
+        var first = document.Slides[0];
+        editor.SetSlideTransition(first.Id, PresentTransitionKind.Fade, .5, PresentEasingKind.EaseOut, PresentMotionDirection.None);
+        var changed = editor.BuildTransitionActions();
+        Assert.True(changed >= 2);
+        Assert.Equal(changed, editor.BuildTransitionActions() == 0 ? changed : -1);
+        var owned = document.Actions.Nodes.Where(node => node.OwnerSlideId == first.Id).ToArray();
+        Assert.Equal(2, owned.Length);
+        Assert.Contains(owned, node => node.Kind == PresentActionNodeKind.Crossfade && Math.Abs(node.DurationSeconds - .5) < .001);
+        Assert.DoesNotContain(editor.ValidateActions(), diagnostic => diagnostic.IsError);
+
+        // Transition edits keep the owned Crossfade node in sync.
+        editor.SetSlideTransition(first.Id, PresentTransitionKind.Push, .9, PresentEasingKind.Linear, PresentMotionDirection.Left);
+        var crossfade = document.Actions.Nodes.Single(node => node.Kind == PresentActionNodeKind.Crossfade && node.OwnerSlideId == first.Id);
+        Assert.Equal(.9, crossfade.DurationSeconds, 3);
+        Assert.Equal(PresentEasingKind.Linear, crossfade.Easing);
+
+        var preview = PresentActionsPreview.Run(document.Actions, document);
+        Assert.Equal(1, preview.NavigationAdvances);
+        Assert.False(preview.BudgetExceeded);
+        Assert.Contains(preview.Entries, entry => entry.Kind == PresentActionNodeKind.Crossfade);
+    }
+
+    [Fact]
+    public void Actions_graph_rejects_incompatible_connections_and_flags_unbounded_cycles()
+    {
+        var document = TwoSlideDeck();
+        var editor = new PresentEditor(document);
+        var entry = editor.AddActionNode(PresentActionNodeKind.SlideEntry, "Entry");
+        var wait = editor.AddActionNode(PresentActionNodeKind.Wait, "Wait");
+        var media = editor.AddActionNode(PresentActionNodeKind.MediaStart, "Media");
+        Assert.True(editor.ConnectActions(entry.Id, wait.Id));
+        Assert.True(editor.ConnectActions(wait.Id, media.Id));
+        // MediaStart completion cannot feed SlideEntry (no inputs there).
+        Assert.False(editor.ConnectActions(media.Id, entry.Id));
+        Assert.Contains(editor.ValidateActions(), diagnostic => diagnostic.Code == "MissingInput" && diagnostic.NodeId == media.Id);
+
+        var a = editor.AddActionNode(PresentActionNodeKind.Sequence, "A");
+        var b = editor.AddActionNode(PresentActionNodeKind.Sequence, "B");
+        Assert.True(editor.ConnectActions(a.Id, b.Id));
+        Assert.True(editor.ConnectActions(b.Id, a.Id));
+        Assert.Contains(editor.ValidateActions(), diagnostic => diagnostic.Code == "UnboundedCycle" && diagnostic.IsError);
+    }
+
+    [Fact]
+    public void Actions_preview_suppresses_duplicate_navigation_and_respects_wait_budget()
+    {
+        var document = TwoSlideDeck();
+        var editor = new PresentEditor(document);
+        var entry = editor.AddActionNode(PresentActionNodeKind.SlideEntry, "Entry");
+        var nav1 = editor.AddActionNode(PresentActionNodeKind.NavigationRequest, "Nav 1");
+        var nav2 = editor.AddActionNode(PresentActionNodeKind.NavigationRequest, "Nav 2");
+        var wait = editor.AddActionNode(PresentActionNodeKind.Wait, "Long wait");
+        editor.SetActionNodeDuration(wait.Id, 10);
+        Assert.True(editor.ConnectActions(entry.Id, nav1.Id));
+        Assert.True(editor.ConnectActions(entry.Id, nav2.Id));
+        Assert.True(editor.ConnectActions(nav1.Id, wait.Id));
+        var preview = PresentActionsPreview.Run(document.Actions, document, maxSteps: 100, maxSeconds: 5);
+        Assert.Equal(1, preview.NavigationAdvances);
+        Assert.Contains(preview.Entries, entry2 => entry2.Outcome == "SuppressedDuplicate");
+        Assert.True(preview.BudgetExceeded);
+        // Preview never mutates the authored graph or document.
+        Assert.Equal(4, document.Actions.Nodes.Count);
+    }
+
     private static void Invoke(HavenButton button)
     {
         var input = new HavenKeyInput(HavenKey.Enter, HavenKeyModifiers.None);
