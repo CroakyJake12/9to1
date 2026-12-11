@@ -112,13 +112,13 @@ public sealed partial class DataPage : UserControl, IDisposable
         if (Workbook is null) return true; if (Interlocked.Exchange(ref _saveRunning, 1) != 0) return false;
         try
         {
-            RecalculateWorkbook(); if (_formulaReport.ChangedCells > 0) _dirty = true; if (!_dirty) { RenderFormulaState(); return true; }
+            RecalculateWorkbook(); if (_formulaReport.ChangedCells > 0) _dirty = true; if (!_dirty) { _route.SetSavingState("Saved locally"); RenderFormulaState(); return true; }
             if (string.IsNullOrWhiteSpace(Workbook.Title)) Workbook.Title = "Untitled workbook";
             var savedWorkbook = Workbook; var savedGeneration = _sharedInkEditGeneration;
             var result = await _repository.SaveAsync(savedWorkbook, reason, cancellationToken); savedWorkbook.Version = result.Version;
             // A real receipt does not make a newer edit clean. Keep its draft for the next save.
             _dirty = !ReferenceEquals(Workbook, savedWorkbook) || savedGeneration != _sharedInkEditGeneration;
-            await RefreshWorkbooksAsync(cancellationToken); _workbookIndex = IndexOfWorkbook(Workbook.Id); RenderCurrent(); _route.SetStatus(_dirty ? "Previous revision saved; newer changes remain unsaved." : $"Saved locally at {result.SavedAt.LocalDateTime:t} · v{result.Version}"); _bus.Fire("Data.Saved"); return !_dirty;
+            await RefreshWorkbooksAsync(cancellationToken); _workbookIndex = IndexOfWorkbook(Workbook.Id); RenderCurrent(); _route.SetSavingState(_dirty ? "Unsaved changes" : "Saved locally"); _route.SetStatus(_dirty ? "Previous revision saved; newer changes remain unsaved." : $"Saved locally at {result.SavedAt.LocalDateTime:t} · v{result.Version}"); _bus.Fire("Data.Saved"); return !_dirty;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception ex) { _route.SetStatus("Couldn’t save this workbook: " + ex.Message); return false; }
@@ -132,7 +132,7 @@ public sealed partial class DataPage : UserControl, IDisposable
         try
         {
             var workbook = await _formats.ImportAsync(sourcePath, cancellationToken); _formulaReport = _formulaEngine.Recalculate(workbook); var result = await _repository.SaveAsync(workbook, "Imported XLSX", cancellationToken); workbook.Version = result.Version;
-            await RefreshWorkbooksAsync(cancellationToken); Workbook = workbook; _workbookIndex = IndexOfWorkbook(workbook.Id); ResetViewState(); _dirty = false; RenderCurrent(); _route.SetStatus($"Imported {Path.GetFileName(sourcePath)} · {_formulaReport.FormulaCells} formula cell(s), {_formulaReport.Issues.Count} calculation issue(s) · formatting/charts remain explicitly unsupported."); _bus.Fire("Data.Workbook.Imported"); return true;
+            await RefreshWorkbooksAsync(cancellationToken); Workbook = workbook; _workbookIndex = IndexOfWorkbook(workbook.Id); ResetViewState(); _dirty = false; RenderCurrent(); _route.SetSavingState("Saved locally"); _route.SetStatus($"Imported {Path.GetFileName(sourcePath)} · {_formulaReport.FormulaCells} formula cell(s), {_formulaReport.Issues.Count} calculation issue(s) · formatting/charts remain explicitly unsupported."); _bus.Fire("Data.Workbook.Imported"); return true;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception ex) { _route.SetStatus("Couldn’t import this workbook: " + ex.Message); return false; }
@@ -213,11 +213,11 @@ public sealed partial class DataPage : UserControl, IDisposable
     private async Task MoveWorkbookAsync(int offset) { if (_workbooks.Count <= 1) return; if (_dirty && !await SaveAsync("Autosave before switching workbook")) return; var next = (_workbookIndex + offset + _workbooks.Count) % _workbooks.Count; await OpenWorkbookAtAsync(next, CancellationToken.None, false); }
     private async Task CreateWorkbookAsync(CancellationToken cancellationToken)
     {
-        if (Workbook is not null && _dirty && !await SaveAsync("Autosave before creating workbook", cancellationToken)) return; var workbook = DataWorkbook.Create("Untitled workbook"); var result = await _repository.SaveAsync(workbook, "Workbook created", cancellationToken); workbook.Version = result.Version; await RefreshWorkbooksAsync(cancellationToken); Workbook = workbook; _workbookIndex = IndexOfWorkbook(workbook.Id); ResetViewState(); RecalculateWorkbook(); _dirty = false; RenderCurrent(); _route.SetStatus("Created a new local workbook."); _bus.Fire("Data.Workbook.Created");
+        if (Workbook is not null && _dirty && !await SaveAsync("Autosave before creating workbook", cancellationToken)) return; var workbook = DataWorkbook.Create("Untitled workbook"); var result = await _repository.SaveAsync(workbook, "Workbook created", cancellationToken); workbook.Version = result.Version; await RefreshWorkbooksAsync(cancellationToken); Workbook = workbook; _workbookIndex = IndexOfWorkbook(workbook.Id); ResetViewState(); RecalculateWorkbook(); _dirty = false; RenderCurrent(); _route.SetSavingState("Saved locally"); _route.SetStatus("Created a new local workbook."); _bus.Fire("Data.Workbook.Created");
     }
     private async Task OpenWorkbookAtAsync(int index, CancellationToken cancellationToken, bool saveBeforeSwitch)
     {
-        if (_workbooks.Count == 0) return; if (saveBeforeSwitch && Workbook is not null && _dirty && !await SaveAsync("Autosave before switching workbook", cancellationToken)) return; index = Math.Clamp(index, 0, _workbooks.Count - 1); var loaded = await _repository.LoadAsync(_workbooks[index].Id, cancellationToken); if (loaded is null) { await RefreshWorkbooksAsync(cancellationToken); _route.SetStatus("That local workbook no longer exists."); return; } loaded.Normalize(); Workbook = loaded; _workbookIndex = index; ResetViewState(); RecalculateWorkbook(); _dirty = _formulaReport.ChangedCells > 0; RenderCurrent(); _route.SetStatus(loaded.Recovery.RecoveredFromBackup ? loaded.Recovery.Message : _dirty ? $"Recalculated {_formulaReport.ChangedCells} cached formula value(s) · autosave pending" : "Saved locally · autosave is on"); _bus.Fire("Data.Workbook.Opened");
+        if (_workbooks.Count == 0) return; if (saveBeforeSwitch && Workbook is not null && _dirty && !await SaveAsync("Autosave before switching workbook", cancellationToken)) return; index = Math.Clamp(index, 0, _workbooks.Count - 1); var loaded = await _repository.LoadAsync(_workbooks[index].Id, cancellationToken); if (loaded is null) { await RefreshWorkbooksAsync(cancellationToken); _route.SetStatus("That local workbook no longer exists."); return; } loaded.Normalize(); Workbook = loaded; _workbookIndex = index; ResetViewState(); RecalculateWorkbook(); _dirty = _formulaReport.ChangedCells > 0; RenderCurrent(); _route.SetSavingState(_dirty ? "Unsaved changes" : "Saved locally"); _route.SetStatus(loaded.Recovery.RecoveredFromBackup ? loaded.Recovery.Message : _dirty ? $"Recalculated {_formulaReport.ChangedCells} cached formula value(s) · autosave pending" : "Saved locally · autosave is on"); _bus.Fire("Data.Workbook.Opened");
     }
 
     private async Task PickImportAsync()
@@ -234,7 +234,7 @@ public sealed partial class DataPage : UserControl, IDisposable
         var temporary = Path.Combine(Path.GetTempPath(), $"haven-data-export-{Guid.NewGuid():N}.xlsx"); try { if (!await ExportToPathAsync(temporary)) return; await using var source = File.OpenRead(temporary); await using var destination = await file.OpenWriteAsync(); destination.SetLength(0); await source.CopyToAsync(destination); await destination.FlushAsync(); _route.SetStatus("Exported " + file.Name); } finally { TryDeleteTemporary(temporary); }
     }
 
-    private void MarkDirty() { if (Workbook is null) return; ++_sharedInkEditGeneration; Workbook.UpdatedAt = DateTimeOffset.UtcNow; _dirty = true; _route.SetStatus("Unsaved changes · autosave is on"); }
+    private void MarkDirty() { if (Workbook is null) return; ++_sharedInkEditGeneration; Workbook.UpdatedAt = DateTimeOffset.UtcNow; _dirty = true; _route.SetStatus("Unsaved changes · autosave is on"); _route.SetSavingState("Unsaved changes"); }
     private void RenderCurrent() { if (Workbook is null) return; Workbook.Normalize(); _sheetIndex = Math.Clamp(_sheetIndex, 0, Workbook.Sheets.Count - 1); _queryIndex = Math.Clamp(_queryIndex, 0, Workbook.Queries.Count - 1); var sheet = CurrentSheet; if (sheet is not null) _drawingIndex = Math.Clamp(_drawingIndex, 0, Math.Max(0, sheet.Drawings.Count - 1)); _route.SetWorkbook(Workbook, _workbookIndex, _workbooks.Count, _sheetIndex, _queryIndex, _selectedRow, _selectedColumn, _rowOffset, _columnOffset, _lastQueryResult); if (sheet is not null) _route.SetDrawingState(sheet, _drawingIndex); RenderFormulaState(); SyncSpreadsheetEditingUi(); SyncRecoveredDataUi(); RefreshSharedInkMount(); }
     private void ResetViewState() { _sheetIndex = _queryIndex = _selectedRow = _selectedColumn = _drawingIndex = _rowOffset = _columnOffset = 0; _lastQueryResult = null; ResetSpreadsheetHistory(); }
     private void ResetGridState() { _selectedRow = _selectedColumn = _drawingIndex = _rowOffset = _columnOffset = 0; }

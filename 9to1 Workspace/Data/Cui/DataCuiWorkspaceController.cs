@@ -2,6 +2,28 @@ namespace HavenOS.Apps.Data.Cui;
 
 public sealed record DataCuiSelection(int Row, int Column, string Address);
 
+/// <summary>Presentation-only selected range inside the visible grid; the active cell stays the edit target.</summary>
+public sealed record DataCuiSelectionRange(int StartRow, int StartColumn, int EndRow, int EndColumn)
+{
+    public long CellCount => (long)(EndRow - StartRow + 1) * (EndColumn - StartColumn + 1);
+    public string AddressText => CellCount == 1
+        ? $"{ColumnName(StartColumn)}{StartRow + 1}"
+        : $"{ColumnName(StartColumn)}{StartRow + 1}:{ColumnName(EndColumn)}{EndRow + 1}";
+
+    private static string ColumnName(int column)
+    {
+        var value = column + 1;
+        var result = string.Empty;
+        while (value > 0)
+        {
+            value--;
+            result = (char)('A' + value % 26) + result;
+            value /= 26;
+        }
+        return result;
+    }
+}
+
 public sealed record DataCuiSortState(int KeyColumn, bool Ascending);
 
 public sealed record DataCuiFilterState(bool Enabled, int KeyColumn, string Value);
@@ -21,7 +43,38 @@ public sealed record DataCuiWorkspaceSnapshot(
     DataCuiFilterState Filter,
     DataCuiQueryPanelState Query,
     bool IsDirty,
-    string Status);
+    string Status,
+    DataCuiSelectionRange SelectionRange)
+{
+    // s5.B.d.i.1 header: workbook name and saving state beside the title.
+    public string WorkbookName => Path.GetFileName(Workbook.Workbook.Path);
+    public string SavingState => IsDirty ? "Unsaved changes" : "Saved locally";
+
+    // s5.B.d.i.2 name box: the selected address or range; the active cell is identified separately.
+    public string SelectionRangeText => SelectionRange.AddressText;
+
+    // s5.B.d.i.3 sheet-strip summary, derived from the visible values inside the selected range.
+    public string SelectionSummaryText
+    {
+        get
+        {
+            var values = Workbook.Grid.Values;
+            double sum = 0;
+            var numeric = 0;
+            for (var row = SelectionRange.StartRow; row <= SelectionRange.EndRow && row < values.Count; row++)
+                for (var column = SelectionRange.StartColumn; column <= SelectionRange.EndColumn && column < values[row].Count; column++)
+                    if (double.TryParse(values[row][column], System.Globalization.NumberStyles.Float | System.Globalization.NumberStyles.AllowThousands, System.Globalization.CultureInfo.InvariantCulture, out var number))
+                    {
+                        sum += number;
+                        numeric++;
+                    }
+            var text = SelectionRange.CellCount == 1 ? "1 cell" : $"{SelectionRange.CellCount.ToString(System.Globalization.CultureInfo.InvariantCulture)} cells";
+            if (numeric > 0)
+                text += $" · Sum {sum.ToString("#,##0.00", System.Globalization.CultureInfo.InvariantCulture)} · Average {(sum / numeric).ToString("#,##0.00", System.Globalization.CultureInfo.InvariantCulture)}";
+            return text;
+        }
+    }
+}
 
 /// <summary>
 /// CUI presentation controller over the existing Calc/DuckDB sessions. It owns no worker or
@@ -95,7 +148,8 @@ public sealed class DataCuiWorkspaceController : IAsyncDisposable
                 new DataCuiFilterState(false, 0, string.Empty),
                 new DataCuiQueryPanelState(false, string.Empty, string.Empty, [], null),
                 false,
-                $"Opened {Path.GetFileName(workbook.Workbook.Path)}.");
+                $"Opened {Path.GetFileName(workbook.Workbook.Path)}.",
+                SingleRange(0, 0));
             return SetState(state);
         }
         finally
@@ -115,8 +169,33 @@ public sealed class DataCuiWorkspaceController : IAsyncDisposable
             _state = state with
             {
                 Selection = selected,
+                SelectionRange = SingleRange(row, column),
                 FormulaBarText = state.Workbook.Grid.Values[row][column],
                 Status = $"Selected {selected.Address}.",
+            };
+            return _state;
+        }
+    }
+
+    /// <summary>Selects a visible range without changing the active edit target cell semantics.</summary>
+    public DataCuiWorkspaceSnapshot SelectRange(int startRow, int startColumn, int endRow, int endColumn)
+    {
+        ThrowIfDisposed();
+        ValidateCell(startRow, startColumn);
+        ValidateCell(endRow, endColumn);
+        lock (_stateLock)
+        {
+            var state = _state ?? throw new InvalidOperationException("No workbook is open in the Data CUI workspace.");
+            var range = new DataCuiSelectionRange(
+                Math.Min(startRow, endRow), Math.Min(startColumn, endColumn),
+                Math.Max(startRow, endRow), Math.Max(startColumn, endColumn));
+            var selected = Selection(range.EndRow, range.EndColumn);
+            _state = state with
+            {
+                Selection = selected,
+                SelectionRange = range,
+                FormulaBarText = state.Workbook.Grid.Values[selected.Row][selected.Column],
+                Status = $"Selected {range.AddressText}.",
             };
             return _state;
         }
@@ -157,6 +236,7 @@ public sealed class DataCuiWorkspaceController : IAsyncDisposable
         {
             Workbook = workbook,
             Selection = selection,
+            SelectionRange = SingleRange(row, column),
             FormulaBarText = text,
             IsDirty = true,
             Status = formula is null
@@ -176,6 +256,7 @@ public sealed class DataCuiWorkspaceController : IAsyncDisposable
             {
                 Workbook = workbook,
                 Selection = Selection(0, 0),
+                SelectionRange = SingleRange(0, 0),
                 FormulaBarText = workbook.Grid.Values[0][0],
                 Filter = new DataCuiFilterState(false, 0, string.Empty),
                 Status = $"Selected sheet {workbook.ActiveSheet.Name}.",
@@ -521,6 +602,8 @@ public sealed class DataCuiWorkspaceController : IAsyncDisposable
 
     private static DataCuiSelection Selection(int row, int column) =>
         new(row, column, $"{ColumnName(column)}{row + 1}");
+
+    private static DataCuiSelectionRange SingleRange(int row, int column) => new(row, column, row, column);
 
     private static string ColumnName(int column)
     {

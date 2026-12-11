@@ -9,9 +9,14 @@ public sealed class DataCuiSurfaceDefinition
     private static readonly IReadOnlyDictionary<string, string> RequiredElements = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["data-workspace"] = "Workspace",
+        ["workbook-name"] = "Text",
+        ["saving-state"] = "Text",
+        ["workbook-toolbar"] = "Toolbar",
         ["formula-bar"] = "FormulaBar",
+        ["active-cell-address"] = "Text",
         ["sheet-tabs"] = "SheetTabs",
-        ["spreadsheet-grid"] = "Grid",
+        ["selection-summary"] = "Text",
+        ["spreadsheet-grid"] = "Container",
         ["sort-panel"] = "SortPanel",
         ["filter-panel"] = "FilterPanel",
         ["query-panel"] = "QueryPanel",
@@ -55,6 +60,13 @@ public sealed class DataCuiSurfaceDefinition
             if (!string.Equals(element.Type, required.Value, StringComparison.Ordinal))
                 throw new InvalidDataException($"Data CUI element '{required.Key}' must be a {required.Value}.");
         }
+
+        // The spreadsheet grid is a canonical CUI Container with Type="Grid"; a bare <Grid>
+        // is forbidden donor syntax and is dropped by the parser.
+        if (!elements.TryGetValue("spreadsheet-grid", out var spreadsheetGrid)
+            || !spreadsheetGrid.TryGetLiteralAttribute("Type", out var gridType)
+            || !string.Equals(gridType, "Grid", StringComparison.Ordinal))
+            throw new InvalidDataException("Data CUI element 'spreadsheet-grid' must be a Container with Type=\"Grid\".");
 
         var actions = DescendantsAndSelf(document.Components)
             .SelectMany(element => element.AuthoredAttributeNames()

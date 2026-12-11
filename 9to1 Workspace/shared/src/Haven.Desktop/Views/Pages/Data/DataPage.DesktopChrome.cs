@@ -11,17 +11,25 @@ public sealed partial class DataPage
     private void InitializeRecoveredDataUi()
     {
         var toolbar = _route.Root.DescendantsAndSelf().OfType<Container>().FirstOrDefault(element => element.Name == "Data.Grid.Toolbar");
-        if (toolbar is not null && !toolbar.Children.Any(child => child.Name == "Data.Format.Bold"))
+        // Keep the nine recovered format/validation controls on their own scrollable row below the
+        // grid toolbar: appending them to Data.Grid.Toolbar clipped essential controls at laptop widths.
+        if (toolbar is not null && toolbar.Parent is Container editor && !editor.Children.Any(child => child.Name == "Data.Format.Toolbar"))
         {
-            toolbar.Add(RecoveredButton("Data.Validation.WholeNumber", "Whole #", ApplyWholeNumberValidation));
-            toolbar.Add(RecoveredButton("Data.Validation.Clear", "Clear validation", ClearValidation));
-            toolbar.Add(RecoveredButton("Data.Format.Bold", "Bold", () => ApplySelectionFormat(DataCellFormatMetadata.FontWeight, "700", "Applied bold formatting.")));
-            toolbar.Add(RecoveredButton("Data.Format.Underline", "Underline", () => ApplySelectionFormat(DataCellFormatMetadata.Underline, "true", "Applied underline formatting.")));
-            toolbar.Add(RecoveredButton("Data.Format.Fill", "Fill", () => ApplySelectionFormat(DataCellFormatMetadata.Fill, "AccentSoft", "Applied cell fill.")));
-            toolbar.Add(RecoveredButton("Data.Format.Border", "Border", () => ApplySelectionFormat(DataCellFormatMetadata.Border, "Accent", "Applied cell border.")));
-            toolbar.Add(RecoveredButton("Data.Format.Center", "Center", () => ApplySelectionFormat(DataCellFormatMetadata.HorizontalAlignment, "center", "Centered selected cells.")));
-            toolbar.Add(RecoveredButton("Data.Format.Decimal", "0.00", () => ApplySelectionFormat(DataCellFormatMetadata.NumberFormat, "0.00", "Applied decimal number format.")));
-            toolbar.Add(RecoveredButton("Data.Format.Percent", "%", () => ApplySelectionFormat(DataCellFormatMetadata.NumberFormat, "percent", "Applied percentage number format.")));
+            var formatToolbar = RecoveredToolbar("Data.Format.Toolbar");
+            formatToolbar.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 22px"));
+            formatToolbar.SetValue(HavenProperties.MinHeight, HavenLength.Px(49));
+            formatToolbar.Add(RecoveredButton("Data.Validation.WholeNumber", "Whole #", ApplyWholeNumberValidation));
+            formatToolbar.Add(RecoveredButton("Data.Validation.Clear", "Clear validation", ClearValidation));
+            formatToolbar.Add(RecoveredButton("Data.Format.Bold", "Bold", () => ApplySelectionFormat(DataCellFormatMetadata.FontWeight, "700", "Applied bold formatting.")));
+            formatToolbar.Add(RecoveredButton("Data.Format.Underline", "Underline", () => ApplySelectionFormat(DataCellFormatMetadata.Underline, "true", "Applied underline formatting.")));
+            formatToolbar.Add(RecoveredButton("Data.Format.Fill", "Fill", () => ApplySelectionFormat(DataCellFormatMetadata.Fill, "AccentSoft", "Applied cell fill.")));
+            formatToolbar.Add(RecoveredButton("Data.Format.Border", "Border", () => ApplySelectionFormat(DataCellFormatMetadata.Border, "Accent", "Applied cell border.")));
+            formatToolbar.Add(RecoveredButton("Data.Format.Center", "Center", () => ApplySelectionFormat(DataCellFormatMetadata.HorizontalAlignment, "center", "Centered selected cells.")));
+            formatToolbar.Add(RecoveredButton("Data.Format.Decimal", "0.00", () => ApplySelectionFormat(DataCellFormatMetadata.NumberFormat, "0.00", "Applied decimal number format.")));
+            formatToolbar.Add(RecoveredButton("Data.Format.Percent", "%", () => ApplySelectionFormat(DataCellFormatMetadata.NumberFormat, "percent", "Applied percentage number format.")));
+            var siblings = editor.Children.ToArray();
+            foreach (var child in siblings) editor.Remove(child);
+            foreach (var child in siblings) { editor.Add(child); if (ReferenceEquals(child, toolbar)) editor.Add(formatToolbar); }
         }
         InitializeCharting();
     }

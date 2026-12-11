@@ -35,7 +35,7 @@ internal sealed class DataHavenScene : IDisposable
         Root.SetValue(HavenProperties.Background, "Surface");
         Root.SetValue(HavenProperties.Overflow, HavenOverflow.Clip);
 
-        Header = new Container { Name = "Data.Header", Layout = HavenLayout.Grid, Columns = "1fr Auto", Rows = "Auto" };
+        Header = new Container { Name = "Data.Header", Layout = HavenLayout.Grid, Columns = "1fr Auto Auto", Rows = "Auto" };
         Header.SetValue(HavenProperties.Row, 0);
         Header.SetValue(HavenProperties.Gap, HavenLength.Px(8));
         Header.SetValue(HavenProperties.Padding, HavenThickness.Parse("8px 22px"));
@@ -45,8 +45,13 @@ internal sealed class DataHavenScene : IDisposable
         WorkbookTitleInput.SetValue(HavenProperties.FontWeight, 700);
         WorkbookTitleInput.SetValue(HavenProperties.MinHeight, HavenLength.Px(38));
         Header.Add(WorkbookTitleInput);
+        SavingStateText = new HavenText { Name = "Data.Workbook.SavingState", Level = TextLevel.Caption };
+        SavingStateText.SetValue(HavenProperties.Column, 1);
+        SavingStateText.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
+        SavingStateText.SetValue(HavenProperties.Foreground, "TextSecondary");
+        Header.Add(SavingStateText);
         PositionText = new HavenText { Name = "Data.Position", Level = TextLevel.Caption };
-        PositionText.SetValue(HavenProperties.Column, 1);
+        PositionText.SetValue(HavenProperties.Column, 2);
         PositionText.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
         PositionText.SetValue(HavenProperties.Foreground, "TextSecondary");
         Header.Add(PositionText);
@@ -160,7 +165,7 @@ internal sealed class DataHavenScene : IDisposable
 
     public Page Root { get; } public Container Header { get; } public Container WorkbookToolbar { get; } public Container Workspace { get; } public Container Explorer { get; } public Container Editor { get; }
     public Container Landing { get; } public HavenButton LandingNewWorkbookButton { get; } public HavenButton LandingImportButton { get; }
-    public Input WorkbookTitleInput { get; } public HavenText PositionText { get; } public HavenText StatusText { get; }
+    public Input WorkbookTitleInput { get; } public HavenText PositionText { get; } public HavenText StatusText { get; } public HavenText SavingStateText { get; }
     public HavenButton PreviousWorkbookButton { get; } public HavenButton NextWorkbookButton { get; } public HavenButton NewWorkbookButton { get; } public HavenButton SaveButton { get; } public HavenButton ImportButton { get; } public HavenButton ExportButton { get; }
     public Input SheetNameInput { get; private set; } = null!; public Container GridHost { get; private set; } = null!; public HavenText GridWindowText { get; private set; } = null!;
     public Container SharedInkHost { get; private set; } = null!;
@@ -251,6 +256,8 @@ internal sealed class DataHavenScene : IDisposable
     }
 
     public void SetStatus(string text) => StatusText.Content = text ?? string.Empty;
+    // s5.B.d.i.1: the header carries the workbook name (title input) and its saving state.
+    public void SetSavingState(string text) { var value = text ?? string.Empty; SavingStateText.Content = value; SavingStateText.Accessibility.AccessibleName = value; }
     public void SetQuerySafety(string sql)
     {
         var safety = DataSqlSafety.Analyze(sql);

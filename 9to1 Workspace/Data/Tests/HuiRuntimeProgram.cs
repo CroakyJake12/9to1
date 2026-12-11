@@ -183,6 +183,8 @@ try
     PointerInvoke(input, scene.CellButton(1, 1));
     Assert(scene.SelectedRow == 1 && scene.SelectedColumn == 1, "HUI pointer selection did not select B2.");
     Assert(scene.CellButton(1, 1).Accessibility.Selected, "HUI selected-cell accessibility state was not updated.");
+    Assert(scene.FormulaAddressText.Content == "B2" && scene.FormulaValueText.Content == "2",
+        "The HUI formula bar did not show the active address and value for B2.");
 
     var editAction = KeyboardInvokeAndDequeue(input, scene, scene.EditButton);
     Assert(editAction == DataHuiAction.EditSelected, "Edit button emitted the wrong typed Data action.");
