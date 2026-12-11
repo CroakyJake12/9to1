@@ -18,31 +18,42 @@ public sealed class DataAgentProposalSource(IProviderModelClient models) : IData
     public async Task<DataAgentProposalResult> ProposeAsync(DataAgentProposalRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        try
-        {
-            var available = await _models.GetModelsAsync(cancellationToken).ConfigureAwait(false);
-            var model = available.FirstOrDefault();
-            if (model is null)
-                return new DataAgentProposalResult(false, null, "No compatible model is available. Configure a model in Settings, then try again.");
-            var prompt =
-                $"Instruction: {request.Instruction}\n" +
-                $"Workbook: {request.WorkbookTitle}\n" +
-                $"Target cell: {request.SheetName}!{request.Address}\n" +
-                $"Current value: {(string.IsNullOrWhiteSpace(request.CurrentFormula) ? request.CurrentValue : request.CurrentFormula)}\n" +
-                "Reply with ONLY a JSON object like {\"value\":\"...\"} containing the single proposed cell value or formula (starting with = for a formula). No explanation.";
-            var text = await _models.CompleteAsync(new OllamaChatRequest(
-                model.Name, [new OllamaMessage("user", prompt)], EffortLevel.Low,
-                "You are 9to1 Data's contextual Agent. Propose exactly one revised cell value for the identified target and nothing else."), cancellationToken).ConfigureAwait(false);
-            var proposed = ParseProposedValue(text);
-            return proposed is null
-                ? new DataAgentProposalResult(false, null, $"The model ({model.Name}) did not return a usable proposed value. Enter the proposed value directly.")
-                : new DataAgentProposalResult(true, proposed, $"Agent proposal from {model.Name}. Review the exact change below before approving.");
-        }
+        IReadOnlyList<ModelDescriptor> available;
+        try { available = await _models.GetModelsAsync(cancellationToken).ConfigureAwait(false); }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
             return new DataAgentProposalResult(false, null, "Agent proposal is unavailable right now: " + ex.Message);
         }
+        if (available.Count == 0)
+            return new DataAgentProposalResult(false, null, "No compatible model is available. Configure a model in Settings, then try again.");
+        var prompt =
+            $"Instruction: {request.Instruction}\n" +
+            $"Workbook: {request.WorkbookTitle}\n" +
+            $"Target cell: {request.SheetName}!{request.Address}\n" +
+            $"Current value: {(string.IsNullOrWhiteSpace(request.CurrentFormula) ? request.CurrentValue : request.CurrentFormula)}\n" +
+            "Reply with ONLY a JSON object like {\"value\":\"...\"} containing the single proposed cell value or formula (starting with = for a formula). No explanation.";
+        var system = "You are 9to1 Data's contextual Agent. Propose exactly one revised cell value for the identified target and nothing else.";
+        string? lastError = null;
+        var tried = new List<string>();
+        foreach (var model in available.Take(3))
+        {
+            tried.Add(model.Name);
+            string text;
+            try
+            {
+                text = await _models.CompleteAsync(new OllamaChatRequest(
+                    model.Name, [new OllamaMessage("user", prompt)], EffortLevel.Low, system), cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex) { lastError = ex.Message; continue; }
+            var proposed = ParseProposedValue(text);
+            if (proposed is not null)
+                return new DataAgentProposalResult(true, proposed, $"Agent proposal from {model.Name}. Review the exact change below before approving.");
+            lastError = "did not return a usable proposed value";
+        }
+        return new DataAgentProposalResult(false, null,
+            $"No model produced a usable proposal (tried: {string.Join(", ", tried)}; last error: {lastError}). Enter the proposed value directly.");
     }
 
     private static string? ParseProposedValue(string? text)

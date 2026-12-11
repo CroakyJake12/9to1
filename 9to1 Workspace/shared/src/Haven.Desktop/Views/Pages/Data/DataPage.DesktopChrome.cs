@@ -30,6 +30,9 @@ public sealed partial class DataPage
             var fontSize = RecoveredButton("Data.Format.FontSize", "11", CycleFontSize);
             fontSize.Accessibility.AccessibleName = "Cell font size (cycles 11, 12, 14, 16)";
             formatToolbar.Add(fontSize);
+            var fontFamily = RecoveredButton("Data.Format.FontFamily", "Montserrat", CycleFontFamily);
+            fontFamily.Accessibility.AccessibleName = "Cell font family (cycles Montserrat, Serif, Sans-serif)";
+            formatToolbar.Add(fontFamily);
             formatToolbar.Add(RecoveredButton("Data.Format.Decimal", "0.00", () => ApplySelectionFormat(DataCellFormatMetadata.NumberFormat, "0.00", "Applied decimal number format.")));
             formatToolbar.Add(RecoveredButton("Data.Format.Percent", "%", () => ApplySelectionFormat(DataCellFormatMetadata.NumberFormat, "percent", "Applied percentage number format.")));
             var siblings = editor.Children.ToArray();
@@ -101,6 +104,23 @@ public sealed partial class DataPage
         var next = current switch { 11 => 12, 12 => 14, 14 => 16, _ => 11 };
         if (button is not null) button.Content = next.ToString(System.Globalization.CultureInfo.InvariantCulture);
         ApplySelectionFormat(DataCellFormatMetadata.FontSize, next.ToString(System.Globalization.CultureInfo.InvariantCulture), $"Applied font size {next} to the selected cells.");
+    }
+
+    // s5.B.d.i.1 toolbar font family: cycles the applied cell-content family.
+    // Interface chrome stays Montserrat via the shared theme (AGENTS.md);
+    // this is authored document content formatting only.
+    private void CycleFontFamily()
+    {
+        var button = _route.Root.DescendantsAndSelf().OfType<HavenButton>().FirstOrDefault(element => element.Name == "Data.Format.FontFamily");
+        var current = button?.Content?.ToString() ?? "Montserrat";
+        var (next, status) = current switch
+        {
+            "Montserrat" => ("Serif", "Applied Serif font family to the selected cells."),
+            "Serif" => ("Sans-serif", "Applied Sans-serif font family to the selected cells."),
+            _ => ("Montserrat", "Applied Montserrat font family to the selected cells."),
+        };
+        if (button is not null) button.Content = next;
+        ApplySelectionFormat(DataCellFormatMetadata.FontFamily, next, status);
     }
 
     private DataValidationResult ValidateCellValue(DataSheet sheet, int row, int column, string value) => Workbook is null ? DataValidationResult.Valid : DataSpreadsheetOperations.ValidateValue(Workbook.Validations, sheet.Id, row, column, value);

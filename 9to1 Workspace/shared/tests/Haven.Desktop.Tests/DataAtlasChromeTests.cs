@@ -40,6 +40,7 @@ public sealed class DataAtlasChromeTests
         Assert.Contains(page.SceneRoot.DescendantsAndSelf(), element => element.Name == "Data.Format.Italic");
         Assert.Contains(page.SceneRoot.DescendantsAndSelf(), element => element.Name == "Data.Format.Left");
         Assert.Contains(page.SceneRoot.DescendantsAndSelf(), element => element.Name == "Data.Format.FontSize");
+        Assert.Contains(page.SceneRoot.DescendantsAndSelf(), element => element.Name == "Data.Format.FontFamily");
         Assert.Contains(page.SceneRoot.DescendantsAndSelf(), element => element.Name == "Data.Workbook.Share");
 
         // Responsive toolbars wrap to visible lines instead of scrolling off-edge.
@@ -332,6 +333,63 @@ public sealed class DataAtlasChromeTests
         Activate(page, "Data.AiReview.ProposeWithAgent");
         Assert.Contains("not connected in this host", page.Route.StatusText.Content, StringComparison.Ordinal);
         Assert.Equal("old", workbook.Sheets[0].GetCell(2, 0)?.Value);
+    }
+
+    [Fact]
+    public async Task Agent_proposal_adapter_falls_through_failed_models_to_a_working_one()
+    {
+        var client = new FakeModelClient(
+            models: [Descriptor("broken-model"), Descriptor("good-model")],
+            responses: new Dictionary<string, Func<Task<string>>>
+            {
+                ["broken-model"] = () => Task.FromException<string>(new InvalidOperationException("device unavailable")),
+                ["good-model"] = () => Task.FromResult("{\"value\":\"Field equipment\"}"),
+            });
+        var source = new DataAgentProposalSource(client);
+        var result = await source.ProposeAsync(new DataAgentProposalRequest(
+            "Rename category", Guid.NewGuid(), "Workbook", Guid.NewGuid(), "Sheet 1", 2, 0, "A3", "old", string.Empty),
+            TestContext.Current.CancellationToken);
+        Assert.True(result.Supported);
+        Assert.Equal("Field equipment", result.ProposedText);
+        Assert.Contains("good-model", result.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Agent_proposal_adapter_reports_honestly_when_every_model_fails()
+    {
+        var client = new FakeModelClient(
+            models: [Descriptor("only-model")],
+            responses: new Dictionary<string, Func<Task<string>>>
+            {
+                ["only-model"] = () => Task.FromException<string>(new IOException("socket gone")),
+            });
+        var source = new DataAgentProposalSource(client);
+        var result = await source.ProposeAsync(new DataAgentProposalRequest(
+            "Rename category", Guid.NewGuid(), "Workbook", Guid.NewGuid(), "Sheet 1", 2, 0, "A3", "old", string.Empty),
+            TestContext.Current.CancellationToken);
+        Assert.False(result.Supported);
+        Assert.Null(result.ProposedText);
+        Assert.Contains("only-model", result.Message, StringComparison.Ordinal);
+        Assert.Contains("socket gone", result.Message, StringComparison.Ordinal);
+    }
+
+    private static ModelDescriptor Descriptor(string name) =>
+        new(name, 0, "test", "0", "test", new HashSet<ToolCapability>(), DateTimeOffset.UtcNow);
+
+    private sealed class FakeModelClient(
+        IReadOnlyList<ModelDescriptor> models,
+        IReadOnlyDictionary<string, Func<Task<string>>> responses) : IProviderModelClient
+    {
+        public Task<bool> IsAvailableAsync(CancellationToken cancellationToken) => Task.FromResult(true);
+        public Task<IReadOnlyList<ModelDescriptor>> GetModelsAsync(CancellationToken cancellationToken) => Task.FromResult(models);
+        public IAsyncEnumerable<string> StreamChatAsync(OllamaChatRequest request, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+        public Task<string> CompleteAsync(OllamaChatRequest request, CancellationToken cancellationToken) =>
+            responses.TryGetValue(request.Model, out var respond)
+                ? respond()
+                : Task.FromException<string>(new InvalidOperationException("unknown model"));
+        public Task<OllamaToolResponse> ChatWithToolsAsync(OllamaToolRequest request, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
     }
 
     private static DataPage CreatePage(DataWorkbook workbook, out MemoryRepository repository, IDataAgentProposalSource? agentProposals = null)
