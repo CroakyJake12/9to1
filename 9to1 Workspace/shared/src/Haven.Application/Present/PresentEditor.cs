@@ -37,18 +37,31 @@ public sealed partial class PresentEditor
 {
     private const int HistoryLimit = 100;
     private static readonly JsonSerializerOptions SnapshotOptions = new(JsonSerializerDefaults.Web);
-    private readonly List<string> _undo = [];
-    private readonly List<string> _redo = [];
+    private readonly List<HistoryEntry> _undo = [];
+    private readonly List<HistoryEntry> _redo = [];
     private readonly TimeProvider _timeProvider;
     private Guid _selectedSlideId;
+    private readonly List<Guid> _selectedSlideIds = [];
     private readonly List<Guid> _selectedElementIds = [];
+
+    /// <summary>One history state: document snapshot plus the selection captured with it,
+    /// so undo/redo restores the selection that belonged to that state (s8.B.c.i.5).</summary>
+    private sealed record HistoryEntry(
+        string Snapshot, Guid SelectedSlideId,
+        IReadOnlyList<Guid> SelectedSlideIds, IReadOnlyList<Guid> SelectedElementIds);
 
     public PresentEditor(PresentDocument document, TimeProvider? timeProvider = null)
     {
         Document = document ?? throw new ArgumentNullException(nameof(document));
         _timeProvider = timeProvider ?? TimeProvider.System;
         Document.Normalize();
-        _selectedSlideId = Document.Slides[0].Id;
+        // Reopening restores the last eligible selected slide (s8.B.c.i.9);
+        // Normalize has already cleared an ineligible stamp.
+        _selectedSlideId = Document.LastSelectedSlideId is { } lastSelectedSlideId
+            && Document.Slides.Any(slide => slide.Id == lastSelectedSlideId)
+            ? lastSelectedSlideId
+            : Document.Slides[0].Id;
+        _selectedSlideIds.Add(_selectedSlideId);
     }
 
     public event EventHandler? Changed;
@@ -56,6 +69,11 @@ public sealed partial class PresentEditor
     public bool CanUndo => _undo.Count > 0;
     public bool CanRedo => _redo.Count > 0;
     public PresentSelection Selection => new(_selectedSlideId, _selectedElementIds.ToArray());
+
+    /// <summary>Selected slide identities with the primary (active) slide first.
+    /// Slide-rail multi-selection (s8.B.c.ii.1) is identity-based and survives
+    /// reorder, undo and save/reopen through the primary slide stamp.</summary>
+    public IReadOnlyList<Guid> SelectedSlideIds => _selectedSlideIds.ToArray();
 
     public PresentSlide SelectedSlide =>
         Document.Slides.FirstOrDefault(slide => slide.Id == _selectedSlideId) ?? Document.Slides[0];
@@ -73,9 +91,39 @@ public sealed partial class PresentEditor
     {
         if (Document.Slides.All(slide => slide.Id != slideId)) return false;
         if (_selectedSlideId == slideId) return true;
-        _selectedSlideId = slideId;
+        SetSelectedSlide(slideId);
         _selectedElementIds.Clear();
         return true;
+    }
+
+    /// <summary>
+    /// Replaces the slide selection with the given existing slide identities
+    /// (unknown and duplicate ids are ignored, as in <see cref="SelectElements"/>).
+    /// The first valid id becomes the primary slide; object selection is kept
+    /// only while the primary slide is unchanged. Returns false when no valid
+    /// slide was supplied, leaving the current selection untouched.
+    /// </summary>
+    public bool SelectSlides(IEnumerable<Guid> slideIds)
+    {
+        ArgumentNullException.ThrowIfNull(slideIds);
+        var validIds = Document.Slides.Select(slide => slide.Id).ToHashSet();
+        var selected = slideIds.Where(validIds.Contains).Distinct().ToArray();
+        if (selected.Length == 0) return false;
+        var primaryChanged = selected[0] != _selectedSlideId;
+        _selectedSlideIds.Clear();
+        _selectedSlideIds.AddRange(selected);
+        _selectedSlideId = selected[0];
+        if (primaryChanged) _selectedElementIds.Clear();
+        Document.LastSelectedSlideId = _selectedSlideId;
+        return true;
+    }
+
+    private void SetSelectedSlide(Guid slideId)
+    {
+        _selectedSlideId = slideId;
+        _selectedSlideIds.Clear();
+        _selectedSlideIds.Add(slideId);
+        Document.LastSelectedSlideId = slideId;
     }
 
     public void SelectElements(IEnumerable<Guid> elementIds)
@@ -268,7 +316,7 @@ public sealed partial class PresentEditor
             created.LayoutId = ResolveLayoutId(layoutId);
             created.Title = $"Slide {Document.Slides.Count + 1}";
             Document.Slides.Insert(insertionIndex, created);
-            _selectedSlideId = created.Id;
+            SetSelectedSlide(created.Id);
             _selectedElementIds.Clear();
         });
         return created!;
@@ -287,48 +335,95 @@ public sealed partial class PresentEditor
                 ? "Slide copy"
                 : source.Title + " copy";
             Document.Slides.Insert(sourceIndex + 1, duplicate);
-            _selectedSlideId = duplicate.Id;
+            SetSelectedSlide(duplicate.Id);
             _selectedElementIds.Clear();
         });
         return duplicate!;
     }
 
-    public bool DeleteSlide(Guid slideId)
+    public bool DeleteSlide(Guid slideId) => DeleteSlides([slideId]);
+
+    /// <summary>
+    /// Deletes slides by stable identity as one undoable operation. Selection
+    /// semantics (s8.B.c.ii.1): surviving selected slides stay selected with
+    /// their object selection when the primary slide survives; when the
+    /// primary slide is deleted the first surviving selected slide becomes
+    /// primary, or otherwise the slide that takes the deleted primary's
+    /// place (the previous slide at the end). Deleting every slide leaves
+    /// one fresh replacement slide, selected, as before.
+    /// </summary>
+    public bool DeleteSlides(IEnumerable<Guid> slideIds)
     {
-        var index = Document.Slides.FindIndex(slide => slide.Id == slideId);
-        if (index < 0) return false;
+        ArgumentNullException.ThrowIfNull(slideIds);
+        var requestedIds = slideIds.Distinct().ToHashSet();
+        if (requestedIds.Count == 0) return false;
+        var targets = Document.Slides.Where(slide => requestedIds.Contains(slide.Id)).ToArray();
+        if (targets.Length == 0) return false;
+        var targetIds = targets.Select(slide => slide.Id).ToHashSet();
+        var primaryIndex = Document.Slides.FindIndex(slide => slide.Id == _selectedSlideId);
+        var primaryDeleted = targetIds.Contains(_selectedSlideId);
+        var survivingSelection = _selectedSlideIds.Where(id => !targetIds.Contains(id)).ToArray();
+
         Mutate(() =>
         {
-            if (Document.Slides.Count == 1)
+            if (targets.Length == Document.Slides.Count)
             {
                 var replacement = PresentSlide.Create(0);
                 replacement.LayoutId = ResolveLayoutId(null);
-                Document.Slides[0] = replacement;
-                _selectedSlideId = replacement.Id;
+                Document.Slides.Clear();
+                Document.Slides.Add(replacement);
+                SetSelectedSlide(replacement.Id);
+                _selectedElementIds.Clear();
+                return;
+            }
+
+            var survivingBeforePrimary = Document.Slides.Take(Math.Max(0, primaryIndex))
+                .Count(slide => !targetIds.Contains(slide.Id));
+            Document.Slides.RemoveAll(slide => targetIds.Contains(slide.Id));
+
+            if (!primaryDeleted) return;
+
+            _selectedElementIds.Clear();
+            if (survivingSelection.Length > 0)
+            {
+                _selectedSlideId = survivingSelection[0];
+                _selectedSlideIds.Clear();
+                _selectedSlideIds.AddRange(survivingSelection);
+                Document.LastSelectedSlideId = _selectedSlideId;
             }
             else
             {
-                Document.Slides.RemoveAt(index);
-                _selectedSlideId = Document.Slides[Math.Min(index, Document.Slides.Count - 1)].Id;
+                var nextIndex = Math.Clamp(survivingBeforePrimary, 0, Document.Slides.Count - 1);
+                SetSelectedSlide(Document.Slides[nextIndex].Id);
             }
-            _selectedElementIds.Clear();
         });
         return true;
     }
 
-    public bool MoveSlide(Guid slideId, int targetIndex)
+    public bool MoveSlide(Guid slideId, int targetIndex) => MoveSlides([slideId], targetIndex);
+
+    /// <summary>
+    /// Moves slides by stable identity so the first moved slide lands at
+    /// <paramref name="targetIndex"/> in the final order (clamped), preserving
+    /// the moved slides' relative document order as one undoable operation
+    /// (s8.B.c.ii.2). Slide and object selection follows the identities and
+    /// is otherwise unchanged. Returns false when the order does not change.
+    /// </summary>
+    public bool MoveSlides(IEnumerable<Guid> slideIds, int targetIndex)
     {
-        var currentIndex = Document.Slides.FindIndex(slide => slide.Id == slideId);
-        if (currentIndex < 0) return false;
-        targetIndex = Math.Clamp(targetIndex, 0, Document.Slides.Count - 1);
-        if (targetIndex == currentIndex) return false;
+        ArgumentNullException.ThrowIfNull(slideIds);
+        var requestedIds = slideIds.Distinct().ToHashSet();
+        if (requestedIds.Count == 0) return false;
+        var moving = Document.Slides.Where(slide => requestedIds.Contains(slide.Id)).ToArray();
+        if (moving.Length == 0) return false;
+        var before = Document.Slides.Select(slide => slide.Id).ToArray();
         Mutate(() =>
         {
-            var slide = Document.Slides[currentIndex];
-            Document.Slides.RemoveAt(currentIndex);
-            Document.Slides.Insert(targetIndex, slide);
+            Document.Slides.RemoveAll(slide => requestedIds.Contains(slide.Id));
+            var insertAt = Math.Clamp(targetIndex, 0, Document.Slides.Count);
+            Document.Slides.InsertRange(insertAt, moving);
         });
-        return true;
+        return !before.SequenceEqual(Document.Slides.Select(slide => slide.Id));
     }
 
     public PresentElement AddText(Guid slideId, string? text = null) => AddElement(slideId, new PresentElement
@@ -624,7 +719,7 @@ public sealed partial class PresentEditor
                 target.Elements.Add(element);
                 pastedIds.Add(element.Id);
             }
-            _selectedSlideId = target.Id;
+            SetSelectedSlide(target.Id);
             _selectedElementIds.Clear();
             _selectedElementIds.AddRange(source.Where(element => element.ParentGroupId is null).Select(element => element.Id));
         });
@@ -634,7 +729,7 @@ public sealed partial class PresentEditor
     public bool Undo()
     {
         if (_undo.Count == 0) return false;
-        var current = Snapshot(Document);
+        var current = CaptureHistoryEntry();
         var previous = Pop(_undo);
         Push(_redo, current);
         Restore(previous);
@@ -645,7 +740,7 @@ public sealed partial class PresentEditor
     public bool Redo()
     {
         if (_redo.Count == 0) return false;
-        var current = Snapshot(Document);
+        var current = CaptureHistoryEntry();
         var next = Pop(_redo);
         Push(_undo, current);
         Restore(next);
@@ -659,7 +754,7 @@ public sealed partial class PresentEditor
         Mutate(() =>
         {
             slide.Elements.Add(element);
-            _selectedSlideId = slide.Id;
+            SetSelectedSlide(slide.Id);
             _selectedElementIds.Clear();
             _selectedElementIds.Add(element.Id);
         });
@@ -703,8 +798,10 @@ public sealed partial class PresentEditor
 
     private int ResolveInsertionIndex(Guid? afterSlideId)
     {
-        if (afterSlideId is null) return Document.Slides.Count;
-        var index = Document.Slides.FindIndex(slide => slide.Id == afterSlideId.Value);
+        // No explicit anchor means after the active slide (s8.B.c.ii.2),
+        // falling back to the end only when that slide no longer exists.
+        var anchorId = afterSlideId ?? _selectedSlideId;
+        var index = Document.Slides.FindIndex(slide => slide.Id == anchorId);
         return index < 0 ? Document.Slides.Count : index + 1;
     }
 
@@ -721,11 +818,11 @@ public sealed partial class PresentEditor
     private void Mutate(Action mutation)
     {
         if (_liveTextEditBefore is not null) CommitLiveTextEdit();
-        var before = Snapshot(Document);
+        var before = CaptureHistoryEntry();
         mutation();
         Document.Normalize();
         var structuralAfter = Snapshot(Document);
-        if (string.Equals(before, structuralAfter, StringComparison.Ordinal)) return;
+        if (string.Equals(before.Snapshot, structuralAfter, StringComparison.Ordinal)) return;
         Push(_undo, before);
         _redo.Clear();
         Document.UpdatedAt = _timeProvider.GetUtcNow();
@@ -733,10 +830,14 @@ public sealed partial class PresentEditor
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
-    private void Restore(string snapshot)
+    private HistoryEntry CaptureHistoryEntry() => new(
+        Snapshot(Document), _selectedSlideId,
+        _selectedSlideIds.ToArray(), _selectedElementIds.ToArray());
+
+    private void Restore(HistoryEntry entry)
     {
         var current = Document;
-        var restored = JsonSerializer.Deserialize<PresentDocument>(snapshot, SnapshotOptions)
+        var restored = JsonSerializer.Deserialize<PresentDocument>(entry.Snapshot, SnapshotOptions)
             ?? throw new InvalidDataException("The presentation history snapshot could not be restored.");
         if (restored.Id != current.Id)
             throw new InvalidOperationException("Presentation history belongs to a different document.");
@@ -752,14 +853,33 @@ public sealed partial class PresentEditor
         restored.Normalize();
         Document = restored;
         Document.UpdatedAt = _timeProvider.GetUtcNow();
+        // Restore the selection captured with this history state (s8.B.c.i.5);
+        // EnsureSelectionIsValid falls back only if it no longer exists.
+        _selectedSlideId = entry.SelectedSlideId;
+        _selectedSlideIds.Clear();
+        _selectedSlideIds.AddRange(entry.SelectedSlideIds);
+        _selectedElementIds.Clear();
+        _selectedElementIds.AddRange(entry.SelectedElementIds);
         EnsureSelectionIsValid();
     }
 
     private void EnsureSelectionIsValid()
     {
-        if (Document.Slides.All(slide => slide.Id != _selectedSlideId)) _selectedSlideId = Document.Slides[0].Id;
+        _selectedSlideIds.RemoveAll(id => Document.Slides.All(slide => slide.Id != id));
+        if (Document.Slides.All(slide => slide.Id != _selectedSlideId))
+            _selectedSlideId = _selectedSlideIds.Count > 0 ? _selectedSlideIds[0] : Document.Slides[0].Id;
+        if (!_selectedSlideIds.Contains(_selectedSlideId))
+        {
+            _selectedSlideIds.Insert(0, _selectedSlideId);
+        }
+        else if (_selectedSlideIds[0] != _selectedSlideId)
+        {
+            _selectedSlideIds.Remove(_selectedSlideId);
+            _selectedSlideIds.Insert(0, _selectedSlideId);
+        }
         var validIds = SelectedSlide.Elements.Select(element => element.Id).ToHashSet();
         _selectedElementIds.RemoveAll(id => !validIds.Contains(id));
+        Document.LastSelectedSlideId = _selectedSlideId;
     }
 
     private static PresentSlide CloneSlide(PresentSlide source)
@@ -789,7 +909,7 @@ public sealed partial class PresentEditor
 
     private static string Snapshot(PresentDocument document) => JsonSerializer.Serialize(document, SnapshotOptions);
 
-    private static string Pop(List<string> stack)
+    private static HistoryEntry Pop(List<HistoryEntry> stack)
     {
         var index = stack.Count - 1;
         var value = stack[index];
@@ -797,9 +917,9 @@ public sealed partial class PresentEditor
         return value;
     }
 
-    private static void Push(List<string> stack, string snapshot)
+    private static void Push(List<HistoryEntry> stack, HistoryEntry entry)
     {
-        stack.Add(snapshot);
+        stack.Add(entry);
         if (stack.Count > HistoryLimit) stack.RemoveAt(0);
     }
 }
