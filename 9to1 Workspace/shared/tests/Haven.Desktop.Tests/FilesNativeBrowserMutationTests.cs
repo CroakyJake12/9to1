@@ -90,6 +90,33 @@ public sealed partial class FilesNativeBrowserMutationTests
         finally { await view.CloseAndDrainAsync(); window.Close(); }
     }
 
+    [Fact]
+    public async Task Physical_child_of_canonical_app_folder_is_adopted_on_listing_once()
+    {
+        // Lane01 QA: Games creates project folders on disk under its canonical folder;
+        // Files must adopt them on listing instead of showing an empty folder.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        var games = h.Workspace.Configuration.AppFolders["games"];
+        var profile = Guid.Parse(h.Workspace.Actor.ProfileId);
+        var binding = await h.Workspace.Directories.ResolveProfileAsync(profile, "games", token);
+        Assert.True(binding.IsSuccess, binding.Error?.Message);
+        Directory.CreateDirectory(Path.Combine(binding.Value!.DirectoryPath, "QA Garden"));
+
+        var first = await h.Browser.ListAsync(h.Workspace.Actor, games.Value, token: token);
+        var adopted = Assert.Single(first.Items, item => item.Name == "QA Garden");
+        Assert.Equal(HostedItemKind.Folder, adopted.Kind);
+
+        // Idempotent: a second listing neither duplicates nor fails.
+        var second = await h.Browser.ListAsync(h.Workspace.Actor, games.Value, token: token);
+        Assert.Single(second.Items, item => item.Name == "QA Garden");
+
+        // Adoption is bounded to canonical app folders: no enumeration inside adopted folders.
+        Directory.CreateDirectory(Path.Combine(binding.Value.DirectoryPath, "QA Garden", "inner"));
+        var inner = await h.Browser.ListAsync(h.Workspace.Actor, adopted.Id.Value, token: token);
+        Assert.Empty(inner.Items);
+    }
+
     [AvaloniaFact]
     public async Task Long_folder_and_trash_search_retains_exact_query_and_allows_clear()
     {
