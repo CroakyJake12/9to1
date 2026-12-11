@@ -168,7 +168,7 @@ internal sealed partial class PresentSlideCanvas
                     HavenKey.Up => (0d, -step),
                     _ => (0d, step)
                 };
-                MoveSelectionRequested?.Invoke(dx, dy);
+                MoveSelectionRequested?.Invoke(dx, dy, modifiers.Alt);
                 return true;
             }
             if (key == HavenKey.Enter && _slide is not null && _selectedIds.Count == 1

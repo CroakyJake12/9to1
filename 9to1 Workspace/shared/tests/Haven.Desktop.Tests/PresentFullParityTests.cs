@@ -258,7 +258,7 @@ public sealed class PresentFullParityTests
         var canvas = new PresentSlideCanvas();
         canvas.SetSlide(document, slide, [element.Id]);
         (double X, double Y)? move = null;
-        canvas.MoveSelectionRequested += (dx, dy) => move = (dx, dy);
+        canvas.MoveSelectionRequested += (dx, dy, bypassSnap) => move = (dx, dy);
         Assert.True(canvas.KeyDown(HavenKey.Left, new HavenInputModifiers()));
         Assert.Equal((-0.01d, 0d), move);
         Assert.True(canvas.KeyDown(HavenKey.Down, new HavenInputModifiers(Shift: true)));
@@ -664,6 +664,29 @@ public sealed class PresentFullParityTests
         Assert.True(canvas.KeyDown(HavenKey.Escape, new HavenInputModifiers()));
         Assert.Null(canvas.EnteredGroupId);
         Assert.Equal("Slide", breadcrumb);
+    }
+
+
+    [Fact]
+    public void Editor_connector_endpoints_follow_targets_and_survive_target_deletion()
+    {
+        var document = TwoSlideDeck();
+        var editor = new PresentEditor(document);
+        var slide = editor.SelectedSlide;
+        var first = editor.AddText(slide.Id, "Left");
+        var second = editor.AddText(slide.Id, "Right");
+        editor.SelectElements([second.Id]);
+        editor.MoveSelection(.2, 0);
+        var connector = editor.AddConnector(slide.Id, first.Id, second.Id);
+        Assert.Equal(PresentElementKind.Connector, connector.Kind);
+        Assert.Equal(first.Id, connector.ConnectorFromId);
+        Assert.Equal(second.Id, connector.ConnectorToId);
+        // Deleting a target leaves the connector unresolved, not retargeted.
+        editor.SelectElements([second.Id]);
+        Assert.True(editor.RemoveSelectedElements());
+        var surviving = editor.SelectedSlide.Elements.Single(element => element.Id == connector.Id);
+        Assert.Equal(second.Id, surviving.ConnectorToId);
+        Assert.True(surviving.ConnectorToX > 0);
     }
 
     private static void Invoke(HavenButton button)

@@ -75,7 +75,8 @@ internal sealed partial class PresentHavenScene
     public event Action<Guid>? ObjectSelectionToggled;
     public event Action<Guid?>? CanvasSelectionRequested;
     public event Action<IReadOnlyCollection<Guid>>? CanvasSelectionSetRequested;
-    public event Action<double, double>? CanvasMoveSelectionRequested;
+    public event Action<double, double, bool>? CanvasMoveSelectionRequested;
+    public event EventHandler? ConnectorModeRequested;
     public event Action<double, double, double, double, double>? CanvasTransformSelectionRequested;
     public event Action<Guid, Guid, PresentVectorHandleKind, double, double>? CanvasVectorHandleMoveRequested;
     public event Action<string>? CanvasTitleTextPreviewRequested;
@@ -191,7 +192,7 @@ internal sealed partial class PresentHavenScene
 
         SlideCanvas.SelectionRequested += elementId => CanvasSelectionRequested?.Invoke(elementId);
         SlideCanvas.SelectionSetRequested += elementIds => CanvasSelectionSetRequested?.Invoke(elementIds);
-        SlideCanvas.MoveSelectionRequested += (deltaX, deltaY) => CanvasMoveSelectionRequested?.Invoke(deltaX, deltaY);
+        SlideCanvas.MoveSelectionRequested += (deltaX, deltaY, bypassSnap) => CanvasMoveSelectionRequested?.Invoke(deltaX, deltaY, bypassSnap);
         SlideCanvas.TransformSelectionRequested += (deltaX, deltaY, deltaWidth, deltaHeight, deltaRotation) => CanvasTransformSelectionRequested?.Invoke(deltaX, deltaY, deltaWidth, deltaHeight, deltaRotation);
         SlideCanvas.VectorHandleMoveRequested += (elementId, nodeId, kind, x, y) => CanvasVectorHandleMoveRequested?.Invoke(elementId, nodeId, kind, x, y);
         SlideCanvas.TitleTextPreviewRequested += value => CanvasTitleTextPreviewRequested?.Invoke(value);

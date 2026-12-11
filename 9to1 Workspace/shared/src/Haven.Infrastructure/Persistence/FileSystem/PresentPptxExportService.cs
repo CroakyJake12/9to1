@@ -372,6 +372,7 @@ public sealed class PresentPptxExportService : IPresentReportExportService
         PresentElementKind.GenUi => "[Interactive 9to1 content — open in 9to1 to use] " + FirstNonEmpty(element.AlternativeText, element.Text),
         PresentElementKind.Media => "[Media preserved in 9to1] " + FirstNonEmpty(element.AlternativeText, element.Text, element.AssetId),
         PresentElementKind.Group => "[9to1 object group]",
+        PresentElementKind.Connector => "[Connector preserved in 9to1]", 
         _ => "[9to1 content preserved in native presentation]"
     };
 

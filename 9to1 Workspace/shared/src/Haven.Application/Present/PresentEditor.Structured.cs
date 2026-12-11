@@ -95,6 +95,34 @@ public sealed partial class PresentEditor
         return AddElement(slideId, element);
     }
 
+    /// <summary>s8.B.c.iii.3 connector between two objects. Endpoints follow
+    /// live target geometry; deleting a target leaves the connector with its
+    /// last known endpoint (unresolved) instead of retargeting neighbours.</summary>
+    public PresentElement AddConnector(Guid slideId, Guid fromElementId, Guid toElementId)
+    {
+        var slide = RequireSlide(slideId);
+        var from = slide.Elements.FirstOrDefault(element => element.Id == fromElementId)
+            ?? throw new ArgumentOutOfRangeException(nameof(fromElementId));
+        var to = slide.Elements.FirstOrDefault(element => element.Id == toElementId)
+            ?? throw new ArgumentOutOfRangeException(nameof(toElementId));
+        if (fromElementId == toElementId || from.Kind == PresentElementKind.Connector || to.Kind == PresentElementKind.Connector)
+            throw new ArgumentException("A connector needs two distinct non-connector objects.");
+        var fromPoint = (X: from.X + from.Width / 2, Y: from.Y + from.Height / 2);
+        var toPoint = (X: to.X + to.Width / 2, Y: to.Y + to.Height / 2);
+        return AddElement(slideId, new PresentElement
+        {
+            Kind = PresentElementKind.Connector,
+            ConnectorFromId = fromElementId,
+            ConnectorToId = toElementId,
+            ConnectorFromX = fromPoint.X, ConnectorFromY = fromPoint.Y,
+            ConnectorToX = toPoint.X, ConnectorToY = toPoint.Y,
+            X = Math.Min(fromPoint.X, toPoint.X), Y = Math.Min(fromPoint.Y, toPoint.Y),
+            Width = Math.Max(.01, Math.Abs(toPoint.X - fromPoint.X)),
+            Height = Math.Max(.01, Math.Abs(toPoint.Y - fromPoint.Y)),
+            AlternativeText = "Connector"
+        });
+    }
+
     public bool SetChartType(Guid slideId, Guid elementId, PresentChartType type)
     {
         var element = RequireStructuredElement(slideId, elementId, PresentElementKind.Chart);

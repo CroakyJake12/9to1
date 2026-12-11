@@ -1842,6 +1842,7 @@ internal sealed partial class PresentHavenScene
         new PopupMenuItem("Shape…", () => ShowShapeGalleryMenu(anchor)),
         new PopupMenuItem("Table", () => AddTableRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Chart", () => AddChartRequested?.Invoke(this, EventArgs.Empty)),
+        new PopupMenuItem("Connector", () => ConnectorModeRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Media", () => AddMediaRequested?.Invoke(this, EventArgs.Empty))
     ]);
 

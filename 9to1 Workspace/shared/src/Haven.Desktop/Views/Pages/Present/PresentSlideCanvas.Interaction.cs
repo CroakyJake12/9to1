@@ -194,6 +194,12 @@ internal sealed partial class PresentSlideCanvas
         var paper = SlideRectLocal();
         var dx = (_pointerCurrent.X - _pointerStart.X) / paper.Width;
         var dy = (_pointerCurrent.Y - _pointerStart.Y) / paper.Height;
+        // ii.6: Shift during movement constrains to the dominant axis.
+        if (_gestureModifiers.HasFlag(HavenKeyModifiers.Shift))
+        {
+            if (Math.Abs(dx) >= Math.Abs(dy)) dy = 0;
+            else dx = 0;
+        }
         return new HavenPoint(Math.Clamp(dx, -elements.Min(item => item.X), Math.Max(0, 1 - elements.Max(item => item.X + item.Width))),
             Math.Clamp(dy, -elements.Min(item => item.Y), Math.Max(0, 1 - elements.Max(item => item.Y + item.Height))));
     }

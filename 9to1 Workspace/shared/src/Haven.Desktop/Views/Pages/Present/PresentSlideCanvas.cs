@@ -73,7 +73,18 @@ internal sealed partial class PresentSlideCanvas : HavenElement, IHavenDrawComma
     }
 
     public event Action<Guid?>? SelectionRequested;
-    public event Action<double, double>? MoveSelectionRequested;
+    public event Action<double, double, bool>? MoveSelectionRequested;
+    public event Action<Guid, Guid>? ConnectorTargetRequested;
+    private Guid? _connectorFromId;
+    public Guid? ConnectorSourceId => _connectorFromId;
+
+    public void BeginConnectorFrom(Guid sourceElementId)
+    {
+        _connectorFromId = sourceElementId;
+        InvalidateInteraction();
+    }
+
+    public void CancelConnector() => _connectorFromId = null;
     public event Action<Guid, Guid, PresentVectorHandleKind, double, double>? VectorHandleMoveRequested;
 
     public void PrepareContext(HavenPoint local)
@@ -148,6 +159,14 @@ internal sealed partial class PresentSlideCanvas : HavenElement, IHavenDrawComma
         var hit = HitElement(input.LocalPosition);
         if (hit is not null)
         {
+            if (_connectorFromId is { } connectorSource && connectorSource != hit.Id
+                && hit.Kind != PresentElementKind.Connector)
+            {
+                _connectorFromId = null;
+                ConnectorTargetRequested?.Invoke(connectorSource, hit.Id);
+                InvalidateInteraction();
+                return true;
+            }
             if (input.ClickCount == 2 && hit.Kind == PresentElementKind.Group && _enteredGroupId != hit.Id)
             {
                 _enteredGroupId = hit.Id;
@@ -183,7 +202,7 @@ internal sealed partial class PresentSlideCanvas : HavenElement, IHavenDrawComma
             SelectionSetRequested?.Invoke(selected);
             _pointerStart = _pointerCurrent = input.LocalPosition;
             _selectedIds = selected;
-            if (selected.Contains(hit.Id) && !hit.Locked) _dragElementId = hit.Id;
+            if (selected.Contains(hit.Id) && !hit.Locked && hit.Kind != PresentElementKind.Connector) _dragElementId = hit.Id;
             InvalidateInteraction();
             return true;
         }
@@ -251,7 +270,8 @@ internal sealed partial class PresentSlideCanvas : HavenElement, IHavenDrawComma
 
         if (_dragElementId is null) return false;
         var move = PreviewMoveDelta();
-        if (Math.Abs(move.X) > 0.0000001 || Math.Abs(move.Y) > 0.0000001) MoveSelectionRequested?.Invoke(move.X, move.Y);
+        if (Math.Abs(move.X) > 0.0000001 || Math.Abs(move.Y) > 0.0000001)
+            MoveSelectionRequested?.Invoke(move.X, move.Y, _gestureModifiers.HasFlag(HavenKeyModifiers.Alt));
         ResetDirectGesture();
         InvalidateInteraction();
         return true;
@@ -365,6 +385,9 @@ internal sealed partial class PresentSlideCanvas : HavenElement, IHavenDrawComma
                 context.Add(new HavenFillRoundedRectCommand(rect, new HavenTokenBrush("SurfaceRaised"), 8, opacity * element.Opacity)); context.Add(new HavenStrokeRoundedRectCommand(rect, new HavenPen(new HavenTokenBrush("Accent"), 1.5), 8, opacity));
                 context.Add(new HavenTextCommand(rect, new HavenTextLayout("GenUI · " + (string.IsNullOrWhiteSpace(element.AlternativeText) ? "interactive object" : element.AlternativeText), "Segoe UI", 13, 600, rect.Width, true), new HavenTokenBrush("TextPrimary"), opacity));
                 break;
+            case PresentElementKind.Connector:
+                DrawConnector(context, element, rect, slideRect, opacity);
+                break;
             case PresentElementKind.SharedObject:
                 var source = _document is not null ? SharedObjectImageSource?.Invoke(_document, element) : null;
                 if (source is not null)
@@ -390,6 +413,30 @@ internal sealed partial class PresentSlideCanvas : HavenElement, IHavenDrawComma
             }
         }
         if (Math.Abs(rotation) > .001) context.Add(new HavenPopTransformCommand(rect));
+    }
+
+    private void DrawConnector(HavenDrawingContext context, PresentElement element, HavenRect rect, HavenRect slideRect, double opacity)
+    {
+        HavenPoint Endpoint(Guid? targetId, double fallbackX, double fallbackY)
+        {
+            var target = targetId is { } id ? _slide?.Elements.FirstOrDefault(item => item.Id == id) : null;
+            return target is null
+                ? new HavenPoint(slideRect.X + fallbackX * slideRect.Width, slideRect.Y + fallbackY * slideRect.Height)
+                : new HavenPoint(slideRect.X + (target.X + target.Width / 2) * slideRect.Width,
+                    slideRect.Y + (target.Y + target.Height / 2) * slideRect.Height);
+        }
+        var from = Endpoint(element.ConnectorFromId, element.ConnectorFromX, element.ConnectorFromY);
+        var to = Endpoint(element.ConnectorToId, element.ConnectorToX, element.ConnectorToY);
+        var resolved = element.ConnectorFromId is { } fromId && _slide?.Elements.Any(item => item.Id == fromId) == true
+            && element.ConnectorToId is { } toId && _slide.Elements.Any(item => item.Id == toId);
+        var pen = new HavenPen(new HavenTokenBrush(resolved ? "Accent" : "TextSecondary"), 2);
+        context.Add(new HavenLineCommand(from, to, pen, opacity * element.Opacity));
+        foreach (var point in new[] { from, to })
+            context.Add(new HavenFillRoundedRectCommand(new HavenRect(point.X - 3, point.Y - 3, 6, 6),
+                new HavenTokenBrush(resolved ? "Accent" : "TextSecondary"), 3, opacity * element.Opacity));
+        if (!resolved)
+            context.Add(new HavenTextCommand(rect, new HavenTextLayout("Unresolved connector", "Montserrat", 11, 600, rect.Width, true),
+                new HavenTokenBrush("TextSecondary"), opacity * element.Opacity));
     }
 
     private static void DrawVectorShape(HavenDrawingContext context, DocumentVectorShape shape, HavenRect rect, double opacity)

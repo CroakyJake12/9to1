@@ -66,6 +66,8 @@ public sealed partial class PresentPage
         _route.ElementLockRequested += OnElementLockRequested;
         _route.SlideCanvas.ShapeInsertionRequested += OnShapeInsertionRequested;
         _route.ViewStateChanged += OnViewStateChanged;
+        _route.ConnectorModeRequested += OnConnectorModeRequested;
+        _route.SlideCanvas.ConnectorTargetRequested += OnConnectorTargetRequested;
         _route.SlideSelected += OnSlideSelected;
         _route.SlideReorderRequested += OnSlideReorderRequested;
         _route.ObjectSelectionToggled += OnObjectSelectionToggled;
@@ -352,6 +354,27 @@ public sealed partial class PresentPage
             _route.ApplyViewScale(scale);
     }
 
+
+    private void OnConnectorModeRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null) return;
+        var source = _editor.SelectedElements.FirstOrDefault(element => element.Kind != PresentElementKind.Connector);
+        if (source is null)
+        {
+            PublishOriginalPresentSource(() => _route.SetStatus("Select an object first, then insert a connector from it."));
+            return;
+        }
+        _route.SlideCanvas.BeginConnectorFrom(source.Id);
+        PublishOriginalPresentSource(() => _route.SetStatus("Connector: click the target object. Escape cancels."));
+    });
+
+    private void OnConnectorTargetRequested(Guid fromElementId, Guid toElementId) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null) return;
+        _editor.AddConnector(_editor.Selection.SlideId, fromElementId, toElementId);
+        PublishOriginalPresentSource(() => _route.SetStatus("Connector inserted between the selected objects."));
+    });
+
     private void OnBringForwardRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() => _editor?.BringForward());
     private void OnSendBackwardRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() => _editor?.SendBackward());
 
@@ -549,10 +572,11 @@ public sealed partial class PresentPage
         RenderCurrent();
     });
 
-    private void OnCanvasMoveSelectionRequested(double deltaX, double deltaY) => RunOriginalPresentEvent(() =>
+    private void OnCanvasMoveSelectionRequested(double deltaX, double deltaY, bool bypassSnap) => RunOriginalPresentEvent(() =>
     {
         if (_editor is null) return;
-        _editor.MoveSelection(deltaX, deltaY, snap: true);
+        // ii.6: Alt temporarily bypasses snapping.
+        _editor.MoveSelection(deltaX, deltaY, snap: !bypassSnap);
     });
 
     private void OnCanvasTransformSelectionRequested(double deltaX, double deltaY, double deltaWidth, double deltaHeight, double deltaRotation) => RunOriginalPresentEvent(() =>
@@ -683,6 +707,8 @@ public sealed partial class PresentPage
         _route.ShapePresetRequested -= OnShapePresetRequested; _route.ElementVisibilityRequested -= OnElementVisibilityRequested;
         _route.ElementLockRequested -= OnElementLockRequested; _route.SlideCanvas.ShapeInsertionRequested -= OnShapeInsertionRequested;
         _route.ViewStateChanged -= OnViewStateChanged;
+        _route.ConnectorModeRequested -= OnConnectorModeRequested;
+        _route.SlideCanvas.ConnectorTargetRequested -= OnConnectorTargetRequested;
         _route.SlideSelected -= OnSlideSelected; _route.SlideReorderRequested -= OnSlideReorderRequested; _route.ObjectSelectionToggled -= OnObjectSelectionToggled;
         _route.CanvasSelectionRequested -= OnCanvasSelectionRequested;
         _route.CanvasSelectionSetRequested -= OnCanvasSelectionSetRequested;

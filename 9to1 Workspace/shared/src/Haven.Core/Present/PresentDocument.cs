@@ -15,7 +15,8 @@ public enum PresentElementKind
     Group = 5,
     Table = 6,
     Chart = 7,
-    SharedObject = 8
+    SharedObject = 8,
+    Connector = 9
 }
 
 public sealed class PresentDocument
@@ -398,6 +399,14 @@ public sealed class PresentElement
     public double Opacity { get; set; } = 1;
     public bool Visible { get; set; } = true;
     public bool Locked { get; set; }
+    // Connector endpoints (Kind == Connector): live target ids plus the last
+    // known endpoint fractions used when a target was deleted (iii.3).
+    public Guid? ConnectorFromId { get; set; }
+    public Guid? ConnectorToId { get; set; }
+    public double ConnectorFromX { get; set; }
+    public double ConnectorFromY { get; set; }
+    public double ConnectorToX { get; set; }
+    public double ConnectorToY { get; set; }
     public string Text { get; set; } = string.Empty;
     public string AssetId { get; set; } = string.Empty;
     public string AlternativeText { get; set; } = string.Empty;
@@ -471,6 +480,10 @@ public sealed class PresentElement
         {
             X = ClampUnit(X); Y = ClampUnit(Y); Width = ClampSize(Width); Height = ClampSize(Height);
         }
+        ConnectorFromX = double.IsFinite(ConnectorFromX) ? Math.Clamp(ConnectorFromX, 0, 1) : 0;
+        ConnectorFromY = double.IsFinite(ConnectorFromY) ? Math.Clamp(ConnectorFromY, 0, 1) : 0;
+        ConnectorToX = double.IsFinite(ConnectorToX) ? Math.Clamp(ConnectorToX, 0, 1) : 0;
+        ConnectorToY = double.IsFinite(ConnectorToY) ? Math.Clamp(ConnectorToY, 0, 1) : 0;
         RotationDegrees = double.IsFinite(RotationDegrees) ? NormalizeDegrees(RotationDegrees) : 0;
         Opacity = double.IsFinite(Opacity) ? Math.Clamp(Opacity, 0, 1) : 1;
         Style.Normalize();
