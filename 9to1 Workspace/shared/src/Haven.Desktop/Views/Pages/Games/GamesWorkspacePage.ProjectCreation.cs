@@ -366,11 +366,17 @@ internal sealed partial class GamesWorkspacePage
             .Replace("<", "&lt;", StringComparison.Ordinal)
             .Replace(">", "&gt;", StringComparison.Ordinal)
             .Replace("\"", "&quot;", StringComparison.Ordinal);
-        return "<Cui>\n" +
-            "  <Container Type=\"Vertical Stack\">\n" +
-            "    <Text Text=\"" + escaped + "\" FontSize=\"20\" FontWeight=\"700\" />\n" +
-            "    <Text Text=\"Your game HUD. Edit this CUI document in the UI editor.\" FontSize=\"12\" />\n" +
-            "  </Container>\n" +
+        // The starter HUD follows the canonical new-page CUI template shape
+        // (one top-level Page, literal attributes): the shared UI editor's
+        // static preview refuses a bare Container root (DEVCP003), while the
+        // Games HUD runtime mounts the same Page document.
+        return "<Cui version=\"1\">\n" +
+            "  <Page id=\"page\" accessible-name=\"Game HUD\">\n" +
+            "    <Container id=\"content\" Type=\"Vertical Stack\" margin=\"16\" CellGap=\"12\">\n" +
+            "      <Text id=\"title\" text=\"" + escaped + "\" font-size=\"20\" font-weight=\"700\" />\n" +
+            "      <Text id=\"hint\" text=\"Your game HUD. Edit this CUI document in the UI editor.\" font-size=\"12\" />\n" +
+            "    </Container>\n" +
+            "  </Page>\n" +
             "</Cui>\n";
     }
 

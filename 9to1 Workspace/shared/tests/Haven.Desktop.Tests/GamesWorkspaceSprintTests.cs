@@ -497,7 +497,10 @@ public sealed class GamesWorkspaceSprintTests
         var script = File.ReadAllText(Path.Combine(root, "scripts", "Main.cs"));
         Assert.Contains("public partial class Main : Node", script);
         var hud = File.ReadAllText(Path.Combine(root, "Hud", "main.cui"));
-        Assert.Contains("<Cui>", hud);
+        // The shared UI editor's static preview requires exactly one
+        // top-level Page (DEVCP003); a bare Container root must never regress.
+        Assert.Contains("<Cui version=\"1\">", hud);
+        Assert.Equal(2, hud.Split("<Page ", StringSplitOptions.None).Length);
         Assert.Contains("Star Garden", hud);
         Assert.Contains("Created a game project", Control<TextBlock>(page, "status").Text);
         // Registration: the project is the open project and the one recent entry.
