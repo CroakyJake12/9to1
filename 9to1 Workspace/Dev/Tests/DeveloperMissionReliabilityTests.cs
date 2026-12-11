@@ -302,37 +302,67 @@ public sealed class DeveloperMissionReliabilityTests
     }
 
     [Fact]
-    public async Task Output_limit_preserves_partial_receipt_without_applying_valid_json_and_allows_retry()
+    public async Task Output_limit_retries_with_shorter_reply_without_applying_partial()
     {
         using var fixture = await MissionFixture.CreateAsync();
         var gateway = new ScriptedGateway();
         const string partial = """{"op":"edit_file","edits":[{"path":"tests/Acceptance.cs","old":"// baseline","new":"// must not apply"}],"memory":{"finding":"Unconfirmed result"}}""";
         gateway.Responses.Enqueue((request, _, _, _) => Task.FromResult(
             Completion(request, partial) with { FinishReason = "length" }));
+        gateway.Reply("""{"op":"git_diff"}""");
         await using var engine = new DeveloperAutonomousMissionEngine(fixture.Options, gateway, fixture.Store);
         var mission = await engine.InitializeOrResumeAsync();
         await engine.RunSingleStepAsync();
         var worktree = engine.CurrentMission!.ActiveTask!.WorktreePath!;
 
-        var failure = await Assert.ThrowsAsync<InvalidDataException>(() => engine.RunSingleStepAsync());
+        // The truncated reply is never applied; the same turn retries bounded
+        // with a shorter-reply nudge and succeeds on the complete reply.
+        await engine.RunSingleStepAsync();
 
-        Assert.Contains("length", failure.Message);
         Assert.Equal("// baseline\n", await File.ReadAllTextAsync(Path.Combine(worktree, "tests", "Acceptance.cs")));
         Assert.Empty(engine.CurrentMission!.Notes);
-        Assert.Equal(0, engine.CurrentMission.ActiveTask!.TurnCount);
+        Assert.Equal(1, engine.CurrentMission.ActiveTask!.TurnCount);
         Assert.False(fixture.Store.LoadMission(mission.MissionId)!.CompletionStopUnconfirmed);
-        Assert.DoesNotContain(fixture.Store.ReadTranscript(mission.MissionId), item => item.Role == "assistant");
+        Assert.Single(fixture.Store.ReadTranscript(mission.MissionId), item => item.Role == "assistant");
+        Assert.Single(fixture.Store.ReadEvents(mission.MissionId), item => item.Kind == "model_length_retry");
         var incomplete = Assert.Single(fixture.Store.ReadEvents(mission.MissionId), item => item.Kind == "model_output_incomplete");
         var receipt = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(
             fixture.Store.GetMissionDirectory(mission.MissionId), "receipts", incomplete.Details + ".json")))!;
         Assert.False(receipt["accepted"]!.GetValue<bool>());
         Assert.Equal(partial, receipt["completion"]!["content"]!.GetValue<string>());
         Assert.Empty(gateway.StoppedRuns); // Terminal transport already confirmed the owned run ended.
+        Assert.Equal(DeveloperAutonomousMissionState.Paused, engine.CurrentMission.State);
+    }
 
+    [Fact]
+    public async Task Output_limit_exhausts_after_three_attempts_without_applying_partial()
+    {
+        using var fixture = await MissionFixture.CreateAsync();
+        var gateway = new ScriptedGateway();
+        const string partial = """{"op":"edit_file","edits":[{"path":"tests/Acceptance.cs","old":"// baseline","new":"// must not apply"}]}""";
+        for (var i = 0; i < 3; i++)
+        {
+            gateway.Responses.Enqueue((request, _, _, _) => Task.FromResult(
+                Completion(request, partial) with { FinishReason = "length" }));
+        }
+        await using var engine = new DeveloperAutonomousMissionEngine(fixture.Options, gateway, fixture.Store);
+        var mission = await engine.InitializeOrResumeAsync();
+        await engine.RunSingleStepAsync(); // Admit.
+        var worktree = engine.CurrentMission!.ActiveTask!.WorktreePath!;
+
+        var failure = await Assert.ThrowsAsync<InvalidDataException>(() => engine.RunSingleStepAsync());
+
+        Assert.Contains("length", failure.Message);
+        Assert.Equal("// baseline\n", await File.ReadAllTextAsync(Path.Combine(worktree, "tests", "Acceptance.cs")));
+        Assert.Equal(0, engine.CurrentMission.ActiveTask!.TurnCount);
+        Assert.False(fixture.Store.LoadMission(mission.MissionId)!.CompletionStopUnconfirmed);
+        Assert.Equal(2, fixture.Store.ReadEvents(mission.MissionId).Count(e => e.Kind == "model_length_retry"));
+        Assert.Equal(3, fixture.Store.ReadEvents(mission.MissionId).Count(e => e.Kind == "model_output_incomplete"));
+
+        // Clean exhaustion leaves the mission dispatchable again.
         gateway.Reply("""{"op":"git_diff"}""");
         await engine.RunSingleStepAsync();
         Assert.Equal(1, engine.CurrentMission.ActiveTask!.TurnCount);
-        Assert.Equal(DeveloperAutonomousMissionState.Paused, engine.CurrentMission.State);
     }
 
     [Fact]
