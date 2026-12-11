@@ -1001,7 +1001,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
     {
         var context = new ContextMenu
         {
-            Width = 270, Padding = new Avalonia.Thickness(8), CornerRadius = new Avalonia.CornerRadius(14)
+            Width = 310, Padding = new Avalonia.Thickness(8), CornerRadius = new Avalonia.CornerRadius(14)
         };
         var caption = new TextBlock
         {
