@@ -167,6 +167,27 @@ public sealed partial class BoardsBrowserCore : ICuiWritableBindingContext, ICui
         return Task.FromResult(Success(result));
     }, token);
     public Task<HomeCoreOperationResult<bool>> SaveAsync(CancellationToken token = default) => Operate(SaveCore, token);
+    /// <summary>s8.B.a.i.5 Save a copy: an independent new board at a new
+    /// identity carrying the current (saved-first) content; the current
+    /// board, its dirty state and selection are preserved.</summary>
+    public Task<HomeCoreOperationResult<Guid>> SaveAsCopyAsync(CancellationToken token = default) => Operate(async ct =>
+    {
+        if (_presentationPending) return Failure<Guid>("PresentationNotAdmitted", "This prepared view is not active.");
+        if (_pending is not null) return Failure<Guid>("CommitOutcomeUnknown", "Save may already be committed; inspect saved state before copying.");
+        if (_document is null) return Failure<Guid>("NotFound", "Open a notebook first.");
+        if (IsHistoryPreview) return Failure<Guid>("HistoryPreview", "Return to the current board before saving a copy.");
+        if (IsDirty && !(await SaveCore(ct)).Succeeded) return Failed<Guid>();
+        var copy = Clone(_document);
+        copy.Id = Guid.NewGuid();
+        copy.Title = string.IsNullOrWhiteSpace(copy.Title) ? "Untitled board copy" : copy.Title.Trim() + " copy";
+        copy.Version = 0;
+        _writes.Reset();
+        await _boards.SaveAsync(copy, "Saved Boards copy", ct);
+        var receipt = _writes.Receipt ?? throw new InvalidDataException("The owner returned without a canonical save receipt.");
+        copy.Version = receipt.Version;
+        Status = $"Saved a copy · {copy.Title} · the current board is unchanged";
+        return Success(copy.Id);
+    }, token);
     private async Task<HomeCoreOperationResult<bool>> SaveCore(CancellationToken ct)
     {
         if (_presentationPending) return Failure<bool>("PresentationNotAdmitted", "This prepared view is not active.");
@@ -263,19 +284,20 @@ public sealed partial class BoardsBrowserCore : ICuiWritableBindingContext, ICui
             "Notebooks" => _notebooks.Where(summary => string.IsNullOrWhiteSpace(_boardSearch) || summary.Title.Contains(_boardSearch, StringComparison.OrdinalIgnoreCase)).Select(summary => new BoardsNotebookRow(summary)).ToArray(),
             "HasUnknownCommitOutcome" => HasUnknownCommitOutcome,
             "CanCreate" => IsActionAvailable("Create") == true, "CanOpen" => IsActionAvailable("Open") == true,
-            "CanSave" => IsActionAvailable("Save") == true, "CanClose" => IsActionAvailable("Close") == true,
+            "CanSave" => IsActionAvailable("Save") == true, "CanSaveAsCopy" => IsActionAvailable("SaveAsCopy") == true, "CanClose" => IsActionAvailable("Close") == true,
             "CanInspect" => IsActionAvailable("Inspect") == true,
             "CanBold" => IsActionAvailable("Bold") == true, "CanUndo" => IsActionAvailable("Undo") == true,
             "CanRedo" => IsActionAvailable("Redo") == true,
             _ => null
         };
-        return path is "Title" or "Status" or "Notebooks" or "HasUnknownCommitOutcome" or "CanCreate" or "CanOpen" or "CanSave" or "CanClose" or "CanInspect" or "CanBold" or "CanUndo" or "CanRedo";
+        return path is "Title" or "Status" or "Notebooks" or "HasUnknownCommitOutcome" or "CanCreate" or "CanOpen" or "CanSave" or "CanSaveAsCopy" or "CanClose" or "CanInspect" or "CanBold" or "CanUndo" or "CanRedo";
     }
     public bool? IsActionAvailable(string command) => !_disposed && !_presentationPending && !IsBusy &&
         (_pending is null || command is "Inspect" or "Refresh") &&
         (!IsHistoryPreview || IsHistoryPreviewAction(command)) && (command switch
         {
             "Create" or "Open" or "Refresh" => true, "Save" => _document is not null && !IsReadOnly,
+            "SaveAsCopy" => _document is not null && !IsHistoryPreview,
             "Close" => _document is not null, "Inspect" => _pending is not null,
             "Bold" => RichEditingPermitted, "Undo" => RichEditingPermitted && _richEditor?.CanUndo == true,
             "Redo" => RichEditingPermitted && _richEditor?.CanRedo == true,
@@ -298,6 +320,7 @@ public sealed partial class BoardsBrowserCore : ICuiWritableBindingContext, ICui
             case "Open" when parameter is BoardsNotebookRow row && _notebooks.Any(item => item.Id == row.Summary.Id):
                 if ((await OpenAsync(row.Summary.Id, token: cancellationToken)).Succeeded) { _showPicker = false; Notify(); } break;
             case "Save": await SaveAsync(cancellationToken); break;
+            case "SaveAsCopy": await SaveAsCopyAsync(cancellationToken); Notify(); break;
             case "Bold": await BoldRichSelectionAsync(cancellationToken); break;
             case "Undo": await UndoRichTextAsync(cancellationToken); break;
             case "Redo": await RedoRichTextAsync(cancellationToken); break;

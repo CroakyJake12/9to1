@@ -84,6 +84,14 @@ internal static class BoardsWorkspaceRegression
         reopened.TryGetValue("LayoutUnlocked", out var unlocked);
         Check(unlocked is true, "Independent layout mode survives a new session");
         Check(Page(reopened, firstId) == firstAfterMove, "Unrelated first-page content and intended order survive save and reopen");
+        var copyResult = await reopened.SaveAsCopyAsync();
+        Check(copyResult.Succeeded && copyResult.Value != Guid.Empty && copyResult.Value != boardId, "Save a copy creates an independent board identity");
+        Check(reopened.GetDocumentSnapshot()!.Id == boardId, "Save a copy preserves the current board identity");
+        Check((await reopened.ListAsync()).Any(summary => summary.Id == copyResult.Value), "Saved copy is listed as its own board");
+        Check(reopened.IsActionAvailable("ToggleBoardExpert") == true, "Board Expert toggle is available");
+        await reopened.DispatchAsync("ToggleBoardExpert", null);
+        Check(reopened.TryGetValue("ShowBoardExpert", out var expertShown) && expertShown is true, "Board Expert panel toggles on");
+        Check(reopened.TryGetValue("BoardExpertDetail", out var expertDetail) && expertDetail is string detailText && detailText.Contains("not connected", StringComparison.Ordinal), "Board Expert honestly states agent availability");
         await reopened.CloseAsync(); await reopened.DisposeAsync();
         var emptyScope = NotesDocument.Create();
         var other = NotesPage.CreateDefault(); other.Blocks.Clear(); emptyScope.Sections[0].Pages.Add(other);

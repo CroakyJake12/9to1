@@ -391,6 +391,15 @@
                   <If condition="{Binding ShowPageTree}">
                     <Container Type="Vertical Stack" CellGap="6">
                       <Input accessible-name="Board name" margin="0,2,0,12" Type="Text" Value="{Binding BoardTitle, mode=TwoWay}" Interactive="{Binding CanEditPage}" />
+                      <Container Type="Wrap" CellGap="6">
+                        <Button content="Save" action="Save" Interactive="{Binding CanSave}" />
+                        <Button content="Save a copy" action="SaveAsCopy" Interactive="{Binding CanSaveAsCopy}" />
+                        <Button content="Version history" action="ToggleHistory" />
+                      </Container>
+                      <Button content="Board Expert" action="ToggleBoardExpert" horizontal-content-alignment="Left" />
+                      <If condition="{Binding ShowBoardExpert}">
+                        <Text text="{Binding BoardExpertDetail}" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" />
+                      </If>
                       <Text text="Pages" foreground="{Resource CuiTextSoftBrush}" margin="4,0,0,8" />
                       <Container id="boards-page-tree" Type="Vertical Stack" CellGap="2" accessible-name="Pages and subpages">
                         <Repeat Source="{Binding PageRows}" As="page" Key="{Binding page.Id}">
