@@ -86,6 +86,93 @@ public sealed partial class GamesNativeAuthoringTests
         Assert.False(await Shortcut(Key.W));
     }
 
+    private static Haven.Application.Games.GodotSceneDocument ParseScene(string text, string relative = "scenes/main.tscn") =>
+        Haven.Application.Games.GodotSceneDocument.Parse("/project", relative, text);
+
+    [Fact]
+    public void Prefab_expansion_copies_entities_retypes_the_root_and_strips_the_marker()
+    {
+        var target = ParseScene("[gd_scene format=3]\n\n[node name=\"Main\" type=\"Node2D\"]\n"
+            + "metadata/_9to1_level = true\n\n[node name=\"Player\" type=\"CharacterBody2D\" parent=\".\"]\n"
+            + "position = Vector2(120, 90)\n");
+        var prefab = ParseScene("[gd_scene format=3]\n\n[node name=\"Door\" type=\"Node\"]\n"
+            + "metadata/_9to1_prefab = true\n\n[node name=\"Entity\" type=\"Node\" parent=\".\"]\n"
+            + "\n[node name=\"Panel\" type=\"Sprite2D\" parent=\"Entity\"]\nposition = Vector2(10, 20)\n",
+            "prefabs/Door.tscn");
+        var placed = target.ExpandPrefabNodes(target.SourceText, target.Nodes[0].Identity, prefab, "Door");
+        Assert.Equal("Door", placed.NodePath);
+        Assert.DoesNotContain("_9to1_prefab", placed.Text);
+        var result = ParseScene(placed.Text);
+        var root = result.GetNode("Door");
+        Assert.Equal("Node2D", root.Type);
+        Assert.Equal(".", root.Parent);
+        Assert.Null(root.Property("metadata/_9to1_prefab"));
+        Assert.Equal("Door", result.GetNode("Door/Entity").Parent);
+        var panel = result.GetNode("Door/Entity/Panel");
+        Assert.Equal("Door/Entity", panel.Parent);
+        Assert.Equal(10f, panel.Position.X, 3);
+        Assert.Equal(20f, panel.Position.Y, 3);
+        // The prefab source document is untouched by placement.
+        Assert.True(Haven.Application.Games.GodotLevelStyle.IsPrefab(prefab));
+    }
+
+    [Fact]
+    public void Prefab_expansion_remaps_external_resource_ids_that_collide_in_the_target()
+    {
+        var target = ParseScene("[gd_scene format=3]\n\n"
+            + "[ext_resource type=\"Script\" path=\"res://Other.cs\" id=\"9to1_script_1\"]\n\n"
+            + "[node name=\"Main\" type=\"Node2D\"]\nmetadata/_9to1_level = true\n");
+        var prefab = ParseScene("[gd_scene format=3]\n\n"
+            + "[ext_resource type=\"Script\" path=\"res://Mover.cs\" id=\"9to1_script_1\"]\n\n"
+            + "[node name=\"Bot\" type=\"Node\"]\nmetadata/_9to1_prefab = true\n\n"
+            + "[node name=\"Body\" type=\"Sprite2D\" parent=\".\"]\nscript = ExtResource(\"9to1_script_1\")\n",
+            "prefabs/Bot.tscn");
+        var placed = target.ExpandPrefabNodes(target.SourceText, target.Nodes[0].Identity, prefab, "Bot");
+        Assert.Contains("path=\"res://Mover.cs\" id=\"9to1_prefab_1\"", placed.Text);
+        Assert.Contains("path=\"res://Other.cs\" id=\"9to1_script_1\"", placed.Text);
+        var result = ParseScene(placed.Text);
+        Assert.Contains("9to1_prefab_1", result.GetNode("Bot/Body").Property("script")!.RawValue);
+    }
+
+    [Fact]
+    public void Prefab_expansion_refuses_dimension_mismatch_subresources_and_non_prefabs()
+    {
+        var target = ParseScene("[gd_scene format=3]\n\n[node name=\"Main\" type=\"Node2D\"]\n"
+            + "metadata/_9to1_level = true\n");
+        var threeDimensional = ParseScene("[gd_scene format=3]\n\n[node name=\"Bot\" type=\"Node\"]\n"
+            + "metadata/_9to1_prefab = true\n\n[node name=\"Body\" type=\"Node3D\" parent=\".\"]\n", "prefabs/Bot.tscn");
+        Assert.Throws<InvalidDataException>(() =>
+            target.ExpandPrefabNodes(target.SourceText, target.Nodes[0].Identity, threeDimensional, "Bot"));
+
+        var withSubResource = ParseScene("[gd_scene format=3]\n\n"
+            + "[sub_resource type=\"StandardMaterial3D\" id=\"mat_1\"]\n\n[resource]\n\n"
+            + "[node name=\"Bot\" type=\"Node\"]\nmetadata/_9to1_prefab = true\n", "prefabs/Bot.tscn");
+        Assert.Throws<InvalidDataException>(() =>
+            target.ExpandPrefabNodes(target.SourceText, target.Nodes[0].Identity, withSubResource, "Bot"));
+
+        var plainScene = ParseScene("[gd_scene format=3]\n\n[node name=\"Main\" type=\"Node2D\"]\n"
+            + "metadata/_9to1_level = true\n", "scenes/other.tscn");
+        Assert.Throws<InvalidDataException>(() =>
+            target.ExpandPrefabNodes(target.SourceText, target.Nodes[0].Identity, plainScene, "Main"));
+    }
+
+    [AvaloniaFact]
+    public async Task New_prefab_action_creates_a_prefab_template_in_contents()
+    {
+        using var rig = new Rig();
+        await using var host = new Mounted(rig, 1180);
+        await host.Open(rig);
+        await host.Act("contents-new-prefab");
+        host.Refresh();
+        var path = Path.Combine(rig.Project, "new_prefab.tscn");
+        Assert.True(File.Exists(path));
+        var text = File.ReadAllText(path);
+        Assert.Contains("_9to1_prefab = true", text);
+        var document = Haven.Application.Games.GodotSceneDocument.Parse(rig.Project, "new_prefab.tscn", text);
+        Assert.True(Haven.Application.Games.GodotLevelStyle.IsPrefab(document));
+        Assert.False(Haven.Application.Games.GodotLevelStyle.IsLevel(document));
+    }
+
     [AvaloniaFact]
     public async Task Invalid_snap_increment_restores_last_valid_text()
     {

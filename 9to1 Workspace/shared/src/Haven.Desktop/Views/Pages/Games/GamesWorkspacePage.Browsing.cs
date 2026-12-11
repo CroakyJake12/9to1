@@ -558,7 +558,7 @@ internal sealed partial class GamesWorkspacePage
         Label("contents-create-folder", relocation is null
             ? (_contentsFolder is { Length: > 0 } target ? "Creating inside " + target + "." : "Creating at the project root.")
             : "Relocating " + relocation.Source + ".");
-        foreach (var key in new[] { "new-folder", "new-script", "new-material", "new-scene-from-contents",
+        foreach (var key in new[] { "new-folder", "new-script", "new-material", "new-prefab", "new-scene-from-contents",
             "new-interface-from-contents", "contents-import-files", "import-asset", "graph-new" })
             if (_controls.TryGetValue(key, out var creation)) creation.IsVisible = relocation is null;
         if (_controls.TryGetValue("contents-relocate", out var relocate) && relocate is Button button)
@@ -817,6 +817,20 @@ internal sealed partial class GamesWorkspacePage
                     + " and opened it. Existing files were preserved.");
                 break;
             }
+            case "contents-new-prefab":
+            {
+                DemandSaved();
+                var project = Project();
+                var relative = UniqueContentsPath("new_prefab", ".tscn", underscore: true);
+                await EnsureProjectDirectoryAsync(project.Root, Path.GetDirectoryName(relative), token);
+                var text = PrefabTemplateText(Path.GetFileNameWithoutExtension(relative));
+                await FileOperations().CreateSourceAsync(project.Root, relative, text, token);
+                await RefreshFilesAsync(token);
+                await OpenSourceAsync(relative, token);
+                Label("status", "Created prefab " + relative + " in " + project.Name
+                    + ". Drag it into a scene to place a copy of its entities.");
+                break;
+            }
             case "contents-new-graph":
             {
                 if (!HasDirtySource && _project is not null)
@@ -844,6 +858,23 @@ internal sealed partial class GamesWorkspacePage
                 ContentsNotice("Created " + relative + " and opened it.");
                 FocusContentsPath();
                 Label("status", "Created " + relative + " as a real project resource. Edit its saved properties or open it in the engine.");
+                break;
+            }
+            case "new-prefab":
+            {
+                DemandSaved();
+                var project = Project();
+                var relative = NewPrefabPath(NewPath());
+                await EnsureProjectDirectoryAsync(project.Root, Path.GetDirectoryName(relative), token);
+                var text = PrefabTemplateText(Path.GetFileNameWithoutExtension(relative));
+                await FileOperations().CreateSourceAsync(project.Root, relative, text, token);
+                await RefreshFilesAsync(token);
+                await OpenSourceAsync(relative, token);
+                Input("new-path").Text = "";
+                ContentsNotice("Created prefab " + relative + ". Drag it into a scene to place a copy of its entities.");
+                FocusContentsPath();
+                Label("status", "Created prefab " + relative + " in " + project.Name
+                    + ". Open it to edit its entities; placing it copies them into the scene.");
                 break;
             }
             case "import-asset":
@@ -979,6 +1010,52 @@ internal sealed partial class GamesWorkspacePage
         if (GodotGameplayScript.IsDefinition(path))
             throw new InvalidDataException(GodotGameplayScript.UnsupportedLanguage + " Name a .cs file for a new gameplay script.");
         throw new InvalidDataException("New script creates C# .cs source. Enter a script name, or use New scene or New material for another file type.");
+    }
+
+    /// <summary>A bare prefab name goes to the prefabs folder; an explicit
+    /// project path is respected. Prefabs are format-3 .tscn templates, so a
+    /// different extension is refused instead of written as a misnamed file.</summary>
+    private static string NewPrefabPath(string typed)
+    {
+        var path = typed.Trim().Replace('\\', '/');
+        if (path.EndsWith('/')) path += "new_prefab.tscn";
+        else if (!path.Contains('/'))
+        {
+            var extension = Path.GetExtension(path).ToLowerInvariant();
+            if (extension.Length == 0) path += ".tscn";
+            else if (extension != ".tscn")
+                throw new InvalidDataException("New prefab creates a .tscn prefab. Enter a prefab name, or a .tscn path such as prefabs/Door.");
+            path = "prefabs/" + path;
+        }
+        else
+        {
+            var extension = Path.GetExtension(path).ToLowerInvariant();
+            if (extension.Length == 0) path += ".tscn";
+            else if (extension != ".tscn")
+                throw new InvalidDataException("New prefab creates a .tscn prefab. Enter a prefab name, or a .tscn path such as prefabs/Door.");
+        }
+        var stem = Path.GetFileNameWithoutExtension(path);
+        if (string.IsNullOrWhiteSpace(stem) || stem.Any(c => char.IsControl(c) || c is '"' or '%' or '@' or ':'))
+            throw new InvalidDataException("Name the prefab with letters, numbers, spaces, dashes or underscores.");
+        return path;
+    }
+
+    /// <summary>The starting prefab: a dimension-agnostic template root with
+    /// one plain entity, marked as a prefab and deliberately not a level.
+    /// Placing it retypes the root to the target scene's dimension.</summary>
+    private static string PrefabTemplateText(string rootName)
+    {
+        var quoted = "\"" + rootName.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+        return "[gd_scene format=3]\n\n[node name=" + quoted + " type=\"Node\"]\n"
+            + GodotLevelStyle.PrefabProperty + " = true\n\n[node name=\"Entity\" type=\"Node\" parent=\".\"]\n";
+    }
+
+    private async Task EnsureProjectDirectoryAsync(string root, string? relativeDirectory, CancellationToken token)
+    {
+        if (string.IsNullOrWhiteSpace(relativeDirectory)) return;
+        var directory = relativeDirectory.Replace('\\', '/').Trim('/');
+        if (directory.Length == 0 || Directory.Exists(Path.Combine(root, directory))) return;
+        await FileOperations().CreateDirectoryAsync(root, directory, token);
     }
 
     /// <summary>One refusal or confirmation line inside the Add to Contents dialog.
@@ -1391,7 +1468,7 @@ internal sealed partial class GamesWorkspacePage
     {
         var ready = _initialized && !_busy && !_loadingProject && !_retiring;
         var writable = ready && _project is not null && !HasDirtySource && _workspace is IGodotProjectFileOperations;
-        foreach (var key in new[] { "new-script", "new-folder", "import-asset", "new-material" }) Enabled(key, writable);
+        foreach (var key in new[] { "new-script", "new-folder", "import-asset", "new-material", "new-prefab" }) Enabled(key, writable);
         foreach (var key in new[] { "new-scene-from-contents", "new-interface-from-contents" })
             Enabled(key, ready && _project is not null && !HasDirtySource);
         Enabled("open-diagnostic", ready && Select("diagnostics").SelectedItem is DiagnosticChoice { Diagnostic.RelativePath: not null });

@@ -814,6 +814,7 @@
                 <Button id="games-graph-new" Row="1" Column="2" Content="New visual script" Padding="11 5" MinHeight="30" />
                 <Button id="games-import-asset" Row="2" Column="0" Content="Import file…" Padding="11 5" MinHeight="30" AccessibleName="Import one file from the file manager" />
                 <Button id="games-contents-import-files" Row="2" Column="1" Content="Import files…" Padding="11 5" MinHeight="30" AccessibleName="Import several files into the current folder" />
+                <Button id="games-new-prefab" Row="2" Column="2" Content="New prefab…" Padding="11 5" MinHeight="30" AccessibleName="Create a reusable prefab entity template in this project" Tooltip="A prefab is placed in a scene as a copy of its entities" />
               </Container>
               <Text Text="Name the item, then choose its type. Gameplay scripts use C#. Imports do not replace existing files." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="11" id="games-auto-418" />
             </Container>

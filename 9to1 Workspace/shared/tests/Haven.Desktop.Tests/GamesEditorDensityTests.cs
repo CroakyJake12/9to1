@@ -87,9 +87,12 @@ public sealed partial class GamesNativeAuthoringTests
         Assert.InRange(inset, 20, 40);
 
         // The New submenu inherits the same density and the same named actions.
+        // Prefab joins Folder/C# script/Material/Visual script/Scene: spec §9
+        // requires an entity-or-prefab creation command in Contents Add.
         var creation = Assert.Single(commands, item => (item.Header as string) == "New")
             .ItemsSource!.Cast<object>().OfType<MenuItem>().ToArray();
-        Assert.Equal(5, creation.Length);
+        Assert.Equal(6, creation.Length);
+        Assert.Contains(creation, item => (item.Header as string) == "Prefab");
         foreach (var item in creation)
         {
             Assert.NotNull(item.Icon);

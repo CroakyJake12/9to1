@@ -19,6 +19,11 @@ public static class GodotLevelStyle
     // files written by earlier Games builds.
     public const string LightingProperty = "metadata/_9to1_lighting_style";
     public const string LevelProperty = "metadata/_9to1_level";
+    /// <summary>Marks a .tscn template whose entities are copied into a scene
+    /// when the prefab is placed (see GodotSceneDocument.ExpandPrefabNodes).
+    /// A prefab is stored like a scene but is not a level: it never carries
+    /// the level marker and is never a project's main scene.</summary>
+    public const string PrefabProperty = "metadata/_9to1_prefab";
     public const string LegacyLightingProperty = "metadata/9to1_lighting_style";
     public const string LegacyLevelProperty = "metadata/9to1_level";
     public const string InWorldValue = "in_world";
@@ -31,7 +36,8 @@ public static class GodotLevelStyle
     /// generic component property chooser. Keeping it out of that chooser avoids a
     /// duplicate, developer-shaped field beside the real level controls.</summary>
     public static bool IsLevelProperty(string name) =>
-        name is LightingProperty or LevelProperty or LegacyLightingProperty or LegacyLevelProperty;
+        name is LightingProperty or LevelProperty or LegacyLightingProperty or LegacyLevelProperty
+            or PrefabProperty;
 
     public static string Value(GodotLevelLightingStyle style) =>
         style == GodotLevelLightingStyle.Lit ? LitValue : InWorldValue;
@@ -58,5 +64,12 @@ public static class GodotLevelStyle
         var root = document.Nodes.FirstOrDefault(node => node.Parent is null);
         return (root?.Property(LevelProperty) ?? root?.Property(LegacyLevelProperty))
             is { Kind: GodotSceneValueKind.Boolean, Boolean: true };
+    }
+
+    public static bool IsPrefab(GodotSceneDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        var root = document.Nodes.FirstOrDefault(node => node.Parent is null);
+        return root?.Property(PrefabProperty) is { Kind: GodotSceneValueKind.Boolean, Boolean: true };
     }
 }

@@ -148,7 +148,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             var button = new Button(); Mount(key, button);
             button.Click += async (_, _) => await ActAsync(key);
         }
-        foreach (var key in "save-native scene assets contents settings assets-refresh settings-refresh open-project-config open-export-config output-toggle open-scene-creation contents-create-level new-scene history-undo history-redo hierarchy-add asset-drawer-toggle asset-drawer-close asset-refresh component-dialog-close scene-create-close output-close output-toggle-source component-add-ui contents-add contents-import contents-up contents-create-close contents-import-files asset-add asset-import contents-generated asset-generated new-scene-from-contents new-interface-from-contents new-material contents-relocate hud-attach-apply hud-attach-cancel contents-new-project contents-open-project".Split(' '))
+        foreach (var key in "save-native scene assets contents settings assets-refresh settings-refresh open-project-config open-export-config output-toggle open-scene-creation contents-create-level new-scene history-undo history-redo hierarchy-add asset-drawer-toggle asset-drawer-close asset-refresh component-dialog-close scene-create-close output-close output-toggle-source component-add-ui contents-add contents-import contents-up contents-create-close contents-import-files asset-add asset-import contents-generated asset-generated new-scene-from-contents new-interface-from-contents new-material new-prefab contents-relocate hud-attach-apply hud-attach-cancel contents-new-project contents-open-project".Split(' '))
         {
             var button = new Button(); Mount(key, button);
             button.Click += async (_, _) => await ActAsync(key);
@@ -361,8 +361,8 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 case "hud-attach-apply": await ApplyPreparedHudReviewAsync(token); break;
                 case "hud-attach-cancel": CancelPreparedHudReview(); break;
                 case "new-script": case "new-folder": case "import-asset":
-                case "new-scene-from-contents": case "new-interface-from-contents": case "new-material":
-                case "contents-new-folder": case "contents-new-script": case "contents-new-material":
+                case "new-scene-from-contents": case "new-interface-from-contents": case "new-material": case "new-prefab":
+                case "contents-new-folder": case "contents-new-script": case "contents-new-material": case "contents-new-prefab":
                 case "contents-new-graph": case "contents-new-scene":
                 case "contents-rename": case "contents-move": case "contents-relocate":
                 case "contents-add": case "contents-import": case "contents-up":
@@ -878,8 +878,10 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             throw new InvalidOperationException("The scene could not open in its own document tab. Manage Game remains on Contents.");
         }
         var main = _project.MainScene is { } declared ? GodotDiagnostics.SafeProjectRelativePath(declared) : null;
+        _sceneLevels.TryGetValue(relative, out var known);
         var kind = main is not null && string.Equals(main, relative, StringComparison.Ordinal) ? "main scene"
-            : _sceneLevels.TryGetValue(relative, out var known) && known.IsLevel ? "scene" : "reusable scene";
+            : known is { IsPrefab: true } ? "prefab"
+            : known is { IsLevel: true } ? "scene" : "reusable scene";
         Label("status", "Opened " + relative + " (" + kind + ") in its own document tab. Manage Game stays on Contents.");
         return true;
     }
@@ -1410,7 +1412,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         Enabled("stop", _ownedRunCancellation is not null || _receivingRunOutput || _runner.IsRunning);
         Enabled("contents-relocate", _contentsRelocation is not null && _initialized && !_busy && !_loadingProject && !_retiring);
         var projectScopedActions = _project is not null && _initialized && !_busy && !_loadingProject && !_retiring;
-        foreach (var key in "contents-add contents-import contents-create-level contents-create-folder contents-import-files contents-up contents-generated asset-add asset-import asset-generated new-folder new-script new-material new-scene-from-contents new-interface-from-contents".Split(' '))
+        foreach (var key in "contents-add contents-import contents-create-level contents-create-folder contents-import-files contents-up contents-generated asset-add asset-import asset-generated new-folder new-script new-material new-prefab new-scene-from-contents new-interface-from-contents".Split(' '))
             Enabled(key, projectScopedActions);
         if (string.IsNullOrEmpty(_settingsSummary))
             _settingsSummary = _project is null

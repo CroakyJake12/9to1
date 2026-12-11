@@ -28,7 +28,7 @@ internal sealed partial class GamesWorkspacePage
     // identity (path and byte length) so a routine refresh lists the real saved
     // classification without re-reading every scene, and a saved or created
     // scene is re-read when its bytes change.
-    private sealed record SceneLevelState(long Bytes, bool IsLevel);
+    private sealed record SceneLevelState(long Bytes, bool IsLevel, bool IsPrefab = false);
     private readonly Dictionary<string, SceneLevelState> _sceneLevels = new(StringComparer.OrdinalIgnoreCase);
     private bool _restoringLayout;
     private readonly DispatcherTimer _layoutSaveTimer = new() { Interval = TimeSpan.FromMilliseconds(700) };
@@ -72,7 +72,8 @@ internal sealed partial class GamesWorkspacePage
         {
             if (main is not null && string.Equals(main, file.RelativePath, StringComparison.Ordinal))
                 return "Main scene";
-            if (_sceneLevels.TryGetValue(file.RelativePath, out var known) && known.IsLevel) return "Scene";
+            if (_sceneLevels.TryGetValue(file.RelativePath, out var known) && known.IsPrefab) return "Prefab";
+            if (known is { IsLevel: true }) return "Scene";
             return "Reusable scene";
         }
         return FileKindLabel(file);
@@ -90,7 +91,7 @@ internal sealed partial class GamesWorkspacePage
         try
         {
             var document = GodotSceneDocument.Parse(project!.Root, relative, text);
-            _sceneLevels[relative] = new(file.Bytes, GodotLevelStyle.IsLevel(document));
+            _sceneLevels[relative] = new(file.Bytes, GodotLevelStyle.IsLevel(document), GodotLevelStyle.IsPrefab(document));
         }
         catch (Exception error) when (error is InvalidDataException or ArgumentException or InvalidOperationException)
         { _sceneLevels[relative] = new(file.Bytes, false); }
@@ -577,12 +578,14 @@ internal sealed partial class GamesWorkspacePage
         newScript.Click += async (_, _) => await ActAsync("contents-new-script");
         var newMaterial = new HavenMenuItem { Header = "Material", Icon = GamesMenuIcon("palette", list) };
         newMaterial.Click += async (_, _) => await ActAsync("contents-new-material");
+        var newPrefab = new HavenMenuItem { Header = "Prefab", Icon = GamesMenuIcon("layers", list) };
+        newPrefab.Click += async (_, _) => await ActAsync("contents-new-prefab");
         var newGraph = new HavenMenuItem { Header = "Visual script", Icon = GamesMenuIcon("puzzle", list) };
         newGraph.Click += async (_, _) => await ActAsync("contents-new-graph");
         var newScene = new HavenMenuItem { Header = "Scene…", Icon = GamesMenuIcon("layers", list) };
         newScene.Click += async (_, _) => await ActAsync("contents-new-scene");
         var create = new HavenMenuItem { Header = "New", Icon = GamesMenuIcon("plus", list) };
-        create.ItemsSource = new Control[] { newFolder, newScript, newMaterial, newGraph, new Separator(), newScene };
+        create.ItemsSource = new Control[] { newFolder, newScript, newMaterial, newPrefab, newGraph, new Separator(), newScene };
         var mainLevel = new HavenMenuItem
         { Header = "Set as main scene", Icon = GamesMenuIcon("pin", list) };
         mainLevel.Click += async (_, _) =>
@@ -775,7 +778,7 @@ internal sealed partial class GamesWorkspacePage
                     token.ThrowIfCancellationRequested();
                     if (!ReferenceEquals(_project, project)) return;
                     var document = GodotSceneDocument.Parse(project.Root, file.RelativePath, source.Text);
-                    _sceneLevels[file.RelativePath] = new(file.Bytes, GodotLevelStyle.IsLevel(document));
+                    _sceneLevels[file.RelativePath] = new(file.Bytes, GodotLevelStyle.IsLevel(document), GodotLevelStyle.IsPrefab(document));
                 }
                 catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException
                     or NotSupportedException or InvalidOperationException or UnauthorizedAccessException or KeyNotFoundException)
@@ -1064,6 +1067,52 @@ internal sealed partial class GamesWorkspacePage
             _selectedSceneNode = hitPath;
             selected = hitNode;
             PresentAuthoringSelection();
+        }
+        if (extension == ".tscn")
+        {
+            // A prefab drop places a copy of its entities; an ordinary scene
+            // cannot be placed inside another scene.
+            var prefabSource = await _workspace.ReadAsync(project.Root, drop.Tile.RelativePath, token);
+            token.ThrowIfCancellationRequested();
+            DemandUnchangedSource(drop.Revision);
+            if (_selectedSceneNode != selected.NodePath || _project?.Root != project.Root
+                || _sceneDocument?.SourceSha256 != drop.SourceSha)
+                throw new InvalidOperationException("The scene or object changed during the drop. Its draft was preserved.");
+            var prefab = GodotSceneDocument.Parse(project.Root, drop.Tile.RelativePath, prefabSource.Text);
+            if (!GodotLevelStyle.IsPrefab(prefab))
+                throw new InvalidDataException(drop.Tile.RelativePath + " is a scene, not a prefab. "
+                    + "Open it as a scene instead of placing it inside another scene; use New prefab in Add to Contents for a reusable template.");
+            var prefabName = Path.GetFileNameWithoutExtension(drop.Tile.RelativePath);
+            if (string.IsNullOrWhiteSpace(prefabName)) prefabName = "Prefab";
+            string? placedPath = null;
+            EditScene((document, node) =>
+            {
+                var placed = document.ExpandPrefabNodes(document.SourceText, node.Identity, prefab, prefabName);
+                placedPath = placed.NodePath;
+                var text = placed.Text;
+                if (drop.WorldPosition is not { } world) return text;
+                var parentWorld = node.LocalTransform;
+                var ancestor = node;
+                while (!ancestor.TopLevel && ancestor.Parent is { } parentPath
+                    && document.Nodes.FirstOrDefault(candidate => candidate.NodePath == parentPath) is { } parentNode)
+                {
+                    parentWorld *= parentNode.LocalTransform;
+                    ancestor = parentNode;
+                }
+                var local = System.Numerics.Matrix4x4.Invert(parentWorld, out var inverse)
+                    ? System.Numerics.Vector3.Transform(world, inverse) : world;
+                var expanded = GodotSceneDocument.Parse(document.ProjectRoot, document.SceneRelativePath, text);
+                var rootNode = expanded.GetNode(placed.NodePath);
+                return rootNode.TransformKind == GodotSceneTransformKind.Canvas2D
+                    ? expanded.SetPosition(text, rootNode.Identity, new System.Numerics.Vector2(local.X, local.Y))
+                    : expanded.SetPosition(text, rootNode.Identity, local);
+            });
+            if (placedPath is null) throw new InvalidOperationException("The prefab placement did not produce an entity. Its draft was preserved.");
+            _selectedSceneNode = placedPath;
+            PresentAuthoringSelection();
+            Label("status", "Placed prefab " + drop.Tile.RelativePath + " as " + placedPath + ". Save scene to publish it.");
+            RecordRecentAsset(drop.Tile.RelativePath);
+            return;
         }
         if (extension == GodotGameplayScript.Extension || selected.Type is "Sprite2D" or "TextureRect")
         {
