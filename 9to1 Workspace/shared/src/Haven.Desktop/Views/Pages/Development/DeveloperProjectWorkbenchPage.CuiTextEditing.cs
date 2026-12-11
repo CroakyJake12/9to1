@@ -14,7 +14,10 @@ public sealed partial class DeveloperProjectWorkbenchPage
     private LayoutRemovalConfirmation? _layoutRemoval;
     private LayoutRemovalConfirmation? CurrentLayoutRemoval() => _layoutRemoval is { } confirmation &&
         ReferenceEquals(CurrentCuiPropertyInspection(), confirmation.Inspection) ? confirmation : null;
-    private bool CanOfferLayoutRemoval() => ShowsCuiVisualEditor && IsCurrentCuiPreviewMounted() &&
+    // No mounted-preview gate: RemoveStaticLayoutChild revalidates the exact
+    // static subtree and recompiles before publishing; the inspection's
+    // RemovableLayoutDescendantCount already carries the static-subset proof.
+    private bool CanOfferLayoutRemoval() => ShowsCuiVisualEditor &&
         CurrentCuiPropertyInspection()?.RemovableLayoutDescendantCount is not null;
 
     private void SetLayoutRemovalConfirmation(bool open, CancellationToken token)

@@ -470,11 +470,15 @@ public sealed partial class DeveloperProjectWorkbenchPage
             "CuiDraftPreviewRows" => wide || !showRail ? "1fr" : GivesSplitPropertiesMoreRoom ? "1fr 1fr" : "3fr 2fr",
             "CuiDraftPreviewRailColumn" => wide && showRail ? 1 : 0,
             "CuiDraftPreviewRailRow" => wide || !showRail ? 0 : 1,
-            "CuiDraftPreviewInspectorRows" => !wide || showAdd || !hasInspection ? "Auto 1fr Auto" : "Auto 4fr 5fr",
-            "CuiDraftPreviewInspectorPropertiesRow" => wide ? 2 : 1,
+            // P0 (owner 12:27 inspector): at laptop/narrow widths the tree and the
+            // properties of the selection must both be visible without hunting for
+            // the toggle. They stack in equal scrollable halves; the toggle only
+            // expands Properties to the full row. Wide keeps the 4fr/5fr split.
+            "CuiDraftPreviewInspectorRows" => showAdd || !hasInspection || compactProperties ? "Auto 1fr Auto" : wide ? "Auto 4fr 5fr" : "Auto 1fr 1fr",
+            "CuiDraftPreviewInspectorPropertiesRow" => compactProperties ? 1 : 2,
             "CuiDraftPreviewShowAdd" => showAdd,
             "CuiDraftPreviewShowOutline" => !showAdd && !compactProperties,
-            "CuiDraftPreviewShowProperties" => !showAdd && hasInspection && (wide || compactProperties),
+            "CuiDraftPreviewShowProperties" => !showAdd && hasInspection,
             "CuiDraftPreviewShowInspectorSwitch" => !wide && hasInspection && !showAdd,
             "CuiDraftPreviewInspectorSwitchLabel" => compactProperties ? "Tree" : "Properties",
             "CuiDraftPreviewInspectorHeading" => compactProperties && !showAdd ? "Properties" : "Component tree",

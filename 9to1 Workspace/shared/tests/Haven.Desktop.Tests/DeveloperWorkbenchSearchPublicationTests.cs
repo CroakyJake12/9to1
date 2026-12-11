@@ -1241,6 +1241,62 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
     }
 
     [AvaloniaFact]
+    public async Task Cui_visual_inspector_at_narrow_width_shows_tree_and_properties_together_with_preselected_editable_property()
+    {
+        // Owner P0 (12:27): at laptop widths the inspector hid Properties behind a
+        // toggle and the Components rail defaulted off, so "properties are
+        // missing, buttons are not visible". This pins: rail on, tree+properties
+        // stacked together, first editable property preselected, and Add Stack
+        // available from inspection alone (backend revalidates; no mounted
+        // preview required).
+        Assert.SkipWhen(!OperatingSystem.IsLinux(), "The genuine optional Home/Files reader fixture requires Linux; other platforms need their owning graph.");
+        var f = await Fixture.CreateAsync(); var reader = await ActualOptionalReaderFixture();
+        DeveloperProjectWorkbenchPage? page = null;
+        var window = new Window { Width = 760, Height = 700 };
+        try
+        {
+            const string saved = "<Cui>\n<Page><Container id='box' Type='Canvas' Width='320' Height='200'><Container id='stack' Type='Vertical Stack'><Text id='label' text='Hello' /><Button id='go' Content='Go' /></Container></Container></Page>\n</Cui>";
+            f.Tools.TextValue = saved; page = await SearchPublicationPage(f, reader.Owner, new PreviewComponentReadiness());
+            window.Content = page;
+            page.TrySetValue("SourcePath", "Main.cui"); await page.DispatchAsync("dev.open-source", null, OriginalTestBodyToken);
+            await page.DispatchAsync("dev.analyze-cui-draft", null, OriginalTestBodyToken);
+            object[] Rows(string binding)
+            {
+                Assert.True(page.TryGetValue(binding, out var value)); return Assert.IsAssignableFrom<System.Collections.IEnumerable>(value).Cast<object>().ToArray();
+            }
+            string Key(object row) => Assert.IsType<string>(row.GetType().GetProperty("SelectionKey")!.GetValue(row));
+            string Label(object row) => Assert.IsType<string>(row.GetType().GetProperty("Label")!.GetValue(row));
+            // Before any preview is mounted, Add Stack/Canvas must be offered for
+            // a statically admissible parent (the editor backend revalidates).
+            var box = Assert.Single(Rows("CuiDraftOutline"), row => Label(row).Contains("box — Container", StringComparison.Ordinal));
+            await page.DispatchAsync("dev.go-to-cui-element", Key(box), OriginalTestBodyToken);
+            Assert.True(page.IsActionAvailable("dev.add-cui-stack-child"));
+            Assert.True(page.IsActionAvailable("dev.add-cui-canvas-child"));
+            window.Show(); window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            await page.DispatchAsync("dev.layout.preview", null, OriginalTestBodyToken);
+            Assert.True(page.TryGetValue("DraftPreviewShowComponents", out var rail)); Assert.True(Assert.IsType<bool>(rail));
+            var go = Assert.Single(Rows("CuiDraftOutline"), row => Label(row).Contains("go — Button", StringComparison.Ordinal));
+            await page.DispatchAsync("dev.go-to-cui-element", Key(go), OriginalTestBodyToken);
+            Assert.True(page.TryGetValue("CuiDraftPreviewShowOutline", out var outline)); Assert.True(Assert.IsType<bool>(outline));
+            Assert.True(page.TryGetValue("CuiDraftPreviewShowProperties", out var properties)); Assert.True(Assert.IsType<bool>(properties));
+            Assert.True(page.TryGetValue("CuiDraftPreviewInspectorRows", out var rows)); Assert.Equal("Auto 1fr 1fr", Assert.IsType<string>(rows));
+            Assert.True(page.TryGetValue("CuiInspectorHeading", out var heading)); Assert.Equal("Button #go", Assert.IsType<string>(heading));
+            Assert.True(page.TryGetValue("CuiInspectorHasProperty", out var hasProperty)); Assert.True(Assert.IsType<bool>(hasProperty));
+            Assert.True(page.TryGetValue("CuiSelectedProperty", out var selected));
+            Assert.Contains("go /", Assert.IsType<string>(selected), StringComparison.Ordinal);
+            Assert.True(page.TryGetValue("CuiPropertyDraftValue", out var value));
+            Assert.False(string.IsNullOrEmpty(Assert.IsType<string>(value)));
+            var inspectable = Rows("CuiInspectableProperties");
+            Assert.Contains(inspectable, row => Label(row).StartsWith("Content —", StringComparison.Ordinal));
+        }
+        finally
+        {
+            try { if (page is not null) await page.CloseAndDrainAsync(); }
+            finally { try { await f.Dev.CloseAndDrainAsync(); } finally { await reader.Lifetime.DisposeAsync(); } }
+        }
+    }
+
+    [AvaloniaFact]
     public async Task Declared_Run_target_selection_pins_configuration_and_preserves_real_command_observation_in_same_task()
     {
         Assert.SkipWhen(!OperatingSystem.IsLinux(), "The genuine optional Home/Files reader fixture requires Linux; other platforms need their owning graph.");

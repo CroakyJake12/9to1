@@ -44,8 +44,17 @@ public sealed partial class DeveloperProjectWorkbenchPage
         }
         _layoutRemoval = null;
         _canvasPositionForm = null;
+        // Preserve the edited property across a same-element re-inspection (the
+        // post-edit visual refresh re-selects the element); on a fresh selection
+        // pre-select the first editable literal so its editor and Update button
+        // are visible immediately instead of requiring a second, undiscoverable
+        // click (P0: "properties are missing").
+        var previousName = _cuiPropertyInspection?.AuthoredId == inspection?.AuthoredId ? _cuiPropertyName : null;
         _cuiPropertyTabId = tabId; _cuiPropertyAnalysisId = analysisId; _cuiPropertyInspection = inspection;
         _cuiPropertyName = null; _cuiPropertyDraftValue = ""; _cuiRefusedProperty = null;
+        var preselected = inspection?.Properties.FirstOrDefault(property => property.CanEdit && property.Name == previousName)
+            ?? inspection?.Properties.FirstOrDefault(property => property.CanEdit);
+        if (preselected is not null) { _cuiPropertyName = preselected.Name; _cuiPropertyDraftValue = preselected.Value; }
         _canvasSizeStatus = "";
         _canvasSizeWidth = inspection?.CanvasResizeSize?.Width.ToString("R", CultureInfo.InvariantCulture) ?? "";
         _canvasSizeHeight = inspection?.CanvasResizeSize?.Height.ToString("R", CultureInfo.InvariantCulture) ?? "";
@@ -53,8 +62,11 @@ public sealed partial class DeveloperProjectWorkbenchPage
         OnCuiTextEditingTargetChanged(inspection);
         _cuiPropertyStatus = inspection?.UnavailableReason ?? (inspection is null
             ? "This component has no authored id. Add a unique id in source before property editing."
-            : $"{inspection.ComponentType} #{inspection.AuthoredId}: choose an existing literal attribute. Bindings and structured values remain code-defined. Only the chosen attribute value changes; review is required before saving." +
-                (inspection.Properties.Count > 100 ? " Showing the first 100 attributes." : ""));
+            : preselected is not null
+                ? $"{inspection.ComponentType} #{inspection.AuthoredId}: {preselected.Name} ({preselected.LanguageType}) is selected below — change its value, then choose Update property in draft. Choose another editable property above to edit that one instead. Bindings and structured values remain code-defined; review is required before saving." +
+                    (inspection.Properties.Count > 100 ? " Showing the first 100 attributes." : "")
+                : $"{inspection.ComponentType} #{inspection.AuthoredId}: no editable literal attributes. Bindings and structured values remain code-defined and are listed with their reason below." +
+                    (inspection.Properties.Count > 100 ? " Showing the first 100 attributes." : ""));
     }
     private bool TryGetCuiPropertyValue(string path, out object? value)
     {

@@ -27,13 +27,13 @@ public static class DeveloperCuiDraftPreviewCompiler
     public const int MaximumDepth = 32;
     private const int MaximumGridTracks = 32;
     private readonly record struct GridShape(int Rows, int Columns);
-    public const string SupportedSubset = "Static CUI preview supports one Page with Container and Text, fixed text, layout and hex colours. Use the default font or monospace. Up to 256,000 characters, 500 elements and 32 nested levels. Bindings, resources, imports, actions, input, media and custom controls are unavailable. This preview does not run your application.";
+    public const string SupportedSubset = "Static CUI preview supports one Page with literal Container, Text and inert Button, fixed text, layout and hex colours. Use the default font or monospace. Up to 256,000 characters, 500 elements and 32 nested levels. Bindings, resources, imports, actions, input, media and custom controls are unavailable. This preview does not run your application.";
     private static readonly HashSet<string> Attributes = new(StringComparer.OrdinalIgnoreCase)
     {
         "id", "Type", "text", "width", "height", "min-width", "min-height", "max-width", "max-height",
         "margin", "padding", "CellGap", "font-size", "font-family", "font-weight", "font-style",
         "text-wrapping", "text-alignment", "horizontal-alignment", "vertical-alignment",
-        "Position", "position", "OverlapEvent", "overlap-event", "OverlapEffect", "overlap-effect", "MinPadding", "MaxPadding", "MinMargin", "MaxMargin", "min-padding", "max-padding", "min-margin", "max-margin", "foreground", "background", "border-brush", "border-thickness", "corner-radius", "accessible-name"
+        "Position", "position", "OverlapEvent", "overlap-event", "OverlapEffect", "overlap-effect", "MinPadding", "MaxPadding", "MinMargin", "MaxMargin", "min-padding", "max-padding", "min-margin", "max-margin", "foreground", "background", "border-brush", "border-thickness", "corner-radius", "accessible-name", "content"
     };
     // This reads only the installed maintained compiler's own immutable module, never project
     // paths. The actual binary hash identifies the producer of the generated V2 artifact.
@@ -115,6 +115,9 @@ public static class DeveloperCuiDraftPreviewCompiler
         });
         var count = 0; var pages = 0;
         var gridAtDepth = admitLiteralGrid ? new GridShape?[MaximumDepth + 1] : null;
+        // Inert Buttons are leaves in the static subset: a Button element may
+        // not contain child elements (its label is the literal Content value).
+        var elementAtDepth = new string?[MaximumDepth + 1];
         while (reader.Read())
         {
             token.ThrowIfCancellationRequested();
@@ -124,9 +127,13 @@ public static class DeveloperCuiDraftPreviewCompiler
             if (reader.NodeType != XmlNodeType.Element) continue;
             if (++count > MaximumElements) throw new NotSupportedException("Preview supports at most 500 elements.");
             if (reader.NamespaceURI.Length != 0 || reader.Prefix.Length != 0 ||
-                (reader.Depth == 0 ? reader.Name != "Cui" : reader.Name is not ("Page" or "Container" or "Text")))
+                (reader.Depth == 0 ? reader.Name != "Cui" : reader.Name is not ("Page" or "Container" or "Text" or "Button")))
                 throw new NotSupportedException("Unsupported preview element '" + reader.Name + "'. " + SupportedSubset);
             var element = reader.Name; var depth = reader.Depth;
+            if (depth > 0 && elementAtDepth[depth - 1] == "Button")
+                throw new NotSupportedException("Static preview Buttons are inert leaves; put components beside the Button, not inside it. " + SupportedSubset);
+            elementAtDepth[depth] = element;
+            for (var stale = depth + 1; stale < elementAtDepth.Length; stale++) elementAtDepth[stale] = null;
             if (element == "Page" && (depth != 1 || ++pages != 1) || depth == 1 && element != "Page")
                 throw new NotSupportedException("Preview requires exactly one top-level Page.");
             var declaredGrid = false;
@@ -305,7 +312,8 @@ public static class DeveloperCuiDraftPreviewCompiler
         {
             foreach (var node in nodes)
             {
-                if (node.Type is not ("Page" or "Container" or "Text") || node.Actions.Count != 0 || node.Condition is not null ||
+                if (node.Type is not ("Page" or "Container" or "Text" or "Button") || node.Actions.Count != 0 || node.Condition is not null ||
+                    node.Type == "Button" && node.Children.Count != 0 ||
                     node.List is not null || node.Repeat is not null || node.ElseChildren.Count != 0 || node.IsDefinition || node.PropertyRegion is not null ||
                     node.IsThemeScope || node.Classes.Count != 0 || node.Groups.Count != 0 || node.Properties.Values.Any(value => value is not CuiLiteralValue))
                     throw new NotSupportedException("The compiled draft contains non-static preview semantics. " + SupportedSubset);

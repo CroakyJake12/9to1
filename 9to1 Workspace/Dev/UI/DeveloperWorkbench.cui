@@ -420,9 +420,9 @@
                     <Text id="dev-cui-position-error" Text="{Binding CuiCanvasPositionError}" IsVisible="{Binding CuiHasCanvasPositionError}" TextWrapping="Wrap" />
                   </Container>
           <Container Type="Wrap" CellGap="6" IsVisible="{Binding CuiInspectorCanReorderText}">
-            <Button id="dev-move-cui-text-up" action="dev.move-cui-text-up" content="Move up" IsVisible="{Binding CanMoveCuiTextUp}" Interactive="{Binding CanMoveCuiTextUp}" />
-            <Button id="dev-move-cui-text-down" action="dev.move-cui-text-down" content="Move down" IsVisible="{Binding CanMoveCuiTextDown}" Interactive="{Binding CanMoveCuiTextDown}" />
-            <Button id="dev-remove-cui-text" action="dev.remove-cui-text" content="Remove Text" IsVisible="{Binding CanRemoveCuiText}" Interactive="{Binding CanRemoveCuiText}" />
+            <Button id="dev-move-cui-text-up" action="dev.move-cui-text-up" content="Move up" MinHeight="36" IsVisible="{Binding CanMoveCuiTextUp}" Interactive="{Binding CanMoveCuiTextUp}" />
+            <Button id="dev-move-cui-text-down" action="dev.move-cui-text-down" content="Move down" MinHeight="36" IsVisible="{Binding CanMoveCuiTextDown}" Interactive="{Binding CanMoveCuiTextDown}" />
+            <Button id="dev-remove-cui-text" action="dev.remove-cui-text" content="Remove Text" MinHeight="36" IsVisible="{Binding CanRemoveCuiText}" Interactive="{Binding CanRemoveCuiText}" />
           </Container>
           <Text IsVisible="{Binding CuiDraftPreviewShowReorderHint}" Text="{Binding CuiDraftPreviewReorderHint}"
                 TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
@@ -463,9 +463,10 @@
                           AccessibleName="Size editing status" TextWrapping="Wrap" />
                   </Container>
           <Container Type="Vertical Stack" CellGap="4" AccessibleName="Existing CUI component attributes">
-            <Repeat id="dev-cui-properties" Source="{Binding CuiEditableProperties}" As="property" Key="{Binding property.SelectionKey}">
+            <Repeat id="dev-cui-properties" Source="{Binding CuiInspectableProperties}" As="property" Key="{Binding property.SelectionKey}">
               <Container Type="Vertical Stack" CellGap="2">
-                <Button id="dev-select-cui-property" action="dev.select-cui-property" content="{Binding property.Label}" accessible-name="{Binding property.Label}" Interactive="{Binding property.CanSelect}" horizontal-content-alignment="Left" />
+                <Button id="dev-select-cui-property" action="dev.select-cui-property" content="{Binding property.Label}" accessible-name="{Binding property.Label}" MinHeight="36" Interactive="{Binding property.CanSelect}" horizontal-content-alignment="Left" HorizontalAlignment="Stretch" />
+                <Text Text="{Binding property.Details}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
               </Container>
             </Repeat>
           </Container>
@@ -474,7 +475,7 @@
           <Input id="dev-cui-property-value" Type="Text" Value="{Binding CuiPropertyDraftValue}" Multiline="true" accessible-name="New literal attribute value; bindings and resources remain code-defined" Interactive="{Binding CanEditCuiProperty}" />
           <Text id="dev-cui-property-refusal" Text="{Binding CuiInspectorPropertyRefusal}" IsVisible="{Binding CuiInspectorHasPropertyRefusal}"
                 AccessibleName="Property edit status" TextWrapping="Wrap" />
-          <Button id="dev-change-cui-property" action="dev.change-cui-property" content="Update property in draft" HorizontalAlignment="Left" Interactive="{Binding CanChangeCuiProperty}" />
+          <Button id="dev-change-cui-property" action="dev.change-cui-property" content="Update property in draft" MinHeight="36" HorizontalAlignment="Left" Interactive="{Binding CanChangeCuiProperty}" />
           </Container>
                 </Container>
               </Container>
