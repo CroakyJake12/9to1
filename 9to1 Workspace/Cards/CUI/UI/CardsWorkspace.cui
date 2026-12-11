@@ -48,6 +48,15 @@
               <Button id="cards-correct-red" action="9to1.Cards.CorrectRed" content="Correct to Revisit" accessible-name="Correct the selected history record to Revisit" Interactive="{Binding CanCorrectHistory}" />
               <Button id="cards-correct-amber" action="9to1.Cards.CorrectAmber" content="Correct to Developing" accessible-name="Correct the selected history record to Developing" Interactive="{Binding CanCorrectHistory}" />
               <Button id="cards-correct-green" action="9to1.Cards.CorrectGreen" content="Correct to Confident" accessible-name="Correct the selected history record to Confident" Interactive="{Binding CanCorrectHistory}" />
+              <Container Type="Wrap" Orientation="Horizontal" CellGap="8" accessible-name="Bulk edit">
+                <Button id="cards-bulk-toggle" action="9to1.Cards.ToggleBulkSelect" content="Select card for bulk edit" accessible-name="Toggle the current card in the bulk selection" Interactive="{Binding CanToggleBulkSelect}" />
+                <Text text="{Binding BulkSelectionLabel}" accessible-name="Bulk selection count" />
+                <Input Type="Select" id="cards-bulk-background" ItemsSource="{Binding BulkBackgroundNames}" SelectedIndex="{Binding SelectedBulkBackgroundIndex, mode=TwoWay, type=int}" accessible-name="Bulk card background" />
+                <Input Type="Select" id="cards-bulk-side" ItemsSource="{Binding BulkSideNames}" SelectedIndex="{Binding SelectedBulkSideIndex, mode=TwoWay, type=int}" accessible-name="Bulk edit side" />
+                <Button id="cards-bulk-preview" action="9to1.Cards.BulkPreview" content="Preview bulk changes" accessible-name="Preview bulk background changes per selected card" Interactive="{Binding CanBulkApply}" />
+                <Button id="cards-bulk-apply" action="9to1.Cards.BulkApply" content="Apply bulk background" accessible-name="Apply the bulk background to selected cards" Interactive="{Binding CanBulkApply}" />
+                <Button id="cards-bulk-undo" action="9to1.Cards.UndoBulk" content="Undo bulk background" accessible-name="Restore the previous backgrounds of bulk-edited cards" Interactive="{Binding CanUndoBulk}" />
+              </Container>
             </Container>
             <Text text="{Binding ReviewHint}" accessible-name="Personal review guidance" />
           </Container>

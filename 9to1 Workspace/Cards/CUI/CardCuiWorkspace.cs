@@ -109,6 +109,10 @@ public sealed class CardCuiWorkspace(
     private (Guid CardId, CardReviewRating Rating)? _lastRated;
     private string _reviewOrderMode = "Set order";
     private IReadOnlyList<CardReviewRecord> _historyRecords = [];
+    private readonly HashSet<Guid> _bulkSelected = [];
+    private int _bulkBackgroundIndex;
+    private string _bulkSide = "Both";
+    private List<(Guid CardId, CardSide Front, CardSide Back)>? _bulkUndo;
     private int _selectedHistoryIndex = -1;
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -177,6 +181,21 @@ public sealed class CardCuiWorkspace(
     public int SelectedHistoryIndex => _selectedHistoryIndex >= 0 && _selectedHistoryIndex < _historyRecords.Count
         ? _selectedHistoryIndex : -1;
     public bool CanCorrectHistory => !_busy && history is not null && SelectedHistoryIndex >= 0;
+    // f.vii.1 bulk operations act on the rail multi-selection. Background is
+    // a side-level authored property, so it can be previewed/applied through
+    // the gateway without touching structured Document content.
+    public static readonly IReadOnlyList<(string Name, string Color)> BulkBackgrounds =
+        [("Warm paper", "#F7EFE3"), ("Sage", "#DCE8D8"), ("Lavender", "#E6E0F2"), ("White", "#FFFFFF")];
+    public IReadOnlyList<string> BulkBackgroundNames => BulkBackgrounds.Select(item => item.Name).ToArray();
+    public int SelectedBulkBackgroundIndex { get => _bulkBackgroundIndex; private set => _bulkBackgroundIndex = value; }
+    public IReadOnlyList<string> BulkSideNames => ["Front", "Back", "Both"];
+    public int SelectedBulkSideIndex => _bulkSide == "Front" ? 0 : _bulkSide == "Back" ? 1 : 2;
+    public string BulkSelectionLabel => _bulkSelected.Count == 0
+        ? "No cards selected for bulk edit" : $"{_bulkSelected.Count} card(s) selected for bulk edit";
+    public bool CanToggleBulkSelect => !_busy && _navigation.Mode == CardInteractionMode.Edit && _navigation.Current is not null;
+    public bool CanBulkApply => !_busy && _navigation.Mode == CardInteractionMode.Edit
+        && _set is not null && _bulkSelected.Count > 0;
+    public bool CanUndoBulk => !_busy && _navigation.Mode == CardInteractionMode.Edit && _bulkUndo is { Count: > 0 };
     public string ReviewHint => reviews?.HasPendingReview == true
         ? "A rating is pending. Check its result before submitting another rating."
         : _navigation.Current is null ? "Select a card to review."
@@ -247,6 +266,10 @@ public sealed class CardCuiWorkspace(
             "CanPrepareReview" => CanPrepareReview, "CanUndoRating" => CanUndoRating,
             "CanShowHistory" => CanShowHistory, "HistoryLabels" => HistoryLabels,
             "SelectedHistoryIndex" => SelectedHistoryIndex, "CanCorrectHistory" => CanCorrectHistory,
+            "BulkBackgroundNames" => BulkBackgroundNames, "SelectedBulkBackgroundIndex" => SelectedBulkBackgroundIndex,
+            "BulkSideNames" => BulkSideNames, "SelectedBulkSideIndex" => SelectedBulkSideIndex,
+            "BulkSelectionLabel" => BulkSelectionLabel, "CanToggleBulkSelect" => CanToggleBulkSelect,
+            "CanBulkApply" => CanBulkApply, "CanUndoBulk" => CanUndoBulk,
             "CanPrevious" => CanPrevious,
             "CanNext" => CanNext,
             _ => null,
@@ -259,6 +282,8 @@ public sealed class CardCuiWorkspace(
             or "CanOpen" or "CanChangeMode" or "CanFlip" or "CanEdit" or "CanRate" or "ReviewHint"
             or "CanCheckReview" or "ReviewOrderMode" or "ReviewOrderModes" or "SelectedReviewOrderIndex" or "ReviewSessionLabel" or "CanPrepareReview"
             or "CanUndoRating" or "CanShowHistory" or "HistoryLabels" or "SelectedHistoryIndex" or "CanCorrectHistory"
+            or "BulkBackgroundNames" or "SelectedBulkBackgroundIndex" or "BulkSideNames" or "SelectedBulkSideIndex"
+            or "BulkSelectionLabel" or "CanToggleBulkSelect" or "CanBulkApply" or "CanUndoBulk"
             or "CanPrevious" or "CanNext" or "CanCreate" or "CanDuplicate" or "CanDelete"
             or "CanRestore" or "CanNextRecoveryPage" or "CanPreviousRecoveryPage"
             or "RecoveryNames" or "SelectedRecoveryIndex" or "RecoveryPosition";
@@ -277,6 +302,19 @@ public sealed class CardCuiWorkspace(
         if (path == "SelectedReviewOrderIndex" && value is int orderIndex && orderIndex is >= 0 and <= 1)
         {
             _reviewOrderMode = orderIndex == 1 ? "Shuffle" : "Set order";
+            Changed();
+            return true;
+        }
+        if (path == "SelectedBulkBackgroundIndex" && value is int backgroundIndex
+            && backgroundIndex >= 0 && backgroundIndex < BulkBackgrounds.Count)
+        {
+            SelectedBulkBackgroundIndex = backgroundIndex;
+            Changed();
+            return true;
+        }
+        if (path == "SelectedBulkSideIndex" && value is int sideIndex && sideIndex is >= 0 and <= 2)
+        {
+            _bulkSide = BulkSideNames[sideIndex];
             Changed();
             return true;
         }
@@ -330,6 +368,10 @@ public sealed class CardCuiWorkspace(
         "9to1.Cards.UndoRating" => CanUndoRating,
         "9to1.Cards.ShowHistory" => CanShowHistory,
         "9to1.Cards.CorrectRed" or "9to1.Cards.CorrectAmber" or "9to1.Cards.CorrectGreen" => CanCorrectHistory,
+        "9to1.Cards.ToggleBulkSelect" => CanToggleBulkSelect,
+        "9to1.Cards.BulkPreview" => CanBulkApply,
+        "9to1.Cards.BulkApply" => CanBulkApply,
+        "9to1.Cards.UndoBulk" => CanUndoBulk,
         _ => false,
     });
 
@@ -423,6 +465,18 @@ public sealed class CardCuiWorkspace(
                     case "9to1.Cards.CorrectAmber":
                     case "9to1.Cards.CorrectGreen":
                         await CorrectHistoryAsync(command, cancellationToken).ConfigureAwait(false);
+                        break;
+                    case "9to1.Cards.ToggleBulkSelect":
+                        ToggleBulkSelect();
+                        break;
+                    case "9to1.Cards.BulkPreview":
+                        PreviewBulkBackground();
+                        break;
+                    case "9to1.Cards.BulkApply":
+                        await ApplyBulkBackgroundAsync(undo: false, cancellationToken).ConfigureAwait(false);
+                        break;
+                    case "9to1.Cards.UndoBulk":
+                        await ApplyBulkBackgroundAsync(undo: true, cancellationToken).ConfigureAwait(false);
                         break;
                     case "9to1.Cards.CheckReview":
                         CardReviewWriteReceipt checkedReview = await reviews!.CheckPendingAsync(cancellationToken)
@@ -733,6 +787,78 @@ public sealed class CardCuiWorkspace(
                 new CardReviewWriteSummary(receipt.Committed, receipt.Code, receipt.StudyState)),
             _ => "The review owner did not return the captured rating.",
         };
+
+
+    private void ToggleBulkSelect()
+    {
+        var cardId = _navigation.Current!.CardId;
+        if (!_bulkSelected.Add(cardId)) _bulkSelected.Remove(cardId);
+        _status = BulkSelectionLabel;
+    }
+
+    private void PreviewBulkBackground()
+    {
+        var target = BulkBackgrounds[SelectedBulkBackgroundIndex];
+        var lines = _set!.Cards.Where(card => _bulkSelected.Contains(card.CardId))
+            .Select(card => $"{card.CardId:D} front {card.Front.BackgroundColor ?? "(default)"} -> {target.Color}, back {card.Back.BackgroundColor ?? "(default)"} -> {target.Color}")
+            .Take(8).ToList();
+        _status = $"Bulk preview ({target.Name} {_bulkSide}):\n" + string.Join("\n", lines)
+            + (_bulkSelected.Count > 8 ? $"\n… and {_bulkSelected.Count - 8} more" : string.Empty);
+    }
+
+    private async Task ApplyBulkBackgroundAsync(bool undo, CancellationToken token)
+    {
+        var set = _set!;
+        List<(Guid CardId, CardSide Front, CardSide Back)> targets;
+        List<CardSideEdit> edits;
+        if (undo)
+        {
+            targets = _bulkUndo!;
+            edits = targets.Select(saved =>
+            {
+                var current = set.Cards.First(card => card.CardId == saved.CardId);
+                return new CardSideEdit(saved.CardId, current.Revision,
+                    _bulkSide is "Front" or "Both" ? saved.Front : null,
+                    _bulkSide is "Back" or "Both" ? saved.Back : null);
+            }).Where(edit => edit.Front is not null || edit.Back is not null).ToList();
+        }
+        else
+        {
+            var color = BulkBackgrounds[SelectedBulkBackgroundIndex].Color;
+            targets = set.Cards.Where(card => _bulkSelected.Contains(card.CardId))
+                .Select(card => (card.CardId, card.Front, card.Back)).ToList();
+            edits = targets.Select(saved =>
+            {
+                var current = set.Cards.First(card => card.CardId == saved.CardId);
+                return new CardSideEdit(saved.CardId, current.Revision,
+                    _bulkSide is "Front" or "Both" ? current.Front with { BackgroundColor = color } : null,
+                    _bulkSide is "Back" or "Both" ? current.Back with { BackgroundColor = color } : null);
+            }).ToList();
+        }
+        if (edits.Count == 0) { _status = "No bulk changes to apply."; return; }
+        var request = new CardMutation.BulkEdit(Guid.NewGuid().ToString("D"), set.SetId,
+            set.Revision, CardInteractionMode.Edit, edits);
+        var result = await mutations.ExecuteAsync(request, token).ConfigureAwait(false);
+        if (!result.Succeeded)
+        {
+            _status = $"Bulk changes not saved: {result.Code}";
+            return;
+        }
+        var saved = await sets.OpenCurrentAsync(token).ConfigureAwait(false);
+        if (saved is null || saved.SetId != set.SetId || saved.Revision != result.CommittedRevision)
+        {
+            _status = "Bulk save acknowledged; reopen the canonical revision to refresh";
+            return;
+        }
+        CardSetOperations.Validate(saved);
+        _bulkUndo = undo ? (_bulkUndo?.Count > 0 ? _bulkUndo : null) : targets;
+        if (undo) _bulkUndo = null;
+        _set = saved;
+        _navigation.Load(saved);
+        _status = undo
+            ? $"Undid bulk background for {targets.Count} card(s)."
+            : $"Applied background to {targets.Count} card(s) at revision {saved.Revision}.";
+    }
 
     private void Changed() => PropertyChanged?.Invoke(this,
         new PropertyChangedEventArgs(string.Empty));

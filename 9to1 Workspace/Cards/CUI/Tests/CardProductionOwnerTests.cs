@@ -202,6 +202,34 @@ public sealed class CardProductionOwnerTests : IDisposable
         Assert.Equal(2, ui.HistoryLabels.Count);
     }
 
+
+    [Fact]
+    public async Task Production_bulk_background_preview_apply_and_undo()
+    {
+        var store = new CardFileCanonicalStore(_directory);
+        var set = await SeedSetAsync(store);
+        var ui = CardProductionCui.Create(_directory, new CallerSource(_caller), new AllowAdmission(),
+            new UnlinkedTopics(), new ExplodingStudy(), () => set.SetId);
+        await ui.DispatchAsync("9to1.Cards.Open", null);
+        await ui.DispatchAsync("9to1.Cards.ToggleMode", null);
+        Assert.True(ui.TrySetValue("SelectedBulkBackgroundIndex", 1)); // Sage
+        await ui.DispatchAsync("9to1.Cards.ToggleBulkSelect", null);
+        await ui.DispatchAsync("9to1.Cards.Next", null);
+        await ui.DispatchAsync("9to1.Cards.ToggleBulkSelect", null);
+        Assert.Contains("2 card(s) selected", ui.BulkSelectionLabel, StringComparison.Ordinal);
+        await ui.DispatchAsync("9to1.Cards.BulkPreview", null);
+        Assert.Contains("Bulk preview", ui.Status, StringComparison.Ordinal);
+        Assert.Contains("#DCE8D8", ui.Status, StringComparison.Ordinal);
+        await ui.DispatchAsync("9to1.Cards.BulkApply", null);
+        var stored = await store.ReadForPrincipalAsync(_caller, set.SetId, default);
+        Assert.All(stored!.Cards, card => Assert.Equal("#DCE8D8", card.Front.BackgroundColor));
+        Assert.True(ui.CanUndoBulk);
+        await ui.DispatchAsync("9to1.Cards.UndoBulk", null);
+        var restored = await store.ReadForPrincipalAsync(_caller, set.SetId, default);
+        Assert.All(restored!.Cards, card => Assert.Null(card.Front.BackgroundColor));
+        Assert.False(ui.CanUndoBulk);
+    }
+
     [Fact]
     public async Task Production_cui_opens_stored_set_and_navigates()
     {
