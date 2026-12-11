@@ -58,4 +58,92 @@ public sealed class StackPublicProjectionModelTests
         var reachable = StackPublicProjectionModel.ComputeReachable(ancestry);
         Assert.Equal("new", System.Text.Encoding.UTF8.GetString(reachable["file.txt"]!.Content));
     }
+
+    [Fact]
+    public void FindHistoryViolationsDetectsAncestorSecretOverwrittenByPublicDescendant()
+    {
+        // Ancestor has a secret-marked resource; descendant overwrites it with a public resource.
+        var ancestor = Domain(("config.txt", Secret()));
+        var descendant = Domain(("config.txt", Public("safe")));
+        var ancestry = new[] { ancestor, descendant };
+
+        // ComputeReachable/FindViolations would NOT catch this (descendant overwrites)
+        var reachable = StackPublicProjectionModel.ComputeReachable(ancestry);
+        Assert.True(StackPublicProjectionModel.IsSafeToPublish(reachable));
+
+        // But FindHistoryViolations catches the ancestor's secret
+        var violations = StackPublicProjectionModel.FindHistoryViolations(ancestry);
+        Assert.Contains(violations, v => v.Path == "config.txt" && v.Reason.Contains("Secret-marked"));
+        Assert.False(StackPublicProjectionModel.IsAncestrySafeToPublish(ancestry));
+    }
+
+    [Fact]
+    public void FindHistoryViolationsDetectsAncestorPrivateDeletedByDescendant()
+    {
+        // Ancestor has a private resource; descendant deletes it (null)
+        var ancestor = Domain(("secret.txt", Private("data")));
+        var descendant = Domain(("secret.txt", null));
+        var ancestry = new[] { ancestor, descendant };
+
+        // ComputeReachable/FindViolations would NOT catch this (descendant sets to null)
+        var reachable = StackPublicProjectionModel.ComputeReachable(ancestry);
+        Assert.True(StackPublicProjectionModel.IsSafeToPublish(reachable));
+
+        // But FindHistoryViolations catches the ancestor's private resource
+        var violations = StackPublicProjectionModel.FindHistoryViolations(ancestry);
+        Assert.Contains(violations, v => v.Path == "secret.txt" && v.Reason.Contains("Private"));
+        Assert.False(StackPublicProjectionModel.IsAncestrySafeToPublish(ancestry));
+    }
+
+    [Fact]
+    public void FindHistoryViolationsDetectsPrivateInLocalChanges()
+    {
+        var domain = Domain(("readme.md", Public("hi")));
+        domain.LocalChanges["local-secret.txt"] = new StackMutation(
+            StackMutationKind.Upsert, "local-secret.txt", Private("local data"));
+        var ancestry = new[] { domain };
+
+        var violations = StackPublicProjectionModel.FindHistoryViolations(ancestry);
+        Assert.Contains(violations, v => v.Path == "local-secret.txt" && v.Reason.Contains("Private"));
+        Assert.False(StackPublicProjectionModel.IsAncestrySafeToPublish(ancestry));
+    }
+
+    [Fact]
+    public void FindHistoryViolationsDetectsSecretInWorkingChanges()
+    {
+        var domain = Domain(("readme.md", Public("hi")));
+        domain.WorkingChanges["working-secret.txt"] = new StackMutation(
+            StackMutationKind.Upsert, "working-secret.txt", Secret());
+        var ancestry = new[] { domain };
+
+        var violations = StackPublicProjectionModel.FindHistoryViolations(ancestry);
+        Assert.Contains(violations, v => v.Path == "working-secret.txt" && v.Reason.Contains("Secret-marked"));
+        Assert.False(StackPublicProjectionModel.IsAncestrySafeToPublish(ancestry));
+    }
+
+    [Fact]
+    public void FindHistoryViolationsReturnsEmptyForAllPublicAncestry()
+    {
+        var ancestry = new[] { Domain(("a.md", Public("a")), ("b.md", Public("b"))) };
+        Assert.Empty(StackPublicProjectionModel.FindHistoryViolations(ancestry));
+        Assert.True(StackPublicProjectionModel.IsAncestrySafeToPublish(ancestry));
+    }
+
+    [Fact]
+    public void FindHistoryViolationsDetectsMultipleViolationsAcrossDomains()
+    {
+        var ancestor = Domain(("secret.txt", Secret()));
+        var middle = Domain(("private.txt", Private("data")));
+        middle.WorkingChanges["working.txt"] = new StackMutation(
+            StackMutationKind.Upsert, "working.txt", Secret());
+        var descendant = Domain(("safe.txt", Public("safe")));
+        var ancestry = new[] { ancestor, middle, descendant };
+
+        var violations = StackPublicProjectionModel.FindHistoryViolations(ancestry);
+        Assert.Equal(3, violations.Count);
+        Assert.Contains(violations, v => v.Path == "secret.txt");
+        Assert.Contains(violations, v => v.Path == "private.txt");
+        Assert.Contains(violations, v => v.Path == "working.txt");
+        Assert.False(StackPublicProjectionModel.IsAncestrySafeToPublish(ancestry));
+    }
 }
