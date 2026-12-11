@@ -447,7 +447,9 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
                         IsAvailable: mode.IsEnabled && nativeAvailable,
                         AvailabilityNote: !mode.IsEnabled ? "Disabled in this profile." :
                             !nativeAvailable ? "This app has no available native workspace." : string.Empty,
-                        InstallState: mode.InstallState);
+                        InstallState: mode.InstallState,
+                        UnavailableReason: !mode.IsEnabled ? HomeAppUnavailableReason.DisabledInProfile :
+                            !nativeAvailable ? HomeAppUnavailableReason.NotYetImplemented : null);
                 })
                 .ToArray();
             await ReadAppPresentationAsync(original, token);
