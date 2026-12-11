@@ -493,9 +493,7 @@ internal sealed partial class GamesWorkspacePage
                 FormatString = "0.###", ShowButtonSpinner = false,
                 // The authored CUI field applies its own compact metrics after mounting;
                 // keep the replacement consistent so binding does not fight that layout.
-                // 56px keeps X/Y/Z fields inside the 300px minimum inspector
-                // without clipping the Z field at its narrowest width.
-                Width = 56, MinWidth = 56, MaxWidth = 56,
+                Width = 64, MinWidth = 64, MaxWidth = 64,
                 Height = 26, MinHeight = 26, MaxHeight = 26,
                 FontSize = 12, Padding = new Avalonia.Thickness(6, 0)
             };

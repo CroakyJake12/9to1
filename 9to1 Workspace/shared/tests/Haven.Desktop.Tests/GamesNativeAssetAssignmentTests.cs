@@ -219,7 +219,7 @@ public sealed partial class GamesNativeAuthoringTests
         await host.Act("source-pane");
         Assert.Equal(original, host.Get<TextBox>("source").Text);
         Assert.False(host.Page.HasDirtySource);
-        Assert.Contains("not supported for Games gameplay", host.Get<TextBlock>("status").Text);
+        Assert.Contains("not a C# gameplay script", host.Get<TextBlock>("status").Text);
     }
 
     [AvaloniaFact]
