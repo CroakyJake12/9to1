@@ -3,8 +3,8 @@
  * Where: src/Haven.Infrastructure/Updates/UpdateOrchestrator.cs, in the Infrastructure layer, where persistence, providers, Windows integration, and external I/O are implemented.
  * What: This file owns VersionedUpdatePreferenceStore, PendingStartupUpdate and UpdateOrchestrator. Read the member comments below as a map of each responsibility.
  * How: The orchestrator serializes check/download/apply cycles through one operation gate, keeps every report consistent behind a short state lock, raises StatusChanged outside locks, and persists preferences JSON through the versioned settings store under key "updates.preferences.v1".
- * Why: One honest facade must route Store-managed versus direct installs correctly, survive restarts, and never fake success: staging only ever marks a verified package for an EXTERNAL installer/bootstrapper; Haven does not replace its own running binaries.
- * Maintenance: Preserve the layer boundary, nullability annotations, cancellation flow, and existing public signatures when changing this file. Keep the honest-staging contract: do not add self-swap logic without an observed, approved mechanism.
+ * Why: One honest facade must route Store-managed versus direct installs correctly, survive restarts, and never fake success: legacy staging marks a verified package for an EXTERNAL installer/bootstrapper, and signed rolling packages are handed to the separate Haven.Updater process (wait-for-exit, atomic swap, probe, rollback) — Haven itself never swaps its own running binaries in-process.
+ * Maintenance: Preserve the layer boundary, nullability annotations, cancellation flow, and existing public signatures when changing this file. Keep the honest contract: no in-process self-swap, no applied claim without the updater's probe result.
  */
 
 using System.Security.Cryptography;
@@ -56,7 +56,9 @@ public sealed class UpdateOrchestrator(
     Func<InstallationInfo> installationDetector,
     IReadOnlyDictionary<InstallationSource, IUpdateProvider> providers,
     IUpdatePreferenceStore preferenceStore,
-    Func<string> currentVersionProvider) : IUpdateService
+    Func<string> currentVersionProvider,
+    IRollingUpdateLauncher? rollingLauncher = null,
+    Func<bool>? hasUnsavedWork = null) : IUpdateService
 {
     /// <summary>Name of the pending marker consumed by the external installer/bootstrapper on next start.</summary>
     public const string PendingMarkerFileName = "apply-on-next-start.json";
@@ -82,6 +84,13 @@ public sealed class UpdateOrchestrator(
 
     /// <inheritdoc />
     public event Action<UpdateStatusReport>? StatusChanged;
+
+    /// <summary>
+    /// Raised after a rolling update job was written and the separate updater launched, immediately before the
+    /// host is expected to shut down cleanly so the updater can swap versions. Hosts (Settings) subscribe to
+    /// request their normal clean shutdown; unsaved-work close checks in the host still run first.
+    /// </summary>
+    public event Action? RollingRestartRequested;
 
     /// <summary>Raised by <see cref="ApplyOnStartupCheck"/> when a previously staged update is detected at startup so the shell can prompt the user.</summary>
     public static event Action<UpdateStatusReport>? PendingUpdateDetectedOnStartup;
@@ -241,9 +250,12 @@ public sealed class UpdateOrchestrator(
                 _stagedSha256 = manifest.Sha256;
                 _downloadPercent = null;
             }
+            var isRolling = TryReadRollingSidecar(GetDataRootFromPackagePath(stagedPath), manifest.Version) is not null;
             PublishState(
                 UpdateState.StagedPendingRestart,
-                $"{sourceNote}Version {manifest.Version} is verified and staged. The external installer/bootstrapper applies it on the next start; 9to1 has not replaced its own binaries.".Trim());
+                isRolling
+                    ? $"{sourceNote}Version {manifest.Version} is verified and staged. Restart 9to1 to apply it: the separate updater swaps versions after a clean exit, probes the new build, and rolls back on failure."
+                    : $"{sourceNote}Version {manifest.Version} is verified and staged. The external installer/bootstrapper applies it on the next start; 9to1 has not replaced its own binaries.".Trim());
         }
         finally
         {
@@ -292,6 +304,38 @@ public sealed class UpdateOrchestrator(
             }
 
             var dataDirectory = GetDataRootFromPackagePath(stagedPath);
+
+            // Rolling packages (signed sidecar present) go to the separate updater, never to the legacy marker:
+            // the updater waits for this process to exit, swaps atomically, probes, and rolls back on failure.
+            var rollingManifest = TryReadRollingSidecar(dataDirectory, stagedVersion);
+            if (rollingManifest is not null)
+            {
+                if (!string.Equals(rollingManifest.Asset.Sha256, stagedSha256, StringComparison.Ordinal)
+                    || !string.Equals(rollingManifest.Version, stagedVersion, StringComparison.Ordinal))
+                {
+                    PublishState(UpdateState.Failed, "The staged rolling manifest does not match the staged package; refusing to apply it.");
+                    throw new InvalidDataException("signature/hash verification failed: rolling sidecar does not match the staged package.");
+                }
+                if (hasUnsavedWork?.Invoke() == true)
+                {
+                    PublishState(UpdateState.Failed, "Unsaved work is open. Save your work, then restart to apply the update — nothing was changed.");
+                    throw new InvalidOperationException("Unsaved work is open. Save your work before restarting to apply the update.");
+                }
+                if (rollingLauncher is null)
+                {
+                    PublishState(UpdateState.Failed, "This install does not bundle the separate rolling updater (tools/Haven.Updater), so the staged update cannot be applied safely.");
+                    throw new InvalidOperationException("The separate rolling updater is not available in this install; the staged update was not applied.");
+                }
+
+                PublishState(UpdateState.PreparingInstall, $"Preparing to apply version {stagedVersion} after a clean restart…");
+                await rollingLauncher.LaunchRollingUpdateAsync(rollingManifest, stagedPath, Environment.ProcessId, cancellationToken).ConfigureAwait(false);
+                PublishState(
+                    UpdateState.RestartingForUpdate,
+                    $"Update {stagedVersion} is ready. 9to1 will now restart; the separate updater applies it after a clean exit and rolls back if the new build fails its probe.");
+                RollingRestartRequested?.Invoke();
+                return;
+            }
+
             await WritePendingMarkerAsync(dataDirectory, new StartupMarker(stagedVersion, stagedPath, stagedSha256, DateTimeOffset.UtcNow), cancellationToken).ConfigureAwait(false);
 
             PublishState(
@@ -372,9 +416,9 @@ public sealed class UpdateOrchestrator(
         try
         {
             var provider = ResolveProvider(out var sourceNote);
-            if (provider is HavenDirectUpdateProvider direct)
+            if (provider is IChannelAwareUpdateProvider channelAware)
             {
-                direct.Channel = preferences.PreferredChannel;
+                channelAware.Channel = preferences.PreferredChannel;
             }
 
             lock (_stateLock)
@@ -508,6 +552,25 @@ public sealed class UpdateOrchestrator(
         }
         info = installationDetector();
         handler.Invoke(ComposeReport(info.Source, preferences.PreferredChannel, availableVersion, state, percent, message));
+    }
+
+    /// <summary>
+    /// Reads the signed rolling sidecar written beside a staged package, or <c>null</c> for legacy staged packages.
+    /// A sidecar that fails intrinsic validation is treated as absent-but-suspicious by callers only when it parses;
+    /// unparseable sidecars surface as no rolling package and the hash-verified legacy path remains honest.
+    /// </summary>
+    private static RollingReleaseManifest? TryReadRollingSidecar(string dataDirectory, string version)
+    {
+        var sidecarPath = GitHubRollingUpdateProvider.RollingSidecarPath(dataDirectory, version);
+        if (!File.Exists(sidecarPath)) return null;
+        try
+        {
+            return RollingReleaseManifestCodec.Deserialize(File.ReadAllText(sidecarPath), DateTimeOffset.UtcNow);
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidDataException or IOException)
+        {
+            return null;
+        }
     }
 
     /// <summary>

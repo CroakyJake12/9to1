@@ -42,3 +42,30 @@ public interface IUpdateProvider
     /// <exception cref="InvalidDataException">When hash or size verification fails; no partial file survives.</exception>
     Task<string> DownloadAndStageAsync(UpdateManifest manifest, IProgress<int>? progress, CancellationToken cancellationToken);
 }
+
+/// <summary>
+/// Optional provider capability: the orchestrator aligns <see cref="Channel"/> with user preferences before each check.
+/// Providers that do not care about channels simply do not implement it.
+/// </summary>
+public interface IChannelAwareUpdateProvider : IUpdateProvider
+{
+    /// <summary>Gets or sets the channel used by the next check.</summary>
+    UpdateChannel Channel { get; set; }
+}
+
+/// <summary>
+/// Hands a verified rolling package to the separate updater/launcher process. The running app never swaps its own
+/// binaries; the updater waits for this process to exit cleanly, applies the swap, probes the new build and rolls
+/// back on failure. Implementations must never embed credentials in the job they write.
+/// </summary>
+public interface IRollingUpdateLauncher
+{
+    /// <summary>
+    /// Writes the durable update job and launches the detached updater waiting on <paramref name="currentProcessId"/>.
+    /// </summary>
+    /// <param name="manifest">The signed rolling manifest whose asset matches the staged package.</param>
+    /// <param name="stagedPackagePath">Full path to the verified staged package.</param>
+    /// <param name="currentProcessId">PID the updater must wait for before touching the install.</param>
+    /// <param name="cancellationToken">Propagates notification that operations should be cancelled.</param>
+    Task LaunchRollingUpdateAsync(RollingReleaseManifest manifest, string stagedPackagePath, int currentProcessId, CancellationToken cancellationToken);
+}

@@ -53,6 +53,9 @@ public sealed record DirectUpdateOptions
             UpdateChannel.Stable => StableUrl,
             UpdateChannel.Preview => PreviewUrl,
             UpdateChannel.Development => DevelopmentUrl,
+            UpdateChannel.RollingPreview => throw new ArgumentException(
+                "The rolling-preview channel is served by the signed GitHub rolling provider, not the legacy feed. Configure HAVEN_UPDATE_GITHUB_REPO + the pinned signing key, or choose another channel.",
+                nameof(channel)),
             _ => throw new ArgumentOutOfRangeException(nameof(channel), channel, "Unknown update channel."),
         };
         var resolved = template.Replace("{channel}", channel.ToString().ToLowerInvariant(), StringComparison.Ordinal);
@@ -152,7 +155,7 @@ public static partial class UpdateManifestValidator
 /// <summary>
 /// Update provider for direct installs: checks a per-channel HTTPS manifest feed and stages verified packages locally.
 /// </summary>
-public sealed class HavenDirectUpdateProvider(DirectUpdateOptions options, HttpClient httpClient) : IUpdateProvider
+public sealed class HavenDirectUpdateProvider(DirectUpdateOptions options, HttpClient httpClient) : IChannelAwareUpdateProvider
 {
     /// <summary>Suggested named HttpClient registration for dependency-injected clients.</summary>
     public const string HttpClientName = "haven-updates";

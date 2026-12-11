@@ -33,6 +33,8 @@ public enum UpdateChannel
     Preview = 1,
     /// <summary>Frequent developer builds; expected to be unstable.</summary>
     Development = 2,
+    /// <summary>Explicit opt-in rolling lane served from private GitHub rolling releases (wire name <c>rolling-preview</c>). Selecting it is the explicit opt-in; stable/legacy feeds never serve it.</summary>
+    RollingPreview = 3,
 }
 
 /// <summary>
@@ -54,6 +56,14 @@ public enum UpdateState
     UpToDate = 5,
     /// <summary>The last check, download or verification failed; the report message explains what happened.</summary>
     Failed = 6,
+    /// <summary>A verified rolling package is being handed to the separate updater process.</summary>
+    PreparingInstall = 7,
+    /// <summary>The separate updater was launched and 9to1 is restarting so it can apply the update after a clean exit.</summary>
+    RestartingForUpdate = 8,
+    /// <summary>The new build failed its post-swap probe and the previous version was restored.</summary>
+    RolledBack = 9,
+    /// <summary>A rolling update was applied by the separate updater and the new build passed its probe.</summary>
+    AppliedAndVerified = 10,
 }
 
 /// <summary>
