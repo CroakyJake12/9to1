@@ -8,11 +8,7 @@ internal sealed class FilesOriginalParentOperation(Action<Action> ownScope, Acti
     private readonly List<Exception> _publicationCauses = [];
     internal FilesOriginalReadSourceScope Sources { get; } = new(
         callback => ownScope(() => FilesOriginalSourceCallbackScope.Invoke(callback, parentScope)),
-        actual =>
-        {
-            ownRetain(actual);
-            ownScope(() => FilesOriginalSourceCallbackScope.Invoke(() => parentRetain(actual), parentScope));
-        });
+        actual => ownRetain(actual));
     internal void Publish(Task actual)
     {
         // Driver is already retained on its own original. Enrolling it there again would

@@ -305,7 +305,14 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         }
         catch (Exception error)
         {
-            lock (_originalTasksSync) _closing = true;
+            if (!_closing && !_disposed && !_lifetime.IsCancellationRequested)
+            {
+                _status = "Refresh failed. Retry to reload this folder.";
+            }
+            else
+            {
+                lock (_originalTasksSync) _closing = true;
+            }
             Add(failures, error);
         }
         if (failures.Count != 0)
