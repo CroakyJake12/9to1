@@ -16,10 +16,23 @@ namespace Haven.Infrastructure;
 /// </summary>
 public sealed class AppPaths : IAppPaths
 {
+    /// <summary>The per-user configuration root. On Unix, .NET returns an empty
+    /// ApplicationData path when ~/.config does not exist yet (first use on a fresh
+    /// account or profile); fall back to the profile's .config root so derived paths
+    /// stay absolute and first use provisions them instead of colliding with a
+    /// relative "Haven" path under the working directory.</summary>
+    public static string ResolveApplicationDataDirectory()
+    {
+        var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        if (!string.IsNullOrWhiteSpace(appData)) return appData;
+        var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        return string.IsNullOrWhiteSpace(profile) ? Path.GetFullPath(".config") : Path.Combine(profile, ".config");
+    }
+
     public AppPaths()
     {
         var custom = Environment.GetEnvironmentVariable("HAVEN_DATA_DIR");
-        var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        var appData = ResolveApplicationDataDirectory();
         DataDirectory = string.IsNullOrWhiteSpace(custom) ? Path.Combine(appData, "Haven") : Path.GetFullPath(custom);
         DatabasePath = Path.Combine(DataDirectory, "haven.db");
         BrowserProfileDirectory = Path.Combine(DataDirectory, "BrowserProfile");
