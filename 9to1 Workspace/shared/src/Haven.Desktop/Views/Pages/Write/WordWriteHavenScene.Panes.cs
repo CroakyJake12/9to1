@@ -595,7 +595,56 @@ internal sealed partial class WordWriteHavenScene
         if (issues.Count == 0)
         {
             RightPaneBody.Add(Caption("No missing alternative text, ambiguous links or heading-order jumps found."));
-            return;
+        }
+        if (_spellChecker is null || !_spellChecker.IsAvailable)
+        {
+            RightPaneBody.Add(Caption("Spelling: no dictionary is available on this system, so words are not flagged."));
+        }
+        else
+        {
+            var spellIssues = editor.SpellCheckIssues(_spellChecker).Take(20).ToList();
+            RightPaneBody.Add(Caption($"Spelling ({spellIssues.Count} shown)"));
+            foreach (var issue in spellIssues)
+            {
+                var row = new Container { Name = $"Write.ReviewPane.Spell.{issue.BlockId:N}.{issue.StartOffset}", Layout = HavenLayout.Horizontal };
+                row.SetValue(HavenProperties.Gap, HavenLength.Px(4));
+                row.Add(Caption($"'{issue.Word}'"));
+                foreach (var suggestion in issue.Suggestions)
+                {
+                    var replace = Btn($"Write.ReviewPane.Spell.{issue.BlockId:N}.{issue.StartOffset}.Fix.{suggestion}", suggestion);
+                    var captured = issue;
+                    var capturedSuggestion = suggestion;
+                    replace.Invoked += (_, _) => OwnOriginalCallback(() =>
+                    {
+                        if (_editMode != WriteEditMode.Edit)
+                        {
+                            SetStatus("Spelling replacements need Edit mode.");
+                            return;
+                        }
+                        editor.SetDocumentCaret(captured.BlockId, captured.StartOffset);
+                        editor.SetDocumentCaret(captured.BlockId, captured.StartOffset + captured.Length, extendSelection: true);
+                        if (editor.InsertDocumentText(capturedSuggestion))
+                        {
+                            RebuildAll();
+                            SetStatus($"Replaced '{captured.Word}' with '{capturedSuggestion}'.");
+                        }
+                    });
+                    row.Add(replace);
+                }
+                var ignore = Btn($"Write.ReviewPane.Spell.{issue.BlockId:N}.{issue.StartOffset}.Ignore", "Add to dictionary");
+                var ignoredWord = issue.Word;
+                ignore.Invoked += (_, _) => OwnOriginalCallback(() =>
+                {
+                    if (_spellChecker!.AddToUserDictionary(ignoredWord))
+                    {
+                        DocumentSurface.SetSpellChecker(_spellChecker);
+                        RebuildAll();
+                        SetStatus($"Added '{ignoredWord}' to your dictionary.");
+                    }
+                });
+                row.Add(ignore);
+                RightPaneBody.Add(row);
+            }
         }
         foreach (var issue in issues)
         {

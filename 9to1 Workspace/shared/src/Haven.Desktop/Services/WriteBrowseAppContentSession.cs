@@ -177,6 +177,7 @@ internal sealed class WriteBrowseAppContentSession : IBrowseNativeAppContentSess
                     aiModels: _provider.GetService<IOllamaClient>(), readAloud: _provider.GetService<NotesReadAloudController>(),
                     nativePackageStore: _provider.GetService<IWriteNativeDocumentPackageStore>(),
                     draftJournal: _provider.GetService<IWriteDraftJournal>(),
+                    spellChecker: _provider.GetService<IWriteSpellChecker>(),
                     captureOriginalOwner: page =>
                     {
                         _page = page;

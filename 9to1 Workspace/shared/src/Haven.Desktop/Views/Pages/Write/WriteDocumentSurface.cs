@@ -36,6 +36,35 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
     }
 
     internal Func<Guid, bool>? SharedInkIsMounted { get; set; }
+
+    private IWriteSpellChecker? _spellChecker;
+    private readonly Dictionary<Guid, (string Text, List<(int Start, int Length)> Issues)> _spellCache = [];
+
+    internal void SetSpellChecker(IWriteSpellChecker? checker)
+    {
+        _spellChecker = checker;
+        _spellCache.Clear();
+        InvalidateDocument();
+    }
+
+    private List<(int Start, int Length)> SpellIssuesFor(NotesBlock block, string text)
+    {
+        if (_spellChecker is null || !_spellChecker.IsAvailable) return [];
+        if (_spellCache.TryGetValue(block.Id, out var cached) && cached.Text == text) return cached.Issues;
+        var issues = new List<(int, int)>();
+        var index = 0;
+        while (index < text.Length)
+        {
+            if (!char.IsLetter(text[index])) { index++; continue; }
+            var start = index;
+            while (index < text.Length && (char.IsLetter(text[index]) || text[index] == '\'')) index++;
+            var word = text[start..index];
+            if (word.Length < 2 || word.All(char.IsUpper)) continue;
+            if (!_spellChecker.IsCorrect(word)) issues.Add((start, word.Length));
+        }
+        _spellCache[block.Id] = (text, issues);
+        return issues;
+    }
     public event EventHandler? SelectionChanged;
     public double Zoom => _zoom;
     public string SelectedText => SelectedTableText ?? _editor?.SelectedDocumentText ?? string.Empty;
@@ -552,6 +581,16 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
             context.Add(new HavenTextCommand(markerRect,
                 new HavenTextLayout(marker.ToString(System.Globalization.CultureInfo.InvariantCulture), "Montserrat", 9 * _zoom, 700, 16 * _zoom),
                 DefaultTextBrush(), opacity));
+        }
+
+        // Spelling underlines (s8.B.b.iii.11): restrained red line under rejected words.
+        foreach (var (start, length) in SpellIssuesFor(block, text))
+        {
+            var startRect = paragraph.CaretRect(start);
+            var endRect = paragraph.CaretRect(Math.Min(text.Length, start + length));
+            var width = Math.Max(4, endRect.X - startRect.X);
+            var underline = new HavenRect(origin.X + startRect.X, origin.Y + startRect.Y + startRect.Height - 2, width, 1.5);
+            context.Add(new HavenFillRoundedRectCommand(underline, new HavenSolidBrush(255, 205, 70, 70), 1, opacity));
         }
 
         if (State.HasFlag(HavenElementState.Focused) && _editor.DocumentCaret.BlockId == block.Id)

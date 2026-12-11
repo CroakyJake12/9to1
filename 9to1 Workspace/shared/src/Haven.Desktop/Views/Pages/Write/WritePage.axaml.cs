@@ -56,8 +56,9 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         NotesReadAloudController? readAloud = null,
         IWriteNativeDocumentPackageStore? nativePackageStore = null,
         Action<WritePage>? captureOriginalOwner = null,
-        IWriteDraftJournal? draftJournal = null)
-        : this(null, bus, repository, formats, attachments, initialDocumentId, ai, aiModels, readAloud, nativePackageStore, captureOriginalOwner, draftJournal) { }
+        IWriteDraftJournal? draftJournal = null,
+        IWriteSpellChecker? spellChecker = null)
+        : this(null, bus, repository, formats, attachments, initialDocumentId, ai, aiModels, readAloud, nativePackageStore, captureOriginalOwner, draftJournal, spellChecker) { }
 
     /// <summary>The existing live Home engine is borrowed; this page never creates a second registry.</summary>
     public WritePage(
@@ -72,7 +73,8 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         NotesReadAloudController? readAloud = null,
         IWriteNativeDocumentPackageStore? nativePackageStore = null,
         Action<WritePage>? captureOriginalOwner = null,
-        IWriteDraftJournal? draftJournal = null)
+        IWriteDraftJournal? draftJournal = null,
+        IWriteSpellChecker? spellChecker = null)
     {
         _draftJournal = draftJournal;
         _bus = bus ?? throw new ArgumentNullException(nameof(bus));
@@ -95,6 +97,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         _work.DemandAdmission();
         InitializeComponent();
         _route = new WordWriteHavenScene(OwnOriginalSceneCallback, ScheduleOriginalStats);
+        _route.SetSpellChecker(spellChecker);
         Scene = new HavenSceneControl(new HavenDesktopImageResolver(), _sharedInkControls) { Name = "Scene" };
         Content = Scene;
         InitializeSharedInkMount();

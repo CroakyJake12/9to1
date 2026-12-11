@@ -219,6 +219,44 @@ public sealed class WriteV8RuntimeTests
     }
 
     [Fact]
+    public void Spell_checker_uses_dictionary_stemming_suggestions_and_user_words()
+    {
+        var directory = Directory.CreateTempSubdirectory("write-spell-").FullName;
+        try
+        {
+            var dictionaryDir = Path.Combine(directory, "hunspell");
+            Directory.CreateDirectory(dictionaryDir);
+            File.WriteAllLines(Path.Combine(dictionaryDir, "en_US.dic"),
+                ["4", "hello", "world", "spelling", "evidence", "paragraph"]);
+            var userPath = Path.Combine(directory, "user-dictionary.txt");
+            var checker = new HunspellSpellChecker(userPath, dictionaryDir);
+
+            Assert.True(checker.IsAvailable);
+            Assert.True(checker.IsCorrect("hello"));
+            Assert.True(checker.IsCorrect("paragraphs")); // Stemmed plural.
+            Assert.False(checker.IsCorrect("helo"));
+            Assert.Contains("hello", checker.Suggest("helo"));
+            Assert.True(checker.AddToUserDictionary("helo"));
+            Assert.True(checker.IsCorrect("helo"));
+            Assert.Contains("helo", File.ReadAllText(userPath));
+
+            var unavailable = new HunspellSpellChecker(userPath, Path.Combine(directory, "missing"));
+            Assert.False(unavailable.IsAvailable);
+            Assert.True(unavailable.IsCorrect("anything")); // Never flag without a dictionary.
+
+            var document = DocumentWithParagraph("A helo world.");
+            var editor = new WriteDocumentEditor(document);
+            Assert.Empty(editor.SpellCheckIssues(unavailable));
+            var issues = editor.SpellCheckIssues(checker);
+            Assert.Empty(issues); // "helo" is now a user word.
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public void Paragraph_constraints_persist_and_toggle_independently()
     {
         var document = DocumentWithParagraph("Body");

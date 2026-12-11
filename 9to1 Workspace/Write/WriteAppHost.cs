@@ -61,7 +61,7 @@ public sealed class WriteAppHost : IAsyncDisposable
                 provider.GetRequiredService<IProviderModelClient>(),
                 provider.GetRequiredService<NotesReadAloudController>(),
                 provider.GetRequiredService<IWriteNativeDocumentPackageStore>(),
-                provider, sharedInkEngine, provider.GetService<IWriteDraftJournal>());
+                provider, sharedInkEngine, provider.GetService<IWriteDraftJournal>(), provider.GetService<IWriteSpellChecker>());
         }
         catch (Exception acquisitionFailure)
         {
@@ -84,12 +84,13 @@ public sealed class WriteAppHost : IAsyncDisposable
         IOllamaClient? aiModels = null,
         NotesReadAloudController? readAloud = null,
         IWriteNativeDocumentPackageStore? nativePackageStore = null,
-        IWriteDraftJournal? draftJournal = null)
+        IWriteDraftJournal? draftJournal = null,
+        IWriteSpellChecker? spellChecker = null)
     {
         ArgumentNullException.ThrowIfNull(repository);
         ArgumentNullException.ThrowIfNull(formats);
         return CreateCore(repository, formats, attachments, initialDocumentId, ai, aiModels,
-            readAloud, nativePackageStore, ownedServices: null, sharedInkEngine: null, draftJournal: draftJournal);
+            readAloud, nativePackageStore, ownedServices: null, sharedInkEngine: null, draftJournal: draftJournal, spellChecker: spellChecker);
     }
 
     /// <summary>Borrows the host's actual Home engine without replacing its registry or lifetime.</summary>
@@ -103,7 +104,7 @@ public sealed class WriteAppHost : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(formats);
         ArgumentNullException.ThrowIfNull(sharedInkEngine);
         return CreateCore(repository, formats, attachments, initialDocumentId, ai, aiModels,
-            readAloud, nativePackageStore, ownedServices: null, sharedInkEngine: sharedInkEngine, draftJournal: null);
+            readAloud, nativePackageStore, ownedServices: null, sharedInkEngine: sharedInkEngine, draftJournal: null, spellChecker: null);
     }
 
     public Task InitializeAsync(CancellationToken cancellationToken = default)
@@ -162,7 +163,7 @@ public sealed class WriteAppHost : IAsyncDisposable
         INotesAttachmentStore? attachments, Guid? initialDocumentId,
         INotesAiService? ai, IOllamaClient? aiModels, NotesReadAloudController? readAloud,
         IWriteNativeDocumentPackageStore? nativePackageStore, ServiceProvider? ownedServices,
-        HomeProductivityEngine? sharedInkEngine, IWriteDraftJournal? draftJournal = null)
+        HomeProductivityEngine? sharedInkEngine, IWriteDraftJournal? draftJournal = null, IWriteSpellChecker? spellChecker = null)
     {
         var eventBus = new HavenEventBus();
         try
@@ -171,7 +172,7 @@ public sealed class WriteAppHost : IAsyncDisposable
             // donor is only activated by the shared input's real capability probe.
             var engine = sharedInkEngine ?? new HomeProductivityEngine(handlers: [new CanvasInkObjectHandler()]);
             var page = new WritePage(engine, eventBus, repository, formats, attachments, initialDocumentId,
-                ai, aiModels, readAloud, nativePackageStore, draftJournal: draftJournal);
+                ai, aiModels, readAloud, nativePackageStore, draftJournal: draftJournal, spellChecker: spellChecker);
             return new WriteAppHost(page, eventBus, formats, ownedServices);
         }
         catch

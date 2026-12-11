@@ -266,6 +266,15 @@ internal sealed partial class WordWriteHavenScene : IDisposable
         DocumentPositionText.Content = _libraryDocuments.Count == 1 ? "1 local document" : $"{_libraryDocuments.Count} local documents";
         RebuildAll();
     }
+    private IWriteSpellChecker? _spellChecker;
+    internal IWriteSpellChecker? SpellChecker => _spellChecker;
+    public void SetSpellChecker(IWriteSpellChecker? checker)
+    {
+        _spellChecker = checker;
+        DocumentSurface.SetSpellChecker(checker);
+        if (_rightPaneMode == WriteRightPaneMode.Review) RebuildRightPane();
+    }
+
     public void SetAiModels(IReadOnlyList<string> models) { _aiModels = models ?? []; if (!_aiModels.Contains(_selectedAiModel, StringComparer.Ordinal)) _selectedAiModel = _aiModels.FirstOrDefault() ?? string.Empty; if (_rightPaneMode == WriteRightPaneMode.Review) RebuildRightPane(); }
     public void SetPendingAiChange(NotesAiChange? change) { _pendingAiChange = change; if (_rightPaneMode == WriteRightPaneMode.Review) RebuildRightPane(); }
     public bool ApplyPendingAiChange() { if (_editor is null || _pendingAiChange is null || !_editor.ApplyAiChange(_pendingAiChange)) return false; _pendingAiChange = null; RebuildAll(); return true; }

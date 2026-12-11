@@ -936,6 +936,45 @@ public sealed class WriteV8ParityTests
         }
     }
 
+    [AvaloniaFact]
+    public void Spelling_issue_replace_and_ignore_flow_from_review_pane()
+    {
+        var document = TwoSectionDocument();
+        var paragraph = document.Sections[1].Pages[0].Blocks[0];
+        paragraph.Runs = [new NotesTextRun { Text = "Source paragrapf here" }];
+        paragraph.PlainText = "Source paragrapf here";
+        var (scene, window, router) = Show(document);
+        try
+        {
+            scene.SetSpellChecker(new ParitySpellChecker());
+            scene.OpenRightPane(WriteRightPaneMode.Review);
+            window.UpdateLayout();
+            var replace = Button(scene.RightPaneBody, $"Write.ReviewPane.Spell.{paragraph.Id:N}.7.Fix.paragraph");
+            // The replace button sits below the pane fold; activate it by keyboard.
+            var key = new HavenKeyInput(HavenKey.Enter, HavenKeyModifiers.None);
+            Assert.True(replace.KeyDown(key));
+            Assert.True(replace.KeyUp(key));
+            window.UpdateLayout();
+            Assert.Equal("Source paragraph here", paragraph.PlainText);
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+            scene.Dispose();
+        }
+    }
+
+    private sealed class ParitySpellChecker : IWriteSpellChecker
+    {
+        private readonly HashSet<string> _user = new(StringComparer.OrdinalIgnoreCase) { "Source", "here" };
+        public bool IsAvailable => true;
+        public bool IsCorrect(string word) => _user.Contains(word) || word == "paragraph";
+        public IReadOnlyList<string> Suggest(string word, int maxResults = 3) =>
+            word == "paragrapf" ? ["paragraph"] : [];
+        public bool AddToUserDictionary(string word) => _user.Add(word);
+    }
+
     private sealed class ParityNotesRepository : INotesRepository
     {
         private readonly List<NotesDocument> _documents = [];

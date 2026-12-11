@@ -254,7 +254,8 @@ internal sealed class BoardEmbeddedWritePageOwner : IBoardsEmbeddedArtifactHost,
             _provider.GetService<INotesAttachmentStore>(), documentId,
             _provider.GetService<INotesAiService>(), _provider.GetService<IOllamaClient>(),
             _provider.GetService<NotesReadAloudController>(), _provider.GetService<IWriteNativeDocumentPackageStore>(),
-            draftJournal: _provider.GetService<IWriteDraftJournal>())).GetTask().ConfigureAwait(false);
+            draftJournal: _provider.GetService<IWriteDraftJournal>(),
+            spellChecker: _provider.GetService<IWriteSpellChecker>())).GetTask().ConfigureAwait(false);
     }
 
     private async Task<AuthenticatedResourceActor> RevalidateAsync(CloudflareOriginalTaskLedger originals,
