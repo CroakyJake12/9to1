@@ -67,25 +67,25 @@
               <Container Row="0" Type="Overlay" Padding="10 4 10 3" HorizontalScrolling="False" VerticalScrolling="False" id="games-auto-67">
                 <Container Type="Toolbar" CellGap="2" HorizontalAlignment="Left" VerticalAlignment="Center" AccessibleName="Scene editor toolbar" id="games-auto-68">
                   <Container Type="Horizontal Stack" CellGap="2" VerticalAlignment="Center" id="games-auto-69">
-                    <Button id="games-new-scene" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="New scene (Ctrl+N)" AccessibleName="Create a new scene">
-                      <Image Source="icon:square-plus" Width="16" Height="16" id="games-auto-71" />
+                    <Button id="games-new-scene" Width="34" Height="34" MinWidth="34" MinHeight="34" Padding="0" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiPanelBrush}" CornerRadius="7" Tooltip="New scene (Ctrl+N)" AccessibleName="Create a new scene">
+                      <Image Source="icon:square-plus" Width="19" Height="19" id="games-auto-71" />
                     </Button>
-                    <Button id="games-open-scene" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Open a scene (Ctrl+O)" AccessibleName="Open a scene from this project">
-                      <Image Source="icon:folder-open" Width="16" Height="16" id="games-auto-74" />
+                    <Button id="games-open-scene" Width="34" Height="34" MinWidth="34" MinHeight="34" Padding="0" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiPanelBrush}" CornerRadius="7" Tooltip="Open a scene (Ctrl+O)" AccessibleName="Open a scene from this project">
+                      <Image Source="icon:folder-open" Width="19" Height="19" id="games-auto-74" />
                     </Button>
                   </Container>
                   <Container Type="Separator" Width="1" Height="18" Margin="5 0" Background="{Resource CuiLineBrush}" id="games-auto-80" />
 
                   <Container Type="Separator" Width="1" Height="18" Margin="5 0" Background="{Resource CuiLineBrush}" id="games-auto-119" />
                   <Container Type="Horizontal Stack" CellGap="2" VerticalAlignment="Center" AccessibleName="Viewport view options" id="games-auto-120">
-                    <Button id="games-3d" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="3D view" AccessibleName="Show the scene in 3D" Selected="{Binding Games.ThreeD}">
-                      <Image Source="avares://Haven/Assets/GamesAtlas/3d.svg" Width="16" Height="16" id="games-auto-122" />
+                    <Button id="games-3d" Width="34" Height="34" MinWidth="34" MinHeight="34" Padding="0" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiPanelBrush}" CornerRadius="7" Tooltip="3D view" AccessibleName="Show the scene in 3D" Selected="{Binding Games.ThreeD}">
+                      <Image Source="avares://Haven/Assets/GamesAtlas/3d.svg" Width="19" Height="19" id="games-auto-122" />
                     </Button>
-                    <Button id="games-2d" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="2D view" AccessibleName="Show the scene in 2D" Selected="{Binding Games.TwoD}">
-                      <Image Source="avares://Haven/Assets/GamesAtlas/2d.svg" Width="16" Height="16" id="games-auto-125" />
+                    <Button id="games-2d" Width="34" Height="34" MinWidth="34" MinHeight="34" Padding="0" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiPanelBrush}" CornerRadius="7" Tooltip="2D view" AccessibleName="Show the scene in 2D" Selected="{Binding Games.TwoD}">
+                      <Image Source="avares://Haven/Assets/GamesAtlas/2d.svg" Width="19" Height="19" id="games-auto-125" />
                     </Button>
-                    <Button id="games-ui" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="UI view" AccessibleName="Show the scene HUD canvas" Selected="{Binding Games.Hud}">
-                      <Image Source="avares://Haven/Assets/GamesAtlas/ui.svg" Width="16" Height="16" id="games-auto-128" />
+                    <Button id="games-ui" Width="34" Height="34" MinWidth="34" MinHeight="34" Padding="0" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiPanelBrush}" CornerRadius="7" Tooltip="UI view" AccessibleName="Show the scene HUD canvas" Selected="{Binding Games.Hud}">
+                      <Image Source="avares://Haven/Assets/GamesAtlas/ui.svg" Width="19" Height="19" id="games-auto-128" />
                     </Button>
                     <Button id="games-projection-perspective" Content="Persp" FontSize="11" FontWeight="600" Padding="7 5" MinHeight="26" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="6" Tooltip="Perspective projection" AccessibleName="Use perspective projection" Selected="{Binding Games.Perspective}" />
                     <Button id="games-projection-orthographic" Content="Ortho" FontSize="11" FontWeight="600" Padding="7 5" MinHeight="26" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="6" Tooltip="Orthographic projection" AccessibleName="Use orthographic projection" Selected="{Binding Games.Orthographic}" />
@@ -93,24 +93,24 @@
                   <Container Type="Separator" Width="1" Height="18" Margin="5 0" Background="{Resource CuiLineBrush}" id="games-auto-133" />
                   <Container Type="Horizontal Stack" CellGap="2" VerticalAlignment="Center" id="games-auto-134">
                   <Container Type="Horizontal Stack" CellGap="2" VerticalAlignment="Center" id="games-auto-136">
-                    <Input id="games-scene-picker" Type="Select" AccessibleName="Project scene" Width="190" MinHeight="28" FontSize="12" Tooltip="Switch the open scene" />
+                    <Input id="games-scene-picker" Type="Select" AccessibleName="Project scene" Width="150" MinHeight="32" FontSize="12" Tooltip="Switch the open scene" />
                   </Container>
                   <Container Type="Separator" Width="1" Height="18" Margin="5 0" Background="{Resource CuiLineBrush}" id="games-auto-142" />
                   <Container Type="Horizontal Stack" CellGap="2" VerticalAlignment="Center" id="games-auto-143">
-                    <Button id="games-source-pane" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Scene source" AccessibleName="Open the scene source" Selected="{Binding Games.SourcePane}">
-                      <Image Source="icon:code" Width="16" Height="16" id="games-auto-145" />
+                    <Button id="games-source-pane" Width="34" Height="34" MinWidth="34" MinHeight="34" Padding="0" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiPanelBrush}" CornerRadius="7" Tooltip="Scene source" AccessibleName="Open the scene source" Selected="{Binding Games.SourcePane}">
+                      <Image Source="icon:code" Width="19" Height="19" id="games-auto-145" />
                     </Button>
-                    <Button id="games-asset-drawer-toggle" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Contents" AccessibleName="Show or collapse the project contents browser" Selected="{Binding Games.AssetDrawer}">
-                      <Image Source="icon:library-shelves" Width="16" Height="16" id="games-auto-148" />
+                    <Button id="games-asset-drawer-toggle" Width="34" Height="34" MinWidth="34" MinHeight="34" Padding="0" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiPanelBrush}" CornerRadius="7" Tooltip="Contents" AccessibleName="Show or collapse the project contents browser" Selected="{Binding Games.AssetDrawer}">
+                      <Image Source="icon:library-shelves" Width="19" Height="19" id="games-auto-148" />
                     </Button>
-                    <Button id="games-details-toggle" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Properties panel" AccessibleName="Show or collapse the properties inspector" Selected="{Binding Games.Details}">
-                      <Image Source="icon:properties" Width="16" Height="16" id="games-auto-154" />
+                    <Button id="games-details-toggle" Width="34" Height="34" MinWidth="34" MinHeight="34" Padding="0" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiPanelBrush}" CornerRadius="7" Tooltip="Properties panel" AccessibleName="Show or collapse the properties inspector" Selected="{Binding Games.Details}">
+                      <Image Source="icon:properties" Width="19" Height="19" id="games-auto-154" />
                     </Button>
-                    <Button id="games-output-toggle" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Run output and diagnostics" AccessibleName="Show or hide run output and diagnostics" Selected="{Binding Games.Output}">
-                      <Image Source="icon:terminal" Width="16" Height="16" id="games-auto-157" />
+                    <Button id="games-output-toggle" Width="34" Height="34" MinWidth="34" MinHeight="34" Padding="0" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiPanelBrush}" CornerRadius="7" Tooltip="Run output and diagnostics" AccessibleName="Show or hide run output and diagnostics" Selected="{Binding Games.Output}">
+                      <Image Source="icon:terminal" Width="19" Height="19" id="games-auto-157" />
                     </Button>
-                    <Button id="games-viewport-maximise" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Maximise viewport (Ctrl+Shift+M)" AccessibleName="Maximise the viewport and hide the editor panels" Selected="{Binding Games.ViewportMaximised}">
-                      <Image Source="icon:window" Width="16" Height="16" id="games-auto-158" />
+                    <Button id="games-viewport-maximise" Width="34" Height="34" MinWidth="34" MinHeight="34" Padding="0" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiPanelBrush}" CornerRadius="7" Tooltip="Maximise viewport (Ctrl+Shift+M)" AccessibleName="Maximise the viewport and hide the editor panels" Selected="{Binding Games.ViewportMaximised}">
+                      <Image Source="icon:window" Width="19" Height="19" id="games-auto-158" />
                     </Button>
                   </Container>
                 </Container>
@@ -120,40 +120,42 @@
               <Container Row="1" Type="Grid" RowSizes="1fr Auto" ColumnSizes="1fr" CellGap="0" ClipToBounds="True" id="games-auto-163">
                 <Container Row="0" Type="Grid" ColumnSizes="{Binding Games.SceneColumns}" RowSizes="{Binding Games.SceneRows}" CellGap="0" ClipToBounds="True" id="games-auto-164">
                   <!-- Hierarchy -->
-                  <Container Type="Grid" RowSizes="Auto Auto 1fr Auto" CellGap="5" Padding="10 9" Background="{Resource CuiPanel2Brush}" IsVisible="{Binding Games.Outliner}" Row="{Binding Games.HierarchyRow}" Column="{Binding Games.HierarchyColumn}" VerticalScrolling="False" ClipToBounds="False" id="games-scene-tree-panel" Margin="4 0 0 0" CornerRadius="{Resource CuiCardRadius}" >
+                  <Container Type="Grid" RowSizes="Auto Auto 1fr Auto" CellGap="5" Padding="10 9" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderThickness="1" IsVisible="{Binding Games.Outliner}" Row="{Binding Games.HierarchyRow}" Column="{Binding Games.HierarchyColumn}" VerticalScrolling="False" ClipToBounds="False" id="games-scene-tree-panel" Margin="4 0 0 0" CornerRadius="{Resource CuiCardRadius}" >
                     <Container Row="0" Type="Grid" ColumnSizes="Auto 1fr Auto Auto Auto" CellGap="3" id="games-scene-tree-header">
                       <Button id="games-scene-tree-drag" Column="0" Width="18" Height="26" MinWidth="18" MinHeight="26" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="6" Tooltip="Drag the Scene Tree; release on either side to snap it there" AccessibleName="Move the floating Scene Tree" IsVisible="{Binding Games.SceneTreeFloating}">
-                        <Image Source="icon:grip" Width="14" Height="14" id="games-scene-tree-drag-icon" />
+                        <Image Source="icon:grip" Width="17" Height="17" id="games-scene-tree-drag-icon" />
                       </Button>
                       <Container Type="Vertical Stack" CellGap="1" VerticalAlignment="Center" Column="1" id="games-auto-168">
-                        <Text id="games-hierarchy-title" Text="Hierarchy" FontSize="11" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />
+                        <Text id="games-hierarchy-title" Text="Hierarchy" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextBrush}" />
                         <Text id="games-scene-heading" FontSize="12" FontWeight="600" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
                         <Container Type="Horizontal Stack" CellGap="6" id="games-auto-593">
                           <Text id="games-scene-state" FontSize="10" FontWeight="550" Foreground="{Resource CuiTextSoftBrush}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" IsVisible="{Binding Games.SceneDraftStateVisible}" VerticalAlignment="Center" />
                           <Text id="games-level-badge" FontSize="10" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding Games.Level}" VerticalAlignment="Center" />
                         </Container>
                       </Container>
-                      <Button id="games-hierarchy-add" Column="2" Width="26" Height="26" MinWidth="26" MinHeight="26" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="6" Tooltip="Add a scene object" AccessibleName="Add a scene object">
-                        <Image Source="icon:plus" Width="14" Height="14" id="games-auto-174" />
+                      <Button id="games-hierarchy-add" Column="2" Width="32" Height="32" MinWidth="32" MinHeight="32" Padding="0" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiPanelBrush}" CornerRadius="6" Tooltip="Add a scene object" AccessibleName="Add a scene object">
+                        <Image Source="icon:plus" Width="17" Height="17" id="games-auto-174" />
                       </Button>
-                      <Button id="games-toggle-branch" Column="3" Width="26" Height="26" MinWidth="26" MinHeight="26" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="6" Tooltip="Collapse or expand the selected branch" AccessibleName="Collapse or expand the selected scene branch">
-                        <Image Source="icon:chevron-down" Width="14" Height="14" id="games-auto-177" />
+                      <Button id="games-toggle-branch" Column="3" Width="32" Height="32" MinWidth="32" MinHeight="32" Padding="0" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiPanelBrush}" CornerRadius="6" Tooltip="Collapse or expand the selected branch" AccessibleName="Collapse or expand the selected scene branch">
+                        <Image Source="icon:chevron-down" Width="17" Height="17" id="games-auto-177" />
                       </Button>
-                      <Button id="games-scene-tree-pin" Column="4" Width="26" Height="26" MinWidth="26" MinHeight="26" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="6" Tooltip="Keep the floating Scene Tree open" AccessibleName="Pin the floating Scene Tree open" IsVisible="{Binding Games.SceneTreeFloating}">
-                        <Image Source="icon:pin" Width="14" Height="14" id="games-scene-tree-pin-icon" />
+                      <Button id="games-scene-tree-pin" Column="4" Width="32" Height="32" MinWidth="32" MinHeight="32" Padding="0" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiPanelBrush}" CornerRadius="6" Tooltip="Keep the floating Scene Tree open" AccessibleName="Pin the floating Scene Tree open" IsVisible="{Binding Games.SceneTreeFloating}">
+                        <Image Source="icon:pin" Width="17" Height="17" id="games-scene-tree-pin-icon" />
                       </Button>
                     </Container>
-                    <Input id="games-hierarchy-search" Row="1" Type="Text" AccessibleName="Search scene objects" PlaceholderText="Search objects" FontSize="11" MinHeight="28" />
+                    <Input id="games-hierarchy-search" Row="1" Type="Text" AccessibleName="Search scene objects" PlaceholderText="Search objects" FontSize="12" MinHeight="32" />
                     <Input id="games-authoring-nodes" Row="2" Type="List" AccessibleName="Scene and HUD elements" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" MinHeight="32" />
-                    <Container Row="3" Type="Wrap" CellGap="4" IsVisible="{Binding Games.Hud}" id="games-auto-329">
-                      <Text Text="UI components · drag onto the canvas" FontSize="10" Foreground="{Resource CuiTextSoftBrush}" id="games-auto-328" />
-                      <Button id="games-palette-control" Content="Control" FontSize="10" Padding="6 2" MinHeight="24" />
-                      <Button id="games-palette-label" Content="Label" FontSize="10" Padding="6 2" MinHeight="24" />
-                      <Button id="games-palette-button" Content="Button" FontSize="10" Padding="6 2" MinHeight="24" />
-                      <Button id="games-palette-image" Content="Image" FontSize="10" Padding="6 2" MinHeight="24" />
-                      <Button id="games-palette-rectangle" Content="Rectangle" FontSize="10" Padding="6 2" MinHeight="24" />
-                      <Button id="games-palette-panel" Content="Panel" FontSize="10" Padding="6 2" MinHeight="24" />
-                      <Button id="games-palette-text" Content="Text input" FontSize="10" Padding="6 2" MinHeight="24" />
+                    <Container Row="3" Type="Vertical Stack" CellGap="4" IsVisible="{Binding Games.Hud}" id="games-auto-329">
+                      <Text Text="UI components · select, then press Enter or drag onto the canvas" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" id="games-auto-328" />
+                      <Container Type="Wrap" CellGap="4" id="games-palette-row">
+                        <Button id="games-palette-control" Content="Canvas" FontSize="11" FontWeight="600" Padding="9 4" MinHeight="28" Tooltip="Add a CUI Canvas. Activate with keyboard or pointer, or drag it onto the canvas." AccessibleName="Add a CUI Canvas UI component" />
+                        <Button id="games-palette-label" Content="Text" FontSize="11" FontWeight="600" Padding="9 4" MinHeight="28" Tooltip="Add CUI Text. Activate with keyboard or pointer, or drag it onto the canvas." AccessibleName="Add a CUI Text UI component" />
+                        <Button id="games-palette-button" Content="Button" FontSize="11" FontWeight="600" Padding="9 4" MinHeight="28" Tooltip="Add a CUI Button. Activate with keyboard or pointer, or drag it onto the canvas." AccessibleName="Add a CUI Button UI component" />
+                        <Button id="games-palette-image" Content="Image" FontSize="11" FontWeight="600" Padding="9 4" MinHeight="28" Tooltip="Add a CUI Image. Activate with keyboard or pointer, or drag it onto the canvas." AccessibleName="Add a CUI Image UI component" />
+                        <Button id="games-palette-rectangle" Content="Rectangle" FontSize="11" FontWeight="600" Padding="9 4" MinHeight="28" Tooltip="Add a CUI Rectangle. Activate with keyboard or pointer, or drag it onto the canvas." AccessibleName="Add a CUI Rectangle UI component" />
+                        <Button id="games-palette-panel" Content="Panel" FontSize="11" FontWeight="600" Padding="9 4" MinHeight="28" Tooltip="Add a CUI Panel. Activate with keyboard or pointer, or drag it onto the canvas." AccessibleName="Add a CUI Panel UI component" />
+                        <Button id="games-palette-text" Content="Text input" FontSize="11" FontWeight="600" Padding="9 4" MinHeight="28" Tooltip="Add a CUI Text input. Activate with keyboard or pointer, or drag it onto the canvas." AccessibleName="Add a CUI Text input UI component" />
+                      </Container>
                     </Container>
                   </Container>
                   <Container id="games-hierarchy-resize" Row="{Binding Games.HierarchyRow}" Column="1" Width="4" MinWidth="4" IsVisible="{Binding Games.HierarchyResizeVisible}" AccessibleName="Resize the scene hierarchy" />
@@ -162,17 +164,17 @@
                     <Container id="games-scene-viewport" Row="0" IsVisible="{Binding Games.DataViewport}" Type="Overlay" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="{Resource CuiSceneViewportBrush}" />
                     <Container id="games-play-host" Row="0" Type="Overlay" IsVisible="{Binding Games.EngineSurface}" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="{Resource CuiSceneViewportBrush}" />
                     <Container Type="Horizontal Stack" CellGap="2" Padding="3" Background="{Resource CuiPanelBrush}" CornerRadius="7" AccessibleName="Selected entity actions" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0" IsVisible="{Binding Games.EntityToolbarVisible}" id="games-entity-toolbar">
-                      <Button id="games-entity-properties" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Properties" AccessibleName="Open properties for the selected entity">
-                        <Image Source="icon:properties" Width="16" Height="16" />
+                      <Button id="games-entity-properties" Width="34" Height="34" MinWidth="34" MinHeight="34" Padding="0" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiPanelBrush}" CornerRadius="7" Tooltip="Properties" AccessibleName="Open properties for the selected entity">
+                        <Image Source="icon:properties" Width="19" Height="19" />
                       </Button>
-                      <Button id="games-entity-copy" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Copy entity" AccessibleName="Copy the selected entity">
-                        <Image Source="icon:copy" Width="16" Height="16" />
+                      <Button id="games-entity-copy" Width="34" Height="34" MinWidth="34" MinHeight="34" Padding="0" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiPanelBrush}" CornerRadius="7" Tooltip="Copy entity" AccessibleName="Copy the selected entity">
+                        <Image Source="icon:copy" Width="19" Height="19" />
                       </Button>
-                      <Button id="games-entity-delete" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Delete entity" AccessibleName="Delete the selected entity">
-                        <Image Source="icon:delete" Width="16" Height="16" />
+                      <Button id="games-entity-delete" Width="34" Height="34" MinWidth="34" MinHeight="34" Padding="0" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiPanelBrush}" CornerRadius="7" Tooltip="Delete entity" AccessibleName="Delete the selected entity">
+                        <Image Source="icon:delete" Width="19" Height="19" />
                       </Button>
-                      <Button id="games-entity-overflow" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="More entity actions" AccessibleName="More actions for the selected entity">
-                        <Image Source="icon:ellipsis" Width="16" Height="16" />
+                      <Button id="games-entity-overflow" Width="34" Height="34" MinWidth="34" MinHeight="34" Padding="0" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiPanelBrush}" CornerRadius="7" Tooltip="More entity actions" AccessibleName="More actions for the selected entity">
+                        <Image Source="icon:ellipsis" Width="19" Height="19" />
                       </Button>
                     </Container>
 
@@ -213,46 +215,50 @@
                         </Container>
                     </Container>
                     <Container Type="Vertical Stack" CellGap="4" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="9 56 9 9">
-                        <Button id="games-outliner-toggle" Content="Scene Tree" Padding="9 6" FontSize="12" FontWeight="650" MinHeight="28" CornerRadius="{Resource CuiCardRadius}" Tooltip="Scene Tree" AccessibleName="Show or collapse the Scene Tree" Selected="{Binding Games.Outliner}" />
-                        <Button id="games-selected-properties" Content="Properties" Padding="9 6" FontSize="12" FontWeight="650" MinHeight="28" CornerRadius="{Resource CuiCardRadius}" Tooltip="Properties of the selected entity" AccessibleName="Show or hide selected entity properties" IsVisible="{Binding Games.SelectedPropertiesAction}" Selected="{Binding Games.Details}" />
+                        <Button id="games-outliner-toggle" Content="Scene Tree" Padding="11 7" FontSize="12" FontWeight="650" MinHeight="34" CornerRadius="{Resource CuiCardRadius}" Tooltip="Scene Tree" AccessibleName="Show or collapse the Scene Tree" Selected="{Binding Games.Outliner}" />
+                        <Button id="games-selected-properties" Content="Properties" Padding="11 7" FontSize="12" FontWeight="650" MinHeight="34" CornerRadius="{Resource CuiCardRadius}" Tooltip="Properties of the selected entity" AccessibleName="Show or hide selected entity properties" IsVisible="{Binding Games.SelectedPropertiesAction}" Selected="{Binding Games.Details}" />
                     </Container>
-                    <Container Type="Horizontal Stack" CellGap="9" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="9">
+                    <!-- Below the transform band (y56): at laptop/narrow viewport
+                         widths this right-hand group otherwise covers the
+                         Select/Move buttons in the same top band, making them
+                         unclickable (GamesAuthoringLayoutTests 850/900). -->
+                    <Container Type="Horizontal Stack" CellGap="9" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="9 56 9 9">
                       <Container Type="Horizontal Stack" CellGap="2" Padding="3" Background="{Resource CuiPanelBrush}" CornerRadius="7" AccessibleName="History">
-                        <Button id="games-save-scene" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Save scene (Ctrl+S)" AccessibleName="Save the scene draft to the project">
-                        <Image Source="icon:save" Width="16" Height="16" id="games-auto-77" />
+                        <Button id="games-save-scene" Width="34" Height="34" MinWidth="34" MinHeight="34" Padding="0" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiPanelBrush}" CornerRadius="7" Tooltip="Save scene (Ctrl+S)" AccessibleName="Save the scene draft to the project">
+                        <Image Source="icon:save" Width="19" Height="19" id="games-auto-77" />
                         </Button>
-                        <Button id="games-history-undo" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Undo (Ctrl+Z)" AccessibleName="Undo the last scene edit">
-                        <Image Source="icon:undo" Width="16" Height="16" id="games-auto-83" />
+                        <Button id="games-history-undo" Width="34" Height="34" MinWidth="34" MinHeight="34" Padding="0" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiPanelBrush}" CornerRadius="7" Tooltip="Undo (Ctrl+Z)" AccessibleName="Undo the last scene edit">
+                        <Image Source="icon:undo" Width="19" Height="19" id="games-auto-83" />
                         </Button>
-                        <Button id="games-history-redo" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Redo (Ctrl+Shift+Z)" AccessibleName="Redo the last undone scene edit">
-                        <Image Source="icon:redo" Width="16" Height="16" id="games-auto-86" />
+                        <Button id="games-history-redo" Width="34" Height="34" MinWidth="34" MinHeight="34" Padding="0" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiPanelBrush}" CornerRadius="7" Tooltip="Redo (Ctrl+Shift+Z)" AccessibleName="Redo the last undone scene edit">
+                        <Image Source="icon:redo" Width="19" Height="19" id="games-auto-86" />
                         </Button>
                       </Container>
                       <Container Type="Horizontal Stack" CellGap="2" Padding="3" Background="{Resource CuiPanelBrush}" CornerRadius="7" AccessibleName="Editor camera">
-                        <Button id="games-fit-scene" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Editor camera: frame selection or scene (F)" AccessibleName="Frame the selected object, or the whole scene when nothing is selected">
-                        <Image Source="icon:fit" Width="16" Height="16" id="games-auto-138" />
+                        <Button id="games-fit-scene" Width="34" Height="34" MinWidth="34" MinHeight="34" Padding="0" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiPanelBrush}" CornerRadius="7" Tooltip="Editor camera: frame selection or scene (F)" AccessibleName="Frame the selected object, or the whole scene when nothing is selected">
+                        <Image Source="icon:fit" Width="19" Height="19" id="games-auto-138" />
                         </Button>
-                        <Button id="games-camera-settings" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Editor camera settings" AccessibleName="Open editor camera settings">
-                          <Image Source="icon:sliders" Width="16" Height="16" />
+                        <Button id="games-camera-settings" Width="34" Height="34" MinWidth="34" MinHeight="34" Padding="0" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiPanelBrush}" CornerRadius="7" Tooltip="Editor camera settings" AccessibleName="Open editor camera settings">
+                          <Image Source="icon:sliders" Width="19" Height="19" />
                         </Button>
-                        <Button id="games-zoom-out" Width="26" Height="26" MinWidth="26" MinHeight="26" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="5" Tooltip="Zoom out" AccessibleName="Zoom the viewport out" IsVisible="{Binding Games.EngineTwoD}">
-                        <Image Source="icon:zoom-out" Width="14" Height="14" id="games-auto-197" />
+                        <Button id="games-zoom-out" Width="32" Height="32" MinWidth="32" MinHeight="32" Padding="0" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiPanelBrush}" CornerRadius="5" Tooltip="Zoom out" AccessibleName="Zoom the viewport out" IsVisible="{Binding Games.EngineTwoD}">
+                        <Image Source="icon:zoom-out" Width="17" Height="17" id="games-auto-197" />
                         </Button>
-                        <Button id="games-zoom-in" Width="26" Height="26" MinWidth="26" MinHeight="26" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="5" Tooltip="Zoom in" AccessibleName="Zoom the viewport in" IsVisible="{Binding Games.EngineTwoD}">
-                        <Image Source="icon:zoom-in" Width="14" Height="14" id="games-auto-200" />
+                        <Button id="games-zoom-in" Width="32" Height="32" MinWidth="32" MinHeight="32" Padding="0" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiPanelBrush}" CornerRadius="5" Tooltip="Zoom in" AccessibleName="Zoom the viewport in" IsVisible="{Binding Games.EngineTwoD}">
+                        <Image Source="icon:zoom-in" Width="17" Height="17" id="games-auto-200" />
                         </Button>
-                        <Button id="games-focus-game" Width="26" Height="26" MinWidth="26" MinHeight="26" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="5" Tooltip="Focus the game" AccessibleName="Focus the embedded game for input" IsVisible="{Binding Games.EngineSurface}">
-                        <Image Source="icon:target" Width="14" Height="14" id="games-auto-203" />
+                        <Button id="games-focus-game" Width="32" Height="32" MinWidth="32" MinHeight="32" Padding="0" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiPanelBrush}" CornerRadius="5" Tooltip="Focus the game" AccessibleName="Focus the embedded game for input" IsVisible="{Binding Games.EngineSurface}">
+                        <Image Source="icon:target" Width="17" Height="17" id="games-auto-203" />
                         </Button>
                       </Container>
                       <Container Type="Horizontal Stack" CellGap="2" Padding="3" Background="{Resource CuiPanelBrush}" CornerRadius="7" AccessibleName="Preview">
                         <Button id="games-preview-toggle" Width="32" Height="30" MinWidth="32" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" AccentRole="Primary" Tooltip="Play or pause (F5)" AccessibleName="Play or pause the embedded scene">
-                        <Image Source="icon:play" Width="16" Height="16" id="games-auto-92" />
+                        <Image Source="icon:play" Width="19" Height="19" id="games-auto-92" />
                         </Button>
-                        <Button id="games-preview-restart" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Restart (F6)" AccessibleName="Restart the embedded scene">
-                        <Image Source="icon:refresh" Width="16" Height="16" id="games-auto-95" />
+                        <Button id="games-preview-restart" Width="34" Height="34" MinWidth="34" MinHeight="34" Padding="0" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiPanelBrush}" CornerRadius="7" Tooltip="Restart (F6)" AccessibleName="Restart the embedded scene">
+                        <Image Source="icon:refresh" Width="19" Height="19" id="games-auto-95" />
                         </Button>
-                        <Button id="games-stop-preview" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Stop (Shift+F5)" AccessibleName="Stop the embedded scene">
+                        <Button id="games-stop-preview" Width="34" Height="34" MinWidth="34" MinHeight="34" Padding="0" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiPanelBrush}" CornerRadius="7" Tooltip="Stop (Shift+F5)" AccessibleName="Stop the embedded scene">
                         <Image Source="icon:stop" Width="15" Height="15" id="games-auto-98" />
                         </Button>
                       </Container>
@@ -270,14 +276,9 @@
                       </Container>
                       <Button id="games-camera-reset" Content="Reset camera" MinHeight="32" HorizontalAlignment="Left" AccessibleName="Reset editor camera" />
                     </Container>
-                                                            <Container Type="Horizontal Stack" CellGap="4" Padding="4" Background="{Resource CuiPanelBrush}" CornerRadius="7" AccessibleName="Contents shortcuts" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="9 9 9 44" IsVisible="{Binding Games.ContentsStripVisible}" id="games-contents-strip">
-                      <Button id="games-strip-folder" Width="48" Height="44" MinWidth="48" MinHeight="44" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Contents" AccessibleName="Show or collapse the contents drawer">
-                        <Image Source="icon:folder-open" Width="20" Height="20" />
-                      </Button>
-                      <Button id="games-strip-slot-0" Width="52" Height="44" MinWidth="52" MinHeight="44" Padding="4" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Asset shortcut" AccessibleName="Asset shortcut 1" />
-                      <Button id="games-strip-slot-1" Width="52" Height="44" MinWidth="52" MinHeight="44" Padding="4" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Asset shortcut" AccessibleName="Asset shortcut 2" />
-                      <Button id="games-strip-slot-2" Width="52" Height="44" MinWidth="52" MinHeight="44" Padding="4" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="7" Tooltip="Asset shortcut" AccessibleName="Asset shortcut 3" />
-                    </Container>
+                                                            <!-- Contents access is the labelled Contents drawer toggle in the
+                                                                 toolbar and the drawer itself (Spec s5.B.f.ii.5); the former floating
+                                                                 strip painted empty shortcut rectangles over the viewport. -->
 <Container Type="Overlay" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="9" Padding="10 4" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" id="games-auto-188">
                       <Container Type="Horizontal Stack" CellGap="7" id="games-auto-189">
                         <Text id="games-viewport-mode" FontSize="11" FontWeight="650" VerticalAlignment="Center" />
@@ -293,13 +294,15 @@
                   </Container>
                   <Container id="games-inspector-resize" Row="{Binding Games.ViewportRow}" Column="3" Width="4" MinWidth="4" IsVisible="{Binding Games.WideLayout}" AccessibleName="Resize the properties inspector" />
                   <!-- Inspector -->
-                  <Container Type="Vertical Stack" CellGap="5" Padding="9 7" Background="{Resource CuiPanel2Brush}" IsVisible="{Binding Games.Details}" Row="{Binding Games.InspectorRow}" Column="{Binding Games.InspectorColumn}" VerticalScrolling="True" ClipToBounds="True" id="games-auto-216" Margin="0 0 4 0" CornerRadius="{Resource CuiCardRadius}" >
-                    <Container Type="Grid" CellGap="8" id="games-auto-217" ColumnSizes="1fr Auto" >
-                      <Text id="games-entity-name" FontSize="13" FontWeight="650" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                      <Text id="games-entity-role" FontSize="11" FontWeight="600" TextWrapping="NoWrap" Column="1" TextTrimming="CharacterEllipsis" MaxWidth="112" VerticalAlignment="Center" HorizontalAlignment="Right" TextAlignment="Right" Foreground="{Resource CuiTextSoftBrush}" />
-                      <Text id="games-entity-type" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" Foreground="{Resource CuiTextSoftBrush}" FontSize="10" IsVisible="False" />
+                  <Container Type="Vertical Stack" CellGap="3" Padding="9 7" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderThickness="1" IsVisible="{Binding Games.Details}" Row="{Binding Games.InspectorRow}" Column="{Binding Games.InspectorColumn}" VerticalScrolling="True" ClipToBounds="True" id="games-auto-216" Margin="0 0 4 0" CornerRadius="{Resource CuiCardRadius}" >
+                    <Container Type="Vertical Stack" CellGap="2" id="games-auto-217">
+                      <Container Type="Grid" CellGap="8" ColumnSizes="1fr Auto">
+                        <Text id="games-entity-name" FontSize="14" FontWeight="650" TextWrapping="Wrap" VerticalAlignment="Center" />
+                        <Text id="games-entity-role" FontSize="11" FontWeight="600" TextWrapping="NoWrap" Column="1" TextTrimming="CharacterEllipsis" MaxWidth="112" VerticalAlignment="Center" HorizontalAlignment="Right" TextAlignment="Right" Foreground="{Resource CuiTextSoftBrush}" />
+                      </Container>
+                      <Text id="games-entity-type" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="11" />
                     </Container>
-                    <Container Type="Vertical Stack" CellGap="4" IsVisible="{Binding Games.TransformInspector}" id="games-auto-222">
+                    <Container Type="Vertical Stack" CellGap="2" IsVisible="{Binding Games.TransformInspector}" id="games-auto-222">
                       <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6" id="games-auto-223">
                         <Text Text="Transform" FontSize="11" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" id="games-auto-224" />
                         <Button id="games-apply-transform" Column="1" Content="Apply" Chromeless="True" FontSize="11" Padding="6 2" MinHeight="22" Tooltip="Apply the typed transform values to the scene draft" AccessibleName="Apply the typed transform values" />
@@ -348,17 +351,17 @@
                         <Text Text="Layout" FontSize="11" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" id="games-auto-255" />
                         <Button id="games-apply-hud" Column="1" Content="Apply" Chromeless="True" FontSize="11" Padding="6 2" MinHeight="22" Tooltip="Apply the typed UI text and layout to the scene draft" AccessibleName="Apply UI text and layout" />
                       </Container>
-                      <Input id="games-hud-text" Type="Text" AccessibleName="HUD element text" FontSize="12" MinHeight="26" />
-                      <Input id="games-hud-anchor" Type="Select" AccessibleName="HUD anchor" HorizontalAlignment="Stretch" FontSize="12" MinHeight="26" />
+                      <Input id="games-hud-text" Type="Text" AccessibleName="UI element text" FontSize="12" MinHeight="26" />
+                      <Input id="games-hud-anchor" Type="Select" AccessibleName="UI layout anchor" HorizontalAlignment="Stretch" FontSize="12" MinHeight="26" />
                       <Container Type="Wrap" CellGap="4" id="games-auto-260">
                         <Text Text="X" FontSize="10" FontWeight="600" Width="10" VerticalAlignment="Center" Foreground="{Resource CuiTextSoftBrush}" id="games-auto-261" />
-                        <Input id="games-hud-x" Type="Number" Minimum="-1000000000" Maximum="1000000000" Increment="0.1" AccessibleName="HUD horizontal offset" Width="62" Height="26" MinHeight="26" FontSize="12" Padding="6 0" />
+                        <Input id="games-hud-x" Type="Number" Minimum="-1000000000" Maximum="1000000000" Increment="0.1" AccessibleName="UI horizontal offset" Width="62" Height="26" MinHeight="26" FontSize="12" Padding="6 0" />
                         <Text Text="Y" FontSize="10" FontWeight="600" Width="10" VerticalAlignment="Center" Foreground="{Resource CuiTextSoftBrush}" id="games-auto-263" />
-                        <Input id="games-hud-y" Type="Number" Minimum="-1000000000" Maximum="1000000000" Increment="0.1" AccessibleName="HUD vertical offset" Width="62" Height="26" MinHeight="26" FontSize="12" Padding="6 0" />
+                        <Input id="games-hud-y" Type="Number" Minimum="-1000000000" Maximum="1000000000" Increment="0.1" AccessibleName="UI vertical offset" Width="62" Height="26" MinHeight="26" FontSize="12" Padding="6 0" />
                         <Text Text="W" FontSize="10" FontWeight="600" Width="12" VerticalAlignment="Center" Foreground="{Resource CuiTextSoftBrush}" id="games-auto-265" />
-                        <Input id="games-hud-width" Type="Number" Minimum="0" Maximum="1000000000" Increment="0.1" AccessibleName="HUD element width" Width="62" Height="26" MinHeight="26" FontSize="12" Padding="6 0" />
+                        <Input id="games-hud-width" Type="Number" Minimum="0" Maximum="1000000000" Increment="0.1" AccessibleName="UI element width" Width="62" Height="26" MinHeight="26" FontSize="12" Padding="6 0" />
                         <Text Text="H" FontSize="10" FontWeight="600" Width="12" VerticalAlignment="Center" Foreground="{Resource CuiTextSoftBrush}" id="games-auto-267" />
-                        <Input id="games-hud-height" Type="Number" Minimum="0" Maximum="1000000000" Increment="0.1" AccessibleName="HUD element height" Width="62" Height="26" MinHeight="26" FontSize="12" Padding="6 0" />
+                        <Input id="games-hud-height" Type="Number" Minimum="0" Maximum="1000000000" Increment="0.1" AccessibleName="UI element height" Width="62" Height="26" MinHeight="26" FontSize="12" Padding="6 0" />
                       </Container>
                       <Text id="games-hud-layout-notice" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="10" />
                     </Container>
@@ -371,7 +374,7 @@
                       <Input id="games-hud-fill-color" Type="Text" IsVisible="{Binding Games.FillStyle}" AccessibleName="Rectangle fill colour in RGB or RGBA hex" PlaceholderText="#RRGGBB or #RRGGBBAA" Height="26" MinHeight="26" FontSize="12" />
                       <Button id="games-apply-style" Content="Apply style" Chromeless="True" FontSize="11" Padding="6 2" MinHeight="22" HorizontalAlignment="Left" />
                     </Container>
-                    <Container Type="Vertical Stack" CellGap="4" IsVisible="{Binding Games.HasComponentProperties}" id="games-auto-281">
+                    <Container Type="Vertical Stack" CellGap="2" IsVisible="{Binding Games.HasComponentProperties}" id="games-auto-281">
                       <Text Text="Properties" FontSize="11" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" id="games-auto-282" />
                       <Input id="games-component-property" Type="Select" AccessibleName="Selected component property" HorizontalAlignment="Stretch" FontSize="12" MinHeight="26" />
                       <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="4" id="games-auto-284">
@@ -379,7 +382,7 @@
                         <Button id="games-apply-property" Column="1" Content="Apply" Chromeless="True" FontSize="11" Padding="6 2" MinHeight="24" AccessibleName="Apply the component property value" />
                       </Container>
                     </Container>
-                    <Container Type="Vertical Stack" CellGap="5" IsVisible="{Binding Games.Level}" id="games-auto-595">
+                    <Container Type="Vertical Stack" CellGap="3" IsVisible="{Binding Games.Level}" id="games-auto-595">
                       <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6" id="games-auto-596">
                         <Text Text="Scene" FontSize="11" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" id="games-auto-597" />
                         <Button id="games-setup-level-runtime" Column="1" Content="Set up runtime" Chromeless="True" FontSize="11" Padding="6 2" MinHeight="22" Tooltip="Install the scene runtime that applies lighting and provides Level.Load" AccessibleName="Install the scene runtime in this project" />
@@ -394,7 +397,7 @@
                         <Button id="games-apply-level-lighting" Column="1" Content="Apply" Chromeless="True" FontSize="11" Padding="6 2" MinHeight="24" Tooltip="Save the chosen lighting style on this scene and make sure play honours it" AccessibleName="Apply the scene lighting style" />
                       </Container>
                     </Container>
-                    <Container Type="Vertical Stack" CellGap="5" IsVisible="{Binding Games.CanShowScriptAttachment}" id="games-script-attachment">
+                    <Container Type="Vertical Stack" CellGap="3" IsVisible="{Binding Games.CanShowScriptAttachment}" id="games-script-attachment">
                       <Text Text="C# script" FontSize="11" FontWeight="650" id="games-script-attachment-heading" />
                       <Text id="games-attachment-current-script" TextWrapping="Wrap" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
                       <Input id="games-attachment-script" Type="Select" AccessibleName="Existing C# project script for the selected object" HorizontalAlignment="Stretch" MinHeight="28" />
@@ -432,23 +435,23 @@
                 <!-- Project Contents drawer -->
                 <Container Row="1" Type="Grid" RowSizes="Auto Auto" ColumnSizes="1fr" CellGap="0" IsVisible="{Binding Games.AssetDrawer}" ClipToBounds="True" id="games-auto-295">
                   <Container id="games-asset-drawer-resize" Row="0" Height="4" MinHeight="4" AccessibleName="Resize the contents browser" />
-                  <Container Row="1" Type="Vertical Stack" CellGap="4" Padding="10 6" Background="{Resource CuiPanel2Brush}" Height="{Binding Games.AssetDrawerHeight}" ClipToBounds="True" id="games-auto-297" Margin="4 0 4 2" CornerRadius="{Resource CuiCardRadius}" >
+                  <Container Row="1" Type="Vertical Stack" CellGap="4" Padding="10 6" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderThickness="1" Height="{Binding Games.AssetDrawerHeight}" ClipToBounds="True" id="games-auto-297" Margin="4 0 4 2" CornerRadius="{Resource CuiCardRadius}" >
                     <Container Type="Grid" ColumnSizes="Auto 1fr Auto Auto Auto Auto" CellGap="6" id="games-auto-298">
                       <Text Text="Contents" FontSize="11" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" id="games-auto-299" />
                       <Input id="games-asset-search" Column="1" Type="Text" AccessibleName="Search project contents" PlaceholderText="Search contents" FontSize="11" MinHeight="26" />
                       <Input id="games-asset-kind" Column="2" Type="Select" AccessibleName="Filter contents by kind" FontSize="11" MinHeight="26" Width="130" />
                       <Input id="games-asset-folders" Column="3" Type="Select" AccessibleName="Project folder" FontSize="11" MinHeight="26" Width="150" />
                       <Container Column="4" Type="Horizontal Stack" CellGap="2" id="games-auto-303">
-                        <Button id="games-asset-generated" Width="26" Height="26" MinWidth="26" MinHeight="26" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="5" Tooltip="Show or hide generated engine files" AccessibleName="Show or hide generated engine files" Selected="{Binding Games.Generated}">
-                          <Image Source="icon:cpu" Width="14" Height="14" id="games-auto-304" />
+                        <Button id="games-asset-generated" Width="32" Height="32" MinWidth="32" MinHeight="32" Padding="0" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiPanelBrush}" CornerRadius="5" Tooltip="Show or hide generated engine files" AccessibleName="Show or hide generated engine files" Selected="{Binding Games.Generated}">
+                          <Image Source="icon:cpu" Width="17" Height="17" id="games-auto-304" />
                         </Button>
                         <Button id="games-asset-add" Content="+ Add" FontSize="11" FontWeight="650" Padding="9 4" MinHeight="26" Tooltip="Add content to the current folder" AccessibleName="Add content to the current game folder" />
                         <Button id="games-asset-import" Content="Import" FontSize="11" FontWeight="600" Padding="9 4" MinHeight="26" Tooltip="Import files into the current folder" AccessibleName="Import files into the current game folder" />
-                        <Button id="games-asset-refresh" Width="26" Height="26" MinWidth="26" MinHeight="26" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="5" Tooltip="Refresh contents" AccessibleName="Refresh the project contents list">
-                          <Image Source="icon:refresh" Width="14" Height="14" id="games-auto-305" />
+                        <Button id="games-asset-refresh" Width="32" Height="32" MinWidth="32" MinHeight="32" Padding="0" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiPanelBrush}" CornerRadius="5" Tooltip="Refresh contents" AccessibleName="Refresh the project contents list">
+                          <Image Source="icon:refresh" Width="17" Height="17" id="games-auto-305" />
                         </Button>
-                        <Button id="games-asset-drawer-close" Width="26" Height="26" MinWidth="26" MinHeight="26" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="5" Tooltip="Close contents" AccessibleName="Close the project contents browser">
-                          <Image Source="icon:chevron-down" Width="14" Height="14" id="games-auto-308" />
+                        <Button id="games-asset-drawer-close" Width="32" Height="32" MinWidth="32" MinHeight="32" Padding="0" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiPanelBrush}" CornerRadius="5" Tooltip="Close contents" AccessibleName="Close the project contents browser">
+                          <Image Source="icon:chevron-down" Width="17" Height="17" id="games-auto-308" />
                         </Button>
                       </Container>
                     </Container>
@@ -464,8 +467,8 @@
                   <Container Type="Vertical Stack" CellGap="7" Padding="14" Width="386" IsHitTestVisible="True" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" BorderColor="{Resource CuiLineBrush}" BorderThickness="1" id="games-component-dialog-panel">
                     <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6" id="games-auto-319">
                       <Text Text="Add scene object" FontSize="14" FontWeight="650" VerticalAlignment="Center" id="games-auto-320" />
-                      <Button id="games-component-dialog-close" Column="1" Width="26" Height="26" MinWidth="26" MinHeight="26" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="5" Tooltip="Close (Escape)" AccessibleName="Close the add object dialog">
-                        <Image Source="icon:close" Width="14" Height="14" id="games-auto-322" />
+                      <Button id="games-component-dialog-close" Column="1" Width="32" Height="32" MinWidth="32" MinHeight="32" Padding="0" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiPanelBrush}" CornerRadius="5" Tooltip="Close (Escape)" AccessibleName="Close the add object dialog">
+                        <Image Source="icon:close" Width="17" Height="17" id="games-auto-322" />
                       </Button>
                     </Container>
                     <Container Type="Grid" ColumnSizes="1fr 132" CellGap="8" id="games-component-search-row">
@@ -525,11 +528,11 @@
                 </Container>
                 <Container Column="1" Type="Horizontal Stack" CellGap="6" VerticalAlignment="Top" id="games-auto-376">
                   <Container Type="Horizontal Stack" CellGap="2" VerticalAlignment="Center" id="games-contents-view-switch">
-                    <Button id="games-contents-view-list" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="6" Tooltip="List view" AccessibleName="Show project contents as a list" Selected="{Binding Games.ContentsListView}">
-                      <Image Source="icon:numbered-list" Width="14" Height="14" id="games-contents-view-list-icon" />
+                    <Button id="games-contents-view-list" Width="34" Height="34" MinWidth="34" MinHeight="34" Padding="0" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiPanelBrush}" CornerRadius="6" Tooltip="List view" AccessibleName="Show project contents as a list" Selected="{Binding Games.ContentsListView}">
+                      <Image Source="icon:numbered-list" Width="17" Height="17" id="games-contents-view-list-icon" />
                     </Button>
-                    <Button id="games-contents-view-grid" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="6" Tooltip="Grid view" AccessibleName="Show project contents as a thumbnail grid" Selected="{Binding Games.ContentsGridView}">
-                      <Image Source="icon:layout" Width="14" Height="14" id="games-contents-view-grid-icon" />
+                    <Button id="games-contents-view-grid" Width="34" Height="34" MinWidth="34" MinHeight="34" Padding="0" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiPanelBrush}" CornerRadius="6" Tooltip="Grid view" AccessibleName="Show project contents as a thumbnail grid" Selected="{Binding Games.ContentsGridView}">
+                      <Image Source="icon:layout" Width="17" Height="17" id="games-contents-view-grid-icon" />
                     </Button>
                   </Container>
                   <Button id="games-contents-generated" Content="Generated" AccessibleName="Show or hide generated engine files" Tooltip="Show or hide generated engine files" Selected="{Binding Games.Generated}" Padding="11 5" MinHeight="30" />
@@ -552,8 +555,8 @@
                 <Container Column="{Binding Games.ContentsColumn}" Type="Grid" RowSizes="1fr Auto" CellGap="10" ClipToBounds="True" id="games-auto-600">
                   <Container Type="Vertical Stack" CellGap="6" Padding="12" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" IsVisible="{Binding Games.ContentsReady}" id="games-auto-601">
                     <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding Games.ContentsReady}" id="games-contents-files-surface">
-                    <Input id="games-files" Type="List" AccessibleName="Project contents; double-click to open" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" MinHeight="240" IsVisible="{Binding Games.ContentsGridView}" />
-                    <Input id="games-contents-list" Type="List" AccessibleName="Project contents list; double-click to open" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" MinHeight="240" IsVisible="{Binding Games.ContentsListView}" />
+                    <Input id="games-files" Type="List" AccessibleName="Project contents; double-click to open" HorizontalAlignment="Stretch" VerticalAlignment="Top" MinHeight="140" IsVisible="{Binding Games.ContentsGridView}" />
+                    <Input id="games-contents-list" Type="List" AccessibleName="Project contents list; double-click to open" HorizontalAlignment="Stretch" VerticalAlignment="Top" MinHeight="140" IsVisible="{Binding Games.ContentsListView}" />
                     <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" id="games-auto-602">
                       <Button id="games-open-file" Content="Open selected file" FontWeight="650" Padding="11 5" MinHeight="30" HorizontalAlignment="Left" />
                       <Text id="games-file-count" Column="1" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{Resource CuiTextSoftBrush}" FontSize="11" />
@@ -580,13 +583,14 @@
                     <Text id="games-contents-detail-path" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                     <Text id="games-contents-detail-meta" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                   </Container>
-                  <Container Type="Vertical Stack" CellGap="7" Padding="12" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" id="games-auto-385">
-                    <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding Games.HasAsset}" id="games-auto-386">
+                  <Container Type="Vertical Stack" CellGap="7" Padding="12" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" IsVisible="{Binding Games.HasAsset}" id="games-auto-385">
+                    <Container Type="Vertical Stack" CellGap="8" id="games-auto-386">
                       <Image id="games-asset-preview" AccessibleName="Selected project asset preview" MaxHeight="220" />
                       <Text id="games-asset-info" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="11" />
                     </Container>
-                    <Text Text="Scene files" FontWeight="650" FontSize="12" id="games-auto-390" />
-                    <Input id="games-scene-assets" Type="List" AccessibleName="Files in this scene's project" MinHeight="90" MaxHeight="150" HorizontalAlignment="Stretch" />
+                    <Text Text="Assign to selected entity" FontWeight="650" FontSize="12" id="games-auto-390" />
+                    <Text Text="Choose the project file to assign to the entity selected in the scene. The list above already shows the project files; this picker mirrors the current Contents selection for assignment." TextWrapping="Wrap" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
+                    <Input id="games-scene-assets" Type="List" AccessibleName="Project file to assign to the selected entity" MinHeight="64" MaxHeight="120" HorizontalAlignment="Stretch" />
                     <Container Type="Wrap" CellGap="6" id="games-auto-392">
                       <Button id="games-inspect-asset" Content="Inspect file" />
                       <Button id="games-assign-asset" Content="Assign to object" />
@@ -626,7 +630,7 @@
               <Container Row="1" Type="Grid" ColumnSizes="270 1fr" CellGap="10" ClipToBounds="True" id="games-auto-428">
                 <Container Type="Grid" RowSizes="Auto 1fr Auto" CellGap="6" Padding="10" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" ClipToBounds="True" id="games-auto-429">
                   <Container Type="Grid" ColumnSizes="15 1fr" CellGap="7" Padding="8 2" Background="{Resource CuiInputSurfaceBrush}" CornerRadius="7" id="games-auto-430">
-                    <Image Source="avares://Haven/Assets/GamesAtlas/search.svg" Width="14" Height="14" HorizontalAlignment="Center" VerticalAlignment="Center" id="games-auto-431" />
+                    <Image Source="avares://Haven/Assets/GamesAtlas/search.svg" Width="17" Height="17" HorizontalAlignment="Center" VerticalAlignment="Center" id="games-auto-431" />
                     <Input id="games-settings-filter" Column="1" Type="Text" AccessibleName="Search saved project settings" PlaceholderText="Search settings" FontSize="12" MinHeight="26" MinWidth="0" />
                   </Container>
                   <Input id="games-settings-keys" Row="1" Type="List" AccessibleName="Saved project settings" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" MinHeight="120" />
@@ -777,8 +781,8 @@
             <Container Type="Vertical Stack" CellGap="7" Padding="14" Width="430" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="True" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" BorderColor="{Resource CuiLineBrush}" BorderThickness="1" id="games-contents-create-dialog">
               <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="6" id="games-contents-create-heading">
                 <Text Text="Add to Contents" FontSize="14" FontWeight="650" VerticalAlignment="Center" id="games-contents-create-title" />
-                <Button id="games-contents-create-close" Column="1" Width="26" Height="26" MinWidth="26" MinHeight="26" Padding="0" BorderWidth="0" Background="{Resource CuiTransparentBrush}" CornerRadius="5" Tooltip="Close (Escape)" AccessibleName="Close the add contents dialog">
-                  <Image Source="icon:close" Width="14" Height="14" id="games-contents-create-close-icon" />
+                <Button id="games-contents-create-close" Column="1" Width="32" Height="32" MinWidth="32" MinHeight="32" Padding="0" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiPanelBrush}" CornerRadius="5" Tooltip="Close (Escape)" AccessibleName="Close the add contents dialog">
+                  <Image Source="icon:close" Width="17" Height="17" id="games-contents-create-close-icon" />
                 </Button>
               </Container>
               <Text id="games-contents-create-folder" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" FontSize="10" />
@@ -791,7 +795,7 @@
               <Container Type="Grid" ColumnSizes="Auto Auto Auto" RowSizes="Auto Auto Auto" CellGap="6" HorizontalAlignment="Left" id="games-auto-412">
                 <Button id="games-new-folder" Row="0" Column="0" Content="New folder" FontWeight="650" Padding="11 5" MinHeight="30" />
                 <Button id="games-new-scene-from-contents" Row="0" Column="1" Content="New scene…" Padding="11 5" MinHeight="30" AccessibleName="Create a new 2D or 3D scene in this project" />
-                <Button id="games-new-interface-from-contents" Row="0" Column="2" Content="New interface…" Padding="11 5" MinHeight="30" AccessibleName="Create a new Control-root scene for game UI" />
+                <Button id="games-new-interface-from-contents" Row="0" Column="2" Content="New interface…" Padding="11 5" MinHeight="30" AccessibleName="Create a new CUI interface scene for game UI" />
                 <Button id="games-new-script" Row="1" Column="0" Content="New C# script" Padding="11 5" MinHeight="30" AccessibleName="Create and open a C# gameplay script" />
                 <Button id="games-new-material" Row="1" Column="1" Content="New material…" Padding="11 5" MinHeight="30" AccessibleName="Create a real material resource in this project" />
                 <Button id="games-graph-new" Row="1" Column="2" Content="New visual script" Padding="11 5" MinHeight="30" />

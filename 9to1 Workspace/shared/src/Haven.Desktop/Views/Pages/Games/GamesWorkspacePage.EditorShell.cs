@@ -145,14 +145,14 @@ internal sealed partial class GamesWorkspacePage
             var file = choice?.File;
             var icon = new Image
             {
-                Width = 16, Height = 16, VerticalAlignment = VerticalAlignment.Center,
+                Width = 18, Height = 18, VerticalAlignment = VerticalAlignment.Center,
                 Source = file is null ? null : ResolveGamesAtlasIcon("icon:" + AssetIcon(file), _controls["contents-list"])
             };
             var name = new TextBlock
             {
                 FontFamily = EditorInterfaceFont(_controls["contents-list"]),
                 Text = file is null ? "" : Path.GetFileName(file.RelativePath), FontSize = 11.5,
-                TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center
+                TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center
             };
             var kind = new TextBlock
             {
@@ -192,14 +192,14 @@ internal sealed partial class GamesWorkspacePage
                 var file = choice?.File;
                 var image = new Image
                 {
-                    Width = 44, Height = 32, Stretch = Stretch.Uniform,
+                    Width = 48, Height = 36, Stretch = Stretch.Uniform,
                     Source = file is null ? null : ResolveGamesAtlasIcon("icon:" + AssetIcon(file), list!)
                 };
                 var name = new TextBlock
                 {
                     FontFamily = EditorInterfaceFont(list),
                     Text = file is null ? "" : Path.GetFileName(file.RelativePath), FontSize = 11, MaxWidth = 94,
-                    TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
+                    TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap,
                     HorizontalAlignment = HorizontalAlignment.Center
                 };
                 var kind = new TextBlock
@@ -324,6 +324,7 @@ internal sealed partial class GamesWorkspacePage
         var add = new HavenMenuItem { Header = "Add child entity…", Icon = GamesMenuIcon("square-plus", list) };
         add.Click += (_, _) =>
         {
+            EnsureRootSelectionForAddDialog();
             if (!IsSceneSource || IsPreview || SelectedSceneNode()?.IsEditable != true)
             { Label("status", "Select an editable object in the scene first."); return; }
             ShowComponentDialog();
@@ -650,12 +651,24 @@ internal sealed partial class GamesWorkspacePage
 
     private string ContentsFolder() => _contentsBrowser?.Folder ?? "";
 
+    /// <summary>Indented own-name label for a nested Contents folder, mirroring
+    /// lane 04's Browsing.cs display helper without duplicating its name: the
+    /// full project path stays on the item tooltip (res://…). Flat
+    /// slash-separated paths are what the owner reported as unreadable.</summary>
+    private static string ContentsFolderOwnName(string path)
+    {
+        var slash = path.LastIndexOf('/');
+        var own = slash >= 0 ? path[(slash + 1)..] : path;
+        var depth = slash >= 0 ? path[..slash].Count(character => character == '/') + 1 : 0;
+        return depth == 0 ? own : new string(' ', depth * 2) + own;
+    }
+
     private void PresentContentsFolders()
     {
         if (_project is not null) SyncContentsBrowser(_project);
         var choices = new List<FolderChoice> { new(null, "All contents") };
         foreach (var folder in _contentsBrowser?.Folders() ?? [])
-            choices.Add(new(folder.Path, folder.IsRoot ? "Project root" : folder.Path.Replace("/", " / ", StringComparison.Ordinal)));
+            choices.Add(new(folder.Path, folder.IsRoot ? "Project root" : ContentsFolderOwnName(folder.Path)));
         _presentingContentsBrowser = true;
         try
         {
@@ -709,7 +722,10 @@ internal sealed partial class GamesWorkspacePage
                 FontSize = 12,
                 TextTrimming = TextTrimming.CharacterEllipsis
             };
-            if (label.Length > 0) ToolTip.SetTip(text, label);
+            // The visible label is the indented folder name; the tooltip keeps
+            // the complete project path so nesting never hides where it lives.
+            if (choice?.Path is { Length: > 0 } path) ToolTip.SetTip(text, "res://" + path);
+            else if (label.Length > 0) ToolTip.SetTip(text, label);
             return text;
         })
     };
@@ -720,12 +736,12 @@ internal sealed partial class GamesWorkspacePage
         ItemsPanel = new FuncTemplate<Panel?>(() => new WrapPanel { Orientation = Orientation.Horizontal }),
         ItemTemplate = new FuncDataTemplate<AssetTile>((tile, _) =>
         {
-            var image = new Image { Width = 46, Height = 34, Stretch = Stretch.Uniform, Source = tile?.Preview };
+            var image = new Image { Width = 52, Height = 38, Stretch = Stretch.Uniform, Source = tile?.Preview };
             var name = new TextBlock
             {
                 FontFamily = EditorInterfaceFont(this),
                 Text = tile?.Name ?? "", FontSize = 11, MaxWidth = 84, TextAlignment = TextAlignment.Center,
-                TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center
+                TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Center
             };
             var kind = new TextBlock
             {
@@ -1022,9 +1038,28 @@ internal sealed partial class GamesWorkspacePage
         RecordRecentAsset(drop.Tile.RelativePath);
     }
 
+    /// <summary>Root-default parent for the Add dialog (OWNER-1223 P0, lane 03
+    /// half; lane 01 owns the Present*/DemandEditable selection invariant):
+    /// with no same-document selection, the scene root becomes the parent and
+    /// is made visible in the tree, instead of disabling Add with "Select a
+    /// parent object in the hierarchy first." Never invents a parent in a
+    /// different document — IsSceneSource and the live document guard that.</summary>
+    private void EnsureRootSelectionForAddDialog()
+    {
+        if (!IsSceneSource || IsPreview || _sceneDocument is null) return;
+        if (SelectedSceneNode() is not null) return;
+        var root = _sceneDocument.Nodes.FirstOrDefault(node => node.NodePath == ".")
+            ?? _sceneDocument.Nodes.FirstOrDefault();
+        if (root is null) return;
+        _selectedSceneNode = root.NodePath;
+        _collapsedSceneNodes.Remove(root.NodePath);
+        _inspectorIdentity = null;
+    }
+
     private void ShowComponentDialog(string? requestedType = null)
     {
         if (!IsSceneSource || IsPreview) { Label("status", "Open a scene before adding an object."); return; }
+        EnsureRootSelectionForAddDialog();
         _showComponentDialog = true;
         var type = requestedType ?? Select("component-type").SelectedItem as string ?? ComponentDefaultFor(_activeView);
         Input("component-name").Text = "";
@@ -1177,6 +1212,7 @@ internal sealed partial class GamesWorkspacePage
             HierarchyWidth = _hierarchyWidth, InspectorWidth = _inspectorWidth,
             AssetDrawerHeight = _assetDrawerHeight, AssetDrawer = _showAssetDrawer,
             TreePinned = _treePinned, TreeSide = _treeSide,
+            DetailsVisible = _showDetails, TreeVisible = _showOutliner,
             SnapMoveEnabled = _sceneViewport.SnapSettings.MoveEnabled, SnapMoveIncrement = _sceneViewport.SnapSettings.MoveIncrement,
             SnapRotateEnabled = _sceneViewport.SnapSettings.RotateEnabled, SnapRotateIncrement = _sceneViewport.SnapSettings.RotateIncrement,
             SnapScaleEnabled = _sceneViewport.SnapSettings.ScaleEnabled, SnapScaleIncrement = _sceneViewport.SnapSettings.ScaleIncrement,
@@ -1197,6 +1233,16 @@ internal sealed partial class GamesWorkspacePage
             _showAssetDrawer = _preferences.AssetDrawer ?? _showAssetDrawer;
             _treePinned = _preferences.TreePinned ?? _treePinned;
             _treeSide = _preferences.TreeSide is "right" ? "right" : "left";
+            // P0 (OWNER-P0-INSPECTOR): on the native viewport-first surface the
+            // inspector and Scene Tree were hidden until an explicit toggle —
+            // "properties are missing, buttons are not visible". Both panes now
+            // start visible (explicit, so viewport-first cannot gate them off);
+            // a saved collapse is honoured, and the labelled Scene Tree /
+            // Properties toggles remain the way to collapse them again.
+            _showDetails = _preferences.DetailsVisible ?? true;
+            _detailsExplicit = true;
+            _showOutliner = _preferences.TreeVisible ?? true;
+            _treeExplicit = true;
             _contentsPinned.Clear(); _contentsPinned.AddRange(_preferences.ContentsPinned ?? []);
             _contentsRecent.Clear(); _contentsRecent.AddRange(_preferences.ContentsRecent ?? []);
             if (_preferences.CameraSpeed is { } cameraSpeed) _sceneViewport.CameraSpeed = cameraSpeed;
@@ -1216,7 +1262,7 @@ internal sealed partial class GamesWorkspacePage
     {
         var parent = SelectedSceneNode();
         Label("component-dialog-help", parent is null
-            ? "Select a parent object in the hierarchy first."
+            ? "No scene object is available in this scene yet. Open a scene, then add an object."
             : parent.NodePath == "." ? "The new object becomes a child of the scene root."
             : "The new object becomes a child of " + parent.Name + ".");
     }

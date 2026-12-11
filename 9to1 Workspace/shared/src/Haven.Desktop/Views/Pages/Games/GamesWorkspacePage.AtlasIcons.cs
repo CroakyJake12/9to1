@@ -37,7 +37,9 @@ internal sealed partial class GamesWorkspacePage
         if (!target.TryFindResource("CuiTextBrush", out var resource) || resource is not IBrush brush)
             throw new InvalidOperationException("Games Atlas icon text brush is unavailable.");
         var group = new DrawingGroup();
-        var pen = new Pen(brush, 1.75, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+        // 2.1 in the 24-unit viewbox reads as a ~1.6px stroke at the 19px
+        // toolbar size instead of a hairline the owner reported as tiny/opaque.
+        var pen = new Pen(brush, 2.1, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
         foreach (var shape in shapes) group.Children.Add(new GeometryDrawing { Geometry = shape, Pen = pen });
         return new DrawingImage(group) { Viewbox = new Rect(0, 0, 24, 24) };
     }
@@ -85,7 +87,7 @@ internal sealed partial class GamesWorkspacePage
         var image = new DrawingImage(new GeometryDrawing
         {
             Geometry = geometry,
-            Pen = new Pen(brush, 1.8, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round)
+            Pen = new Pen(brush, 2.1, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round)
         });
         if (sourceGeometry.ViewBox is { } viewBox)
             image.Viewbox = new Rect(viewBox.X, viewBox.Y, viewBox.Width, viewBox.Height);

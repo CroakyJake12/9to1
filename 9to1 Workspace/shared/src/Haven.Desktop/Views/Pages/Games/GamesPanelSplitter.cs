@@ -22,8 +22,10 @@ internal sealed class GamesPanelSplitter : Border
         Invert = invert;
         Background = Brushes.Transparent;
         Focusable = true;
-        MinWidth = orientation == Orientation.Horizontal ? 4 : 0;
-        MinHeight = orientation == Orientation.Vertical ? 4 : 0;
+        // A 6px hit area on a 1px line: wide enough to grab with a pointer,
+        // still narrow beside the panes it divides (grid columns are 4–6px).
+        MinWidth = orientation == Orientation.Horizontal ? 6 : 0;
+        MinHeight = orientation == Orientation.Vertical ? 6 : 0;
         Cursor = new Cursor(orientation == Orientation.Horizontal
             ? StandardCursorType.SizeWestEast : StandardCursorType.SizeNorthSouth);
         _line = new Border
@@ -72,6 +74,18 @@ internal sealed class GamesPanelSplitter : Border
     protected override void OnPointerExited(PointerEventArgs e)
     {
         base.OnPointerExited(e);
+        if (!_dragging && !IsFocused) _line.Background = new SolidColorBrush(Color.FromArgb(38, 255, 255, 255));
+    }
+
+    protected override void OnGotFocus(FocusChangedEventArgs e)
+    {
+        base.OnGotFocus(e);
+        _line.Background = new SolidColorBrush(Color.FromArgb(160, 255, 255, 255));
+    }
+
+    protected override void OnLostFocus(FocusChangedEventArgs e)
+    {
+        base.OnLostFocus(e);
         if (!_dragging) _line.Background = new SolidColorBrush(Color.FromArgb(38, 255, 255, 255));
     }
 
