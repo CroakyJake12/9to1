@@ -227,9 +227,9 @@ public sealed partial class FilesNativeBrowserService
         if (operation == "Copy" && page.ParentID is { } copyDestId)
         {
             var dest = await workspace.Provider.GetForOriginalStoreAsync(page.StoreID, new(copyDestId), token).ConfigureAwait(false);
-            if (!dest.IsSuccess || dest.Value is not { Kind: HostedItemKind.Folder, CurrentRevisionId: not null })
+            if (!dest.IsSuccess || dest.Value is not { Kind: HostedItemKind.Folder, CurrentRevisionId: not null } destFolder)
                 throw new InvalidOperationException("The original destination folder is unavailable.");
-            scopeItems.Add(dest.Value);
+            scopeItems.Add(destFolder);
         }
         var scopes = Array.AsReadOnly(scopeItems.Select(item => new ResourceScope("files.item", item.Id.ToString(),
             item.CurrentRevisionId!.Value.ToString(), ResourceAccess.Write)).ToArray());
