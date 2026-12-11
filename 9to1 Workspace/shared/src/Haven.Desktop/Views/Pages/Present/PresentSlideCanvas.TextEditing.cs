@@ -131,7 +131,46 @@ internal sealed partial class PresentSlideCanvas
         if (key == HavenKey.Escape && (HasDirectGesture || _insertionPreset is not null)) { CancelInteraction(); return true; }
         if (!IsTextEditing)
         {
+            // s8.B.c.ii.5: Escape first leaves the entered group (one level),
+            // selecting its parent, before clearing the outer selection.
+            if (key == HavenKey.Escape && _enteredGroupId is { } entered)
+            {
+                var parent = _slide?.Elements.FirstOrDefault(element => element.Id == entered)?.ParentGroupId;
+                _enteredGroupId = parent;
+                _selectedIds.Clear();
+                if (parent is { } parentId) _selectedIds.Add(parentId);
+                SelectionSetRequested?.Invoke(_selectedIds.ToArray());
+                GroupEnteredChanged?.Invoke(GroupBreadcrumb());
+                InvalidateInteraction();
+                return true;
+            }
             if (key == HavenKey.Escape && _selectedIds.Count > 0) { SelectionSetRequested?.Invoke(Array.Empty<Guid>()); return true; }
+            if (key == HavenKey.Enter && _slide is not null && _selectedIds.Count == 1
+                && _slide.Elements.FirstOrDefault(element => _selectedIds.Contains(element.Id)) is { Kind: PresentElementKind.Group } group)
+            {
+                _enteredGroupId = group.Id;
+                _selectedIds.Clear();
+                SelectionSetRequested?.Invoke(Array.Empty<Guid>());
+                GroupEnteredChanged?.Invoke(GroupBreadcrumb());
+                InvalidateInteraction();
+                return true;
+            }
+            // s8.B.c.viii.3: arrows nudge the selected objects when the stage
+            // owns focus (one document unit, ten with Shift); text caret
+            // movement above keeps precedence while text editing is active.
+            if (_selectedIds.Count > 0 && key is HavenKey.Left or HavenKey.Right or HavenKey.Up or HavenKey.Down)
+            {
+                var step = modifiers.Shift ? .1d : .01d;
+                var (dx, dy) = key switch
+                {
+                    HavenKey.Left => (-step, 0d),
+                    HavenKey.Right => (step, 0d),
+                    HavenKey.Up => (0d, -step),
+                    _ => (0d, step)
+                };
+                MoveSelectionRequested?.Invoke(dx, dy, modifiers.Alt);
+                return true;
+            }
             if (key == HavenKey.Enter && _slide is not null && _selectedIds.Count == 1
                 && _slide.Elements.FirstOrDefault(element => _selectedIds.Contains(element.Id)) is { Kind: PresentElementKind.Text or PresentElementKind.Shape, Locked: false } text)
             {
@@ -285,6 +324,40 @@ internal sealed partial class PresentSlideCanvas
         };
     }
 
+    private HavenTextLayout RunsTextDescriptor(PresentElement element, HavenRect rect, double scale)
+    {
+        var alignment = element.TextStyle.HorizontalAlignment switch
+        {
+            PresentTextHorizontalAlignment.Center => HavenParagraphAlignment.Center,
+            PresentTextHorizontalAlignment.Right => HavenParagraphAlignment.Right,
+            PresentTextHorizontalAlignment.Justify => HavenParagraphAlignment.Justify,
+            _ => HavenParagraphAlignment.Left
+        };
+        var runs = element.TextRuns.Select(run => new HavenParagraphRun(
+            run.Text,
+            string.IsNullOrWhiteSpace(run.Style.FontFamily) ? _document?.Theme.BodyFontFamily ?? "Montserrat" : run.Style.FontFamily,
+            run.Style.FontSizePoints * 96d / 72d * scale,
+            run.Style.Bold ? 700 : 400,
+            run.Style.Italic,
+            Brush(run.Style.Color, _document?.Theme.Colors.Foreground ?? "#1F1F1F"),
+            Underline: run.Style.Underline)).ToArray();
+        var paragraph = HavenSceneControl.ShapeParagraph(runs, Math.Max(1, rect.Width), alignment: alignment);
+        var text = string.Concat(element.TextRuns.Select(run => run.Text));
+        var first = element.TextRuns[0];
+        var family = string.IsNullOrWhiteSpace(first.Style.FontFamily) ? _document?.Theme.BodyFontFamily ?? "Montserrat" : first.Style.FontFamily;
+        var freeHeight = Math.Max(0, rect.Height - paragraph.Size.Height);
+        var y = rect.Y + (element.TextStyle.VerticalAlignment == PresentTextVerticalAlignment.Middle
+            ? freeHeight / 2
+            : element.TextStyle.VerticalAlignment == PresentTextVerticalAlignment.Bottom ? freeHeight : 0);
+        return new HavenTextLayout(text, family, first.Style.FontSizePoints * 96d / 72d * scale,
+            first.Style.Bold ? 700 : 400, rect.Width, false, first.Style.Italic)
+        {
+            Paragraph = paragraph,
+            ParagraphOrigin = new HavenPoint(rect.X, y),
+            ParagraphLength = text.Length
+        };
+    }
+
     private HavenTextLayout ElementTextDescriptor(PresentElement element, HavenRect rect, string text, double scale = 1) =>
         TextDescriptor(rect, text,
             string.IsNullOrWhiteSpace(element.TextStyle.FontFamily) ? _document?.Theme.BodyFontFamily ?? "Segoe UI" : element.TextStyle.FontFamily,
@@ -305,16 +378,39 @@ internal sealed partial class PresentSlideCanvas
         return layout.Paragraph!.HitTest(new HavenPoint(point.X - layout.ParagraphOrigin.X, point.Y - layout.ParagraphOrigin.Y));
     }
 
+    public Guid? TextEditElementId => _textEditElementId;
+    public (int Start, int Length)? SelectedTextRange =>
+        IsTextEditing && TrySelection(out var rangeStart, out var rangeEnd) && rangeEnd > rangeStart
+            ? (rangeStart, rangeEnd - rangeStart) : null;
+
     private void DrawEditableElementText(HavenDrawingContext context, PresentElement element, HavenRect rect, double opacity)
     {
         var editing = _textEditTarget == PresentTextEditTarget.Element && _textEditElementId == element.Id;
         var text = editing ? _editingText : element.Text;
         if (string.IsNullOrWhiteSpace(text) && !editing) return;
-        var layout = ElementTextDescriptor(element, rect, text);
-        DrawEditableText(context, rect, layout, layout.Paragraph!.Runs[0].Foreground, opacity * element.Opacity, editing);
+        HavenTextLayout BuildLayout(double scale) =>
+            !editing && element.TextRuns.Count > 0
+                ? RunsTextDescriptor(element, rect, scale)
+                : ElementTextDescriptor(element, rect, text, scale);
+        var layout = BuildLayout(1);
+        // ii.9 Auto-fit (explicit per-object setting): shrink the shaped
+        // paragraph until it fits the box, never touching other slides.
+        if (!editing && element.AutoFit)
+        {
+            var scale = 1d;
+            for (var attempt = 0; attempt < 8 && layout.Paragraph!.Size.Height > rect.Height && scale > .1; attempt++)
+            {
+                scale *= Math.Clamp(rect.Height / Math.Max(1, layout.Paragraph.Size.Height), .1, .95);
+                layout = BuildLayout(scale);
+            }
+        }
+        var overflow = !editing && layout.Paragraph!.Size.Height > rect.Height + .5;
+        DrawEditableText(context, rect, layout, layout.Paragraph!.Runs[0].Foreground, opacity * element.Opacity, editing, overflow ? element.Id : null);
     }
 
-    private void DrawEditableText(HavenDrawingContext context, HavenRect rect, HavenTextLayout layout, HavenBrush brush, double opacity, bool editing)
+    private readonly Dictionary<Guid, HavenRect> _overflowBadges = [];
+
+    private void DrawEditableText(HavenDrawingContext context, HavenRect rect, HavenTextLayout layout, HavenBrush brush, double opacity, bool editing, Guid? overflowElementId = null)
     {
         context.Add(new HavenPushClipCommand(rect));
         context.Add(new HavenTextCommand(rect, layout, brush, opacity));
@@ -325,5 +421,13 @@ internal sealed partial class PresentSlideCanvas
             context.Add(new HavenCaretCommand(rect, layout, new HavenTokenBrush("Accent"), opacity) { FullLayout = layout, CaretIndex = _textCaret });
         }
         context.Add(new HavenPopClipCommand(rect));
+        if (overflowElementId is { } badgeId)
+        {
+            var badge = new HavenRect(rect.Right - 20, rect.Y + 2, 18, 18);
+            _overflowBadges[badgeId] = badge;
+            context.Add(new HavenFillRoundedRectCommand(badge, new HavenTokenBrush("Accent"), 9, opacity));
+            context.Add(new HavenTextCommand(badge,
+                new HavenTextLayout("!", "Montserrat", 11, 700, badge.Width, true), new HavenTokenBrush("TextOnAccent"), opacity));
+        }
     }
 }

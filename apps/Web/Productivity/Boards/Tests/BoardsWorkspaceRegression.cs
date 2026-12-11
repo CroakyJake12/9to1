@@ -79,12 +79,62 @@ internal static class BoardsWorkspaceRegression
         await core.CloseAsync(); await core.DisposeAsync();
         var reopened = new BoardsBrowserCore(repository);
         Check((await reopened.OpenAsync(boardId)).Succeeded, "New session reopens real repository data");
+        Check(reopened.TryGetValue("Status", out var savedStatus) && savedStatus is string savedText && savedText == "Saved locally", "Save-state uses the saved-locally taxonomy");
         await reopened.SelectPageAsync(secondId);
         Check(!reopened.AllowRetainedRichInput, "View mode survives a new session");
         reopened.TryGetValue("LayoutUnlocked", out var unlocked);
         Check(unlocked is true, "Independent layout mode survives a new session");
         Check(Page(reopened, firstId) == firstAfterMove, "Unrelated first-page content and intended order survive save and reopen");
+        var copyResult = await reopened.SaveAsCopyAsync();
+        Check(copyResult.Succeeded && copyResult.Value != Guid.Empty && copyResult.Value != boardId, "Save a copy creates an independent board identity");
+        Check(reopened.GetDocumentSnapshot()!.Id == boardId, "Save a copy preserves the current board identity");
+        Check((await reopened.ListAsync()).Any(summary => summary.Id == copyResult.Value), "Saved copy is listed as its own board");
+        Check(reopened.IsActionAvailable("ToggleBoardExpert") == true, "Board Expert toggle is available");
+        await reopened.DispatchAsync("ToggleBoardExpert", null);
+        Check(reopened.TryGetValue("ShowBoardExpert", out var expertShown) && expertShown is true, "Board Expert panel toggles on");
+        Check(reopened.TryGetValue("BoardExpertDetail", out var expertDetail) && expertDetail is string detailText && detailText.Contains("not connected", StringComparison.Ordinal), "Board Expert honestly states agent availability");
+        Check(reopened.TrySetValue("PageSearch", "Renamed"), "Search pages accepts a title filter");
+        Check(reopened.TryGetValue("PageRows", out var pageRowsObj) && pageRowsObj is BoardsPageRow[] searchedRows
+            && searchedRows.Length == 1 && searchedRows[0].Title == "Renamed page", "Search pages filters tree rows by title");
+        Check(reopened.TrySetValue("PageSearch", string.Empty), "Clearing page search restores the tree");
+        var duplicatedPage = await reopened.DuplicatePageAsync(secondId);
+        Check(duplicatedPage.Succeeded && duplicatedPage.Value != secondId, "Duplicate page creates a new page identity");
+        var copiedPage = reopened.GetDocumentSnapshot()!.Sections.SelectMany(section => section.Pages)
+            .Single(page => page.Id == duplicatedPage.Value);
+        Check(copiedPage.Title.Contains("copy", StringComparison.OrdinalIgnoreCase), "Duplicated page is titled as a copy");
+        Check(copiedPage.Blocks.All(block => !Page(reopened, secondId).Contains(block.Id.ToString())), "Duplicated page blocks have fresh identities");
+        await reopened.DispatchAsync("CopyPageLink", null);
+        Check(reopened.Status.StartsWith("Page link: boards://", StringComparison.Ordinal), "Copy page link reports the stable board/page link");
+        var beforeSaveAs = reopened.GetDocumentSnapshot()!.Id;
+        var savedAs = await reopened.SaveAsAsync();
+        Check(savedAs.Succeeded && savedAs.Value != beforeSaveAs && reopened.GetDocumentSnapshot()!.Id == savedAs.Value,
+            "Save as switches to the new independent board identity");
+        Check((await reopened.ListAsync()).Any(summary => summary.Id == beforeSaveAs), "Save as preserves the former board under its own identity");
+        var autosaved = await reopened.AutosaveAsync();
+        Check(autosaved.Succeeded && !reopened.IsDirty, "Autosave on a clean board is a no-op success");
+        var templated = await reopened.CreateFromTemplateAsync("lesson");
+        Check(templated.Succeeded && reopened.GetDocumentSnapshot()!.Title == "Lesson notes", "Template creates a real titled board");
+        Check(reopened.GetDocumentSnapshot()!.Sections.Single(section => section.Title == "Lesson").Pages.Select(page => page.Title).SequenceEqual(["Overview", "Content", "Questions"]),
+            "Lesson template creates its pages through the owner");
+        Check(reopened.GetDocumentSnapshot()!.Sections.SelectMany(section => section.Pages).SelectMany(page => page.Blocks)
+            .Any(block => block.PlainText.Contains("Key ideas", StringComparison.Ordinal)), "Template pages carry their starter paragraphs");
+        var exported = reopened.ExportBoardJson();
+        Check(!string.IsNullOrWhiteSpace(exported) && exported.Contains("Lesson notes", StringComparison.Ordinal), "Export produces native board JSON");
+        var imported = await reopened.ImportBoardJsonAsync(exported!);
+        Check(imported.Succeeded && imported.Value != templated.Value, "Import creates a new board identity from native JSON");
+        Check(reopened.GetDocumentSnapshot()!.Title == "Lesson notes", "Imported board opens with its content");
+        var invalidImport = await reopened.ImportBoardJsonAsync("{not json");
+        Check(!invalidImport.Succeeded, "Invalid import JSON is refused without writing");
+        var html = reopened.ExportBoardHtml();
+        Check(!string.IsNullOrWhiteSpace(html) && html.Contains("<h1>Lesson notes</h1>", StringComparison.Ordinal)
+            && html.Contains("Key ideas and examples.", StringComparison.Ordinal), "HTML export renders board structure and text");
+        await reopened.DispatchAsync("ToggleDocumentTools", null);
+        Check(reopened.TryGetValue("ShowDocumentTools", out var toolsShown) && toolsShown is true, "Document tools panel toggles on");
+        await reopened.DispatchAsync("ToggleBoardSettings", null);
+        Check(reopened.TryGetValue("BoardSettingsDetail", out var settingsDetail) && settingsDetail is string settingsText && settingsText.Contains("Lesson notes", StringComparison.Ordinal),
+            "Board settings detail names the current board");
         await reopened.CloseAsync(); await reopened.DisposeAsync();
+
         var emptyScope = NotesDocument.Create();
         var other = NotesPage.CreateDefault(); other.Blocks.Clear(); emptyScope.Sections[0].Pages.Add(other);
         var scoped = new WriteDocumentEditor(emptyScope, other.Id);

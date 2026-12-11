@@ -62,8 +62,8 @@ public sealed class FlowHomeFileIntent
         if (fileId.Value == Guid.Empty || workspace.Configuration.StoreId == Guid.Empty ||
             binding.FolderId.Value == Guid.Empty || binding.OwningAppId != TargetAppId ||
             binding.LocationId != workspace.Provider.Location.Id ||
-            expectedFile is not null && (expectedArtifact is null || editAction is null) ||
-            (expectedArtifact is null) != (editAction is null) || (editAction is null) != (editContext is null))
+            expectedFile is not null && expectedArtifact is null ||
+            (editAction is null) != (editContext is null))
             throw new ArgumentException("Retain one complete original Flow create or selected-run save.");
         if (proposed.Title.IndexOfAny(['/', '\\', '\0']) >= 0)
             throw new ArgumentException("The Flow title cannot contain a path separator or null character.", nameof(proposed));
@@ -82,7 +82,7 @@ public sealed class FlowHomeFileIntent
         Scopes = Array.AsReadOnly(new[] { writeContext.OriginalScope });
         _arguments = JsonSerializer.SerializeToElement(new
         {
-            operationId = OperationId, operation = IsCreate ? "artifact.create" : "text.run.text",
+            operationId = OperationId, operation = IsCreate ? "artifact.create" : EditAction is null ? "artifact.block" : "text.run.text",
             fileId = fileId.Value, storeId = StoreId, folderId = binding.FolderId.Value,
             expectedFilesRevision = expectedFile?.Metadata.CurrentRevisionId?.Value,
             expectedArtifactRevision = expectedArtifact?.RevisionId,

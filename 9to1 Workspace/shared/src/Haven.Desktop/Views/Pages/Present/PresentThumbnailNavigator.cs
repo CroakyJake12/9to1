@@ -17,6 +17,13 @@ internal sealed class PresentThumbnailNavigator : HavenElement, IHavenDrawComman
     private PresentDocument? _document;
     private int _selectedIndex;
     private Guid _selectedSlideId;
+    // s8.B.c.ii.1: Shift-click selects a contiguous range from the anchor and
+    // Ctrl/Cmd-click toggles individual slides; the active slide keeps its
+    // accent outline and multi-selection uses a separate treatment.
+    private readonly SortedSet<int> _multiSelected = [];
+    private int _anchorIndex;
+    private bool _pressShift;
+    private bool _pressToggle;
     private HavenSize? _viewportSize;
     private double _scrollOffset;
     private int? _pressedIndex;
@@ -40,6 +47,10 @@ internal sealed class PresentThumbnailNavigator : HavenElement, IHavenDrawComman
 
     public event Action<int>? SlideSelected;
     public event Action<int, int>? SlideReorderRequested;
+    public event Action<IReadOnlyList<int>>? SlidesSelectionChanged;
+    public event Action<IReadOnlyList<int>, int>? SlidesReorderRequested;
+    public IReadOnlyList<int> SelectedIndices => _multiSelected.ToArray();
+    public bool IsMultiSelected(int index) => _multiSelected.Contains(index);
 
     public int SelectedIndex => _selectedIndex;
     public double ScrollOffset => _scrollOffset;
@@ -87,9 +98,21 @@ internal sealed class PresentThumbnailNavigator : HavenElement, IHavenDrawComman
         var index = Math.Clamp(selectedIndex, 0, Math.Max(0, document.Slides.Count - 1));
         var slideId = document.Slides[index].Id;
         var selectionChanged = _document?.Id != document.Id || _selectedIndex != index || _selectedSlideId != slideId;
+        var sameDocument = _document?.Id == document.Id && _document.Slides.Count == document.Slides.Count;
         _document = document;
         _selectedIndex = index;
         _selectedSlideId = slideId;
+        _multiSelected.RemoveWhere(i => i < 0 || i >= document.Slides.Count);
+        if (!sameDocument || _multiSelected.Count == 0)
+        {
+            _multiSelected.Clear();
+            _multiSelected.Add(index);
+            _anchorIndex = index;
+        }
+        else if (!_multiSelected.Contains(index))
+        {
+            _selectedIndex = _multiSelected.Min;
+        }
         _pressedIndex = null;
         _dragging = false;
         _dropIndex = -1;
@@ -106,6 +129,8 @@ internal sealed class PresentThumbnailNavigator : HavenElement, IHavenDrawComman
         var index = IndexAt(input.LocalPosition);
         if (index < 0) return false;
         _pressedIndex = index;
+        _pressShift = input.Modifiers.HasFlag(HavenKeyModifiers.Shift);
+        _pressToggle = input.Modifiers.HasFlag(HavenKeyModifiers.Control) || input.Modifiers.HasFlag(HavenKeyModifiers.Meta);
         _pressPoint = input.LocalPosition;
         _dragging = false;
         _dropIndex = index;
@@ -136,10 +161,40 @@ internal sealed class PresentThumbnailNavigator : HavenElement, IHavenDrawComman
         _dropIndex = -1;
         if (wasDragging)
         {
-            if (target >= 0 && target != pressed) SlideReorderRequested?.Invoke(pressed, target);
+            // Dragging a member of a multi-selection moves the whole set in
+            // its existing relative order (s8.B.c.ii.2).
+            if (_multiSelected.Count > 1 && _multiSelected.Contains(pressed))
+            {
+                if (target >= 0) SlidesReorderRequested?.Invoke(SelectedIndices, target);
+            }
+            else if (target >= 0 && target != pressed) SlideReorderRequested?.Invoke(pressed, target);
+        }
+        else if (_pressShift)
+        {
+            _multiSelected.Clear();
+            for (var i = Math.Min(_anchorIndex, pressed); i <= Math.Max(_anchorIndex, pressed); i++) _multiSelected.Add(i);
+            _selectedIndex = pressed;
+            EnsureSelectedVisible();
+            UpdateAccessibilityDescription();
+            SlidesSelectionChanged?.Invoke(SelectedIndices);
+            SlideSelected?.Invoke(pressed);
+        }
+        else if (_pressToggle)
+        {
+            if (!_multiSelected.Remove(pressed)) _multiSelected.Add(pressed);
+            if (_multiSelected.Count == 0) _multiSelected.Add(pressed);
+            _anchorIndex = pressed;
+            _selectedIndex = _multiSelected.Contains(pressed) ? pressed : _multiSelected.Min;
+            EnsureSelectedVisible();
+            UpdateAccessibilityDescription();
+            SlidesSelectionChanged?.Invoke(SelectedIndices);
+            SlideSelected?.Invoke(_selectedIndex);
         }
         else
         {
+            _multiSelected.Clear();
+            _multiSelected.Add(pressed);
+            _anchorIndex = pressed;
             _selectedIndex = pressed;
             SlideSelected?.Invoke(pressed);
         }
@@ -164,8 +219,15 @@ internal sealed class PresentThumbnailNavigator : HavenElement, IHavenDrawComman
     public bool KeyDown(HavenKeyInput input)
     {
         if (_document is null || _document.Slides.Count == 0) return false;
+        if (input.Key == HavenKey.Escape)
+        {
+            if (!_dragging && _pressedIndex is null) return false;
+            _pressedIndex = null; _dragging = false; _dropIndex = -1; Invalidate(); return true;
+        }
         if (input.PrimaryModifier && input.Key == HavenKey.Up) return RequestKeyboardReorder(-1);
         if (input.PrimaryModifier && input.Key == HavenKey.Down) return RequestKeyboardReorder(1);
+        if (input.Shift && input.Key == HavenKey.Up) return ExtendSelection(-1);
+        if (input.Shift && input.Key == HavenKey.Down) return ExtendSelection(1);
         return input.Key switch
         {
             HavenKey.Up => SelectKeyboardSlide(_selectedIndex - 1),
@@ -212,6 +274,21 @@ internal sealed class PresentThumbnailNavigator : HavenElement, IHavenDrawComman
         return true;
     }
 
+    private bool ExtendSelection(int delta)
+    {
+        if (_document is null) return false;
+        var target = Math.Clamp(_selectedIndex + delta, 0, _document.Slides.Count - 1);
+        _multiSelected.Clear();
+        for (var i = Math.Min(_anchorIndex, target); i <= Math.Max(_anchorIndex, target); i++) _multiSelected.Add(i);
+        _selectedIndex = target;
+        EnsureSelectedVisible();
+        UpdateAccessibilityDescription();
+        SlidesSelectionChanged?.Invoke(SelectedIndices);
+        SlideSelected?.Invoke(target);
+        Invalidate();
+        return true;
+    }
+
     private void UpdateAccessibilityDescription()
     {
         var count = _document?.Slides.Count ?? 0;
@@ -246,12 +323,13 @@ internal sealed class PresentThumbnailNavigator : HavenElement, IHavenDrawComman
     {
         var thumbRect = new HavenRect(itemRect.X, itemRect.Y, itemRect.Width, itemRect.Height - LabelHeight);
         var selected = index == _selectedIndex;
-        if (selected)
+        var multi = _multiSelected.Contains(index) && !selected;
+        if (selected || multi)
             context.Add(new HavenFillRoundedRectCommand(new HavenRect(itemRect.X - 5, itemRect.Y - 5, itemRect.Width + 10, itemRect.Height + 7), new HavenTokenBrush("AccentSubtle"), 12, opacity));
         context.Add(new HavenShadowCommand(thumbRect, new HavenShadow(new HavenSolidBrush(55, 0, 0, 0), 8, 0, 2, 0, .22), 5));
         var renderer = _previewRenderer ?? throw new InvalidOperationException("Present thumbnails require the owning slide renderer.");
         renderer(context, _document!, slide, thumbRect, opacity);
-        context.Add(new HavenStrokeRoundedRectCommand(thumbRect, new HavenPen(new HavenTokenBrush(selected ? "Accent" : "Border"), selected ? 2 : 1), 7, opacity));
+        context.Add(new HavenStrokeRoundedRectCommand(thumbRect, new HavenPen(new HavenTokenBrush(selected ? "Accent" : multi ? "Accent" : "Border"), selected ? 3 : multi ? 2 : 1), 7, opacity));
         var title = string.IsNullOrWhiteSpace(slide.Title) ? "Untitled slide" : slide.Title.Trim();
 
         var numberRect = new HavenRect(itemRect.X + 2, thumbRect.Bottom + 7, 24, LabelHeight - 7);

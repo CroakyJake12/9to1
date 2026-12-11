@@ -1,0 +1,51 @@
+<Cui id="9to1.Flow" version="1">
+  <Container Type="Grid" RowSizes="Auto 1fr Auto" accessible-name="9to1 Flow">
+    <Container Type="Wrap" Orientation="Horizontal" CellGap="8">
+      <Text text="{Binding Title}" accessible-name="Current Flow document" />
+      <Text text="{Binding SaveStateLabel}" accessible-name="Flow saving state" />
+      <Button id="flow-new" action="9to1.Flow.New" content="New Flow" accessible-name="Create a new Flow draft" Interactive="{Binding CanNew}" />
+      <Button id="flow-open" action="9to1.Flow.Open" content="Open from Files" accessible-name="Open the Flow selected in Files" Interactive="{Binding CanOpen}" />
+      <Button id="flow-save" action="9to1.Flow.Save" content="Save" accessible-name="Save this Flow through Home review" Interactive="{Binding CanSave}" />
+      <Button id="flow-reconcile" action="9to1.Flow.Reconcile" content="Check result" accessible-name="Reconcile an uncertain Flow save result" Interactive="{Binding CanReconcile}" />
+    </Container>
+    <Container Type="Grid" Row="1" ColumnSizes="256 1fr" accessible-name="Flow outline and document">
+      <Container Type="Vertical Stack" Column="0" CellGap="8" accessible-name="Flow outline">
+        <Text text="Flow outline" accessible-name="Flow outline heading" />
+        <Input Type="Select" id="flow-outline" ItemsSource="{Binding OutlineLabels}" SelectedIndex="{Binding SelectedOutlineIndex, mode=TwoWay, type=int}" accessible-name="Choose a Flow paragraph" Interactive="{Binding HasSession}" />
+        <Button id="flow-select" action="9to1.Flow.SelectOutline" content="Edit paragraph" accessible-name="Edit the selected paragraph in the shared editor" />
+        <Input Type="Text" id="flow-new-block" text="{Binding NewBlockText, Mode=TwoWay}" accessible-name="New paragraph text" PlaceholderText="New paragraph text" Interactive="{Binding CanInsertBlock}" />
+        <Button id="flow-insert" action="9to1.Flow.InsertParagraph" content="Insert paragraph after selected" accessible-name="Insert a paragraph after the selected block" Interactive="{Binding CanInsertBlock}" />
+        <Button id="flow-move-up" action="9to1.Flow.MoveBlockUp" content="Move block up" accessible-name="Move the selected block earlier" Interactive="{Binding CanMoveBlockUp}" />
+        <Button id="flow-move-down" action="9to1.Flow.MoveBlockDown" content="Move block down" accessible-name="Move the selected block later" Interactive="{Binding CanMoveBlockDown}" />
+        <Button id="flow-duplicate" action="9to1.Flow.DuplicateBlock" content="Duplicate block" accessible-name="Duplicate the selected block" Interactive="{Binding CanDuplicateBlock}" />
+        <Button id="flow-insert-placement" action="9to1.Flow.InsertPlacement" content="Insert source reference" accessible-name="Insert a reference to the authorised source section selected in this host" Interactive="{Binding CanInsertPlacement}" />
+        <Button id="flow-placement-policy" action="9to1.Flow.TogglePlacementPolicy" content="Toggle Live/Pinned placement" accessible-name="Switch the selected placement between Live and Pinned revision policy" Interactive="{Binding CanTogglePlacement}" />
+        <Text text="{Binding SelectedPlacementPolicy}" accessible-name="Selected placement revision policy" />
+        <Input Type="Text" id="flow-find" text="{Binding FindText, Mode=TwoWay}" accessible-name="Find in Flow" PlaceholderText="Find in Flow" Interactive="{Binding CanFind}" />
+        <Button id="flow-find-run" action="9to1.Flow.Find" content="Find" accessible-name="Find text in this Flow" Interactive="{Binding CanFind}" />
+        <Text text="{Binding FindSummary}" text-wrapping="Wrap" accessible-name="Find results" />
+        <Input Type="Select" id="flow-placement-width" ItemsSource="{Binding PlacementWidthModes}" SelectedIndex="{Binding SelectedPlacementWidthIndex, mode=TwoWay, type=int}" accessible-name="Placement width" Interactive="{Binding CanApplyPlacementLayout}" />
+        <Input Type="Text" id="flow-placement-custom-width" text="{Binding PlacementCustomWidthText, Mode=TwoWay}" accessible-name="Placement custom width" PlaceholderText="Custom width" Interactive="{Binding CanApplyPlacementLayout}" />
+        <Input Type="Text" id="flow-placement-before" text="{Binding PlacementSpaceBeforeText, Mode=TwoWay}" accessible-name="Placement space before" PlaceholderText="Space before" Interactive="{Binding CanApplyPlacementLayout}" />
+        <Input Type="Text" id="flow-placement-after" text="{Binding PlacementSpaceAfterText, Mode=TwoWay}" accessible-name="Placement space after" PlaceholderText="Space after" Interactive="{Binding CanApplyPlacementLayout}" />
+        <Button id="flow-placement-apply" action="9to1.Flow.ApplyPlacementLayout" content="Apply placement layout" accessible-name="Apply width and spacing to the selected placement" Interactive="{Binding CanApplyPlacementLayout}" />
+        <Button id="flow-placement-refresh" action="9to1.Flow.RefreshPlacements" content="Refresh placements" accessible-name="Refresh placed source sections from their canonical owners" Interactive="{Binding CanRefreshPlacements}" />
+        <Input Type="Text" id="flow-caption" text="{Binding CaptionText, Mode=TwoWay}" accessible-name="Placement caption" PlaceholderText="Caption for selected block" Interactive="{Binding CanSetCaption}" />
+        <Button id="flow-set-caption" action="9to1.Flow.SetCaption" content="Set caption" accessible-name="Set the caption of the selected block" Interactive="{Binding CanSetCaption}" />
+        <Button id="flow-change-source" action="9to1.Flow.ChangeSource" content="Change source" accessible-name="Replace the selected placement with the authorised source selected in this host" Interactive="{Binding CanChangeSource}" />
+      </Container>
+      <Container Type="Vertical Stack" Column="1" CellGap="8" VerticalScrolling="True" accessible-name="Flow document">
+        <Text text="{Binding Status}" text-wrapping="Wrap" accessible-name="Flow status" />
+        <Text text="Select a paragraph in the outline to edit it with the shared editor. Saving commits the reviewed revision to Files; use Check result if a save acknowledgement is uncertain." text-wrapping="Wrap" accessible-name="Flow editing guidance" />
+      </Container>
+    </Container>
+    <Container Row="2" Type="Vertical Stack" CellGap="4">
+      <Container Type="Wrap" Orientation="Horizontal" CellGap="8">
+        <Button id="flow-export-native" action="9to1.Flow.ExportNative" content="Export native" accessible-name="Export this Flow as native data" Interactive="{Binding CanExport}" />
+        <Button id="flow-export-html" action="9to1.Flow.ExportHtml" content="Export HTML" accessible-name="Export this Flow as HTML" Interactive="{Binding CanExport}" />
+      </Container>
+      <Input Type="Text" id="flow-transfer" text="{Binding TransferText}" accessible-name="Flow export text" PlaceholderText="Exported Flow appears here" />
+      <Text text="{Binding Status}" accessible-name="Flow status line" />
+    </Container>
+  </Container>
+</Cui>

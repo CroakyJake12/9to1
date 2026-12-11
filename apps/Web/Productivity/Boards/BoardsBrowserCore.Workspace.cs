@@ -1,3 +1,4 @@
+using System.Text.Json;
 using CakeOS.Cui;
 using CakeOS.Cui.Runtime;
 using Haven.Application;
@@ -9,11 +10,12 @@ namespace NineToOne.Web.Productivity.Boards;
 /// <summary>Presentation and typed page actions over the existing Boards owner, with no private document/store.</summary>
 public sealed partial class BoardsBrowserCore
 {
-    private bool _showPicker, _showTrash, _showDetails;
+    private bool _showPicker, _showTrash, _showDetails, _showBoardExpert, _showDocumentTools, _showBoardSettings;
     private bool _compact, _drawerOpen, _pageInkCanvasActive;
     internal void ConfigurePageInkCanvas(bool active)
     { if (_pageInkCanvasActive == active) return; _pageInkCanvasActive = active; Notify(); }
     private string _boardSearch = string.Empty;
+    private string _pageSearch = string.Empty;
     private readonly HashSet<Guid> _collapsedPages = [];
     public Guid? ActivePageId { get; private set; }
     private IEnumerable<NotesPage> VisiblePages => _document?.Sections.SelectMany(section =>
@@ -60,6 +62,7 @@ public sealed partial class BoardsBrowserCore
             "PageTitle" => ActivePage?.Title ?? string.Empty,
             "Breadcrumb" => HierarchyBreadcrumb(),
             "BoardSearch" => _boardSearch,
+            "PageSearch" => _pageSearch,
             "ShowBoardPicker" => _showPicker || _document is null,
             "ShowPageTree" => _document is not null && !_showPicker,
             "ShowTrash" => _showTrash,
@@ -97,21 +100,29 @@ public sealed partial class BoardsBrowserCore
             "StorageLabel" => "Saved in this browser",
             "StorageDetail" => "Boards on this device use local storage. Account sign-in does not sync them. Keep browser data to retain these copies.",
             "CapabilitiesDetail" => "Native text, headings, tables, lists, nested topic pages and page recovery use the shared owner and editor. Compatible native hosts also support shared inline and page drawing with whole-stroke erasing. Split erasing, shared Data views and Chat pages are not connected here yet. Existing unsupported content is preserved.",
+            "ShowBoardExpert" => _showBoardExpert,
+            "ShowDocumentTools" => _showDocumentTools,
+            "ShowBoardSettings" => _showBoardSettings,
+            "DocumentToolsDetail" => "Document tools\n\u00b7 Save as template: use Export JSON below and Import JSON on a new board.\n\u00b7 Document theme: set in Home appearance (shared chrome).\n\u00b7 Comments and components: not connected in this host yet.",
+            "BoardSettingsDetail" => _document is null ? "No board open." : $"{_document.Title}\nID {_document.Id}\n{_document.Sections.Count} section(s)", 
+            "BoardExpertDetail" => "Board Expert (agent) is not connected in this host, so no action is taken from here. This board's actual capabilities: native pages and sections, flowing and positioned blocks, page ink with whole-stroke erasing, tables, checklists, equations, Find, version history with restore-as-draft, and trash recovery. Split erasing, shared Data views and Chat pages are not connected here yet.", 
             "CanRestorePage" => CanChangeBoard,
             "IsViewMode" => ActivePageId is { } viewId && _document is not null && (IsReadOnly || _boards.GetEditMode(_document, viewId) == BoardsPageEditMode.View),
             _ => null
         };
         return path is "WorkspaceColumns" or "EditorColumn" or "IsCompact" or "ShowSidebar" or "DrawerWidth" or "HasBoard" or "HasNoBoard" or "HasBoards" or "NoBoards" or "BoardTitle" or "PageTitle" or "Breadcrumb"
-            or "BoardSearch" or "ShowBoardPicker" or "ShowPageTree" or "ShowTrash" or "ShowDetails" or "CanChangeBoard"
+            or "BoardSearch" or "PageSearch" or "ShowBoardPicker" or "ShowPageTree" or "ShowTrash" or "ShowDetails" or "CanChangeBoard"
             or "CanEditPage" or "IsEditMode" or "LayoutUnlocked" or "EditModeLabel" or "PageRows" or "DeletedPages"
             or "HasDeletedPages" or "PagePosition" or "SelectionLabel" or "IsChecklistSelected" or "HasUnsupportedPageContent" or "ChecklistItems" or "CanMovePageUp" or "CanMovePageDown" or "CanIndentPage" or "CanOutdentPage" or "CanDeletePage"
             or "PageInkCanvas" or "SharedInkAvailable" or "SharedInkUnavailable" or "HasSharedDrawings" or "HasSelectedSharedDrawing" or "SharedDrawingRows"
-            or "DetailsLabel" or "StorageLabel" or "StorageDetail" or "CapabilitiesDetail" or "CanRestorePage" or "IsViewMode";
+            or "DetailsLabel" or "StorageLabel" or "StorageDetail" or "CapabilitiesDetail" or "ShowBoardExpert" or "ShowDocumentTools" or "ShowBoardSettings" or "DocumentToolsDetail" or "BoardSettingsDetail" or "BoardExpertDetail" or "CanRestorePage" or "IsViewMode";
     }
 
     public bool TrySetValue(string path, object? value)
     {
         if (path == "BoardSearch" && value is string search) { _boardSearch = search; Notify(); return true; }
+        if (path == "PageSearch" && value is string pageSearch) { _pageSearch = pageSearch; Notify(); return true; }
+        if (path == "TransferText" && value is string transferText) { TransferText = transferText; Notify(); return true; }
         if (!CanChangeBoard) return false;
         if (path == "IsEditMode" && value is bool edit && ActivePageId is { } editId)
         {
@@ -169,6 +180,39 @@ public sealed partial class BoardsBrowserCore
         Edit((owner, document) => owner.RenamePage(document, pageId, LimitTitle(title)), token);
     public Task<HomeCoreOperationResult<bool>> DeletePageAsync(Guid pageId, CancellationToken token = default) =>
         Edit((owner, document) => owner.DeletePage(document, pageId), token);
+    /// <summary>s8.B.a.ii.6 single-page duplicate: reminted page/block/canvas
+    /// identities inserted after the original in its section (subtree pages
+    /// are not copied; duplicate each page explicitly).</summary>
+    public Task<HomeCoreOperationResult<Guid>> DuplicatePageAsync(Guid pageId, CancellationToken token = default) =>
+        Edit((owner, document) =>
+        {
+            var section = document.Sections.FirstOrDefault(candidate => candidate.Pages.Any(page => page.Id == pageId))
+                ?? throw new InvalidOperationException("The page is not in this board.");
+            var index = section.Pages.FindIndex(page => page.Id == pageId);
+            var original = section.Pages[index];
+            var copy = JsonSerializer.Deserialize<NotesPage>(JsonSerializer.Serialize(original, Json), Json)
+                ?? throw new InvalidDataException("The page could not be copied.");
+            copy.Id = Guid.NewGuid();
+            copy.Title = string.IsNullOrWhiteSpace(original.Title) ? "Untitled copy" : original.Title.Trim() + " copy";
+            foreach (var block in copy.Blocks)
+            {
+                block.Id = Guid.NewGuid();
+                foreach (var run in block.Runs) run.Id = Guid.NewGuid();
+                if (block.List is not null)
+                    foreach (var item in block.List.Items) item.Id = Guid.NewGuid();
+                if (block.Table is not null)
+                    foreach (var row in block.Table.Rows)
+                    {
+                        row.Id = Guid.NewGuid();
+                        foreach (var cell in row.Cells) cell.Id = Guid.NewGuid();
+                    }
+            }
+            foreach (var canvasObject in copy.CanvasObjects) canvasObject.Id = Guid.NewGuid();
+            section.Pages.Insert(index + 1, copy);
+            for (var order = 0; order < section.Pages.Count; order++) section.Pages[order].Order = order;
+            return copy.Id;
+        }, token);
+
     public Task<HomeCoreOperationResult<bool>> RestorePageAsync(Guid pageId, CancellationToken token = default) =>
         Edit((owner, document) => owner.RestorePage(document, pageId), token);
     public Task<HomeCoreOperationResult<bool>> MovePageAsync(Guid pageId, Guid sectionId, int index, CancellationToken token = default) =>
@@ -192,6 +236,12 @@ public sealed partial class BoardsBrowserCore
                 item.Page.Id == ActivePageId, _document.Id, item.ParentPageId, item.VisibleParentPageId, item.Depth, item.HasChildren,
                 !_collapsedPages.Contains(item.Page.Id)));
             if (item.HasChildren && _collapsedPages.Contains(item.Page.Id)) hidden.Add(item.Page.Id);
+        }
+        // s8.B.a.i.4 Search pages filters the tree by page title.
+        if (!string.IsNullOrWhiteSpace(_pageSearch))
+        {
+            var query = _pageSearch.Trim();
+            rows = rows.Where(row => row.Title.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
         }
         return rows.ToArray();
     }
@@ -244,9 +294,11 @@ public sealed partial class BoardsBrowserCore
 
     private bool IsWorkspaceActionAvailable(string command) => command switch
     {
-        "ToggleBoardPicker" or "ToggleDetails" or "ToggleSidebar" => true,
+        "ToggleBoardPicker" or "ToggleDetails" or "ToggleSidebar" or "ToggleBoardExpert" or "ToggleDocumentTools" or "ToggleBoardSettings" => true,
         "SelectPage" or "ToggleTrash" or "TogglePageBranch" => _document is not null,
         "AddPage" or "AddSection" or "AddChildPage" => CanChangeBoard && RichEditingPermitted,
+        "DuplicatePage" => CanChangeBoard && RichEditingPermitted,
+        "CopyPageLink" => _document is not null,
         "DeletePage" => CanChangeBoard && RichEditingPermitted && ActiveSection?.Pages.Count(page => !BoardsWorkspaceService.IsPageDeleted(_document!, page.Id)) > 1,
         "RestorePage" => CanChangeBoard,
         "MovePageUp" => CanMovePage(-1), "MovePageDown" => CanMovePage(1),
@@ -268,6 +320,9 @@ public sealed partial class BoardsBrowserCore
             case "ToggleBoardPicker": _showPicker = !_showPicker; Notify(); return true;
             case "ToggleTrash": _showTrash = !_showTrash; Notify(); return true;
             case "ToggleDetails": _showDetails = !_showDetails; Notify(); return true;
+            case "ToggleBoardExpert": _showBoardExpert = !_showBoardExpert; Notify(); return true;
+            case "ToggleDocumentTools": _showDocumentTools = !_showDocumentTools; Notify(); return true;
+            case "ToggleBoardSettings": _showBoardSettings = !_showBoardSettings; Notify(); return true;
             case "SelectPage" when parameter is BoardsPageRow row: await SelectPageAsync(row.Id, token); return true;
             case "TogglePageBranch" when parameter is BoardsPageRow branch && branch.BoardId == DocumentId:
                 if (_document is not null && _boards.ListPageHierarchy(_document).Any(item => item.Page.Id == branch.Id && item.HasChildren))
@@ -291,6 +346,13 @@ public sealed partial class BoardsBrowserCore
             case "RestorePage" when parameter is BoardsPageRow row:
                 if ((await RestorePageAsync(row.Id, token)).Value) { await SelectPageAsync(row.Id, token); _showTrash = false; Notify(); } return true;
             case "DeletePage" when ActivePageId is { } pageId: await DeletePageAsync(pageId, token); return true;
+            case "DuplicatePage" when parameter is BoardsPageRow row && row.BoardId == DocumentId:
+                await DuplicatePageAsync(row.Id, token); return true;
+            case "DuplicatePage" when ActivePageId is { } duplicateId:
+                await DuplicatePageAsync(duplicateId, token); return true;
+            case "CopyPageLink" when ActivePageId is { } linkPageId && _document is not null:
+                Status = $"Page link: boards://{_document.Id:N}/{linkPageId:N}";
+                Notify(); return true;
             case "AddPage" when ActiveSection is { } section:
                 var added = await AddPageAsync(section.Id, token: token);
                 if (added.Succeeded) await SelectPageAsync(added.Value, token); return true;

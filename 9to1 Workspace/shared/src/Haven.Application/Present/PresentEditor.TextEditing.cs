@@ -33,6 +33,9 @@ public sealed partial class PresentEditor
         if (string.Equals(element.Text, value, StringComparison.Ordinal)) return false;
         BeginLiveTextEdit();
         element.Text = value;
+        // Range formatting is bound to exact text offsets; editing the text
+        // collapses runs to the element style (cancel restores via history).
+        element.TextRuns = [];
         return true;
     }
 

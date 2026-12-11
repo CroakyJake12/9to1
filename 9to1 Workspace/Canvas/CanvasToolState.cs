@@ -30,8 +30,14 @@ public sealed class CanvasToolState : IDisposable
          new("ink.opacity", "Opacity", CanvasToolOptionKind.Number, Minimum: 0, Maximum: 1)], "canvas.ink.rnote"),
         Define(CanvasPrimaryTool.Eraser, "eraser", "Eraser", "eraser", "E", "crosshair",
         [new("eraser.mode", "Eraser mode", CanvasToolOptionKind.Choice, ["natural", "quick"])], "canvas.erase.history"),
-        Define(CanvasPrimaryTool.Insert, "insert", "Insert", "plus", null, "default", [], "canvas.shared.insert"),
-        Define(CanvasPrimaryTool.Tools, "tools", "Tools", "tools", null, "default", [], "canvas.donor.tools"),
+        // s8.B.d.vii.1/vii.6 catalogues. The native Rnote host does not yet
+        // admit these operations (see CanvasNativeCuiSurface capability
+        // resolver), so the buttons stay unavailable with that reason shown
+        // in the options summary instead of opening an empty panel.
+        Define(CanvasPrimaryTool.Insert, "insert", "Insert", "plus", null, "default",
+        [new("insert.kind", "Insert", CanvasToolOptionKind.Choice, ["Text", "Shapes", "Media", "Table", "Other"])], "canvas.shared.insert"),
+        Define(CanvasPrimaryTool.Tools, "tools", "Tools", "tools", null, "default",
+        [new("tools.kind", "Specialised tools", CanvasToolOptionKind.Choice, ["Measure distance", "Straightedge", "Colour picker", "Fill closed shape"])], "canvas.donor.tools"),
         Define(CanvasPrimaryTool.AI, "ai", "AI", "sparkles", null, "default", [], "canvas.ai.shared"),
     ];
 

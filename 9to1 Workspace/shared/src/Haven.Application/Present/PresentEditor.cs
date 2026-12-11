@@ -168,7 +168,7 @@ public sealed partial class PresentEditor
         if (element.Locked) return false;
         var value = text ?? string.Empty;
         if (string.Equals(element.Text, value, StringComparison.Ordinal)) return false;
-        Mutate(() => element.Text = value);
+        Mutate(() => { element.Text = value; element.TextRuns = []; });
         return true;
     }
 
@@ -196,6 +196,82 @@ public sealed partial class PresentEditor
         });
         return true;
     }
+
+    /// <summary>ii.9: applies a full style to one exact range of an element's
+    /// text, splitting/merging runs. Plain Text is unchanged.</summary>
+    public bool SetTextRangeStyle(Guid slideId, Guid elementId, int start, int length, PresentTextStyle style)
+    {
+        ArgumentNullException.ThrowIfNull(style);
+        var slide = RequireSlide(slideId);
+        var element = slide.Elements.FirstOrDefault(item => item.Id == elementId)
+            ?? throw new ArgumentOutOfRangeException(nameof(elementId));
+        if (element.Locked || start < 0 || length <= 0 || start >= element.Text.Length) return false;
+        var end = Math.Min(element.Text.Length, start + length);
+        if (end <= start) return false;
+        var runs = element.TextRuns.Count > 0
+            ? element.TextRuns.Select(run => new PresentTextRunData { Text = run.Text, Style = CloneTextStyle(run.Style) }).ToList()
+            : [new PresentTextRunData { Text = element.Text, Style = CloneTextStyle(element.TextStyle) }];
+        Mutate(() =>
+        {
+            var rebuilt = new List<PresentTextRunData>();
+            var position = 0;
+            foreach (var run in runs)
+            {
+                var runStart = position;
+                var runEnd = position + run.Text.Length;
+                position = runEnd;
+                if (runEnd <= start || runStart >= end)
+                {
+                    AddRun(rebuilt, run.Text, run.Style);
+                    continue;
+                }
+                if (runStart < start)
+                    AddRun(rebuilt, run.Text[..(start - runStart)], run.Style);
+                var clipStart = Math.Max(runStart, start);
+                var clipEnd = Math.Min(runEnd, end);
+                AddRun(rebuilt, run.Text.Substring(clipStart - runStart, clipEnd - clipStart), CloneTextStyle(style));
+                if (runEnd > end)
+                    AddRun(rebuilt, run.Text[(end - runStart)..], run.Style);
+            }
+            element.TextRuns = rebuilt;
+        });
+        return true;
+    }
+
+    public bool ClearTextRangeStyles(Guid slideId, Guid elementId)
+    {
+        var slide = RequireSlide(slideId);
+        var element = slide.Elements.FirstOrDefault(item => item.Id == elementId)
+            ?? throw new ArgumentOutOfRangeException(nameof(elementId));
+        if (element.TextRuns.Count == 0) return false;
+        Mutate(() => element.TextRuns = []);
+        return true;
+    }
+
+    internal static PresentTextStyle CloneTextStyle(PresentTextStyle style) => new()
+    {
+        FontFamily = style.FontFamily, FontSizePoints = style.FontSizePoints,
+        Bold = style.Bold, Italic = style.Italic, Underline = style.Underline,
+        Color = style.Color, HorizontalAlignment = style.HorizontalAlignment,
+        VerticalAlignment = style.VerticalAlignment
+    };
+
+    private static void AddRun(List<PresentTextRunData> runs, string text, PresentTextStyle style)
+    {
+        if (text.Length == 0) return;
+        if (runs.Count > 0 && TextStylesEqual(runs[^1].Style, style))
+        {
+            runs[^1].Text += text;
+            return;
+        }
+        runs.Add(new PresentTextRunData { Text = text, Style = CloneTextStyle(style) });
+    }
+
+    private static bool TextStylesEqual(PresentTextStyle left, PresentTextStyle right) =>
+        left.FontFamily == right.FontFamily && Math.Abs(left.FontSizePoints - right.FontSizePoints) < .001
+        && left.Bold == right.Bold && left.Italic == right.Italic && left.Underline == right.Underline
+        && left.Color == right.Color && left.HorizontalAlignment == right.HorizontalAlignment
+        && left.VerticalAlignment == right.VerticalAlignment;
 
     public bool SetSelectedVectorFill(string? color)
     {
@@ -583,6 +659,33 @@ public sealed partial class PresentEditor
         {
             foreach (var root in roots)
                 ApplyInteractionTransform(root, deltaX, deltaY, deltaWidth, deltaHeight, deltaRotationDegrees);
+        });
+        return true;
+    }
+
+    /// <summary>s8.B.c.ii.7 precise properties: absolute geometry for the
+    /// interaction roots. Null fields keep their current values; invalid
+    /// dimensions are rejected without coercion.</summary>
+    public bool SetSelectionGeometry(double? x = null, double? y = null, double? width = null, double? height = null, double? rotationDegrees = null)
+    {
+        if (x is { } xv && !double.IsFinite(xv)) return false;
+        if (y is { } yv && !double.IsFinite(yv)) return false;
+        if (width is { } w && (!double.IsFinite(w) || w <= 0)) return false;
+        if (height is { } h && (!double.IsFinite(h) || h <= 0)) return false;
+        if (rotationDegrees is { } r && !double.IsFinite(r)) return false;
+        if (x is null && y is null && width is null && height is null && rotationDegrees is null) return false;
+        var roots = InteractionRoots();
+        if (roots.Count == 0) return false;
+        Mutate(() =>
+        {
+            foreach (var root in roots)
+            {
+                if (x is { } nx) root.X = Math.Clamp(nx, 0, 1);
+                if (y is { } ny) root.Y = Math.Clamp(ny, 0, 1);
+                if (width is { } nw) root.Width = Math.Clamp(nw, .001, 1);
+                if (height is { } nh) root.Height = Math.Clamp(nh, .001, 1);
+                if (rotationDegrees is { } nr) root.RotationDegrees = nr;
+            }
         });
         return true;
     }

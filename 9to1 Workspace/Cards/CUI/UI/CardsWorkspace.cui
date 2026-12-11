@@ -38,6 +38,30 @@
               <Button id="cards-green" action="9to1.Cards.RateGreen" content="Confident" accessible-name="Rate your recall: Confident, green" Interactive="{Binding CanRate}" />
             </Container>
             <Button id="cards-check-review" action="9to1.Cards.CheckReview" content="Check rating result" accessible-name="Check the pending rating for its original card and version" Interactive="{Binding CanCheckReview}" />
+            <Container Type="Wrap" Orientation="Horizontal" CellGap="8" accessible-name="Review session and history">
+              <Input Type="Select" id="cards-review-order" ItemsSource="{Binding ReviewOrderModes}" SelectedIndex="{Binding SelectedReviewOrderIndex, mode=TwoWay, type=int}" accessible-name="Review session order" />
+              <Button id="cards-prepare-review" action="9to1.Cards.PrepareReview" content="Prepare review session" accessible-name="Prepare a review session from the current card scope and order" Interactive="{Binding CanPrepareReview}" />
+              <Text text="{Binding ReviewSessionLabel}" accessible-name="Review session progress" />
+              <Button id="cards-undo-rating" action="9to1.Cards.UndoRating" content="Undo rating" accessible-name="Undo the last session rating by restoring the previous rating" Interactive="{Binding CanUndoRating}" />
+              <Button id="cards-show-history" action="9to1.Cards.ShowHistory" content="Review history" accessible-name="Show personal review history for this set" Interactive="{Binding CanShowHistory}" />
+              <Input Type="Select" id="cards-history" ItemsSource="{Binding HistoryLabels}" SelectedIndex="{Binding SelectedHistoryIndex, mode=TwoWay, type=int}" accessible-name="Choose a history record to correct" Interactive="{Binding CanCorrectHistory}" />
+              <Button id="cards-correct-red" action="9to1.Cards.CorrectRed" content="Correct to Revisit" accessible-name="Correct the selected history record to Revisit" Interactive="{Binding CanCorrectHistory}" />
+              <Button id="cards-correct-amber" action="9to1.Cards.CorrectAmber" content="Correct to Developing" accessible-name="Correct the selected history record to Developing" Interactive="{Binding CanCorrectHistory}" />
+              <Button id="cards-correct-green" action="9to1.Cards.CorrectGreen" content="Correct to Confident" accessible-name="Correct the selected history record to Confident" Interactive="{Binding CanCorrectHistory}" />
+              <Container Type="Wrap" Orientation="Horizontal" CellGap="8" accessible-name="Bulk edit">
+                <Button id="cards-bulk-toggle" action="9to1.Cards.ToggleBulkSelect" content="Select card for bulk edit" accessible-name="Toggle the current card in the bulk selection" Interactive="{Binding CanToggleBulkSelect}" />
+                <Text text="{Binding BulkSelectionLabel}" accessible-name="Bulk selection count" />
+                <Input Type="Select" id="cards-bulk-background" ItemsSource="{Binding BulkBackgroundNames}" SelectedIndex="{Binding SelectedBulkBackgroundIndex, mode=TwoWay, type=int}" accessible-name="Bulk card background" />
+                <Input Type="Select" id="cards-bulk-side" ItemsSource="{Binding BulkSideNames}" SelectedIndex="{Binding SelectedBulkSideIndex, mode=TwoWay, type=int}" accessible-name="Bulk edit side" />
+                <Button id="cards-bulk-preview" action="9to1.Cards.BulkPreview" content="Preview bulk changes" accessible-name="Preview bulk background changes per selected card" Interactive="{Binding CanBulkApply}" />
+                <Button id="cards-bulk-apply" action="9to1.Cards.BulkApply" content="Apply bulk background" accessible-name="Apply the bulk background to selected cards" Interactive="{Binding CanBulkApply}" />
+                <Button id="cards-bulk-undo" action="9to1.Cards.UndoBulk" content="Undo bulk background" accessible-name="Restore the previous backgrounds of bulk-edited cards" Interactive="{Binding CanUndoBulk}" />
+                <Input Type="Text" id="cards-bulk-text" text="{Binding BulkText, Mode=TwoWay}" accessible-name="Bulk text replacement or append text" PlaceholderText="Replacement or appended text" />
+                <Input Type="Select" id="cards-bulk-text-mode" ItemsSource="{Binding BulkTextModes}" SelectedIndex="{Binding SelectedBulkTextModeIndex, mode=TwoWay, type=int}" accessible-name="Bulk text mode" />
+                <Button id="cards-bulk-text-preview" action="9to1.Cards.BulkTextPreview" content="Preview bulk text" accessible-name="Preview bulk text changes per selected card" Interactive="{Binding CanBulkText}" />
+                <Button id="cards-bulk-text-apply" action="9to1.Cards.BulkApplyText" content="Apply bulk text" accessible-name="Apply text to selected cards through the shared editor" Interactive="{Binding CanBulkText}" />
+              </Container>
+            </Container>
             <Text text="{Binding ReviewHint}" accessible-name="Personal review guidance" />
           </Container>
           <Text text="{Binding NextPreview}" accessible-name="Partially visible next card preview" />

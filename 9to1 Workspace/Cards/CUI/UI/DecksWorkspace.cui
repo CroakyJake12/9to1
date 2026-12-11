@@ -1,0 +1,45 @@
+<Cui id="9to1.Decks" version="1">
+  <Container Type="Grid" RowSizes="Auto 1fr Auto" accessible-name="9to1 Decks collection">
+    <Container Type="Wrap" Orientation="Horizontal" CellGap="8">
+      <Text text="Your study sets" accessible-name="Decks collection heading" />
+      <Button id="decks-refresh" action="9to1.Decks.Refresh" content="Refresh" accessible-name="Refresh your sets" />
+    </Container>
+    <Container Type="Grid" Row="1" ColumnSizes="1fr 320" accessible-name="Decks sets and trash">
+      <Container Type="Vertical Stack" Column="0" CellGap="8" accessible-name="Your sets">
+        <Input Type="Select" id="decks-sets" ItemsSource="{Binding SetLabels}" SelectedIndex="{Binding SelectedSetIndex, mode=TwoWay, type=int}" accessible-name="Choose a set" Interactive="{Binding CanOpenSet}" />
+        <Container Type="Wrap" Orientation="Horizontal" CellGap="8">
+          <Button id="decks-open" action="9to1.Decks.OpenSet" content="Open set" accessible-name="Open the selected set for review" Interactive="{Binding CanOpenSet}" />
+          <Button id="decks-duplicate" action="9to1.Decks.DuplicateSet" content="Duplicate set" accessible-name="Duplicate the selected set with independent cards" Interactive="{Binding CanDuplicateSet}" />
+          <Button id="decks-trash" action="9to1.Decks.TrashSet" content="Move to trash" accessible-name="Move the selected set to trash" Interactive="{Binding CanTrashSet}" />
+        </Container>
+        <Input Type="Text" id="decks-new-name" text="{Binding NewSetName, Mode=TwoWay}" accessible-name="New set name" PlaceholderText="New set name" />
+        <Button id="decks-create" action="9to1.Decks.CreateSet" content="Create set" accessible-name="Create a new set with this name" Interactive="{Binding CanCreate}" />
+      </Container>
+      <Container Type="Vertical Stack" Column="1" CellGap="8" accessible-name="Set trash">
+        <Text text="Trash" accessible-name="Set trash heading" />
+        <Input Type="Select" id="decks-trash-sets" ItemsSource="{Binding TrashLabels}" SelectedIndex="{Binding SelectedTrashIndex, mode=TwoWay, type=int}" accessible-name="Choose a trashed set" Interactive="{Binding CanRestoreSet}" />
+        <Button id="decks-restore" action="9to1.Decks.RestoreSet" content="Restore set" accessible-name="Restore the selected trashed set with its identity" Interactive="{Binding CanRestoreSet}" />
+        <Input Type="Text" id="decks-transfer" text="{Binding TransferText, Mode=TwoWay}" accessible-name="Set transfer text for native JSON and delimited export and import" PlaceholderText="Native JSON or CSV/TSV export/import text" />
+        <Container Type="Wrap" Orientation="Horizontal" CellGap="8">
+          <Button id="decks-export-json" action="9to1.Decks.ExportJson" content="Export native JSON" accessible-name="Export the selected set as native editable JSON" Interactive="{Binding CanTransfer}" />
+          <Button id="decks-export-csv" action="9to1.Decks.ExportCsv" content="Export CSV" accessible-name="Export the selected set as CSV front and back text" Interactive="{Binding CanTransfer}" />
+          <Button id="decks-export-tsv" action="9to1.Decks.ExportTsv" content="Export TSV" accessible-name="Export the selected set as TSV front and back text" Interactive="{Binding CanTransfer}" />
+          <Button id="decks-import-json" action="9to1.Decks.ImportJson" content="Import native JSON" accessible-name="Import a set from native JSON in the transfer box" Interactive="{Binding CanImport}" />
+        </Container>
+        <Input Type="Select" id="decks-import-delimiter" ItemsSource="{Binding DelimiterModes}" SelectedIndex="{Binding SelectedDelimiterIndex, mode=TwoWay, type=int}" accessible-name="Delimited import delimiter" Interactive="{Binding CanImport}" />
+        <Input Type="Select" id="decks-import-front" ItemsSource="{Binding ColumnModes}" SelectedIndex="{Binding SelectedFrontColumnIndex, mode=TwoWay, type=int}" accessible-name="Front source column" Interactive="{Binding CanImport}" />
+        <Input Type="Select" id="decks-import-back" ItemsSource="{Binding ColumnModes}" SelectedIndex="{Binding SelectedBackColumnIndex, mode=TwoWay, type=int}" accessible-name="Back source column" Interactive="{Binding CanImport}" />
+        <Container Type="Wrap" Orientation="Horizontal" CellGap="8">
+          <Button id="decks-import-header" action="9to1.Decks.ToggleImportHeader" content="{Binding ImportHeaderLabel}" accessible-name="Toggle whether the first delimited row contains column headings" />
+          <Button id="decks-import-include-valid" action="9to1.Decks.ToggleIncludeValid" content="{Binding IncludeValidLabel}" accessible-name="Import valid delimited rows only, excluding invalid rows" />
+        </Container>
+        <Input Type="Text" id="decks-import-title" text="{Binding DelimitedTitle, Mode=TwoWay}" accessible-name="Imported set title" PlaceholderText="Imported set title" />
+        <Container Type="Wrap" Orientation="Horizontal" CellGap="8">
+          <Button id="decks-import-preview" action="9to1.Decks.PreviewDelimitedImport" content="Preview delimited import" accessible-name="Preview the delimited import mapping and per-row outcomes" Interactive="{Binding CanImport}" />
+          <Button id="decks-import-delimited" action="9to1.Decks.ImportDelimited" content="Import CSV/TSV cards" accessible-name="Create a new set from the delimited text in the transfer box" Interactive="{Binding CanImport}" />
+        </Container>
+      </Container>
+    </Container>
+    <Text Row="2" text="{Binding Status}" accessible-name="Decks status" />
+  </Container>
+</Cui>

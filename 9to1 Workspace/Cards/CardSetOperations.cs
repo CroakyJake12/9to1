@@ -418,6 +418,208 @@ public static class CardSetOperations
         }
     }
 
+    /// <summary>
+    /// Lossy delimited export (f.vii.3): Front/Back search text with an
+    /// explicit loss note. Rich formatting, assets and review history are
+    /// lost; Native JSON remains the editable copy.
+    /// </summary>
+    public static string ExportDelimited(CardSet set, char delimiter)
+    {
+        Validate(set);
+        if (delimiter is not (',' or '\t' or ';'))
+            throw Fail(CardFailureCode.InvalidContent, "Delimited export requires a comma, tab or semicolon delimiter.");
+        string Escape(string value) =>
+            value.Contains(delimiter) || value.Contains('"') || value.Contains('\n') || value.Contains('\r')
+                ? "\"" + value.Replace("\"", "\"\"") + "\"" : value;
+        string kind = delimiter == '\t' ? "TSV" : "CSV";
+        var lines = new List<string>
+        {
+            $"# {kind} export loses rich formatting, assets and review history; use Native JSON for an editable copy.",
+            $"Front{delimiter}Back"
+        };
+        lines.AddRange(set.Cards.Where(card => !card.IsDeleted)
+            .Select(card => $"{Escape(card.Front.SearchText)}{delimiter}{Escape(card.Back.SearchText)}"));
+        return string.Join("\n", lines);
+    }
+
+    /// <summary>
+    /// Mapping-page preview for delimited import (f.vii.2): resolves column
+    /// mapping (explicit indices win; -1 auto-maps from header names when
+    /// <see cref="CardDelimitedMapping.HasHeader"/> is set, then Front=0/
+    /// Back=1) and reports a per-row outcome without creating anything.
+    /// </summary>
+    public static CardDelimitedImportPreview PreviewDelimitedImport(string text, char delimiter,
+        CardDelimitedMapping mapping)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
+        ArgumentNullException.ThrowIfNull(mapping);
+        if (delimiter is not (',' or '\t' or ';'))
+            throw Fail(CardFailureCode.InvalidContent, "Delimited import requires a comma, tab or semicolon delimiter.");
+        if (mapping.FrontColumn < -1 || mapping.BackColumn < -1 || mapping.LabelColumn < -1
+            || mapping.SubjectColumn < -1 || mapping.TopicColumn < -1 || mapping.AssetColumn < -1)
+            throw Fail(CardFailureCode.InvalidContent, "Mapping columns must be -1 (auto/unmapped) or a nonnegative index.");
+
+        var rows = ParseDelimitedRows(text, delimiter);
+        // Leading "# ..." rows are export loss notes (see ExportDelimited);
+        // they are not data and must not become the heading row.
+        var dataStart = 0;
+        while (dataStart < rows.Count && rows[dataStart].Length > 0
+            && rows[dataStart][0].TrimStart().StartsWith('#'))
+            dataStart++;
+        string[]? header = null;
+        if (mapping.HasHeader)
+        {
+            if (dataStart >= rows.Count || rows[dataStart].All(string.IsNullOrWhiteSpace))
+                throw Fail(CardFailureCode.InvalidContent, "The first row must contain column headings.");
+            header = rows[dataStart];
+            dataStart++;
+        }
+
+        int HeaderIndex(string name) => header is null ? -1
+            : Array.FindIndex(header, cell => string.Equals(cell.Trim(), name, StringComparison.OrdinalIgnoreCase));
+        int Resolve(int explicitColumn, string name, int fallback)
+        {
+            if (explicitColumn >= 0) return explicitColumn;
+            int fromHeader = HeaderIndex(name);
+            return fromHeader >= 0 ? fromHeader : fallback;
+        }
+        var resolved = new CardDelimitedMapping(
+            FrontColumn: Resolve(mapping.FrontColumn, "Front", 0),
+            BackColumn: Resolve(mapping.BackColumn, "Back", 1),
+            LabelColumn: Resolve(mapping.LabelColumn, "Label", -1),
+            SubjectColumn: Resolve(mapping.SubjectColumn, "Subject", -1),
+            TopicColumn: Resolve(mapping.TopicColumn, "Topic", -1),
+            AssetColumn: Resolve(mapping.AssetColumn, "Asset", -1),
+            HasHeader: mapping.HasHeader);
+        var mapped = new[] { resolved.FrontColumn, resolved.BackColumn, resolved.LabelColumn,
+            resolved.SubjectColumn, resolved.TopicColumn, resolved.AssetColumn }
+            .Where(column => column >= 0).ToArray();
+        if (mapped.Distinct().Count() != mapped.Length)
+            throw Fail(CardFailureCode.InvalidContent, "Each source column may be mapped only once.");
+
+        int needed = Math.Max(resolved.FrontColumn, resolved.BackColumn) + 1;
+        var outcomes = new List<CardDelimitedRowOutcome>();
+        for (int index = dataStart; index < rows.Count; index++)
+        {
+            var cells = rows[index];
+            int rowNumber = index + 1;
+            if (cells.All(cell => string.IsNullOrWhiteSpace(cell)))
+            {
+                outcomes.Add(new CardDelimitedRowOutcome(rowNumber, false, "Empty row excluded.", null, null));
+                continue;
+            }
+            if (cells.Length < needed)
+            {
+                outcomes.Add(new CardDelimitedRowOutcome(rowNumber, false,
+                    $"Row has {cells.Length} column(s); Front/Back mapping needs at least {needed}.", null, null));
+                continue;
+            }
+            string front = cells[resolved.FrontColumn];
+            string back = cells[resolved.BackColumn];
+            if (string.IsNullOrWhiteSpace(front) || string.IsNullOrWhiteSpace(back))
+            {
+                outcomes.Add(new CardDelimitedRowOutcome(rowNumber, false,
+                    string.IsNullOrWhiteSpace(front) ? "Front is empty." : "Back is empty.", front, back));
+                continue;
+            }
+            string? Cell(int column) => column >= 0 && column < cells.Length
+                && !string.IsNullOrWhiteSpace(cells[column]) ? cells[column].Trim() : null;
+            string note = cells.Length > mapped.Max() + 1
+                ? $" Extra unmapped columns ignored ({cells.Length - mapped.Length} of {cells.Length})."
+                : string.Empty;
+            if (Cell(resolved.AssetColumn) is { } asset)
+                note += $" Asset reference \u201c{asset}\u201d is not imported from delimited text (unsupported).";
+            outcomes.Add(new CardDelimitedRowOutcome(rowNumber, true, "Valid." + note, front, back,
+                Cell(resolved.LabelColumn), Cell(resolved.SubjectColumn), Cell(resolved.TopicColumn)));
+        }
+        return new CardDelimitedImportPreview(resolved, outcomes);
+    }
+
+    /// <summary>
+    /// Create a new set from delimited Front/Back data (f.vii.2). Invalid
+    /// non-empty rows block the import unless the caller explicitly chooses
+    /// Include valid rows only; either way no partial set is created.
+    /// Simplified imports carry plain text blocks: unsupported formatting
+    /// in the source is identified in the preview outcomes, never hidden.
+    /// </summary>
+    public static CardSet ImportDelimited(string text, char delimiter, string ownerScope, string title,
+        CardDelimitedMapping mapping, bool includeValidRowsOnly)
+    {
+        var preview = PreviewDelimitedImport(text, delimiter, mapping);
+        var invalid = preview.Rows.Where(row => !row.IsValid
+            && !row.Message.StartsWith("Empty row", StringComparison.Ordinal)).ToArray();
+        if (invalid.Length > 0 && !includeValidRowsOnly)
+            throw Fail(CardFailureCode.InvalidContent,
+                $"Import has {invalid.Length} invalid row(s); first is row {invalid[0].RowNumber}: {invalid[0].Message} " +
+                "Choose Include valid rows only to import the valid rows.");
+        var valid = preview.Rows.Where(row => row.IsValid).ToArray();
+        if (valid.Length == 0)
+            throw Fail(CardFailureCode.InvalidContent, "No valid rows to import.");
+
+        static CardSide TextSide(string value)
+        {
+            var document = JsonSerializer.SerializeToElement(new Dictionary<string, object>
+            {
+                ["blocks"] = new object[] { new Dictionary<string, object> { ["type"] = "text", ["value"] = value } }
+            });
+            return new CardSide { DocumentFormat = "9to1.shared-productivity/1", Document = document, SearchText = value };
+        }
+
+        var created = Create(ownerScope, title);
+        var added = AddCards(created,
+            valid.Select(row => (TextSide(row.Front!), TextSide(row.Back!))).ToArray(),
+            created.Revision, CardInteractionMode.Edit);
+        var grouped = added with
+        {
+            Cards = added.Cards.Select((card, index) => valid[index] is { } row
+                && (row.Subject is not null || row.Topic is not null || row.Label is not null)
+                ? card with
+                {
+                    SubjectId = row.Subject ?? card.SubjectId,
+                    TopicId = row.Topic ?? card.TopicId,
+                    CustomGroups = row.Label is null ? card.CustomGroups :
+                        new Dictionary<string, string> { ["Label"] = row.Label }
+                }
+                : card).ToArray()
+        };
+        Validate(grouped);
+        return grouped;
+    }
+
+    private static List<string[]> ParseDelimitedRows(string text, char delimiter)
+    {
+        var rows = new List<string[]>();
+        var cells = new List<string>();
+        var field = new System.Text.StringBuilder();
+        var inQuotes = false;
+        var fieldStarted = false;
+        void EndField() { cells.Add(field.ToString()); field.Clear(); fieldStarted = false; }
+        void EndRow() { EndField(); rows.Add(cells.ToArray()); cells.Clear(); }
+        for (int index = 0; index < text.Length; index++)
+        {
+            char current = text[index];
+            if (inQuotes)
+            {
+                if (current == '"')
+                {
+                    if (index + 1 < text.Length && text[index + 1] == '"') { field.Append('"'); index++; }
+                    else inQuotes = false;
+                }
+                else field.Append(current);
+                continue;
+            }
+            if (current == '"' && !fieldStarted) { inQuotes = true; fieldStarted = true; }
+            else if (current == delimiter) EndField();
+            else if (current == '\n') EndRow();
+            else if (current == '\r') { /* handled by \n or trailing flush */ }
+            else { field.Append(current); fieldStarted = true; }
+        }
+        if (inQuotes)
+            throw Fail(CardFailureCode.InvalidContent, "Delimited text has an unterminated quoted field.");
+        if (fieldStarted || field.Length > 0 || cells.Count > 0) EndRow();
+        return rows;
+    }
+
     private static CardSet Next(CardSet set, IEnumerable<CardEntry> cards) =>
         set with { Revision = checked(set.Revision + 1), Cards = cards.ToArray() };
 
@@ -485,4 +687,36 @@ public static class CardSetOperations
         source?.ToDictionary(pair => pair.Key, pair => pair.Value.Clone(), StringComparer.Ordinal);
 
     private static CardOperationException Fail(CardFailureCode code, string message) => new(code, message);
+}
+
+/// <summary>Delimited import column mapping (f.vii.2). A column of -1 means
+/// auto (from header names, then Front/Back defaults) or unmapped.</summary>
+public sealed record CardDelimitedMapping(
+    int FrontColumn = -1,
+    int BackColumn = -1,
+    int LabelColumn = -1,
+    int SubjectColumn = -1,
+    int TopicColumn = -1,
+    int AssetColumn = -1,
+    bool HasHeader = false);
+
+/// <summary>One delimited row's import outcome; invalid rows stay inspectable.</summary>
+public sealed record CardDelimitedRowOutcome(
+    int RowNumber,
+    bool IsValid,
+    string Message,
+    string? Front,
+    string? Back,
+    string? Label = null,
+    string? Subject = null,
+    string? Topic = null);
+
+/// <summary>Resolved mapping plus per-row outcomes from the mapping-page preview.</summary>
+public sealed record CardDelimitedImportPreview(
+    CardDelimitedMapping Mapping,
+    IReadOnlyList<CardDelimitedRowOutcome> Rows)
+{
+    public int ValidCount => Rows.Count(row => row.IsValid);
+    public int InvalidCount => Rows.Count(row => !row.IsValid
+        && !row.Message.StartsWith("Empty row", StringComparison.Ordinal));
 }

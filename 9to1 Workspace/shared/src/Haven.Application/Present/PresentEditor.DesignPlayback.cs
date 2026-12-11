@@ -15,6 +15,49 @@ public sealed partial class PresentEditor
         return true;
     }
 
+    /// <summary>s8.B.c.ii.3 slide size: explicit inches with Scale content
+    /// (fractions preserved, objects scale with the slide) or Keep object
+    /// sizes (fractions rescaled so physical inches are preserved).</summary>
+    public bool SetSlideSizeCustom(double widthInches, double heightInches, bool scaleContent)
+    {
+        if (!double.IsFinite(widthInches) || !double.IsFinite(heightInches)
+            || widthInches is < 1 or > 100 || heightInches is < 1 or > 100) return false;
+        var oldWidth = Document.SlideSize.WidthInches;
+        var oldHeight = Document.SlideSize.HeightInches;
+        if (Document.SlideSize.Preset == PresentSlideSizePreset.Custom
+            && Math.Abs(oldWidth - widthInches) < .001 && Math.Abs(oldHeight - heightInches) < .001) return false;
+        Mutate(() =>
+        {
+            if (!scaleContent)
+            {
+                foreach (var slide in Document.Slides)
+                foreach (var element in slide.Elements)
+                {
+                    element.X *= oldWidth / widthInches;
+                    element.Y *= oldHeight / heightInches;
+                    element.Width *= oldWidth / widthInches;
+                    element.Height *= oldHeight / heightInches;
+                }
+            }
+            Document.SlideSize.Preset = PresentSlideSizePreset.Custom;
+            Document.SlideSize.WidthInches = widthInches;
+            Document.SlideSize.HeightInches = heightInches;
+        });
+        return true;
+    }
+
+    /// <summary>Personal workspace view state (s8.B.c.i.9): stored in document
+    /// metadata without entering undo history or authored-content edits.</summary>
+    public void SetPersonalViewValue(string key, string? value)
+    {
+        if (string.IsNullOrWhiteSpace(key)) return;
+        if (string.IsNullOrWhiteSpace(value)) Document.Metadata.Remove(key);
+        else Document.Metadata[key] = value;
+    }
+
+    public string? GetPersonalViewValue(string key) =>
+        Document.Metadata.TryGetValue(key, out var value) ? value : null;
+
     public bool ApplyThemePreset(string preset)
     {
         var theme = CreateThemePreset(preset);
@@ -67,7 +110,7 @@ public sealed partial class PresentEditor
         PresentMotionDirection direction = PresentMotionDirection.None)
     {
         var slide = RequireSlide(slideId);
-        var duration = kind == PresentTransitionKind.None ? 0 : Math.Clamp(double.IsFinite(durationSeconds) ? durationSeconds : .35, .05, 30);
+        var duration = kind == PresentTransitionKind.None ? 0 : Math.Clamp(double.IsFinite(durationSeconds) ? durationSeconds : .35, 0, 30);
         if (slide.Transition.Kind == kind && Math.Abs(slide.Transition.DurationSeconds - duration) < .001 && slide.Transition.Easing == easing && slide.Transition.Direction == direction) return false;
         Mutate(() =>
         {
@@ -75,6 +118,7 @@ public sealed partial class PresentEditor
             slide.Transition.DurationSeconds = duration;
             slide.Transition.Easing = easing;
             slide.Transition.Direction = direction;
+            SyncTransitionOwnedNodes(slide);
         });
         return true;
     }
@@ -153,6 +197,38 @@ public sealed partial class PresentEditor
         var next = alternativeText?.Trim() ?? string.Empty;
         if (selected.All(element => string.Equals(element.AlternativeText, next, StringComparison.Ordinal))) return false;
         Mutate(() => { foreach (var element in selected) element.AlternativeText = next; });
+        return true;
+    }
+
+    // s8.B.c.ii.8 Layers: hidden objects stay listed and saved; locked
+    // objects stay inspectable/selectable but reject editing gestures.
+    public bool SetElementVisible(Guid slideId, Guid elementId, bool visible)
+    {
+        var slide = RequireSlide(slideId);
+        var element = slide.Elements.FirstOrDefault(item => item.Id == elementId)
+            ?? throw new ArgumentOutOfRangeException(nameof(elementId));
+        if (element.Visible == visible) return false;
+        Mutate(() => element.Visible = visible);
+        return true;
+    }
+
+    public bool SetElementLocked(Guid slideId, Guid elementId, bool locked)
+    {
+        var slide = RequireSlide(slideId);
+        var element = slide.Elements.FirstOrDefault(item => item.Id == elementId)
+            ?? throw new ArgumentOutOfRangeException(nameof(elementId));
+        if (element.Locked == locked) return false;
+        Mutate(() => element.Locked = locked);
+        return true;
+    }
+
+    public bool SetAutoFit(Guid slideId, Guid elementId, bool autoFit)
+    {
+        var slide = RequireSlide(slideId);
+        var element = slide.Elements.FirstOrDefault(item => item.Id == elementId)
+            ?? throw new ArgumentOutOfRangeException(nameof(elementId));
+        if (element.AutoFit == autoFit) return false;
+        Mutate(() => element.AutoFit = autoFit);
         return true;
     }
 

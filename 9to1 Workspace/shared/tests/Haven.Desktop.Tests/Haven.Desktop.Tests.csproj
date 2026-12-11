@@ -90,6 +90,7 @@
     <Compile Include="DataAtlasChromeTests.cs;DataPageTests.cs;DataSpreadsheetChromeTests.cs;DataBrowsePageLifetimeTests.cs;DataSpreadsheetSurfaceTests.cs;DataVisualQueryGraphTests.cs" />
     <Compile Include="PresentFreehandTests.cs" />
     <Compile Include="PresentAtlasCompositionTests.cs" />
+    <Compile Include="PresentFullParityTests.cs" />
     <Compile Include="DeveloperManualSaveAllTests.cs" />
     <Compile Include="NotificationServiceOriginalLifetimeTests.cs" />
     <Compile Include="NotificationServiceStorageStartupTests.cs" />

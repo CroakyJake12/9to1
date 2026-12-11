@@ -89,6 +89,10 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
             "PersistenceStatus" => _persistence,
             "CompatibilityStatus" => _compatibility,
             "SelectionSummary" => _selectionInput?.TargetSummary ?? _selection,
+            "LayersSummary" => _snapshot is { Pages.Count: > 0 } snapshot
+                ? string.Join("; ", snapshot.Pages[0].Layers.Select((layer, index) =>
+                    $"{index + 1}. {layer.Name}{(layer.IsVisible ? string.Empty : " (hidden)")}{(layer.IsLocked ? " (locked)" : string.Empty)}"))
+                : "No layers (no artifact open)", 
             "SelectionOptionsVisible" => _tools?.Selected == CanvasPrimaryTool.Select,
             "CanChooseSelection" => SelectionActionAvailable("9to1.Canvas.Selection.Next"),
             "CanClearSelection" => SelectionActionAvailable("9to1.Canvas.Selection.Clear"),
@@ -130,7 +134,7 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
             "AiIndicatorLabel" => _tools?.Ai?.Snapshot.Indicator.ToString() ?? "AI",
             _ => null
         };
-        return path is "DisplayName" or "ViewZoomLabel" or "PersistenceStatus" or "CompatibilityStatus" or "SelectionSummary" or "ArtifactId" or "RevisionId"
+        return path is "DisplayName" or "ViewZoomLabel" or "PersistenceStatus" or "CompatibilityStatus" or "SelectionSummary" or "LayersSummary" or "ArtifactId" or "RevisionId"
             or "CanOpen" or "CanImport" or "CanFlush" or "CanUndo" or "CanRedo" or "CanEditInk"
             or "CanFitView" or "CanZoomIn" or "CanZoomOut"
             or "CanNaturalErase" or "CanQuickErase" or "CanWholeErase" or "CanPartialErase" or "CanEditEraser" or "CanChooseEraseTarget" or "CanEraseChosenTarget" or "EraseTargetSummary" or "EraseInputStatus" or "EraserOptionsVisible" or "PenOptionsVisible"
@@ -293,7 +297,12 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
         CanvasPrimaryTool.Select => _selectionInput?.TargetSummary ?? "No stroke selected",
         CanvasPrimaryTool.Pen => $"{_tools.InkStyle.Kind}; colour {_tools.InkStyle.Color}; width {_tools.InkStyle.BaseWidth}; opacity {_tools.InkStyle.Opacity}",
         CanvasPrimaryTool.Eraser => $"{_tools.EraserOptions.Mode}; {_tools.EraserOptions.NaturalStyle}; width {_tools.EraserOptions.Width}",
-        _ => "",
+        // s8.B.d.vii.1/vii.6: name the catalogue and the actual capability
+        // reason; never present an empty panel as if it were the tool.
+        CanvasPrimaryTool.Insert => $"Insert: Text, Shapes, Media, Table, Other. {_tools.Capability(CanvasPrimaryTool.Insert).Reason}",
+        CanvasPrimaryTool.Tools => $"Tools: Measure distance, Straightedge, Colour picker, Fill closed shape. {_tools.Capability(CanvasPrimaryTool.Tools).Reason}",
+        CanvasPrimaryTool.Pan => _tools.Capability(CanvasPrimaryTool.Pan).Reason,
+        _ => _tools is null ? "" : _tools.Capability(_tools.Selected).Reason,
     };
     private void ToolsChanged(object? sender, EventArgs args) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
     public void Dispose() { if (_tools is not null) _tools.Changed -= ToolsChanged; if(_eraser is not null)_eraser.Changed-=ToolsChanged; if (_selectionInput is not null) _selectionInput.Changed -= ToolsChanged; }

@@ -95,6 +95,34 @@ public sealed partial class PresentEditor
         return AddElement(slideId, element);
     }
 
+    /// <summary>s8.B.c.iii.3 connector between two objects. Endpoints follow
+    /// live target geometry; deleting a target leaves the connector with its
+    /// last known endpoint (unresolved) instead of retargeting neighbours.</summary>
+    public PresentElement AddConnector(Guid slideId, Guid fromElementId, Guid toElementId)
+    {
+        var slide = RequireSlide(slideId);
+        var from = slide.Elements.FirstOrDefault(element => element.Id == fromElementId)
+            ?? throw new ArgumentOutOfRangeException(nameof(fromElementId));
+        var to = slide.Elements.FirstOrDefault(element => element.Id == toElementId)
+            ?? throw new ArgumentOutOfRangeException(nameof(toElementId));
+        if (fromElementId == toElementId || from.Kind == PresentElementKind.Connector || to.Kind == PresentElementKind.Connector)
+            throw new ArgumentException("A connector needs two distinct non-connector objects.");
+        var fromPoint = (X: from.X + from.Width / 2, Y: from.Y + from.Height / 2);
+        var toPoint = (X: to.X + to.Width / 2, Y: to.Y + to.Height / 2);
+        return AddElement(slideId, new PresentElement
+        {
+            Kind = PresentElementKind.Connector,
+            ConnectorFromId = fromElementId,
+            ConnectorToId = toElementId,
+            ConnectorFromX = fromPoint.X, ConnectorFromY = fromPoint.Y,
+            ConnectorToX = toPoint.X, ConnectorToY = toPoint.Y,
+            X = Math.Min(fromPoint.X, toPoint.X), Y = Math.Min(fromPoint.Y, toPoint.Y),
+            Width = Math.Max(.01, Math.Abs(toPoint.X - fromPoint.X)),
+            Height = Math.Max(.01, Math.Abs(toPoint.Y - fromPoint.Y)),
+            AlternativeText = "Connector"
+        });
+    }
+
     public bool SetChartType(Guid slideId, Guid elementId, PresentChartType type)
     {
         var element = RequireStructuredElement(slideId, elementId, PresentElementKind.Chart);
@@ -117,6 +145,53 @@ public sealed partial class PresentEditor
             chart.Categories = nextCategories;
             chart.Series = nextSeries;
             chart.Normalize();
+            element.WriteChart(chart);
+        });
+        return true;
+    }
+
+    /// <summary>Records the Data source binding (iii.5) without fetching:
+    /// the Data owner supplies rows through SetChartData/ApplyChartSourceData.
+    /// Empty workbook id clears the link back to local chart data.</summary>
+    public bool SetChartSource(Guid slideId, Guid elementId, string? workbookId, string? title,
+        string? sheet, string? range, PresentChartRevisionPolicy policy, long? sourceRevision)
+    {
+        var element = RequireStructuredElement(slideId, elementId, PresentElementKind.Chart);
+        var chart = element.ReadChart();
+        var nextWorkbook = (workbookId ?? string.Empty).Trim();
+        var nextTitle = (title ?? string.Empty).Trim();
+        var nextSheet = (sheet ?? string.Empty).Trim();
+        var nextRange = (range ?? string.Empty).Trim();
+        if (chart.SourceWorkbookId == nextWorkbook && chart.SourceTitle == nextTitle
+            && chart.SourceSheet == nextSheet && chart.SourceRange == nextRange
+            && chart.RevisionPolicy == policy && chart.SourceRevision == sourceRevision) return false;
+        Mutate(() =>
+        {
+            chart.SourceWorkbookId = nextWorkbook;
+            chart.SourceTitle = nextTitle;
+            chart.SourceSheet = nextSheet;
+            chart.SourceRange = nextRange;
+            chart.RevisionPolicy = policy;
+            chart.SourceRevision = sourceRevision;
+            element.WriteChart(chart);
+        });
+        return true;
+    }
+
+    /// <summary>Applies rows fetched by the Data owner for the recorded
+    /// source, advancing the pinned revision only on an acknowledged read.</summary>
+    public bool ApplyChartSourceData(Guid slideId, Guid elementId,
+        IEnumerable<string> categories, IEnumerable<PresentChartSeries> series, long sourceRevision)
+    {
+        var element = RequireStructuredElement(slideId, elementId, PresentElementKind.Chart);
+        var chart = element.ReadChart();
+        if (!chart.HasDataSource) return false;
+        Mutate(() =>
+        {
+            chart.Categories = categories.Select(value => value ?? string.Empty).ToList();
+            chart.Series = series.Select(CloneSeries).ToList();
+            chart.Normalize();
+            chart.SourceRevision = sourceRevision;
             element.WriteChart(chart);
         });
         return true;

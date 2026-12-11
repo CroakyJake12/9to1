@@ -49,6 +49,9 @@ public sealed class CardNavigationSession
     public int Index => _selected is null ? -1 :
         Array.FindIndex(_visible, card => card.CardId == _selected.Value);
     public CardEntry? Current => Index >= 0 ? _visible[Index] : null;
+    /// <summary>Cards in the current filtered/grouped view order (f.iii.3
+    /// review-session scope capture).</summary>
+    public IReadOnlyList<CardEntry> VisibleCards => _visible;
     // Reveal eligibility belongs to the exact card content in this interaction
     // session. It is not a rating, saved progress, or proof of proficiency.
     public bool HasRevealedCurrentBack => Current is { } card

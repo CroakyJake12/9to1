@@ -43,6 +43,7 @@ public sealed partial class BoardsBrowserCore : ICuiWritableBindingContext, ICui
     public bool IsPresentationAdmitted => !_presentationPending;
     internal long EditGeneration => _generation;
     public string Status { get; private set; } = "Choose a board or create a new one";
+    public string TransferText { get; private set; } = string.Empty;
     public string? ErrorCode { get; private set; }
     public NotesSaveResult? LastAcknowledgedSave { get; private set; }
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -114,7 +115,7 @@ public sealed partial class BoardsBrowserCore : ICuiWritableBindingContext, ICui
         Attach(document, readOnly);
         IsDirty = !readOnly && (IsDirty || document.Recovery.HasUnsavedRecovery);
         if (IsDirty) ++_generation;
-        Status = readOnly ? "Read-only" : IsDirty ? "Recovered notebook; review and save" : "Saved";
+        Status = readOnly ? "Read-only" : IsDirty ? "Recovered notebook; review and save" : "Saved locally";
         return Success(id);
     }, token);
     public Task<HomeCoreOperationResult<Guid>> CreateAsync(string title = "Untitled board", CancellationToken token = default) => Operate(async ct =>
@@ -134,6 +135,80 @@ public sealed partial class BoardsBrowserCore : ICuiWritableBindingContext, ICui
             Attach(snapshot, false); IsDirty = true; throw;
         }
     }, token);
+    /// <summary>s8.B.a.i.2 templates: creates a real board pre-populated through
+    /// the same owner section/page/block operations as manual authoring.</summary>
+    public async Task<HomeCoreOperationResult<Guid>> CreateFromTemplateAsync(string templateId, CancellationToken token = default)
+    {
+        var (title, sections) = templateId switch
+        {
+            "lesson" => ("Lesson notes", new[]
+            {
+                ("Lesson", new[]
+                {
+                    ("Overview", new[] { "What will be learned in this lesson?" }),
+                    ("Content", new[] { "Key ideas and examples." }),
+                    ("Questions", new[] { "Check understanding here." })
+                })
+            }),
+            "project" => ("Project plan", new[]
+            {
+                ("Plan", new[]
+                {
+                    ("Goals", new[] { "Describe the outcome." }),
+                    ("Timeline", new[] { "Milestones and dates." }),
+                    ("Tasks", new[] { "Next actions." })
+                })
+            }),
+            "meeting" => ("Meeting notes", new[]
+            {
+                ("Meeting", new[]
+                {
+                    ("Agenda", new[] { "Topics to cover." }),
+                    ("Notes", new[] { "Discussion notes." }),
+                    ("Decisions", new[] { "Decisions and owners." })
+                })
+            }),
+            _ => ((string?)null, Array.Empty<(string, (string, string[])[])>())
+        };
+        if (title is null) return Failure<Guid>("InvalidArgument", "Choose a known board template.");
+        var created = await CreateAsync(title, token);
+        if (!created.Succeeded) return created;
+        foreach (var (sectionTitle, pages) in sections)
+        {
+            var section = await AddSectionAsync(sectionTitle, token);
+            if (!section.Succeeded) return Failure<Guid>(section.Code, section.Message);
+            var firstPage = true;
+            foreach (var (pageTitle, paragraphs) in pages)
+            {
+                // AddSection auto-creates one "New page"; the template's first
+                // page reuses it (renamed) instead of leaving a stray page.
+                Guid pageId;
+                if (firstPage)
+                {
+                    firstPage = false;
+                    var initial = GetDocumentSnapshot()!.Sections
+                        .Single(candidate => candidate.Id == section.Value).Pages[0];
+                    var renamed = await RenamePageAsync(initial.Id, pageTitle, token);
+                    if (!renamed.Succeeded) return Failure<Guid>(renamed.Code, renamed.Message);
+                    pageId = initial.Id;
+                }
+                else
+                {
+                    var page = await AddPageAsync(section.Value, pageTitle, token);
+                    if (!page.Succeeded) return Failure<Guid>(page.Code, page.Message);
+                    pageId = page.Value;
+                }
+                foreach (var text in paragraphs)
+                {
+                    var added = await AddParagraphAsync(pageId, text, token);
+                    if (!added.Succeeded) return Failure<Guid>(added.Code, added.Message);
+                }
+            }
+        }
+        var saved = await SaveAsync(token);
+        return saved.Succeeded ? created : Failure<Guid>(saved.Code, saved.Message);
+    }
+
     public Task<HomeCoreOperationResult<Guid>> AddSectionAsync(string? title = null, CancellationToken token = default) =>
         Edit((owner, document) => owner.AddSection(document, title).Id, token);
     public Task<HomeCoreOperationResult<Guid>> AddPageAsync(Guid sectionId, string? title = null, CancellationToken token = default) =>
@@ -167,6 +242,121 @@ public sealed partial class BoardsBrowserCore : ICuiWritableBindingContext, ICui
         return Task.FromResult(Success(result));
     }, token);
     public Task<HomeCoreOperationResult<bool>> SaveAsync(CancellationToken token = default) => Operate(SaveCore, token);
+    /// <summary>s8.B.a.i.5 Save a copy: an independent new board at a new
+    /// identity carrying the current (saved-first) content; the current
+    /// board, its dirty state and selection are preserved.</summary>
+    public Task<HomeCoreOperationResult<Guid>> SaveAsCopyAsync(CancellationToken token = default) =>
+        Operate(SaveAsCopyCore, token);
+
+    private async Task<HomeCoreOperationResult<Guid>> SaveAsCopyCore(CancellationToken ct)
+    {
+        if (_presentationPending) return Failure<Guid>("PresentationNotAdmitted", "This prepared view is not active.");
+        if (_pending is not null) return Failure<Guid>("CommitOutcomeUnknown", "Save may already be committed; inspect saved state before copying.");
+        if (_document is null) return Failure<Guid>("NotFound", "Open a notebook first.");
+        if (IsHistoryPreview) return Failure<Guid>("HistoryPreview", "Return to the current board before saving a copy.");
+        if (IsDirty && !(await SaveCore(ct)).Succeeded) return Failed<Guid>();
+        var copy = Clone(_document);
+        copy.Id = Guid.NewGuid();
+        copy.Title = string.IsNullOrWhiteSpace(copy.Title) ? "Untitled board copy" : copy.Title.Trim() + " copy";
+        copy.Version = 0;
+        _writes.Reset();
+        await _boards.SaveAsync(copy, "Saved Boards copy", ct);
+        var receipt = _writes.Receipt ?? throw new InvalidDataException("The owner returned without a canonical save receipt.");
+        copy.Version = receipt.Version;
+        Status = $"Saved a copy · {copy.Title} · the current board is unchanged";
+        return Success(copy.Id);
+    }
+    /// <summary>Native JSON export of the current board (lossless editable
+    /// transfer text; the host owns file download/upload).</summary>
+    public string? ExportBoardJson()
+    {
+        if (_document is null) return null;
+        try { return JsonSerializer.Serialize(_document, Json); }
+        catch (Exception) { return null; }
+    }
+
+    /// <summary>Printable HTML export of the current board (host owns
+    /// opening/printing the returned document text).</summary>
+    public string? ExportBoardHtml()
+    {
+        if (_document is null) return null;
+        static string Escape(string text) => text.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;");
+        var builder = new System.Text.StringBuilder();
+        builder.Append("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>")
+            .Append(Escape(_document.Title)).Append("</title></head><body><h1>")
+            .Append(Escape(_document.Title)).Append("</h1>");
+        foreach (var section in _document.Sections)
+        {
+            builder.Append("<h2>").Append(Escape(section.Title)).Append("</h2>");
+            foreach (var page in section.Pages)
+            {
+                if (BoardsWorkspaceService.IsPageDeleted(_document, page.Id)) continue;
+                builder.Append("<h3>").Append(Escape(page.Title)).Append("</h3>");
+                foreach (var block in page.Blocks)
+                    if (!string.IsNullOrWhiteSpace(block.PlainText))
+                        builder.Append("<p>").Append(Escape(block.PlainText)).Append("</p>");
+            }
+        }
+        return builder.Append("</body></html>").ToString();
+    }
+
+    /// <summary>Native JSON import: strict-deserializes a board payload,
+    /// remints its notebook identity, saves it through the canonical
+    /// owner and switches to it. Invalid payloads write nothing.</summary>
+    public Task<HomeCoreOperationResult<Guid>> ImportBoardJsonAsync(string json, CancellationToken token = default) => Operate(async ct =>
+    {
+        if (_presentationPending) return Failure<Guid>("PresentationNotAdmitted", "This prepared view is not active.");
+        NotesDocument imported;
+        try
+        {
+            imported = JsonSerializer.Deserialize<NotesDocument>(json ?? string.Empty, Json)
+                ?? throw new InvalidDataException("empty payload");
+        }
+        catch (Exception error) when (error is JsonException or InvalidDataException)
+        {
+            return Failure<Guid>("InvalidArgument", "Import needs a native Boards JSON payload.");
+        }
+        if (imported.Sections is null || imported.Sections.Count == 0)
+            return Failure<Guid>("InvalidArgument", "Import needs a board with at least one section.");
+        if (!await SaveBeforeLeaving(ct)) return Failed<Guid>();
+        imported.Id = Guid.NewGuid();
+        imported.Version = 0;
+        imported.Recovery = new();
+        _writes.Reset();
+        await _boards.SaveAsync(imported, "Imported Boards notebook", ct);
+        var receipt = _writes.Receipt ?? throw new InvalidDataException("The owner returned without a canonical save receipt.");
+        imported.Version = receipt.Version;
+        Attach(imported, false);
+        Status = $"Imported \u00b7 {imported.Title}";
+        return Success(imported.Id);
+    }, token);
+
+    /// <summary>s8.B.a.i.5 Save as: writes an independent copy at a new
+    /// identity and switches the working board to it (the former board
+    /// remains saved under its own identity).</summary>
+    public Task<HomeCoreOperationResult<Guid>> SaveAsAsync(CancellationToken token = default) => Operate(async ct =>
+    {
+        var copy = await SaveAsCopyCore(token).ConfigureAwait(false);
+        if (!copy.Succeeded) return copy;
+        var loaded = await _boards.OpenNotebookAsync(copy.Value, ct);
+        if (loaded is null || loaded.Id != copy.Value)
+            return Failure<Guid>("NotFound", "The saved-as board could not be reopened.");
+        Attach(loaded, IsReadOnly);
+        Status = $"Saved as \u00b7 {loaded.Title}";
+        return Success(loaded.Id);
+    }, token);
+
+    /// <summary>Host-timer seam: flushes pending edits when dirty. A clean
+    /// or unavailable board is a no-op success; an uncertain commit is
+    /// never retried automatically (Inspect first).</summary>
+    public Task<HomeCoreOperationResult<bool>> AutosaveAsync(CancellationToken token = default) => Operate(async ct =>
+    {
+        if (_presentationPending || _document is null || IsHistoryPreview) return Success(true);
+        if (_pending is not null) return Failure<bool>("CommitOutcomeUnknown", "Autosave skipped: inspect saved state before retrying.");
+        if (IsReadOnly || !IsDirty) return Success(true);
+        return await SaveCore(ct).ConfigureAwait(false);
+    }, token);
+
     private async Task<HomeCoreOperationResult<bool>> SaveCore(CancellationToken ct)
     {
         if (_presentationPending) return Failure<bool>("PresentationNotAdmitted", "This prepared view is not active.");
@@ -178,6 +368,8 @@ public sealed partial class BoardsBrowserCore : ICuiWritableBindingContext, ICui
         var candidate = Clone(_document); candidate.Version = DurableRevision;
         var intended = Clone(candidate); var generation = _generation;
         _writes.Reset();
+        Status = "Saving…";
+        Notify();
         try { await _boards.SaveAsync(candidate, "Saved Boards notebook", ct); }
         catch (Exception error) when (_unknown(error)) { _pending = new(intended, DurableRevision, generation); throw; }
         var receipt = _writes.Receipt ?? throw new InvalidDataException("The owner returned without a canonical save receipt.");
@@ -231,7 +423,8 @@ public sealed partial class BoardsBrowserCore : ICuiWritableBindingContext, ICui
         if (_document?.Id != receipt.DocumentId) throw new InvalidDataException("The canonical receipt identity differs from this notebook.");
         LastAcknowledgedSave = receipt; DurableRevision = receipt.Version;
         RememberBoard();
-        Status = IsDirty ? "Saved copy acknowledged; newer changes remain unsaved" : "Saved";
+        // s8.B.a.viii.1 save-state taxonomy: local canonical acknowledgement.
+        Status = IsDirty ? "Saved locally; newer changes remain unsaved" : "Saved locally";
         if (!receipt.VersionHistoryComplete) Status += "; version history needs attention";
         if (!string.IsNullOrWhiteSpace(receipt.PostCommitWarning)) Status += "; " + receipt.PostCommitWarning;
     }
@@ -259,23 +452,29 @@ public sealed partial class BoardsBrowserCore : ICuiWritableBindingContext, ICui
         if (TryGetWorkspaceValue(path, out value)) return true;
         value = path switch
         {
-            "Title" => _document?.Title ?? "Boards", "Status" => Status,
+            "Title" => _document?.Title ?? "Boards", "Status" => Status, "TransferText" => TransferText,
             "Notebooks" => _notebooks.Where(summary => string.IsNullOrWhiteSpace(_boardSearch) || summary.Title.Contains(_boardSearch, StringComparison.OrdinalIgnoreCase)).Select(summary => new BoardsNotebookRow(summary)).ToArray(),
             "HasUnknownCommitOutcome" => HasUnknownCommitOutcome,
             "CanCreate" => IsActionAvailable("Create") == true, "CanOpen" => IsActionAvailable("Open") == true,
-            "CanSave" => IsActionAvailable("Save") == true, "CanClose" => IsActionAvailable("Close") == true,
+            "CanSave" => IsActionAvailable("Save") == true, "CanSaveAsCopy" => IsActionAvailable("SaveAsCopy") == true, "CanSaveAs" => IsActionAvailable("SaveAs") == true, "CanClose" => IsActionAvailable("Close") == true,
             "CanInspect" => IsActionAvailable("Inspect") == true,
             "CanBold" => IsActionAvailable("Bold") == true, "CanUndo" => IsActionAvailable("Undo") == true,
             "CanRedo" => IsActionAvailable("Redo") == true,
             _ => null
         };
-        return path is "Title" or "Status" or "Notebooks" or "HasUnknownCommitOutcome" or "CanCreate" or "CanOpen" or "CanSave" or "CanClose" or "CanInspect" or "CanBold" or "CanUndo" or "CanRedo";
+        return path is "Title" or "Status" or "TransferText" or "Notebooks" or "HasUnknownCommitOutcome" or "CanCreate" or "CanOpen" or "CanSave" or "CanSaveAsCopy" or "CanSaveAs" or "CanClose" or "CanInspect" or "CanBold" or "CanUndo" or "CanRedo";
     }
     public bool? IsActionAvailable(string command) => !_disposed && !_presentationPending && !IsBusy &&
         (_pending is null || command is "Inspect" or "Refresh") &&
         (!IsHistoryPreview || IsHistoryPreviewAction(command)) && (command switch
         {
             "Create" or "Open" or "Refresh" => true, "Save" => _document is not null && !IsReadOnly,
+            "CreateLessonTemplate" or "CreateProjectTemplate" or "CreateMeetingTemplate" => true,
+            "SaveAsCopy" => _document is not null && !IsHistoryPreview,
+            "SaveAs" => _document is not null && !IsHistoryPreview,
+            "ExportBoardJson" => _document is not null,
+            "ExportBoardHtml" => _document is not null,
+            "ImportBoardJson" => !string.IsNullOrWhiteSpace(TransferText),
             "Close" => _document is not null, "Inspect" => _pending is not null,
             "Bold" => RichEditingPermitted, "Undo" => RichEditingPermitted && _richEditor?.CanUndo == true,
             "Redo" => RichEditingPermitted && _richEditor?.CanRedo == true,
@@ -295,9 +494,24 @@ public sealed partial class BoardsBrowserCore : ICuiWritableBindingContext, ICui
         switch (command)
         {
             case "Create": await CreateAsync(token: cancellationToken); break;
+            case "CreateLessonTemplate": await CreateFromTemplateAsync("lesson", cancellationToken); Notify(); break;
+            case "CreateProjectTemplate": await CreateFromTemplateAsync("project", cancellationToken); Notify(); break;
+            case "CreateMeetingTemplate": await CreateFromTemplateAsync("meeting", cancellationToken); Notify(); break;
             case "Open" when parameter is BoardsNotebookRow row && _notebooks.Any(item => item.Id == row.Summary.Id):
                 if ((await OpenAsync(row.Summary.Id, token: cancellationToken)).Succeeded) { _showPicker = false; Notify(); } break;
             case "Save": await SaveAsync(cancellationToken); break;
+            case "SaveAsCopy": await SaveAsCopyAsync(cancellationToken); Notify(); break;
+            case "SaveAs": await SaveAsAsync(cancellationToken); Notify(); break;
+            case "ExportBoardJson":
+                TransferText = ExportBoardJson() ?? string.Empty;
+                Status = TransferText.Length == 0 ? "Nothing to export: open a board first." : "Native JSON export ready in the transfer box.";
+                Notify(); break;
+            case "ExportBoardHtml":
+                TransferText = ExportBoardHtml() ?? string.Empty;
+                Status = TransferText.Length == 0 ? "Nothing to export: open a board first." : "Printable HTML ready in the transfer box.";
+                Notify(); break;
+            case "ImportBoardJson":
+                await ImportBoardJsonAsync(TransferText, cancellationToken); Notify(); break;
             case "Bold": await BoldRichSelectionAsync(cancellationToken); break;
             case "Undo": await UndoRichTextAsync(cancellationToken); break;
             case "Redo": await RedoRichTextAsync(cancellationToken); break;

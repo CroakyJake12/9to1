@@ -1,4 +1,6 @@
+using System.Text.Json;
 using Avalonia.Controls;
+using HavenOS.Home.Core;
 using Avalonia.Platform.Storage;
 using Haven.Application;
 using Haven.Core;
@@ -20,6 +22,8 @@ public sealed partial class PresentPage
         _importer = importer;
         _route.ImportRequested += OnImportRequested;
         _route.PresentRequested += OnPresentRequested;
+        _route.PresentFromBeginningRequested += OnPresentFromBeginningRequested;
+        _route.PresentLastSavedRequested += OnPresentLastSavedRequested;
         _route.UndoRequested += OnUndoRequested;
         _route.RedoRequested += OnRedoRequested;
         _route.DuplicateSlideRequested += OnDuplicateSlideRequested;
@@ -48,6 +52,29 @@ public sealed partial class PresentPage
         _route.AlignCenterRequested += OnAlignCenterRequested;
         _route.AlignTopRequested += OnAlignTopRequested;
         _route.AlignMiddleRequested += OnAlignMiddleRequested;
+        _route.BringForwardRequested += OnBringForwardRequested;
+        _route.SendBackwardRequested += OnSendBackwardRequested;
+        _route.CutRequested += OnCutRequested;
+        _route.DuplicateObjectRequested += OnDuplicateObjectRequested;
+        _route.SelectAllObjectsRequested += OnSelectAllObjectsRequested;
+        _route.UnderlineRequested += OnUnderlineRequested;
+        _route.SkipSlideRequested += OnSkipSlideRequested;
+        _route.SaveCopyRequested += OnSaveCopyRequested;
+        _route.VersionHistoryRequested += OnVersionHistoryRequested;
+        _route.SlidesSelectionChanged += OnSlidesSelectionChanged;
+        _route.SlidesReorderRequested += OnSlidesReorderRequested;
+        _route.PreciseGeometryRequested += OnPreciseGeometryRequested;
+        _route.PreciseOpacityRequested += OnPreciseOpacityRequested;
+        _route.ShapePresetRequested += OnShapePresetRequested;
+        _route.ElementVisibilityRequested += OnElementVisibilityRequested;
+        _route.ElementLockRequested += OnElementLockRequested;
+        _route.SlideCanvas.ShapeInsertionRequested += OnShapeInsertionRequested;
+        _route.ViewStateChanged += OnViewStateChanged;
+        _route.ConnectorModeRequested += OnConnectorModeRequested;
+        _route.EquationInsertRequested += OnEquationInsertRequested;
+        _route.AutoFitRequested += OnAutoFitRequested;
+        _route.OverflowActionRequested += OnOverflowActionRequested;
+        _route.SlideCanvas.ConnectorTargetRequested += OnConnectorTargetRequested;
         _route.SlideSelected += OnSlideSelected;
         _route.SlideReorderRequested += OnSlideReorderRequested;
         _route.ObjectSelectionToggled += OnObjectSelectionToggled;
@@ -82,6 +109,7 @@ public sealed partial class PresentPage
         _editor.Changed += OnEditorChanged;
         _playback = null;
         _objectClipboard = string.Empty;
+        RestorePersonalViewState();
     }
 
     private void OnEditorChanged(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
@@ -170,15 +198,74 @@ public sealed partial class PresentPage
         await RunBusyAsync(PickImportAsync, "import this PowerPoint presentation");
     });
 
-    private void OnPresentRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
+    private void OnPresentRequested(object? sender, EventArgs e)
+    {
+        // vi.1 start review: with unsaved edits, save first (acknowledged)
+        // before creating the playback snapshot; the presenter handler
+        // shows the frame for the synchronous path below.
+        if (_dirty && Document is not null)
+        {
+            ObserveOriginalPresentEvent(async () =>
+            {
+                if (await SaveAsync("Save before presenting"))
+                    RunOriginalPresentEvent(() =>
+                    {
+                        CreatePlaybackSession(fromBeginning: false);
+                        ShowPresenterFrame();
+                    });
+            });
+            return;
+        }
+        RunOriginalPresentEvent(() => CreatePlaybackSession(fromBeginning: false));
+    }
+
+    private void OnPresentFromBeginningRequested(object? sender, EventArgs e)
+    {
+        if (_dirty && Document is not null)
+        {
+            ObserveOriginalPresentEvent(async () =>
+            {
+                if (await SaveAsync("Save before presenting"))
+                    RunOriginalPresentEvent(() =>
+                    {
+                        CreatePlaybackSession(fromBeginning: true);
+                        ShowPresenterFrame();
+                    });
+            });
+            return;
+        }
+        RunOriginalPresentEvent(() =>
+        {
+            CreatePlaybackSession(fromBeginning: true);
+            ShowPresenterFrame();
+        });
+    }
+
+    private void OnPresentLastSavedRequested(object? sender, EventArgs e) => ObserveOriginalPresentEvent(async () =>
+    {
+        if (Document is not { } document) return;
+        var loaded = await AwaitOriginalPresentSource(() => _repository.LoadAsync(document.Id, CancellationToken.None));
+        if (loaded is null)
+        {
+            PublishOriginalPresentSource(() => _route.SetStatus("No saved revision is available to present yet."));
+            return;
+        }
+        RunOriginalPresentEvent(() =>
+        {
+            CreatePlaybackSession(fromBeginning: true, source: loaded);
+            ShowPresenterFrame(loaded);
+        });
+    });
+
+    private void CreatePlaybackSession(bool fromBeginning, PresentDocument? source = null)
     {
         if (Document is null) return;
-        _playback = new PresentPlaybackSession(Document);
-        if (CurrentSlide is { } slide) _playback.GoToSlide(slide.Id);
+        _playback = new PresentPlaybackSession(source ?? Document);
+        if (!fromBeginning && CurrentSlide is { } slide) _playback.GoToSlide(slide.Id);
         var frame = _playback.Frame;
-        PublishOriginalPresentSource(() => _route.SetStatus($"Presentation ready · slide {frame.SlideNumber} of {frame.SlideCount} · speaker notes and animation timing loaded"));
+        PublishOriginalPresentSource(() => _route.SetStatus($"Presentation ready \u00b7 slide {frame.SlideNumber} of {frame.SlideCount} \u00b7 speaker notes and animation timing loaded"));
         PublishOriginalPresentSource(() => _bus.Fire("Present.Playback.Started"));
-    });
+    }
 
     internal bool AdvancePlayback() => RunOriginalPresentSynchronous(() =>
     {
@@ -281,28 +368,289 @@ public sealed partial class PresentPage
     });
     private void OnBoldRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
     {
-        ToggleSelectedTextStyle(toggleBold: true);
+        ToggleSelectedTextStyle("bold");
     });
     private void OnItalicRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
     {
-        ToggleSelectedTextStyle(toggleBold: false);
+        ToggleSelectedTextStyle("italic");
     });
 
-    private void ToggleSelectedTextStyle(bool toggleBold)
+    // ii.9: with an active text selection in the canvas editor, styling
+    // applies to that exact range; otherwise to the whole text object.
+    private void ToggleSelectedTextStyle(string field)
     {
         if (_editor is null) return;
         var text = _editor.SelectedElements.FirstOrDefault(element => element.Kind == PresentElementKind.Text);
         if (text is null) return;
-        var source = text.TextStyle;
+        var canvas = _route.SlideCanvas;
+        if (canvas.TextEditElementId == text.Id && canvas.SelectedTextRange is { } range)
+        {
+            var source = StyleAtPosition(text, range.Start);
+            var next = CloneRangeStyle(source);
+            switch (field)
+            {
+                case "bold": next.Bold = !source.Bold; break;
+                case "italic": next.Italic = !source.Italic; break;
+                case "underline": next.Underline = !source.Underline; break;
+            }
+            _editor.SetTextRangeStyle(_editor.Selection.SlideId, text.Id, range.Start, range.Length, next);
+            return;
+        }
+        var whole = text.TextStyle;
         _editor.SetSelectedTextStyle(new PresentTextStyle
         {
-            FontFamily = source.FontFamily, FontSizePoints = source.FontSizePoints,
-            Bold = toggleBold ? !source.Bold : source.Bold,
-            Italic = toggleBold ? source.Italic : !source.Italic,
-            Underline = source.Underline, Color = source.Color,
-            HorizontalAlignment = source.HorizontalAlignment, VerticalAlignment = source.VerticalAlignment
+            FontFamily = whole.FontFamily, FontSizePoints = whole.FontSizePoints,
+            Bold = field == "bold" ? !whole.Bold : whole.Bold,
+            Italic = field == "italic" ? !whole.Italic : whole.Italic,
+            Underline = field == "underline" ? !whole.Underline : whole.Underline,
+            Color = whole.Color, HorizontalAlignment = whole.HorizontalAlignment, VerticalAlignment = whole.VerticalAlignment
         });
     }
+
+    private static PresentTextStyle CloneRangeStyle(PresentTextStyle style) => new()
+    {
+        FontFamily = style.FontFamily, FontSizePoints = style.FontSizePoints,
+        Bold = style.Bold, Italic = style.Italic, Underline = style.Underline,
+        Color = style.Color, HorizontalAlignment = style.HorizontalAlignment,
+        VerticalAlignment = style.VerticalAlignment
+    };
+
+    private static PresentTextStyle StyleAtPosition(PresentElement element, int position)
+    {
+        var offset = 0;
+        foreach (var run in element.TextRuns)
+        {
+            if (position < offset + run.Text.Length) return run.Style;
+            offset += run.Text.Length;
+        }
+        return element.TextStyle;
+    }
+
+
+
+    // s8.B.c.i.9: personal panel/zoom state persists in document metadata
+    // (written without undo history) and is restored on reopen. It rides
+    // the next ordinary save; it never marks authored content dirty.
+    private void OnViewStateChanged(bool railVisible, bool notesVisible, bool inspectorVisible, double zoomScale) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null) return;
+        _editor.SetPersonalViewValue("view.rail", railVisible ? "1" : "0");
+        _editor.SetPersonalViewValue("view.notes", notesVisible ? "1" : "0");
+        _editor.SetPersonalViewValue("view.inspector", inspectorVisible ? "1" : "0");
+        _editor.SetPersonalViewValue("view.zoom", zoomScale.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture));
+    });
+
+    private void RestorePersonalViewState()
+    {
+        if (_editor is null) return;
+        if (_editor.GetPersonalViewValue("view.rail") is { } rail)
+            _route.SetSlideRailVisible(rail == "1");
+        if (_editor.GetPersonalViewValue("view.notes") is { } notes)
+            _route.SetNotesVisible(notes == "1");
+        if (_editor.GetPersonalViewValue("view.inspector") is { } inspector)
+            _route.SetInspectorVisible(inspector == "1");
+        if (_editor.GetPersonalViewValue("view.zoom") is { } zoom
+            && double.TryParse(zoom, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var scale)
+            && double.IsFinite(scale) && scale >= .1 && scale <= 4)
+            _route.ApplyViewScale(scale);
+    }
+
+
+
+    private void OnAutoFitRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null) return;
+        var element = _editor.SelectedElements.FirstOrDefault(item => item.Kind is PresentElementKind.Text or PresentElementKind.Shape);
+        if (element is null)
+        {
+            PublishOriginalPresentSource(() => _route.SetStatus("Select a text object to toggle Auto-fit."));
+            return;
+        }
+        _editor.SetAutoFit(_editor.Selection.SlideId, element.Id, !element.AutoFit);
+    });
+
+    private void OnOverflowActionRequested(string action) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null) return;
+        var element = _editor.SelectedElements.FirstOrDefault();
+        if (element is null) return;
+        switch (action)
+        {
+            case "resize":
+                _editor.SetSelectionGeometry(height: Math.Min(1, element.Height * 1.5));
+                break;
+            case "font":
+            {
+                var style = element.TextStyle;
+                _editor.SetSelectedTextStyle(new PresentTextStyle
+                {
+                    FontFamily = style.FontFamily,
+                    FontSizePoints = Math.Max(6, style.FontSizePoints * .85),
+                    Bold = style.Bold, Italic = style.Italic, Underline = style.Underline,
+                    Color = style.Color, HorizontalAlignment = style.HorizontalAlignment,
+                    VerticalAlignment = style.VerticalAlignment
+                });
+                break;
+            }
+            case "autofit":
+                _editor.SetAutoFit(_editor.Selection.SlideId, element.Id, !element.AutoFit);
+                break;
+        }
+    });
+
+
+    private void OnEquationInsertRequested(string latex, string alternative) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null) return;
+        var source = (latex ?? string.Empty).Trim();
+        if (source.Length == 0)
+        {
+            PublishOriginalPresentSource(() =>
+            {
+                _route.SetEquationVisible(true);
+                _route.SetStatus("Enter LaTeX source first; nothing was inserted.");
+            });
+            return;
+        }
+        var block = new NotesBlock
+        {
+            Id = Guid.NewGuid(),
+            Kind = NotesBlockKind.Equation,
+            StyleId = string.Empty,
+            PlainText = source,
+            Equation = new NotesEquationData
+            {
+                Source = source,
+                AccessibleAlternative = (alternative ?? string.Empty).Trim()
+            }
+        };
+        var projected = HomeEquationObjectHandler.Project(block);
+        var bundle = JsonSerializer.SerializeToElement(projected);
+        var result = _editor.TryInsertSharedObject(_editor.Selection.SlideId, bundle, new PresentHomeEquationBridge());
+        PublishOriginalPresentSource(() => _route.SetStatus(result.Inserted
+            ? "Equation inserted. It shows its LaTeX source until mathematical layout rendering is available."
+            : $"Equation not inserted: {result.Message}"));
+    });
+
+    private void OnConnectorModeRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null) return;
+        var source = _editor.SelectedElements.FirstOrDefault(element => element.Kind != PresentElementKind.Connector);
+        if (source is null)
+        {
+            PublishOriginalPresentSource(() => _route.SetStatus("Select an object first, then insert a connector from it."));
+            return;
+        }
+        _route.SlideCanvas.BeginConnectorFrom(source.Id);
+        PublishOriginalPresentSource(() => _route.SetStatus("Connector: click the target object. Escape cancels."));
+    });
+
+    private void OnConnectorTargetRequested(Guid fromElementId, Guid toElementId) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null) return;
+        _editor.AddConnector(_editor.Selection.SlideId, fromElementId, toElementId);
+        PublishOriginalPresentSource(() => _route.SetStatus("Connector inserted between the selected objects."));
+    });
+
+    private void OnBringForwardRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() => _editor?.BringForward());
+    private void OnSendBackwardRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() => _editor?.SendBackward());
+
+    // s8.B.c.i.5 Edit commands directed at the current object selection.
+    private void OnCutRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null) return;
+        _objectClipboard = _editor.CopySelection();
+        if (_objectClipboard.Length > 0) _editor.RemoveSelectedElements();
+    });
+
+    private void OnDuplicateObjectRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null) return;
+        var clipboard = _editor.CopySelection();
+        if (clipboard.Length > 0) _editor.Paste(clipboard);
+    });
+
+    private void OnSelectAllObjectsRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null) return;
+        _editor.SelectElements(_editor.SelectedSlide.Elements.Select(element => element.Id));
+    });
+
+    private void OnUnderlineRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
+    {
+        ToggleSelectedTextStyle("underline");
+    });
+
+    // s8.B.c.i.5 Skip in presentation: the slide stays in the editor and in
+    // exports; playback omits it from sequential navigation.
+    private void OnSkipSlideRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
+    {
+        var slide = CurrentSlide;
+        if (slide is null || _editor is null) return;
+        _editor.SetSlideHidden(slide.Id, !slide.Hidden);
+    });
+
+    private void OnSlidesSelectionChanged(IReadOnlyList<int> indices) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null || Document is null || indices.Count == 0) return;
+        var valid = indices.Where(index => index >= 0 && index < Document.Slides.Count).ToArray();
+        if (valid.Length == 0) return;
+        _editor.SelectSlides(valid.Select(index => Document.Slides[index].Id));
+    });
+
+    private void OnSlidesReorderRequested(IReadOnlyList<int> indices, int targetIndex) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null || Document is null || indices.Count == 0) return;
+        var ids = indices.Where(index => index >= 0 && index < Document.Slides.Count)
+            .Select(index => Document.Slides[index].Id).ToArray();
+        if (ids.Length == 0 || ids.Length == Document.Slides.Count) return;
+        _editor.MoveSlides(ids, Math.Clamp(targetIndex, 0, Document.Slides.Count - 1));
+    });
+
+    // s8.B.c.ii.7 precise inspector values arrive in inches; the editor
+    // stores fractions of the slide size.
+    private void OnPreciseGeometryRequested(double? xInches, double? yInches, double? widthInches, double? heightInches, double? rotationDegrees) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null || Document is null) return;
+        var size = Document.SlideSize;
+        _editor.SetSelectionGeometry(
+            xInches is { } x ? x / size.WidthInches : null,
+            yInches is { } y ? y / size.HeightInches : null,
+            widthInches is { } w ? w / size.WidthInches : null,
+            heightInches is { } h ? h / size.HeightInches : null,
+            rotationDegrees);
+    });
+
+    private void OnPreciseOpacityRequested(double opacity) => RunOriginalPresentEvent(() => _editor?.SetSelectedOpacity(opacity));
+
+
+    // s8.B.c.iii.3: gallery choice arms canvas placement; the canvas click/
+    // drag then commits one editable shape at the captured bounds.
+    private void OnShapePresetRequested(string presetId) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null) return;
+        _route.SlideCanvas.BeginShapeInsertion(presetId, DocumentShapePresets.Create(presetId));
+        PublishOriginalPresentSource(() => _route.SetStatus("Click or drag on the slide to place the shape; Escape cancels."));
+    });
+
+    private void OnShapeInsertionRequested(string presetId, double x, double y, double width, double height) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null) return;
+        _editor.AddShapeAt(_editor.Selection.SlideId, presetId, x, y, width, height);
+        PublishOriginalPresentSource(() => _bus.Fire("Present.Object.Added"));
+    });
+
+    private void OnElementVisibilityRequested(Guid elementId, bool visible) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null) return;
+        _editor.SetElementVisible(_editor.Selection.SlideId, elementId, visible);
+    });
+
+    private void OnElementLockRequested(Guid elementId, bool locked) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null) return;
+        _editor.SetElementLocked(_editor.Selection.SlideId, elementId, locked);
+    });
 
     private void OnMoveObjectLeftRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
     {
@@ -392,10 +740,11 @@ public sealed partial class PresentPage
         RenderCurrent();
     });
 
-    private void OnCanvasMoveSelectionRequested(double deltaX, double deltaY) => RunOriginalPresentEvent(() =>
+    private void OnCanvasMoveSelectionRequested(double deltaX, double deltaY, bool bypassSnap) => RunOriginalPresentEvent(() =>
     {
         if (_editor is null) return;
-        _editor.MoveSelection(deltaX, deltaY, snap: true);
+        // ii.6: Alt temporarily bypasses snapping.
+        _editor.MoveSelection(deltaX, deltaY, snap: !bypassSnap);
     });
 
     private void OnCanvasTransformSelectionRequested(double deltaX, double deltaY, double deltaWidth, double deltaHeight, double deltaRotation) => RunOriginalPresentEvent(() =>
@@ -500,6 +849,8 @@ public sealed partial class PresentPage
         if (_editor is not null) _editor.Changed -= OnEditorChanged;
         _route.ImportRequested -= OnImportRequested;
         _route.PresentRequested -= OnPresentRequested;
+        _route.PresentFromBeginningRequested -= OnPresentFromBeginningRequested;
+        _route.PresentLastSavedRequested -= OnPresentLastSavedRequested;
         _route.UndoRequested -= OnUndoRequested;
         _route.RedoRequested -= OnRedoRequested;
         _route.DuplicateSlideRequested -= OnDuplicateSlideRequested;
@@ -516,6 +867,21 @@ public sealed partial class PresentPage
         _route.RotateLeftRequested -= OnRotateLeftRequested; _route.RotateRightRequested -= OnRotateRightRequested;
         _route.AlignLeftRequested -= OnAlignLeftRequested; _route.AlignCenterRequested -= OnAlignCenterRequested;
         _route.AlignTopRequested -= OnAlignTopRequested; _route.AlignMiddleRequested -= OnAlignMiddleRequested;
+        _route.BringForwardRequested -= OnBringForwardRequested; _route.SendBackwardRequested -= OnSendBackwardRequested;
+        _route.CutRequested -= OnCutRequested; _route.DuplicateObjectRequested -= OnDuplicateObjectRequested;
+        _route.SelectAllObjectsRequested -= OnSelectAllObjectsRequested; _route.UnderlineRequested -= OnUnderlineRequested;
+        _route.SkipSlideRequested -= OnSkipSlideRequested; _route.SaveCopyRequested -= OnSaveCopyRequested;
+        _route.VersionHistoryRequested -= OnVersionHistoryRequested;
+        _route.SlidesSelectionChanged -= OnSlidesSelectionChanged; _route.SlidesReorderRequested -= OnSlidesReorderRequested;
+        _route.PreciseGeometryRequested -= OnPreciseGeometryRequested; _route.PreciseOpacityRequested -= OnPreciseOpacityRequested;
+        _route.ShapePresetRequested -= OnShapePresetRequested; _route.ElementVisibilityRequested -= OnElementVisibilityRequested;
+        _route.ElementLockRequested -= OnElementLockRequested; _route.SlideCanvas.ShapeInsertionRequested -= OnShapeInsertionRequested;
+        _route.ViewStateChanged -= OnViewStateChanged;
+        _route.ConnectorModeRequested -= OnConnectorModeRequested;
+        _route.EquationInsertRequested -= OnEquationInsertRequested;
+        _route.AutoFitRequested -= OnAutoFitRequested;
+        _route.OverflowActionRequested -= OnOverflowActionRequested;
+        _route.SlideCanvas.ConnectorTargetRequested -= OnConnectorTargetRequested;
         _route.SlideSelected -= OnSlideSelected; _route.SlideReorderRequested -= OnSlideReorderRequested; _route.ObjectSelectionToggled -= OnObjectSelectionToggled;
         _route.CanvasSelectionRequested -= OnCanvasSelectionRequested;
         _route.CanvasSelectionSetRequested -= OnCanvasSelectionSetRequested;

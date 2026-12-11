@@ -7,5 +7,9 @@
     <ProjectReference Include="../HavenOS.Flow.csproj" />
     <ProjectReference Include="../../Files/NativeHost/HavenOS.Files.NativeHost.csproj" />
     <ProjectReference Include="../../Home/NativeUI/HavenOS.Home.NativeUI.csproj" />
+    <ProjectReference Include="../../../framework/CUI/Runtime/CakeOS.Cui.Runtime.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="UI\FlowWorkspace.cui" LogicalName="HavenOS.Apps.Flow.UI.FlowWorkspace.cui" />
   </ItemGroup>
 </Project>

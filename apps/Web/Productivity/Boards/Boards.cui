@@ -305,6 +305,12 @@
                         <Text Text="Create a board" />
                       </Container>
                     </Button>
+                    <Text text="Templates" font-size="18" font-weight="SemiBold" margin="0,20,0,0" />
+                    <Container Type="Wrap" CellGap="8">
+                      <Button content="Lesson notes" action="CreateLessonTemplate" accessible-name="Create a board from the Lesson notes template" padding="14,8" />
+                      <Button content="Project plan" action="CreateProjectTemplate" accessible-name="Create a board from the Project plan template" padding="14,8" />
+                      <Button content="Meeting notes" action="CreateMeetingTemplate" accessible-name="Create a board from the Meeting notes template" padding="14,8" />
+                    </Container>
                     <Text text="Recent boards" font-size="18" font-weight="SemiBold" margin="0,20,0,0" />
                     <If condition="{Binding NoBoards}">
                       <Text text="Your boards will appear here as you create them." text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" />
@@ -383,6 +389,12 @@
                         </Container>
                       </Button>
                       <Button content="Refresh" action="Refresh" />
+                      <Input accessible-name="Board transfer JSON" Type="Text" Value="{Binding TransferText, mode=TwoWay}" PlaceholderText="Board JSON transfer text" />
+                      <Container Type="Wrap" CellGap="6">
+                        <Button content="Export JSON" action="ExportBoardJson" />
+                        <Button content="Export HTML" action="ExportBoardHtml" />
+                        <Button content="Import JSON" action="ImportBoardJson" />
+                      </Container>
                       <Repeat Source="{Binding Notebooks}" As="savedNotebook" Key="{Binding savedNotebook.Id}">
                         <Button content="{Binding savedNotebook.Title}" action="OpenSavedNotebook" horizontal-content-alignment="Left" />
                       </Repeat>
@@ -391,10 +403,29 @@
                   <If condition="{Binding ShowPageTree}">
                     <Container Type="Vertical Stack" CellGap="6">
                       <Input accessible-name="Board name" margin="0,2,0,12" Type="Text" Value="{Binding BoardTitle, mode=TwoWay}" Interactive="{Binding CanEditPage}" />
+                      <Container Type="Wrap" CellGap="6">
+                        <Button content="Save" action="Save" Interactive="{Binding CanSave}" />
+                        <Button content="Save a copy" action="SaveAsCopy" Interactive="{Binding CanSaveAsCopy}" />
+                        <Button content="Save as…" action="SaveAs" Interactive="{Binding CanSaveAs}" />
+                        <Button content="Version history" action="ToggleHistory" />
+                      </Container>
+                      <Button content="Board Expert" action="ToggleBoardExpert" horizontal-content-alignment="Left" />
+                      <If condition="{Binding ShowBoardExpert}">
+                        <Text text="{Binding BoardExpertDetail}" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" />
+                      </If>
+                      <Button content="Document tools" action="ToggleDocumentTools" horizontal-content-alignment="Left" />
+                      <If condition="{Binding ShowDocumentTools}">
+                        <Text text="{Binding DocumentToolsDetail}" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" />
+                      </If>
+                      <Button content="Board settings" action="ToggleBoardSettings" horizontal-content-alignment="Left" />
+                      <If condition="{Binding ShowBoardSettings}">
+                        <Text text="{Binding BoardSettingsDetail}" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" />
+                      </If>
+                      <Input accessible-name="Search pages" Type="Text" Value="{Binding PageSearch, mode=TwoWay}" PlaceholderText="Search pages" />
                       <Text text="Pages" foreground="{Resource CuiTextSoftBrush}" margin="4,0,0,8" />
                       <Container id="boards-page-tree" Type="Vertical Stack" CellGap="2" accessible-name="Pages and subpages">
                         <Repeat Source="{Binding PageRows}" As="page" Key="{Binding page.Id}">
-                          <Container Type="Grid" ColumnSizes="24 1fr" margin="{Binding page.Indent}">
+                          <Container Type="Grid" ColumnSizes="24 1fr Auto" margin="{Binding page.Indent}">
                             <If condition="{Binding page.HasChildren}">
                               <Button action="TogglePageChildren" accessible-name="{Binding page.DisclosureName}" width="24" padding="4" vertical-content-alignment="Center">
                                 <Image Source="{Binding page.DisclosureIcon}" Width="12" Height="12" />
@@ -411,6 +442,10 @@
                                 </Else>
                               </Container>
                             </Button>
+                            <Container Type="Horizontal Stack" Column="2" CellGap="2">
+                              <Button action="DuplicatePage" accessible-name="Duplicate this page" content="Duplicate" padding="4" />
+                              <Button action="CopyPageLink" accessible-name="Copy link to this page" content="Link" padding="4" />
+                            </Container>
                           </Container>
                         </Repeat>
                       </Container>
@@ -428,6 +463,8 @@
                           <Button action="MovePageUp" Type="Menu Item" Content="Move up among siblings" Interactive="{Binding CanMovePageUp}" />
                           <Button action="MovePageDown" Type="Menu Item" Content="Move down among siblings" Interactive="{Binding CanMovePageDown}" />
                           <Button action="DeletePage" Type="Menu Item" Content="Move page to Trash" Interactive="{Binding CanDeletePage}" />
+                          <Button action="DuplicatePage" Type="Menu Item" Content="Duplicate page" />
+                          <Button action="CopyPageLink" Type="Menu Item" Content="Copy page link" />
                           <Button action="AddSection" Type="Menu Item" Content="New section" />
                         </Button>
                       </Container>

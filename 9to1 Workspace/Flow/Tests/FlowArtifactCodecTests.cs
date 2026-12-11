@@ -411,6 +411,105 @@ public sealed class FlowArtifactCodecTests
         Assert.Equal(originalHash, SHA256.HashData(bytes));
     }
 
+
+    [Fact]
+    public void Artifact_block_transforms_insert_move_and_duplicate_preserve_identity_and_roundtrip()
+    {
+        var blank = FlowArtifact.CreateBlank("Blocks");
+        var firstId = blank.Content.Objects[0].ObjectId;
+        var inserted = blank.WithInsertedParagraph(firstId, "Inserted para");
+        Assert.Equal(2, inserted.Content.Objects.Count);
+        Assert.Equal(firstId, inserted.Content.Objects[0].ObjectId);
+        Assert.Equal("Inserted para", HomeNotesSharedObjects.Read(inserted.Content.Objects[1]).PlainText);
+        Assert.NotEqual(blank.RevisionId, inserted.RevisionId);
+
+        var moved = inserted.WithMovedObject(inserted.Content.Objects[1].ObjectId, 0);
+        Assert.Equal("Inserted para", HomeNotesSharedObjects.Read(moved.Content.Objects[0]).PlainText);
+        Assert.Equal(inserted.Content.Objects[1].ObjectId, moved.Content.Objects[0].ObjectId);
+
+        var duplicated = moved.WithDuplicatedObject(moved.Content.Objects[0].ObjectId);
+        Assert.Equal(3, duplicated.Content.Objects.Count);
+        var originalRun = Assert.Single(HomeNotesSharedObjects.Read(duplicated.Content.Objects[0]).Runs);
+        var copyRun = Assert.Single(HomeNotesSharedObjects.Read(duplicated.Content.Objects[1]).Runs);
+        Assert.NotEqual(originalRun.Id, copyRun.Id);
+        Assert.Equal("Inserted para", copyRun.Text);
+        Assert.NotEqual(duplicated.Content.Objects[0].ObjectId, duplicated.Content.Objects[1].ObjectId);
+
+        // Transformed artifacts still round-trip through the strict codec.
+        var bytes = FlowArtifactCodec.Serialize(duplicated, FixtureBudget);
+        var restored = FlowArtifactCodec.Deserialize(bytes, FixtureBudget);
+        Assert.Equal(3, restored.Content.Objects.Count);
+        Assert.Equal("Inserted para", HomeNotesSharedObjects.Read(restored.Content.Objects[1]).PlainText);
+    }
+
+
+    [Fact]
+    public void Artifact_source_placement_insert_and_policy_roundtrip()
+    {
+        var blank = FlowArtifact.CreateBlank("Placements");
+        var source = HomeNotesSharedObjects.Project(new NotesBlock
+        {
+            Kind = NotesBlockKind.Paragraph, StyleId = string.Empty, PlainText = "Source section",
+            Runs = [new NotesTextRun { Text = "Source section" }]
+        });
+        var placed = blank.WithInsertedObject(source, blank.Content.Objects[0].ObjectId)
+            .WithPlacement(source.ObjectId, live: false, widthMode: "Full width", spaceBefore: 8, spaceAfter: 4);
+        Assert.Equal(2, placed.Content.Objects.Count);
+        Assert.Equal("Pinned", placed.PlacementPolicy(source.ObjectId));
+        var live = placed.WithPlacement(source.ObjectId, live: true);
+        Assert.Equal("Live", live.PlacementPolicy(source.ObjectId));
+        // Placement policy lives on the placement, not the canonical source object.
+        Assert.False(source.Extensions?.ContainsKey("flow.placement") ?? false);
+        var bytes = FlowArtifactCodec.Serialize(live, FixtureBudget);
+        var restored = FlowArtifactCodec.Deserialize(bytes, FixtureBudget);
+        Assert.Equal("Live", restored.PlacementPolicy(source.ObjectId));
+    }
+
+
+    [Fact]
+    public void Artifact_replaced_objects_preserve_placement_stamp()
+    {
+        var blank = FlowArtifact.CreateBlank("Refresh");
+        var source = HomeNotesSharedObjects.Project(new NotesBlock
+        {
+            Kind = NotesBlockKind.Paragraph, StyleId = string.Empty, PlainText = "Old source",
+            Runs = [new NotesTextRun { Text = "Old source" }]
+        });
+        var placed = blank.WithInsertedObject(source, blank.Content.Objects[0].ObjectId)
+            .WithPlacement(source.ObjectId, live: true);
+        var freshBlock = HomeNotesSharedObjects.Read(placed.Content.Objects[1]);
+        freshBlock.PlainText = "New source";
+        var fresh = HomeNotesSharedObjects.Project(freshBlock) with { ObjectId = source.ObjectId };
+        var refreshed = placed.WithReplacedObjects([fresh]);
+        Assert.Equal("Live", refreshed.PlacementPolicy(source.ObjectId));
+        Assert.Equal("New source", HomeNotesSharedObjects.Read(refreshed.Content.Objects[1]).PlainText);
+    }
+
+
+    [Fact]
+    public void Artifact_caption_and_source_replacement_preserve_placement_policy()
+    {
+        var blank = FlowArtifact.CreateBlank("Captions");
+        var source = HomeNotesSharedObjects.Project(new NotesBlock
+        {
+            Kind = NotesBlockKind.Paragraph, StyleId = string.Empty, PlainText = "Original source",
+            Runs = [new NotesTextRun { Text = "Original source" }]
+        });
+        var placed = blank.WithInsertedObject(source, blank.Content.Objects[0].ObjectId)
+            .WithPlacement(source.ObjectId, live: true)
+            .WithCaption(source.ObjectId, "Figure 1: original");
+        Assert.Equal("Figure 1: original", placed.CaptionOf(source.ObjectId));
+        var fresh = HomeNotesSharedObjects.Project(new NotesBlock
+        {
+            Kind = NotesBlockKind.Paragraph, StyleId = string.Empty, PlainText = "Replacement source",
+            Runs = [new NotesTextRun { Text = "Replacement source" }]
+        });
+        var changed = placed.WithSourceReplacement(source.ObjectId, fresh);
+        Assert.Equal("Live", changed.PlacementPolicy(fresh.ObjectId));
+        Assert.Equal("Replacement source", HomeNotesSharedObjects.Read(changed.Content.Objects[1]).PlainText);
+        Assert.Equal(placed.Content.Objects[0].ObjectId, changed.Content.Objects[0].ObjectId);
+    }
+
     private static FlowArtifact RichFlow()
     {
         var block = new NotesBlock

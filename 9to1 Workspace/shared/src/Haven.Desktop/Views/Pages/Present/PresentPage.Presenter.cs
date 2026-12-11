@@ -1,3 +1,5 @@
+using Haven.Core;
+
 namespace Haven.Desktop.Views.Pages.Present;
 
 public sealed partial class PresentPage
@@ -8,6 +10,10 @@ public sealed partial class PresentPage
         _route.PlaybackPreviousRequested += OnPresenterPreviousRequested;
         _route.PlaybackAdvanceRequested += OnPresenterAdvanceRequested;
         _route.PlaybackExitRequested += OnPresenterExitRequested;
+        _route.PlaybackPauseRequested += OnPresenterPauseRequested;
+        _route.PlaybackGoToRequested += OnPresenterGoToRequested;
+        _route.PresenterClearInkRequested += OnPresenterClearInkRequested;
+        _route.PresenterSaveInkRequested += OnPresenterSaveInkRequested;
     }
 
     private void DisposePresenterPlayback()
@@ -16,12 +22,33 @@ public sealed partial class PresentPage
         _route.PlaybackPreviousRequested -= OnPresenterPreviousRequested;
         _route.PlaybackAdvanceRequested -= OnPresenterAdvanceRequested;
         _route.PlaybackExitRequested -= OnPresenterExitRequested;
+        _route.PlaybackPauseRequested -= OnPresenterPauseRequested;
+        _route.PlaybackGoToRequested -= OnPresenterGoToRequested;
+        _route.PresenterClearInkRequested -= OnPresenterClearInkRequested;
+        _route.PresenterSaveInkRequested -= OnPresenterSaveInkRequested;
     }
 
-    private void OnPresenterStarted(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
+    // s8.B.c.vi.5: Pause freezes timed progression and the elapsed clock;
+    // manual navigation stays available and Resume continues retained state.
+    private void OnPresenterPauseRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
     {
         if (_playback is null || Document is null) return;
+        _playback.TogglePaused();
         PublishOriginalPresentSource(() => _route.SetPresenterFrame(Document, _playback.Frame));
+    });
+
+    private void OnPresenterGoToRequested(Guid slideId) => RunOriginalPresentEvent(() =>
+    {
+        if (_playback is null || Document is null) return;
+        if (_playback.GoToSlide(slideId)) PublishOriginalPresentSource(() => _route.SetPresenterFrame(Document, _playback.Frame));
+    });
+
+    private void OnPresenterStarted(object? sender, EventArgs e) => ShowPresenterFrame();
+
+    internal void ShowPresenterFrame(PresentDocument? source = null) => RunOriginalPresentEvent(() =>
+    {
+        if (_playback is null || Document is null) return;
+        PublishOriginalPresentSource(() => _route.SetPresenterFrame(source ?? Document, _playback.Frame));
     });
 
     private void OnPresenterAdvanceRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
@@ -40,6 +67,70 @@ public sealed partial class PresentPage
     {
         if (_playback is null || Document is null) return;
         if (PreviousPlayback()) PublishOriginalPresentSource(() => _route.SetPresenterFrame(Document, _playback.Frame));
+    });
+
+
+    private void OnPresenterClearInkRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
+    {
+        if (_playback is null) return;
+        PublishOriginalPresentSource(() =>
+        {
+            _route.PresenterCanvas.ClearSessionInk(_playback.CurrentSlide.Id);
+            _route.SetStatus("Cleared live ink on the current slide.");
+        });
+    });
+
+    // vi.4: session ink saved to the slide becomes editable vector strokes
+    // (one undoable shape per stroke at its captured bounds).
+    private void OnPresenterSaveInkRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null || _playback is null) return;
+        var slideId = _playback.CurrentSlide.Id;
+        var strokes = _route.PresenterCanvas.SessionInkFor(slideId);
+        if (strokes.Count == 0)
+        {
+            PublishOriginalPresentSource(() => _route.SetStatus("No live ink on this slide to save. Choose Live ink and draw first."));
+            return;
+        }
+        foreach (var stroke in strokes)
+        {
+            if (stroke.Count < 2) continue;
+            var minX = stroke.Min(point => point.X);
+            var minY = stroke.Min(point => point.Y);
+            var width = Math.Max(.01, stroke.Max(point => point.X) - minX);
+            var height = Math.Max(.01, stroke.Max(point => point.Y) - minY);
+            var shape = new DocumentVectorShape
+            {
+                Name = "Presenter ink",
+                ViewBox = new DocumentVectorViewBox { Width = 100, Height = 100 },
+                Paths =
+                [
+                    new DocumentVectorPath
+                    {
+                        Fill = new DocumentVectorFill { Kind = DocumentVectorFillKind.None },
+                        Stroke = new DocumentVectorStroke { Enabled = true, Color = "#FF4F7CAC", Width = 2.5 },
+                        Subpaths =
+                        [
+                            new DocumentVectorSubpath
+                            {
+                                Nodes = stroke.Select(point => new DocumentVectorNode
+                                {
+                                    X = (point.X - minX) / width * 100,
+                                    Y = (point.Y - minY) / height * 100
+                                }).ToList()
+                            }
+                        ]
+                    }
+                ]
+            };
+            _editor.AddCustomShape(slideId, shape);
+            _editor.SetSelectionGeometry(x: minX, y: minY, width: width, height: height);
+        }
+        PublishOriginalPresentSource(() =>
+        {
+            _route.PresenterCanvas.ClearSessionInk(slideId);
+            _route.SetStatus($"Saved {strokes.Count} live ink stroke(s) to this slide as editable objects.");
+        });
     });
 
     private void OnPresenterExitRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>

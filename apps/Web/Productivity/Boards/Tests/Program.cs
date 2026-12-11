@@ -120,7 +120,7 @@ else if (args[0] == "warnings")
         "warning acknowledgement does not create duplicate canonical documents or a second commit");
     await warningCore.AddSectionAsync("Further actual change");
     reported.Warning = null; reported.HistoryComplete = true;
-    Check((await warningCore.SaveAsync()).Succeeded && warningCore.Status == "Saved" && warningCore.DurableRevision == 2,
+    Check((await warningCore.SaveAsync()).Succeeded && warningCore.Status == "Saved locally" && warningCore.DurableRevision == 2,
         "next clean genuine receipt clears prior warning rather than permanently reporting stale failure");
     await warningCore.CloseAsync(); await warningCore.DisposeAsync();
 }

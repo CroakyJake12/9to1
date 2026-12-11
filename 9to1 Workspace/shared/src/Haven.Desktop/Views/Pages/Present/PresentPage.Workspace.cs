@@ -24,6 +24,8 @@ public sealed partial class PresentPage
         _route.TableDataRequested += OnTableDataRequested;
         _route.ChartTypeRequested += OnChartTypeRequested;
         _route.ChartDataRequested += OnChartDataRequested;
+        _route.ChartSourceRequested += OnChartSourceRequested;
+        _route.ExportWithScopeRequested += OnExportWithScopeRequested;
         _route.DistributeHorizontalRequested += OnDistributeHorizontalRequested;
         _route.DistributeVerticalRequested += OnDistributeVerticalRequested;
         _route.AiEditRequested += OnAiEditRequested;
@@ -294,6 +296,49 @@ public sealed partial class PresentPage
         PublishOriginalPresentSource(() => _route.SetStatus($"Updated {rowCount} × {columnCount} table cells."));
     });
 
+
+    private void OnChartSourceRequested(string workbookId, string title, string sheet, string range, bool live, long? revision) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null) return;
+        var chart = _editor.SelectedElements.FirstOrDefault(element => element.Kind == PresentElementKind.Chart);
+        if (chart is null)
+        {
+            PublishOriginalPresentSource(() => _route.SetStatus("Select a chart before applying a Data source."));
+            return;
+        }
+        _editor.SetChartSource(_editor.Selection.SlideId, chart.Id, workbookId, title, sheet, range,
+            live ? PresentChartRevisionPolicy.Live : PresentChartRevisionPolicy.Pinned, revision);
+        PublishOriginalPresentSource(() => _route.SetStatus(string.IsNullOrWhiteSpace(workbookId)
+            ? "Chart Data source cleared; chart uses its local data."
+            : $"Chart linked to Data \u00b7 {sheet} {range} \u00b7 {(live ? "Live (follow latest acknowledged revision)" : "Pinned")}. Refresh rows from Data to update pinned data."));
+    });
+
+    private void OnExportWithScopeRequested(string scope, int fromSlide, int toSlide, bool includeNotes) => RunOriginalPresentEvent(() =>
+    {
+        if (Document is null) return;
+        IReadOnlyList<Guid>? slideIds = scope switch
+        {
+            "Selected" => CurrentSlide is { } current ? [current.Id] : null,
+            "Range" => ResolveExportRange(fromSlide, toSlide),
+            _ => null
+        };
+        if (scope == "Range" && slideIds is null)
+        {
+            PublishOriginalPresentSource(() => _route.SetStatus(
+                $"Export range {fromSlide}\u2013{toSlide} is invalid for {Document.Slides.Count} slide(s); nothing was exported."));
+            return;
+        }
+        _exportSlideIds = slideIds;
+        _exportIncludeNotes = includeNotes;
+        ObserveOriginalPresentEvent(async () => await RunBusyAsync(PickExportAsync, "export this presentation"));
+    });
+
+    private IReadOnlyList<Guid>? ResolveExportRange(int fromSlide, int toSlide)
+    {
+        if (Document is null || fromSlide < 1 || toSlide < fromSlide || toSlide > Document.Slides.Count) return null;
+        return Document.Slides.Skip(fromSlide - 1).Take(toSlide - fromSlide + 1).Select(slide => slide.Id).ToArray();
+    }
+
     private void OnChartTypeRequested(PresentChartType type) => RunOriginalPresentEvent(() =>
     {
         if (_editor?.SelectedElements is not { Count: 1 } selected || selected[0].Kind != PresentElementKind.Chart) return;
@@ -344,6 +389,7 @@ public sealed partial class PresentPage
         _route.ReturnToLibraryRequested -= OnReturnToLibraryRequested; _route.AiCreateRequested -= OnAiCreateRequested; _route.AiEditRequested -= OnAiEditRequested;
         _route.AddImageRequested -= OnAddImageRequested; _route.AddMediaRequested -= OnAddMediaRequested; _route.AddTableRequested -= OnAddTableRequested; _route.AddChartRequested -= OnAddChartRequested;
         _route.InlineTextChanged -= OnInlineTextChanged; _route.TableSizeRequested -= OnTableSizeRequested; _route.TableDataRequested -= OnTableDataRequested; _route.ChartTypeRequested -= OnChartTypeRequested; _route.ChartDataRequested -= OnChartDataRequested;
+        _route.ChartSourceRequested -= OnChartSourceRequested; _route.ExportWithScopeRequested -= OnExportWithScopeRequested;
         _route.DistributeHorizontalRequested -= OnDistributeHorizontalRequested; _route.DistributeVerticalRequested -= OnDistributeVerticalRequested;
         _route.ShapeFillRequested -= OnShapeFillRequested; _route.ShapeStrokeRequested -= OnShapeStrokeRequested; _route.ShapeStrokeWidthRequested -= OnShapeStrokeWidthRequested;
     }

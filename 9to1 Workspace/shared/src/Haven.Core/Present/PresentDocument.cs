@@ -15,7 +15,8 @@ public enum PresentElementKind
     Group = 5,
     Table = 6,
     Chart = 7,
-    SharedObject = 8
+    SharedObject = 8,
+    Connector = 9
 }
 
 public sealed class PresentDocument
@@ -32,6 +33,15 @@ public sealed class PresentDocument
     public PresentSlideSize SlideSize { get; set; } = PresentSlideSize.Widescreen();
     public PresentTheme Theme { get; set; } = new();
     public List<PresentLayoutDefinition> Layouts { get; set; } = [];
+    /// <summary>Unified Actions graph (s8.B.c.v); empty in older files.</summary>
+    public PresentActionGraph Actions { get; set; } = new();
+    /// <summary>Masters (s8.B.c.ii.4); empty in older files until Normalize
+    /// assigns the default master to every layout.</summary>
+    public List<PresentMasterDefinition> Masters { get; set; } = [];
+    /// <summary>Variant branches (s8.B.c.vii); empty in older files until
+    /// Normalize creates the Main branch from the working slides.</summary>
+    public List<PresentVariantBranch> Variants { get; set; } = [];
+    public Guid ActiveVariantId { get; set; }
     public List<PresentSection> Sections { get; set; } = [];
     public List<PresentSlide> Slides { get; set; } = [];
     /// <summary>Last eligible selected slide, restored on reopen (s8.B.c.i.9). Personal viewport state, not authored content.</summary>
@@ -65,8 +75,11 @@ public sealed class PresentDocument
         SlideSize ??= PresentSlideSize.Widescreen();
         Theme ??= new PresentTheme();
         Layouts ??= [];
+        Masters ??= [];
+        Variants ??= [];
         Sections ??= [];
         Slides ??= [];
+        Actions ??= new PresentActionGraph();
         Recovery ??= new PresentRecoveryState();
         Metadata ??= new Dictionary<string, string>(StringComparer.Ordinal);
         SlideSize.Normalize();
@@ -78,7 +91,46 @@ public sealed class PresentDocument
             Layouts.Add(PresentLayoutDefinition.CreateBlank());
         }
         foreach (var layout in Layouts) layout?.Normalize();
+        Actions.Normalize();
+        foreach (var master in Masters) master?.Normalize();
+        DeduplicateIdentities(Masters, master => master!.Id, (master, id) => master!.Id = id, "9to1-present-master");
+        if (Masters.Count == 0)
+        {
+            var seedLayout = Layouts.FirstOrDefault(layout => layout is not null);
+            var mainMaster = new PresentMasterDefinition
+            {
+                Name = "Main master",
+                Placeholders = seedLayout?.Placeholders.Select(placeholder => new PresentLayoutPlaceholder
+                {
+                    Kind = placeholder.Kind, Role = placeholder.Role,
+                    X = placeholder.X, Y = placeholder.Y, Width = placeholder.Width, Height = placeholder.Height
+                }).ToList() ?? []
+            };
+            Masters.Add(mainMaster);
+        }
+        var masterIds = Masters.Where(master => master is not null).Select(master => master.Id).ToHashSet();
+        var fallbackMaster = Masters.First(master => master is not null).Id;
+        foreach (var layout in Layouts)
+        {
+            if (layout is null) continue;
+            if (layout.MasterId is not { } masterId || !masterIds.Contains(masterId))
+                layout.MasterId = fallbackMaster;
+        }
         foreach (var section in Sections) section?.Normalize();
+        foreach (var variant in Variants) variant?.Normalize();
+        DeduplicateIdentities(Variants, variant => variant!.Id, (variant, id) => variant!.Id = id, "9to1-present-variant");
+        if (Variants.Count == 0)
+        {
+            Variants.Add(new PresentVariantBranch
+            {
+                Name = "Main",
+                BaseRevision = Version,
+                Slides = CloneSlidesForNormalize(Slides),
+                BaseSlides = CloneSlidesForNormalize(Slides)
+            });
+        }
+        if (ActiveVariantId == Guid.Empty || Variants.All(variant => variant.Id != ActiveVariantId))
+            ActiveVariantId = Variants.First(variant => variant is not null).Id;
         // Stable identities (s8.B.c.i.9): the first occurrence of an identity
         // keeps it, so existing references stay attached to that item; later
         // duplicates get a deterministic replacement, stable across reopens
@@ -150,7 +202,12 @@ public sealed class PresentDocument
             LastSelectedSlideId = null;
     }
 
-    private static void DeduplicateIdentities<T>(
+        private static List<PresentSlide> CloneSlidesForNormalize(List<PresentSlide> slides) =>
+        JsonSerializer.Deserialize<List<PresentSlide>>(
+            JsonSerializer.Serialize(slides, new JsonSerializerOptions(JsonSerializerDefaults.Web)),
+            new JsonSerializerOptions(JsonSerializerDefaults.Web)) ?? [];
+
+private static void DeduplicateIdentities<T>(
         IEnumerable<T?> items, Func<T?, Guid> getId, Action<T?, Guid> setId, string purpose)
     {
         var seen = new HashSet<Guid>();
@@ -341,7 +398,18 @@ public sealed class PresentElement
     public double RotationDegrees { get; set; }
     public double Opacity { get; set; } = 1;
     public bool Visible { get; set; } = true;
+    /// <summary>ii.9 explicit Auto-fit setting for text overflow.</summary>
+    public bool AutoFit { get; set; }
+    public List<PresentTextRunData> TextRuns { get; set; } = [];
     public bool Locked { get; set; }
+    // Connector endpoints (Kind == Connector): live target ids plus the last
+    // known endpoint fractions used when a target was deleted (iii.3).
+    public Guid? ConnectorFromId { get; set; }
+    public Guid? ConnectorToId { get; set; }
+    public double ConnectorFromX { get; set; }
+    public double ConnectorFromY { get; set; }
+    public double ConnectorToX { get; set; }
+    public double ConnectorToY { get; set; }
     public string Text { get; set; } = string.Empty;
     public string AssetId { get; set; } = string.Empty;
     public string AlternativeText { get; set; } = string.Empty;
@@ -415,11 +483,20 @@ public sealed class PresentElement
         {
             X = ClampUnit(X); Y = ClampUnit(Y); Width = ClampSize(Width); Height = ClampSize(Height);
         }
+        ConnectorFromX = double.IsFinite(ConnectorFromX) ? Math.Clamp(ConnectorFromX, 0, 1) : 0;
+        ConnectorFromY = double.IsFinite(ConnectorFromY) ? Math.Clamp(ConnectorFromY, 0, 1) : 0;
+        ConnectorToX = double.IsFinite(ConnectorToX) ? Math.Clamp(ConnectorToX, 0, 1) : 0;
+        ConnectorToY = double.IsFinite(ConnectorToY) ? Math.Clamp(ConnectorToY, 0, 1) : 0;
         RotationDegrees = double.IsFinite(RotationDegrees) ? NormalizeDegrees(RotationDegrees) : 0;
         Opacity = double.IsFinite(Opacity) ? Math.Clamp(Opacity, 0, 1) : 1;
         Style.Normalize();
         TextStyle.Normalize();
         Media.Normalize();
+        TextRuns ??= [];
+        foreach (var run in TextRuns) run?.Normalize();
+        TextRuns.RemoveAll(run => run is null || run.Text.Length == 0);
+        if (TextRuns.Count > 0 && !string.Equals(string.Concat(TextRuns.Select(run => run.Text)), Text, StringComparison.Ordinal))
+            TextRuns = [];
     }
 
     private static double ClampUnit(double value) =>

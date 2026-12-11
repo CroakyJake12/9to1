@@ -39,6 +39,8 @@ internal sealed partial class PresentHavenScene
     public event Action<string>? TableDataRequested;
     public event Action<PresentChartType>? ChartTypeRequested;
     public event Action<string>? ChartDataRequested;
+    public event Action<string, string, string, string, bool, long?>? ChartSourceRequested;
+    public event Action<string, int, int, bool>? ExportWithScopeRequested;
     public event EventHandler? DistributeHorizontalRequested;
     public event EventHandler? DistributeVerticalRequested;
     public event EventHandler? AiEditRequested;
@@ -69,6 +71,20 @@ internal sealed partial class PresentHavenScene
     public Input TableColumnsInput { get; private set; } = null!;
     public Input TableDataInput { get; private set; } = null!;
     public Input ChartDataInput { get; private set; } = null!;
+    public Input ChartSourceWorkbookInput { get; private set; } = null!;
+    public Input ChartSourceSheetInput { get; private set; } = null!;
+    public Input ChartSourceRangeInput { get; private set; } = null!;
+    public Input ChartSourceRevisionInput { get; private set; } = null!;
+    public Container ExportPanel { get; private set; } = null!;
+    public Container EquationPanel { get; private set; } = null!;
+    public Input EquationLatexInput { get; private set; } = null!;
+    public Input EquationAltInput { get; private set; } = null!;
+    public Select ExportScopeSelect { get; private set; } = null!;
+    public Input ExportFromInput { get; private set; } = null!;
+    public Input ExportToInput { get; private set; } = null!;
+    public HavenButton ExportNotesToggleButton { get; private set; } = null!;
+    private bool _chartSourceLive;
+    private bool _exportIncludeNotes;
     public Container PlaybackOverlay { get; private set; } = null!;
     public PresentSlideCanvas PlaybackCanvas { get; private set; } = null!;
     public HavenText PlaybackNotes { get; private set; } = null!;
@@ -94,10 +110,45 @@ internal sealed partial class PresentHavenScene
     public Slider ZoomSlider { get; private set; } = null!;
     public Input ZoomPercentInput { get; private set; } = null!;
     private bool _slideRailVisible = true;
+    private bool _narrowLayout;
+    private bool _suppressViewState;
     private bool _inspectorVisible;
     private bool _notesVisible = true;
     private bool _suppressZoomSync;
     private int _notesSlideNumber;
+    public Container StatisticsPanel { get; private set; } = null!;
+    public HavenText StatisticsText { get; private set; } = null!;
+    public HavenButton StatisticsScopeButton { get; private set; } = null!;
+    public HavenButton StatisticsExcludeButton { get; private set; } = null!;
+    public Input StatisticsWpmInput { get; private set; } = null!;
+    public Container HelpPanel { get; private set; } = null!;
+    public HavenText VersionsText { get; private set; } = null!;
+    public Container VersionsPanel { get; private set; } = null!;
+    private string _statisticsScope = "All slides";
+    public Container ActionsPanel { get; private set; } = null!;
+    public HavenText ActionsDiagnosticsText { get; private set; } = null!;
+    public HavenText ActionsPreviewText { get; private set; } = null!;
+    private Container? _actionNodesContainer;
+    private Select? _actionFromSelect;
+    private Select? _actionToSelect;
+    private Select? _actionTargetSlideSelect;
+    private Input? _actionDurationInput;
+    private Guid? _selectedActionNodeId;
+    private Guid[] _actionNodeIds = [];
+    private Guid[] _actionSlideIds = [];
+    public Container VariantsPanel { get; private set; } = null!;
+    private Container? _variantBranchesContainer;
+    private Container? _variantDiffsContainer;
+    private Select? _variantSourceSelect;
+    private Select? _variantTargetSelect;
+    private Input? _variantNameInput;
+    private Guid? _selectedVariantId;
+    private Guid[] _variantIds = [];
+    private PresentVariantComparison? _variantComparison;
+    private readonly HashSet<Guid> _variantIncluded = [];
+    private readonly Dictionary<Guid, PresentMergeResolution> _variantResolutions = [];
+    private bool _statisticsExcludeHidden = true;
+    private double _statisticsWpm = 130;
     private string _positionBase = string.Empty;
     private string _selectionSuffix = string.Empty;
 
@@ -118,7 +169,7 @@ internal sealed partial class PresentHavenScene
         // presentation title and its saving state, primary Present at the right.
         Root.Remove(Header);
         Header.Remove(PositionText);
-        Header.Columns = "Auto Auto 1fr Auto Auto Auto";
+        Header.Columns = "Auto Auto 1fr Auto Auto Auto Auto";
         var appName = new HavenText("Present") { Name = "Present.Header.AppName", Level = TextLevel.H4 };
         appName.SetValue(HavenProperties.Column, 1);
         appName.SetValue(HavenProperties.FontSize, 15d);
@@ -135,6 +186,16 @@ internal sealed partial class PresentHavenScene
         Header.Add(SaveButton);
         PresentButton.Variant = ButtonVariant.Primary;
         Header.Add(PresentButton);
+        HavenButton presentOptions = null!;
+        presentOptions = ActionButton("Present.Header.PresentOptions", "▾", ButtonVariant.Secondary, () => ShowWorkspacePopup(presentOptions, "Present options",
+        [
+            new PopupMenuItem("From beginning", () => PresentFromBeginningRequested?.Invoke(this, EventArgs.Empty)),
+            new PopupMenuItem("From current slide", () => PresentRequested?.Invoke(this, EventArgs.Empty)),
+            new PopupMenuItem("Present last saved revision", () => PresentLastSavedRequested?.Invoke(this, EventArgs.Empty))
+        ]));
+        presentOptions.SetValue(HavenProperties.Column, 6);
+        presentOptions.Accessibility.AccessibleName = "Present options: from beginning, from current slide, or last saved revision";
+        Header.Add(presentOptions);
         EditorChrome = new Container { Name = "Present.EditorChrome", Layout = HavenLayout.Grid, Columns = "1fr", Rows = "64px 36px 44px" };
         EditorChrome.SetValue(HavenProperties.Row, 0);
         EditorChrome.SetValue(HavenProperties.Width, HavenLength.Percent(100));
@@ -431,7 +492,60 @@ internal sealed partial class PresentHavenScene
         ChartDataInput.SetValue(HavenProperties.MinHeight, HavenLength.Px(110));
         StructuredEditor.Add(ChartDataInput);
         StructuredEditor.Add(ActionButton("Present.Chart.ApplyData", "Apply chart data", ButtonVariant.Tertiary, () => ChartDataRequested?.Invoke(ChartDataInput.Text)));
+        ChartSourceWorkbookInput = new Input { Name = "Present.Chart.SourceWorkbook", Placeholder = "Data workbook ID" };
+        ChartSourceWorkbookInput.Accessibility.AccessibleName = "Chart Data source workbook identity";
+        StructuredEditor.Add(ChartSourceWorkbookInput);
+        ChartSourceSheetInput = new Input { Name = "Present.Chart.SourceSheet", Placeholder = "Sheet or table" };
+        ChartSourceSheetInput.Accessibility.AccessibleName = "Chart Data source sheet or table";
+        StructuredEditor.Add(ChartSourceSheetInput);
+        ChartSourceRangeInput = new Input { Name = "Present.Chart.SourceRange", Placeholder = "Range, e.g. A1:B5" };
+        ChartSourceRangeInput.Accessibility.AccessibleName = "Chart Data source range";
+        StructuredEditor.Add(ChartSourceRangeInput);
+        ChartSourceRevisionInput = new Input { Name = "Present.Chart.SourceRevision", Placeholder = "Pinned revision (optional)" };
+        ChartSourceRevisionInput.Accessibility.AccessibleName = "Chart pinned source revision";
+        StructuredEditor.Add(ChartSourceRevisionInput);
+        var chartPolicyRow = new Container { Name = "Present.Chart.SourcePolicy", Layout = HavenLayout.Wrap };
+        chartPolicyRow.SetValue(HavenProperties.Gap, HavenLength.Px(4));
+        var pinnedButton = ActionButton("Present.Chart.SourcePinned", "Pinned", ButtonVariant.Ghost, () =>
+        {
+            _chartSourceLive = false;
+        });
+        var liveButton = ActionButton("Present.Chart.SourceLive", "Live", ButtonVariant.Ghost, () =>
+        {
+            _chartSourceLive = true;
+        });
+        pinnedButton.SetState(HavenElementState.Selected, true);
+        pinnedButton.Invoked += (_, _) => { pinnedButton.SetState(HavenElementState.Selected, true); liveButton.SetState(HavenElementState.Selected, false); };
+        liveButton.Invoked += (_, _) => { liveButton.SetState(HavenElementState.Selected, true); pinnedButton.SetState(HavenElementState.Selected, false); };
+        chartPolicyRow.Add(pinnedButton);
+        chartPolicyRow.Add(liveButton);
+        StructuredEditor.Add(chartPolicyRow);
+        StructuredEditor.Add(ActionButton("Present.Chart.ApplySource", "Apply Data source", ButtonVariant.Tertiary, () =>
+        {
+            long? revision = long.TryParse((ChartSourceRevisionInput.Text ?? string.Empty).Trim(), out var parsed) ? parsed : null;
+            ChartSourceRequested?.Invoke(ChartSourceWorkbookInput.Text ?? string.Empty,
+                ChartSourceWorkbookInput.Text ?? string.Empty,
+                ChartSourceSheetInput.Text ?? string.Empty,
+                ChartSourceRangeInput.Text ?? string.Empty,
+                _chartSourceLive, revision);
+        }));
         CanvasOverlay.Add(StructuredEditor);
+
+        BuildStatisticsPanel();
+        BuildHelpAndVersionsPanels();
+        BuildActionsPanel();
+        BuildVariantsPanel();
+        BuildExportPanel();
+        BuildEquationPanel();
+
+        // The presenter host was built into the legacy EditorHost, which the
+        // Atlas workspace collapses; a Visible child of a Collapsed parent
+        // never renders. Reparent it into the visible stage overlay so the
+        // private presenter surface actually appears over the stage.
+        EditorHost.Remove(PresenterHost);
+        PresenterHost.SetValue(HavenProperties.LayoutParticipation, HavenLayoutParticipation.Overlay);
+        PresenterHost.SetValue(HavenProperties.ZIndex, 300);
+        CanvasOverlay.Add(PresenterHost);
 
         StageHost.Add(CanvasOverlay);
         // Spec s8.B.c.ii.10 / Atlas selected state: Slide Notes expands below
@@ -490,7 +604,7 @@ internal sealed partial class PresentHavenScene
         ZoomOutButton.Accessibility.AccessibleName = "Zoom out";
         ZoomOutButton.SetValue(HavenProperties.Column, 2);
         StatusBar.Add(ZoomOutButton);
-        ZoomSlider = new Slider { Name = "Present.Zoom.Slider", Minimum = .1d, Maximum = 1d, Step = .05d, Value = 1d };
+        ZoomSlider = new Slider { Name = "Present.Zoom.Slider", Minimum = .1d, Maximum = 4d, Step = .05d, Value = 1d };
         ZoomSlider.Accessibility.AccessibleName = "Zoom";
         ZoomSlider.SetValue(HavenProperties.Column, 3);
         ZoomSlider.SetValue(HavenProperties.Width, HavenLength.Px(120));
@@ -627,6 +741,10 @@ internal sealed partial class PresentHavenScene
         SetEditorChromeVisible(true);
         PlaybackOverlay.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
         SlideNavigator.SetDocument(document, slideIndex);
+        StatisticsDocument = document;
+        StatisticsSlideIndex = Math.Clamp(slideIndex, 0, Math.Max(0, document.Slides.Count - 1));
+        CurrentSlideHidden = document.Slides[StatisticsSlideIndex].Hidden;
+        RefreshStatisticsPanel();
         _notesSlideNumber = Math.Clamp(slideIndex, 0, Math.Max(0, document.Slides.Count - 1)) + 1;
         UpdateNotesHeading();
         StatusText.SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
@@ -637,6 +755,17 @@ internal sealed partial class PresentHavenScene
         var selected = selectedElementIds?.ToHashSet() ?? [];
         var slide = document.Slides[Math.Clamp(slideIndex, 0, document.Slides.Count - 1)];
         var elements = slide.Elements.Where(element => selected.Contains(element.Id)).ToArray();
+        // The workspace-selection projection is the live sync point for the
+        // precise inspector, statistics scope and skip state (the Phase2
+        // document path updates the same fields with the same values).
+        StatisticsDocument = document;
+        StatisticsSlideIndex = Math.Clamp(slideIndex, 0, Math.Max(0, document.Slides.Count - 1));
+        StatisticsSelectedIds = selected;
+        CurrentSlideHidden = slide.Hidden;
+        SyncPreciseInspector(document, elements);
+        if (elements.Length == 1 && elements[0].Kind is PresentElementKind.Text or PresentElementKind.Shape)
+            UnderlineButton.SetState(HavenElementState.Selected, elements[0].TextStyle.Underline);
+        RefreshStatisticsPanel();
         // Pure projection of the actual selection the page passed in: the
         // status row describes it, this call never changes it.
         UpdateSelectionStatus(elements.Length, elements.Length == 1 ? elements[0].Kind.ToString() : null);
@@ -720,6 +849,14 @@ internal sealed partial class PresentHavenScene
             var series = chart.Series.FirstOrDefault();
             TableDataInput.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
             ChartDataInput.Text = string.Join("\n", chart.Categories.Select((category, index) => $"{category}, {(series is not null && index < series.Values.Count ? series.Values[index] : 0):0.###}"));
+            if (ChartSourceWorkbookInput is not null)
+            {
+                ChartSourceWorkbookInput.Text = chart.SourceWorkbookId;
+                ChartSourceSheetInput.Text = chart.SourceSheet;
+                ChartSourceRangeInput.Text = chart.SourceRange;
+                ChartSourceRevisionInput.Text = chart.SourceRevision?.ToString() ?? string.Empty;
+                _chartSourceLive = chart.RevisionPolicy == PresentChartRevisionPolicy.Live;
+            }
             ChartDataInput.SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
         }
         else
@@ -837,18 +974,44 @@ internal sealed partial class PresentHavenScene
     private void ShowFileMenu(HavenButton anchor) => ShowWorkspacePopup(anchor, "File menu",
     [
         new PopupMenuItem("New presentation", () => NewDeckRequested?.Invoke(this, EventArgs.Empty)),
+        new PopupMenuItem("Open presentation…", () => ReturnToLibraryRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Open / import PowerPoint", () => ImportRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Save", () => SaveRequested?.Invoke(this, EventArgs.Empty)),
-        new PopupMenuItem("Export PowerPoint", () => ExportRequested?.Invoke(this, EventArgs.Empty)),
+        new PopupMenuItem("Save a copy", () => SaveCopyRequested?.Invoke(this, EventArgs.Empty)),
+        new PopupMenuItem("Export…", () => SetExportPanelVisible(true)),
+        new PopupMenuItem("Print — unavailable: no print service connected to Present", () => { }, false, "", false),
+        new PopupMenuItem("Version history", () => VersionHistoryRequested?.Invoke(this, EventArgs.Empty)),
+        new PopupMenuItem("Document tools", () => ShowDocumentToolsMenu(anchor)),
         new PopupMenuItem("Back to presentations", () => ReturnToLibraryRequested?.Invoke(this, EventArgs.Empty))
     ]);
+
+    // s8.B.c.i.4 Document tools: the shared menu targets that Present can
+    // honour today act on the real document; unavailable targets stay
+    // labelled with their reason instead of simulating success.
+    private void ShowDocumentToolsMenu(HavenButton anchor) => ShowWorkspacePopup(anchor, "Document tools",
+    [
+        new PopupMenuItem("Document properties", () => ShowDocumentProperties()),
+        new PopupMenuItem("Document theme", ToggleAdvancedPanel),
+        new PopupMenuItem("Save as template — unavailable: templates are not connected to Present yet", () => { }, false, "", false),
+        new PopupMenuItem("Comments — unavailable: no comment service connected to Present", () => { }, false, "", false)
+    ]);
+
+    private void ShowDocumentProperties()
+    {
+        var document = StatisticsDocument;
+        if (document is null) { SetStatus("Open a presentation to see its document properties."); return; }
+        SetStatus($"Document properties · {document.Title} · {document.Slides.Count} slide(s) · version {document.Version} · updated {document.UpdatedAt:yyyy-MM-dd HH:mm}");
+    }
 
     private void ShowEditMenu(HavenButton anchor) => ShowWorkspacePopup(anchor, "Edit menu",
     [
         new PopupMenuItem("Undo", () => UndoRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Redo", () => RedoRequested?.Invoke(this, EventArgs.Empty)),
+        new PopupMenuItem("Cut", () => CutRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Copy", () => CopyRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Paste", () => PasteRequested?.Invoke(this, EventArgs.Empty)),
+        new PopupMenuItem("Duplicate object", () => DuplicateObjectRequested?.Invoke(this, EventArgs.Empty)),
+        new PopupMenuItem("Select all objects", () => SelectAllObjectsRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Delete selected object", () => DeleteObjectRequested?.Invoke(this, EventArgs.Empty), true)
     ]);
 
@@ -860,12 +1023,17 @@ internal sealed partial class PresentHavenScene
         new PopupMenuItem(_notesVisible ? "Collapse Slide Notes" : "Show Slide Notes", () => SetNotesVisible(!_notesVisible)),
         new PopupMenuItem(_inspectorVisible ? "Close Properties" : "Properties", () => SetInspectorVisible(!_inspectorVisible)),
         new PopupMenuItem("Design, transitions and animations", ToggleAdvancedPanel),
+        new PopupMenuItem("Text statistics", () => SetStatisticsVisible(StatisticsPanel.GetValue<HavenVisibility>(HavenProperties.Visibility) != HavenVisibility.Visible)),
+        new PopupMenuItem("Actions graph", () => SetActionsVisible(ActionsPanel.GetValue<HavenVisibility>(HavenProperties.Visibility) != HavenVisibility.Visible)),
+        new PopupMenuItem("Variants", () => SetVariantsVisible(VariantsPanel.GetValue<HavenVisibility>(HavenProperties.Visibility) != HavenVisibility.Visible)),
+        new PopupMenuItem("Fit to window", () => ApplyViewScale(1d)),
         new PopupMenuItem("Presentation library", () => ReturnToLibraryRequested?.Invoke(this, EventArgs.Empty))
     ]);
 
     private void ShowSlideMenu(HavenButton anchor) => ShowWorkspacePopup(anchor, "Slide menu",
     [
         new PopupMenuItem("New slide", () => AddSlideRequested?.Invoke(this, EventArgs.Empty)),
+        new PopupMenuItem(CurrentSlideHidden ? "Include in presentation (currently skipped)" : "Skip in presentation", () => SkipSlideRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Layout and slide size", ToggleAdvancedPanel),
         new PopupMenuItem("Duplicate slide", () => DuplicateSlideRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Move earlier", () => MoveSlideEarlierRequested?.Invoke(this, EventArgs.Empty)),
@@ -915,15 +1083,602 @@ internal sealed partial class PresentHavenScene
 
     private void ShowArrangeMenu(HavenButton anchor) => ShowWorkspacePopup(anchor, "Arrange menu",
     [
+        new PopupMenuItem("Bring forward", () => BringForwardRequested?.Invoke(this, EventArgs.Empty)),
+        new PopupMenuItem("Send backward", () => SendBackwardRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Bring to front", () => BringFrontRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Send to back", () => SendBackRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Group", () => GroupRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Ungroup", () => UngroupRequested?.Invoke(this, EventArgs.Empty)),
-        new PopupMenuItem("Align left", () => AlignLeftRequested?.Invoke(this, EventArgs.Empty)),
-        new PopupMenuItem("Align centre", () => AlignCenterRequested?.Invoke(this, EventArgs.Empty)),
+        new PopupMenuItem("Align left (selection bounds)", () => AlignLeftRequested?.Invoke(this, EventArgs.Empty)),
+        new PopupMenuItem("Align centre (selection bounds)", () => AlignCenterRequested?.Invoke(this, EventArgs.Empty)),
+        new PopupMenuItem("Align top (selection bounds)", () => AlignTopRequested?.Invoke(this, EventArgs.Empty)),
+        new PopupMenuItem("Align middle (selection bounds)", () => AlignMiddleRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Distribute horizontally", () => DistributeHorizontalRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Distribute vertically", () => DistributeVerticalRequested?.Invoke(this, EventArgs.Empty))
     ]);
+
+
+    // s8.B.c.ii.10-11: Text statistics panel. Scope, hidden/skipped filter and
+    // speaking rate are personal view preferences; recounting never edits content.
+    private void BuildStatisticsPanel()
+    {
+        StatisticsPanel = new Container { Name = "Present.StatisticsPanel", Layout = HavenLayout.Vertical };
+        StatisticsPanel.SetValue(HavenProperties.LayoutParticipation, HavenLayoutParticipation.Overlay);
+        StatisticsPanel.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.End);
+        StatisticsPanel.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Start);
+        StatisticsPanel.SetValue(HavenProperties.Width, HavenLength.Px(300));
+        StatisticsPanel.SetValue(HavenProperties.Margin, HavenThickness.Parse("64px 12px 0px 0px"));
+        StatisticsPanel.SetValue(HavenProperties.Padding, HavenThickness.Parse("14px"));
+        StatisticsPanel.SetValue(HavenProperties.Gap, HavenLength.Px(8));
+        StatisticsPanel.SetValue(HavenProperties.Background, "SurfaceRaised");
+        StatisticsPanel.SetValue(HavenProperties.BorderColor, "Border");
+        StatisticsPanel.SetValue(HavenProperties.BorderWidth, HavenLength.Px(1));
+        StatisticsPanel.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(16)));
+        StatisticsPanel.SetValue(HavenProperties.Shadow, "Card");
+        StatisticsPanel.SetValue(HavenProperties.ZIndex, 190);
+        StatisticsPanel.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
+        var heading = new Container { Name = "Present.Statistics.Header", Layout = HavenLayout.Grid, Columns = "1fr Auto", Rows = "Auto" };
+        var title = new HavenText("Text statistics") { Level = TextLevel.H4 };
+        title.SetValue(HavenProperties.FontSize, 15d);
+        title.SetValue(HavenProperties.FontWeight, 650);
+        heading.Add(title);
+        var close = ActionButton("Present.Statistics.Close", "X", ButtonVariant.Ghost, () => SetStatisticsVisible(false));
+        close.Accessibility.AccessibleName = "Close Text statistics";
+        close.SetValue(HavenProperties.Column, 1);
+        heading.Add(close);
+        StatisticsPanel.Add(heading);
+        StatisticsScopeButton = ActionButton("Present.Statistics.Scope", "Scope: All slides", ButtonVariant.Secondary, ShowStatisticsScopeMenu);
+        StatisticsScopeButton.Accessibility.AccessibleName = "Statistics scope";
+        StatisticsPanel.Add(StatisticsScopeButton);
+        StatisticsExcludeButton = ActionButton("Present.Statistics.ExcludeHidden", "Exclude hidden/skipped slides: On", ButtonVariant.Ghost, () =>
+        {
+            _statisticsExcludeHidden = !_statisticsExcludeHidden;
+            StatisticsExcludeButton.Content = $"Exclude hidden/skipped slides: {(_statisticsExcludeHidden ? "On" : "Off")}";
+            StatisticsExcludeButton.SetState(HavenElementState.Selected, _statisticsExcludeHidden);
+            RefreshStatisticsPanel();
+        });
+        StatisticsExcludeButton.SetState(HavenElementState.Selected, true);
+        StatisticsPanel.Add(StatisticsExcludeButton);
+        StatisticsWpmInput = new Input { Name = "Present.Statistics.WordsPerMinute", Placeholder = "Words per minute (130)" };
+        StatisticsWpmInput.Accessibility.AccessibleName = "Words per minute for speaking estimate";
+        StatisticsWpmInput.Text = "130";
+        StatisticsWpmInput.Invalidated += (_, _) =>
+        {
+            if (_disposed) return;
+            var text = StatisticsWpmInput.Text?.Trim() ?? string.Empty;
+            if (double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var rate)
+                && double.IsFinite(rate) && rate > 0)
+            {
+                _statisticsWpm = rate;
+                RefreshStatisticsPanel();
+            }
+            else SetStatus("Words per minute must be a positive number. Your entry is kept.");
+        };
+        StatisticsPanel.Add(StatisticsWpmInput);
+        StatisticsText = new HavenText { Name = "Present.Statistics.Text", Level = TextLevel.Caption };
+        StatisticsPanel.Add(StatisticsText);
+        CanvasOverlay.Add(StatisticsPanel);
+    }
+
+    private void ShowStatisticsScopeMenu()
+    {
+        var scopes = new[] { "Selection", "Current slide", "Current notes", "All slides", "All notes", "Slides and notes" };
+        ShowWorkspacePopup(StatisticsScopeButton, "Statistics scope",
+            scopes.Select(scope => new PopupMenuItem(scope, () =>
+            {
+                _statisticsScope = scope;
+                StatisticsScopeButton.Content = $"Scope: {scope}";
+                RefreshStatisticsPanel();
+            })).ToArray());
+    }
+
+    public void RefreshStatisticsPanel()
+    {
+        if (StatisticsText is null || StatisticsDocument is null) return;
+        static (int Words, int WithSpaces, int WithoutSpaces) Count(string text)
+        {
+            var words = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
+            var without = text.Count(character => !char.IsWhiteSpace(character));
+            return (words, text.Length, without);
+        }
+        static string SlideText(PresentSlide slide) =>
+            string.Join("\n", new[] { slide.Title }.Concat(slide.Elements.Select(element => element.Text)));
+        var document = StatisticsDocument;
+        var slide = document.Slides[Math.Clamp(StatisticsSlideIndex, 0, document.Slides.Count - 1)];
+        var slidesForScope = document.Slides.Where(active => !_statisticsExcludeHidden || !active.Hidden).ToArray();
+        var selectedText = string.Join("\n", slide.Elements.Where(element => StatisticsSelectedIds.Contains(element.Id)).Select(element => element.Text));
+        string slideScopeText, notesScopeText;
+        var hiddenTag = slide.Hidden ? " (Hidden/skipped)" : string.Empty;
+        switch (_statisticsScope)
+        {
+            case "Selection":
+                if (string.IsNullOrWhiteSpace(selectedText))
+                {
+                    StatisticsText.Content = "Select text first";
+                    return;
+                }
+                slideScopeText = selectedText; notesScopeText = string.Empty; break;
+            case "Current slide": slideScopeText = SlideText(slide); notesScopeText = string.Empty; break;
+            case "Current notes": slideScopeText = string.Empty; notesScopeText = slide.SpeakerNotes; break;
+            case "All notes": slideScopeText = string.Empty; notesScopeText = string.Join("\n", slidesForScope.Select(active => active.SpeakerNotes)); break;
+            case "Slides and notes":
+                slideScopeText = string.Join("\n", slidesForScope.Select(SlideText));
+                notesScopeText = string.Join("\n", slidesForScope.Select(active => active.SpeakerNotes)); break;
+            default: // All slides
+                slideScopeText = string.Join("\n", slidesForScope.Select(SlideText)); notesScopeText = string.Empty; break;
+        }
+        var slideCounts = Count(slideScopeText);
+        var noteCounts = Count(notesScopeText);
+        var total = (Words: slideCounts.Words + noteCounts.Words, WithSpaces: slideCounts.WithSpaces + noteCounts.WithSpaces, WithoutSpaces: slideCounts.WithoutSpaces + noteCounts.WithoutSpaces);
+        var lines = new List<string>
+        {
+            $"Scope: {_statisticsScope}{(slideScopeText.Length > 0 && slide.Hidden && _statisticsScope.StartsWith("Current", StringComparison.Ordinal) ? hiddenTag : string.Empty)}",
+            $"Words: {total.Words}",
+            $"Characters with spaces: {total.WithSpaces}",
+            $"Characters without spaces: {total.WithoutSpaces}"
+        };
+        if (_statisticsScope == "Slides and notes")
+        {
+            lines.Add($"Slide text: {slideCounts.Words} words");
+            lines.Add($"Speaker notes: {noteCounts.Words} words");
+        }
+        lines.Add("Speaking estimate (estimate only)");
+        lines.Add(noteCounts.Words == 0
+            ? "No notes in this scope"
+            : $"Notes speaking time: {noteCounts.Words / _statisticsWpm:0.#} min at {_statisticsWpm:0} words per minute");
+        StatisticsText.Content = string.Join("\n", lines);
+    }
+
+    private void BuildHelpAndVersionsPanels()
+    {
+        HelpPanel = OverlayPanel("Present.HelpPanel", 200);
+        var helpTitle = new HavenText("Present help") { Level = TextLevel.H4 };
+        helpTitle.SetValue(HavenProperties.FontSize, 15d);
+        helpTitle.SetValue(HavenProperties.FontWeight, 650);
+        HelpPanel.Add(helpTitle);
+        var helpBody = new HavenText(
+            "Keyboard shortcuts\n" +
+            "Slide rail: Up/Down select a slide, Home/End jump to first/last, Ctrl+Up/Down reorder, Shift+Up/Down extend selection, Escape cancels a drag.\n" +
+            "On the slide: Enter or double-click edits text; Escape leaves text editing, then clears selection.\n\n" +
+            "Present help\n" +
+            "File saves and exports. Insert adds content to the current slide. The Present button plays from the current slide. Slide Notes stay private to the presenter unless an export profile includes them.") { Name = "Present.Help.Text", Level = TextLevel.Caption };
+        HelpPanel.Add(helpBody);
+        HelpPanel.Add(ActionButton("Present.Help.Close", "Close", ButtonVariant.Secondary, () => SetHelpVisible(false)));
+        CanvasOverlay.Add(HelpPanel);
+
+        VersionsPanel = OverlayPanel("Present.VersionsPanel", 201);
+        var versionsTitle = new HavenText("Version history") { Level = TextLevel.H4 };
+        versionsTitle.SetValue(HavenProperties.FontSize, 15d);
+        versionsTitle.SetValue(HavenProperties.FontWeight, 650);
+        VersionsPanel.Add(versionsTitle);
+        VersionsText = new HavenText { Name = "Present.Versions.Text", Level = TextLevel.Caption };
+        VersionsPanel.Add(VersionsText);
+        VersionsPanel.Add(ActionButton("Present.Versions.Close", "Close", ButtonVariant.Secondary,
+            () => VersionsPanel.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed)));
+        CanvasOverlay.Add(VersionsPanel);
+    }
+
+    private static Container OverlayPanel(string name, int zIndex)
+    {
+        var panel = new Container { Name = name, Layout = HavenLayout.Vertical };
+        panel.SetValue(HavenProperties.LayoutParticipation, HavenLayoutParticipation.Overlay);
+        panel.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.End);
+        panel.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Start);
+        panel.SetValue(HavenProperties.Width, HavenLength.Px(340));
+        panel.SetValue(HavenProperties.Margin, HavenThickness.Parse("64px 12px 0px 0px"));
+        panel.SetValue(HavenProperties.Padding, HavenThickness.Parse("14px"));
+        panel.SetValue(HavenProperties.Gap, HavenLength.Px(10));
+        panel.SetValue(HavenProperties.Background, "SurfaceRaised");
+        panel.SetValue(HavenProperties.BorderColor, "Border");
+        panel.SetValue(HavenProperties.BorderWidth, HavenLength.Px(1));
+        panel.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(16)));
+        panel.SetValue(HavenProperties.Shadow, "Card");
+        panel.SetValue(HavenProperties.ZIndex, zIndex);
+        panel.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
+        return panel;
+    }
+
+
+    // s8.B.c.v Actions workspace: catalogue, node selection, typed connect,
+    // inspector, diagnostics and isolated preview. Opening/selecting never
+    // executes an action; Preview runs the snapshot runner only.
+    private void BuildActionsPanel()
+    {
+        ActionsPanel = OverlayPanel("Present.ActionsPanel", 210);
+        ActionsPanel.SetValue(HavenProperties.Width, HavenLength.Px(360));
+        var heading = new Container { Name = "Present.Actions.Header", Layout = HavenLayout.Grid, Columns = "1fr Auto", Rows = "Auto" };
+        var title = new HavenText("Actions") { Level = TextLevel.H4 };
+        title.SetValue(HavenProperties.FontSize, 15d);
+        title.SetValue(HavenProperties.FontWeight, 650);
+        heading.Add(title);
+        var close = ActionButton("Present.Actions.Close", "X", ButtonVariant.Ghost, () => SetActionsVisible(false));
+        close.Accessibility.AccessibleName = "Close Actions";
+        close.SetValue(HavenProperties.Column, 1);
+        heading.Add(close);
+        ActionsPanel.Add(heading);
+        var info = new HavenText { Name = "Present.Actions.Info", Level = TextLevel.Caption };
+        info.SetValue(HavenProperties.Foreground, "TextSecondary");
+        ActionsPanel.Add(info);
+        ActionsPanel.SetValue(HavenProperties.Name, "Present.ActionsPanel");
+        var catalogue = ActionButton("Present.Actions.Add", "Add action…", ButtonVariant.Secondary, ShowActionCatalogue);
+        catalogue.Accessibility.AccessibleName = "Add action node";
+        ActionsPanel.Add(catalogue);
+        var buildTransitions = ActionButton("Present.Actions.BuildTransitions", "Build transition actions", ButtonVariant.Secondary,
+            () => BuildTransitionActionsRequested?.Invoke(this, EventArgs.Empty));
+        buildTransitions.Accessibility.AccessibleName = "Build transition-owned action nodes from slide transitions";
+        ActionsPanel.Add(buildTransitions);
+        _actionNodesContainer = new Container { Name = "Present.Actions.Nodes", Layout = HavenLayout.Wrap };
+        _actionNodesContainer.SetValue(HavenProperties.Gap, HavenLength.Px(4));
+        ActionsPanel.Add(_actionNodesContainer);
+        _actionDurationInput = new Input { Name = "Present.Actions.Duration", Placeholder = "Duration (s)" };
+        _actionDurationInput.Accessibility.AccessibleName = "Selected action duration in seconds";
+        _actionDurationInput.Invalidated += (_, _) =>
+        {
+            if (_suppressChanges) return;
+            if (_selectedActionNodeId is { } nodeId
+                && double.TryParse((_actionDurationInput.Text ?? string.Empty).Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var seconds)
+                && double.IsFinite(seconds) && seconds >= 0 && seconds <= 120)
+                ActionNodeDurationRequested?.Invoke(nodeId, seconds);
+            else if (_selectedActionNodeId is not null)
+                SetStatus("Action duration must be a finite number from 0 to 120 seconds. Your entry is kept.");
+        };
+        ActionsPanel.Add(_actionDurationInput);
+        _actionTargetSlideSelect = new Select { Name = "Present.Actions.TargetSlide" };
+        _actionTargetSlideSelect.Accessibility.AccessibleName = "Selected action target slide";
+        _actionTargetSlideSelect.SelectionChanged += (_, _) =>
+        {
+            if (_suppressChanges) return;
+            if (_selectedActionNodeId is { } nodeId && _actionTargetSlideSelect.SelectedIndex >= 0
+                && _actionTargetSlideSelect.SelectedIndex < _actionSlideIds.Length)
+                ActionNodeTargetSlideRequested?.Invoke(nodeId, _actionSlideIds[_actionTargetSlideSelect.SelectedIndex]);
+        };
+        ActionsPanel.Add(_actionTargetSlideSelect);
+        ActionsPanel.Add(ActionButton("Present.Actions.DeleteNode", "Delete selected action", ButtonVariant.Ghost, () =>
+        {
+            if (_selectedActionNodeId is { } nodeId) ActionNodeDeleteRequested?.Invoke(nodeId);
+        }));
+        var connectRow = new Container { Name = "Present.Actions.ConnectRow", Layout = HavenLayout.Wrap };
+        connectRow.SetValue(HavenProperties.Gap, HavenLength.Px(4));
+        _actionFromSelect = new Select { Name = "Present.Actions.From" };
+        _actionFromSelect.Accessibility.AccessibleName = "Connect from node";
+        _actionToSelect = new Select { Name = "Present.Actions.To" };
+        _actionToSelect.Accessibility.AccessibleName = "Connect to node";
+        connectRow.Add(_actionFromSelect);
+        connectRow.Add(_actionToSelect);
+        connectRow.Add(ActionButton("Present.Actions.Connect", "Connect", ButtonVariant.Secondary, () =>
+        {
+            if (_actionFromSelect.SelectedIndex >= 0 && _actionToSelect.SelectedIndex >= 0
+                && _actionFromSelect.SelectedIndex < _actionNodeIds.Length
+                && _actionToSelect.SelectedIndex < _actionNodeIds.Length)
+                ActionConnectRequested?.Invoke(_actionNodeIds[_actionFromSelect.SelectedIndex], _actionNodeIds[_actionToSelect.SelectedIndex]);
+        }));
+        ActionsPanel.Add(connectRow);
+        ActionsDiagnosticsText = new HavenText { Name = "Present.Actions.Diagnostics", Level = TextLevel.Caption };
+        ActionsPanel.Add(ActionsDiagnosticsText);
+        var previewRow = new Container { Name = "Present.Actions.PreviewRow", Layout = HavenLayout.Wrap };
+        previewRow.SetValue(HavenProperties.Gap, HavenLength.Px(4));
+        previewRow.Add(ActionButton("Present.Actions.Preview", "Preview", ButtonVariant.Primary,
+            () => ActionsPreviewRequested?.Invoke(this, EventArgs.Empty)));
+        previewRow.Add(ActionButton("Present.Actions.ResetPreview", "Reset preview", ButtonVariant.Ghost,
+            () => ActionsPreviewText.Content = "No preview run yet."));
+        ActionsPanel.Add(previewRow);
+        ActionsPreviewText = new HavenText("No preview run yet.") { Name = "Present.Actions.PreviewLog", Level = TextLevel.Caption };
+        ActionsPanel.Add(ActionsPreviewText);
+        CanvasOverlay.Add(ActionsPanel);
+    }
+
+
+    // s8.B.c.viii.1 export scope: All / Selected / validated range, notes off
+    // by default. The panel commits nothing until Export is activated;
+    // the page then opens the format picker for the scoped snapshot.
+    private void BuildExportPanel()
+    {
+        ExportPanel = OverlayPanel("Present.ExportPanel", 230);
+        var heading = new Container { Name = "Present.Export.Header", Layout = HavenLayout.Grid, Columns = "1fr Auto", Rows = "Auto" };
+        var title = new HavenText("Export presentation") { Level = TextLevel.H4 };
+        title.SetValue(HavenProperties.FontSize, 15d);
+        title.SetValue(HavenProperties.FontWeight, 650);
+        heading.Add(title);
+        var close = ActionButton("Present.Export.Close", "X", ButtonVariant.Ghost, () => SetExportPanelVisible(false));
+        close.Accessibility.AccessibleName = "Close Export";
+        close.SetValue(HavenProperties.Column, 1);
+        heading.Add(close);
+        ExportPanel.Add(heading);
+        ExportScopeSelect = new Select { Name = "Present.Export.Scope", Items = new[] { "All slides", "Selected slide", "Range" } };
+        ExportScopeSelect.Accessibility.AccessibleName = "Export slide scope";
+        ExportScopeSelect.SelectedIndex = 0;
+        ExportPanel.Add(ExportScopeSelect);
+        ExportFromInput = new Input { Name = "Present.Export.From", Placeholder = "From slide (1-based)" };
+        ExportFromInput.Accessibility.AccessibleName = "Export range from slide number";
+        ExportPanel.Add(ExportFromInput);
+        ExportToInput = new Input { Name = "Present.Export.To", Placeholder = "To slide (1-based)" };
+        ExportToInput.Accessibility.AccessibleName = "Export range to slide number";
+        ExportPanel.Add(ExportToInput);
+        ExportNotesToggleButton = ActionButton("Present.Export.IncludeNotes", "Include speaker notes: Off", ButtonVariant.Ghost, () =>
+        {
+            _exportIncludeNotes = !_exportIncludeNotes;
+            ExportNotesToggleButton.Content = $"Include speaker notes: {(_exportIncludeNotes ? "On" : "Off")}";
+            ExportNotesToggleButton.SetState(HavenElementState.Selected, _exportIncludeNotes);
+        });
+        ExportPanel.Add(ExportNotesToggleButton);
+        ExportPanel.Add(ActionButton("Present.Export.Run", "Export…", ButtonVariant.Primary, () =>
+        {
+            var scope = ExportScopeSelect.SelectedIndex switch { 1 => "Selected", 2 => "Range", _ => "All" };
+            var from = int.TryParse(ExportFromInput.Text?.Trim(), out var parsedFrom) ? parsedFrom : 1;
+            var to = int.TryParse(ExportToInput.Text?.Trim(), out var parsedTo) ? parsedTo : int.MaxValue;
+            SetExportPanelVisible(false);
+            ExportWithScopeRequested?.Invoke(scope, from, to, _exportIncludeNotes);
+        }));
+        CanvasOverlay.Add(ExportPanel);
+    }
+
+    public void SetExportPanelVisible(bool visible)
+    {
+        if (ExportPanel is null) return;
+        if (visible && StatisticsDocument is { } document)
+        {
+            ExportFromInput.Text = (StatisticsSlideIndex + 1).ToString();
+            ExportToInput.Text = document.Slides.Count.ToString();
+        }
+        ExportPanel.SetValue(HavenProperties.Visibility, visible ? HavenVisibility.Visible : HavenVisibility.Collapsed);
+    }
+
+    private void ShowActionCatalogue()
+    {
+        var anchor = ActionsPanel.DescendantsAndSelf().OfType<HavenButton>()
+            .FirstOrDefault(button => button.Name == "Present.Actions.Add");
+        if (anchor is null) return;
+        var items = Enum.GetValues<PresentActionNodeKind>().Select(kind =>
+        {
+            var captured = kind;
+            return new PopupMenuItem(captured.ToString(), () => ActionNodeAddRequested?.Invoke(captured.ToString()));
+        }).ToArray();
+        ShowWorkspacePopup(anchor, "Add action", items);
+    }
+
+    public void SetActionsVisible(bool visible)
+    {
+        if (ActionsPanel is null) return;
+        ActionsPanel.SetValue(HavenProperties.Visibility, visible ? HavenVisibility.Visible : HavenVisibility.Collapsed);
+        if (visible) RefreshActionsPanel(StatisticsDocument);
+    }
+
+    public void SetActionsPreviewLog(IReadOnlyList<string> lines)
+    {
+        if (ActionsPreviewText is null) return;
+        ActionsPreviewText.Content = lines.Count == 0 ? "No preview run yet." : string.Join("\n", lines);
+    }
+
+    private void RefreshActionsPanel(PresentDocument? document)
+    {
+        if (_actionNodesContainer is null || document is null) return;
+        document.Normalize();
+        var graph = document.Actions;
+        _actionNodeIds = graph.Nodes.Select(node => node.Id).ToArray();
+        _actionSlideIds = document.Slides.Select(slide => slide.Id).ToArray();
+        foreach (var child in _actionNodesContainer.Children.ToArray()) _actionNodesContainer.Remove(child);
+        foreach (var node in graph.Nodes)
+        {
+            var captured = node;
+            var label = captured.OwnerSlideId is not null ? $"◆ {captured.Name}" : captured.Name;
+            var button = ActionButton($"Present.Actions.Node.{captured.Id:N}", label, ButtonVariant.Ghost, () =>
+            {
+                _selectedActionNodeId = captured.Id;
+                RefreshActionsPanel(document);
+            });
+            button.Accessibility.AccessibleName = $"Action node {captured.Name} ({captured.Kind})";
+            button.SetState(HavenElementState.Selected, _selectedActionNodeId == captured.Id);
+            _actionNodesContainer.Add(button);
+        }
+        var info = ActionsPanel.DescendantsAndSelf().OfType<HavenText>()
+            .FirstOrDefault(text => text.Name == "Present.Actions.Info");
+        if (info is not null)
+            info.Content = $"Graph revision {graph.Revision} · {graph.Nodes.Count} node(s) · {graph.Edges.Count} connection(s). ◆ marks transition-owned nodes.";
+        var nodeNames = graph.Nodes.Select(node => node.Name).ToArray();
+        if (_actionFromSelect is not null) { _actionFromSelect.Items = nodeNames; _actionFromSelect.SelectedIndex = -1; }
+        if (_actionToSelect is not null) { _actionToSelect.Items = nodeNames; _actionToSelect.SelectedIndex = -1; }
+        if (_actionTargetSlideSelect is not null)
+        {
+            _suppressChanges = true;
+            try
+            {
+                _actionTargetSlideSelect.Items = document.Slides
+                    .Select(slide => string.IsNullOrWhiteSpace(slide.Title) ? "Untitled slide" : slide.Title.Trim()).ToArray();
+                var selected = graph.Nodes.FirstOrDefault(node => node.Id == _selectedActionNodeId);
+                _actionTargetSlideSelect.SelectedIndex = selected?.TargetSlideId is { } targetId
+                    ? Array.IndexOf(_actionSlideIds, targetId) : -1;
+                if (_actionDurationInput is not null && selected is not null)
+                    _actionDurationInput.Text = selected.DurationSeconds.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+            }
+            finally { _suppressChanges = false; }
+        }
+        var diagnostics = PresentActionGraphValidator.Validate(graph, document);
+        ActionsDiagnosticsText.Content = diagnostics.Count == 0
+            ? "No diagnostics. Graph is ready to preview."
+            : string.Join("\n", diagnostics.Select(diagnostic =>
+                $"{(diagnostic.IsError ? "Error" : "Warning")} [{diagnostic.Code}] {diagnostic.Message}"));
+    }
+
+
+    // s8.B.c.vii Variants workspace: branch list, create/switch/duplicate/
+    // archive, three-way compare with inclusion + conflict resolution,
+    // preview summary, and one-transaction commit through the editor.
+    private void BuildVariantsPanel()
+    {
+        VariantsPanel = OverlayPanel("Present.VariantsPanel", 220);
+        VariantsPanel.SetValue(HavenProperties.Width, HavenLength.Px(380));
+        var heading = new Container { Name = "Present.Variants.Header", Layout = HavenLayout.Grid, Columns = "1fr Auto", Rows = "Auto" };
+        var title = new HavenText("Variants") { Level = TextLevel.H4 };
+        title.SetValue(HavenProperties.FontSize, 15d);
+        title.SetValue(HavenProperties.FontWeight, 650);
+        heading.Add(title);
+        var close = ActionButton("Present.Variants.Close", "X", ButtonVariant.Ghost, () => SetVariantsVisible(false));
+        close.Accessibility.AccessibleName = "Close Variants";
+        close.SetValue(HavenProperties.Column, 1);
+        heading.Add(close);
+        VariantsPanel.Add(heading);
+        _variantBranchesContainer = new Container { Name = "Present.Variants.Branches", Layout = HavenLayout.Wrap };
+        _variantBranchesContainer.SetValue(HavenProperties.Gap, HavenLength.Px(4));
+        VariantsPanel.Add(_variantBranchesContainer);
+        var branchActions = new Container { Name = "Present.Variants.BranchActions", Layout = HavenLayout.Wrap };
+        branchActions.SetValue(HavenProperties.Gap, HavenLength.Px(4));
+        branchActions.Add(ActionButton("Present.Variants.Switch", "Open branch", ButtonVariant.Secondary, () =>
+        {
+            if (_selectedVariantId is { } id) VariantSwitchRequested?.Invoke(id);
+        }));
+        branchActions.Add(ActionButton("Present.Variants.Duplicate", "Duplicate branch", ButtonVariant.Ghost, () =>
+        {
+            if (_selectedVariantId is { } id) VariantDuplicateRequested?.Invoke(id);
+        }));
+        branchActions.Add(ActionButton("Present.Variants.Archive", "Archive branch", ButtonVariant.Ghost, () =>
+        {
+            if (_selectedVariantId is { } id) VariantArchiveRequested?.Invoke(id);
+        }));
+        VariantsPanel.Add(branchActions);
+        _variantNameInput = new Input { Name = "Present.Variants.NewName", Placeholder = "New variant name" };
+        _variantNameInput.Accessibility.AccessibleName = "New variant name";
+        VariantsPanel.Add(_variantNameInput);
+        VariantsPanel.Add(ActionButton("Present.Variants.Create", "Create variant from current", ButtonVariant.Secondary, () =>
+            VariantCreateRequested?.Invoke(_variantNameInput.Text ?? string.Empty)));
+        var compareRow = new Container { Name = "Present.Variants.CompareRow", Layout = HavenLayout.Wrap };
+        compareRow.SetValue(HavenProperties.Gap, HavenLength.Px(4));
+        _variantSourceSelect = new Select { Name = "Present.Variants.Source" };
+        _variantSourceSelect.Accessibility.AccessibleName = "Bring changes from variant";
+        _variantTargetSelect = new Select { Name = "Present.Variants.Target" };
+        _variantTargetSelect.Accessibility.AccessibleName = "Into variant";
+        compareRow.Add(_variantSourceSelect);
+        compareRow.Add(_variantTargetSelect);
+        compareRow.Add(ActionButton("Present.Variants.Compare", "Compare", ButtonVariant.Secondary, () =>
+        {
+            if (_variantSourceSelect.SelectedIndex >= 0 && _variantTargetSelect.SelectedIndex >= 0
+                && _variantSourceSelect.SelectedIndex < _variantIds.Length
+                && _variantTargetSelect.SelectedIndex < _variantIds.Length)
+                VariantCompareRequested?.Invoke(_variantIds[_variantSourceSelect.SelectedIndex], _variantIds[_variantTargetSelect.SelectedIndex]);
+        }));
+        VariantsPanel.Add(compareRow);
+        _variantDiffsContainer = new Container { Name = "Present.Variants.Diffs", Layout = HavenLayout.Vertical };
+        _variantDiffsContainer.SetValue(HavenProperties.Gap, HavenLength.Px(4));
+        VariantsPanel.Add(_variantDiffsContainer);
+        var mergeRow = new Container { Name = "Present.Variants.MergeRow", Layout = HavenLayout.Wrap };
+        mergeRow.SetValue(HavenProperties.Gap, HavenLength.Px(4));
+        mergeRow.Add(ActionButton("Present.Variants.PreviewMerge", "Preview merge", ButtonVariant.Ghost, PreviewVariantMerge));
+        mergeRow.Add(ActionButton("Present.Variants.CommitMerge", "Commit merge", ButtonVariant.Primary, CommitVariantMerge));
+        VariantsPanel.Add(mergeRow);
+        var back = ActionButton("Present.Variants.Back", "Back to editor", ButtonVariant.Ghost, () => SetVariantsVisible(false));
+        back.Accessibility.AccessibleName = "Back to editor";
+        VariantsPanel.Add(back);
+        CanvasOverlay.Add(VariantsPanel);
+    }
+
+    public void SetVariantsVisible(bool visible)
+    {
+        if (VariantsPanel is null) return;
+        VariantsPanel.SetValue(HavenProperties.Visibility, visible ? HavenVisibility.Visible : HavenVisibility.Collapsed);
+        if (visible) RefreshVariantsPanel(StatisticsDocument);
+    }
+
+    public void SetVariantComparison(PresentVariantComparison comparison)
+    {
+        _variantComparison = comparison;
+        _variantIncluded.Clear();
+        foreach (var diff in comparison.Diffs.Where(diff => !diff.IsConflict)) _variantIncluded.Add(diff.SlideId);
+        _variantResolutions.Clear();
+        RefreshVariantsPanel(StatisticsDocument);
+    }
+
+    private void PreviewVariantMerge()
+    {
+        if (_variantComparison is null) { SetStatus("Compare two variants first."); return; }
+        var included = _variantComparison.Diffs.Where(diff => _variantIncluded.Contains(diff.SlideId)).ToArray();
+        var unresolved = included.Where(diff => diff.IsConflict && !_variantResolutions.ContainsKey(diff.SlideId)).ToArray();
+        var lines = new List<string>
+        {
+            $"Merge preview into {_variantComparison.TargetName} from {_variantComparison.SourceName} (base {_variantComparison.BaseName}): {included.Length} change(s)."
+        };
+        lines.AddRange(included.Select(diff => $"- {diff.Title}: {diff.Kind} ({string.Join(", ", diff.Changes)})"));
+        if (unresolved.Length > 0)
+            lines.Add($"Unresolved conflicts: {string.Join(", ", unresolved.Select(diff => diff.Title))}. Commit is disabled until each is resolved.");
+        SetStatus(string.Join("\n", lines));
+    }
+
+    private void CommitVariantMerge()
+    {
+        if (_variantComparison is null || _variantSourceSelect?.SelectedIndex is not { } sourceIndex
+            || _variantTargetSelect?.SelectedIndex is not { } targetIndex
+            || sourceIndex < 0 || targetIndex < 0
+            || sourceIndex >= _variantIds.Length || targetIndex >= _variantIds.Length) return;
+        VariantMergeRequested?.Invoke(_variantIds[sourceIndex], _variantIds[targetIndex],
+            _variantIncluded.ToArray(), new Dictionary<Guid, PresentMergeResolution>(_variantResolutions));
+    }
+
+    private void RefreshVariantsPanel(PresentDocument? document)
+    {
+        if (_variantBranchesContainer is null || document is null) return;
+        document.Normalize();
+        _variantIds = document.Variants.Where(variant => !variant.Archived).Select(variant => variant.Id).ToArray();
+        foreach (var child in _variantBranchesContainer.Children.ToArray()) _variantBranchesContainer.Remove(child);
+        foreach (var variant in document.Variants.Where(item => !item.Archived))
+        {
+            var captured = variant;
+            var isActive = captured.Id == document.ActiveVariantId;
+            var button = ActionButton($"Present.Variants.Branch.{captured.Id:N}",
+                (isActive ? "✓ " : string.Empty) + captured.Name, ButtonVariant.Ghost, () =>
+                {
+                    _selectedVariantId = captured.Id;
+                    RefreshVariantsPanel(document);
+                });
+            button.Accessibility.AccessibleName = $"Variant {captured.Name}{(isActive ? ", active" : string.Empty)}";
+            button.SetState(HavenElementState.Selected, _selectedVariantId == captured.Id);
+            _variantBranchesContainer.Add(button);
+        }
+        var names = document.Variants.Where(variant => !variant.Archived).Select(variant => variant.Name).ToArray();
+        if (_variantSourceSelect is not null) { _variantSourceSelect.Items = names; _variantSourceSelect.SelectedIndex = -1; }
+        if (_variantTargetSelect is not null)
+        {
+            _variantTargetSelect.Items = names;
+            var activeIndex = Array.IndexOf(_variantIds, document.ActiveVariantId);
+            _variantTargetSelect.SelectedIndex = activeIndex;
+        }
+        if (_variantDiffsContainer is null) return;
+        foreach (var child in _variantDiffsContainer.Children.ToArray()) _variantDiffsContainer.Remove(child);
+        if (_variantComparison is null) return;
+        foreach (var diff in _variantComparison.Diffs)
+        {
+            var captured = diff;
+            var row = ActionButton($"Present.Variants.Diff.{captured.SlideId:N}",
+                $"{(captured.IsConflict ? "Conflict · " : string.Empty)}{captured.Title}: {captured.Kind} ({string.Join(", ", captured.Changes)})",
+                ButtonVariant.Ghost, () =>
+                {
+                    if (!_variantIncluded.Add(captured.SlideId)) _variantIncluded.Remove(captured.SlideId);
+                    RefreshVariantsPanel(document);
+                });
+            row.Accessibility.AccessibleName = $"Toggle inclusion of {captured.Title}: {captured.Kind}";
+            row.SetState(HavenElementState.Selected, _variantIncluded.Contains(captured.SlideId));
+            _variantDiffsContainer.Add(row);
+            if (captured.IsConflict)
+            {
+                var resolutionRow = new Container { Name = $"Present.Variants.Resolution.{captured.SlideId:N}", Layout = HavenLayout.Wrap };
+                resolutionRow.SetValue(HavenProperties.Gap, HavenLength.Px(4));
+                var keep = ActionButton($"Present.Variants.KeepTarget.{captured.SlideId:N}", "Keep target", ButtonVariant.Ghost, () =>
+                {
+                    _variantResolutions[captured.SlideId] = PresentMergeResolution.KeepTarget;
+                    RefreshVariantsPanel(document);
+                });
+                keep.SetState(HavenElementState.Selected,
+                    _variantResolutions.GetValueOrDefault(captured.SlideId) == PresentMergeResolution.KeepTarget);
+                var take = ActionButton($"Present.Variants.TakeSource.{captured.SlideId:N}", "Take source", ButtonVariant.Ghost, () =>
+                {
+                    _variantResolutions[captured.SlideId] = PresentMergeResolution.TakeSource;
+                    RefreshVariantsPanel(document);
+                });
+                take.SetState(HavenElementState.Selected,
+                    _variantResolutions.GetValueOrDefault(captured.SlideId) == PresentMergeResolution.TakeSource);
+                resolutionRow.Add(keep);
+                resolutionRow.Add(take);
+                _variantDiffsContainer.Add(resolutionRow);
+            }
+        }
+    }
 
     private void ToggleAdvancedPanel()
     {
@@ -937,12 +1692,32 @@ internal sealed partial class PresentHavenScene
     // opens alongside the current work without disturbing the selection.
     private void ShowHelpMenu(HavenButton anchor) => ShowWorkspacePopup(anchor, "Help menu",
     [
-        new PopupMenuItem("Keyboard shortcuts", () => SetStatus("Slide rail: Up/Down select a slide, Home/End jump to first/last, Ctrl+Up/Down reorder. On the slide: Enter commits text editing; Escape cancels a drag or clears the selection.")),
-        new PopupMenuItem("Present help", () => SetStatus("File saves and exports. Insert adds content to the current slide. The Present button plays from the current slide.")),
+        new PopupMenuItem("Keyboard shortcuts", () => SetHelpVisible(true)),
+        new PopupMenuItem("Present help", () => SetHelpVisible(true)),
         new PopupMenuItem("Toggle slide rail", ToggleSlideRail),
         new PopupMenuItem("Toggle Slide Notes", ToggleNotesPane),
         new PopupMenuItem("Toggle Properties", ToggleInspector)
     ]);
+
+    public void SetHelpVisible(bool visible)
+    {
+        if (HelpPanel is null) return;
+        HelpPanel.SetValue(HavenProperties.Visibility, visible ? HavenVisibility.Visible : HavenVisibility.Collapsed);
+    }
+
+    public void SetStatisticsVisible(bool visible)
+    {
+        if (StatisticsPanel is null) return;
+        StatisticsPanel.SetValue(HavenProperties.Visibility, visible ? HavenVisibility.Visible : HavenVisibility.Collapsed);
+        if (visible) RefreshStatisticsPanel();
+    }
+
+    public void SetVersionHistoryLines(IReadOnlyList<string> lines)
+    {
+        if (VersionsText is null || VersionsPanel is null) return;
+        VersionsText.Content = lines.Count == 0 ? "No saved versions found for this presentation." : string.Join("\n", lines);
+        VersionsPanel.SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
+    }
 
     // Spec s8.B.c.i.7: More commands expose overflowed controls with the same
     // labels and actions as the toolbar/object commands they mirror.
@@ -965,39 +1740,108 @@ internal sealed partial class PresentHavenScene
     // object selection and any recoverable text draft, per s8.B.c.i.1-3,8.
     private void ToggleSlideRail() => SetSlideRailVisible(!_slideRailVisible);
 
-    private void SetSlideRailVisible(bool visible)
+    public event Action<bool, bool, bool, double>? ViewStateChanged;
+
+    private void RaiseViewStateChanged()
+    {
+        if (!_suppressViewState)
+            ViewStateChanged?.Invoke(_slideRailVisible, _notesVisible, _inspectorVisible, SlideCanvas.ViewScale);
+    }
+
+    // s8.B.c.viii.2 narrow layout: below the threshold the rail and inspector
+    // become overlays over the stage (opened by their existing toggles)
+    // instead of fixed columns squeezing the slide. Returning wide restores
+    // the column layout and prior panel visibility.
+    internal void ApplyNarrowLayout(bool narrow)
+    {
+        if (_narrowLayout == narrow || WorkspaceHost is null || CanvasOverlay is null) return;
+        _narrowLayout = narrow;
+        _suppressViewState = true;
+        try
+        {
+            if (narrow)
+            {
+                WorkspaceHost.Remove(SlideRail);
+                SlideRail.SetValue(HavenProperties.LayoutParticipation, HavenLayoutParticipation.Overlay);
+                SlideRail.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.Start);
+                SlideRail.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Stretch);
+                SlideRail.SetValue(HavenProperties.Width, HavenLength.Px(216));
+                SlideRail.SetValue(HavenProperties.Height, HavenLength.Percent(100));
+                SlideRail.SetValue(HavenProperties.ZIndex, 250);
+                CanvasOverlay.Add(SlideRail);
+
+                WorkspaceHost.Remove(InspectorPane);
+                InspectorPane.SetValue(HavenProperties.LayoutParticipation, HavenLayoutParticipation.Overlay);
+                InspectorPane.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.End);
+                InspectorPane.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Stretch);
+                InspectorPane.SetValue(HavenProperties.Width, HavenLength.Px(270));
+                InspectorPane.SetValue(HavenProperties.Height, HavenLength.Percent(100));
+                InspectorPane.SetValue(HavenProperties.ZIndex, 250);
+                CanvasOverlay.Add(InspectorPane);
+
+                SetSlideRailVisible(false);
+                SetInspectorVisible(false);
+            }
+            else
+            {
+                CanvasOverlay.Remove(SlideRail);
+                SlideRail.SetValue(HavenProperties.LayoutParticipation, HavenLayoutParticipation.Flow);
+                SlideRail.SetValue(HavenProperties.Column, 0);
+                WorkspaceHost.Add(SlideRail);
+
+                CanvasOverlay.Remove(InspectorPane);
+                InspectorPane.SetValue(HavenProperties.LayoutParticipation, HavenLayoutParticipation.Flow);
+                InspectorPane.SetValue(HavenProperties.Column, 2);
+                WorkspaceHost.Add(InspectorPane);
+
+                SetSlideRailVisible(true);
+                ApplyWorkspaceColumns();
+            }
+        }
+        finally { _suppressViewState = false; }
+    }
+
+    internal void SetSlideRailVisible(bool visible)
     {
         _slideRailVisible = visible;
         SlideRail.SetValue(HavenProperties.Visibility, visible ? HavenVisibility.Visible : HavenVisibility.Collapsed);
         SlideRailToggleButton.SetState(HavenElementState.Selected, visible);
         SlideRailToggleButton.Accessibility.AccessibleName = visible ? "Hide slide rail" : "Show slide rail";
         ApplyWorkspaceColumns();
+        RaiseViewStateChanged();
     }
 
     private void ToggleInspector() => SetInspectorVisible(!_inspectorVisible);
 
-    private void SetInspectorVisible(bool visible)
+    internal void SetInspectorVisible(bool visible)
     {
         _inspectorVisible = visible;
         InspectorPane.SetValue(HavenProperties.Visibility, visible ? HavenVisibility.Visible : HavenVisibility.Collapsed);
         PropertiesButton.SetState(HavenElementState.Selected, visible);
         PropertiesButton.Accessibility.AccessibleName = visible ? "Close Properties inspector" : "Toggle Properties inspector";
         ApplyWorkspaceColumns();
+        RaiseViewStateChanged();
     }
 
     private void ToggleNotesPane() => SetNotesVisible(!_notesVisible);
 
-    private void SetNotesVisible(bool visible)
+    internal void SetNotesVisible(bool visible)
     {
         _notesVisible = visible;
         NotesPane.SetValue(HavenProperties.Visibility, visible ? HavenVisibility.Visible : HavenVisibility.Collapsed);
         NotesToggleButton.SetState(HavenElementState.Selected, visible);
         NotesToggleButton.Accessibility.AccessibleName = visible ? "Collapse Slide Notes" : "Show Slide Notes";
+        RaiseViewStateChanged();
     }
 
     private void ApplyWorkspaceColumns()
     {
         if (WorkspaceHost is null) return;
+        if (_narrowLayout)
+        {
+            WorkspaceHost.Columns = "0px 1fr 0px";
+            return;
+        }
         var rail = _slideRailVisible ? "216px" : "0px";
         var inspector = _inspectorVisible ? "270px" : "0px";
         WorkspaceHost.Columns = $"{rail} 1fr {inspector}";
@@ -1029,22 +1873,28 @@ internal sealed partial class PresentHavenScene
     private double ZoomSliderExplicitValue =>
         ZoomSlider.GetValue(Slider.ValueProperty, HavenValueSource.Explicit) is double value ? value : ZoomSlider.Value;
 
-    private void ApplyViewScale(double scale)
+    internal void ApplyViewScale(double scale)
     {
         if (ZoomSlider is null || ZoomPercentInput is null) return;
-        var next = double.IsFinite(scale) ? Math.Clamp(scale, .1d, 1d) : 1d;
+        var next = double.IsFinite(scale) ? Math.Clamp(scale, .1d, 4d) : 1d;
         SlideCanvas.ManualScale = null;
         if (Math.Abs(SlideCanvas.ViewScale - next) > .000001d) SlideCanvas.ViewScale = next;
         _suppressZoomSync = true;
         try
         {
             if (Math.Abs(ZoomSliderExplicitValue - next) > .000001d) ZoomSlider.Value = next;
-            ZoomPercentInput.Text = next >= .999d ? "Fit" : $"{next * 100d:0}%";
+            ZoomPercentInput.Text = next >= .999d && next <= 1.001d ? "Fit" : $"{next * 100d:0}%";
         }
         finally { _suppressZoomSync = false; }
-        ZoomPercentInput.Accessibility.AccessibleName = next >= .999d
+        ZoomPercentInput.Accessibility.AccessibleName = next >= .999d && next <= 1.001d
             ? "Zoom percentage, Fit"
             : $"Zoom percentage, {next * 100d:0} percent";
+        RaiseViewStateChanged();
+    }
+
+    private void RaiseViewScaleChanged()
+    {
+        if (!_suppressZoomSync) RaiseViewStateChanged();
     }
 
     private void OnZoomPercentTextChanged(object? sender, EventArgs e)
@@ -1054,23 +1904,90 @@ internal sealed partial class PresentHavenScene
         if (text.Equals("Fit", StringComparison.OrdinalIgnoreCase)) { ApplyViewScale(1d); return; }
         var digits = text.TrimEnd('%').Trim();
         if (double.TryParse(digits, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var percent)
-            && percent >= 10d && percent <= 100d)
+            && percent >= 10d && percent <= 400d)
         {
             ApplyViewScale(percent / 100d);
             return;
         }
-        SetStatus("Enter a zoom percentage from 10% to 100%, or Fit.");
+        SetStatus("Enter a zoom percentage from 10% to 400%, or Fit.");
     }
 
     private void ShowInsertMenu(HavenButton anchor) => ShowWorkspacePopup(anchor, "Insert menu",
     [
         new PopupMenuItem("Text box", () => AddTextRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Image", () => AddImageRequested?.Invoke(this, EventArgs.Empty)),
-        new PopupMenuItem("Shape", () => AddShapeRequested?.Invoke(this, EventArgs.Empty)),
+        new PopupMenuItem("Shape…", () => ShowShapeGalleryMenu(anchor)),
         new PopupMenuItem("Table", () => AddTableRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Chart", () => AddChartRequested?.Invoke(this, EventArgs.Empty)),
+        new PopupMenuItem("Connector", () => ConnectorModeRequested?.Invoke(this, EventArgs.Empty)),
+        new PopupMenuItem("Equation…", () => SetEquationVisible(true)),
         new PopupMenuItem("Media", () => AddMediaRequested?.Invoke(this, EventArgs.Empty))
     ]);
+
+    // s8.B.c.iii.1/iii.3 shape gallery: choosing a tile arms canvas placement
+    // (click inserts default size, drag defines bounds, Escape cancels).
+    // ii.9 overflow badge choices for the exact affected object.
+    private void ShowOverflowMenu(Guid elementId)
+    {
+        CanvasSelectionRequested?.Invoke(elementId);
+        ShowWorkspacePopup(SlideCanvas, "Text overflow",
+        [
+            new PopupMenuItem("Resize box", () => OverflowActionRequested?.Invoke("resize")),
+            new PopupMenuItem("Reduce font size", () => OverflowActionRequested?.Invoke("font")),
+            new PopupMenuItem("Toggle Auto-fit", () => OverflowActionRequested?.Invoke("autofit"))
+        ]);
+        _ = elementId;
+    }
+
+
+    // s8.B.c.iii.7 equation insertion: LaTeX source + accessible alternative
+    // go to the shared semantic editor owner; Cancel inserts nothing.
+    private void BuildEquationPanel()
+    {
+        EquationPanel = OverlayPanel("Present.EquationPanel", 240);
+        var heading = new Container { Name = "Present.Equation.Header", Layout = HavenLayout.Grid, Columns = "1fr Auto", Rows = "Auto" };
+        var title = new HavenText("Equation") { Level = TextLevel.H4 };
+        title.SetValue(HavenProperties.FontSize, 15d);
+        title.SetValue(HavenProperties.FontWeight, 650);
+        heading.Add(title);
+        var close = ActionButton("Present.Equation.Close", "X", ButtonVariant.Ghost, () => SetEquationVisible(false));
+        close.Accessibility.AccessibleName = "Close Equation";
+        close.SetValue(HavenProperties.Column, 1);
+        heading.Add(close);
+        EquationPanel.Add(heading);
+        EquationLatexInput = new Input { Name = "Present.Equation.Latex", Placeholder = "LaTeX source, e.g. x^2 + y^2 = z^2" };
+        EquationLatexInput.Accessibility.AccessibleName = "Equation LaTeX source";
+        EquationPanel.Add(EquationLatexInput);
+        EquationAltInput = new Input { Name = "Present.Equation.Alternative", Placeholder = "Accessible alternative text" };
+        EquationAltInput.Accessibility.AccessibleName = "Equation accessible alternative text";
+        EquationPanel.Add(EquationAltInput);
+        var row = new Container { Name = "Present.Equation.Actions", Layout = HavenLayout.Wrap };
+        row.SetValue(HavenProperties.Gap, HavenLength.Px(6));
+        row.Add(ActionButton("Present.Equation.Cancel", "Cancel", ButtonVariant.Ghost, () => SetEquationVisible(false)));
+        row.Add(ActionButton("Present.Equation.Insert", "Insert equation", ButtonVariant.Primary, () =>
+        {
+            SetEquationVisible(false);
+            EquationInsertRequested?.Invoke(EquationLatexInput.Text ?? string.Empty, EquationAltInput.Text ?? string.Empty);
+        }));
+        EquationPanel.Add(row);
+        CanvasOverlay.Add(EquationPanel);
+    }
+
+    public void SetEquationVisible(bool visible)
+    {
+        if (EquationPanel is null) return;
+        EquationPanel.SetValue(HavenProperties.Visibility, visible ? HavenVisibility.Visible : HavenVisibility.Collapsed);
+    }
+
+    private void ShowShapeGalleryMenu(HavenButton anchor)
+    {
+        var items = DocumentShapePresets.All.Select(preset =>
+        {
+            var captured = preset;
+            return new PopupMenuItem($"{captured.Category}: {captured.Name}", () => ShapePresetRequested?.Invoke(captured.Id));
+        }).ToList();
+        ShowWorkspacePopup(anchor, "Shape gallery", items);
+    }
 
     private void ShowWorkspacePopup(HavenElement anchor, string name, IReadOnlyList<PopupMenuItem> items)
     {

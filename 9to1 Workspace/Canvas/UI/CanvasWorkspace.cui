@@ -93,6 +93,7 @@
         <Text id="canvas-storage-status" text="{Binding PersistenceStatus}" font-size="11" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" accessible-name="Canvas persistence state" />
         <Text id="canvas-compatibility" text="{Binding CompatibilityStatus}" font-size="11" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" accessible-name="Canvas compatibility report" />
         <Text id="canvas-selection" text="{Binding SelectionSummary}" font-size="11" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" accessible-name="Canvas selected object information" />
+        <Text id="canvas-layers" text="{Binding LayersSummary}" font-size="11" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" accessible-name="Canvas layers in order with visibility and lock state" />
       </Container>
     </Container>
   </Page>

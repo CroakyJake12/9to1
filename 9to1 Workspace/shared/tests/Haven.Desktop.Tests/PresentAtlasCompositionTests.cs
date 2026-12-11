@@ -210,7 +210,11 @@ public sealed class PresentAtlasCompositionTests
             Assert.Equal(HavenVisibility.Collapsed, scene.InspectorPane.GetValue(HavenProperties.Visibility));
 
             InvokeMenuItem(scene, "Present.Menu.Help", "Keyboard shortcuts");
-            Assert.Contains("Ctrl+Up/Down", scene.StatusText.Content, StringComparison.Ordinal);
+            // Help opens its panel alongside the work (s8.B.c.i.6) instead of
+            // replacing the status line with the shortcut text.
+            Assert.Equal(HavenVisibility.Visible, scene.HelpPanel.GetValue(HavenProperties.Visibility));
+            Assert.Contains(scene.HelpPanel.DescendantsAndSelf().OfType<HavenText>(),
+                text => text.Content.Contains("Ctrl+Up/Down", StringComparison.Ordinal));
         }
         finally { Close(window); }
     }

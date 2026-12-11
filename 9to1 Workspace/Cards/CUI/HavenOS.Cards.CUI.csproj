@@ -8,5 +8,6 @@
     <ProjectReference Include="..\HavenOS.Cards.csproj" />
     <ProjectReference Include="..\..\..\framework\CUI\Runtime\CakeOS.Cui.Runtime.csproj" />
     <EmbeddedResource Include="UI\CardsWorkspace.cui" LogicalName="HavenOS.Apps.Cards.CUI.UI.CardsWorkspace.cui" />
+    <EmbeddedResource Include="UI\DecksWorkspace.cui" LogicalName="HavenOS.Apps.Cards.CUI.UI.DecksWorkspace.cui" />
   </ItemGroup>
 </Project>

@@ -570,6 +570,26 @@ public sealed class PresentProductionTests : IDisposable
         Assert.False(reopened.Recovery.RecoveredFromBackup);
     }
 
+
+    [Fact]
+    public async Task Pptx_export_inherits_master_background_for_theme_slides()
+    {
+        var document = PresentDocument.Create("Master export deck");
+        document.Normalize();
+        var editor = new PresentEditor(document);
+        var master = document.Masters.Single();
+        Assert.True(editor.SetMasterBackground(master.Id, "#123ABC"));
+        var destination = Path.Combine(_paths.DataDirectory, "master-deck.pptx");
+        var exported = await new PresentPptxExportService()
+            .ExportAsync(document, destination, CancellationToken.None);
+        await using var file = File.OpenRead(exported);
+        using var archive = new ZipArchive(file, ZipArchiveMode.Read, leaveOpen: false);
+        var slide = ReadXml(archive, "ppt/slides/slide1.xml");
+        XNamespace a = "http://schemas.openxmlformats.org/drawingml/2006/main";
+        var srgb = slide.Descendants(a + "srgbClr").Select(element => element.Attribute("val")?.Value).ToArray();
+        Assert.Contains("123ABC", srgb);
+    }
+
     [Fact]
     public async Task Pptx_export_writes_real_parts_and_truthful_haven_fallbacks()
     {

@@ -258,8 +258,14 @@ public sealed class PresentPptxExportService : IPresentReportExportService
                 && !string.Equals(element.Role, PresentElementRoles.Title, StringComparison.OrdinalIgnoreCase)) continue;
             tree.Add(ElementShape(id++, $"Element {element.Id:N}", element, document.Theme, slideWidth, slideHeight));
         }
+        // ii.4 inheritance mirrors the canvas: slide > master > theme.
+        var masterColor = slide.Background.Kind == PresentBackgroundKind.Theme
+            && slide.LayoutId is { } layoutId
+            && document.Layouts.FirstOrDefault(layout => layout.Id == layoutId)?.MasterId is { } masterId
+            && document.Masters.FirstOrDefault(master => master.Id == masterId) is { BackgroundColor: { Length: > 0 } inherited }
+            ? inherited : null;
         var background = slide.Background.Kind == PresentBackgroundKind.Solid ? slide.Background.Color :
-            document.Theme.Background.Kind == PresentBackgroundKind.Solid ? document.Theme.Background.Color : document.Theme.Colors.Background;
+            masterColor ?? (document.Theme.Background.Kind == PresentBackgroundKind.Solid ? document.Theme.Background.Color : document.Theme.Colors.Background);
         return Root(P + "sld", new XAttribute("show", slide.Hidden ? "0" : "1"),
             new XElement(P + "cSld", new XAttribute("name", slide.Title), new XElement(P + "bg", new XElement(P + "bgPr",
                 SolidFill(background, document.Theme.Colors.Background), new XElement(A + "effectLst"))), tree),
@@ -372,6 +378,7 @@ public sealed class PresentPptxExportService : IPresentReportExportService
         PresentElementKind.GenUi => "[Interactive 9to1 content — open in 9to1 to use] " + FirstNonEmpty(element.AlternativeText, element.Text),
         PresentElementKind.Media => "[Media preserved in 9to1] " + FirstNonEmpty(element.AlternativeText, element.Text, element.AssetId),
         PresentElementKind.Group => "[9to1 object group]",
+        PresentElementKind.Connector => "[Connector preserved in 9to1]", 
         _ => "[9to1 content preserved in native presentation]"
     };
 
