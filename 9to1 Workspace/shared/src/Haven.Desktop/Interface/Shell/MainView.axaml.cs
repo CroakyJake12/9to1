@@ -23,6 +23,9 @@ using Haven.Desktop.Views.Pages.Browser;
 using Haven.Desktop.Views.Pages.Catalog;
 using Haven.Desktop.Views.Pages.Chat;
 using Haven.Desktop.Views.Pages.ContainerSettings;
+using Haven.Desktop.Views.Pages.Data;
+using Haven.Desktop.Views.Pages.Present;
+using Haven.Desktop.Views.Pages.Write;
 using Haven.Desktop.Views.Pages.ActionGraph;
 using Haven.Desktop.Views.Pages.Go;
 using Haven.Desktop.Views.Pages.Home;
@@ -366,7 +369,7 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
         DictateCommand = new RelayCommand(() => DictateRequested?.Invoke(this, EventArgs.Empty));
         UndoCurrentCommand = new AsyncRelayCommand(UndoActiveAsync);
         RedoCurrentCommand = new AsyncRelayCommand(RedoActiveAsync);
-        SaveCurrentCommand = new RelayCommand(() => (CurrentPage as WorkspaceEditorPage)?.SaveCommand.Execute(null));
+        SaveCurrentCommand = new RelayCommand(() => _ = SaveCurrentDocumentAsync());
         BuildBrowserExtensionCommand = new RelayCommand(() =>
         {
             OpenCurrentChatTab();
@@ -4083,14 +4086,43 @@ public sealed partial class MainView : UserControl, INotifyPropertyChanged, IDis
         }
         else if (control && e.Key == Key.S)
         {
-            SaveCurrentCommand.Execute(null);
-            e.Handled = true;
+            // Only consume the key when a save was actually dispatched (06-write):
+            // document-workspace pages receive the save; other surfaces keep the key.
+            if (await SaveCurrentDocumentAsync()) e.Handled = true;
         }
         else if (control && e.KeyModifiers.HasFlag(KeyModifiers.Shift) && e.Key == Key.R
                  && CurrentPage is BrowserPage browser)
         {
             browser.HardReloadCommand.Execute(null);
             e.Handled = true;
+        }
+    }
+
+    /// <summary>Route a manual save (Ctrl+S / Save command) to the active editable
+    /// surface. Document-workspace pages (Write/Canvas/Data/Present) expose
+    /// SaveAsync; WorkspaceEditorPage exposes a save command. Returns false when
+    /// the active page has no save action, so the key is not consumed.</summary>
+    private async Task<bool> SaveCurrentDocumentAsync()
+    {
+        switch (CurrentPage)
+        {
+            case WorkspaceEditorPage editor:
+                editor.SaveCommand.Execute(null);
+                return true;
+            case WritePage write:
+                await write.SaveAsync();
+                return true;
+            case global::Haven.Desktop.Views.Pages.Canvas.CanvasPage canvas:
+                await canvas.SaveAsync();
+                return true;
+            case DataPage data:
+                await data.SaveAsync();
+                return true;
+            case PresentPage present:
+                await present.SaveAsync();
+                return true;
+            default:
+                return false;
         }
     }
 

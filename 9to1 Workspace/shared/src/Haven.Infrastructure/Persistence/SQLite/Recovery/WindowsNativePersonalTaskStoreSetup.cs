@@ -29,7 +29,7 @@ public static class WindowsNativePersonalTaskStoreSetup
     {
         // Exact existing AppPaths mapping, without constructing its effectful owner.
         var custom = Environment.GetEnvironmentVariable("HAVEN_DATA_DIR");
-        var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        var appData = AppPaths.ResolveApplicationDataDirectory();
         var configured = string.IsNullOrWhiteSpace(custom) ? Path.Combine(appData, "Haven") : Path.GetFullPath(custom);
         return WindowsOriginalFileCustody.NormalizeLocalPath(configured);
     }
