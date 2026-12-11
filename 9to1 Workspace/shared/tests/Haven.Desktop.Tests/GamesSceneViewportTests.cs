@@ -222,6 +222,81 @@ public sealed class GamesSceneViewportTests
     }
 
     [AvaloniaFact]
+    public void Move_gizmo_axis_handles_move_only_along_their_axis()
+    {
+        using var host = new Mounted(Node("Box", Vector3.Zero) with { Is2D = true });
+        host.Viewport.Tool = GamesSceneTool.Move;
+        host.Viewport.SelectNode("Box");
+        var proposed = new List<GamesViewportTransformEventArgs>();
+        host.Viewport.TransformProposed += (_, e) => proposed.Add(e);
+        var origin = host.WindowPoint("Box");
+        var xHandle = origin + new Vector(44, 0);
+        host.Window.MouseMove(xHandle); host.Window.MouseDown(xHandle, MouseButton.Left);
+        host.Window.MouseMove(xHandle + new Vector(40, 0));
+        host.Window.MouseUp(xHandle + new Vector(40, 0), MouseButton.Left);
+        var moveX = Assert.Single(proposed);
+        Assert.True(moveX.Position.X > 0.05f, $"X handle should move +X, got {moveX.Position}");
+        Assert.Equal(0f, moveX.Position.Y, 3);
+
+        proposed.Clear();
+        var yHandle = origin + new Vector(0, 44);
+        host.Window.MouseMove(yHandle); host.Window.MouseDown(yHandle, MouseButton.Left);
+        host.Window.MouseMove(yHandle + new Vector(0, 40));
+        host.Window.MouseUp(yHandle + new Vector(0, 40), MouseButton.Left);
+        var moveY = Assert.Single(proposed);
+        Assert.Equal(0f, moveY.Position.X, 3);
+        Assert.True(moveY.Position.Y > 0.05f, $"Y handle should move +Y, got {moveY.Position}");
+    }
+
+    [AvaloniaFact]
+    public void Rotate_ring_quarter_turn_rotates_the_2d_entity()
+    {
+        using var host = new Mounted(Node("Box", Vector3.Zero) with { Is2D = true });
+        host.Viewport.Tool = GamesSceneTool.Rotate;
+        host.Viewport.SelectNode("Box");
+        var proposed = new List<GamesViewportTransformEventArgs>();
+        host.Viewport.TransformProposed += (_, e) => proposed.Add(e);
+        var origin = host.WindowPoint("Box");
+        var start = origin + new Vector(52, 0);
+        var end = origin + new Vector(0, 52);
+        host.Window.MouseMove(start); host.Window.MouseDown(start, MouseButton.Left);
+        host.Window.MouseMove(end);
+        host.Window.MouseUp(end, MouseButton.Left);
+        var edit = Assert.Single(proposed);
+        Assert.InRange(edit.RotationDegrees.Z, 80f, 100f);
+    }
+
+    [AvaloniaFact]
+    public void Scale_handles_resize_along_their_axes_only()
+    {
+        using var host = new Mounted(Node("Box", Vector3.Zero) with { Is2D = true });
+        host.Viewport.Tool = GamesSceneTool.Scale;
+        host.Viewport.SelectNode("Box");
+        Assert.True(host.Viewport.TryGetSelectedBounds(out var bounds));
+        var proposed = new List<GamesViewportTransformEventArgs>();
+        host.Viewport.TransformProposed += (_, e) => proposed.Add(e);
+        Point ToWindow(Point viewportPoint) =>
+            host.Viewport.TranslatePoint(viewportPoint, host.Window)!.Value;
+
+        var corner = ToWindow(bounds.BottomRight);
+        host.Window.MouseMove(corner); host.Window.MouseDown(corner, MouseButton.Left);
+        host.Window.MouseMove(corner + new Vector(40, 20));
+        host.Window.MouseUp(corner + new Vector(40, 20), MouseButton.Left);
+        var cornerScaled = Assert.Single(proposed);
+        Assert.True(cornerScaled.Scale.X > 1.05f && cornerScaled.Scale.Y > 1.05f,
+            $"Corner handle should scale both axes, got {cornerScaled.Scale}");
+        proposed.Clear();
+
+        var edge = ToWindow(new Point(bounds.Right, bounds.Center.Y));
+        host.Window.MouseMove(edge); host.Window.MouseDown(edge, MouseButton.Left);
+        host.Window.MouseMove(edge + new Vector(40, 0));
+        host.Window.MouseUp(edge + new Vector(40, 0), MouseButton.Left);
+        var edgeScaled = Assert.Single(proposed);
+        Assert.True(edgeScaled.Scale.X > 1.05f, $"Edge handle should scale X, got {edgeScaled.Scale}");
+        Assert.Equal(1f, edgeScaled.Scale.Y, 3);
+    }
+
+    [AvaloniaFact]
     public void Idle_viewport_escape_bubbles_and_active_drag_consumes_it()
     {
         using var host = new Mounted(Node("Box", Vector3.Zero));
