@@ -15,15 +15,15 @@ namespace HavenOS.Apps.Dev.Tests;
 public sealed class OpenCodeGoDeveloperGatewayTests
 {
     [Fact]
-    public async Task NoKeyStatusIsNotConfiguredAndMakesNoNetworkCall()
+    public async Task NoKeyStatusThrowsExactSetupBlockerAndMakesNoNetworkCall()
     {
         var handler = new RecordingHandler(_ => new HttpResponseMessage(HttpStatusCode.OK));
         using var gateway = new OpenCodeGoDeveloperGateway(_ => Task.FromResult<string?>(null), handler);
 
-        var status = await gateway.GetStatusAsync(CancellationToken.None);
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            gateway.GetStatusAsync(CancellationToken.None));
 
-        Assert.Equal("not_configured", status.Phase);
-        Assert.Empty(status.Models);
+        Assert.Equal(OpenCodeGoDeveloperGateway.SetupBlockerMessage, error.Message);
         Assert.Equal(0, handler.CallCount);
         Assert.Empty(gateway.AdvertisedModelIds);
     }
@@ -81,9 +81,10 @@ public sealed class OpenCodeGoDeveloperGatewayTests
         var handler = new RecordingHandler(_ => new HttpResponseMessage(HttpStatusCode.OK));
         using var gateway = new OpenCodeGoDeveloperGateway(_ => Task.FromResult<string?>(key), handler);
 
-        var status = await gateway.GetStatusAsync(CancellationToken.None);
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            gateway.GetStatusAsync(CancellationToken.None));
 
-        Assert.Equal("not_configured", status.Phase);
+        Assert.Equal(OpenCodeGoDeveloperGateway.SetupBlockerMessage, error.Message);
         Assert.Equal(0, handler.CallCount);
     }
 

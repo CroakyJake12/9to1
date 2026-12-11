@@ -130,7 +130,9 @@ public sealed class OpenCodeGoDeveloperGateway : IDeveloperModelGateway, IDispos
         if (string.IsNullOrWhiteSpace(key))
         {
             _advertised = new HashSet<string>(StringComparer.Ordinal);
-            return new DeveloperDulcheStatus("not_configured", false, [], HostResources(), 0);
+            // Exact blocker, not a generic phase: admission must tell the operator
+            // precisely how to configure the entitled route (and make no network call).
+            throw new InvalidOperationException(SetupBlockerMessage);
         }
 
         using var bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
