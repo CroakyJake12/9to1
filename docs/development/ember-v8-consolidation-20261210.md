@@ -581,3 +581,24 @@ GamesWorkspaceTests class PASS 14/14. NOT VERIFIED: real Godot .NET engine
 run in the embedded viewport on this host (fake fixture only proves the
 Games-side build/gating path; embedded-host launch in headless test ends
 after successful build presentation).
+
+## Worker1 V8 parity checkpoint (2026-12-11)
+
+Commits on candidate (main..HEAD, merge-tree HEAD main = clean, exit 0):
+87a93b4c1 (Spaces selective Gemini reconciliation, 7 surfaces excl.
+duplicate Assumptions; guarded SpacesAtlasSurfacesTests +
+SpacesAtlasHostRoutingTests PASS; adjacent Spaces routing/task-sidebar/
+assumptions/retirement tests PASS 13/13 after Session.cs changes) and
+9f5aa0eab (Games invalid-C# recovery regression; GamesWorkspaceTests 14/14).
+
+Outstanding (not hidden, not claimed):
+- Spaces: populated native pixels for the 7 Atlas surfaces, in-task
+  navigation entry from SpaceTaskWidgetPage, real action dispatch wiring
+  (stop/retry/open/download/export-retry) — need live task/Root lane
+  (worker3). Surfaces render honest empty/unavailable states meanwhile.
+- Games: real Godot .NET embedded-viewport Play on this host (fake-engine
+  fixture proves Games-side build/gating/draft path only); New Game
+  template->import/place native walkthrough not re-run this session.
+- Haven P3: no new native pixel verification this session (no publish/run
+  performed; other lanes own live runtime). Theme/font/tabs/model-picker
+  status unchanged from 2026-12-10 ledger entries.
