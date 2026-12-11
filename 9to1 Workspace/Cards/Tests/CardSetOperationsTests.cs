@@ -249,6 +249,24 @@ public sealed class CardSetOperationsTests
     }
 
     [Fact]
+    public void Bulk_create_tsv_preview_maps_first_two_columns_and_reports()
+    {
+        var preview = CardSetOperations.PreviewBulkCreateTsv(
+            "Cell\tBasic unit\n\u0009\nMitosis\nDivision\tCell division\tignored extra");
+        Assert.Equal(1, preview.ExcludedEmptyCount);
+        Assert.Equal(3, preview.Rows.Count);
+        Assert.Equal("Cell", preview.Rows[0].Front);
+        Assert.Null(preview.Rows[0].Error);
+        Assert.Contains("Back is missing", preview.Rows[1].Error, StringComparison.Ordinal);
+        Assert.Contains("Extra columns ignored", preview.Rows[2].Note, StringComparison.Ordinal);
+        Assert.Null(preview.Rows[2].Error);
+        Assert.Equal(2, preview.ValidRows.Count);
+        var draft = CardSetOperations.PlainTextDraft("Q", "A");
+        Assert.Equal("Q", draft.Front.SearchText);
+        Assert.Equal("A", draft.Back.SearchText);
+    }
+
+    [Fact]
     public void Delimited_preview_rejects_duplicate_column_mapping()
     {
         Assert.Throws<CardOperationException>(() =>

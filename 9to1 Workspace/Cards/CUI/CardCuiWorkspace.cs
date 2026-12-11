@@ -117,6 +117,28 @@ public sealed class CardCuiWorkspace(
     private string _bulkTextMode = "Replace";
     private int _selectedHistoryIndex = -1;
 
+    // Bulk-create draft (f.vii.5): reviewable Front/Back rows retained across
+    // failed attempts. The operation identity is stable for an unchanged
+    // draft so a retry reconciles instead of duplicating confirmed cards.
+    private sealed class BulkCreateDraftRow
+    {
+        public required string Front { get; init; }
+        public required string Back { get; init; }
+        public string? Note { get; init; }
+        public string State { get; set; } = "New";
+        public Guid? CardId { get; set; }
+    }
+    private readonly List<BulkCreateDraftRow> _bulkCreateRows = [];
+    private string _bulkCreatePaste = string.Empty;
+    private string _bulkCreateFront = string.Empty;
+    private string _bulkCreateBack = string.Empty;
+    private int _selectedBulkCreateRowIndex = -1;
+    private bool _bulkCreateIncludeValid;
+    private string? _bulkCreateOperationId;
+    private string? _bulkCreateOperationSignature;
+    private string? _bulkCreatePreviewSignature;
+    private int _bulkCreateExcludedEmpty;
+
     public event PropertyChangedEventHandler? PropertyChanged;
     public string SetTitle => _set?.Title ?? "Cards";
     public string Status => _status;
@@ -203,6 +225,28 @@ public sealed class CardCuiWorkspace(
     public int SelectedBulkTextModeIndex => _bulkTextMode == "Append" ? 1 : 0;
     public bool CanBulkText => !_busy && _navigation.Mode == CardInteractionMode.Edit && _set is not null
         && _bulkSelected.Count > 0 && richEditor is not null && !string.IsNullOrWhiteSpace(_bulkText);
+    public string BulkCreatePaste { get => _bulkCreatePaste; private set => _bulkCreatePaste = value; }
+    public string BulkCreateFront { get => _bulkCreateFront; private set => _bulkCreateFront = value; }
+    public string BulkCreateBack { get => _bulkCreateBack; private set => _bulkCreateBack = value; }
+    public IReadOnlyList<string> BulkCreateRowLabels => _bulkCreateRows.Select((row, index) =>
+        $"{index + 1}. \u201c{Truncate(row.Front)}\u201d / \u201c{Truncate(row.Back)}\u201d \u2014 {row.State}").ToArray();
+    public int SelectedBulkCreateRowIndex { get => _selectedBulkCreateRowIndex; private set => _selectedBulkCreateRowIndex = value; }
+    public string BulkCreateIncludeValidLabel => _bulkCreateIncludeValid
+        ? "Include valid rows only: On" : "Include valid rows only: Off";
+    public string BulkCreateSummary => _set is null
+        ? "Open a set to bulk-create cards."
+        : $"Bulk create into \u201c{_set.Title}\u201d: {_bulkCreateRows.Count} row(s), " +
+          $"{_bulkCreateRows.Count(row => row.State == "Created")} created, " +
+          $"{_bulkCreateRows.Count(row => row.State == "Failed")} failed" +
+          (_bulkCreateExcludedEmpty > 0 ? $"; {_bulkCreateExcludedEmpty} empty row(s) excluded" : string.Empty) + ".";
+    private bool BulkCreateEditable => !_busy && _navigation.Mode == CardInteractionMode.Edit && _set is not null;
+    public bool CanAddBulkCreateRow => BulkCreateEditable
+        && (!string.IsNullOrWhiteSpace(_bulkCreateFront) || !string.IsNullOrWhiteSpace(_bulkCreateBack));
+    public bool CanPasteBulkCreate => BulkCreateEditable && !string.IsNullOrWhiteSpace(_bulkCreatePaste);
+    public bool CanPreviewBulkCreate => BulkCreateEditable && _bulkCreateRows.Any(row => row.State != "Created");
+    public bool CanCreateBulkCards => CanPreviewBulkCreate;
+    public bool CanRemoveBulkCreateRow => BulkCreateEditable
+        && _selectedBulkCreateRowIndex >= 0 && _selectedBulkCreateRowIndex < _bulkCreateRows.Count;
     public string ReviewHint => reviews?.HasPendingReview == true
         ? "A rating is pending. Check its result before submitting another rating."
         : _navigation.Current is null ? "Select a card to review."
@@ -278,6 +322,13 @@ public sealed class CardCuiWorkspace(
             "BulkSelectionLabel" => BulkSelectionLabel, "CanToggleBulkSelect" => CanToggleBulkSelect,
             "BulkText" => BulkText, "BulkTextModes" => BulkTextModes,
             "SelectedBulkTextModeIndex" => SelectedBulkTextModeIndex, "CanBulkText" => CanBulkText,
+            "BulkCreatePaste" => BulkCreatePaste, "BulkCreateFront" => BulkCreateFront,
+            "BulkCreateBack" => BulkCreateBack, "BulkCreateRowLabels" => BulkCreateRowLabels,
+            "SelectedBulkCreateRowIndex" => SelectedBulkCreateRowIndex,
+            "BulkCreateIncludeValidLabel" => BulkCreateIncludeValidLabel,
+            "BulkCreateSummary" => BulkCreateSummary, "CanAddBulkCreateRow" => CanAddBulkCreateRow,
+            "CanPasteBulkCreate" => CanPasteBulkCreate, "CanPreviewBulkCreate" => CanPreviewBulkCreate,
+            "CanCreateBulkCards" => CanCreateBulkCards, "CanRemoveBulkCreateRow" => CanRemoveBulkCreateRow,
             "CanBulkApply" => CanBulkApply, "CanUndoBulk" => CanUndoBulk,
             "CanPrevious" => CanPrevious,
             "CanNext" => CanNext,
@@ -293,6 +344,7 @@ public sealed class CardCuiWorkspace(
             or "CanUndoRating" or "CanShowHistory" or "HistoryLabels" or "SelectedHistoryIndex" or "CanCorrectHistory"
             or "BulkBackgroundNames" or "SelectedBulkBackgroundIndex" or "BulkSideNames" or "SelectedBulkSideIndex"
             or "BulkSelectionLabel" or "CanToggleBulkSelect" or "CanBulkApply" or "CanUndoBulk" or "BulkText" or "BulkTextModes" or "SelectedBulkTextModeIndex" or "CanBulkText"
+            or "BulkCreatePaste" or "BulkCreateFront" or "BulkCreateBack" or "BulkCreateRowLabels" or "SelectedBulkCreateRowIndex" or "BulkCreateIncludeValidLabel" or "BulkCreateSummary" or "CanAddBulkCreateRow" or "CanPasteBulkCreate" or "CanPreviewBulkCreate" or "CanCreateBulkCards" or "CanRemoveBulkCreateRow"
             or "CanPrevious" or "CanNext" or "CanCreate" or "CanDuplicate" or "CanDelete"
             or "CanRestore" or "CanNextRecoveryPage" or "CanPreviousRecoveryPage"
             or "RecoveryNames" or "SelectedRecoveryIndex" or "RecoveryPosition";
@@ -311,6 +363,31 @@ public sealed class CardCuiWorkspace(
         if (path == "SelectedReviewOrderIndex" && value is int orderIndex && orderIndex is >= 0 and <= 1)
         {
             _reviewOrderMode = orderIndex == 1 ? "Shuffle" : "Set order";
+            Changed();
+            return true;
+        }
+        if (path == "BulkCreatePaste" && value is string paste)
+        {
+            BulkCreatePaste = paste;
+            Changed();
+            return true;
+        }
+        if (path == "BulkCreateFront" && value is string front)
+        {
+            BulkCreateFront = front;
+            Changed();
+            return true;
+        }
+        if (path == "BulkCreateBack" && value is string back)
+        {
+            BulkCreateBack = back;
+            Changed();
+            return true;
+        }
+        if (path == "SelectedBulkCreateRowIndex" && value is int rowIndex
+            && rowIndex >= 0 && rowIndex < _bulkCreateRows.Count)
+        {
+            SelectedBulkCreateRowIndex = rowIndex;
             Changed();
             return true;
         }
@@ -395,6 +472,12 @@ public sealed class CardCuiWorkspace(
         "9to1.Cards.UndoBulk" => CanUndoBulk,
         "9to1.Cards.BulkTextPreview" => CanBulkText,
         "9to1.Cards.BulkApplyText" => CanBulkText,
+        "9to1.Cards.AddBulkCreateRow" => CanAddBulkCreateRow,
+        "9to1.Cards.PasteBulkCreate" => CanPasteBulkCreate,
+        "9to1.Cards.PreviewBulkCreate" => CanPreviewBulkCreate,
+        "9to1.Cards.CreateBulkCards" => CanCreateBulkCards,
+        "9to1.Cards.RemoveBulkCreateRow" => CanRemoveBulkCreateRow,
+        "9to1.Cards.ToggleBulkCreateIncludeValid" => BulkCreateEditable,
         _ => false,
     });
 
@@ -503,6 +586,55 @@ public sealed class CardCuiWorkspace(
                         break;
                     case "9to1.Cards.BulkApplyText":
                         await ApplyBulkTextAsync(cancellationToken).ConfigureAwait(false);
+                        break;
+                    case "9to1.Cards.AddBulkCreateRow":
+                        _bulkCreateRows.Add(new BulkCreateDraftRow
+                        {
+                            Front = _bulkCreateFront, Back = _bulkCreateBack
+                        });
+                        _bulkCreatePreviewSignature = null;
+                        _selectedBulkCreateRowIndex = _bulkCreateRows.Count - 1;
+                        _status = $"Row {_bulkCreateRows.Count} added. Preview bulk-create rows before creating cards.";
+                        break;
+                    case "9to1.Cards.PasteBulkCreate":
+                    {
+                        var parsed = CardSetOperations.PreviewBulkCreateTsv(_bulkCreatePaste);
+                        _bulkCreateRows.Clear();
+                        _bulkCreateRows.AddRange(parsed.Rows.Select(row => new BulkCreateDraftRow
+                        {
+                            Front = row.Front, Back = row.Back, Note = row.Note
+                        }));
+                        _bulkCreateExcludedEmpty = parsed.ExcludedEmptyCount;
+                        _bulkCreatePreviewSignature = null;
+                        _bulkCreateOperationId = null;
+                        _bulkCreateOperationSignature = null;
+                        _selectedBulkCreateRowIndex = _bulkCreateRows.Count > 0 ? 0 : -1;
+                        _status = $"Pasted {parsed.Rows.Count} reviewable row(s)"
+                            + (parsed.ExcludedEmptyCount > 0 ? $"; {parsed.ExcludedEmptyCount} empty row(s) excluded" : string.Empty)
+                            + $"; {parsed.ErrorRows.Count} row(s) need attention. Preview before creating cards.";
+                        break;
+                    }
+                    case "9to1.Cards.PreviewBulkCreate":
+                        _status = PreviewBulkCreateRows();
+                        break;
+                    case "9to1.Cards.CreateBulkCards":
+                        await CreateBulkCardsAsync(cancellationToken).ConfigureAwait(false);
+                        break;
+                    case "9to1.Cards.RemoveBulkCreateRow":
+                    {
+                        var removed = _bulkCreateRows[_selectedBulkCreateRowIndex];
+                        _bulkCreateRows.RemoveAt(_selectedBulkCreateRowIndex);
+                        _bulkCreatePreviewSignature = null;
+                        _selectedBulkCreateRowIndex = _bulkCreateRows.Count == 0 ? -1
+                            : Math.Min(_selectedBulkCreateRowIndex, _bulkCreateRows.Count - 1);
+                        _status = removed.State == "Created"
+                            ? "Row removed from the draft list; the created card stays in the set."
+                            : "Row removed. Preview again before creating cards.";
+                        break;
+                    }
+                    case "9to1.Cards.ToggleBulkCreateIncludeValid":
+                        _bulkCreateIncludeValid = !_bulkCreateIncludeValid;
+                        _status = $"Bulk create: {BulkCreateIncludeValidLabel}.";
                         break;
                     case "9to1.Cards.UndoBulk":
                         await ApplyBulkBackgroundAsync(undo: true, cancellationToken).ConfigureAwait(false);
@@ -889,6 +1021,102 @@ public sealed class CardCuiWorkspace(
             : $"Applied background to {targets.Count} card(s) at revision {saved.Revision}.";
     }
 
+
+    private string BulkCreateSignature(IEnumerable<BulkCreateDraftRow> rows) =>
+        string.Join("\u001f", rows.Select(row => row.Front + "\u001e" + row.Back));
+
+    private CardBulkCreatePreview CurrentBulkCreatePreview() =>
+        CardSetOperations.PreviewBulkCreateRows(_bulkCreateRows
+            .Where(row => row.State != "Created")
+            .Select(row => (row.Front, row.Back, row.Note)));
+
+    private string PreviewBulkCreateRows()
+    {
+        var preview = CurrentBulkCreatePreview();
+        _bulkCreateExcludedEmpty = preview.ExcludedEmptyCount;
+        _bulkCreatePreviewSignature = BulkCreateSignature(_bulkCreateRows.Where(row => row.State != "Created"));
+        var created = _bulkCreateRows.Count(row => row.State == "Created");
+        var lines = preview.Rows.Take(12).Select(row =>
+            $"Row {row.RowNumber}: \u201c{Truncate(row.Front)}\u201d / \u201c{Truncate(row.Back)}\u201d \u2014 " +
+            (row.Error is null ? "valid" : $"error: {row.Error}") + (row.Note is null ? string.Empty : $" ({row.Note})"));
+        return $"Bulk create preview into \u201c{_set!.Title}\u201d: {preview.ValidRows.Count} valid card(s) to create, " +
+            $"{preview.ErrorRows.Count} row(s) with errors" +
+            (preview.ExcludedEmptyCount > 0 ? $", {preview.ExcludedEmptyCount} empty row(s) excluded" : string.Empty) +
+            (created > 0 ? $"; {created} row(s) already created" : string.Empty) + ".\n" +
+            string.Join("\n", lines) +
+            (preview.Rows.Count > 12 ? $"\n\u2026 and {preview.Rows.Count - 12} more row(s)." : string.Empty);
+    }
+
+    // One atomic AddCards commit for the valid draft rows. The operation
+    // identity is stable while the attempted rows are unchanged, so retrying
+    // a failed or uncertain attempt reconciles at the mutation gateway
+    // instead of duplicating cards already confirmed as created.
+    private async Task CreateBulkCardsAsync(CancellationToken token)
+    {
+        var set = _set!;
+        var attempted = _bulkCreateRows.Where(row => row.State != "Created").ToList();
+        var preview = CurrentBulkCreatePreview();
+        if (_bulkCreatePreviewSignature != BulkCreateSignature(attempted))
+        {
+            _status = "Preview the bulk-create rows first; the draft changed since the last preview.";
+            return;
+        }
+        if (preview.ErrorRows.Count > 0 && !_bulkCreateIncludeValid)
+        {
+            _status = $"Bulk create blocked: {preview.ErrorRows.Count} row(s) have errors. " +
+                "Correct them, or turn on Include valid rows only.";
+            return;
+        }
+        var validRows = preview.ValidRows.ToArray();
+        if (validRows.Length == 0)
+        {
+            _status = "No valid rows to create.";
+            return;
+        }
+        var attemptedSignature = BulkCreateSignature(validRows.Select(row =>
+            new BulkCreateDraftRow { Front = row.Front, Back = row.Back }));
+        if (_bulkCreateOperationSignature != attemptedSignature)
+        {
+            _bulkCreateOperationId = Guid.NewGuid().ToString("D");
+            _bulkCreateOperationSignature = attemptedSignature;
+        }
+        var drafts = validRows.Select(row => CardSetOperations.PlainTextDraft(row.Front, row.Back)).ToArray();
+        var request = new CardMutation.AddCards(_bulkCreateOperationId!, set.SetId,
+            set.Revision, CardInteractionMode.Edit, drafts);
+        var receipt = await mutations.ExecuteAsync(request, token).ConfigureAwait(false);
+        if (!receipt.Succeeded)
+        {
+            foreach (var row in attempted) row.State = "Failed";
+            _status = $"Bulk create not saved: {receipt.Code}. {attempted.Count} row(s) retained for correction; " +
+                "retrying reuses the same operation and reconciles before adding more.";
+            return;
+        }
+        var saved = await sets.OpenCurrentAsync(token).ConfigureAwait(false);
+        if (saved is null || saved.SetId != set.SetId || saved.Revision != receipt.CommittedRevision
+            || saved.Cards.Count < set.Cards.Count + validRows.Length)
+        {
+            foreach (var row in attempted) row.State = "Pending";
+            _status = "Bulk create acknowledged; reopen the canonical revision to confirm which cards were created.";
+            return;
+        }
+        CardSetOperations.Validate(saved);
+        var createdCards = saved.Cards.Skip(set.Cards.Count).Take(validRows.Length).ToArray();
+        // Valid rows were appended in draft order; error rows (only possible
+        // under Include valid rows only) stay New and consume no card.
+        var createdIndex = 0;
+        foreach (var row in attempted)
+        {
+            var isValid = !string.IsNullOrWhiteSpace(row.Front) && !string.IsNullOrWhiteSpace(row.Back);
+            if (!isValid) continue;
+            row.State = "Created";
+            row.CardId = createdCards[createdIndex++].CardId;
+        }
+        _set = saved;
+        _navigation.Load(saved);
+        _bulkCreatePreviewSignature = null;
+        _status = $"Created {validRows.Length} card(s) at revision {saved.Revision}" +
+            (preview.ErrorRows.Count > 0 ? $"; {preview.ErrorRows.Count} invalid row(s) excluded and retained." : ".");
+    }
 
     private string ProposedBulkText(string currentSearchText) =>
         _bulkTextMode == "Append" ? currentSearchText + _bulkText : _bulkText;

@@ -226,6 +226,38 @@ public sealed class CardProductionOwnerTests : IDisposable
         Assert.Contains("Actus reus?", stored, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task Production_bulk_create_paste_preview_include_valid_and_no_duplicates_on_retry()
+    {
+        var store = new CardFileCanonicalStore(_directory);
+        var set = await SeedSetAsync(store);
+        var cardsBefore = set.Cards.Count;
+        var ui = CardProductionCui.Create(_directory, new CallerSource(_caller), new AllowAdmission(),
+            new UnlinkedTopics(), new ExplodingStudy(), () => set.SetId, richEditor: new AcceptingRichEditor());
+        await ui.DispatchAsync("9to1.Cards.Open", null);
+        await ui.DispatchAsync("9to1.Cards.ToggleMode", null);
+        Assert.True(ui.TrySetValue("BulkCreatePaste", "Q1\tA1\nOnlyFront\nQ2\tA2\textra column\n"));
+        await ui.DispatchAsync("9to1.Cards.PasteBulkCreate", null);
+        Assert.Equal(3, ui.BulkCreateRowLabels.Count);
+        await ui.DispatchAsync("9to1.Cards.PreviewBulkCreate", null);
+        Assert.Contains("2 valid card(s) to create, 1 row(s) with errors", ui.Status, StringComparison.Ordinal);
+        // Errors block creation until Include valid rows only is chosen.
+        await ui.DispatchAsync("9to1.Cards.CreateBulkCards", null);
+        Assert.Contains("Bulk create blocked", ui.Status, StringComparison.Ordinal);
+        Assert.Equal(cardsBefore, (await store.ReadForPrincipalAsync(_caller, set.SetId, default))!.Cards.Count);
+        await ui.DispatchAsync("9to1.Cards.ToggleBulkCreateIncludeValid", null);
+        await ui.DispatchAsync("9to1.Cards.CreateBulkCards", null);
+        Assert.Contains("Created 2 card(s)", ui.Status, StringComparison.Ordinal);
+        var stored = await store.ReadForPrincipalAsync(_caller, set.SetId, default);
+        Assert.Equal(cardsBefore + 2, stored!.Cards.Count);
+        Assert.Equal("Q1", stored.Cards[cardsBefore].Front.SearchText);
+        Assert.Equal("A2", stored.Cards[cardsBefore + 1].Back.SearchText);
+        Assert.Equal(2, ui.BulkCreateRowLabels.Count(label => label.Contains("Created", StringComparison.Ordinal)));
+        // A second create without a fresh preview must not duplicate cards.
+        await ui.DispatchAsync("9to1.Cards.CreateBulkCards", null);
+        Assert.Equal(cardsBefore + 2, (await store.ReadForPrincipalAsync(_caller, set.SetId, default))!.Cards.Count);
+    }
+
     private sealed class AcceptingRichEditor : ICardCuiRichEditor
     {
         public Task<CardSide?> EditAsync(Guid setId, Guid cardId, bool front, CardSide current,
