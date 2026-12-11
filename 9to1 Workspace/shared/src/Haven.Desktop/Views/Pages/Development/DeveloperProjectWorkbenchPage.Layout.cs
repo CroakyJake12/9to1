@@ -198,7 +198,11 @@ public sealed partial class DeveloperProjectWorkbenchPage
                         if (!_draftPreviewOpened)
                         {
                             _draftPreviewOpened = true;
-                            _draftPreviewShowComponents = CuiDesignerViewportWidth >= CuiDesignerWideWidth;
+                            // P0: the component tree/properties rail is the primary
+                            // authoring surface; show it on first opening at every
+                            // laptop width instead of hiding it below 940px designer
+                            // width. The Components toggle still hides it on request.
+                            _draftPreviewShowComponents = true;
                         }
                         break;
                     case "dev.layout.test": _workbenchPanel = "test"; _workbenchTools = false; break;
@@ -224,7 +228,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
                     case "dev.layout.preview":
                     case "dev.layout.preview-from-test":
                         _workbenchPanel = "preview"; _workbenchTools = false;
-                        if (!_draftPreviewOpened) { _draftPreviewOpened = true; _draftPreviewShowComponents = CuiDesignerViewportWidth >= CuiDesignerWideWidth; }
+                        if (!_draftPreviewOpened) { _draftPreviewOpened = true; _draftPreviewShowComponents = true; }
                         break;
                     case "dev.layout.mission": _workbenchPanel = "mission"; _workbenchTools = false; break;
                     case "dev.layout.project": _workbenchPanel = "project"; _workbenchTools = false; break;
