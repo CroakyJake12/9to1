@@ -77,7 +77,7 @@ public sealed partial class GamesNativeAuthoringTests
         await using (var host = new Mounted(rig, 1480))
         {
             await OpenEmptySceneProjectAsync(host, rig);
-            ConfigureSceneCreation(host, "hud.tscn", "UI · Control");
+            ConfigureSceneCreation(host, "hud.tscn", "UI · CUI Canvas");
             await ClickAuthoringControlAsync(host, "create-scene");
             Assert.Equal(GamesSceneViewKind.Hud, host.Viewport.ViewKind);
             Assert.Equal(".", host.Viewport.SelectedPath);
@@ -142,7 +142,7 @@ public sealed partial class GamesNativeAuthoringTests
         foreach (var relative in new[] { "wrong.gd", "../escaped.tscn", Path.Combine(rig.Root, "absolute.tscn"),
                      "missing/new.tscn", ".godot/new.tscn", "working.tscn" })
         {
-            ConfigureSceneCreation(host, relative, "UI · Control");
+            ConfigureSceneCreation(host, relative, "UI · CUI Canvas");
             await ClickAuthoringControlAsync(host, "create-scene");
             Assert.Equal("working.tscn", host.Get<TextBlock>("scene-heading").Text);
             AssertSceneChoice(host, "working.tscn");
@@ -212,7 +212,7 @@ public sealed partial class GamesNativeAuthoringTests
         await ClickAuthoringControlAsync(host, "add-component");
         var draft = source.Text;
         await host.Act("new-scene");
-        ConfigureSceneCreation(host, "blocked.tscn", "UI · Control", canCreate: false);
+        ConfigureSceneCreation(host, "blocked.tscn", "UI · CUI Canvas", canCreate: false);
         await host.Act("create-scene"); // Exercise the same refusal behind the disabled control.
         Assert.Contains("Save the current draft", host.Get<TextBlock>("status").Text);
         Assert.True(host.Page.HasDirtySource); Assert.Equal(draft, source.Text);
@@ -377,7 +377,7 @@ public sealed partial class GamesNativeAuthoringTests
             await host.Act("new-scene");
             host.Get<TextBox>("scene-create-path").Text = "delayed.tscn";
             var templates = host.Get<SelectingItemsControl>("scene-create-type");
-            templates.SelectedItem = Assert.Single(templates.Items.Cast<object>(), item => item.ToString() == "UI · Control");
+            templates.SelectedItem = Assert.Single(templates.Items.Cast<object>(), item => item.ToString() == "UI · CUI Canvas");
 
             await host.Page.ActAsync("create-scene"); host.Refresh();
 
@@ -470,7 +470,7 @@ public sealed partial class GamesNativeAuthoringTests
         await host.Act("new-scene");
         host.Get<TextBox>("scene-create-path").Text = relative;
         var templates = host.Get<SelectingItemsControl>("scene-create-type");
-        templates.SelectedItem = Assert.Single(templates.Items.Cast<object>(), item => item.ToString() == "UI · Control");
+        templates.SelectedItem = Assert.Single(templates.Items.Cast<object>(), item => item.ToString() == "UI · CUI Canvas");
 
         await host.Page.ActAsync("create-scene"); host.Refresh();
 
@@ -569,7 +569,7 @@ public sealed partial class GamesNativeAuthoringTests
         await ClickAuthoringControlAsync(host, "new-interface-from-contents");
         Assert.True(host.Get<Button>("create-scene").IsEffectivelyVisible);
         Assert.Equal("assets/new_interface.tscn", host.Get<TextBox>("scene-create-path").Text);
-        Assert.Equal("UI · Control", host.Get<SelectingItemsControl>("scene-create-type").SelectedItem?.ToString());
+        Assert.Equal("UI · CUI Canvas", host.Get<SelectingItemsControl>("scene-create-type").SelectedItem?.ToString());
         await ClickAuthoringControlAsync(host, "create-scene");
         Assert.Equal(GamesSceneViewKind.Hud, host.Viewport.ViewKind);
         Assert.Equal("assets/new_interface.tscn", host.Get<TextBlock>("scene-heading").Text);

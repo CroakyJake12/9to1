@@ -18,6 +18,37 @@ internal sealed partial class GamesWorkspacePage
     private static readonly (string Key, string Type)[] UiPalette =
     [("control", "Control"), ("label", "Label"), ("button", "Button"), ("image", "TextureRect"), ("rectangle", "ColorRect"), ("panel", "Panel"), ("text", "TextEdit")];
 
+    /// <summary>User-facing CUI name for an internal engine UI type. The
+    /// engine type stays the storage format (existing scenes are preserved
+    /// untouched); the authoring contract presented to the user is CUI.</summary>
+    private static string UiElementLabel(string type) => type switch
+    {
+        "Control" => "Canvas", "Label" => "Text", "TextureRect" => "Image",
+        "ColorRect" => "Rectangle", "TextEdit" => "Text input", _ => type
+    };
+
+    /// <summary>The canvas surface a new UI element belongs to: the selected
+    /// node's own placeable parent, or — when a leaf element (Text, Button,
+    /// Image, Rectangle, Text input) is selected — that element's nearest
+    /// placeable canvas ancestor. A container selection that cannot be
+    /// placed into (unsupported ancestry) is not silently retargeted to a
+    /// distant ancestor; it stays refused and its inspector notice explains.</summary>
+    private GodotSceneDocumentNode? ResolveUiPlacementParent(GodotSceneDocumentNode? node)
+    {
+        var current = node;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        while (current is not null && seen.Add(current.NodePath))
+        {
+            if (current.IsEditable && CanPlaceUiComponent(current)) return current;
+            if (current.Type is not ("Label" or "Button" or "TextureRect" or "ColorRect" or "TextEdit")) return null;
+            current = current.Parent is { } parent
+                ? _sceneDocument?.Nodes.FirstOrDefault(n => n.NodePath == parent) : null;
+        }
+        return null;
+    }
+
+    private (string Type, DateTime At)? _paletteKeyboardActivation;
+
     private void MountUiAuthoringControls()
     {
         Mount("hud-font-size", new NumericUpDown { Minimum = 1, Maximum = 256, Increment = 1, FormatString = "0" });
@@ -30,8 +61,26 @@ internal sealed partial class GamesWorkspacePage
             button.AddHandler(PointerPressedEvent, (_, args) => BeginUiPaletteDrag(item.Type, button, args), RoutingStrategies.Tunnel);
             button.AddHandler(PointerReleasedEvent, (_, args) => EndUiPaletteDrag(args), RoutingStrategies.Tunnel);
             button.PointerCaptureLost += (_, _) => _uiPaletteDrag = null;
-            button.KeyDown += (_, args) =>
-            { if (args.Key == Key.Escape) { CancelUiPaletteDrag(); args.Handled = true; } };
+            // Tunnel so the activation flag is armed before the button's own
+            // key handling raises Click.
+            button.AddHandler(InputElement.KeyDownEvent, (_, args) =>
+            {
+                if (args.Key == Key.Escape) { CancelUiPaletteDrag(); args.Handled = true; }
+                // Keyboard creation parity with pointer drag: Enter/Space on a
+                // focused palette button arms exactly one click placement into
+                // the resolved canvas parent. A plain pointer click never sets
+                // this, so press-release on the button cannot double-place a
+                // drag that was cancelled outside the canvas.
+                else if (args.Key is Key.Enter or Key.Space)
+                    _paletteKeyboardActivation = (item.Type, DateTime.UtcNow);
+            }, RoutingStrategies.Tunnel);
+            button.Click += (_, _) =>
+            {
+                if (_paletteKeyboardActivation is not { } activation || activation.Type != item.Type
+                    || (DateTime.UtcNow - activation.At).TotalSeconds > 2) return;
+                _paletteKeyboardActivation = null;
+                PlaceUiComponentFromPalette(item.Type);
+            };
         }
     }
 
@@ -55,8 +104,18 @@ internal sealed partial class GamesWorkspacePage
         Input("hud-font-color").IsReadOnly = !editable || !text;
         Input("hud-fill-color").IsReadOnly = !editable || !fill;
         Enabled("apply-style", editable && (text || fill));
-        var canPlace = editable && CanPlaceUiComponent(node);
-        foreach (var item in UiPalette) Enabled("palette-" + item.Key, canPlace);
+        var placementParent = editable ? ResolveUiPlacementParent(node) : null;
+        var canPlace = placementParent is not null;
+        foreach (var item in UiPalette)
+        {
+            Enabled("palette-" + item.Key, canPlace);
+            if (_controls.TryGetValue("palette-" + item.Key, out var paletteButton))
+                ToolTip.SetTip(paletteButton, canPlace
+                    ? "Add " + UiElementLabel(item.Type) + " inside "
+                        + (placementParent!.NodePath == "." ? "the scene root canvas" : placementParent.Name)
+                        + " (drag onto the canvas, or press Enter)"
+                    : "Select a UI element whose canvas can hold new elements first");
+        }
     }
 
     private static string StyleHex(GodotSceneDocumentProperty? property)
@@ -97,12 +156,12 @@ internal sealed partial class GamesWorkspacePage
     private void BeginUiPaletteDrag(string type, Control control, PointerPressedEventArgs args)
     {
         if (_busy || _loadingProject || _retiring || _activeView != "ui" || !args.GetCurrentPoint(control).Properties.IsLeftButtonPressed) return;
-        var parent = SelectedSceneNode();
-        if (!CanPlaceUiComponent(parent)) return;
+        var parent = ResolveUiPlacementParent(EnsureSceneSelection());
+        if (parent is null) return;
         CancelUiPaletteDrag();
-        _uiPaletteDrag = new(type, parent!.Identity, _sceneDocument!.SourceSha256, _sourceRevision, args.Pointer);
+        _uiPaletteDrag = new(type, parent.Identity, _sceneDocument!.SourceSha256, _sourceRevision, args.Pointer);
         control.Focus(); args.Pointer.Capture(control); args.Handled = true;
-        Label("status", "Drag " + type + " onto the UI canvas. Escape cancels placement.");
+        Label("status", "Drag " + UiElementLabel(type) + " onto the UI canvas. Escape cancels placement.");
     }
 
     private void EndUiPaletteDrag(PointerReleasedEventArgs args)
@@ -136,37 +195,78 @@ internal sealed partial class GamesWorkspacePage
         drag?.Pointer.Capture(null);
     }
 
+    /// <summary>Keyboard placement: resolve the same canvas parent a drag
+    /// would use, choose a default position inside it (cascaded past existing
+    /// siblings, clamped to the available area), and run the identical
+    /// pending-drop action so revision/sha safety checks apply unchanged.</summary>
+    private void PlaceUiComponentFromPalette(string type)
+    {
+        if (_busy || _loadingProject || _retiring || _activeView != "ui" || IsPreview || !IsSceneSource
+            || _sceneDocument is not { IsEditable: true }) return;
+        var parent = ResolveUiPlacementParent(EnsureSceneSelection());
+        if (parent is null)
+        {
+            Label("status", "Select a UI element whose canvas can hold new elements first.");
+            return;
+        }
+        GamesAuthoringControlGeometry geometry;
+        try { geometry = UiPlacementGeometry(parent); }
+        catch (InvalidOperationException error) { Label("status", error.Message); return; }
+        var siblings = _sceneDocument!.Nodes.Count(node => node.Parent == parent.NodePath);
+        var localX = Math.Min(24 + 16 * (siblings % 4), Math.Max(0, geometry.LocalSize.X - 24));
+        var localY = Math.Min(24 + 16 * ((siblings / 4) % 4), Math.Max(0, geometry.LocalSize.Y - 24));
+        var canvasPoint = new Point(
+            geometry.CanvasBounds.X + localX * geometry.CanvasBounds.Width / geometry.LocalSize.X,
+            geometry.CanvasBounds.Y + localY * geometry.CanvasBounds.Height / geometry.LocalSize.Y);
+        _pendingUiDrop = new(type, parent.Identity, _sceneDocument.SourceSha256, _sourceRevision, canvasPoint);
+        _ = ActAsync("place-ui-component");
+    }
+
     private void PlaceUiComponent()
     {
         var drop = _pendingUiDrop; _pendingUiDrop = null;
-        var parent = DemandEditableSceneNode();
-        if (drop is null || _activeView != "ui" || parent.Identity != drop.Parent || _sourceRevision != drop.Revision
+        var selected = DemandEditableSceneNode();
+        var parent = ResolveUiPlacementParent(selected);
+        if (drop is null || _activeView != "ui" || parent is null || parent.Identity != drop.Parent
+            || _sourceRevision != drop.Revision
             || _sceneDocument!.SourceSha256 != drop.SourceSha || parent.Type != "Control"
             || !CanPlaceUiComponent(parent))
             throw new InvalidOperationException("The UI scene or parent changed during placement. The source draft was preserved.");
+        // EditScene edits through the selected node; make the resolved canvas
+        // parent the edit target for this placement only. The new element
+        // becomes the selection immediately below.
+        _selectedSceneNode = parent.NodePath;
+        PlaceUiComponentCore(parent, drop.Type, drop.CanvasPoint);
+    }
+
+    private void PlaceUiComponentCore(GodotSceneDocumentNode parent, string dropType, Point canvasPoint)
+    {
         var geometry = UiPlacementGeometry(parent);
-        if (!geometry.CanvasBounds.Contains(drop.CanvasPoint)) throw new InvalidOperationException("Drop the component within the selected Control's bounds.");
-        var local = geometry.ToLocal(drop.CanvasPoint);
+        if (!geometry.CanvasBounds.Contains(canvasPoint)) throw new InvalidOperationException("Place the element within the selected canvas bounds.");
+        var local = geometry.ToLocal(canvasPoint);
         var x = local.X; var y = local.Y;
-        var width = Math.Min(drop.Type == "TextureRect" ? 96 : 200, geometry.LocalSize.X - x);
-        var height = Math.Min(drop.Type is "TextureRect" or "Control" or "Panel" ? 96 : 48, geometry.LocalSize.Y - y);
-        if (width < 1 || height < 1) throw new InvalidOperationException("Drop the component inside the available parent area.");
-        var name = drop.Type; var index = 1;
+        var width = Math.Min(dropType == "TextureRect" ? 96 : 200, geometry.LocalSize.X - x);
+        var height = Math.Min(dropType is "TextureRect" or "Control" or "Panel" ? 96 : 48, geometry.LocalSize.Y - y);
+        if (width < 1 || height < 1) throw new InvalidOperationException("Place the element inside the available parent area.");
+        var name = dropType; var index = 1;
         string PathFor(string candidate) => parent.NodePath == "." ? candidate : parent.NodePath + "/" + candidate;
-        while (_sceneDocument.Nodes.Any(node => node.NodePath == PathFor(name))) name = drop.Type + (++index).ToString(CultureInfo.InvariantCulture);
+        while (_sceneDocument!.Nodes.Any(node => node.NodePath == PathFor(name))) name = dropType + (++index).ToString(CultureInfo.InvariantCulture);
         var path = PathFor(name);
         EditScene((document, node) =>
         {
-            var text = document.AddNode(document.SourceText, node.Identity, name, drop.Type);
+            var text = document.AddNode(document.SourceText, node.Identity, name, dropType);
             var next = GodotSceneDocument.Parse(document.ProjectRoot, document.SceneRelativePath, text);
             text = next.SetControlOffsets(text, next.GetNode(path).Identity, x, y, x + width, y + height);
-            if (drop.Type is "Label" or "Button" or "TextEdit")
+            if (dropType is "Label" or "Button" or "TextEdit")
             {
                 next = GodotSceneDocument.Parse(document.ProjectRoot, document.SceneRelativePath, text);
-                text = next.SetControlText(text, next.GetNode(path).Identity, drop.Type == "Button" ? "New button" : "New text");
+                text = next.SetControlText(text, next.GetNode(path).Identity, dropType == "Button" ? "New button" : "New text");
             }
             return text;
         });
         _selectedSceneNode = path;
+        Label("status", "Added " + UiElementLabel(dropType) + " inside "
+            + (parent.NodePath == "." ? "the scene root canvas" : parent.Name)
+            + ". Save scene to publish it.");
     }
 }

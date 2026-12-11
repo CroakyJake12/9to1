@@ -348,7 +348,7 @@ internal static class GamesNativeEmptyProjectProbe
             await ClickButton("development", () => Visible("source")); sourceEditor = Get<TextBox>("source");
             Require(!Directory.Exists("/proc/" + Number(twoDTarget.ProcessId)), "Leaving 2D retained its owned authoring process.");
             await ClickButton("new-scene", () => Visible("scene-create-path"));
-            await TypeText("scene-create-path", "hud.tscn"); await Choose("scene-create-type", "UI · Control");
+            await TypeText("scene-create-path", "hud.tscn"); await Choose("scene-create-type", "UI · CUI Canvas");
             await CaptureShell("create-ui-input", Get<Button>("create-scene"));
             await ClickButton("create-scene", () => Text("scene-heading") == "hud.tscn" && File.Exists(Path.Combine(project, "hud.tscn")));
             Require(Text("viewport-mode") == "UI · HUD" && Text("entity-name") == "UI" && !page.HasDirtySource,

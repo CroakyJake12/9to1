@@ -34,6 +34,10 @@ internal sealed partial class GamesWorkspacePage
         "Sprite2D" => "Sprite Component", "AudioStreamPlayer3D" or "AudioStreamPlayer2D" => "Audio Component",
         "AnimationPlayer" => "Animation Component", "Control" => "Widget", "TextureRect" => "Image Widget",
         "Label" => "Text Widget", "Button" => "Button Widget", "Panel" => "Panel Widget",
+        // Engine container node types are internal storage only; the authored
+        // contract the user sees is the CUI Stack. Existing scene data keeps
+        // its engine type untouched underneath this label.
+        var container when container is not null && container.EndsWith("Container", StringComparison.Ordinal) => "Stack",
         null => "Scene instance", _ => type
     };
     private sealed record AuthoringNodeChoice(GodotSceneDocumentNode Node, int Depth, bool HasChildren, bool Collapsed)
@@ -907,10 +911,10 @@ internal sealed partial class GamesWorkspacePage
         {
             _sceneDocument = GodotSceneDocument.Parse(_project.Root, _source.RelativePath, Input("source").Text ?? "");
             _sceneRelative = _source.RelativePath;
-            var remembered = (_preferences.Projects ?? []).FirstOrDefault(x => x.Root == _project.Root);
-            if (_selectedSceneNode is null || !_sceneDocument.Nodes.Any(x => x.NodePath == _selectedSceneNode))
-                _selectedSceneNode = _sceneDocument.Nodes.FirstOrDefault(x => x.NodePath == remembered?.Node)?.NodePath
-                    ?? _sceneDocument.Nodes.FirstOrDefault()?.NodePath;
+            // A remembered node belongs to the scene it was remembered in. Reusing
+            // it for a different scene of the same project could select a
+            // coincidental same-path node in the wrong document.
+            _selectedSceneNode = EnsureSceneSelection()?.NodePath;
         }
         catch (Exception e) when (e is InvalidDataException or System.Text.EncoderFallbackException)
         { _sceneDocument = null; Label("scene-support", e.Message); }
@@ -1158,11 +1162,41 @@ internal sealed partial class GamesWorkspacePage
     }
 
     private GodotSceneDocumentNode? SelectedSceneNode() => _sceneDocument?.Nodes.FirstOrDefault(x => x.NodePath == _selectedSceneNode);
+
+    /// <summary>The selection invariant for an open scene: exactly one visible
+    /// authored object is selected, so the hierarchy, inspector, palette and
+    /// Add workflows always agree about the current parent. A remembered node
+    /// is reused only for the scene it was remembered in; otherwise the scene
+    /// root is the safe default — in the UI view, the root UI canvas surface.
+    /// The fallback never crosses documents: it only resolves inside the
+    /// document <see cref="IsSceneSource"/> already proved is the open source,
+    /// and it is inert in preview. A still-valid visible selection is kept.</summary>
+    private GodotSceneDocumentNode? EnsureSceneSelection()
+    {
+        if (_sceneDocument is null || IsPreview || !IsSceneSource) return SelectedSceneNode();
+        var nodes = _sceneDocument.Nodes;
+        if (nodes.Count == 0) { _selectedSceneNode = null; return null; }
+        var selected = SelectedSceneNode();
+        if (selected is not null && (_activeView != "ui" || selected.Control is not null)) return selected;
+        var remembered = (_preferences.Projects ?? []).FirstOrDefault(x => x.Root == _project?.Root
+            && string.Equals(x.Scene, _sceneDocument.SceneRelativePath, StringComparison.Ordinal));
+        var candidate = _activeView == "ui"
+            ? nodes.FirstOrDefault(x => x.NodePath == remembered?.Node && x.Control is not null)
+                ?? nodes.FirstOrDefault(x => x.Parent is null && x.Control is not null)
+                ?? nodes.FirstOrDefault(x => x.Control is not null)
+                ?? nodes.FirstOrDefault(x => x.Parent is null) ?? nodes[0]
+            : nodes.FirstOrDefault(x => x.NodePath == remembered?.Node)
+                ?? nodes.FirstOrDefault(x => x.Parent is null) ?? nodes[0];
+        _selectedSceneNode = candidate.NodePath;
+        return candidate;
+    }
+
     private GodotSceneDocumentNode DemandEditableSceneNode()
     {
         if (IsPreview || !IsSceneSource || _sceneDocument is not { IsEditable: true })
             throw new InvalidOperationException("Open this object's scene for authoring before changing its properties.");
-        var selected = SelectedSceneNode() ?? throw new InvalidOperationException("Select a scene object first.");
+        var selected = EnsureSceneSelection()
+            ?? throw new InvalidOperationException("Open a scene with objects before editing. The current document was not changed.");
         if (!selected.IsEditable) throw new InvalidOperationException(selected.ReadOnlyReason ?? "This object is read-only.");
         return selected;
     }
@@ -1612,6 +1646,10 @@ internal sealed partial class GamesWorkspacePage
         {
             var identity = _sceneDocument is null ? null : _sceneDocument.ProjectRoot + "\0" + _sceneDocument.SceneRelativePath;
             if (identity != _sceneGraphIdentity) { _collapsedSceneNodes.Clear(); _sceneGraphIdentity = identity; }
+            // The tree must show the selection it claims: resolve the root
+            // default before rows are built, so a scene opened with no (or an
+            // invisible) selection still presents its root as selected.
+            EnsureSceneSelection();
             var sourceNodes = _sceneDocument?.Nodes ?? [];
             var children = sourceNodes.GroupBy(node => node.Parent ?? "\0", StringComparer.Ordinal)
                 .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.Ordinal);
@@ -1679,7 +1717,10 @@ internal sealed partial class GamesWorkspacePage
             var selectedRow = nodes.FirstOrDefault(x => x.Node.NodePath == _selectedSceneNode);
             if (hierarchy.SelectedItem as AuthoringNodeChoice is not { } shown
                 || !ReferenceEquals(shown.Node, selectedRow?.Node))
+            {
                 hierarchy.SelectedItem = selectedRow;
+                if (selectedRow is not null) hierarchy.ScrollIntoView(selectedRow);
+            }
             var selected = nodes.FirstOrDefault(x => x.Node.NodePath == _selectedSceneNode);
             ToolTip.SetTip(_controls["toggle-branch"], selected?.Collapsed == true
                 ? "Expand the selected branch" : "Collapse the selected branch");
@@ -1693,8 +1734,8 @@ internal sealed partial class GamesWorkspacePage
 
     private void PresentAuthoringInspector()
     {
+        var selected = EnsureSceneSelection();
         PresentEntityToolbar();
-        var selected = SelectedSceneNode();
         PresentMoveSpaceVisibility(selected);
         _bindings.Set("Games.SelectedPropertiesAction", IsAuthoring && !IsPreview && selected is not null);
         PresentTransformAxes(selected);
