@@ -188,6 +188,10 @@ internal sealed partial class GamesWorkspacePage
             // snapped this page to is published; otherwise the latest saved side wins.
             TreePinned = local.TreePinned != baseline.TreePinned ? local.TreePinned : current.TreePinned,
             TreeSide = local.TreeSide != baseline.TreeSide ? local.TreeSide : current.TreeSide,
+            // Inspector/Scene Tree visibility is a layout preference like the
+            // drawer: publish a value this page changed, otherwise keep latest.
+            DetailsVisible = local.DetailsVisible != baseline.DetailsVisible ? local.DetailsVisible : current.DetailsVisible,
+            TreeVisible = local.TreeVisible != baseline.TreeVisible ? local.TreeVisible : current.TreeVisible,
             SnapMoveEnabled = local.SnapMoveEnabled != baseline.SnapMoveEnabled ? local.SnapMoveEnabled : current.SnapMoveEnabled,
             SnapMoveIncrement = local.SnapMoveIncrement != baseline.SnapMoveIncrement ? local.SnapMoveIncrement : current.SnapMoveIncrement,
             SnapRotateEnabled = local.SnapRotateEnabled != baseline.SnapRotateEnabled ? local.SnapRotateEnabled : current.SnapRotateEnabled,
@@ -196,14 +200,24 @@ internal sealed partial class GamesWorkspacePage
             SnapScaleIncrement = local.SnapScaleIncrement != baseline.SnapScaleIncrement ? local.SnapScaleIncrement : current.SnapScaleIncrement,
             CameraSpeed = local.CameraSpeed != baseline.CameraSpeed ? local.CameraSpeed : current.CameraSpeed,
             CameraFieldOfViewDegrees = local.CameraFieldOfViewDegrees != baseline.CameraFieldOfViewDegrees ? local.CameraFieldOfViewDegrees : current.CameraFieldOfViewDegrees,
-            ContentsPinned = local.ContentsPinned is { } lp && baseline.ContentsPinned is var lb && !ReferenceEquals(lp, lb) ? lp : current.ContentsPinned,
-            ContentsRecent = local.ContentsRecent is { } lr && baseline.ContentsRecent is var lrb && !ReferenceEquals(lr, lrb) ? lr : current.ContentsRecent
+            // Sequence comparison, not ReferenceEquals: PersistLayoutPreference
+            // re-creates these arrays on every save, so a reference check made
+            // a stale tab's unchanged copy always win over the latest saved one.
+            ContentsPinned = SamePreferencePaths(local.ContentsPinned, baseline.ContentsPinned) ? current.ContentsPinned : local.ContentsPinned,
+            ContentsRecent = SamePreferencePaths(local.ContentsRecent, baseline.ContentsRecent) ? current.ContentsRecent : local.ContentsRecent
         };
     }
 
     private static string PreferenceRootKey(string root) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
     private static bool SamePreferenceRoot(string? left, string? right) => left is null || right is null
         ? left is null && right is null : PreferencePathComparer.Equals(PreferenceRootKey(left), PreferenceRootKey(right));
+
+    private static bool SamePreferencePaths(string[]? left, string[]? right)
+    {
+        if (left is null || right is null) return left is null && right is null;
+        return left.Length == right.Length
+            && left.Zip(right).All(pair => PreferencePathComparer.Equals(pair.First, pair.Second));
+    }
 
     private static void ValidatePreferences(Preferences preferences)
     {

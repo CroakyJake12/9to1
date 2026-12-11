@@ -35,6 +35,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         ProjectChoice[]? Projects = null, string? SelectedRoot = null, string? SelectedFile = null,
         double? HierarchyWidth = null, double? InspectorWidth = null, double? AssetDrawerHeight = null,
         bool? AssetDrawer = null, bool? TreePinned = null, string? TreeSide = null,
+        bool? DetailsVisible = null, bool? TreeVisible = null,
         bool? SnapMoveEnabled = null, double? SnapMoveIncrement = null,
         bool? SnapRotateEnabled = null, double? SnapRotateIncrement = null,
         bool? SnapScaleEnabled = null, double? SnapScaleIncrement = null,
