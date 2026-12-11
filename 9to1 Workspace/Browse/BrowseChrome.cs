@@ -198,7 +198,8 @@ public sealed partial class BrowseChrome : IAsyncDisposable
                 // Older versions may have left private tabs in the session file; never restore them.
                 if (tab.Privacy == BrowserTabPrivacy.Private) continue;
                 if (!TryStoredAddress(tab.Address, out var address)) continue;
-                if (chrome._tabs.Any(existing => existing.Id == tab.Id || IsHomeAddress(address!) && existing.IsHome)) continue;
+                var effectiveProfileId = string.IsNullOrEmpty(tab.ProfileId) ? homeProfileId : tab.ProfileId;
+                if (chrome._tabs.Any(existing => existing.Id == tab.Id || (IsHomeAddress(address!) && existing.IsHome && existing.ProfileId == effectiveProfileId))) continue;
                 await chrome.AddRuntimeAsync(tab.Id, tab.Title, address!, tab.Privacy, tab.Group, cancellationToken,
                     string.IsNullOrEmpty(tab.ProfileId) ? homeProfileId : tab.ProfileId, restoring: true,
                     isPinned: tab.IsPinned == true, titleOverride: tab.TitleOverride,
