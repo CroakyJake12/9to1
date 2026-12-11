@@ -118,6 +118,7 @@ public sealed partial class BoardsBrowserCore
     {
         if (path == "BoardSearch" && value is string search) { _boardSearch = search; Notify(); return true; }
         if (path == "PageSearch" && value is string pageSearch) { _pageSearch = pageSearch; Notify(); return true; }
+        if (path == "TransferText" && value is string transferText) { TransferText = transferText; Notify(); return true; }
         if (!CanChangeBoard) return false;
         if (path == "IsEditMode" && value is bool edit && ActivePageId is { } editId)
         {

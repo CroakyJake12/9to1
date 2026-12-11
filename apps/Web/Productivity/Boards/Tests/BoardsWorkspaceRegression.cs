@@ -118,6 +118,13 @@ internal static class BoardsWorkspaceRegression
             "Lesson template creates its pages through the owner");
         Check(reopened.GetDocumentSnapshot()!.Sections.SelectMany(section => section.Pages).SelectMany(page => page.Blocks)
             .Any(block => block.PlainText.Contains("Key ideas", StringComparison.Ordinal)), "Template pages carry their starter paragraphs");
+        var exported = reopened.ExportBoardJson();
+        Check(!string.IsNullOrWhiteSpace(exported) && exported.Contains("Lesson notes", StringComparison.Ordinal), "Export produces native board JSON");
+        var imported = await reopened.ImportBoardJsonAsync(exported!);
+        Check(imported.Succeeded && imported.Value != templated.Value, "Import creates a new board identity from native JSON");
+        Check(reopened.GetDocumentSnapshot()!.Title == "Lesson notes", "Imported board opens with its content");
+        var invalidImport = await reopened.ImportBoardJsonAsync("{not json");
+        Check(!invalidImport.Succeeded, "Invalid import JSON is refused without writing");
         await reopened.CloseAsync(); await reopened.DisposeAsync();
 
         var emptyScope = NotesDocument.Create();

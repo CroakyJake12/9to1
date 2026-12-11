@@ -389,6 +389,11 @@
                         </Container>
                       </Button>
                       <Button content="Refresh" action="Refresh" />
+                      <Input accessible-name="Board transfer JSON" Type="Text" Value="{Binding TransferText, mode=TwoWay}" PlaceholderText="Board JSON transfer text" />
+                      <Container Type="Wrap" CellGap="6">
+                        <Button content="Export JSON" action="ExportBoardJson" />
+                        <Button content="Import JSON" action="ImportBoardJson" />
+                      </Container>
                       <Repeat Source="{Binding Notebooks}" As="savedNotebook" Key="{Binding savedNotebook.Id}">
                         <Button content="{Binding savedNotebook.Title}" action="OpenSavedNotebook" horizontal-content-alignment="Left" />
                       </Repeat>

@@ -43,6 +43,7 @@ public sealed partial class BoardsBrowserCore : ICuiWritableBindingContext, ICui
     public bool IsPresentationAdmitted => !_presentationPending;
     internal long EditGeneration => _generation;
     public string Status { get; private set; } = "Choose a board or create a new one";
+    public string TransferText { get; private set; } = string.Empty;
     public string? ErrorCode { get; private set; }
     public NotesSaveResult? LastAcknowledgedSave { get; private set; }
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -265,6 +266,46 @@ public sealed partial class BoardsBrowserCore : ICuiWritableBindingContext, ICui
         Status = $"Saved a copy · {copy.Title} · the current board is unchanged";
         return Success(copy.Id);
     }
+    /// <summary>Native JSON export of the current board (lossless editable
+    /// transfer text; the host owns file download/upload).</summary>
+    public string? ExportBoardJson()
+    {
+        if (_document is null) return null;
+        try { return JsonSerializer.Serialize(_document, Json); }
+        catch (Exception) { return null; }
+    }
+
+    /// <summary>Native JSON import: strict-deserializes a board payload,
+    /// remints its notebook identity, saves it through the canonical
+    /// owner and switches to it. Invalid payloads write nothing.</summary>
+    public Task<HomeCoreOperationResult<Guid>> ImportBoardJsonAsync(string json, CancellationToken token = default) => Operate(async ct =>
+    {
+        if (_presentationPending) return Failure<Guid>("PresentationNotAdmitted", "This prepared view is not active.");
+        NotesDocument imported;
+        try
+        {
+            imported = JsonSerializer.Deserialize<NotesDocument>(json ?? string.Empty, Json)
+                ?? throw new InvalidDataException("empty payload");
+        }
+        catch (Exception error) when (error is JsonException or InvalidDataException)
+        {
+            return Failure<Guid>("InvalidArgument", "Import needs a native Boards JSON payload.");
+        }
+        if (imported.Sections is null || imported.Sections.Count == 0)
+            return Failure<Guid>("InvalidArgument", "Import needs a board with at least one section.");
+        if (!await SaveBeforeLeaving(ct)) return Failed<Guid>();
+        imported.Id = Guid.NewGuid();
+        imported.Version = 0;
+        imported.Recovery = new();
+        _writes.Reset();
+        await _boards.SaveAsync(imported, "Imported Boards notebook", ct);
+        var receipt = _writes.Receipt ?? throw new InvalidDataException("The owner returned without a canonical save receipt.");
+        imported.Version = receipt.Version;
+        Attach(imported, false);
+        Status = $"Imported \u00b7 {imported.Title}";
+        return Success(imported.Id);
+    }, token);
+
     /// <summary>s8.B.a.i.5 Save as: writes an independent copy at a new
     /// identity and switches the working board to it (the former board
     /// remains saved under its own identity).</summary>
@@ -386,7 +427,7 @@ public sealed partial class BoardsBrowserCore : ICuiWritableBindingContext, ICui
         if (TryGetWorkspaceValue(path, out value)) return true;
         value = path switch
         {
-            "Title" => _document?.Title ?? "Boards", "Status" => Status,
+            "Title" => _document?.Title ?? "Boards", "Status" => Status, "TransferText" => TransferText,
             "Notebooks" => _notebooks.Where(summary => string.IsNullOrWhiteSpace(_boardSearch) || summary.Title.Contains(_boardSearch, StringComparison.OrdinalIgnoreCase)).Select(summary => new BoardsNotebookRow(summary)).ToArray(),
             "HasUnknownCommitOutcome" => HasUnknownCommitOutcome,
             "CanCreate" => IsActionAvailable("Create") == true, "CanOpen" => IsActionAvailable("Open") == true,
@@ -396,7 +437,7 @@ public sealed partial class BoardsBrowserCore : ICuiWritableBindingContext, ICui
             "CanRedo" => IsActionAvailable("Redo") == true,
             _ => null
         };
-        return path is "Title" or "Status" or "Notebooks" or "HasUnknownCommitOutcome" or "CanCreate" or "CanOpen" or "CanSave" or "CanSaveAsCopy" or "CanSaveAs" or "CanClose" or "CanInspect" or "CanBold" or "CanUndo" or "CanRedo";
+        return path is "Title" or "Status" or "TransferText" or "Notebooks" or "HasUnknownCommitOutcome" or "CanCreate" or "CanOpen" or "CanSave" or "CanSaveAsCopy" or "CanSaveAs" or "CanClose" or "CanInspect" or "CanBold" or "CanUndo" or "CanRedo";
     }
     public bool? IsActionAvailable(string command) => !_disposed && !_presentationPending && !IsBusy &&
         (_pending is null || command is "Inspect" or "Refresh") &&
@@ -406,6 +447,8 @@ public sealed partial class BoardsBrowserCore : ICuiWritableBindingContext, ICui
             "CreateLessonTemplate" or "CreateProjectTemplate" or "CreateMeetingTemplate" => true,
             "SaveAsCopy" => _document is not null && !IsHistoryPreview,
             "SaveAs" => _document is not null && !IsHistoryPreview,
+            "ExportBoardJson" => _document is not null,
+            "ImportBoardJson" => !string.IsNullOrWhiteSpace(TransferText),
             "Close" => _document is not null, "Inspect" => _pending is not null,
             "Bold" => RichEditingPermitted, "Undo" => RichEditingPermitted && _richEditor?.CanUndo == true,
             "Redo" => RichEditingPermitted && _richEditor?.CanRedo == true,
@@ -433,6 +476,12 @@ public sealed partial class BoardsBrowserCore : ICuiWritableBindingContext, ICui
             case "Save": await SaveAsync(cancellationToken); break;
             case "SaveAsCopy": await SaveAsCopyAsync(cancellationToken); Notify(); break;
             case "SaveAs": await SaveAsAsync(cancellationToken); Notify(); break;
+            case "ExportBoardJson":
+                TransferText = ExportBoardJson() ?? string.Empty;
+                Status = TransferText.Length == 0 ? "Nothing to export: open a board first." : "Native JSON export ready in the transfer box.";
+                Notify(); break;
+            case "ImportBoardJson":
+                await ImportBoardJsonAsync(TransferText, cancellationToken); Notify(); break;
             case "Bold": await BoldRichSelectionAsync(cancellationToken); break;
             case "Undo": await UndoRichTextAsync(cancellationToken); break;
             case "Redo": await RedoRichTextAsync(cancellationToken); break;
