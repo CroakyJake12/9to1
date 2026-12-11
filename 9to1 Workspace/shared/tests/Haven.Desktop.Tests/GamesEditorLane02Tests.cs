@@ -1,10 +1,12 @@
 using System.Reflection;
+using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.VisualTree;
 using Haven.Desktop.Views.Pages.Games;
+using Haven.Infrastructure.Games;
 
 namespace Haven.Desktop.Tests;
 
@@ -104,6 +106,38 @@ public sealed partial class GamesNativeAuthoringTests
         Assert.True(host.Get<Button>("strip-folder").IsEffectivelyVisible);
         Assert.True(host.Get<Button>("strip-slot-0").IsEffectivelyVisible);
         Assert.Equal("1", host.Get<Button>("strip-slot-0").Content?.ToString());
+    }
+
+    [Fact]
+    public void Packaged_engine_elf_machine_must_match_this_host()
+    {
+        string TempElf(ushort machine)
+        {
+            var path = Path.Combine(Path.GetTempPath(), "9to1-elf-" + Guid.NewGuid().ToString("N"));
+            var bytes = new byte[20];
+            bytes[0] = 0x7f; bytes[1] = (byte)'E'; bytes[2] = (byte)'L'; bytes[3] = (byte)'F';
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(18), machine);
+            File.WriteAllBytes(path, bytes);
+            return path;
+        }
+        var x64 = TempElf(62);
+        var arm64 = TempElf(183);
+        try
+        {
+            if (OperatingSystem.IsLinux())
+            {
+                Assert.Equal(RuntimeInformation.ProcessArchitecture == Architecture.X64,
+                    GodotProcessRunner.IsHostCompatibleEngineBinary(x64));
+                Assert.Equal(RuntimeInformation.ProcessArchitecture == Architecture.Arm64,
+                    GodotProcessRunner.IsHostCompatibleEngineBinary(arm64));
+            }
+            // Non-ELF launcher scripts keep spawn-decides behaviour everywhere.
+            var script = Path.Combine(Path.GetTempPath(), "9to1-launcher-" + Guid.NewGuid().ToString("N"));
+            File.WriteAllText(script, "#!/bin/sh\nexec godot-real \"$@\"\n");
+            try { Assert.True(GodotProcessRunner.IsHostCompatibleEngineBinary(script)); }
+            finally { File.Delete(script); }
+        }
+        finally { File.Delete(x64); File.Delete(arm64); }
     }
 
     [AvaloniaFact]

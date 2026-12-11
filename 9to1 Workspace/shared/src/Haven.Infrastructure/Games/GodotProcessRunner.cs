@@ -184,9 +184,40 @@ public sealed class GodotProcessRunner
         try
         {
             var path = Path.Combine(AppContext.BaseDirectory, "engines", "godot", name);
-            return File.Exists(path) ? path : null;
+            // A packaged ELF for the wrong architecture can never start on this
+            // host; refuse it here so discovery falls through to a compatible
+            // engine (or reports none) instead of failing at process spawn.
+            return File.Exists(path) && IsHostCompatibleEngineBinary(path) ? path : null;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>Linux ELF machine gate for a packaged engine binary: x86-64 is
+    /// 62 and AArch64 is 183 in the ELF header. Non-ELF launchers (dev wrapper
+    /// scripts) keep the previous spawn-decides behaviour; only a proven
+    /// wrong-architecture ELF is refused.</summary>
+    internal static bool IsHostCompatibleEngineBinary(string path)
+    {
+        if (!OperatingSystem.IsLinux()) return true;
+        try
+        {
+            using var stream = File.OpenRead(path);
+            Span<byte> header = stackalloc byte[20];
+            if (stream.Read(header) < header.Length) return true;
+            if (header[0] != 0x7f || header[1] != (byte)'E' || header[2] != (byte)'L' || header[3] != (byte)'F')
+                return true;
+            var machine = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(header[18..]);
+            return RuntimeInformation.ProcessArchitecture switch
+            {
+                Architecture.X64 => machine == 62,
+                Architecture.Arm64 => machine == 183,
+                Architecture.Arm => machine == 40,
+                Architecture.X86 => machine == 3,
+                _ => true
+            };
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException)
+        { return false; }
     }
 
     /// <summary>The official engine's own NuGet feed, when this distribution ships
