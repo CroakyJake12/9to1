@@ -47,8 +47,16 @@ public sealed partial class PresentPage
         });
         _freehandToolsLoader = new();
         _freehandInputLoader = new(inputRegistry);
-        _freehandToolsRoot = LoadFreehandCui(_freehandToolsLoader, "Tools", "PresentFreehandTools.cui");
-        _freehandInputRoot = LoadFreehandCui(_freehandInputLoader, "Input", "PresentFreehandInput.cui");
+        try
+        {
+            _freehandToolsRoot = LoadFreehandCui(_freehandToolsLoader, "Tools", "PresentFreehandTools.cui");
+            _freehandInputRoot = LoadFreehandCui(_freehandInputLoader, "Input", "PresentFreehandInput.cui");
+        }
+        catch (Exception) when (_sharedInkEngine is null)
+        {
+            // CUI resources unavailable or cannot be materialized in this environment (headless/test) — skip freehand mount
+            return;
+        }
         _sharedInkResources.Register(_route.FreehandToolsHost, _freehandToolsRoot);
         _sharedInkResources.Register(_route.FreehandInputHost, _freehandInputRoot);
         Scene.LayoutUpdated += UpdateFreehandLayout;
