@@ -27,7 +27,7 @@ public sealed record FilesOrganisation(
         [new(UnsectionedSectionId, UnsectionedSectionName, 0)],
         []);
 
-    public string? SectionNameForItem(string itemId) =>
+    public string SectionNameForItem(string itemId) =>
         Entries.FirstOrDefault(entry => entry.ItemId == itemId) is { } entry
             ? Sections.FirstOrDefault(section => section.Id == entry.SectionId)?.Name ?? UnsectionedSectionName
             : UnsectionedSectionName;
