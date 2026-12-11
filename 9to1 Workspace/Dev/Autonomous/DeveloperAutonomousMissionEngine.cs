@@ -102,6 +102,10 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
             throw new ArgumentOutOfRangeException(nameof(options), "A finite cumulative turn limit must be positive; null means no total-turn ceiling.");
         if (options.MaxIdleTurns <= 0)
             throw new ArgumentOutOfRangeException(nameof(options), "The consecutive non-progress limit must be positive.");
+        if (options.LoopNoProgressTurnsBeforeInterrupt <= 0 || options.LoopRepeatedActionThreshold <= 0
+            || options.LoopOscillationReturnThreshold <= 0 || options.LoopMaxInterruptsPerTask < 0
+            || options.LoopMaxContextRenewalsPerTask < 0 || options.LoopEvidenceWindowTurns <= 0)
+            throw new ArgumentOutOfRangeException(nameof(options), "Loop detection thresholds must be positive and recovery budgets non-negative.");
         _options = options with { InvocationPolicy = options.InvocationPolicy?.Normalize(options.RepositoryRoot) };
         if (options.StreamIdleTimeout <= TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(options), "The model stream idle timeout must be positive.");
@@ -1183,9 +1187,12 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
 
         if (parseError is not null || action is null)
         {
+            var parseReceipt = $"Rejected: {parseError}. Return ONE valid JSON object with an 'op' field.";
             await AdvanceTurnAsync(task, freshRead: false, op: "parse_error",
-                receipt: $"Rejected: {parseError}. Return ONE valid JSON object with an 'op' field.",
-                visitedDigest: null, cancellationToken: cancellationToken).ConfigureAwait(false);
+                receipt: parseReceipt,
+                visitedDigest: null, cancellationToken: cancellationToken,
+                loopObservation: BuildLoopObservation("parse_error", null, completion,
+                    DeveloperLoopResultClass.Rejected, parseReceipt, null)).ConfigureAwait(false);
             return RequireMission().ActiveTask is null;
         }
 
@@ -1199,13 +1206,18 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
         {
             await AdvanceTurnAsync(task, freshRead: false, op: op,
                 receipt: "Rejected: identical read-only action already executed since the last edit. Use retained receipts or make a concrete code edit.",
-                visitedDigest: null, cancellationToken: cancellationToken).ConfigureAwait(false);
+                visitedDigest: null, cancellationToken: cancellationToken,
+                loopObservation: BuildLoopObservation(op, action, completion,
+                    DeveloperLoopResultClass.Rejected, "identical read-only action already executed since the last edit", null)).ConfigureAwait(false);
             return RequireMission().ActiveTask is null;
         }
 
         string receipt;
         var freshRead = false;
         string? visitedDigest = mutatingOp ? null : actionDigest;
+        var loopResultClass = DeveloperLoopResultClass.Succeeded;
+        string? loopDiagnostic = null;
+        DeveloperBuildVerificationReport? loopReport = null;
 
         try
         {
@@ -1300,6 +1312,12 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
                         allowBuildOnly: op == "run_build").ConfigureAwait(false);
                     receipt = FormatVerificationReceipt(report);
                     freshRead = !IsTransientVerificationFailure(report);
+                    loopReport = report;
+                    loopResultClass = IsTransientVerificationFailure(report)
+                        ? DeveloperLoopResultClass.TransientDeferred
+                        : report.BuildSucceeded && (op == "run_build" || report.TestsSucceeded)
+                            ? DeveloperLoopResultClass.VerificationPassed
+                            : DeveloperLoopResultClass.VerificationFailed;
                     // Resource admission and timeout failures supply no reusable verification.
                     // Keep the identical action retryable, subject to the existing idle limit.
                     if (!freshRead) visitedDigest = null;
@@ -1410,6 +1428,11 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
                         return true;
                     receipt = feedback;
                     freshRead = progressed;
+                    if (!progressed)
+                    {
+                        loopResultClass = DeveloperLoopResultClass.Failed;
+                        loopDiagnostic = feedback;
+                    }
                     break;
                 }
                 default:
@@ -1420,10 +1443,14 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
         {
             receipt = $"Rejected: {ex.Message}";
             freshRead = false;
+            loopResultClass = DeveloperLoopResultClass.Rejected;
+            loopDiagnostic = ex.Message;
         }
 
         await AdvanceTurnAsync(RequireMission().ActiveTask ?? task, freshRead, op, receipt,
-            visitedDigest, cancellationToken).ConfigureAwait(false);
+            visitedDigest, cancellationToken,
+            loopObservation: BuildLoopObservation(op, action, completion, loopResultClass,
+                loopDiagnostic ?? receipt, loopReport)).ConfigureAwait(false);
         return RequireMission().ActiveTask is null;
     }
 
@@ -1857,13 +1884,33 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
         RecordEvent("task_blocked", $"Blocked {blockedTask.TaskId}: {Truncate(reason, 200)}", blockedTask.TaskId);
     }
 
+    private sealed record LoopTurnObservation(
+        string SemanticKeySha256,
+        string ReasoningSha256,
+        DeveloperLoopResultClass ResultClass,
+        string DiagnosticSha256);
+
+    private static LoopTurnObservation BuildLoopObservation(
+        string op, JsonObject? action, DeveloperCompletionResult completion,
+        DeveloperLoopResultClass resultClass, string? diagnosticText,
+        DeveloperBuildVerificationReport? report)
+    {
+        var semantic = DeveloperLoopDetector.SemanticKeyMaterial(op, action);
+        return new LoopTurnObservation(
+            DeveloperLoopDetector.Hash(semantic),
+            DeveloperLoopDetector.ReasoningFingerprint(completion.ReasoningContent),
+            resultClass,
+            DeveloperLoopDetector.DiagnosticFingerprint(diagnosticText, report));
+    }
+
     private async Task AdvanceTurnAsync(
         DeveloperMissionTask task,
         bool freshRead,
         string op,
         string receipt,
         string? visitedDigest,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        LoopTurnObservation? loopObservation = null)
     {
         var worktree = task.WorktreePath!;
         var (changedPaths, unifiedDiff, diffSha) = await DeveloperAutonomousWorkspaceTools.CaptureDiffAsync(worktree, cancellationToken).ConfigureAwait(false);
@@ -1879,17 +1926,56 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
                 : task.VisitedActionDigests;
         var idle = changed || freshRead ? 0 : task.IdleTurns + 1;
 
-        var updatedTask = task with
+        var provisional = task with
         {
             ChangedPaths = changedPaths,
             DiffText = unifiedDiff,
             DiffSha256 = diffSha,
             Verification = task.Verification?.SourceDiffSha256 == diffSha ? task.Verification : null,
-            Review = task.Review?.DiffSha256 == diffSha ? task.Review : null,
+            Review = task.Review?.DiffSha256 == diffSha ? task.Review : null
+        };
+        // Loop progress is bound to retained state (exact diff, fresh verification
+        // on that diff, milestones) — a fresh read alone is exploration, not
+        // progress. This extends, and does not replace, the idle/no-progress path.
+        var loopEnabled = _options.EnableLoopDetection && loopObservation is not null
+            && loopObservation.ResultClass != DeveloperLoopResultClass.TransientDeferred;
+        var progressFingerprint = loopEnabled
+            ? DeveloperLoopDetector.ComputeProgressFingerprint(provisional)
+            : task.LastProgressFingerprint;
+        var progressChanged = loopEnabled && task.LastProgressFingerprint is not null
+            && !string.Equals(task.LastProgressFingerprint, progressFingerprint, StringComparison.Ordinal);
+        var loopHistory = task.LoopProgressHistory ?? [];
+        if (loopEnabled && (task.LastProgressFingerprint is null || progressChanged))
+            loopHistory = loopHistory.Append(progressFingerprint!).TakeLast(24).ToArray();
+        var loopStreak = !loopEnabled ? task.LoopNoProgressStreak
+            : task.LastProgressFingerprint is null || progressChanged ? 0
+            : task.LoopNoProgressStreak + 1;
+        var loopEvidence = task.LoopEvidence ?? [];
+        DeveloperLoopTurnEvidence? newEvidence = null;
+        if (loopEnabled)
+        {
+            newEvidence = new DeveloperLoopTurnEvidence(
+                loopObservation!.SemanticKeySha256,
+                loopObservation.ReasoningSha256,
+                loopObservation.ResultClass,
+                loopObservation.DiagnosticSha256,
+                progressFingerprint!,
+                task.TurnCount + 1,
+                DateTimeOffset.UtcNow);
+            loopEvidence = loopEvidence.Append(newEvidence)
+                .TakeLast(Math.Clamp(_options.LoopEvidenceWindowTurns, 1, 128)).ToArray();
+        }
+
+        var updatedTask = provisional with
+        {
             TurnCount = task.TurnCount + 1,
             IdleTurns = idle,
             NoProgressReview = changed || freshRead ? null : task.NoProgressReview,
-            VisitedActionDigests = visited
+            VisitedActionDigests = visited,
+            LoopEvidence = loopEvidence,
+            LoopProgressHistory = loopHistory,
+            LastProgressFingerprint = progressFingerprint,
+            LoopNoProgressStreak = loopStreak
         };
 
         SetMission(RequireMission() with
@@ -1909,8 +1995,244 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
         if (changed)
             await SaveCheckpointAsync($"edit_{op}", $"Saved edit checkpoint on turn {updatedTask.TurnCount} ({changedPaths.Count} changed file(s)).", cancellationToken).ConfigureAwait(false);
 
-        if (idle >= _options.MaxIdleTurns)
-            await ReviewNoProgressAsync(updatedTask, cancellationToken).ConfigureAwait(false);
+        var loopHandled = false;
+        // The pre-existing idle boundary stays authoritative when it is reached
+        // (advisory, then block); the loop ladder governs repetition that the
+        // idle counter cannot see because fresh reads keep resetting it.
+        if (loopEnabled && newEvidence is not null && idle < _options.MaxIdleTurns)
+        {
+            var assessment = DeveloperLoopDetector.Assess(
+                updatedTask.LoopEvidence ?? [],
+                updatedTask.LoopProgressHistory ?? [],
+                _options.LoopNoProgressTurnsBeforeInterrupt,
+                _options.LoopRepeatedActionThreshold,
+                _options.LoopOscillationReturnThreshold);
+            if (assessment is not null)
+                loopHandled = await HandleLoopEscalationAsync(updatedTask, assessment, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (!loopHandled && idle >= _options.MaxIdleTurns)
+            await ReviewNoProgressAsync(RequireMission().ActiveTask ?? updatedTask, cancellationToken).ConfigureAwait(false);
+    }
+
+    private DeveloperLoopDetectionReport BuildLoopReport(
+        DeveloperMissionTask task, DeveloperLoopDetector.Assessment assessment,
+        DeveloperLoopEscalation escalation, bool budgetExhausted)
+    {
+        var (alternative, nextAction) = DeveloperLoopDetector.StrategyFor(assessment.Kind);
+        return new DeveloperLoopDetectionReport(
+            ReportId: "loop-" + Guid.NewGuid().ToString("N"),
+            MissionId: RequireMission().MissionId,
+            TaskId: task.TaskId,
+            Kind: assessment.Kind,
+            Escalation: escalation,
+            BudgetExhausted: budgetExhausted,
+            TurnCount: task.TurnCount,
+            NoProgressStreak: assessment.NoProgressStreak,
+            InterruptCount: task.LoopInterruptCount,
+            RenewalCount: task.LoopRenewalCount,
+            ProgressFingerprint: task.LastProgressFingerprint ?? "",
+            DiffSha256: task.DiffSha256,
+            EvidenceTurns: assessment.EvidenceTurns.Take(16).ToArray(),
+            AttemptedStrategyKeys: assessment.AttemptedStrategyKeys,
+            AlternativeStrategy: alternative,
+            ExpectedNextVerifiableAction: nextAction,
+            DetectedAt: DateTimeOffset.UtcNow);
+    }
+
+    private string LoopReportDetails(DeveloperLoopDetectionReport report) =>
+        JsonSerializer.Serialize(report, DeveloperAutonomousMissionStore.JsonOptions);
+
+    /// <summary>
+    /// Loop escalation ladder inside the existing turn boundary: targeted
+    /// interrupt, then confirmed-stop context renewal, then ejection. Each
+    /// rung clears only the ephemeral evidence window; cumulative counters,
+    /// history, worktree, diff and permissions are always retained.
+    /// </summary>
+    private async Task<bool> HandleLoopEscalationAsync(
+        DeveloperMissionTask task, DeveloperLoopDetector.Assessment assessment, CancellationToken cancellationToken)
+    {
+        var current = RequireMission().ActiveTask ?? task;
+        var interruptsLeft = current.LoopInterruptCount < _options.LoopMaxInterruptsPerTask;
+        var renewalsLeft = current.LoopRenewalCount < _options.LoopMaxContextRenewalsPerTask;
+        var escalation = interruptsLeft ? DeveloperLoopEscalation.Interrupt
+            : renewalsLeft ? DeveloperLoopEscalation.ContextRenewal
+            : DeveloperLoopEscalation.Ejection;
+        var report = BuildLoopReport(current, assessment, escalation, escalation == DeveloperLoopEscalation.Ejection);
+        RecordEvent(DeveloperLoopDetectionReport.DetectedEventKind,
+            $"Loop detected ({assessment.Kind}) on {current.TaskId} at turn {current.TurnCount}: streak {assessment.NoProgressStreak}, escalation {escalation}.",
+            current.TaskId, RequireMission().WorkerModelId, LoopReportDetails(report));
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (escalation == DeveloperLoopEscalation.Interrupt)
+            return await IssueLoopInterruptAsync(current, report, cancellationToken).ConfigureAwait(false);
+        if (escalation == DeveloperLoopEscalation.ContextRenewal)
+            return await RenewLoopContextAsync(current, report, cancellationToken).ConfigureAwait(false);
+        await EjectLoopTaskAsync(current, report, cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
+    private async Task<bool> IssueLoopInterruptAsync(
+        DeveloperMissionTask task, DeveloperLoopDetectionReport report, CancellationToken cancellationToken)
+    {
+        var mission = RequireMission();
+        _store.SaveReceipt(mission.MissionId, report.ReportId, report);
+        var message =
+            $"LOOP INTERRUPT {report.ReportId} ({report.Kind}) for {task.TaskId}:\n"
+            + $"Evidence turns: {string.Join(", ", report.EvidenceTurns)}. No-progress streak: {report.NoProgressStreak}; cumulative turns retained: {report.TurnCount}. "
+            + $"Progress fingerprint {report.ProgressFingerprint[..Math.Min(12, report.ProgressFingerprint.Length)]} unchanged (diff {report.DiffSha256[..Math.Min(12, report.DiffSha256.Length)]}). "
+            + $"Attempted strategy keys: {string.Join(", ", report.AttemptedStrategyKeys)}.\n"
+            + $"Alternative strategy: {report.AlternativeStrategy}\n"
+            + $"Expected next verifiable action: {report.ExpectedNextVerifiableAction}.\n"
+            + $"Recovery budget: interrupt {report.InterruptCount + 1}/{_options.LoopMaxInterruptsPerTask}, renewals {report.RenewalCount}/{_options.LoopMaxContextRenewalsPerTask}. "
+            + "Counters, history, worktree and permissions are unchanged; no confirmed effect will be replayed.";
+        AppendTranscript("user", message, operation: "loop_interrupt", target: report.ReportId);
+        cancellationToken.ThrowIfCancellationRequested();
+        var fresh = RequireMission().ActiveTask ?? task;
+        SetMission(RequireMission() with
+        {
+            ActiveTask = fresh with
+            {
+                LoopInterruptCount = fresh.LoopInterruptCount + 1,
+                LoopEvidence = [],
+                LoopNoProgressStreak = 0,
+                LastLoopKind = report.Kind,
+                LastLoopAt = report.DetectedAt
+            },
+            UpdatedAt = DateTimeOffset.UtcNow
+        }, persist: true);
+        RecordEvent(DeveloperLoopDetectionReport.InterruptEventKind,
+            $"Loop interrupt issued for {task.TaskId} ({report.Kind}); expected next verifiable action recorded.",
+            task.TaskId, RequireMission().WorkerModelId, LoopReportDetails(report));
+        await SaveCheckpointAsync("loop_interrupt", $"Loop interrupt {report.ReportId} ({report.Kind}) for {task.TaskId}.", cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
+    private async Task<bool> RenewLoopContextAsync(
+        DeveloperMissionTask task, DeveloperLoopDetectionReport report, CancellationToken cancellationToken)
+    {
+        var mission = RequireMission();
+        bool completionActive;
+        lock (_gate) completionActive = _completionCts is not null;
+        if (!DeveloperLoopDetector.CanRenewContext(mission, completionActive))
+        {
+            RecordEvent(DeveloperLoopDetectionReport.RenewalRefusedEventKind,
+                $"Loop context renewal refused for {task.TaskId}: owned Dulche run state is unconfirmed or a completion is active. Nothing was cleared; resolve ownership (Stop) before resuming.",
+                task.TaskId, mission.WorkerModelId, LoopReportDetails(report));
+            PauseForLoopRenewalRefusal(task.TaskId, "Loop context renewal refused pending confirmed owned-run stop.");
+            return true;
+        }
+
+        string? confirmedStopRunId = null;
+        if (mission.ActiveDulcheRunId is { } runId)
+        {
+            try
+            {
+                await ConfirmOwnedRunStopAsync(runId, CancellationToken.None).ConfigureAwait(false);
+                SetCompletionOwnership(unconfirmed: false, runId: null);
+                confirmedStopRunId = runId;
+            }
+            catch (Exception ex)
+            {
+                RecordEvent(DeveloperLoopDetectionReport.RenewalRefusedEventKind,
+                    $"Loop context renewal refused for {task.TaskId}: Dulche did not confirm stopping owned run '{runId}' ({Truncate(ex.Message, 300)}). Nothing was cleared.",
+                    task.TaskId, mission.WorkerModelId, LoopReportDetails(report));
+                PauseForLoopRenewalRefusal(task.TaskId, "Loop context renewal refused pending confirmed owned-run stop.");
+                return true;
+            }
+        }
+
+        var worktree = task.WorktreePath!;
+        var (changedPaths, unifiedDiff, diffSha) = await DeveloperAutonomousWorkspaceTools.CaptureDiffAsync(worktree, cancellationToken).ConfigureAwait(false);
+        var recentErrors = _store.ReadTranscript(mission.MissionId)
+            .Where(m => m.Role == "user" && m.Content.StartsWith("Tool receipt (", StringComparison.Ordinal))
+            .TakeLast(3).Select(m => Truncate(m.Content, 1200)).ToArray();
+        var attempted = (task.LoopEvidence ?? [])
+            .GroupBy(e => e.SemanticKeySha256)
+            .Select(g => $"{g.Key[..Math.Min(12, g.Key.Length)]} x{g.Count()}")
+            .Take(12).ToArray();
+        var renewalId = "loop-renewal-" + Guid.NewGuid().ToString("N");
+        var ledger =
+            $"LOOP CONTEXT RENEWAL {renewalId} for {task.TaskId} (prior report {report.ReportId}, kind {report.Kind}). "
+            + "Ephemeral model context only is rebuilt; mission history, worktree, diff, permissions, receipts and global memory are preserved and no confirmed effect is replayed.\n"
+            + $"Task goal: {task.Title}\nFocus: {Truncate(task.Focus, 2000)}\nAcceptance criteria: {Truncate(task.AcceptanceCriteria, 2000)}\n"
+            + $"Trusted durable state: mission {mission.MissionId}, integration branch {mission.IntegrationBranch} @ {mission.CurrentRevision}, "
+            + $"worktree {worktree}, base revision {task.BaseRevision}, exact diff {diffSha} across {changedPaths.Count} file(s): {string.Join(", ", changedPaths)}.\n"
+            + $"Diff preview:\n{Truncate(unifiedDiff, 4000)}\n"
+            + $"Progress fingerprint: {report.ProgressFingerprint}; cumulative turns retained: {task.TurnCount}; interrupts used: {task.LoopInterruptCount}; renewals used after this one: {task.LoopRenewalCount + 1}.\n"
+            + $"Attempted strategies (bounded): {string.Join("; ", attempted)}.\n"
+            + $"Recent errors:\n{string.Join("\n---\n", recentErrors)}\n"
+            + $"Alternative strategy: {report.AlternativeStrategy}\n"
+            + $"Expected next verifiable action: {report.ExpectedNextVerifiableAction}\n"
+            + $"Owned-run stop boundary: {(confirmedStopRunId is null ? "none active at the turn boundary; ownership confirmed settled" : $"confirmed stop of run '{confirmedStopRunId}'")}. Previous context epoch: {mission.ActiveEpochId ?? "(none)"}.";
+        _store.SaveReceipt(mission.MissionId, renewalId, new { report, ledger, confirmedStopRunId });
+        AppendTranscript("user", ledger, operation: "loop_context_renewal", target: renewalId);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        DeveloperMissionContextEpoch epoch;
+        try
+        {
+            epoch = await CompactContextAsync("loop_context_renewal", cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            RecordEvent(DeveloperLoopDetectionReport.RenewalRefusedEventKind,
+                $"Loop context renewal for {task.TaskId} did not settle ({Truncate(ex.Message, 300)}). History and worktree retained; resume after inspecting the mission.",
+                task.TaskId, mission.WorkerModelId, LoopReportDetails(report));
+            PauseForLoopRenewalRefusal(task.TaskId, "Loop context renewal compaction did not settle.");
+            return true;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        var freshTask = RequireMission().ActiveTask ?? task;
+        SetMission(RequireMission() with
+        {
+            ActiveTask = freshTask with
+            {
+                LoopRenewalCount = freshTask.LoopRenewalCount + 1,
+                LoopEvidence = [],
+                LoopNoProgressStreak = 0,
+                VisitedActionDigests = [],
+                LastLoopKind = report.Kind,
+                LastLoopAt = report.DetectedAt
+            },
+            UpdatedAt = DateTimeOffset.UtcNow
+        }, persist: true);
+        RecordEvent(DeveloperLoopDetectionReport.RenewedEventKind,
+            $"Loop context renewed for {task.TaskId}: fresh bounded epoch {epoch.EpochId} ({epoch.ProjectedPromptTokens} tokens); history, worktree and cumulative turns retained.",
+            task.TaskId, RequireMission().WorkerModelId,
+            LoopReportDetails(report with { Escalation = DeveloperLoopEscalation.ContextRenewal }));
+        await SaveCheckpointAsync("loop_context_renewed", $"Renewed bounded context for {task.TaskId} after {report.Kind} (epoch {epoch.EpochId}).", cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
+    private async Task EjectLoopTaskAsync(
+        DeveloperMissionTask task, DeveloperLoopDetectionReport report, CancellationToken cancellationToken)
+    {
+        var mission = RequireMission();
+        var receipt = new DeveloperLoopEjectionReceipt(
+            ReceiptId: "loop-ejection-" + Guid.NewGuid().ToString("N"),
+            MissionId: mission.MissionId,
+            TaskId: task.TaskId,
+            Kind: report.Kind,
+            DiffSha256: task.DiffSha256,
+            WorktreePath: task.WorktreePath,
+            SuggestedAssigneeModelId: mission.SupervisorModelId,
+            CumulativeTurnCount: task.TurnCount,
+            InterruptCount: task.LoopInterruptCount,
+            RenewalCount: task.LoopRenewalCount,
+            BudgetExhausted: true,
+            ReportId: report.ReportId,
+            EjectedAt: DateTimeOffset.UtcNow);
+        _store.SaveReceipt(mission.MissionId, receipt.ReceiptId, new { receipt, report });
+        RecordEvent(DeveloperLoopDetectionReport.EjectedEventKind,
+            $"Worker ejected from {task.TaskId} after recurring {report.Kind} loop with recovery budgets exhausted; task reassigned to supervisor ({receipt.SuggestedAssigneeModelId ?? "unassigned"}). Evidence receipt '{receipt.ReceiptId}' retained; worktree and diff preserved, no reset.",
+            task.TaskId, mission.WorkerModelId, LoopReportDetails(report));
+        await RecordBlockedTaskAsync(task,
+            $"Loop ejection ({report.Kind}, budgets exhausted): worker ejected to supervisor/reassignment. "
+            + $"Interrupts used: {task.LoopInterruptCount}; context renewals used: {task.LoopRenewalCount}; cumulative turns retained: {task.TurnCount}. "
+            + $"Evidence receipt '{receipt.ReceiptId}' (report '{report.ReportId}'). Worktree, diff, history and permissions preserved; explicit rework remains the only path back.",
+            cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<bool> ReviewNoProgressAsync(DeveloperMissionTask task, CancellationToken cancellationToken)
@@ -2017,6 +2339,13 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
             PauseForPendingNoProgressReview(task.TaskId, "No-progress advisory did not settle: " + Truncate(error.Message, 1000));
             return false;
         }
+    }
+
+    private void PauseForLoopRenewalRefusal(string taskId, string reason)
+    {
+        lock (_gate) _pauseRequested = true;
+        TransitionMissionState(DeveloperAutonomousMissionState.Paused);
+        RecordEvent("loop_context_renewal_pending", reason, taskId);
     }
 
     private void PauseForPendingNoProgressReview(string taskId, string reason)
