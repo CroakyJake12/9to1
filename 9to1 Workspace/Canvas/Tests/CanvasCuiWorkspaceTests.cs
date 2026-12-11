@@ -6,6 +6,20 @@ namespace HavenOS.Apps.Canvas.Tests;
 
 public sealed class CanvasCuiWorkspaceTests
 {
+
+    [Fact]
+    public void Layers_summary_names_layers_from_snapshot()
+    {
+        using var workspace = new CanvasCuiWorkspace(
+            (_, _) => ValueTask.CompletedTask, _ => true);
+        workspace.Refresh(CanvasArtifact.Create("Layered notes"), "Opened");
+        Assert.True(workspace.TryGetValue("LayersSummary", out var summary));
+        Assert.Contains("Layer 1", summary as string, StringComparison.Ordinal);
+        workspace.Refresh(null, "No artifact open");
+        Assert.True(workspace.TryGetValue("LayersSummary", out var empty));
+        Assert.Contains("No layers", empty as string, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("canvas-fit", "CanFitView", "9to1.Canvas.View.Fit", CanvasWorkspaceCommandKind.FitView)]
     [InlineData("canvas-zoom-in", "CanZoomIn", "9to1.Canvas.View.ZoomIn", CanvasWorkspaceCommandKind.ZoomIn)]
