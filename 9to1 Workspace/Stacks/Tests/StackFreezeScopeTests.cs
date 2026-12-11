@@ -66,4 +66,42 @@ public sealed class StackFreezeScopeTests
         Assert.Equal(StackFreezeExpiryDecision.ReconcileRequired, StackFreezeScope.RevalidateOnExpiry(Freeze(), hasInProgressOrQueued: true));
         Assert.Equal(StackFreezeExpiryDecision.Expire, StackFreezeScope.RevalidateOnExpiry(Freeze(), hasInProgressOrQueued: false));
     }
+
+    [Theory]
+    [InlineData("/module/file.cs")]
+    [InlineData("./module/file.cs")]
+    [InlineData("module//file.cs")]
+    [InlineData("other/../module/file.cs")]
+    public void PathNormalizationBlocksEquivalentPathsUnderScope(string path)
+    {
+        var scoped = Freeze(path: "module");
+        Assert.True(StackFreezeScope.IsEditBlocked(scoped, Frozen, path));
+    }
+
+    [Theory]
+    [InlineData("module-extra/file.cs")]
+    [InlineData("module/../other/file.cs")]
+    public void PathNormalizationDoesNotBlockSiblingPrefixOrEscapingPaths(string path)
+    {
+        var scoped = Freeze(path: "module");
+        Assert.False(StackFreezeScope.IsEditBlocked(scoped, Frozen, path));
+    }
+
+    [Fact]
+    public void ScopeNormalizationAlsoCanonicalizesTargetPath()
+    {
+        // Scope with leading slash and dot segments should still match canonical path
+        var scoped = Freeze(path: "/./module/");
+        Assert.True(StackFreezeScope.IsEditBlocked(scoped, Frozen, "module/file.cs"));
+        Assert.True(StackFreezeScope.IsEditBlocked(scoped, Frozen, "module/inside.cs"));
+        Assert.False(StackFreezeScope.IsEditBlocked(scoped, Frozen, "other/file.cs"));
+    }
+
+    [Fact]
+    public void BackslashPathsAreNormalized()
+    {
+        var scoped = Freeze(path: "module");
+        Assert.True(StackFreezeScope.IsEditBlocked(scoped, Frozen, "module\\file.cs"));
+        Assert.True(StackFreezeScope.IsEditBlocked(scoped, Frozen, "other\\..\\module\\file.cs"));
+    }
 }

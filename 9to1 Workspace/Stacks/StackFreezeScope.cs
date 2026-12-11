@@ -47,9 +47,28 @@ public static class StackFreezeScope
 
     private static bool IsWithin(string path, string scope)
     {
-        var normalizedPath = path.Replace('\\', '/');
-        var normalizedScope = scope.Replace('\\', '/').TrimEnd('/');
+        var normalizedPath = NormalizePath(path);
+        var normalizedScope = NormalizePath(scope);
         return string.Equals(normalizedPath, normalizedScope, StringComparison.OrdinalIgnoreCase)
             || normalizedPath.StartsWith(normalizedScope + "/", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Canonicalizes a path into slash-separated relative segments: converts backslashes, ignores empty and '.' segments,
+    /// and resolves '..' parent segments without escaping above root.</summary>
+    private static string NormalizePath(string path)
+    {
+        var segments = new List<string>();
+        var parts = path.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries);
+        foreach (var part in parts)
+        {
+            if (part == ".") continue;
+            if (part == "..")
+            {
+                if (segments.Count > 0) segments.RemoveAt(segments.Count - 1);
+                continue;
+            }
+            segments.Add(part);
+        }
+        return string.Join("/", segments);
     }
 }
