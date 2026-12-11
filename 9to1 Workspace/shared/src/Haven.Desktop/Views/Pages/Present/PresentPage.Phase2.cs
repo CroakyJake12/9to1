@@ -365,27 +365,62 @@ public sealed partial class PresentPage
     });
     private void OnBoldRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
     {
-        ToggleSelectedTextStyle(toggleBold: true);
+        ToggleSelectedTextStyle("bold");
     });
     private void OnItalicRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
     {
-        ToggleSelectedTextStyle(toggleBold: false);
+        ToggleSelectedTextStyle("italic");
     });
 
-    private void ToggleSelectedTextStyle(bool toggleBold)
+    // ii.9: with an active text selection in the canvas editor, styling
+    // applies to that exact range; otherwise to the whole text object.
+    private void ToggleSelectedTextStyle(string field)
     {
         if (_editor is null) return;
         var text = _editor.SelectedElements.FirstOrDefault(element => element.Kind == PresentElementKind.Text);
         if (text is null) return;
-        var source = text.TextStyle;
+        var canvas = _route.SlideCanvas;
+        if (canvas.TextEditElementId == text.Id && canvas.SelectedTextRange is { } range)
+        {
+            var source = StyleAtPosition(text, range.Start);
+            var next = CloneRangeStyle(source);
+            switch (field)
+            {
+                case "bold": next.Bold = !source.Bold; break;
+                case "italic": next.Italic = !source.Italic; break;
+                case "underline": next.Underline = !source.Underline; break;
+            }
+            _editor.SetTextRangeStyle(_editor.Selection.SlideId, text.Id, range.Start, range.Length, next);
+            return;
+        }
+        var whole = text.TextStyle;
         _editor.SetSelectedTextStyle(new PresentTextStyle
         {
-            FontFamily = source.FontFamily, FontSizePoints = source.FontSizePoints,
-            Bold = toggleBold ? !source.Bold : source.Bold,
-            Italic = toggleBold ? source.Italic : !source.Italic,
-            Underline = source.Underline, Color = source.Color,
-            HorizontalAlignment = source.HorizontalAlignment, VerticalAlignment = source.VerticalAlignment
+            FontFamily = whole.FontFamily, FontSizePoints = whole.FontSizePoints,
+            Bold = field == "bold" ? !whole.Bold : whole.Bold,
+            Italic = field == "italic" ? !whole.Italic : whole.Italic,
+            Underline = field == "underline" ? !whole.Underline : whole.Underline,
+            Color = whole.Color, HorizontalAlignment = whole.HorizontalAlignment, VerticalAlignment = whole.VerticalAlignment
         });
+    }
+
+    private static PresentTextStyle CloneRangeStyle(PresentTextStyle style) => new()
+    {
+        FontFamily = style.FontFamily, FontSizePoints = style.FontSizePoints,
+        Bold = style.Bold, Italic = style.Italic, Underline = style.Underline,
+        Color = style.Color, HorizontalAlignment = style.HorizontalAlignment,
+        VerticalAlignment = style.VerticalAlignment
+    };
+
+    private static PresentTextStyle StyleAtPosition(PresentElement element, int position)
+    {
+        var offset = 0;
+        foreach (var run in element.TextRuns)
+        {
+            if (position < offset + run.Text.Length) return run.Style;
+            offset += run.Text.Length;
+        }
+        return element.TextStyle;
     }
 
 
@@ -506,16 +541,7 @@ public sealed partial class PresentPage
 
     private void OnUnderlineRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
     {
-        if (_editor is null) return;
-        var text = _editor.SelectedElements.FirstOrDefault(element => element.Kind == PresentElementKind.Text);
-        if (text is null) return;
-        var source = text.TextStyle;
-        _editor.SetSelectedTextStyle(new PresentTextStyle
-        {
-            FontFamily = source.FontFamily, FontSizePoints = source.FontSizePoints,
-            Bold = source.Bold, Italic = source.Italic, Underline = !source.Underline,
-            Color = source.Color, HorizontalAlignment = source.HorizontalAlignment, VerticalAlignment = source.VerticalAlignment
-        });
+        ToggleSelectedTextStyle("underline");
     });
 
     // s8.B.c.i.5 Skip in presentation: the slide stays in the editor and in

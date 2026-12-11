@@ -816,6 +816,63 @@ public sealed class PresentFullParityTests
         }
     }
 
+
+    [Fact]
+    public void Text_range_style_splits_and_merges_runs()
+    {
+        var document = TwoSlideDeck();
+        var editor = new PresentEditor(document);
+        var element = editor.SelectedSlide.GetOrCreateBodyText();
+        element.Text = "Hello brave world";
+        editor.SelectElements([element.Id]);
+        var bold = new PresentTextStyle { Bold = true, FontSizePoints = element.TextStyle.FontSizePoints };
+        Assert.True(editor.SetTextRangeStyle(editor.SelectedSlide.Id, element.Id, 6, 5, bold));
+        var runs = editor.SelectedSlide.Elements.Single(item => item.Id == element.Id).TextRuns;
+        Assert.Equal(3, runs.Count);
+        Assert.Equal("Hello ", runs[0].Text);
+        Assert.Equal("brave", runs[1].Text);
+        Assert.True(runs[1].Style.Bold);
+        Assert.False(runs[0].Style.Bold);
+        Assert.Equal("Hello brave world", string.Concat(runs.Select(run => run.Text)));
+        // Clearing the bold range merges back to one run.
+        var plain = new PresentTextStyle { FontSizePoints = element.TextStyle.FontSizePoints };
+        Assert.True(editor.SetTextRangeStyle(editor.SelectedSlide.Id, element.Id, 6, 5, plain));
+        Assert.Single(editor.SelectedSlide.Elements.Single(item => item.Id == element.Id).TextRuns);
+        Assert.True(editor.ClearTextRangeStyles(editor.SelectedSlide.Id, element.Id));
+        Assert.Empty(editor.SelectedSlide.Elements.Single(item => item.Id == element.Id).TextRuns);
+    }
+
+    [AvaloniaFact]
+    public void Canvas_renders_multiple_runs_for_range_styled_text()
+    {
+        var scene = new PresentHavenScene();
+        var document = TwoSlideDeck();
+        var element = document.Slides[0].GetOrCreateBodyText();
+        element.Text = "Hello brave world";
+        var editor = new PresentEditor(document);
+        editor.SetTextRangeStyle(document.Slides[0].Id, element.Id, 6, 5,
+            new PresentTextStyle { Bold = true, FontSizePoints = element.TextStyle.FontSizePoints });
+        scene.SetDocument(document, 0, 1, 0);
+        scene.SetWorkspaceDocument(document, 0);
+        scene.SetPhase2Document(document, 0, [], true, true);
+        var host = new HavenSceneControl { Root = scene.Root };
+        var window = new Window { Width = 1400, Height = 900, Content = host };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            var commands = new HavenSceneRenderer().Render(scene.Root).OfType<HavenTextCommand>().ToArray();
+            Assert.Contains(commands, command => command.Layout.Paragraph is not null
+                && command.Layout.Paragraph.Runs.Count == 3
+                && command.Layout.Paragraph.Runs.Any(run => run.FontWeight == 700));
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+        }
+    }
+
     private static void Invoke(HavenButton button)
     {
         var input = new HavenKeyInput(HavenKey.Enter, HavenKeyModifiers.None);

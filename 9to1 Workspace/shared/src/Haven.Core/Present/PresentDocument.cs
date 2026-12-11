@@ -400,6 +400,7 @@ public sealed class PresentElement
     public bool Visible { get; set; } = true;
     /// <summary>ii.9 explicit Auto-fit setting for text overflow.</summary>
     public bool AutoFit { get; set; }
+    public List<PresentTextRunData> TextRuns { get; set; } = [];
     public bool Locked { get; set; }
     // Connector endpoints (Kind == Connector): live target ids plus the last
     // known endpoint fractions used when a target was deleted (iii.3).
@@ -491,6 +492,11 @@ public sealed class PresentElement
         Style.Normalize();
         TextStyle.Normalize();
         Media.Normalize();
+        TextRuns ??= [];
+        foreach (var run in TextRuns) run?.Normalize();
+        TextRuns.RemoveAll(run => run is null || run.Text.Length == 0);
+        if (TextRuns.Count > 0 && !string.Equals(string.Concat(TextRuns.Select(run => run.Text)), Text, StringComparison.Ordinal))
+            TextRuns = [];
     }
 
     private static double ClampUnit(double value) =>

@@ -531,6 +531,21 @@ public sealed class PresentTextStyle
     }
 }
 
+/// <summary>ii.9 range formatting: a styled segment of an element's plain
+/// text. Element.Text remains the canonical plain-text concatenation.</summary>
+public sealed class PresentTextRunData
+{
+    public string Text { get; set; } = string.Empty;
+    public PresentTextStyle Style { get; set; } = new();
+
+    public void Normalize()
+    {
+        Text ??= string.Empty;
+        Style ??= new PresentTextStyle();
+        Style.Normalize();
+    }
+}
+
 public sealed class PresentMediaSettings
 {
     public string MimeType { get; set; } = string.Empty;

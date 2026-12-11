@@ -324,6 +324,40 @@ internal sealed partial class PresentSlideCanvas
         };
     }
 
+    private HavenTextLayout RunsTextDescriptor(PresentElement element, HavenRect rect, double scale)
+    {
+        var alignment = element.TextStyle.HorizontalAlignment switch
+        {
+            PresentTextHorizontalAlignment.Center => HavenParagraphAlignment.Center,
+            PresentTextHorizontalAlignment.Right => HavenParagraphAlignment.Right,
+            PresentTextHorizontalAlignment.Justify => HavenParagraphAlignment.Justify,
+            _ => HavenParagraphAlignment.Left
+        };
+        var runs = element.TextRuns.Select(run => new HavenParagraphRun(
+            run.Text,
+            string.IsNullOrWhiteSpace(run.Style.FontFamily) ? _document?.Theme.BodyFontFamily ?? "Montserrat" : run.Style.FontFamily,
+            run.Style.FontSizePoints * 96d / 72d * scale,
+            run.Style.Bold ? 700 : 400,
+            run.Style.Italic,
+            Brush(run.Style.Color, _document?.Theme.Colors.Foreground ?? "#1F1F1F"),
+            Underline: run.Style.Underline)).ToArray();
+        var paragraph = HavenSceneControl.ShapeParagraph(runs, Math.Max(1, rect.Width), alignment: alignment);
+        var text = string.Concat(element.TextRuns.Select(run => run.Text));
+        var first = element.TextRuns[0];
+        var family = string.IsNullOrWhiteSpace(first.Style.FontFamily) ? _document?.Theme.BodyFontFamily ?? "Montserrat" : first.Style.FontFamily;
+        var freeHeight = Math.Max(0, rect.Height - paragraph.Size.Height);
+        var y = rect.Y + (element.TextStyle.VerticalAlignment == PresentTextVerticalAlignment.Middle
+            ? freeHeight / 2
+            : element.TextStyle.VerticalAlignment == PresentTextVerticalAlignment.Bottom ? freeHeight : 0);
+        return new HavenTextLayout(text, family, first.Style.FontSizePoints * 96d / 72d * scale,
+            first.Style.Bold ? 700 : 400, rect.Width, false, first.Style.Italic)
+        {
+            Paragraph = paragraph,
+            ParagraphOrigin = new HavenPoint(rect.X, y),
+            ParagraphLength = text.Length
+        };
+    }
+
     private HavenTextLayout ElementTextDescriptor(PresentElement element, HavenRect rect, string text, double scale = 1) =>
         TextDescriptor(rect, text,
             string.IsNullOrWhiteSpace(element.TextStyle.FontFamily) ? _document?.Theme.BodyFontFamily ?? "Segoe UI" : element.TextStyle.FontFamily,
@@ -344,12 +378,21 @@ internal sealed partial class PresentSlideCanvas
         return layout.Paragraph!.HitTest(new HavenPoint(point.X - layout.ParagraphOrigin.X, point.Y - layout.ParagraphOrigin.Y));
     }
 
+    public Guid? TextEditElementId => _textEditElementId;
+    public (int Start, int Length)? SelectedTextRange =>
+        IsTextEditing && TrySelection(out var rangeStart, out var rangeEnd) && rangeEnd > rangeStart
+            ? (rangeStart, rangeEnd - rangeStart) : null;
+
     private void DrawEditableElementText(HavenDrawingContext context, PresentElement element, HavenRect rect, double opacity)
     {
         var editing = _textEditTarget == PresentTextEditTarget.Element && _textEditElementId == element.Id;
         var text = editing ? _editingText : element.Text;
         if (string.IsNullOrWhiteSpace(text) && !editing) return;
-        var layout = ElementTextDescriptor(element, rect, text);
+        HavenTextLayout BuildLayout(double scale) =>
+            !editing && element.TextRuns.Count > 0
+                ? RunsTextDescriptor(element, rect, scale)
+                : ElementTextDescriptor(element, rect, text, scale);
+        var layout = BuildLayout(1);
         // ii.9 Auto-fit (explicit per-object setting): shrink the shaped
         // paragraph until it fits the box, never touching other slides.
         if (!editing && element.AutoFit)
@@ -358,7 +401,7 @@ internal sealed partial class PresentSlideCanvas
             for (var attempt = 0; attempt < 8 && layout.Paragraph!.Size.Height > rect.Height && scale > .1; attempt++)
             {
                 scale *= Math.Clamp(rect.Height / Math.Max(1, layout.Paragraph.Size.Height), .1, .95);
-                layout = ElementTextDescriptor(element, rect, text, scale);
+                layout = BuildLayout(scale);
             }
         }
         var overflow = !editing && layout.Paragraph!.Size.Height > rect.Height + .5;
