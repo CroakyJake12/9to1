@@ -224,6 +224,8 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             _work.DemandAdmission();
             Content = _host;
             _work.DemandAdmission();
+            AddHandler(KeyDownEvent, OnWorkbenchKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
+            _work.DemandAdmission();
             return true;
         });
     }
@@ -298,6 +300,8 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             AutomationProperties.SetName(this, "Development project source and commands");
             _work.DemandAdmission();
             Content = _host;
+            _work.DemandAdmission();
+            AddHandler(KeyDownEvent, OnWorkbenchKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
             _work.DemandAdmission();
             return true;
         });
