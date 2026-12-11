@@ -2,6 +2,9 @@ using Haven.Core;
 
 namespace Haven.Application;
 
+/// <summary>One misspelled word found by the spell check (s8.B.b.iii.11), with replacement suggestions.</summary>
+public sealed record WriteSpellIssue(string Word, Guid BlockId, int StartOffset, int Length, IReadOnlyList<string> Suggestions);
+
 /// <summary>One accessibility/document-structure issue found by the Write document check (s8.B.b.ii.10).</summary>
 public sealed record WriteDocumentCheckIssue(string Kind, string Message, Guid BlockId);
 
@@ -12,6 +15,34 @@ public sealed record WriteDocumentCheckIssue(string Kind, string Message, Guid B
 /// </summary>
 public sealed partial class WriteDocumentEditor
 {
+    /// <summary>Tokenizes document text and reports words the checker rejects. Returns empty when the checker is unavailable (callers show that state honestly).</summary>
+    public IReadOnlyList<WriteSpellIssue> SpellCheckIssues(IWriteSpellChecker? checker)
+    {
+        if (checker is null || !checker.IsAvailable) return [];
+        var issues = new List<WriteSpellIssue>();
+        foreach (var block in Blocks())
+        {
+            if (!IsTextKind(block.Kind)) continue;
+            var text = EditableText(block);
+            var index = 0;
+            while (index < text.Length)
+            {
+                if (!char.IsLetter(text[index])) { index++; continue; }
+                var start = index;
+                while (index < text.Length && (char.IsLetter(text[index]) || text[index] == '\'')) index++;
+                var word = text[start..index];
+                if (word.Length < 2) continue;
+                if (word.All(character => char.IsUpper(character))) continue; // Acronyms/proper shouty tokens.
+                if (!checker.IsCorrect(word))
+                    issues.Add(new WriteSpellIssue(word, block.Id, start, word.Length, checker.Suggest(word)));
+            }
+        }
+        return issues;
+    }
+
+    private static bool IsTextKind(NotesBlockKind kind) =>
+        kind is NotesBlockKind.Paragraph or NotesBlockKind.Heading or NotesBlockKind.Quote or NotesBlockKind.Code;
+
     public IReadOnlyList<WriteDocumentCheckIssue> DocumentCheckIssues()
     {
         var issues = new List<WriteDocumentCheckIssue>();
