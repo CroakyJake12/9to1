@@ -392,6 +392,24 @@ public sealed partial class PresentPage : UserControl, IDisposable
         PublishOriginalPresentSource(() => _route.SetStatus(loaded.Recovery.RecoveredFromBackup ? loaded.Recovery.Message : "Saved locally · autosave is on")); PublishOriginalPresentSource(() => _bus.Fire("Present.Document.Opened"));
     }
 
+    // viii.1 scope/notes apply to a detached snapshot only; the native
+    // document and its notes are never modified by exporting or previewing.
+    internal PresentDocument BuildExportSnapshot(PresentDocument document,
+        IReadOnlyCollection<Guid>? slideIds, bool includeNotes)
+    {
+        var snapshot = JsonSerializer.Deserialize<PresentDocument>(
+            JsonSerializer.Serialize(document, DocumentJson), DocumentJson)
+            ?? throw new InvalidDataException("The presentation could not be snapshotted for export.");
+        if (slideIds is not null)
+        {
+            snapshot.Slides.RemoveAll(slide => !slideIds.Contains(slide.Id));
+            snapshot.Normalize();
+        }
+        if (!includeNotes)
+            foreach (var slide in snapshot.Slides) slide.SpeakerNotes = string.Empty;
+        return snapshot;
+    }
+
     internal Task<bool> ExportToPathAsync(string destinationPath, CancellationToken cancellationToken = default,
         IReadOnlyCollection<Guid>? slideIds = null, bool includeNotes = true) => RunOriginalPresentAsync(async () =>
     {
@@ -412,24 +430,13 @@ public sealed partial class PresentPage : UserControl, IDisposable
         {
             // Preview and format conversion share one detached revision. A later
             // editor change cannot alter either the report or the exported file.
-            var snapshot = JsonSerializer.Deserialize<PresentDocument>(
-                JsonSerializer.Serialize(document, DocumentJson), DocumentJson)
-                ?? throw new InvalidDataException("The presentation could not be snapshotted for export.");
-            // viii.1 scope/notes apply to the detached snapshot only; the
-            // native document and its notes are never modified by exporting.
-            if (slideIds is not null)
+            var snapshot = BuildExportSnapshot(document, slideIds, includeNotes);
+            if (slideIds is not null && snapshot.Slides.Count == 0)
             {
-                snapshot.Slides.RemoveAll(slide => !slideIds.Contains(slide.Id));
-                if (snapshot.Slides.Count == 0)
-                {
-                    if (IsOriginalEditor()) PublishOriginalPresentSource(() =>
-                        _route.SetStatus("Export scope contains no slides; nothing was exported."));
-                    return false;
-                }
-                snapshot.Normalize();
+                if (IsOriginalEditor()) PublishOriginalPresentSource(() =>
+                    _route.SetStatus("Export scope contains no slides; nothing was exported."));
+                return false;
             }
-            if (!includeNotes)
-                foreach (var slide in snapshot.Slides) slide.SpeakerNotes = string.Empty;
             string path;
             PresentCompatibilityReport? report = null;
             if (_exporter is IPresentReportExportService reportExporter)
