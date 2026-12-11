@@ -174,7 +174,8 @@ internal sealed class DataBrowseAppContentSession : IBrowseNativeAppContentSessi
                     RunWithinOriginalSource, RetainHomeSource, CanAdmitPageSource);
                 _page = new DataPage(_provider.GetRequiredService<HavenEventBus>(), sources, sources, sources,
                     _provider.GetRequiredService<GenUiLiveActivityTracker>(), _provider.GetRequiredService<GenUiInstanceStore>(),
-                    _home.Productivity.Engine);
+                    _home.Productivity.Engine,
+                    _provider.GetService<IProviderModelClient>() is { } models ? new DataAgentProposalSource(models) : null);
                 _page.BindOriginalBrowsePresentation(CanAdmitPageSource);
                 return true;
             });

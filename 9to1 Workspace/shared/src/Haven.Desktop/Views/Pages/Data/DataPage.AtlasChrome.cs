@@ -40,6 +40,8 @@ public sealed partial class DataPage
     private HavenText? _aiReviewRecovery;
     private HavenText? _aiReviewStatus;
     private Input? _aiReviewProposedInput;
+    private Input? _aiReviewInstructionInput;
+    private HavenButton? _aiReviewProposeButton;
     private HavenButton? _aiReviewApproveButton;
     private HavenButton? _aiReviewRejectButton;
     private HavenButton? _aiReviewExecuteButton;
@@ -757,6 +759,13 @@ public sealed partial class DataPage
         _aiReviewTarget = new HavenText("") { Name = "Data.AiReview.Target", Level = TextLevel.Caption };
         _aiReviewCard.Add(_aiReviewTarget);
 
+        var instructionRow = RecoveredToolbar("Data.AiReview.Instruction.Row");
+        _aiReviewInstructionInput = RecoveredInput("Data.AiReview.Instruction", "Instruction for the Agent proposal", "e.g. Normalise category names");
+        instructionRow.Add(_aiReviewInstructionInput);
+        _aiReviewProposeButton = AtlasButton("Data.AiReview.ProposeWithAgent", "Propose with Agent", ProposeWithAgent);
+        instructionRow.Add(_aiReviewProposeButton);
+        _aiReviewCard.Add(instructionRow);
+
         var proposedRow = RecoveredToolbar("Data.AiReview.Proposed.Row");
         proposedRow.Add(new HavenText("Proposed value (from Agent)") { Name = "Data.AiReview.Proposed.Label", Level = TextLevel.Caption });
         _aiReviewProposedInput = RecoveredInput("Data.AiReview.ProposedValue", "Proposed value from the Agent", "New value or =SUM(A1:A3)");
@@ -817,6 +826,52 @@ public sealed partial class DataPage
         RebuildAiReview(proposed);
         ShowAiReviewCard();
         _route.SetStatus($"AI edit review for {CurrentSheet.Name}!{address}: nothing has changed until you approve and execute this exact change.");
+    }
+
+    // Live Agent proposal (s5.B.d.iv producer side): the injected canonical
+    // Dulche/model-provider source drafts exactly one proposed value for the
+    // pinned target; the result only fills the proposed-value field and still
+    // needs Reject/Approve/Execute review below. Hosts without a connected
+    // model provider get an honest unavailable message (standalone host).
+    private async void ProposeWithAgent()
+    {
+        if (_disposed || Workbook is null || CurrentSheet is null || _aiReviewTargetCell is not { } target) return;
+        if (_aiReview is { Status: DataMutationReviewStatus.Approved })
+        {
+            _route.SetStatus("This change is already approved. Reject or close the review before proposing a different change.");
+            return;
+        }
+        if (_agentProposals is null)
+        {
+            _route.SetStatus("Agent proposals are not connected in this host. Enter the proposed value directly, then review it below.");
+            return;
+        }
+        var instruction = (_aiReviewInstructionInput?.Text ?? string.Empty).Trim();
+        if (instruction.Length == 0)
+        {
+            _route.SetStatus("Describe the change you want the Agent to propose, then choose Propose with Agent.");
+            return;
+        }
+        var cell = CurrentSheet.GetCell(target.Row, target.Column);
+        var request = new DataAgentProposalRequest(instruction, Workbook.Id, Workbook.Title,
+            target.SheetId, target.SheetName, target.Row, target.Column, target.Address,
+            cell?.Value ?? string.Empty, cell?.Formula ?? string.Empty);
+        _aiReviewProposeButton?.SetValue(HavenProperties.Enabled, false);
+        try
+        {
+            var result = await _agentProposals.ProposeAsync(request, CancellationToken.None);
+            _route.SetStatus(result.Message);
+            if (result.Supported && result.ProposedText is not null && _aiReviewProposedInput is not null)
+                _aiReviewProposedInput.Text = result.ProposedText;
+        }
+        catch (Exception ex)
+        {
+            _route.SetStatus("Agent proposal failed: " + ex.Message);
+        }
+        finally
+        {
+            if (!_disposed) _aiReviewProposeButton?.SetValue(HavenProperties.Enabled, true);
+        }
     }
 
     private void ShowAiReviewCard()

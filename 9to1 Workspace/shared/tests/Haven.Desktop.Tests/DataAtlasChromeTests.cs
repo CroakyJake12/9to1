@@ -296,10 +296,58 @@ public sealed class DataAtlasChromeTests
         return workbook;
     }
 
-    private static DataPage CreatePage(DataWorkbook workbook, out MemoryRepository repository)
+    [AvaloniaFact]
+    public async Task Agent_proposal_fills_the_reviewed_target_without_executing()
+    {
+        var workbook = CreateWorkbook();
+        var agent = new FakeAgentProposals("from-agent");
+        using var page = CreatePage(workbook, out _, agent);
+        await page.InitializeAsync(TestContext.Current.CancellationToken);
+        var sheet = workbook.Sheets[0];
+
+        Grid(page).SelectCell(2, 0);
+        Activate(page, "Data.Toolbar.ReviewAi");
+        Field(page, "Data.AiReview.Instruction").Text = "Rename the category";
+        Activate(page, "Data.AiReview.ProposeWithAgent");
+        await WaitUntilAsync(() => Field(page, "Data.AiReview.ProposedValue").Text == "from-agent");
+
+        Assert.Equal("Rename the category", agent.LastRequest?.Instruction);
+        Assert.Equal("A3", agent.LastRequest?.Address);
+        Assert.Equal("old", agent.LastRequest?.CurrentValue);
+        Assert.Contains("Sheet 1!A3 = from-agent", Element<HavenText>(page, "Data.AiReview.Diff").Content, StringComparison.Ordinal);
+        Assert.Contains("fake-model", page.Route.StatusText.Content, StringComparison.Ordinal);
+        Assert.Equal("old", sheet.GetCell(2, 0)?.Value);
+    }
+
+    [AvaloniaFact]
+    public async Task Agent_proposal_without_a_connected_provider_explains_itself()
+    {
+        var workbook = CreateWorkbook();
+        using var page = CreatePage(workbook, out _);
+        await page.InitializeAsync(TestContext.Current.CancellationToken);
+
+        Grid(page).SelectCell(2, 0);
+        Activate(page, "Data.Toolbar.ReviewAi");
+        Field(page, "Data.AiReview.Instruction").Text = "Rename the category";
+        Activate(page, "Data.AiReview.ProposeWithAgent");
+        Assert.Contains("not connected in this host", page.Route.StatusText.Content, StringComparison.Ordinal);
+        Assert.Equal("old", workbook.Sheets[0].GetCell(2, 0)?.Value);
+    }
+
+    private static DataPage CreatePage(DataWorkbook workbook, out MemoryRepository repository, IDataAgentProposalSource? agentProposals = null)
     {
         repository = new MemoryRepository(workbook);
-        return new DataPage(new HavenEventBus(), repository, new UnusedFormats(), new UnusedQueries());
+        return new DataPage(new HavenEventBus(), repository, new UnusedFormats(), new UnusedQueries(), null, null, null, agentProposals);
+    }
+
+    private sealed class FakeAgentProposals(string proposed) : IDataAgentProposalSource
+    {
+        public DataAgentProposalRequest? LastRequest { get; private set; }
+        public Task<DataAgentProposalResult> ProposeAsync(DataAgentProposalRequest request, CancellationToken cancellationToken = default)
+        {
+            LastRequest = request;
+            return Task.FromResult(new DataAgentProposalResult(true, proposed, "Agent proposal from fake-model. Review the exact change below before approving."));
+        }
     }
 
     private static async Task WaitUntilAsync(Func<bool> predicate)

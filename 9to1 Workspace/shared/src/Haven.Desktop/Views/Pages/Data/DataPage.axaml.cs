@@ -18,6 +18,7 @@ public sealed partial class DataPage : UserControl, IDisposable
     private readonly IDataWorkbookQueryService _queries;
     private readonly GenUiLiveActivityTracker _activities;
     private readonly GenUiInstanceStore _genUiInstances;
+    private readonly IDataAgentProposalSource? _agentProposals;
     private readonly DataHavenScene _route;
     private readonly DispatcherTimer _autosaveTimer;
     private IReadOnlyList<DataWorkbookSummary> _workbooks = [];
@@ -40,8 +41,10 @@ public sealed partial class DataPage : UserControl, IDisposable
         : this(bus, repository, formats, queries, activities, genUiInstances, null) { }
 
     public DataPage(HavenEventBus bus, IDataWorkbookRepository repository, IDataWorkbookFormatService formats, IDataWorkbookQueryService queries,
-        GenUiLiveActivityTracker? activities, GenUiInstanceStore? genUiInstances, HavenOS.Home.Core.HomeProductivityEngine? sharedInkEngine)
+        GenUiLiveActivityTracker? activities, GenUiInstanceStore? genUiInstances, HavenOS.Home.Core.HomeProductivityEngine? sharedInkEngine,
+        IDataAgentProposalSource? agentProposals = null)
     {
+        _agentProposals = agentProposals;
         _bus = bus ?? throw new ArgumentNullException(nameof(bus));
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _formats = formats ?? throw new ArgumentNullException(nameof(formats));
