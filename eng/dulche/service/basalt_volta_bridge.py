@@ -1180,26 +1180,25 @@ class Transport:
     # -- host image + qemu-nbd ---------------------------------------------
     def build_image(self, pack_host):
         self.workdir.mkdir(parents=True, exist_ok=True, mode=0o700)
-        pkg = self.src / "pkg"
-        pkg.mkdir(parents=True, exist_ok=True)
-        link = pkg / PACK_NAME
-        try:
-            if link.exists() or link.is_symlink():
-                link.unlink()
-            os.link(pack_host, link)
-        except OSError:
-            # Cross-device or hardlink unavailable: copy via cat (same bytes).
-            with open(pack_host, "rb") as src_f, open(link, "wb") as dst_f:
-                for block in iter(lambda: src_f.read(8 * 1024 * 1024), b""):
-                    dst_f.write(block)
         if self.image.exists():
             self.image.unlink()
         with open(self.image, "wb") as f:
             f.truncate(PACK_IMAGE_BYTES)
-        self.log("transport: mkfs.ext4 -d packsrc (38G image) ...")
-        r = _run(["mkfs.ext4", "-q", "-d", str(self.src), str(self.image)], timeout=900)
+        self.log("transport: mkfs.ext4 + debugfs write (38G image, preserving pack ctime) ...")
+        r = _run(["mkfs.ext4", "-q", str(self.image)], timeout=300)
         if r.returncode:
-            raise BridgeError(500, "pack image build failed")
+            raise BridgeError(500, "pack image mkfs.ext4 failed")
+        r = _run(["debugfs", "-w", "-R", "mkdir pkg", str(self.image)], timeout=60)
+        if r.returncode:
+            raise BridgeError(500, "pack image debugfs mkdir failed")
+        # Write directly from pack_host without os.link() so st_nlink / st_ctime_ns
+        # on the shared verified RTX 5080 pack never mutates under concurrent dual-card serving.
+        r = _run(
+            ["debugfs", "-w", "-R", f"write {pack_host} /pkg/{PACK_NAME}", str(self.image)],
+            timeout=900,
+        )
+        if r.returncode:
+            raise BridgeError(500, "pack image debugfs write failed")
         r = _run(["bash", "-c", f'debugfs -R "dump /pkg/{PACK_NAME} /dev/stdout" {self.image} 2>/dev/null | sha256sum'],
                  timeout=600)
         dump_sha = r.stdout.split()[0] if r.stdout.split() else ""
