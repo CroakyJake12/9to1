@@ -29,6 +29,9 @@ public sealed partial class GamesNativeAuthoringTests
             var source = host.Get<TextBox>("source");
             await host.Act("2d"); await host.Select("Picture");
             await host.Act("assets");
+            var contentsFiles = host.Get<SelectingItemsControl>("files");
+            contentsFiles.SelectedItem = contentsFiles.Items.Cast<object>().Single(x => x.ToString()!.EndsWith(" · picture.gd", StringComparison.Ordinal));
+            host.Refresh();
             var choices = host.Get<SelectingItemsControl>("scene-assets");
             // An existing GDScript file stays readable, but it is not a Games
             // gameplay script: selection leaves Assign disabled with an explicit
@@ -72,6 +75,9 @@ public sealed partial class GamesNativeAuthoringTests
         var original = source.Text;
         await host.Act("ui"); await host.Select("HUD/Score");
         await host.Act("assets");
+        var contentsFiles = host.Get<SelectingItemsControl>("files");
+        contentsFiles.SelectedItem = contentsFiles.Items.Cast<object>().Single(x => x.ToString()!.EndsWith(" · picture.png", StringComparison.Ordinal));
+        host.Refresh();
         var choices = host.Get<SelectingItemsControl>("scene-assets");
         choices.SelectedItem = choices.Items.Cast<object>().Single(x => x.ToString()!.EndsWith("picture.png", StringComparison.Ordinal));
         host.Refresh(); Assert.False(host.Get<Button>("assign-asset").IsEffectivelyEnabled);

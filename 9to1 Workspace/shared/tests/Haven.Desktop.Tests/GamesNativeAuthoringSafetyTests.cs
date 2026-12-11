@@ -122,7 +122,16 @@ public sealed partial class GamesNativeAuthoringTests
         await host.Act("toggle-output");
         var previousOutput = host.Get<TextBox>("output").Text;
 
-        await ClickAuthoringControlAsync(host, "run-engine");
+        // Run is deliberately hidden in a script document view; the action
+        // itself must still recover the draft and refuse the disk version.
+        await host.Act("run-engine");
+        var runElapsed = Stopwatch.StartNew();
+        while (host.Page.HasActiveWork && runElapsed.Elapsed < TimeSpan.FromSeconds(4))
+        {
+            await Task.Delay(10, token);
+            host.Refresh();
+        }
+        Assert.False(host.Page.HasActiveWork, "run-engine did not settle.");
 
         Assert.Contains("Save the current draft", host.Get<TextBlock>("status").Text, StringComparison.OrdinalIgnoreCase);
         Assert.Equal("level.tscn", fileHeading.Text);

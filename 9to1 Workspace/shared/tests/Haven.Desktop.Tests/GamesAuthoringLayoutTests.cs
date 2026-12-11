@@ -104,18 +104,24 @@ public sealed partial class GamesNativeAuthoringTests
         var drawn = new List<Point>();
         foreach (var node in viewport.Nodes)
             if (viewport.TryGetNodeScreenPoint(node.NodePath, out var shown)) drawn.Add(shown);
+        // Genuinely blank means not covered by an overlay either: the deepest
+        // hit-tested visual at the probe must be the viewport itself, so no
+        // toolbar, pill, strip or footer owns the press (Games V3.1 §5).
+        var window = UiWindow(host);
         Point? blank = null;
         for (var y = 46d; y < viewport.Bounds.Height - 78 && blank is null; y += 24)
             for (var x = 14d; x < viewport.Bounds.Width - 14; x += 24)
             {
                 var probe = new Point(x, y);
                 if (drawn.Any(p => new Vector(p.X - probe.X, p.Y - probe.Y).Length < 30)) continue;
-                if (viewport.HitTestNode(probe) is null) { blank = probe; break; }
+                if (viewport.HitTestNode(probe) is not null) continue;
+                var windowPoint = viewport.TranslatePoint(probe, window)!.Value;
+                if (window.InputHitTest(windowPoint) as Visual is GamesSceneViewport)
+                { blank = probe; break; }
             }
         Assert.True(blank.HasValue, "The viewport offers no blank pointer area to pan from.");
         Assert.True(viewport.TryGetNodeScreenPoint("Player", out var before));
 
-        var window = UiWindow(host);
         var start = viewport.TranslatePoint(blank.Value, window)!.Value;
         var end = start + new Vector(36, 20);
         window.MouseMove(start); window.MouseDown(start, MouseButton.Left);

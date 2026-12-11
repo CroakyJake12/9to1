@@ -566,11 +566,11 @@
                 </Container>
                 <!-- Main column: the file grid fills the page; selection context scrolls beneath it. -->
                 <Container Column="{Binding Games.ContentsColumn}" Type="Grid" RowSizes="1fr Auto" CellGap="10" ClipToBounds="True" id="games-auto-600">
-                  <Container Type="Vertical Stack" CellGap="6" Padding="12" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" IsVisible="{Binding Games.ContentsReady}" id="games-auto-601">
-                    <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding Games.ContentsReady}" id="games-contents-files-surface">
-                    <Input id="games-files" Type="List" AccessibleName="Project contents; double-click to open" HorizontalAlignment="Stretch" VerticalAlignment="Top" MinHeight="140" IsVisible="{Binding Games.ContentsGridView}" />
-                    <Input id="games-contents-list" Type="List" AccessibleName="Project contents list; double-click to open" HorizontalAlignment="Stretch" VerticalAlignment="Top" MinHeight="140" IsVisible="{Binding Games.ContentsListView}" />
-                    <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8" id="games-auto-602">
+                  <Container Type="Grid" RowSizes="1fr Auto" CellGap="6" Padding="12" Background="{Resource CuiPanelBrush}" CornerRadius="{Resource CuiCardRadius}" IsVisible="{Binding Games.ContentsReady}" id="games-auto-601">
+                    <Container Type="Grid" RowSizes="1fr Auto" CellGap="6" IsVisible="{Binding Games.ContentsReady}" id="games-contents-files-surface">
+                    <Input id="games-files" Type="List" AccessibleName="Project contents; double-click to open" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" MinHeight="140" IsVisible="{Binding Games.ContentsGridView}" />
+                    <Input id="games-contents-list" Type="List" AccessibleName="Project contents list; double-click to open" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" MinHeight="140" IsVisible="{Binding Games.ContentsListView}" />
+                    <Container Row="1" Type="Grid" ColumnSizes="1fr Auto" CellGap="8" id="games-auto-602">
                       <Button id="games-open-file" Content="Open selected file" FontWeight="650" Padding="11 5" MinHeight="30" HorizontalAlignment="Left" />
                       <Text id="games-file-count" Column="1" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{Resource CuiTextSoftBrush}" FontSize="11" />
                     </Container>
@@ -853,7 +853,7 @@
         <Container Row="2" Type="Grid" ColumnSizes="1fr Auto Auto Auto" CellGap="8" Padding="16 4 16 5" IsVisible="{Binding Games.EngineStatus}" Background="{Resource CuiWorkspaceBrush}" ClipToBounds="True" id="games-auto-591">
           <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12" VerticalAlignment="Center" ClipToBounds="True" id="games-auto-592">
             <Text id="games-status" AccessibleName="Games operation status" HorizontalAlignment="Stretch" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Foreground="{Resource CuiTextSoftBrush}" FontSize="10" FontWeight="550" VerticalAlignment="Center" />
-            <Text id="games-graph-attachment-status" Column="1" MaxWidth="360" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" IsVisible="{Binding Games.GraphAttachmentStatusVisible}" Foreground="{Resource CuiTextSoftBrush}" FontSize="10" VerticalAlignment="Center" />
+            <Text id="games-graph-attachment-status" Column="1" MaxWidth="360" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Foreground="{Resource CuiTextSoftBrush}" FontSize="10" VerticalAlignment="Center" />
           </Container>
           <Text id="games-scene-support-status" Column="1" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Foreground="{Resource CuiTextSoftBrush}" FontSize="10" MaxWidth="360" VerticalAlignment="Center" IsVisible="False" />
           <Button id="games-run-engine" Column="2" Content="Run" Chromeless="True" FontSize="11" Padding="8 2" MinHeight="22" Tooltip="Run the saved scene with the embedded engine" AccessibleName="Run the saved scene" />

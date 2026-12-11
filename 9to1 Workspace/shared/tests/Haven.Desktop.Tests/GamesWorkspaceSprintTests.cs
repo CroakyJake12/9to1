@@ -1456,7 +1456,7 @@ public sealed class GamesWorkspaceSprintTests
             .FirstOrDefault(text => text?.Text is { } value && value.Contains("9to1_level_runtime", StringComparison.Ordinal));
         Assert.NotNull(label);
         Assert.Equal(TextTrimming.CharacterEllipsis, label.TextTrimming);
-        Assert.Equal(label.Text, ToolTip.GetTip(label));
+        Assert.Equal("addons/9to1_level_runtime", ToolTip.GetTip(label) as string);
     }
 
     [AvaloniaFact]

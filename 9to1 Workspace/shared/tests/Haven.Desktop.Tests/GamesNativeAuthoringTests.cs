@@ -204,7 +204,7 @@ public sealed partial class GamesNativeAuthoringTests
         // add dialog from the object it will parent.
         menu.Open(); host.Refresh();
         Assert.True(menu.IsOpen);
-        var add = Assert.Single(Items(menu), item => (item.Header as string) == "Add child object…");
+        var add = Assert.Single(Items(menu), item => (item.Header as string) == "Add child entity…");
         Assert.True(add.IsEnabled);
         var branch = Assert.Single(Items(menu), item => (item.Header as string) == "Collapse branch");
         Assert.True(branch.IsEnabled);
@@ -215,10 +215,10 @@ public sealed partial class GamesNativeAuthoringTests
         Assert.IsType<Image>(Assert.Single(Items(menu), item => (item.Header as string) == "Open script or source").Icon);
         Assert.IsType<Image>(Assert.Single(Items(menu), item => (item.Header as string) == "Copy entity path").Icon);
         // The empty-selection hint is not a command and stays without an icon.
-        Assert.Null(Assert.Single(Items(menu), item => (item.Header as string) == "Select an object in the hierarchy").Icon);
+        Assert.Null(Assert.Single(Items(menu), item => (item.Header as string) == "Select an entity in the Scene Tree").Icon);
         Assert.True(Assert.Single(Items(menu), item => (item.Header as string) == "Open script or source").IsEnabled);
         Assert.True(Assert.Single(Items(menu), item => (item.Header as string) == "Copy entity path").IsEnabled);
-        Assert.False(Assert.Single(Items(menu), item => (item.Header as string) == "Select an object in the hierarchy").IsVisible,
+        Assert.False(Assert.Single(Items(menu), item => (item.Header as string) == "Select an entity in the Scene Tree").IsVisible,
             "A selected object still showed the empty-selection hint.");
         foreach (var item in Items(menu).Where(item => item.IsVisible))
             Assert.True(item.IsEnabled, "The visible hierarchy command '" + item.Header + "' is disabled.");
@@ -231,7 +231,7 @@ public sealed partial class GamesNativeAuthoringTests
         Assert.True(!Items(menu).Any(item => item.IsVisible
                 && (item.Header as string) is "Collapse branch" or "Expand branch"),
             "A leaf object still offered a branch command. " + host.DescribeWork());
-        var leafAdd = Assert.Single(Items(menu), item => (item.Header as string) == "Add child object…");
+        var leafAdd = Assert.Single(Items(menu), item => (item.Header as string) == "Add child entity…");
         Assert.True(leafAdd.IsEnabled);
         menu.Close();
 

@@ -258,6 +258,12 @@ internal sealed partial class GamesWorkspacePage
         if (string.Equals(_contentsBrowser?.SelectedPath, relative, StringComparison.Ordinal)) return;
         try { _contentsBrowser?.Select(relative); }
         catch (InvalidDataException) { return; }
+        // Selecting a file in Contents is what reveals the assignment panel:
+        // track it as the current asset immediately, not only after opening it.
+        _assetFile = _project?.Files.FirstOrDefault(file =>
+            string.Equals(file.RelativePath, relative, StringComparison.Ordinal));
+        _bindings.Set("Games.HasAsset", _assetFile is not null);
+        _bindings.Set("Games.HasSource", _assetFile is null);
         if (_presentingContentsBrowser) return;
         _presentingContentsBrowser = true;
         try
