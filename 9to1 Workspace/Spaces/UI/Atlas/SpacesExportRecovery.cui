@@ -1,0 +1,25 @@
+<Cui id="spaces.atlas.export-recovery" version="1">
+  <Actions>
+    <Action name="RetryExport" command="export-recovery.retry" parameter="{Binding recovery.artifactId}" />
+    <Action name="SaveExportCopy" command="export-recovery.save-copy" parameter="{Binding recovery.artifactId}" />
+    <Action name="OpenNativeArtifact" command="export-recovery.open-native" parameter="{Binding recovery.artifactId}" />
+  </Actions>
+  <Theme Name="user_preference">
+    <Page id="spaces-export-recovery-page" accessible-name="Export failure and recovery">
+      <Container Type="Vertical Stack" Padding="24,20" CellGap="14" VerticalScrolling="True" HorizontalScrolling="False">
+        <Text Text="Export failure and recovery" FontSize="22" FontWeight="850" />
+        <Container Type="Vertical Stack" Padding="16" CellGap="8" Background="{Resource CuiPanelBrush}" CornerRadius="16">
+          <Text id="export-recovery-title" Text="{Binding recovery.title}" FontSize="15" FontWeight="750" />
+          <Text id="export-recovery-error" Text="{Binding recovery.errorSummary}" FontSize="13" TextWrapping="Wrap" />
+          <Text id="export-recovery-target" Text="{Binding recovery.targetSummary}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+          <Text id="export-recovery-preservation" Text="{Binding recovery.preservationNote}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+          <Container Type="Horizontal Stack" CellGap="8">
+            <Button id="export-recovery-retry" action="RetryExport" content="Retry export" MinHeight="36" CornerRadius="12" Padding="14,6" Interactive="{Binding recovery.canRetry}" accessible-name="Retry export on the same document revision" />
+            <Button id="export-recovery-save-copy" action="SaveExportCopy" content="Save copy" MinHeight="36" CornerRadius="12" Padding="14,6" Interactive="{Binding recovery.canSaveCopy}" accessible-name="Save export copy to a new location" />
+            <Button id="export-recovery-open-native" action="OpenNativeArtifact" content="Open native artifact" MinHeight="36" CornerRadius="12" Padding="14,6" Interactive="{Binding recovery.canOpenNative}" accessible-name="Open preserved native artifact" />
+          </Container>
+        </Container>
+      </Container>
+    </Page>
+  </Theme>
+</Cui>

@@ -1,0 +1,32 @@
+<Cui id="spaces.atlas.canvas-working" version="1">
+  <Actions>
+    <Action name="OpenCanvasArtifact" command="canvas-working.open" parameter="{Binding working.artifactId}" />
+    <Action name="SteerCanvasAgent" command="canvas-working.steer" parameter="{Binding working.artifactId}" />
+  </Actions>
+  <Theme Name="user_preference">
+    <Page id="spaces-canvas-working-page" accessible-name="Canvas work in progress">
+      <Container Type="Vertical Stack" Padding="24,20" CellGap="14" VerticalScrolling="True" HorizontalScrolling="False">
+        <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+          <Container Type="Vertical Stack" CellGap="4">
+            <Text Text="Live artifact · Canvas" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text id="canvas-working-title" Text="{Binding working.title}" FontSize="22" FontWeight="850" />
+            <Text id="canvas-working-status" Text="{Binding working.statusSummary}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+          </Container>
+          <Container Column="1" Type="Horizontal Stack" CellGap="8" VerticalAlignment="Center">
+            <Button id="canvas-working-steer" action="SteerCanvasAgent" content="Steer" MinHeight="36" CornerRadius="12" Padding="12,6" Interactive="{Binding working.canSteer}" accessible-name="Steer canvas specialist without taking over active object" />
+            <Button id="canvas-working-open" action="OpenCanvasArtifact" content="Open in Canvas" MinHeight="36" CornerRadius="12" Padding="12,6" Interactive="{Binding working.canOpen}" accessible-name="Open canonical canvas scene" />
+          </Container>
+        </Container>
+        <Text id="canvas-working-cursor" Text="{Binding working.activeCursorSummary}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+        <Container id="canvas-working-objects" Type="Vertical Stack" CellGap="8">
+          <Repeat Source="{Binding working.items}" As="node" Key="{Binding node.id}">
+            <Container Type="Vertical Stack" Padding="12" CellGap="2" Background="{Resource CuiPanelBrush}" CornerRadius="12">
+              <Text Text="{Binding node.label}" FontSize="13" FontWeight="700" />
+              <Text Text="{Binding node.detail}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+            </Container>
+          </Repeat>
+        </Container>
+      </Container>
+    </Page>
+  </Theme>
+</Cui>

@@ -30,6 +30,13 @@
     <EmbeddedResource Include="UI\Home\SpacesHome.cui" LogicalName="HavenOS.Apps.Spaces.UI.Home.SpacesHome.cui" />
     <EmbeddedResource Include="UI\Builder\SpaceDetails.cui" LogicalName="HavenOS.Apps.Spaces.UI.Builder.SpaceDetails.cui" />
     <EmbeddedResource Include="UI\Builder\SpaceBuilder.cui" LogicalName="HavenOS.Apps.Spaces.UI.Builder.SpaceBuilder.cui" />
+    <EmbeddedResource Include="UI\Atlas\SpacesSubagents.cui" LogicalName="HavenOS.Apps.Spaces.UI.Atlas.SpacesSubagents.cui" />
+    <EmbeddedResource Include="UI\Atlas\SpacesSubagentDetail.cui" LogicalName="HavenOS.Apps.Spaces.UI.Atlas.SpacesSubagentDetail.cui" />
+    <EmbeddedResource Include="UI\Atlas\SpacesWorkLog.cui" LogicalName="HavenOS.Apps.Spaces.UI.Atlas.SpacesWorkLog.cui" />
+    <EmbeddedResource Include="UI\Atlas\SpacesGeneratedFiles.cui" LogicalName="HavenOS.Apps.Spaces.UI.Atlas.SpacesGeneratedFiles.cui" />
+    <EmbeddedResource Include="UI\Atlas\SpacesExportRecovery.cui" LogicalName="HavenOS.Apps.Spaces.UI.Atlas.SpacesExportRecovery.cui" />
+    <EmbeddedResource Include="UI\Atlas\SpacesPresentWorking.cui" LogicalName="HavenOS.Apps.Spaces.UI.Atlas.SpacesPresentWorking.cui" />
+    <EmbeddedResource Include="UI\Atlas\SpacesCanvasWorking.cui" LogicalName="HavenOS.Apps.Spaces.UI.Atlas.SpacesCanvasWorking.cui" />
     <None Update="UI\Chat\ChatSpace.cui" CopyToOutputDirectory="PreserveNewest" />
     <None Update="UI\Home\SpacesHome.cui" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

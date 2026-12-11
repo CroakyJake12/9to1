@@ -288,7 +288,8 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
                 // Saved Chat routes carry a canonical ConversationId, including the
                 // existing legacy workspace migration. Restore it before publishing
                 // a generic Spaces location over the saved target.
-                if (!await TryRestoreRequestedAssistantAsync(token) && !await TryRestoreRequestedBuilderAsync(token) &&
+                if (!await TryRestoreRequestedAssistantAsync(token) && !await TryRestoreRequestedAtlasSurfaceAsync(token) &&
+                    !await TryRestoreRequestedBuilderAsync(token) &&
                     !await TryRestoreRequestedDetailsAsync(token) && !await TryRestoreRequestedTaskAsync(token) &&
                     !await TryRestoreRequestedConversationAsync(token))
                 {
@@ -628,6 +629,8 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
                 _address = organisation.Address;
             else if (_publishedAssistantRoute is { } assistant)
                 _address = assistant.Address;
+            else if (_publishedAtlasRoute is { } atlas && ReferenceEquals(_spacesPage?.SpaceWorkspaceContent, atlas.Page))
+                _address = atlas.Address;
             else if (_publishedDetailsRoute is { } details)
                 _address = details.Address;
             // A published editor owns the tab address. Without this the address fell back to the
@@ -673,6 +676,7 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
         }
         _publishedDetailsRoute = null;
         _publishedAssistantRoute = null;
+        _publishedAtlasRoute = null;
         _publishedTaskRoute = null;
         _publishedResearchRoute = null;
         _publishedShoppingRoute = null;
@@ -698,6 +702,7 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
         if (home is not null) home.ClearSpaceWorkspace();
         DeactivatePublishedOrganisation();
         _publishedChatRoute = null;
+        _publishedAtlasRoute = null;
         _publishedTaskRoute = null;
         _publishedResearchRoute = null;
         _publishedShoppingRoute = null;
@@ -1451,11 +1456,20 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
                 lock (_gate)
                 {
                     _publishedAssistantRoute = new(actualPage, address, chat ?? _chatPage, identity);
+                    _publishedDetailsRoute = null;
+                    _publishedBuilderRoute = null;
+                    _publishedAtlasRoute = null;
+                    _publishedTaskRoute = null;
+                    _publishedResearchRoute = null;
+                    _publishedShoppingRoute = null;
                     _publishedChatRoute = null;
                     _chatPage = null;
                     _address = address;
                     _routeEpoch++;
                 }
+                if (ReferenceEquals(_root.Content, _spacesPage) &&
+                    ReferenceEquals(_spacesPage.SpaceWorkspaceContent, actualPage))
+                    _spacesPage.NotifyNavigationPublished();
             });
             publishedThisOperation = true;
             PublishStateChanged();

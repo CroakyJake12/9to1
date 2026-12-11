@@ -1,0 +1,43 @@
+<Cui id="spaces.atlas.subagents" version="1">
+  <Actions>
+    <Action name="OpenSubagent" command="subagents.open-detail" parameter="{Binding agent.id}" />
+    <Action name="StopSubagent" command="subagents.stop" parameter="{Binding agent.id}" />
+    <Action name="RefreshSubagents" command="subagents.refresh" />
+  </Actions>
+  <Theme Name="user_preference">
+    <Page id="spaces-subagents-page" accessible-name="Coordinated subagents">
+      <Container Type="Vertical Stack" Padding="24,20" CellGap="16" VerticalScrolling="True" HorizontalScrolling="False">
+        <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+          <Container Type="Vertical Stack" CellGap="4">
+            <Text Text="Delegation" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text id="subagents-heading" Text="{Binding subagents.title}" FontSize="22" FontWeight="850" />
+            <Text id="subagents-summary" Text="{Binding subagents.summary}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+          </Container>
+          <Button id="subagents-refresh" Column="1" action="RefreshSubagents" content="Refresh" MinHeight="36" CornerRadius="12" Padding="14,6" VerticalAlignment="Center" accessible-name="Refresh subagent runs" />
+        </Container>
+        <If Condition="!{Binding subagents.hasItems}">
+          <Text id="subagents-empty" Text="No coordinated subagents are active for this task." Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+        </If>
+        <Container id="subagents-list" Type="Vertical Stack" CellGap="10">
+          <Repeat Source="{Binding subagents.items}" As="agent" Key="{Binding agent.id}">
+            <Container id="subagent-card" Type="Vertical Stack" Padding="16" CellGap="8" Background="{Resource CuiPanelBrush}" CornerRadius="16">
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+                <Container Type="Vertical Stack" CellGap="3">
+                  <Text id="subagent-name" Text="{Binding agent.name}" FontSize="15" FontWeight="750" />
+                  <Text id="subagent-responsibility" Text="{Binding agent.responsibility}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                </Container>
+                <Text id="subagent-state" Column="1" Text="{Binding agent.state}" FontSize="12" FontWeight="650" VerticalAlignment="Center" />
+              </Container>
+              <Text id="subagent-scope" Text="{Binding agent.scopeSummary}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+              <Text id="subagent-output" Text="{Binding agent.outputSummary}" FontSize="12" TextWrapping="Wrap" />
+              <Container Type="Horizontal Stack" CellGap="8">
+                <Button id="subagent-open-detail" action="OpenSubagent" content="View work" MinHeight="34" CornerRadius="12" Padding="12,5" accessible-name="Open subagent scope and activity" />
+                <Button id="subagent-stop" action="StopSubagent" content="Stop agent" MinHeight="34" CornerRadius="12" Padding="12,5" Interactive="{Binding agent.canStop}" accessible-name="Stop this subagent without stopping sibling work" />
+              </Container>
+            </Container>
+          </Repeat>
+        </Container>
+      </Container>
+    </Page>
+  </Theme>
+</Cui>

@@ -59,6 +59,7 @@
     <Compile Include="MailDraftRecoveryPolicyTests.cs;MailComposeSendCustodyTests.cs;FileMailDraftStoreTests.cs" />
     <Compile Include="OriginalNativeDevelopmentCompositionTests.cs;SpaceLayoutEditorAdapterTests.cs" />
     <Compile Include="SpaceTasksDashboardOriginalWorkTests.cs;SpaceTasksDashboardCuiTests.cs" />
+    <Compile Include="SpacesAtlasHostRoutingTests.cs" />
     <Compile Include="SpaceGraphContextPickerTests.cs;SpaceGraphTextNormalizationTests.cs;BoardsSectionIconSuggestionServiceTests.cs" />
     <Compile Include="FilesNativeBoardDocumentCreateTests.cs" />
     <Compile Include="FlowOriginalOwnerTests.cs" />

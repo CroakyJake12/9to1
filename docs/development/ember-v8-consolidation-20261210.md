@@ -534,3 +534,32 @@ native screenshot REMAINING pending live task lane.
 Remaining Spaces gaps unchanged: Export Recovery, generated-
 files receipts (populated), populated subagent/thinking/
 running states, populated Assistants under Root composition.
+
+## Spaces Atlas selective Gemini reconciliation (2026-12-11, worker1 V8 parity)
+
+Gemini commits 3d9be6879+e05ccff1b (branch private/gemini-spaces-atlas-20261210,
+merge-base 9342a4d81) reconciled SELECTIVELY (no blind cherry-pick; current
+main already has Research/Shopping surfaces and the per-task Assumptions
+Bank, and Session.cs gained Research/Shopping routes + the Assistant
+selection-revert fix since the Gemini base):
+
+- Integrated: 7 Atlas CUI surfaces (Subagents, SubagentDetail, WorkLog,
+  GeneratedFiles, ExportRecovery, PresentWorking, CanvasWorking) +
+  projections FromTasksThread/FromObservedOutputs (Observed-only receipts)
+  + fail-closed bindings + SpacesAtlasSurfacePage host + canonical
+  9to1://spaces/atlas/{id} routes (restore + OpenAtlasSurfaceOnUi) +
+  Assistant publish clears competing routes/NotifyNavigationPublished.
+  Gemini's refusal-path change (ClearMountedWorkspaceLocked in
+  RestoreSpacesAfterAssistantRefusalAsync) NOT adopted — current
+  selection-revert fix is native-verified and preserved.
+- Excluded: Gemini SpacesAssumptions surface/model/bindings — duplicates
+  the canonical per-task Assumptions Bank (SpaceTaskWidget tab,
+  5ba1f9208). spaces-assumptions fails closed in atlas parsing.
+- Guarded tests 2026-12-11: SpacesAtlasSurfacesTests PASS (7 surfaces zero
+  diagnostics, unobserved filtered, fail-closed dispatch);
+  SpacesAtlasHostRoutingTests PASS (7 routes round-trip, unknown fail
+  closed, 7 pages mount, unbound dispatch throws).
+- NOT VERIFIED: populated native pixels (live task/Root lane, worker3);
+  in-task navigation entry from SpaceTaskWidgetPage; real dispatch wiring
+  for stop/retry/open/download/export actions (no dispatcher supplied by
+  host restore path; actions stay disabled rather than fake).

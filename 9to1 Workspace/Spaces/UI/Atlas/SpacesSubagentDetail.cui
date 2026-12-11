@@ -1,0 +1,41 @@
+<Cui id="spaces.atlas.subagent-detail" version="1">
+  <Actions>
+    <Action name="StopCurrentSubagent" command="subagent-detail.stop" parameter="{Binding detail.id}" />
+    <Action name="RetryCurrentSubagent" command="subagent-detail.retry" parameter="{Binding detail.id}" />
+    <Action name="BackToSubagents" command="subagent-detail.back" />
+  </Actions>
+  <Theme Name="user_preference">
+    <Page id="spaces-subagent-detail-page" accessible-name="Subagent scope and activity">
+      <Container Type="Vertical Stack" Padding="24,20" CellGap="14" VerticalScrolling="True" HorizontalScrolling="False">
+        <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+          <Container Type="Vertical Stack" CellGap="4">
+            <Text Text="Agent detail" FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text id="subagent-detail-name" Text="{Binding detail.name}" FontSize="22" FontWeight="850" />
+            <Text id="subagent-detail-state" Text="{Binding detail.state}" FontSize="13" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />
+          </Container>
+          <Container Column="1" Type="Horizontal Stack" CellGap="8" VerticalAlignment="Center">
+            <Button id="subagent-detail-back" action="BackToSubagents" content="Back" MinHeight="36" CornerRadius="12" Padding="12,6" accessible-name="Back to coordinated subagents" />
+            <Button id="subagent-detail-stop" action="StopCurrentSubagent" content="Stop" MinHeight="36" CornerRadius="12" Padding="12,6" Interactive="{Binding detail.canStop}" accessible-name="Stop this subagent" />
+            <Button id="subagent-detail-retry" action="RetryCurrentSubagent" content="Retry" MinHeight="36" CornerRadius="12" Padding="12,6" Interactive="{Binding detail.canRetry}" accessible-name="Retry this subagent as a new run record" />
+          </Container>
+        </Container>
+        <Container Type="Vertical Stack" Padding="16" CellGap="6" Background="{Resource CuiPanelBrush}" CornerRadius="16">
+          <Text Text="Delegated brief" FontSize="14" FontWeight="750" />
+          <Text id="subagent-detail-brief" Text="{Binding detail.brief}" FontSize="13" TextWrapping="Wrap" />
+          <Text id="subagent-detail-inputs" Text="{Binding detail.grantedInputs}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+          <Text id="subagent-detail-outputs" Text="{Binding detail.allowedOutputs}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+          <Text id="subagent-detail-budget" Text="{Binding detail.budgetSummary}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+        </Container>
+        <Text Text="Public activity" FontSize="15" FontWeight="750" />
+        <Container id="subagent-detail-events" Type="Vertical Stack" CellGap="6">
+          <Repeat Source="{Binding detail.events}" As="ev" Key="{Binding ev.id}">
+            <Container Type="Vertical Stack" Padding="12" CellGap="2" Background="{Resource CuiPanelBrush}" CornerRadius="12">
+              <Text Text="{Binding ev.summary}" FontSize="13" TextWrapping="Wrap" />
+              <Text Text="{Binding ev.timestamp}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
+            </Container>
+          </Repeat>
+        </Container>
+      </Container>
+    </Page>
+  </Theme>
+</Cui>

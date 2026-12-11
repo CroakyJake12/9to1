@@ -1,0 +1,30 @@
+<Cui id="spaces.atlas.work-log" version="1">
+  <Actions>
+    <Action name="InspectLogEntry" command="work-log.inspect" parameter="{Binding entry.id}" />
+  </Actions>
+  <Theme Name="user_preference">
+    <Page id="spaces-work-log-page" accessible-name="Action Log">
+      <Container Type="Vertical Stack" Padding="24,20" CellGap="14" VerticalScrolling="True" HorizontalScrolling="False">
+        <Text Text="Action Log" FontSize="22" FontWeight="850" />
+        <Text id="work-log-summary" Text="{Binding worklog.summary}" FontSize="13" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+        <If Condition="!{Binding worklog.hasItems}">
+          <Text id="work-log-empty" Text="No verified action receipts recorded yet." Foreground="{Resource CuiTextSoftBrush}" />
+        </If>
+        <Container id="work-log-list" Type="Vertical Stack" CellGap="8">
+          <Repeat Source="{Binding worklog.items}" As="entry" Key="{Binding entry.id}">
+            <Container Type="Grid" ColumnSizes="1fr Auto" Padding="14" CellGap="10" Background="{Resource CuiPanelBrush}" CornerRadius="14">
+              <Container Type="Vertical Stack" CellGap="3">
+                <Text id="work-log-title" Text="{Binding entry.title}" FontSize="14" FontWeight="700" TextWrapping="Wrap" />
+                <Text id="work-log-meta" Text="{Binding entry.meta}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+              </Container>
+              <Container Column="1" Type="Horizontal Stack" CellGap="8" VerticalAlignment="Center">
+                <Text id="work-log-status" Text="{Binding entry.status}" FontSize="12" FontWeight="650" VerticalAlignment="Center" />
+                <Button id="work-log-inspect" action="InspectLogEntry" content="Receipt" MinHeight="32" CornerRadius="10" Padding="10,4" accessible-name="Inspect action receipt" />
+              </Container>
+            </Container>
+          </Repeat>
+        </Container>
+      </Container>
+    </Page>
+  </Theme>
+</Cui>
