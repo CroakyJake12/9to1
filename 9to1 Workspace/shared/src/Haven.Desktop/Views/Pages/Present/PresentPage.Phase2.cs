@@ -71,6 +71,14 @@ public sealed partial class PresentPage
         _editor = new PresentEditor(document);
         _slideIndex = Math.Clamp(_slideIndex, 0, document.Slides.Count - 1);
         if (_slideIndex > 0) _editor.SelectSlide(document.Slides[_slideIndex].Id);
+        else
+        {
+            // The editor restores the last eligible selected slide on reopen
+            // (s8.B.c.i.9); the page index must follow it instead of staying
+            // at the open-time 0 so slide, objects and notes render together.
+            Document = document;
+            _slideIndex = IndexOfSlide(_editor.Selection.SlideId);
+        }
         _editor.Changed += OnEditorChanged;
         _playback = null;
         _objectClipboard = string.Empty;

@@ -224,6 +224,9 @@ internal sealed partial class PresentHavenScene
         }
 
         var selectedElements = slide.Elements.Where(element => selected.Contains(element.Id)).ToArray();
+        _notesSlideNumber = slideIndex + 1;
+        UpdateNotesHeading();
+        UpdateSelectionStatus(selectedElements.Length, selectedElements.Length == 1 ? selectedElements[0].Kind.ToString() : null);
         SetDesignPlaybackDocument(document, slide, selectedElements);
         var selectedDescription = selectedElements.Length == 0
             ? "No object selected"
