@@ -222,18 +222,26 @@ public sealed partial class DeveloperProjectWorkbenchPage
     private async Task ShowSharedAiBarAsync(DesktopOriginalWorkLifetime.Original original, long generation, CancellationToken token)
     {
         if (_aiBarHost is null || _aiBarBridge is null || _aiBarDocument is null) return;
-        Task? show = null;
-        var dispatcher = Dispatcher.UIThread.InvokeAsync(() =>
+        // Deliberately NOT enrolled in the page lifetime's retained-fault custody:
+        // the shared bar is an optional surface, so a show fault hides it honestly
+        // instead of failing the whole project open. The show task is still awaited
+        // to settlement here, and the host is closed in Detach like the main host.
+        try
         {
-            original.DemandPublication();
-            show = InvokeOriginalSource(() => _aiBarHost!.ShowAsync(new("dev.shared-ai-bar", "Build assistant", "Dev",
-                _aiBarDocument, _aiBarBridge, _aiBarBridge, _readiness) { ThemePreference = _interfaceTheme, IsPublicationCurrent = () => IsCurrent(generation) }, token));
-        }).GetTask();
-        try { await original.AwaitAsync(dispatcher).ConfigureAwait(false); }
-        catch (Exception error) { original.Capture(dispatcher, error); }
-        if (show is not null)
-            try { await original.AwaitAsync(show).ConfigureAwait(false); }
-            catch (Exception error) { original.Capture(show, error); }
-        else original.Retain(new InvalidOperationException("The shared AI bar host Show was not acquired."));
+            Task? show = null;
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                original.DemandPublication();
+                show = InvokeOriginalSource(() => _aiBarHost!.ShowAsync(new("dev.shared-ai-bar", "Build assistant", "Dev",
+                    _aiBarDocument, _aiBarBridge, _aiBarBridge, _readiness) { ThemePreference = _interfaceTheme, IsPublicationCurrent = () => IsCurrent(generation) }, token));
+            }).GetTask().ConfigureAwait(false);
+            if (show is not null) await show.ConfigureAwait(false);
+            if (!IsCurrent(generation)) return;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch
+        {
+            lock (_gate) _aiBarOverlay.IsVisible = false;
+        }
     }
 }
