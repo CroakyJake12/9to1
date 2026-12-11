@@ -410,16 +410,16 @@ public sealed class WriteV8ParityTests
             Assert.True(router.TextInput("!"));
             scene.SetEditMode(WriteEditMode.View);
             window.UpdateLayout();
-            Click(router, scene.ReviewTab);
+            Click(router, scene.ReviewButton);
             window.UpdateLayout();
-            var commentField = scene.RibbonContent.DescendantsAndSelf().OfType<HavenInput>()
+            var commentField = scene.RightPaneBody.DescendantsAndSelf().OfType<HavenInput>()
                 .Single(input => input.Name == "Write.Review.Comment");
             router.Focus(commentField);
             foreach (var character in "Please check this")
             {
                 router.TextInput(character.ToString());
             }
-            Click(router, Button(scene.RibbonContent, "Write.Review.AddComment"));
+            Click(router, Button(scene.RightPaneBody, "Write.Review.AddComment"));
             window.UpdateLayout();
             Assert.Single(document.Comments);
         }
@@ -590,6 +590,159 @@ public sealed class WriteV8ParityTests
             }
             window.UpdateLayout();
             Assert.Equal("Research header", document.Sections[0].Header);
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+            scene.Dispose();
+        }
+    }
+
+    [AvaloniaFact]
+    public void Per_section_page_setup_changes_only_that_sections_column()
+    {
+        var document = TwoSectionDocument();
+        var (scene, window, _) = Show(document);
+        try
+        {
+            scene.SetDocumentView(WriteDocumentView.Pages);
+            window.UpdateLayout();
+            var firstSectionBlock = document.Sections[0].Pages[0].Blocks[0];
+            Assert.True(scene.DocumentSurface.TryGetBlockBounds(firstSectionBlock.Id, out var before));
+            var sourcesBlock = document.Sections[1].Pages[0].Blocks[0];
+            Assert.True(scene.DocumentSurface.TryGetBlockBounds(sourcesBlock.Id, out var sourcesBefore));
+
+            var editor = new WriteDocumentEditor(document);
+            Assert.True(editor.ApplyPageLayoutToSection(document.Sections[1].Id, 595, 842, "Portrait", 72, 72, 200, 200));
+            scene.SetDocument(document, 0, 1);
+            scene.SetDocumentView(WriteDocumentView.Pages);
+            window.UpdateLayout();
+
+            Assert.True(scene.DocumentSurface.TryGetBlockBounds(sourcesBlock.Id, out var narrowed));
+            Assert.True(narrowed.Width < sourcesBefore.Width - 100,
+                $"Section-scoped margins should narrow only Sources: before={sourcesBefore.Width} after={narrowed.Width}.");
+            Assert.True(scene.DocumentSurface.TryGetBlockBounds(firstSectionBlock.Id, out var unchanged));
+            Assert.Equal(before.Width, unchanged.Width);
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+            scene.Dispose();
+        }
+    }
+
+    [AvaloniaFact]
+    public void Comment_edit_and_reattach_and_collaborate_and_print_panes_work()
+    {
+        var document = TwoSectionDocument();
+        var paragraph = document.Sections[1].Pages[0].Blocks[0];
+        paragraph.Runs = [new NotesTextRun { Text = "Source paragraph" }];
+        paragraph.PlainText = "Source paragraph";
+        var (scene, window, router) = Show(document);
+        try
+        {
+            var editor = new WriteDocumentEditor(document);
+            editor.SelectBlock(paragraph.Id);
+            editor.AddComment("Original note");
+            var comment = Assert.Single(document.Comments);
+
+            scene.OpenRightPane(WriteRightPaneMode.Review);
+            window.UpdateLayout();
+            var editField = scene.RightPaneBody.DescendantsAndSelf().OfType<HavenInput>()
+                .Single(input => input.Name == $"Write.ReviewPane.Comment.{comment.Id:N}.EditText");
+            editField.Text = "Edited note";
+            Click(router, Button(scene.RightPaneBody, $"Write.ReviewPane.Comment.{comment.Id:N}.SaveEdit"));
+            window.UpdateLayout();
+            Assert.Equal("Edited note", comment.Text);
+
+            // Collaborate: add a collaborator to the document record.
+            scene.OpenRightPane(WriteRightPaneMode.Collaborate);
+            window.UpdateLayout();
+            var name = scene.RightPaneBody.DescendantsAndSelf().OfType<HavenInput>()
+                .Single(input => input.Name == "Write.Collaborate.Name");
+            router.Focus(name);
+            foreach (var character in "Alex")
+            {
+                router.TextInput(character.ToString());
+            }
+            Click(router, Button(scene.RightPaneBody, "Write.Collaborate.Add"));
+            window.UpdateLayout();
+            Assert.Contains(document.Collaboration.Collaborators, value => value.DisplayName == "Alex" && value.Role == "Viewer");
+
+            // Print preview pane opens with honest platform destination text.
+            scene.OpenRightPane(WriteRightPaneMode.Print);
+            window.UpdateLayout();
+            Assert.Contains(scene.RightPaneBody.DescendantsAndSelf().OfType<Haven.UI.Components.Text>().Select(text => text.Content?.ToString()),
+                text => text?.Contains("requires Windows", StringComparison.Ordinal) == true);
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+            scene.Dispose();
+        }
+    }
+
+    [AvaloniaFact]
+    public void Insert_catalogue_search_filters_entries_and_inserts()
+    {
+        var document = TwoSectionDocument();
+        var (scene, window, router) = Show(document);
+        try
+        {
+            var before = document.Sections.SelectMany(section => section.Pages).Sum(page => page.Blocks.Count);
+            Click(router, Button(scene.RibbonContent, "Write.Toolbar.Insert"));
+            window.UpdateLayout();
+            Assert.True(scene.FormIsOpen);
+            var search = scene.Root.DescendantsAndSelf().OfType<HavenInput>()
+                .Single(input => input.Name == "Write.Insert.Search");
+            router.Focus(search);
+            foreach (var character in "Divider")
+            {
+                router.TextInput(character.ToString());
+            }
+            window.UpdateLayout();
+            Assert.Equal("Divider", search.Text);
+            var divider = Button(scene.Root, "Write.InsertCatalogue.Divider");
+            Assert.True(divider.Bounds.Width > 0 && divider.Bounds.Height > 0, $"Divider bounds {divider.Bounds}");
+            // The Divider entry sits below the catalogue scroll fold; activate
+            // it with the keyboard path a user would use after scrolling to it.
+            router.Focus(divider);
+            Assert.True(router.KeyDown(HavenKey.Enter, new HavenInputModifiers()));
+            Assert.True(router.KeyUp(HavenKey.Enter));
+            window.UpdateLayout();
+            Assert.False(scene.FormIsOpen);
+            var after = document.Sections.SelectMany(section => section.Pages).Sum(page => page.Blocks.Count);
+            Assert.Equal(before + 1, after);
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+            scene.Dispose();
+        }
+    }
+
+    [AvaloniaFact]
+    public void Ctrl_F_opens_find_and_ctrl_S_requests_save_from_the_surface()
+    {
+        var document = TwoSectionDocument();
+        var (scene, window, router) = Show(document);
+        try
+        {
+            var saveRequested = false;
+            scene.SaveRequested += (_, _) => saveRequested = true;
+            router.Focus(scene.DocumentSurface);
+            Assert.True(router.KeyDown(HavenKey.F, new HavenInputModifiers(Control: true)));
+            window.UpdateLayout();
+            Assert.True(scene.FormIsOpen);
+            Assert.Contains(scene.Root.DescendantsAndSelf().OfType<HavenInput>(), input => input.Name == "Write.Form.FindText");
+            scene.CloseFormForTest();
+            router.Focus(scene.DocumentSurface);
+            Assert.True(router.KeyDown(HavenKey.S, new HavenInputModifiers(Control: true)));
+            Assert.True(saveRequested);
         }
         finally
         {

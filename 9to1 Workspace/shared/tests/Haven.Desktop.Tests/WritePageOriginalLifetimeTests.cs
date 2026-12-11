@@ -583,7 +583,7 @@ public sealed class WritePageOriginalLifetimeTests
 
     private static void StartReadAloud(WritePage page)
     {
-        Press(page.Route.ReviewTab);
+        Press(page.Route.ReviewButton);
         var start = Assert.Single(page.SceneRoot.DescendantsAndSelf().OfType<Button>(), button => button.Name == "Write.Review.ReadAloud.Start");
         Press(start);
     }

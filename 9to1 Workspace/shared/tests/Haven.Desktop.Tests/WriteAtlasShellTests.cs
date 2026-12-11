@@ -135,15 +135,10 @@ public sealed class WriteAtlasShellTests
 
             Assert.Equal(WriteEditMode.Suggest, scene.EditMode);
             Assert.Contains("Suggest mode", scene.StatusText.Content, StringComparison.Ordinal);
-            // Suggest reveals the right Review pane (s8.B.b.iv.1); the ribbon
-            // Review tab keeps the AI proposal workflow available and enabled.
+            // Suggest reveals the right Review pane (s8.B.b.iv.1) with the AI
+            // proposal workflow available and enabled there.
             Assert.Equal(WriteRightPaneMode.Review, scene.RightPaneMode);
-            var (_, router) = (window, new HavenInputRouter(scene.Root));
-            var reviewTab = scene.Root.DescendantsAndSelf().OfType<HavenButton>()
-                .Single(button => button.Name == "Write.Tab.Review");
-            Click(router, reviewTab);
-            window.UpdateLayout();
-            var aiPropose = scene.RibbonContent.DescendantsAndSelf().OfType<HavenButton>()
+            var aiPropose = scene.RightPaneBody.DescendantsAndSelf().OfType<HavenButton>()
                 .Single(button => button.Name == "Write.Review.AiPropose");
             Assert.True(aiPropose.GetValue(HavenProperties.Enabled));
         }
@@ -211,7 +206,7 @@ public sealed class WriteAtlasShellTests
             Assert.True(scene.DocumentSurface.Bounds.Width > 700);
             Assert.True(scene.DocumentSurface.Bounds.Right <= scene.Root.Bounds.Right + .01);
             Assert.True(scene.ModeViewButton.Bounds.Right <= scene.Header.Bounds.Right + .01);
-            Assert.True(scene.ViewsButton.Bounds.Right <= scene.RibbonTabs.Bounds.Right + .01);
+            Assert.True(scene.ViewsButton.Bounds.Right <= scene.Ribbon.Bounds.Right + .01);
             Assert.True(scene.PagePositionText.Bounds.Right <= scene.StatusBar.Bounds.Right + .01);
             Assert.True(scene.ReviewButton.Bounds.Right <= scene.StatusBar.Bounds.Right + .01);
 

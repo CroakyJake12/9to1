@@ -67,6 +67,20 @@ internal sealed partial class WriteDocumentSurface
         return new(Math.Max(50 * _zoom, tops[^1]), cells);
     }
 
+    /// <summary>Per-section page geometry for the current zoom/viewport (s8.B.b.ii.7).</summary>
+    private sealed record SectionGeometry(
+        NotesSection Section, double PageWidth, double PageHeight,
+        double MarginLeft, double MarginRight, double MarginTop, double MarginBottom, double ContentWidth)
+    {
+        public double PageXFor(int slotIndex, double viewport, bool book, double gap)
+        {
+            if (!book) return Math.Max(10, (viewport - PageWidth) / 2);
+            var spreadWidth = PageWidth * 2 + gap;
+            var spreadX = Math.Max(10, (viewport - spreadWidth) / 2);
+            return slotIndex == 0 ? spreadX : spreadX + PageWidth + gap;
+        }
+    }
+
     private sealed record MeasuredTable(double Height, IReadOnlyList<TableCellLayout> Cells);
 
     private static HavenTextLayout ParagraphDescriptor(HavenParagraphLayout paragraph, HavenPoint origin, double width)

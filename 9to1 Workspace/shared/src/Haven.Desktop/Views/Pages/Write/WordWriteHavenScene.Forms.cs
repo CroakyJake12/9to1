@@ -201,6 +201,8 @@ internal sealed partial class WordWriteHavenScene
 
     internal bool FormIsOpen => _formPanel is not null;
 
+    internal void CloseFormForTest() => CloseForm();
+
     // ---- Sections pane forms (s8.B.b.ii.2-ii.3) ----
 
     internal void OpenNewSectionForm()
@@ -522,6 +524,194 @@ internal sealed partial class WordWriteHavenScene
     }
 
     internal bool RestoreReadingAnchor() => _editor is not null && WriteDocumentSession.RestoreReadingAnchor(_editor, _editor.Document);
+
+    // ---- Insert catalogue, Find & replace, Link, Shortcuts (s8.B.b.iii.1/iii.4/iii.10/iii.11) ----
+
+    internal void OpenInsertCatalogue()
+    {
+        if (_editor is null) return;
+        BeginForm("Insert", "Choose what to insert at the current selection. Closing the catalogue inserts nothing.", "Write.InsertCatalogue.");
+        var search = Field("Write.Insert.Search", "Search insert options", "Search insert\u2026");
+        search.Text = _insertFilter;
+        _formPanel!.Add(search);
+        var entries = new Container { Name = "Write.InsertCatalogue.Entries", Layout = HavenLayout.Vertical };
+        entries.SetValue(HavenProperties.Gap, HavenLength.Px(4));
+        entries.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll);
+        _formPanel.Add(entries);
+        void RebuildEntries()
+        {
+            foreach (var child in entries.Children.ToList()) child.Parent?.Remove(child);
+            void Entry(string label, Action action)
+            {
+                if (!InsertMatches(label)) return;
+                var button = Btn("Write.InsertCatalogue." + label.Replace(" ", string.Empty, StringComparison.Ordinal), label);
+                button.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.Start);
+                button.Invoked += (_, _) => OwnOriginalCallback(() =>
+                {
+                    CloseForm();
+                    action();
+                });
+                entries.Add(button);
+            }
+            Entry("Paragraph", () => InsertCatalogueBlock(NotesBlockKind.Paragraph));
+            Entry("Heading 1", () => InsertCatalogueBlock(NotesBlockKind.Heading, style: "heading-1"));
+            Entry("Heading 2", () => InsertCatalogueBlock(NotesBlockKind.Heading, style: "heading-2"));
+            Entry("Quote", () => InsertCatalogueBlock(NotesBlockKind.Quote));
+            Entry("Bullets", () => InsertCatalogueBlock(NotesBlockKind.List, NotesListKind.Bulleted));
+            Entry("Numbering", () => InsertCatalogueBlock(NotesBlockKind.List, NotesListKind.Numbered));
+            Entry("Checklist", () => InsertCatalogueBlock(NotesBlockKind.List, NotesListKind.Checklist));
+            Entry("Table 2x2", () => InsertSizedTable(2, 2));
+            Entry("Table 3x3", () => InsertSizedTable(3, 3));
+            Entry("Table 4x4", () => InsertSizedTable(4, 4));
+            Entry("Image", () => ImageRequested?.Invoke(this, EventArgs.Empty));
+            Entry("Shape", () =>
+            {
+                _editor?.InsertCustomShape(DocumentVectorShapes.CreateEditableStarter());
+                DocumentSurface.InvalidateDocument();
+                RebuildAll();
+            });
+            Entry("Drawing", () =>
+            {
+                if (_sharedInkConfigured) DrawingRequested?.Invoke(this, EventArgs.Empty);
+                else SetStatus("Shared drawing is unavailable because a compatible Home drawing engine is not connected.");
+            });
+            Entry("Equation", () => InsertCatalogueBlock(NotesBlockKind.Equation));
+            Entry("Divider", () => InsertCatalogueBlock(NotesBlockKind.Divider));
+            Entry("Page break", () =>
+            {
+                _editor?.InsertPageBreak();
+                RebuildAll();
+            });
+            Entry("Hyperlink", OpenLinkForm);
+            if (entries.Children.Count == 0)
+                entries.Add(Caption("No insert options match your search."));
+        }
+        search.Invalidated += (_, _) => OwnOriginalCallback(() =>
+        {
+            _insertFilter = search.Text ?? string.Empty;
+            RebuildEntries();
+        });
+        RebuildEntries();
+        var close = Btn("Write.InsertCatalogue.Close", "Close");
+        close.Invoked += (_, _) => OwnOriginalCallback(CloseForm);
+        _formPanel.Add(close);
+    }
+
+    private void InsertCatalogueBlock(NotesBlockKind kind, NotesListKind listKind = NotesListKind.Bulleted, string? style = null)
+    {
+        if (_editor is null) return;
+        var block = _editor.InsertBlock(kind, listKind);
+        if (style is not null)
+        {
+            _editor.SelectBlock(block.Id);
+            _editor.ApplyStyle(style);
+        }
+        RebuildAll();
+    }
+
+    private void InsertSizedTable(int rows, int columns)
+    {
+        if (_editor is null) return;
+        var block = _editor.InsertBlock(NotesBlockKind.Table);
+        _editor.SelectBlock(block.Id);
+        while (block.Table!.Rows.Count > rows) _editor.RemoveTableRow();
+        while (block.Table.Rows.Count < rows) _editor.AddTableRow();
+        while (block.Table.Rows[0].Cells.Count < columns) _editor.RemoveTableColumn();
+        while (block.Table.Rows[0].Cells.Count < columns) _editor.AddTableColumn();
+        DocumentSurface.InvalidateDocument();
+        RebuildAll();
+    }
+
+    internal void OpenLinkForm()
+    {
+        if (_editor is null) return;
+        BeginForm("Link", "Text is the retained selection; Destination accepts an external address or link.", "Write.LinkForm.");
+        var text = Field("Write.Form.LinkText", "Link text", "Selected text");
+        text.Text = _editor.SelectedText;
+        _formPanel!.Add(text);
+        var destination = Field("Write.Form.LinkDestination", "Destination", "https://");
+        _formPanel.Add(destination);
+        AddFormErrorAndButtons("Insert link", () =>
+        {
+            var target = destination.Text?.Trim() ?? string.Empty;
+            if (target.Length == 0)
+            {
+                ShowFormError("Enter a destination. No link was inserted.");
+                return;
+            }
+            if (!_editor!.HasDocumentSelection)
+            {
+                ShowFormError("Select the text first, then insert the link.");
+                return;
+            }
+            _editor.SetLink(target);
+            CloseForm();
+            RebuildAll();
+            SetStatus("Link inserted for the selected text.");
+        }, CloseForm);
+    }
+
+    internal void OpenFindForm()
+    {
+        if (_editor is null) return;
+        BeginForm("Find & replace", "Searches the current document. Find reports the match count; Replace all shows how many matches were affected.", "Write.FindReplace.");
+        var find = Field("Write.Form.FindText", "Find text", "Find");
+        find.Text = _find;
+        find.Invalidated += (_, _) => OwnOriginalCallback(() => _find = find.Text);
+        _formPanel!.Add(find);
+        var replace = Field("Write.Form.ReplaceText", "Replacement text", "Replace with");
+        replace.Text = _replace;
+        replace.Invalidated += (_, _) => OwnOriginalCallback(() => _replace = replace.Text);
+        _formPanel.Add(replace);
+        var result = Caption(string.Empty);
+        result.Name = "Write.FindReplace.Result";
+        _formPanel.Add(result);
+        void RefreshResult() => result.Content = StatusText.Content?.ToString() ?? string.Empty;
+        var row = new Container { Name = "Write.FindReplace.Buttons", Layout = HavenLayout.Horizontal };
+        row.SetValue(HavenProperties.Gap, HavenLength.Px(6));
+        var previous = Btn("Write.FindReplace.Previous", "Previous");
+        previous.Invoked += (_, _) => OwnOriginalCallback(() => { _find = find.Text; NavigateFind(forward: false); RefreshResult(); });
+        row.Add(previous);
+        var next = Btn("Write.FindReplace.Next", "Next");
+        next.Invoked += (_, _) => OwnOriginalCallback(() => { _find = find.Text; NavigateFind(forward: true); RefreshResult(); });
+        row.Add(next);
+        var replaceAll = Btn("Write.FindReplace.ReplaceAll", "Replace all", ButtonVariant.Primary);
+        replaceAll.Invoked += (_, _) => OwnOriginalCallback(() =>
+        {
+            _find = find.Text;
+            _replace = replace.Text;
+            var count = _editor!.ReplaceAll(_find, _replace);
+            RebuildAll();
+            SetStatus($"Replaced {count} match(es).");
+            RefreshResult();
+        });
+        row.Add(replaceAll);
+        var close = Btn("Write.FindReplace.Close", "Close");
+        close.Invoked += (_, _) => OwnOriginalCallback(CloseForm);
+        row.Add(close);
+        _formPanel.Add(row);
+    }
+
+    internal void OpenShortcutsForm()
+    {
+        BeginForm("Keyboard shortcuts", "Selection and reading are retained when panes open or close.", "Write.Shortcuts.");
+        foreach (var line in new[]
+        {
+            "Ctrl+S: Save (or choose a destination for a new draft)",
+            "Ctrl+F: Find & replace",
+            "Ctrl+Z / Ctrl+Y: Undo / Redo",
+            "Ctrl+A: Select all text",
+            "Arrow keys: move the caret (Shift extends the selection)",
+            "Backspace / Delete: remove selected text (proposes a deletion in Suggest)",
+            "Enter: new paragraph in Edit (explained limitation in Suggest)"
+        })
+        {
+            _formPanel!.Add(Caption(line));
+        }
+        var close = Btn("Write.Shortcuts.Close", "Close", ButtonVariant.Primary);
+        close.Invoked += (_, _) => OwnOriginalCallback(CloseForm);
+        _formPanel!.Add(close);
+    }
 
     internal bool RestoreFromSnapshot(NotesDocument snapshot)
     {

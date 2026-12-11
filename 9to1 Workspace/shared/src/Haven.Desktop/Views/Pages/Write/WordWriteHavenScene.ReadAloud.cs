@@ -23,7 +23,7 @@ internal sealed partial class WordWriteHavenScene
     /// </summary>
     public void SetReadAloudState(bool isActive, bool isPaused, string sectionLabel)
     {
-        var rebuildNeeded = _tab == WordWriteRibbonTab.Review
+        var rebuildNeeded = _rightPaneMode == WriteRightPaneMode.Review
             && (_readAloudActive != isActive
                 || _readAloudPaused != isPaused
                 || !string.Equals(_readAloudSectionLabel, sectionLabel, StringComparison.Ordinal));
@@ -31,13 +31,13 @@ internal sealed partial class WordWriteHavenScene
         _readAloudPaused = isPaused;
         _readAloudSectionLabel = sectionLabel ?? string.Empty;
         if (rebuildNeeded)
-            RebuildRibbon();
+            RebuildRightPane();
     }
 
     /// <summary>
-    /// Adds the Read aloud group to the Review ribbon following the shared Btn/Caption helpers.
+    /// Adds the Read aloud transport to the Review pane (s8.B.b.v.1).
     /// </summary>
-    private void AddReadAloudControls()
+    private void AddReadAloudControls(Container target)
     {
         var start = Btn(
             "Write.Review.ReadAloud.Start",
@@ -47,7 +47,7 @@ internal sealed partial class WordWriteHavenScene
             ? "Restart reading the document aloud"
             : "Read the document aloud";
         start.Invoked += (_, _) => OwnOriginalCallback(() => { ReadAloudRequested?.Invoke(this, EventArgs.Empty); });
-        RibbonContent.Add(start);
+        target.Add(start);
 
         if (!_readAloudActive)
             return;
@@ -55,7 +55,7 @@ internal sealed partial class WordWriteHavenScene
         var back = Btn("Write.Review.ReadAloud.Back", "|< Back");
         back.Accessibility.AccessibleName = "Skip back one spoken section";
         back.Invoked += (_, _) => OwnOriginalCallback(() => { ReadAloudSkipBackRequested?.Invoke(this, EventArgs.Empty); });
-        RibbonContent.Add(back);
+        target.Add(back);
 
         var pauseResume = Btn(
             "Write.Review.ReadAloud.PauseResume",
@@ -64,22 +64,22 @@ internal sealed partial class WordWriteHavenScene
             ? "Resume reading aloud from the current section"
             : "Pause reading aloud at the current section";
         pauseResume.Invoked += (_, _) => OwnOriginalCallback(() => { ReadAloudPauseResumeRequested?.Invoke(this, EventArgs.Empty); });
-        RibbonContent.Add(pauseResume);
+        target.Add(pauseResume);
 
         var forward = Btn("Write.Review.ReadAloud.Forward", "Forward >|");
         forward.Accessibility.AccessibleName = "Skip forward one spoken section";
         forward.Invoked += (_, _) => OwnOriginalCallback(() => { ReadAloudSkipForwardRequested?.Invoke(this, EventArgs.Empty); });
-        RibbonContent.Add(forward);
+        target.Add(forward);
 
         var stop = Btn("Write.Review.ReadAloud.Stop", "Stop", ButtonVariant.Danger);
         stop.Accessibility.AccessibleName = "Stop reading aloud";
         stop.Invoked += (_, _) => OwnOriginalCallback(() => { ReadAloudStopRequested?.Invoke(this, EventArgs.Empty); });
-        RibbonContent.Add(stop);
+        target.Add(stop);
 
         var status = Caption(string.IsNullOrWhiteSpace(_readAloudSectionLabel)
             ? "Reading this document aloud locally."
             : _readAloudSectionLabel);
         status.Name = "Write.Review.ReadAloud.Status";
-        RibbonContent.Add(status);
+        target.Add(status);
     }
 }

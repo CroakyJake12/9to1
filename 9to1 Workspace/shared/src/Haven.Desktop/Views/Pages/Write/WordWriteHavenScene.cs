@@ -7,8 +7,6 @@ using HavenText = Haven.UI.Components.Text;
 
 namespace Haven.Desktop.Views.Pages.Write;
 
-internal enum WordWriteRibbonTab { Home, Insert, Layout, Review }
-
 /// <summary>Word-class Haven.UI surface for Write. Platform code only hosts this scene.</summary>
 internal sealed partial class WordWriteHavenScene : IDisposable
 {
@@ -17,7 +15,6 @@ internal sealed partial class WordWriteHavenScene : IDisposable
     private bool _retiring;
     private readonly Action<Action>? _originalCallbackOwner;
     private readonly Action<Action>? _scheduleOriginalStats;
-    private WordWriteRibbonTab _tab = WordWriteRibbonTab.Home;
     private WriteDocumentEditor? _editor;
     private IReadOnlyList<NotesDocumentSummary> _libraryDocuments = [];
     private string _find = string.Empty, _replace = string.Empty, _comment = string.Empty, _citationTitle = string.Empty, _citationAuthors = string.Empty, _citationUrl = string.Empty;
@@ -89,7 +86,35 @@ internal sealed partial class WordWriteHavenScene : IDisposable
         // New/Open/Import/Export/Previous/Next live in the document file menu
         // (s8.B.b.i.4); the legacy QuickBar duplicated them and is removed.
         // Save/Undo/Redo sit in the toolbar row below, matching the Atlas toolbar.
-        Ribbon = new Container { Name = "Write.Word.Ribbon", Layout = HavenLayout.Vertical }; Ribbon.SetValue(HavenProperties.Background, "SurfaceRaised"); Ribbon.SetValue(HavenProperties.Padding, HavenThickness.Parse("2px 12px 3px 12px")); Ribbon.SetValue(HavenProperties.Gap, HavenLength.Px(2)); RibbonTabs = new Container { Name = "Write.Word.RibbonTabs", Layout = HavenLayout.Grid, Columns = "Auto Auto Auto Auto Auto Auto Auto Auto 1fr Auto", Rows = "Auto" }; RibbonTabs.SetValue(HavenProperties.Gap, HavenLength.Px(3)); RibbonTabs.SetValue(HavenProperties.Padding, HavenThickness.Parse("4px 18px")); HomeTab = Btn("Write.Tab.Home", "Home"); InsertTab = Btn("Write.Tab.Insert", "Insert"); LayoutTab = Btn("Write.Tab.Layout", "Layout"); ReviewTab = Btn("Write.Tab.Review", "Review"); HomeTab.SetValue(HavenProperties.Column, 0); InsertTab.SetValue(HavenProperties.Column, 1); LayoutTab.SetValue(HavenProperties.Column, 2); ReviewTab.SetValue(HavenProperties.Column, 3); foreach (var value in new[] { HomeTab, InsertTab, LayoutTab, ReviewTab }) RibbonTabs.Add(value); UndoButton.SetValue(HavenProperties.Column, 4); RibbonTabs.Add(UndoButton); RedoButton.SetValue(HavenProperties.Column, 5); RibbonTabs.Add(RedoButton); SaveButton.SetValue(HavenProperties.Column, 6); RibbonTabs.Add(SaveButton); PropertiesButton = Btn("Write.Properties.Toggle", "Properties"); PropertiesButton.Accessibility.AccessibleName = "Toggle Properties pane"; PropertiesButton.SetValue(HavenProperties.Column, 7); PropertiesButton.Invoked += (_, _) => OwnOriginalCallback(TogglePropertiesPane); RibbonTabs.Add(PropertiesButton); ViewsButton = Btn("Write.Views", "Views"); ViewsButton.Accessibility.AccessibleName = "Document views"; ViewsButton.SetValue(HavenProperties.Column, 9); ViewsButton.Invoked += (_, _) => OwnOriginalCallback(OpenViewsMenu); RibbonTabs.Add(ViewsButton); Ribbon.Add(RibbonTabs); RibbonContent = new Container { Name = "Write.Word.RibbonContent", Layout = HavenLayout.Horizontal }; RibbonContent.SetValue(HavenProperties.Gap, HavenLength.Px(3)); RibbonContent.SetValue(HavenProperties.Background, "Surface"); RibbonContent.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(28))); RibbonContent.SetValue(HavenProperties.Padding, HavenThickness.Parse("2px 6px")); RibbonContent.SetValue(HavenProperties.MinHeight, HavenLength.Px(34)); RibbonContent.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll); Ribbon.Add(RibbonContent); Chrome.Add(Ribbon);
+        Ribbon = new Container { Name = "Write.Toolbar", Layout = HavenLayout.Grid, Columns = "1fr Auto", Rows = "Auto" };
+        Ribbon.SetValue(HavenProperties.Background, "SurfaceRaised");
+        Ribbon.SetValue(HavenProperties.Padding, HavenThickness.Parse("2px 12px 3px 12px"));
+        RibbonContent = new Container { Name = "Write.Toolbar.Content", Layout = HavenLayout.Wrap };
+        RibbonContent.SetValue(HavenProperties.Gap, HavenLength.Px(3));
+        RibbonContent.SetValue(HavenProperties.Background, "Surface");
+        RibbonContent.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(12)));
+        RibbonContent.SetValue(HavenProperties.Padding, HavenThickness.Parse("4px 8px"));
+        RibbonContent.SetValue(HavenProperties.MinHeight, HavenLength.Px(38));
+        RibbonContent.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll);
+        Ribbon.Add(RibbonContent);
+        var toolbarRight = new Container { Name = "Write.Toolbar.Right", Layout = HavenLayout.Horizontal };
+        toolbarRight.SetValue(HavenProperties.Column, 1);
+        toolbarRight.SetValue(HavenProperties.Gap, HavenLength.Px(3));
+        toolbarRight.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
+        PropertiesButton = Btn("Write.Properties.Toggle", "Properties");
+        PropertiesButton.Accessibility.AccessibleName = "Toggle Properties pane";
+        PropertiesButton.Invoked += (_, _) => OwnOriginalCallback(TogglePropertiesPane);
+        toolbarRight.Add(PropertiesButton);
+        MoreButton = Btn("Write.Toolbar.More", "More");
+        MoreButton.Accessibility.AccessibleName = "More commands";
+        MoreButton.Invoked += (_, _) => OwnOriginalCallback(OpenMoreMenu);
+        toolbarRight.Add(MoreButton);
+        ViewsButton = Btn("Write.Views", "Views");
+        ViewsButton.Accessibility.AccessibleName = "Document views";
+        ViewsButton.Invoked += (_, _) => OwnOriginalCallback(OpenViewsMenu);
+        toolbarRight.Add(ViewsButton);
+        Ribbon.Add(toolbarRight);
+        Chrome.Add(Ribbon);
         Root.Add(Chrome);
 
         Scroller = new Container { Name = "Write.Word.Scroller", Layout = HavenLayout.Grid, Columns = "240px 1fr 0px", Rows = "1fr" };
@@ -195,6 +220,8 @@ internal sealed partial class WordWriteHavenScene : IDisposable
         RightPane.Add(RightPaneBody);
         Scroller.Add(RightPane);
         DocumentSurface.InputLimitation += message => OwnOriginalCallback(() => SetStatus(message));
+        DocumentSurface.SaveShortcutRequested += (_, _) => OwnOriginalCallback(() => SaveRequested?.Invoke(this, EventArgs.Empty));
+        DocumentSurface.FindShortcutRequested += (_, _) => OwnOriginalCallback(OpenFindForm);
         DocumentSurface.ViewportWidthChanged += width => OwnOriginalCallback(() => OnViewportWidthChanged(width));
         Root.Add(Scroller);
 
@@ -214,17 +241,17 @@ internal sealed partial class WordWriteHavenScene : IDisposable
         StatusZoomInButton = Btn("Write.Status.ZoomIn", "+"); StatusZoomInButton.Accessibility.AccessibleName = "Zoom in"; StatusZoomInButton.SetValue(HavenProperties.Column, 7);
         ZoomMenuButton = Btn("Write.Status.ZoomMenu", "Zoom options"); ZoomMenuButton.Accessibility.AccessibleName = "Zoom options, fit width, fit page and actual size"; ZoomMenuButton.SetValue(HavenProperties.Column, 6); ZoomMenuButton.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.End); ZoomMenuButton.Invoked += (_, _) => OwnOriginalCallback(OpenZoomMenu); StatusBar.Add(ZoomMenuButton);
         StatusBar.Add(StatusZoomOutButton); StatusBar.Add(ZoomStatusText); StatusBar.Add(StatusZoomInButton); Root.Add(StatusBar);
-        TitleInput.Invalidated += OnTitleInvalidated; SaveButton.Invoked += (_, _) => OwnOriginalCallback(() => { SaveRequested?.Invoke(this, EventArgs.Empty); }); UndoButton.Invoked += (_, _) => OwnOriginalCallback(() => { Apply(editor => editor.Undo()); }); RedoButton.Invoked += (_, _) => OwnOriginalCallback(() => { Apply(editor => editor.Redo()); }); HomeTab.Invoked += (_, _) => OwnOriginalCallback(() => { SetTab(WordWriteRibbonTab.Home); }); InsertTab.Invoked += (_, _) => OwnOriginalCallback(() => { SetTab(WordWriteRibbonTab.Insert); }); LayoutTab.Invoked += (_, _) => OwnOriginalCallback(() => { SetTab(WordWriteRibbonTab.Layout); }); ReviewTab.Invoked += (_, _) => OwnOriginalCallback(() => { SetTab(WordWriteRibbonTab.Review); }); StatusZoomOutButton.Invoked += (_, _) => OwnOriginalCallback(() => { SetDocumentZoom(DocumentSurface.Zoom - .1); }); StatusZoomInButton.Invoked += (_, _) => OwnOriginalCallback(() => { SetDocumentZoom(DocumentSurface.Zoom + .1); });
+        TitleInput.Invalidated += OnTitleInvalidated; SaveButton.Invoked += (_, _) => OwnOriginalCallback(() => { SaveRequested?.Invoke(this, EventArgs.Empty); }); UndoButton.Invoked += (_, _) => OwnOriginalCallback(() => { Apply(editor => editor.Undo()); }); RedoButton.Invoked += (_, _) => OwnOriginalCallback(() => { Apply(editor => editor.Redo()); }); StatusZoomOutButton.Invoked += (_, _) => OwnOriginalCallback(() => { SetDocumentZoom(DocumentSurface.Zoom - .1); }); StatusZoomInButton.Invoked += (_, _) => OwnOriginalCallback(() => { SetDocumentZoom(DocumentSurface.Zoom + .1); });
     }
 
     public event EventHandler? LibraryRequested; public event Action<Guid>? DocumentOpenRequested; public event Action<string, bool, string>? AiProposalRequested; public event EventHandler? AiApplyRequested; public event EventHandler? AiRejectRequested; public event EventHandler? PreviousRequested; public event EventHandler? NextRequested; public event EventHandler? NewRequested; public event EventHandler? ImportRequested; public event EventHandler? ExportRequested; public event EventHandler? SaveRequested; public event EventHandler? ImageRequested; public event EventHandler? DocumentChanged;
     /// <summary>File-menu destinations (s8.B.b.i.4): the host owns file pickers, package IO and version loads.</summary>
     public event EventHandler? PrintRequested; public event Action<string, string?>? SaveCopyRequested; public event EventHandler? DestinationFileRequested; public event Action<string, string?>? FirstSaveRequested; public event Action<string>? RenameDocumentRequested; public event Action<string>? ClipboardTextRequested; public event Action<string>? VersionRestoreRequested; public event Action<Guid>? RecoverDraftRequested; public event Action<Guid>? DiscardDraftRequested;
     public event Action<string>? TitleChanged { add { } remove { } }
-    public Page Root { get; } public Container Chrome { get; } public Container Header { get; } public Container Ribbon { get; } public Container RibbonTabs { get; } public Container RibbonContent { get; } public Container Scroller { get; } public Container SectionFormHost { get; } public Container RightPane { get; } public Container RightPaneBody { get; } public Container RightPaneHeader { get; } public HavenText RightPaneTitle { get; } public HavenButton RightPaneCloseButton { get; } public HavenButton PropertiesButton { get; } public Container SectionsPane { get; } public Container SectionsRows { get; } public Container DocumentScroller { get; } public Container DocumentHost { get; } public WriteDocumentSurface DocumentSurface { get; } public Container StatusBar { get; } public Container ModeSegment { get; }
+    public Page Root { get; } public Container Chrome { get; } public Container Header { get; } public Container Ribbon { get; } public Container RibbonContent { get; } public HavenButton MoreButton { get; } public Container Scroller { get; } public Container SectionFormHost { get; } public Container RightPane { get; } public Container RightPaneBody { get; } public Container RightPaneHeader { get; } public HavenText RightPaneTitle { get; } public HavenButton RightPaneCloseButton { get; } public HavenButton PropertiesButton { get; } public Container SectionsPane { get; } public Container SectionsRows { get; } public Container DocumentScroller { get; } public Container DocumentHost { get; } public WriteDocumentSurface DocumentSurface { get; } public Container StatusBar { get; } public Container ModeSegment { get; }
     public Input TitleInput { get; } public HavenText DocumentPositionText { get; } public HavenText SaveStateText { get; } public HavenText StatusText { get; } public HavenText ZoomStatusText { get; } public HavenText PagePositionText { get; } public HavenText SectionsFooterCounts { get; }
     public HavenButton HeaderFileButton { get; } public HavenButton ModeEditButton { get; } public HavenButton ModeSuggestButton { get; } public HavenButton ModeViewButton { get; } public HavenButton ViewsButton { get; } public HavenButton SectionsNewButton { get; } public HavenButton SectionsViewContinuousButton { get; } public HavenButton SectionsViewPagesButton { get; } public HavenButton SectionsViewBookButton { get; } public HavenButton ZoomMenuButton { get; } public HavenButton GoToPageButton { get; } public HavenButton SectionsToggleButton { get; } public HavenButton ReviewButton { get; }
-    public HavenButton SaveButton { get; } public HavenButton UndoButton { get; } public HavenButton RedoButton { get; } public HavenButton HomeTab { get; } public HavenButton InsertTab { get; } public HavenButton LayoutTab { get; } public HavenButton ReviewTab { get; } public HavenButton StatusZoomOutButton { get; } public HavenButton StatusZoomInButton { get; }
+    public HavenButton SaveButton { get; } public HavenButton UndoButton { get; } public HavenButton RedoButton { get; } public HavenButton StatusZoomOutButton { get; } public HavenButton StatusZoomInButton { get; }
     public NotesDocument? Document => _editor?.Document;
     public Guid? SelectedBlockId => _editor?.SelectedBlockId; public string SelectedText => _editor?.SelectedText ?? string.Empty;
 
@@ -238,8 +265,8 @@ internal sealed partial class WordWriteHavenScene : IDisposable
         DocumentPositionText.Content = _libraryDocuments.Count == 1 ? "1 local document" : $"{_libraryDocuments.Count} local documents";
         RebuildAll();
     }
-    public void SetAiModels(IReadOnlyList<string> models) { _aiModels = models ?? []; if (!_aiModels.Contains(_selectedAiModel, StringComparer.Ordinal)) _selectedAiModel = _aiModels.FirstOrDefault() ?? string.Empty; if (_tab == WordWriteRibbonTab.Review) RebuildRibbon(); }
-    public void SetPendingAiChange(NotesAiChange? change) { _pendingAiChange = change; if (_tab == WordWriteRibbonTab.Review) RebuildRibbon(); }
+    public void SetAiModels(IReadOnlyList<string> models) { _aiModels = models ?? []; if (!_aiModels.Contains(_selectedAiModel, StringComparer.Ordinal)) _selectedAiModel = _aiModels.FirstOrDefault() ?? string.Empty; if (_rightPaneMode == WriteRightPaneMode.Review) RebuildRightPane(); }
+    public void SetPendingAiChange(NotesAiChange? change) { _pendingAiChange = change; if (_rightPaneMode == WriteRightPaneMode.Review) RebuildRightPane(); }
     public bool ApplyPendingAiChange() { if (_editor is null || _pendingAiChange is null || !_editor.ApplyAiChange(_pendingAiChange)) return false; _pendingAiChange = null; RebuildAll(); return true; }
     public bool RejectPendingAiChange() { if (_editor is null || _pendingAiChange is null || !_editor.RejectAiChange(_pendingAiChange)) return false; _pendingAiChange = null; RebuildAll(); return true; }
     public void SetTitleFromModel(string title) { _suppress = true; try { TitleInput.Text = title ?? string.Empty; } finally { _suppress = false; } }
@@ -255,19 +282,40 @@ if (_scheduleOriginalStats is { } schedule) schedule(UpdateStats);
 else _statsDebouncer.Schedule(() => OwnOriginalCallback(UpdateStats));
 if (_rightPaneMode != WriteRightPaneMode.None) RebuildRightPane();
 RefreshCommands(); DocumentChanged?.Invoke(this, EventArgs.Empty); PresentationChanged?.Invoke(this, EventArgs.Empty); }
-    private void SetTab(WordWriteRibbonTab tab) { _tab = tab; RebuildRibbon(); }
     private void RebuildAll() { RebuildRibbon(); RebuildDocument(); RebuildSectionsPane(); RebuildRightPane(); UpdateStats(); RefreshCommands(); PresentationChanged?.Invoke(this, EventArgs.Empty); }
-    private void RefreshCommands() { if (_pendingCompact is not null) ApplyPaneLayout(); if (_editor is null) return; UndoButton.SetValue(HavenProperties.Enabled, _editor.CanUndo); RedoButton.SetValue(HavenProperties.Enabled, _editor.CanRedo); StyleRibbonTab(HomeTab, _tab == WordWriteRibbonTab.Home); StyleRibbonTab(InsertTab, _tab == WordWriteRibbonTab.Insert); StyleRibbonTab(LayoutTab, _tab == WordWriteRibbonTab.Layout); StyleRibbonTab(ReviewTab, _tab == WordWriteRibbonTab.Review); ReviewButton.Content = _rightPaneMode == WriteRightPaneMode.Review ? "Review open" : "Review"; ReviewButton.Variant = _rightPaneMode == WriteRightPaneMode.Review ? ButtonVariant.Primary : ButtonVariant.Ghost; UpdatePagePosition(); ApplyEditModeGating(); }
-    private void RebuildRibbon() { RibbonContent.Children.ToList().ForEach(child => child.Parent?.Remove(child)); if (_editor is null) return; switch (_tab) { case WordWriteRibbonTab.Home: HomeModern(); break; case WordWriteRibbonTab.Insert: InsertModern(); break; case WordWriteRibbonTab.Layout: LayoutModern(); break; case WordWriteRibbonTab.Review: Review(); AddReadAloudControls(); break; } AddSharedInkControls(); BuildRibbonGroups(); RefreshCommands(); }
+    private void RefreshCommands() { if (_pendingCompact is not null) ApplyPaneLayout(); if (_editor is null) return; UndoButton.SetValue(HavenProperties.Enabled, _editor.CanUndo); RedoButton.SetValue(HavenProperties.Enabled, _editor.CanRedo); ReviewButton.Content = _rightPaneMode == WriteRightPaneMode.Review ? "Review open" : "Review"; ReviewButton.Variant = _rightPaneMode == WriteRightPaneMode.Review ? ButtonVariant.Primary : ButtonVariant.Ghost; UpdatePagePosition(); ApplyEditModeGating(); }
+    /// <summary>Builds the single-row Atlas toolbar (s8.B.b.iii.1). Undo/Redo/Save lead, Insert
+    /// and Pen follow at the left, then the shared formatting controls, contextual
+    /// authoring for the selected block, and shared-ink tools when present. Properties,
+    /// More and Views sit in the toolbar's right cell and never scroll away.</summary>
+    private void RebuildRibbon()
+    {
+        RibbonContent.Children.ToList().ForEach(child => child.Parent?.Remove(child));
+        if (_editor is null) return;
+        RibbonContent.Add(UndoButton);
+        RibbonContent.Add(RedoButton);
+        RibbonContent.Add(SaveButton);
+        var insert = Btn("Write.Toolbar.Insert", "Insert", ButtonVariant.Primary);
+        insert.Accessibility.Description = "Open the insert catalogue";
+        insert.Invoked += (_, _) => OwnOriginalCallback(OpenInsertCatalogue);
+        RibbonContent.Add(insert);
+        var pen = Btn("Write.Toolbar.Pen", "Pen");
+        pen.Accessibility.Description = _sharedInkConfigured
+            ? "Insert a shared drawing"
+            : "Shared drawing is unavailable because a compatible Home drawing engine is not connected";
+        pen.SetValue(HavenProperties.Enabled, _sharedInkConfigured);
+        pen.Invoked += (_, _) => OwnOriginalCallback(() =>
+        {
+            if (_sharedInkConfigured) DrawingRequested?.Invoke(this, EventArgs.Empty);
+            else SetStatus("Shared drawing is unavailable because a compatible Home drawing engine is not connected.");
+        });
+        RibbonContent.Add(pen);
+        HomeModern();
+        AddSharedInkControls();
+        RefreshCommands();
+    }
 
     private void AddInsert(string label, NotesBlockKind kind, NotesListKind listKind = NotesListKind.Bulleted, string? style = null) { if (!InsertMatches(label)) return; var button = Btn("Write.Insert." + label.Replace(" ", string.Empty, StringComparison.Ordinal), label); button.Invoked += (_, _) => OwnOriginalCallback(() => { if (_editor is null) return; var block = _editor.InsertBlock(kind, listKind); if (style is not null) { _editor.SelectBlock(block.Id); _editor.ApplyStyle(style); } RebuildAll(); }); RibbonContent.Add(button); }
-
-    private void Review()
-    {
-        var editor = _editor!; var stats = editor.Statistics; RibbonContent.Add(Caption($"{stats.Words} words · {stats.Characters} chars · {stats.Paragraphs} paragraphs · {stats.ReadingMinutes} min")); var modelIndex = _aiModels.ToList().FindIndex(value => value.Equals(_selectedAiModel, StringComparison.Ordinal)); var aiModel = Choice("Write.Review.AiModel", "AI model", _aiModels, modelIndex); aiModel.SelectionChanged += (_, _) => OwnOriginalCallback(() => { _selectedAiModel = aiModel.SelectedItem ?? string.Empty; }); RibbonContent.Add(aiModel); var aiInstruction = Field("Write.Review.AiInstruction", "AI edit instruction", "Describe the edit"); aiInstruction.Text = _aiInstruction; aiInstruction.SetValue(HavenProperties.Width, HavenLength.Px(220)); aiInstruction.Invalidated += (_, _) => OwnOriginalCallback(() => { _aiInstruction = aiInstruction.Text; }); RibbonContent.Add(aiInstruction); var aiContext = new Toggle { Name = "Write.Review.AiContext", IsChecked = _allowAiDocumentContext }; aiContext.Accessibility.AccessibleName = "Allow full document context for AI proposal"; aiContext.CheckedChanged += (_, _) => OwnOriginalCallback(() => { _allowAiDocumentContext = aiContext.IsChecked; }); RibbonContent.Add(aiContext); var propose = Btn("Write.Review.AiPropose", "Propose edit", ButtonVariant.Primary); propose.Invoked += (_, _) => OwnOriginalCallback(() => { if (string.IsNullOrWhiteSpace(_aiInstruction) || string.IsNullOrWhiteSpace(_selectedAiModel)) { SetStatus("Choose a model and describe the edit first."); return; } AiProposalRequested?.Invoke(_aiInstruction.Trim(), _allowAiDocumentContext, _selectedAiModel); }); RibbonContent.Add(propose); var find = Field("Write.Review.Find", "Find text", "Find"); find.Text = _find; find.SetValue(HavenProperties.Width, HavenLength.Px(140)); find.Invalidated += (_, _) => OwnOriginalCallback(() => { _find = find.Text; }); RibbonContent.Add(find); var replace = Field("Write.Review.Replace", "Replacement text", "Replace with"); replace.Text = _replace; replace.SetValue(HavenProperties.Width, HavenLength.Px(140)); replace.Invalidated += (_, _) => OwnOriginalCallback(() => { _replace = replace.Text; }); RibbonContent.Add(replace); var findPrevious = Btn("Write.Review.FindPrevious", "Find previous"); findPrevious.Invoked += (_, _) => OwnOriginalCallback(() => { NavigateFind(forward: false); }); RibbonContent.Add(findPrevious); var findNext = Btn("Write.Review.FindNext", "Find next"); findNext.Invoked += (_, _) => OwnOriginalCallback(() => { NavigateFind(forward: true); }); RibbonContent.Add(findNext); var replaceAll = Btn("Write.Review.ReplaceAll", "Replace all"); replaceAll.Invoked += (_, _) => OwnOriginalCallback(() => { var count = editor.ReplaceAll(_find, _replace); RebuildAll(); SetStatus($"Replaced {count} match(es)"); }); RibbonContent.Add(replaceAll);
-        var comment = Field("Write.Review.Comment", "Comment", "Comment on selected block"); comment.Text = _comment; comment.SetValue(HavenProperties.Width, HavenLength.Px(190)); comment.Invalidated += (_, _) => OwnOriginalCallback(() => { _comment = comment.Text; }); RibbonContent.Add(comment); var addComment = Btn("Write.Review.AddComment", "Add comment"); addComment.Invoked += (_, _) => OwnOriginalCallback(() => { editor.AddComment(_comment); _comment = string.Empty; RebuildAll(); }); RibbonContent.Add(addComment);
-        var sourceTitle = Field("Write.Review.SourceTitle", "Source title", "Source title"); sourceTitle.Text = _citationTitle; sourceTitle.SetValue(HavenProperties.Width, HavenLength.Px(150)); sourceTitle.Invalidated += (_, _) => OwnOriginalCallback(() => { _citationTitle = sourceTitle.Text; }); RibbonContent.Add(sourceTitle); var authors = Field("Write.Review.Authors", "Source authors", "Authors"); authors.Text = _citationAuthors; authors.SetValue(HavenProperties.Width, HavenLength.Px(120)); authors.Invalidated += (_, _) => OwnOriginalCallback(() => { _citationAuthors = authors.Text; }); RibbonContent.Add(authors); var url = Field("Write.Review.Url", "Source URL", "https://"); url.Text = _citationUrl; url.SetValue(HavenProperties.Width, HavenLength.Px(150)); url.Invalidated += (_, _) => OwnOriginalCallback(() => { _citationUrl = url.Text; }); RibbonContent.Add(url); var cite = Btn("Write.Review.AddSource", "Add source"); cite.Invoked += (_, _) => OwnOriginalCallback(() => { editor.AddCitation(_citationTitle, _citationAuthors, _citationUrl); _citationTitle = _citationAuthors = _citationUrl = string.Empty; RebuildAll(); }); RibbonContent.Add(cite); if (_pendingAiChange is { Status: NotesAiChangeStatus.Proposed } pending) { var original = Field("Write.Review.AiOriginal", "Original content", "Original"); original.Text = pending.OriginalContent; original.Multiline = true; original.SetValue(HavenProperties.Width, HavenLength.Px(230)); original.SetValue(HavenProperties.Enabled, false); RibbonContent.Add(original); var proposed = Field("Write.Review.AiProposed", "Proposed content", "Proposal"); proposed.Text = pending.ProposedContent; proposed.Multiline = true; proposed.SetValue(HavenProperties.Width, HavenLength.Px(260)); proposed.SetValue(HavenProperties.Enabled, false); RibbonContent.Add(proposed); RibbonContent.Add(Caption(string.IsNullOrWhiteSpace(pending.Explanation) ? "AI proposal ready for review. Nothing has been applied." : pending.Explanation)); var apply = Btn("Write.Review.AiApply", "Apply proposal", ButtonVariant.Primary); apply.Invoked += (_, _) => OwnOriginalCallback(() => { if (ApplyPendingAiChange()) AiApplyRequested?.Invoke(this, EventArgs.Empty); }); RibbonContent.Add(apply); var reject = Btn("Write.Review.AiReject", "Reject", ButtonVariant.Danger); reject.Invoked += (_, _) => OwnOriginalCallback(() => { if (RejectPendingAiChange()) AiRejectRequested?.Invoke(this, EventArgs.Empty); }); RibbonContent.Add(reject); } RibbonContent.Add(Caption($"Comments {editor.Document.Comments.Count} · Sources {editor.Document.Citations.Count} · Revisions {editor.Document.Revisions.Count}")); 
-    }
 
     private void NavigateFind(bool forward)
     {

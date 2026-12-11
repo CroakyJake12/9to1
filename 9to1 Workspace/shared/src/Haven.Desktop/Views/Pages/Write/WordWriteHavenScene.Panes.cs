@@ -8,7 +8,7 @@ using HavenButton = Haven.UI.Components.Button;
 namespace Haven.Desktop.Views.Pages.Write;
 
 /// <summary>Which right-hand pane is showing (s8.B.b.i.3, s8.B.b.iii.3, s8.B.b.iv.1).</summary>
-internal enum WriteRightPaneMode { None, Properties, Review, Layout, Versions }
+internal enum WriteRightPaneMode { None, Properties, Review, Layout, Versions, Collaborate, Print }
 
 /// <summary>
 /// Right Properties / Review / Layout / Versions panes and compact-drawer
@@ -29,6 +29,7 @@ internal sealed partial class WordWriteHavenScene
     private int _reviewSelectedIndex = -1;
     private IReadOnlyList<NotesVersionInfo> _versions = [];
     private string? _paneError;
+    private bool _layoutScopeSection;
 
     internal WriteRightPaneMode RightPaneMode => _rightPaneMode;
     internal bool Compact => _compact;
@@ -136,6 +137,8 @@ internal sealed partial class WordWriteHavenScene
             WriteRightPaneMode.Review => "Review",
             WriteRightPaneMode.Layout => "Document layout",
             WriteRightPaneMode.Versions => "Version history",
+            WriteRightPaneMode.Collaborate => "Collaborate",
+            WriteRightPaneMode.Print => "Print preview",
             _ => "Properties"
         };
         // Re-insert title at column 0 (close button is column 2).
@@ -153,6 +156,8 @@ internal sealed partial class WordWriteHavenScene
             case WriteRightPaneMode.Review: BuildReviewPane(); break;
             case WriteRightPaneMode.Layout: BuildLayoutPane(); break;
             case WriteRightPaneMode.Versions: BuildVersionsPane(); break;
+            case WriteRightPaneMode.Collaborate: BuildCollaboratePane(); break;
+            case WriteRightPaneMode.Print: BuildPrintPane(); break;
         }
     }
 
@@ -368,6 +373,12 @@ internal sealed partial class WordWriteHavenScene
         {
             RightPaneBody.Add(Caption(_reviewFilter == "All changes" ? "No changes. Suggestions and comments will appear here." : "No matches for this filter."));
         }
+
+        // Secondary Review workflows below the change cards (cards stay reachable first).
+        BuildAiProposalSection(editor);
+        BuildNewCommentSection(editor);
+        BuildSourcesSection(editor);
+        AddReadAloudControls(RightPaneBody);
     }
 
     private bool _bulkConfirmAccept;
@@ -424,6 +435,121 @@ internal sealed partial class WordWriteHavenScene
         _bulkConfirmAccept = accept;
         _bulkEnumerated = pending.Select(value => value.Id).ToList();
         RebuildRightPane();
+    }
+
+    private void BuildAiProposalSection(WriteDocumentEditor editor)
+    {
+        RightPaneBody.Add(Caption($"AI proposal · {editor.Statistics.Words} words in document"));
+        var modelIndex = _aiModels.ToList().FindIndex(value => value.Equals(_selectedAiModel, StringComparison.Ordinal));
+        var aiModel = Choice("Write.Review.AiModel", "AI model", _aiModels, modelIndex);
+        aiModel.SelectionChanged += (_, _) => OwnOriginalCallback(() => { _selectedAiModel = aiModel.SelectedItem ?? string.Empty; });
+        RightPaneBody.Add(aiModel);
+        var aiInstruction = Field("Write.Review.AiInstruction", "AI edit instruction", "Describe the edit");
+        aiInstruction.Text = _aiInstruction;
+        aiInstruction.Invalidated += (_, _) => OwnOriginalCallback(() => { _aiInstruction = aiInstruction.Text; });
+        RightPaneBody.Add(aiInstruction);
+        var aiContextRow = new Container { Name = "Write.Review.AiContextRow", Layout = HavenLayout.Grid, Columns = "1fr Auto", Rows = "Auto" };
+        aiContextRow.Add(Caption("Allow full document context"));
+        var aiContext = new Toggle { Name = "Write.Review.AiContext", IsChecked = _allowAiDocumentContext };
+        aiContext.Accessibility.AccessibleName = "Allow full document context for AI proposal";
+        aiContext.SetValue(HavenProperties.Column, 1);
+        aiContext.CheckedChanged += (_, _) => OwnOriginalCallback(() => { _allowAiDocumentContext = aiContext.IsChecked; });
+        aiContextRow.Add(aiContext);
+        RightPaneBody.Add(aiContextRow);
+        var propose = Btn("Write.Review.AiPropose", "Propose edit", ButtonVariant.Primary);
+        propose.Invoked += (_, _) => OwnOriginalCallback(() =>
+        {
+            _aiInstruction = aiInstruction.Text;
+            if (string.IsNullOrWhiteSpace(_aiInstruction) || string.IsNullOrWhiteSpace(_selectedAiModel))
+            {
+                SetStatus("Choose a model and describe the edit first.");
+                return;
+            }
+            AiProposalRequested?.Invoke(_aiInstruction.Trim(), _allowAiDocumentContext, _selectedAiModel);
+        });
+        RightPaneBody.Add(propose);
+        if (_pendingAiChange is { Status: NotesAiChangeStatus.Proposed } pending)
+        {
+            RightPaneBody.Add(Caption("Original"));
+            var original = Field("Write.Review.AiOriginal", "Original content", "Original");
+            original.Text = pending.OriginalContent;
+            original.Multiline = true;
+            original.SetValue(HavenProperties.Enabled, false);
+            RightPaneBody.Add(original);
+            RightPaneBody.Add(Caption("Proposed"));
+            var proposed = Field("Write.Review.AiProposed", "Proposed content", "Proposal");
+            proposed.Text = pending.ProposedContent;
+            proposed.Multiline = true;
+            proposed.SetValue(HavenProperties.Enabled, false);
+            RightPaneBody.Add(proposed);
+            RightPaneBody.Add(Caption(string.IsNullOrWhiteSpace(pending.Explanation) ? "AI proposal ready for review. Nothing has been applied." : pending.Explanation));
+            var apply = Btn("Write.Review.AiApply", "Apply proposal", ButtonVariant.Primary);
+            apply.Invoked += (_, _) => OwnOriginalCallback(() => { if (ApplyPendingAiChange()) AiApplyRequested?.Invoke(this, EventArgs.Empty); });
+            RightPaneBody.Add(apply);
+            var reject = Btn("Write.Review.AiReject", "Reject proposal", ButtonVariant.Danger);
+            reject.Invoked += (_, _) => OwnOriginalCallback(() => { if (RejectPendingAiChange()) AiRejectRequested?.Invoke(this, EventArgs.Empty); });
+            RightPaneBody.Add(reject);
+        }
+    }
+
+    private void BuildNewCommentSection(WriteDocumentEditor editor)
+    {
+        RightPaneBody.Add(Caption("New comment on the selected passage"));
+        var comment = Field("Write.Review.Comment", "Comment", "Comment on the selected passage");
+        comment.Text = _comment;
+        comment.Invalidated += (_, _) => OwnOriginalCallback(() => { _comment = comment.Text; });
+        RightPaneBody.Add(comment);
+        var addComment = Btn("Write.Review.AddComment", "Add comment", ButtonVariant.Primary);
+        addComment.Invoked += (_, _) => OwnOriginalCallback(() =>
+        {
+            _comment = comment.Text;
+            if (string.IsNullOrWhiteSpace(_comment))
+            {
+                SetStatus("Write a comment first.");
+                return;
+            }
+            editor.AddComment(_comment);
+            _comment = string.Empty;
+            RebuildAll();
+        });
+        RightPaneBody.Add(addComment);
+    }
+
+    private void BuildSourcesSection(WriteDocumentEditor editor)
+    {
+        RightPaneBody.Add(Caption($"Sources ({editor.Document.Citations.Count})"));
+        var sourceTitle = Field("Write.Review.SourceTitle", "Source title", "Source title");
+        sourceTitle.Text = _citationTitle;
+        sourceTitle.Invalidated += (_, _) => OwnOriginalCallback(() => { _citationTitle = sourceTitle.Text; });
+        RightPaneBody.Add(sourceTitle);
+        var authors = Field("Write.Review.Authors", "Source authors", "Authors");
+        authors.Text = _citationAuthors;
+        authors.Invalidated += (_, _) => OwnOriginalCallback(() => { _citationAuthors = authors.Text; });
+        RightPaneBody.Add(authors);
+        var url = Field("Write.Review.Url", "Source URL", "https://");
+        url.Text = _citationUrl;
+        url.Invalidated += (_, _) => OwnOriginalCallback(() => { _citationUrl = url.Text; });
+        RightPaneBody.Add(url);
+        var cite = Btn("Write.Review.AddSource", "Add source and cite selection");
+        cite.Invoked += (_, _) => OwnOriginalCallback(() =>
+        {
+            _citationTitle = sourceTitle.Text;
+            _citationAuthors = authors.Text;
+            _citationUrl = url.Text;
+            var before = editor.Document.Citations.Count;
+            editor.AddCitation(_citationTitle, _citationAuthors, _citationUrl);
+            if (editor.Document.Citations.Count > before)
+            {
+                _citationTitle = _citationAuthors = _citationUrl = string.Empty;
+                RebuildAll();
+            }
+            else SetStatus("Enter a source title or URL first.");
+        });
+        RightPaneBody.Add(cite);
+        foreach (var citation in editor.Document.Citations)
+        {
+            RightPaneBody.Add(Caption($"{citation.Key} · {citation.Title} ({citation.Authors})"));
+        }
     }
 
     private void BuildSuggestionCard(WriteSuggestion suggestion, int ordinal)
@@ -512,6 +638,13 @@ internal sealed partial class WordWriteHavenScene
             }
         });
         actions.Add(dismiss);
+        var copyLink = Btn($"Write.ReviewPane.Suggestion.{suggestion.Id:N}.CopyLink", "Copy link");
+        copyLink.Invoked += (_, _) => OwnOriginalCallback(() =>
+        {
+            ClipboardTextRequested?.Invoke($"9to1-write://document/{editor.Document.Id:N}/suggestion/{suggestion.Id:N}");
+            SetStatus("Suggestion link copied.");
+        });
+        actions.Add(copyLink);
         card.Add(actions);
         RightPaneBody.Add(card);
     }
@@ -567,6 +700,50 @@ internal sealed partial class WordWriteHavenScene
             RebuildAll();
         });
         actions.Add(toggle);
+        var editField = Field($"Write.ReviewPane.Comment.{comment.Id:N}.EditText", "Edit comment", "Comment text");
+        editField.Text = comment.Text;
+        card.Add(editField);
+        var saveEdit = Btn($"Write.ReviewPane.Comment.{comment.Id:N}.SaveEdit", "Save edit");
+        saveEdit.Invoked += (_, _) => OwnOriginalCallback(() =>
+        {
+            if (editor.EditComment(comment.Id, editField.Text))
+            {
+                RebuildAll();
+                SetStatus("Comment updated.");
+            }
+            else SetStatus("Comment text was unchanged or empty; nothing was saved.");
+        });
+        actions.Add(saveEdit);
+        var copyLink = Btn($"Write.ReviewPane.Comment.{comment.Id:N}.CopyLink", "Copy link");
+        copyLink.Invoked += (_, _) => OwnOriginalCallback(() =>
+        {
+            ClipboardTextRequested?.Invoke($"9to1-write://document/{editor.Document.Id:N}/comment/{comment.Id:N}");
+            SetStatus("Comment link copied.");
+        });
+        actions.Add(copyLink);
+        if (block is null)
+        {
+            var reattach = Btn($"Write.ReviewPane.Comment.{comment.Id:N}.Reattach", "Reattach to selection");
+            reattach.Invoked += (_, _) => OwnOriginalCallback(() =>
+            {
+                var caret = editor.DocumentCaret;
+                if (editor.DocumentAnchor is not { } anchor || anchor.BlockId != caret.BlockId || !editor.HasDocumentSelection)
+                {
+                    SetStatus("Select the passage this comment belongs to, then choose Reattach to selection.");
+                    return;
+                }
+                var start = Math.Min(anchor.Offset, caret.Offset);
+                var end = Math.Max(anchor.Offset, caret.Offset);
+                var targetBlock = editor.TextBlocks().FirstOrDefault(value => value.Id == caret.BlockId);
+                var expected = targetBlock is null ? string.Empty
+                    : (targetBlock.Runs.Count > 0 ? string.Concat(targetBlock.Runs.Select(run => run.Text)) : targetBlock.PlainText);
+                expected = expected.Length >= end ? expected[start..end] : string.Empty;
+                var ok = editor.ReattachComment(comment.Id, caret.BlockId, start, end, expected);
+                RebuildAll();
+                SetStatus(ok ? "Comment reattached to your selection." : "Reattachment refused: the selected text could not be verified. Nothing changed.");
+            });
+            actions.Add(reattach);
+        }
         var delete = Btn($"Write.ReviewPane.Comment.{comment.Id:N}.Delete", "Delete", ButtonVariant.Danger);
         delete.Invoked += (_, _) => OwnOriginalCallback(() =>
         {
@@ -648,8 +825,19 @@ internal sealed partial class WordWriteHavenScene
     private void BuildLayoutPane()
     {
         var editor = _editor!;
-        var setup = editor.Document.PageSetup;
-        RightPaneBody.Add(Caption("Scope: Whole document. Section-scoped page setup is not part of the document model yet."));
+        var selectedSection = editor.SelectedSection;
+        var scope = Choice("Write.LayoutPane.Scope", "Layout scope",
+            ["Whole document", $"Selected section: {(string.IsNullOrWhiteSpace(selectedSection?.Title) ? "Section 1" : selectedSection!.Title)}"],
+            _layoutScopeSection && selectedSection is not null ? 1 : 0);
+        scope.SelectionChanged += (_, _) => OwnOriginalCallback(() =>
+        {
+            _layoutScopeSection = scope.SelectedIndex == 1;
+            RebuildRightPane();
+        });
+        RightPaneBody.Add(scope);
+        var setup = _layoutScopeSection && selectedSection is not null
+            ? editor.EffectivePageSetup(selectedSection)
+            : editor.Document.PageSetup;
         var preset = Choice("Write.LayoutPane.Preset", "Page size",
             ["A4", "Letter", "Custom"],
             setup.WidthPoints == 612 && setup.HeightPoints == 792 ? 1
@@ -690,7 +878,6 @@ internal sealed partial class WordWriteHavenScene
             errorText.Name = "Write.LayoutPane.Error";
             RightPaneBody.Add(errorText);
         }
-        var selectedSection = editor.SelectedSection;
         RightPaneBody.Add(Caption($"Header and footer apply to section '{(string.IsNullOrWhiteSpace(selectedSection?.Title) ? "Section 1" : selectedSection!.Title)}'. Page-number fields stay fields; hiding decoration in Continuous does not delete them."));
         var headerField = Field("Write.LayoutPane.SectionHeader", "Section header text", "Header text");
         headerField.Text = selectedSection?.Header ?? string.Empty;
@@ -723,9 +910,12 @@ internal sealed partial class WordWriteHavenScene
                 }
             }
             var landscape = orientation.SelectedIndex == 1;
-            var ok = editor.ApplyPageLayout(parsed[0], parsed[1], landscape ? "Landscape" : "Portrait", parsed[2], parsed[3], parsed[4], parsed[5]);
+            var scopedSection = _layoutScopeSection ? editor.SelectedSection : null;
+            var ok = scopedSection is not null
+                ? editor.ApplyPageLayoutToSection(scopedSection.Id, parsed[0], parsed[1], landscape ? "Landscape" : "Portrait", parsed[2], parsed[3], parsed[4], parsed[5])
+                : editor.ApplyPageLayout(parsed[0], parsed[1], landscape ? "Landscape" : "Portrait", parsed[2], parsed[3], parsed[4], parsed[5]);
             _paneError = ok ? null : "Those dimensions are not supported. Correct them and apply again; the last layout is unchanged.";
-            if (ok) SetStatus("Page layout applied to the whole document.");
+            if (ok) SetStatus(scopedSection is not null ? $"Page layout applied to section '{scopedSection.Title}'." : "Page layout applied to the whole document.");
             RebuildAll();
         });
         RightPaneBody.Add(apply);
@@ -747,6 +937,105 @@ internal sealed partial class WordWriteHavenScene
         field.SetValue(HavenProperties.Width, HavenLength.Px(160));
         RightPaneBody.Add(field);
         return field;
+    }
+
+    // ---- Collaborate (s8.B.b.iv.6, local document record) ----
+
+    private void BuildCollaboratePane()
+    {
+        var editor = _editor!;
+        var collaborators = editor.Document.Collaboration.Collaborators;
+        RightPaneBody.Add(Caption(collaborators.Count == 0
+            ? "Only you are editing this document. People you add are recorded on the document; live presence and invites are provided by the shared collaboration owner."
+            : $"{collaborators.Count} collaborator(s) recorded on this document. Agent proposals appear in Review under their author name."));
+        foreach (var collaborator in collaborators)
+        {
+            var row = new Container { Name = $"Write.Collaborate.Row.{collaborator.Id}", Layout = HavenLayout.Grid, Columns = "1fr Auto Auto", Rows = "Auto" };
+            row.Add(Caption($"{collaborator.DisplayName} · {collaborator.Role}"));
+            var roleButton = Btn($"Write.Collaborate.Role.{collaborator.Id}", collaborator.Role == "Editor" ? "Make viewer" : "Make editor");
+            var collaboratorId = collaborator.Id;
+            roleButton.SetValue(HavenProperties.Column, 1);
+            roleButton.Invoked += (_, _) => OwnOriginalCallback(() =>
+            {
+                var current = editor.Document.Collaboration.Collaborators.FirstOrDefault(value => value.Id == collaboratorId);
+                if (current is not null && editor.SetCollaboratorRole(collaboratorId, current.Role == "Editor" ? "Viewer" : "Editor"))
+                    RebuildAll();
+            });
+            row.Add(roleButton);
+            var remove = Btn($"Write.Collaborate.Remove.{collaboratorId}", "Remove", ButtonVariant.Danger);
+            remove.SetValue(HavenProperties.Column, 2);
+            remove.Invoked += (_, _) => OwnOriginalCallback(() =>
+            {
+                if (editor.RemoveCollaborator(collaboratorId))
+                {
+                    RebuildAll();
+                    SetStatus("Collaborator removed from this document.");
+                }
+            });
+            row.Add(remove);
+            RightPaneBody.Add(row);
+        }
+        var name = Field("Write.Collaborate.Name", "Collaborator name", "Name");
+        RightPaneBody.Add(name);
+        var role = Choice("Write.Collaborate.RoleChoice", "Access", ["Viewer", "Editor"], 0);
+        RightPaneBody.Add(role);
+        var add = Btn("Write.Collaborate.Add", "Add collaborator", ButtonVariant.Primary);
+        add.Invoked += (_, _) => OwnOriginalCallback(() =>
+        {
+            if (editor.AddCollaborator(name.Text, role.SelectedItem))
+            {
+                RebuildAll();
+                SetStatus($"Added '{name.Text?.Trim()}' as {role.SelectedItem}.");
+            }
+            else SetStatus("Enter a name that is not already listed.");
+        });
+        RightPaneBody.Add(add);
+    }
+
+    // ---- Print preview (s8.B.b.v.3) ----
+
+    private void BuildPrintPane()
+    {
+        var editor = _editor!;
+        var laidPages = DocumentSurface.LaidOutPages.Count;
+        var logicalPages = Math.Max(1, editor.Document.Sections.Sum(section => section.Pages.Count));
+        var pageCount = editor.View == WriteDocumentView.Continuous ? logicalPages : Math.Max(laidPages, 1);
+        RightPaneBody.Add(Caption($"Print uses the document's page setup ({editor.Document.PageSetup.WidthPoints:0} \u00D7 {editor.Document.PageSetup.HeightPoints:0} pt) even in Continuous view. Preview pages: {pageCount}."));
+        RightPaneBody.Add(Caption("Destination: system print host. On this platform the print service currently requires Windows; attempting to print reports the actual failure and keeps these settings."));
+        var copies = Field("Write.Print.Copies", "Copies", "1");
+        copies.Text = "1";
+        RightPaneBody.Add(copies);
+        var range = Field("Write.Print.Range", "Page range", "All pages");
+        RightPaneBody.Add(range);
+        var comments = new Toggle { Name = "Write.Print.IncludeComments", IsChecked = false };
+        comments.Accessibility.AccessibleName = "Include comments in print";
+        RightPaneBody.Add(comments);
+        RightPaneBody.Add(Caption("Include comments"));
+        var suggestions = new Toggle { Name = "Write.Print.IncludeSuggestions", IsChecked = false };
+        suggestions.Accessibility.AccessibleName = "Include suggestions in print";
+        RightPaneBody.Add(suggestions);
+        RightPaneBody.Add(Caption("Include suggestions (shown as pending proposals in Review; the print service prints accepted content)"));
+        if (_paneError is { } error)
+        {
+            var errorText = Caption(error);
+            errorText.Name = "Write.Print.Error";
+            RightPaneBody.Add(errorText);
+        }
+        var print = Btn("Write.Print.Go", "Print", ButtonVariant.Primary);
+        print.Invoked += (_, _) => OwnOriginalCallback(() =>
+        {
+            var copiesText = copies.Text?.Trim() ?? string.Empty;
+            if (!int.TryParse(copiesText, out var copiesCount) || copiesCount < 1 || copiesCount > 99)
+            {
+                _paneError = "Enter copies between 1 and 99. Nothing was printed.";
+                RebuildRightPane();
+                return;
+            }
+            _paneError = null;
+            PrintRequested?.Invoke(this, EventArgs.Empty);
+        });
+        RightPaneBody.Add(print);
+        RightPaneBody.Add(Caption("One-off print settings stay here and never change the document's authored page setup."));
     }
 
     // ---- Versions (s8.B.b.v.5) ----
