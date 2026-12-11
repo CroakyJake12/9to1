@@ -474,6 +474,7 @@ public sealed partial class BoardsBrowserCore : ICuiWritableBindingContext, ICui
             "SaveAs" => _document is not null && !IsHistoryPreview,
             "ExportBoardJson" => _document is not null,
             "ExportBoardHtml" => _document is not null,
+            "PrintBoard" => _document is not null,
             "ImportBoardJson" => !string.IsNullOrWhiteSpace(TransferText),
             "Close" => _document is not null, "Inspect" => _pending is not null,
             "Bold" => RichEditingPermitted, "Undo" => RichEditingPermitted && _richEditor?.CanUndo == true,
@@ -509,6 +510,12 @@ public sealed partial class BoardsBrowserCore : ICuiWritableBindingContext, ICui
             case "ExportBoardHtml":
                 TransferText = ExportBoardHtml() ?? string.Empty;
                 Status = TransferText.Length == 0 ? "Nothing to export: open a board first." : "Printable HTML ready in the transfer box.";
+                Notify(); break;
+            case "PrintBoard":
+                // i.5 Print: the host owns the actual print surface; Boards
+                // supplies the printable HTML document in the transfer box.
+                TransferText = ExportBoardHtml() ?? string.Empty;
+                Status = TransferText.Length == 0 ? "Nothing to print: open a board first." : "Printable HTML ready in the transfer box; use Print in your browser or host to print it.";
                 Notify(); break;
             case "ImportBoardJson":
                 await ImportBoardJsonAsync(TransferText, cancellationToken); Notify(); break;

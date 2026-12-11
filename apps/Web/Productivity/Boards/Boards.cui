@@ -393,6 +393,7 @@
                       <Container Type="Wrap" CellGap="6">
                         <Button content="Export JSON" action="ExportBoardJson" />
                         <Button content="Export HTML" action="ExportBoardHtml" />
+                        <Button content="Print" action="PrintBoard" accessible-name="Prepare printable HTML for this board" />
                         <Button content="Import JSON" action="ImportBoardJson" />
                       </Container>
                       <Repeat Source="{Binding Notebooks}" As="savedNotebook" Key="{Binding savedNotebook.Id}">

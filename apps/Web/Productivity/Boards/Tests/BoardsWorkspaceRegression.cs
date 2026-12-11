@@ -128,6 +128,9 @@ internal static class BoardsWorkspaceRegression
         var html = reopened.ExportBoardHtml();
         Check(!string.IsNullOrWhiteSpace(html) && html.Contains("<h1>Lesson notes</h1>", StringComparison.Ordinal)
             && html.Contains("Key ideas and examples.", StringComparison.Ordinal), "HTML export renders board structure and text");
+        await reopened.DispatchAsync("PrintBoard", null);
+        Check(reopened.TransferText.Contains("<h1>Lesson notes</h1>", StringComparison.Ordinal)
+            && reopened.Status.StartsWith("Printable HTML ready", StringComparison.Ordinal), "Print prepares printable HTML in the transfer box");
         await reopened.DispatchAsync("ToggleDocumentTools", null);
         Check(reopened.TryGetValue("ShowDocumentTools", out var toolsShown) && toolsShown is true, "Document tools panel toggles on");
         await reopened.DispatchAsync("ToggleBoardSettings", null);
