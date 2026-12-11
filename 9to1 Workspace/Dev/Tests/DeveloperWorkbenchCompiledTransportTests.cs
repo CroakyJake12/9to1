@@ -92,8 +92,8 @@ public sealed class DeveloperWorkbenchCompiledTransportTests
             .ToArray();
         string[] expected = [
             "dev.refresh", "dev.tree", "dev.git-status", "dev.git-diff",
-            "dev.large-source-previous", "dev.large-source-next", "dev.large-source-close",
-            "dev.git-branches", "dev.project-folder-up", "dev.open-project-entry", "dev.project-entries-previous",
+            "dev.large-source-previous", "dev.large-source-next", "dev.large-source-close", "dev.large-source-discard", "dev.large-source-edit", "dev.large-source-save",
+            "dev.git-branches", "dev.git-connect", "dev.project-folder-up", "dev.open-project-entry", "dev.project-entries-previous",
             "dev.project-entries-next", "dev.create-new-source-file", "dev.find-project-file", "dev.open-file-navigation-result", "dev.file-navigation-previous", "dev.file-navigation-next", "dev.open-source", "dev.search", "dev.search-next-page", "dev.open-search-result",
             "dev.select-source-tab", "dev.close-source-tab", "dev.toggle-source-tab-pin", "dev.inspect-recovered-draft",
             "dev.use-merged-recovered-draft", "dev.reconcile-recovered-draft", "dev.use-saved-source-base", "dev.go-to-source-location", "dev.find-previous-source",
@@ -106,10 +106,10 @@ public sealed class DeveloperWorkbenchCompiledTransportTests
             "dev.mission-pause", "dev.mission-resume", "dev.mission-stop", "dev.mission-checkpoint",
             "dev.mission-compact", "dev.mission-select-task", "dev.mission-open-changed-file", "dev.mission-delegate",
             "dev.mission-approve-integration", "dev.mission-reject-integration",
-            "dev.layout.toggle-explorer", "dev.layout.toggle-tools", "dev.layout.code", "dev.layout.split", "dev.layout.split-visual", "dev.layout.test", "dev.layout.preview", "dev.layout.preview-from-test", "dev.layout.mission", "dev.layout.project",
+            "dev.layout.toggle-explorer", "dev.layout.toggle-tools", "dev.layout.code", "dev.layout.split", "dev.layout.split-visual", "dev.layout.test", "dev.layout.preview", "dev.layout.preview-from-test", "dev.layout.mission", "dev.layout.project", "dev.layout.project",
             "dev.layout.explorer-search", "dev.layout.search-filenames", "dev.layout.search-contents", "dev.layout.explorer-create",
             "dev.layout.find", "dev.layout.line-endings", "dev.layout.review", "dev.layout.output", "dev.layout.problems",
-            "dev.layout.terminal", "dev.layout.tests", "dev.layout.tasks", "dev.layout.tasks", "dev.layout.tasks", "dev.layout.hide-output",
+            "dev.layout.terminal", "dev.layout.tests", "dev.layout.tasks", "dev.layout.tasks", "dev.layout.tasks", "dev.layout.hide-output", "dev.layout.workspace-edit", "dev.layout.workspace-done", "dev.layout.workspace-popped", "dev.layout.workspace-type-fixed", "dev.layout.workspace-type-adaptive", "dev.layout.workspace-type-fixedstates",
             "dev.live-reload-automatic", "dev.live-reload-manual", "dev.live-reload-pause",
             "dev.preview.components", "dev.preview.details", "dev.preview.text-tools",
             "dev.preview.toggle-inspector", "dev.undo-source-edit", "dev.redo-source-edit", "dev.preview.open-components-full", "dev.preview.stack-tools", "dev.add-cui-stack-child", "dev.preview.canvas-tools", "dev.add-cui-canvas-child"];
@@ -130,8 +130,8 @@ public sealed class DeveloperWorkbenchCompiledTransportTests
             .ToArray();
         string[] expected = [
             "dev.refresh", "dev.tree", "dev.git-status", "dev.git-diff",
-            "dev.large-source-previous", "dev.large-source-next", "dev.large-source-close",
-            "dev.git-branches", "dev.project-folder-up", "dev.open-project-entry", "dev.project-entries-previous",
+            "dev.large-source-previous", "dev.large-source-next", "dev.large-source-close", "dev.large-source-discard", "dev.large-source-edit", "dev.large-source-save",
+            "dev.git-branches", "dev.git-connect", "dev.project-folder-up", "dev.open-project-entry", "dev.project-entries-previous",
             "dev.project-entries-next", "dev.create-new-source-file", "dev.find-project-file", "dev.open-file-navigation-result", "dev.file-navigation-previous", "dev.file-navigation-next", "dev.open-source", "dev.search", "dev.search-next-page", "dev.open-search-result",
             "dev.select-source-tab", "dev.close-source-tab", "dev.toggle-source-tab-pin", "dev.inspect-recovered-draft",
             "dev.use-merged-recovered-draft", "dev.reconcile-recovered-draft", "dev.use-saved-source-base", "dev.go-to-source-location", "dev.find-previous-source",
@@ -144,10 +144,10 @@ public sealed class DeveloperWorkbenchCompiledTransportTests
             "dev.mission-pause", "dev.mission-resume", "dev.mission-stop", "dev.mission-checkpoint",
             "dev.mission-compact", "dev.mission-select-task", "dev.mission-open-changed-file", "dev.mission-delegate",
             "dev.mission-approve-integration", "dev.mission-reject-integration",
-            "dev.layout.toggle-explorer", "dev.layout.toggle-tools", "dev.layout.code", "dev.layout.split", "dev.layout.split-visual", "dev.layout.test", "dev.layout.preview", "dev.layout.preview-from-test", "dev.layout.mission", "dev.layout.project",
+            "dev.layout.toggle-explorer", "dev.layout.toggle-tools", "dev.layout.code", "dev.layout.split", "dev.layout.split-visual", "dev.layout.test", "dev.layout.preview", "dev.layout.preview-from-test", "dev.layout.mission", "dev.layout.project", "dev.layout.project",
             "dev.layout.explorer-search", "dev.layout.search-filenames", "dev.layout.search-contents", "dev.layout.explorer-create",
             "dev.layout.find", "dev.layout.line-endings", "dev.layout.review", "dev.layout.output", "dev.layout.problems",
-            "dev.layout.terminal", "dev.layout.tests", "dev.layout.tasks", "dev.layout.tasks", "dev.layout.tasks", "dev.layout.hide-output",
+            "dev.layout.terminal", "dev.layout.tests", "dev.layout.tasks", "dev.layout.tasks", "dev.layout.tasks", "dev.layout.hide-output", "dev.layout.workspace-edit", "dev.layout.workspace-done", "dev.layout.workspace-popped", "dev.layout.workspace-type-fixed", "dev.layout.workspace-type-adaptive", "dev.layout.workspace-type-fixedstates",
             "dev.live-reload-automatic", "dev.live-reload-manual", "dev.live-reload-pause",
             "dev.preview.components", "dev.preview.details", "dev.preview.text-tools",
             "dev.preview.toggle-inspector", "dev.undo-source-edit", "dev.redo-source-edit", "dev.preview.open-components-full", "dev.preview.stack-tools", "dev.add-cui-stack-child", "dev.preview.canvas-tools", "dev.add-cui-canvas-child"];
