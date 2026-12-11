@@ -75,6 +75,31 @@ internal sealed partial class PresentHavenScene
     public HavenButton PlaybackPreviousButton { get; private set; } = null!;
     public HavenButton PlaybackAdvanceButton { get; private set; } = null!;
     public HavenButton PlaybackExitButton { get; private set; } = null!;
+    // Atlas editor composition (spec s8.B.c.i): slide-rail toggle, Properties
+    // inspector, collapsible Slide Notes pane and the status/zoom row. These are
+    // pure view state over the existing controls; none of them changes the
+    // document, the active slide or the actual object selection.
+    public HavenButton SlideRailToggleButton { get; private set; } = null!;
+    public HavenButton PropertiesButton { get; private set; } = null!;
+    public HavenButton MoreButton { get; private set; } = null!;
+    public HavenButton InspectorCloseButton { get; private set; } = null!;
+    public Container NotesPane { get; private set; } = null!;
+    public HavenText NotesHeadingText { get; private set; } = null!;
+    public HavenButton NotesCollapseButton { get; private set; } = null!;
+    public HavenButton NotesToggleButton { get; private set; } = null!;
+    public Container StatusBar { get; private set; } = null!;
+    public HavenButton ZoomOutButton { get; private set; } = null!;
+    public HavenButton ZoomInButton { get; private set; } = null!;
+    public HavenButton ZoomFitButton { get; private set; } = null!;
+    public Slider ZoomSlider { get; private set; } = null!;
+    public Input ZoomPercentInput { get; private set; } = null!;
+    private bool _slideRailVisible = true;
+    private bool _inspectorVisible;
+    private bool _notesVisible = true;
+    private bool _suppressZoomSync;
+    private int _notesSlideNumber;
+    private string _positionBase = string.Empty;
+    private string _selectionSuffix = string.Empty;
 
     private void BuildWorkspaceControls()
     {
@@ -89,22 +114,31 @@ internal sealed partial class PresentHavenScene
 
         // Atlas: document header, menu, ribbon, then the independently shrinking stage.
         // All controls remain the same real instances wired to the existing page.
+        // Spec s8.B.c.i.2: Present icon and app name at the left, then the
+        // presentation title and its saving state, primary Present at the right.
         Root.Remove(Header);
         Header.Remove(PositionText);
-        Header.Columns = "Auto 1fr Auto Auto Auto";
-        SaveStatePill.SetValue(HavenProperties.Column, 2);
+        Header.Columns = "Auto Auto 1fr Auto Auto Auto";
+        var appName = new HavenText("Present") { Name = "Present.Header.AppName", Level = TextLevel.H4 };
+        appName.SetValue(HavenProperties.Column, 1);
+        appName.SetValue(HavenProperties.FontSize, 15d);
+        appName.SetValue(HavenProperties.FontWeight, 650);
+        appName.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
+        Header.Add(appName);
+        DeckTitleInput.SetValue(HavenProperties.Column, 2);
+        SaveStatePill.SetValue(HavenProperties.Column, 3);
         DeckToolbar.Remove(PresentButton);
-        PresentButton.SetValue(HavenProperties.Column, 4);
+        PresentButton.SetValue(HavenProperties.Column, 5);
         DeckToolbar.Remove(SaveButton);
-        SaveButton.SetValue(HavenProperties.Column, 3);
+        SaveButton.SetValue(HavenProperties.Column, 4);
         SaveButton.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
         Header.Add(SaveButton);
         PresentButton.Variant = ButtonVariant.Primary;
         Header.Add(PresentButton);
-        EditorChrome = new Container { Name = "Present.EditorChrome", Layout = HavenLayout.Grid, Columns = "1fr", Rows = "64px 36px 44px 44px" };
+        EditorChrome = new Container { Name = "Present.EditorChrome", Layout = HavenLayout.Grid, Columns = "1fr", Rows = "64px 36px 44px" };
         EditorChrome.SetValue(HavenProperties.Row, 0);
         EditorChrome.SetValue(HavenProperties.Width, HavenLength.Percent(100));
-        EditorChrome.SetValue(HavenProperties.Height, HavenLength.Px(188));
+        EditorChrome.SetValue(HavenProperties.Height, HavenLength.Px(144));
         EditorChrome.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
         EditorChrome.Add(Header);
         Root.Add(EditorChrome);
@@ -117,13 +151,20 @@ internal sealed partial class PresentHavenScene
         MenuBar.SetValue(HavenProperties.Gap, HavenLength.Px(2));
         MenuBar.SetValue(HavenProperties.MinHeight, HavenLength.Px(38));
         MenuBar.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
+        // Spec s8.B.c.i.3 / Atlas menu-row: a Slide rail toggle first, then
+        // File, Edit, Insert, Slide, Arrange, View and Help. The header already
+        // carries the primary Present action, so there is no Present menu.
+        SlideRailToggleButton = ActionButton("Present.Menu.SlideRail", "Slide rail", ButtonVariant.Text, ToggleSlideRail);
+        SlideRailToggleButton.Accessibility.AccessibleName = "Hide slide rail";
+        SlideRailToggleButton.SetState(HavenElementState.Selected, true);
+        MenuBar.Add(SlideRailToggleButton);
         AddMenuButton("File", ShowFileMenu);
         AddMenuButton("Edit", ShowEditMenu);
         AddMenuButton("Insert", ShowInsertMenu);
         AddMenuButton("Slide", ShowSlideMenu);
         AddMenuButton("Arrange", ShowArrangeMenu);
         AddMenuButton("View", ShowViewMenu);
-        AddMenuButton("Present", ShowPresentMenu);
+        AddMenuButton("Help", ShowHelpMenu);
         EditorChrome.Add(MenuBar);
 
         LibraryHost = new Container { Name = "Present.Library", Layout = HavenLayout.Vertical };
@@ -193,10 +234,23 @@ internal sealed partial class PresentHavenScene
         SlideRail.SetValue(HavenProperties.Height, HavenLength.Percent(100));
         SlideRail.SetValue(HavenProperties.Overflow, HavenOverflow.Clip);
         SlidePane.Remove(SlideNavigator);
+        // Spec s8.B.c.ii.1: the rail heading carries a plus button for a new
+        // slide; the rail footer keeps its own New slide button after the rows.
+        var slidesHeadingRow = new Container { Name = "Present.SlideRail.Heading", Layout = HavenLayout.Grid, Columns = "1fr Auto", Rows = "Auto" };
         var slidesHeading = SectionHeading("Slides");
         slidesHeading.SetValue(HavenProperties.FontSize, 13d);
         slidesHeading.SetValue(HavenProperties.FontWeight, 650);
-        SlideRail.Add(slidesHeading);
+        slidesHeading.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
+        slidesHeadingRow.Add(slidesHeading);
+        var newSlideAtTop = ActionButton("Present.SlideRail.New", "+", ButtonVariant.Ghost, () => AddSlideRequested?.Invoke(this, EventArgs.Empty));
+        newSlideAtTop.Accessibility.AccessibleName = "New slide";
+        newSlideAtTop.SetValue(HavenProperties.Column, 1);
+        newSlideAtTop.SetValue(HavenProperties.Width, HavenLength.Px(32));
+        newSlideAtTop.SetValue(HavenProperties.Height, HavenLength.Px(32));
+        newSlideAtTop.SetValue(HavenProperties.MinHeight, HavenLength.Px(32));
+        newSlideAtTop.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
+        slidesHeadingRow.Add(newSlideAtTop);
+        SlideRail.Add(slidesHeadingRow);
         SlideNavigator.SetValue(HavenProperties.Row, 1);
         SlideNavigator.SetValue(HavenProperties.MinHeight, HavenLength.Px(0));
         SlideNavigator.ClearValue(HavenProperties.Height, HavenValueSource.Explicit);
@@ -213,7 +267,7 @@ internal sealed partial class PresentHavenScene
         PolishSlideRail();
         WorkspaceHost.Add(SlideRail);
 
-        StageHost = new Container { Name = "Present.Stage", Layout = HavenLayout.Grid, Columns = "1fr", Rows = "1fr Auto" };
+        StageHost = new Container { Name = "Present.Stage", Layout = HavenLayout.Grid, Columns = "1fr", Rows = "1fr Auto Auto" };
         StageHost.SetValue(HavenProperties.Column, 1);
         StageHost.SetValue(HavenProperties.Gap, HavenLength.Px(8));
         CanvasOverlay = new Container { Name = "Present.Stage.CanvasOverlay", Layout = HavenLayout.Overlay };
@@ -266,9 +320,18 @@ internal sealed partial class PresentHavenScene
         FreehandToolsHost.SetValue(HavenProperties.Height, HavenLength.Px(34));
         WorkspacePill.Add(FreehandToolsHost);
         WorkspacePill.Add(ActionButton("Present.Workspace.AI", "AI edit", ButtonVariant.Tertiary, () => AiEditRequested?.Invoke(this, EventArgs.Empty)));
-        AdvancedButton = ActionButton("Present.Workspace.Design", "Design", ButtonVariant.Ghost, ToggleAdvancedPanel);
-        AdvancedButton.Accessibility.AccessibleName = "Design, transitions and animations";
+        // Atlas toolbar: Actions opens the design/transitions/animations panel
+        // already hosted here; Properties toggles the right inspector column and
+        // More exposes the overflow commands with their existing real actions.
+        AdvancedButton = ActionButton("Present.Workspace.Design", "Actions", ButtonVariant.Ghost, ToggleAdvancedPanel);
+        AdvancedButton.Accessibility.AccessibleName = "Actions, design, transitions and animations";
         WorkspacePill.Add(AdvancedButton);
+        PropertiesButton = ActionButton("Present.Workspace.Properties", "Properties", ButtonVariant.Ghost, ToggleInspector);
+        PropertiesButton.Accessibility.AccessibleName = "Toggle Properties inspector";
+        WorkspacePill.Add(PropertiesButton);
+        MoreButton = ActionButton("Present.Workspace.More", "More", ButtonVariant.Ghost, () => ShowMoreMenu(MoreButton));
+        MoreButton.Accessibility.AccessibleName = "More commands";
+        WorkspacePill.Add(MoreButton);
         EditorChrome.Add(WorkspacePill);
 
         InspectorPane.Remove(DesignPlaybackControls);
@@ -371,27 +434,130 @@ internal sealed partial class PresentHavenScene
         CanvasOverlay.Add(StructuredEditor);
 
         StageHost.Add(CanvasOverlay);
-        var notesBar = new Container { Name = "Present.NotesBar", Layout = HavenLayout.Grid, Columns = "120px 1fr 180px", Rows = "Auto" };
-        notesBar.SetValue(HavenProperties.Row, 1);
-        notesBar.SetValue(HavenProperties.Gap, HavenLength.Px(8));
-        SlideTitleInput.SetValue(HavenProperties.Column, 0);
+        // Spec s8.B.c.ii.10 / Atlas selected state: Slide Notes expands below
+        // the stage with a heading naming the active slide and a Collapse
+        // action. It starts open-compact so notes stay editable by default;
+        // collapsing returns its height to the stage (Fit recomputes from the
+        // canvas bounds) without touching the selection or any notes draft.
+        NotesPane = new Container { Name = "Present.NotesBar", Layout = HavenLayout.Vertical };
+        NotesPane.SetValue(HavenProperties.Row, 1);
+        NotesPane.SetValue(HavenProperties.Gap, HavenLength.Px(6));
+        var notesHeader = new Container { Name = "Present.Notes.Header", Layout = HavenLayout.Grid, Columns = "Auto 1fr 180px Auto", Rows = "Auto" };
+        notesHeader.SetValue(HavenProperties.Gap, HavenLength.Px(8));
+        NotesHeadingText = new HavenText("Slide Notes") { Name = "Present.Notes.Heading", Level = TextLevel.Caption };
+        NotesHeadingText.SetValue(HavenProperties.FontWeight, 600);
+        NotesHeadingText.SetValue(HavenProperties.Foreground, "TextSecondary");
+        NotesHeadingText.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
+        notesHeader.Add(NotesHeadingText);
+        var notesPrivate = new HavenText("Private to presenter") { Name = "Present.Notes.Private", Level = TextLevel.Caption };
+        notesPrivate.SetValue(HavenProperties.Column, 1);
+        notesPrivate.SetValue(HavenProperties.Foreground, "TextSecondary");
+        notesPrivate.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
+        notesHeader.Add(notesPrivate);
+        SlideTitleInput.SetValue(HavenProperties.Column, 2);
         SlideTitleInput.SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
-        SlideTitleInput.SetValue(HavenProperties.MinHeight, HavenLength.Px(38));
+        SlideTitleInput.SetValue(HavenProperties.MinHeight, HavenLength.Px(36));
         SlideTitleInput.SetValue(HavenProperties.FontSize, 13d);
         SlideTitleInput.Placeholder = "Slide name";
-        NotesInput.SetValue(HavenProperties.Column, 1);
+        notesHeader.Add(SlideTitleInput);
+        NotesCollapseButton = ActionButton("Present.Notes.Collapse", "Collapse", ButtonVariant.Ghost, () => SetNotesVisible(false));
+        NotesCollapseButton.Accessibility.AccessibleName = "Collapse Slide Notes";
+        NotesCollapseButton.SetValue(HavenProperties.Column, 3);
+        notesHeader.Add(NotesCollapseButton);
+        NotesPane.Add(notesHeader);
+        NotesInput.SetValue(HavenProperties.Width, HavenLength.Percent(100));
         NotesInput.SetValue(HavenProperties.MinHeight, HavenLength.Px(54));
         NotesInput.SetValue(HavenProperties.MaxHeight, HavenLength.Px(92));
-        notesBar.Add(SlideTitleInput);
-        notesBar.Add(NotesInput);
-        PositionText.SetValue(HavenProperties.Column, 2);
+        NotesPane.Add(NotesInput);
+        StageHost.Add(NotesPane);
+
+        // Spec s8.B.c.i.8 / Atlas presentStatus: Slide Notes button at the
+        // left, the active slide position (PositionText, now including the
+        // actual selection description), then Zoom out, slider, percentage
+        // or Fit, Zoom in and the icon-style Fit button on the right. Zoom
+        // only changes the canvas view scale; it never alters authored sizes.
+        StatusBar = new Container { Name = "Present.StatusBar", Layout = HavenLayout.Grid, Columns = "Auto 1fr Auto 120px 64px Auto Auto", Rows = "Auto" };
+        StatusBar.SetValue(HavenProperties.Row, 2);
+        StatusBar.SetValue(HavenProperties.Gap, HavenLength.Px(8));
+        NotesToggleButton = ActionButton("Present.Notes.Toggle", "Slide Notes", ButtonVariant.Ghost, ToggleNotesPane);
+        NotesToggleButton.Accessibility.AccessibleName = "Collapse Slide Notes";
+        NotesToggleButton.SetState(HavenElementState.Selected, true);
+        StatusBar.Add(NotesToggleButton);
+        PositionText.SetValue(HavenProperties.Column, 1);
         PositionText.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
-        notesBar.Add(PositionText);
-        StageHost.Add(notesBar);
+        StatusBar.Add(PositionText);
+        ZoomOutButton = ActionButton("Present.Zoom.Out", "-", ButtonVariant.Ghost, () => ApplyViewScale(SlideCanvas.ViewScale / 1.25d));
+        ZoomOutButton.Accessibility.AccessibleName = "Zoom out";
+        ZoomOutButton.SetValue(HavenProperties.Column, 2);
+        StatusBar.Add(ZoomOutButton);
+        ZoomSlider = new Slider { Name = "Present.Zoom.Slider", Minimum = .1d, Maximum = 1d, Step = .05d, Value = 1d };
+        ZoomSlider.Accessibility.AccessibleName = "Zoom";
+        ZoomSlider.SetValue(HavenProperties.Column, 3);
+        ZoomSlider.SetValue(HavenProperties.Width, HavenLength.Px(120));
+        ZoomSlider.SetValue(HavenProperties.MinHeight, HavenLength.Px(34));
+        ZoomSlider.ValueChanged += (_, _) => { if (!_suppressZoomSync && !_disposed) ApplyViewScale(ZoomSliderExplicitValue); };
+        StatusBar.Add(ZoomSlider);
+        ZoomPercentInput = new Input { Name = "Present.Zoom.Percentage", Placeholder = "Fit" };
+        ZoomPercentInput.Accessibility.AccessibleName = "Zoom percentage, Fit";
+        ZoomPercentInput.SetValue(HavenProperties.Column, 4);
+        ZoomPercentInput.SetValue(HavenProperties.Width, HavenLength.Px(64));
+        ZoomPercentInput.SetValue(HavenProperties.MinHeight, HavenLength.Px(34));
+        _suppressZoomSync = true;
+        try { ZoomPercentInput.Text = "Fit"; } finally { _suppressZoomSync = false; }
+        ZoomPercentInput.TextChanged += OnZoomPercentTextChanged;
+        StatusBar.Add(ZoomPercentInput);
+        ZoomInButton = ActionButton("Present.Zoom.In", "+", ButtonVariant.Ghost, () => ApplyViewScale(SlideCanvas.ViewScale * 1.25d));
+        ZoomInButton.Accessibility.AccessibleName = "Zoom in";
+        ZoomInButton.SetValue(HavenProperties.Column, 5);
+        StatusBar.Add(ZoomInButton);
+        ZoomFitButton = ActionButton("Present.Zoom.Fit", "Fit", ButtonVariant.Ghost, () => ApplyViewScale(1d));
+        ZoomFitButton.Accessibility.AccessibleName = "Fit to window";
+        ZoomFitButton.Accessibility.Description = "Fit slide to window";
+        ZoomFitButton.SetValue(HavenProperties.Column, 6);
+        StatusBar.Add(ZoomFitButton);
+        StageHost.Add(StatusBar);
         InspectorPane.Remove(ObjectToolbar);
-        ObjectToolbar.SetValue(HavenProperties.Row, 3);
+        // Atlas has a single editing toolbar row (spec s8.B.c.i.1/i.7), so the
+        // workspace pill's real buttons move into the object toolbar row and
+        // the pill container stays in the chrome collapsed. This also returns
+        // 44px of vertical space to the stage at short window heights.
+        var objectToolbarChildren = ObjectToolbar.Children.ToArray();
+        foreach (var child in objectToolbarChildren) ObjectToolbar.Remove(child);
+        var workspacePillChildren = WorkspacePill.Children.ToArray();
+        foreach (var child in workspacePillChildren) WorkspacePill.Remove(child);
+        foreach (var child in workspacePillChildren) ObjectToolbar.Add(child);
+        foreach (var child in objectToolbarChildren) ObjectToolbar.Add(child);
+        WorkspacePill.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
+        ObjectToolbar.SetValue(HavenProperties.Row, 2);
         EditorChrome.Add(ObjectToolbar);
         WorkspaceHost.Add(StageHost);
+
+        // Surface the existing inspector (object layers, transform commands
+        // and selection text) as the optional right-edge Properties column of
+        // spec s8.B.c.i.1 instead of leaving it inside the collapsed mirror
+        // workspace. It starts closed; Properties / View / its X button toggle
+        // it, and opening it shrinks the stage column so Fit recomputes.
+        Workspace.Remove(InspectorPane);
+        InspectorPane.SetValue(HavenProperties.Column, 2);
+        InspectorPane.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
+        var inspectorExisting = InspectorPane.Children.ToArray();
+        foreach (var child in inspectorExisting) InspectorPane.Remove(child);
+        var inspectorHeader = new Container { Name = "Present.Inspector.Header", Layout = HavenLayout.Grid, Columns = "1fr Auto", Rows = "Auto" };
+        var inspectorTitle = new HavenText("Properties") { Level = TextLevel.H4 };
+        inspectorTitle.SetValue(HavenProperties.FontSize, 15d);
+        inspectorTitle.SetValue(HavenProperties.FontWeight, 650);
+        inspectorTitle.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
+        inspectorHeader.Add(inspectorTitle);
+        InspectorCloseButton = ActionButton("Present.Inspector.Close", "X", ButtonVariant.Ghost, () => SetInspectorVisible(false));
+        InspectorCloseButton.Accessibility.AccessibleName = "Close inspector";
+        InspectorCloseButton.SetValue(HavenProperties.Column, 1);
+        InspectorCloseButton.SetValue(HavenProperties.Width, HavenLength.Px(32));
+        InspectorCloseButton.SetValue(HavenProperties.Height, HavenLength.Px(32));
+        InspectorCloseButton.SetValue(HavenProperties.MinHeight, HavenLength.Px(32));
+        inspectorHeader.Add(InspectorCloseButton);
+        InspectorPane.Add(inspectorHeader);
+        foreach (var child in inspectorExisting) InspectorPane.Add(child);
+        WorkspaceHost.Add(InspectorPane);
         Root.Add(WorkspaceHost);
 
         PlaybackOverlay = new Container { Name = "Present.Playback", Layout = HavenLayout.Grid, Columns = "1fr", Rows = "1fr Auto" };
@@ -461,6 +627,8 @@ internal sealed partial class PresentHavenScene
         SetEditorChromeVisible(true);
         PlaybackOverlay.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
         SlideNavigator.SetDocument(document, slideIndex);
+        _notesSlideNumber = Math.Clamp(slideIndex, 0, Math.Max(0, document.Slides.Count - 1)) + 1;
+        UpdateNotesHeading();
         StatusText.SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
     }
 
@@ -469,6 +637,9 @@ internal sealed partial class PresentHavenScene
         var selected = selectedElementIds?.ToHashSet() ?? [];
         var slide = document.Slides[Math.Clamp(slideIndex, 0, document.Slides.Count - 1)];
         var elements = slide.Elements.Where(element => selected.Contains(element.Id)).ToArray();
+        // Pure projection of the actual selection the page passed in: the
+        // status row describes it, this call never changes it.
+        UpdateSelectionStatus(elements.Length, elements.Length == 1 ? elements[0].Kind.ToString() : null);
         _shapeThemeColors = document.Theme.Colors;
         var single = elements.Length == 1 ? elements[0] : null;
         var isText = single?.Kind == PresentElementKind.Text;
@@ -681,16 +852,21 @@ internal sealed partial class PresentHavenScene
         new PopupMenuItem("Delete selected object", () => DeleteObjectRequested?.Invoke(this, EventArgs.Empty), true)
     ]);
 
+    // Spec s8.B.c.i.6: View entries open or close their identified views
+    // without changing content. Every entry below toggles a real panel.
     private void ShowViewMenu(HavenButton anchor) => ShowWorkspacePopup(anchor, "View menu",
     [
-        new PopupMenuItem("Presentation library", () => ReturnToLibraryRequested?.Invoke(this, EventArgs.Empty)),
-        new PopupMenuItem("Focus slide", () => SetStatus("Slide-first workspace is active.")),
-        new PopupMenuItem("Speaker notes", () => SetStatus("Speaker notes are shown beneath the slide."))
+        new PopupMenuItem(_slideRailVisible ? "Hide slide rail" : "Show slide rail", () => SetSlideRailVisible(!_slideRailVisible)),
+        new PopupMenuItem(_notesVisible ? "Collapse Slide Notes" : "Show Slide Notes", () => SetNotesVisible(!_notesVisible)),
+        new PopupMenuItem(_inspectorVisible ? "Close Properties" : "Properties", () => SetInspectorVisible(!_inspectorVisible)),
+        new PopupMenuItem("Design, transitions and animations", ToggleAdvancedPanel),
+        new PopupMenuItem("Presentation library", () => ReturnToLibraryRequested?.Invoke(this, EventArgs.Empty))
     ]);
 
     private void ShowSlideMenu(HavenButton anchor) => ShowWorkspacePopup(anchor, "Slide menu",
     [
         new PopupMenuItem("New slide", () => AddSlideRequested?.Invoke(this, EventArgs.Empty)),
+        new PopupMenuItem("Layout and slide size", ToggleAdvancedPanel),
         new PopupMenuItem("Duplicate slide", () => DuplicateSlideRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Move earlier", () => MoveSlideEarlierRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Move later", () => MoveSlideLaterRequested?.Invoke(this, EventArgs.Empty)),
@@ -754,14 +930,137 @@ internal sealed partial class PresentHavenScene
         var visible = AdvancedPanel.GetValue<HavenVisibility>(HavenProperties.Visibility) != HavenVisibility.Visible;
         AdvancedPanel.SetValue(HavenProperties.Visibility, visible ? HavenVisibility.Visible : HavenVisibility.Collapsed);
         AdvancedButton.SetState(HavenElementState.Selected, visible);
-        AdvancedButton.Accessibility.AccessibleName = visible ? "Close design, transitions and animations" : "Design, transitions and animations";
+        AdvancedButton.Accessibility.AccessibleName = visible ? "Close actions, design, transitions and animations" : "Actions, design, transitions and animations";
     }
 
-    private void ShowPresentMenu(HavenButton anchor) => ShowWorkspacePopup(anchor, "Present menu",
+    // Spec s8.B.c.i.6: Help contains keyboard shortcuts and Present help, and
+    // opens alongside the current work without disturbing the selection.
+    private void ShowHelpMenu(HavenButton anchor) => ShowWorkspacePopup(anchor, "Help menu",
     [
-        new PopupMenuItem("Start presentation", () => PresentRequested?.Invoke(this, EventArgs.Empty)),
-        new PopupMenuItem("Presenter view", () => PresentRequested?.Invoke(this, EventArgs.Empty))
+        new PopupMenuItem("Keyboard shortcuts", () => SetStatus("Slide rail: Up/Down select a slide, Home/End jump to first/last, Ctrl+Up/Down reorder. On the slide: Enter commits text editing; Escape cancels a drag or clears the selection.")),
+        new PopupMenuItem("Present help", () => SetStatus("File saves and exports. Insert adds content to the current slide. The Present button plays from the current slide.")),
+        new PopupMenuItem("Toggle slide rail", ToggleSlideRail),
+        new PopupMenuItem("Toggle Slide Notes", ToggleNotesPane),
+        new PopupMenuItem("Toggle Properties", ToggleInspector)
     ]);
+
+    // Spec s8.B.c.i.7: More commands expose overflowed controls with the same
+    // labels and actions as the toolbar/object commands they mirror.
+    private void ShowMoreMenu(HavenButton anchor) => ShowWorkspacePopup(anchor, "More commands",
+    [
+        new PopupMenuItem("Copy", () => CopyRequested?.Invoke(this, EventArgs.Empty)),
+        new PopupMenuItem("Paste", () => PasteRequested?.Invoke(this, EventArgs.Empty)),
+        new PopupMenuItem("Delete object", () => DeleteObjectRequested?.Invoke(this, EventArgs.Empty), true),
+        new PopupMenuItem("Group", () => GroupRequested?.Invoke(this, EventArgs.Empty)),
+        new PopupMenuItem("Ungroup", () => UngroupRequested?.Invoke(this, EventArgs.Empty)),
+        new PopupMenuItem("Bring to front", () => BringFrontRequested?.Invoke(this, EventArgs.Empty)),
+        new PopupMenuItem("Send to back", () => SendBackRequested?.Invoke(this, EventArgs.Empty)),
+        new PopupMenuItem("Align left", () => AlignLeftRequested?.Invoke(this, EventArgs.Empty)),
+        new PopupMenuItem("Align centre", () => AlignCenterRequested?.Invoke(this, EventArgs.Empty))
+    ]);
+
+    // View-state toggles for the rail, notes pane and inspector. Each one only
+    // changes visibility (and the workspace column tracks that follow), so
+    // opening or closing a panel preserves the active slide, the actual
+    // object selection and any recoverable text draft, per s8.B.c.i.1-3,8.
+    private void ToggleSlideRail() => SetSlideRailVisible(!_slideRailVisible);
+
+    private void SetSlideRailVisible(bool visible)
+    {
+        _slideRailVisible = visible;
+        SlideRail.SetValue(HavenProperties.Visibility, visible ? HavenVisibility.Visible : HavenVisibility.Collapsed);
+        SlideRailToggleButton.SetState(HavenElementState.Selected, visible);
+        SlideRailToggleButton.Accessibility.AccessibleName = visible ? "Hide slide rail" : "Show slide rail";
+        ApplyWorkspaceColumns();
+    }
+
+    private void ToggleInspector() => SetInspectorVisible(!_inspectorVisible);
+
+    private void SetInspectorVisible(bool visible)
+    {
+        _inspectorVisible = visible;
+        InspectorPane.SetValue(HavenProperties.Visibility, visible ? HavenVisibility.Visible : HavenVisibility.Collapsed);
+        PropertiesButton.SetState(HavenElementState.Selected, visible);
+        PropertiesButton.Accessibility.AccessibleName = visible ? "Close Properties inspector" : "Toggle Properties inspector";
+        ApplyWorkspaceColumns();
+    }
+
+    private void ToggleNotesPane() => SetNotesVisible(!_notesVisible);
+
+    private void SetNotesVisible(bool visible)
+    {
+        _notesVisible = visible;
+        NotesPane.SetValue(HavenProperties.Visibility, visible ? HavenVisibility.Visible : HavenVisibility.Collapsed);
+        NotesToggleButton.SetState(HavenElementState.Selected, visible);
+        NotesToggleButton.Accessibility.AccessibleName = visible ? "Collapse Slide Notes" : "Show Slide Notes";
+    }
+
+    private void ApplyWorkspaceColumns()
+    {
+        if (WorkspaceHost is null) return;
+        var rail = _slideRailVisible ? "216px" : "0px";
+        var inspector = _inspectorVisible ? "270px" : "0px";
+        WorkspaceHost.Columns = $"{rail} 1fr {inspector}";
+    }
+
+    private void UpdateNotesHeading()
+    {
+        if (NotesHeadingText is null) return;
+        NotesHeadingText.Content = _notesSlideNumber > 0 ? $"Slide Notes · Slide {_notesSlideNumber}" : "Slide Notes";
+    }
+
+    private void UpdatePositionText() => PositionText.Content = _positionBase + _selectionSuffix;
+
+    private void UpdateSelectionStatus(int selectedCount, string? singleKindLabel)
+    {
+        _selectionSuffix = selectedCount == 0 ? string.Empty
+            : selectedCount == 1 ? $" · {singleKindLabel} selected"
+            : $" · {selectedCount} selected";
+        UpdatePositionText();
+    }
+
+    // Spec s8.B.c.i.8: manual percentage entry changes only the viewport
+    // scale. Invalid input is rejected with the user's text retained and the
+    // current scale unchanged. Fit always clears any manual scale.
+    // Slider.Value reads through the Animation layer, so during a
+    // SliderChange transition it reports the transition's from-value instead
+    // of the value just set. The zoom sync therefore reads and compares the
+    // Explicit layer, which always holds the intended scale.
+    private double ZoomSliderExplicitValue =>
+        ZoomSlider.GetValue(Slider.ValueProperty, HavenValueSource.Explicit) is double value ? value : ZoomSlider.Value;
+
+    private void ApplyViewScale(double scale)
+    {
+        if (ZoomSlider is null || ZoomPercentInput is null) return;
+        var next = double.IsFinite(scale) ? Math.Clamp(scale, .1d, 1d) : 1d;
+        SlideCanvas.ManualScale = null;
+        if (Math.Abs(SlideCanvas.ViewScale - next) > .000001d) SlideCanvas.ViewScale = next;
+        _suppressZoomSync = true;
+        try
+        {
+            if (Math.Abs(ZoomSliderExplicitValue - next) > .000001d) ZoomSlider.Value = next;
+            ZoomPercentInput.Text = next >= .999d ? "Fit" : $"{next * 100d:0}%";
+        }
+        finally { _suppressZoomSync = false; }
+        ZoomPercentInput.Accessibility.AccessibleName = next >= .999d
+            ? "Zoom percentage, Fit"
+            : $"Zoom percentage, {next * 100d:0} percent";
+    }
+
+    private void OnZoomPercentTextChanged(object? sender, EventArgs e)
+    {
+        if (_suppressZoomSync || _disposed) return;
+        var text = ZoomPercentInput.Text?.Trim() ?? string.Empty;
+        if (text.Equals("Fit", StringComparison.OrdinalIgnoreCase)) { ApplyViewScale(1d); return; }
+        var digits = text.TrimEnd('%').Trim();
+        if (double.TryParse(digits, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var percent)
+            && percent >= 10d && percent <= 100d)
+        {
+            ApplyViewScale(percent / 100d);
+            return;
+        }
+        SetStatus("Enter a zoom percentage from 10% to 100%, or Fit.");
+    }
 
     private void ShowInsertMenu(HavenButton anchor) => ShowWorkspacePopup(anchor, "Insert menu",
     [

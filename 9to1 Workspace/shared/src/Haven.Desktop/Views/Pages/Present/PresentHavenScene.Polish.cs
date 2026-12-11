@@ -16,7 +16,9 @@ internal sealed partial class PresentHavenScene
         // slide-rail + present-centre (fit stage and bounded notes), with fixed status.
         Root.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px"));
         Root.SetValue(HavenProperties.Gap, HavenLength.Px(0));
-        WorkspaceHost.Columns = "216px 1fr";
+        // Rail | stage | inspector tracks follow the toggle state (spec
+        // s8.B.c.i.1); the inspector track is 0px until Properties opens it.
+        ApplyWorkspaceColumns();
         WorkspaceHost.SetValue(HavenProperties.Gap, HavenLength.Px(0));
         WorkspaceHost.SetValue(HavenProperties.Width, HavenLength.Percent(100));
         WorkspaceHost.ClearValue(HavenProperties.Height, HavenValueSource.Explicit);
@@ -84,20 +86,38 @@ internal sealed partial class PresentHavenScene
 
         if (StageHost.Children.FirstOrDefault(child => child.Name == "Present.NotesBar") is Container notesBar)
         {
-            notesBar.SetValue(HavenProperties.Height, HavenLength.Px(50));
-            notesBar.SetValue(HavenProperties.MinHeight, HavenLength.Px(50));
-            notesBar.SetValue(HavenProperties.MaxHeight, HavenLength.Px(50));
-            notesBar.SetValue(HavenProperties.Background, "Transparent");
+            // The notes pane sizes to its heading plus a multiline notes
+            // field (54-92px) instead of the former fixed 50px row that
+            // squeezed NotesInput to a single 36px line. Collapsing the pane
+            // hides the whole row and returns the height to the stage.
+            notesBar.ClearValue(HavenProperties.Height, HavenValueSource.Explicit);
+            notesBar.ClearValue(HavenProperties.MaxHeight, HavenValueSource.Explicit);
+            notesBar.SetValue(HavenProperties.Background, "SurfaceRaised");
             notesBar.SetValue(HavenProperties.BorderWidth, HavenLength.Px(0));
             notesBar.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(0)));
-            notesBar.SetValue(HavenProperties.Padding, HavenThickness.Parse("7px 12px"));
-            notesBar.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll);
+            notesBar.SetValue(HavenProperties.Padding, HavenThickness.Parse("8px 12px"));
             SlideTitleInput.SetValue(HavenProperties.Height, HavenLength.Px(36));
             SlideTitleInput.SetValue(HavenProperties.MinHeight, HavenLength.Px(36));
             SlideTitleInput.SetValue(HavenProperties.MaxHeight, HavenLength.Px(36));
-            NotesInput.SetValue(HavenProperties.Height, HavenLength.Px(36));
-            NotesInput.SetValue(HavenProperties.MinHeight, HavenLength.Px(36));
-            NotesInput.SetValue(HavenProperties.MaxHeight, HavenLength.Px(36));
+            NotesInput.ClearValue(HavenProperties.Height, HavenValueSource.Explicit);
+            NotesInput.SetValue(HavenProperties.MinHeight, HavenLength.Px(54));
+            NotesInput.SetValue(HavenProperties.MaxHeight, HavenLength.Px(92));
+        }
+
+        if (StageHost.Children.FirstOrDefault(child => child.Name == "Present.StatusBar") is Container statusBar)
+        {
+            statusBar.SetValue(HavenProperties.Background, "SurfaceRaised");
+            statusBar.SetValue(HavenProperties.BorderWidth, HavenLength.Px(0));
+            statusBar.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(0)));
+            statusBar.SetValue(HavenProperties.Padding, HavenThickness.Parse("4px 12px"));
+            statusBar.SetValue(HavenProperties.MinHeight, HavenLength.Px(42));
+            foreach (var button in statusBar.Children.OfType<HavenButton>())
+            {
+                button.SetValue(HavenProperties.Height, HavenLength.Px(34));
+                button.SetValue(HavenProperties.MinHeight, HavenLength.Px(34));
+                button.SetValue(HavenProperties.MaxHeight, HavenLength.Px(34));
+                button.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
+            }
         }
 
         MenuBar.SetValue(HavenProperties.Height, HavenLength.Px(36));
