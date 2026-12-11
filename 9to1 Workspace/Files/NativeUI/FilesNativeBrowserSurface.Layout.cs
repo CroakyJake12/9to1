@@ -60,7 +60,9 @@ public sealed partial class FilesNativeBrowserSurface
     private HostedItemMetadata? SelectedPresentationItem => HasCurrentSelection ? (HostedItemMetadata)_items.SelectedItem! : null;
     private bool DetailsShown => _detailsVisible && HasCurrentSelection;
     private bool SideBySideDetails => Bounds.Width >= 1180;
-    private double StackedDetailsHeight => Math.Min(220, Math.Max(140, Bounds.Height * .28));
+    // The stacked Details pane scrolls internally; at compact heights the file list
+    // keeps priority so rows remain usable (list must stay above ~150px at 720px).
+    private double StackedDetailsHeight => Math.Min(180, Math.Max(120, Bounds.Height * .22));
     private double ItemViewportWidth => Math.Max(180, _items.Bounds.Width > 0 ? _items.Bounds.Width - 20 :
         Bounds.Width - (Bounds.Width >= 520 ? RailWidth : 0) - (SideBySideDetails && DetailsShown ? 250 : 0) - 64);
     private bool WideItemColumns => ItemViewportWidth >= 650;
@@ -238,7 +240,9 @@ public sealed partial class FilesNativeBrowserSurface
             "TrashLabel" => Bounds.Width > 750 ? "Trash" : "Bin",
             "DriveLabel" => Bounds.Width > 750 ? "Google Drive" : "Web",
             "ProvidersLabel" => Bounds.Width > 750 ? "Drives" : "More",
-            "DeviceSelected" => _page is { IsTrash: false } && !InDrive,
+            "DeviceSelected" => _page is { IsTrash: false, PageKind: "Folder" } && !InDrive,
+            "RecentSelected" => _page is { PageKind: "Recent" } && !InDrive,
+            "FavouritesSelected" => _page is { PageKind: "Favourites" } && !InDrive,
             "TrashSelected" => _page is { IsTrash: true },
             "DriveSelected" => _page is { IsTrash: false } && InDrive,
             "SidebarButtonPadding" => Bounds.Width > 750 ? "12 8" : "4",
@@ -269,8 +273,13 @@ public sealed partial class FilesNativeBrowserSurface
             "ItemColumns" => ListItemColumns,
             "ItemCountLabel" => _page is { } page ? $"{page.Items.Count} items" + (HasCurrentSelection ? " · 1 selected" : "") : "",
             "EmptyFolder" => !_busy && _page is { Items.Count: 0 },
-            "EmptyTitle" => _page?.IsTrash == true ? "Trash is empty" : _query.Length > 0 ? "No matching items" : "This folder is empty",
-            "EmptyMessage" => _page?.IsTrash == true ? "Items moved to Trash remain recoverable here." : _query.Length > 0
+            "EmptyTitle" => _page?.IsTrash == true ? "Trash is empty"
+                : _page?.PageKind == "Recent" ? "No recent items" : _page?.PageKind == "Favourites" ? "No favourites yet"
+                : _query.Length > 0 ? "No matching items" : "This folder is empty",
+            "EmptyMessage" => _page?.IsTrash == true ? "Items moved to Trash remain recoverable here."
+                : _page?.PageKind == "Recent" && _query.Length == 0 ? "Recently changed files and folders will appear here."
+                : _page?.PageKind == "Favourites" && _query.Length == 0 ? "Select an item and choose Add to favourites to pin it here."
+                : _query.Length > 0
                 ? "Try another name or clear the search to see this folder." : "Create a folder or open another location.",
             "UnavailableFolder" => !_busy && _initialized && _page is null,
             "NameEditorVisible" => _nameEditorVisible || _localRenameDraft is not null || !string.IsNullOrWhiteSpace(_editName.Text),
@@ -308,7 +317,7 @@ public sealed partial class FilesNativeBrowserSurface
         };
         return path is "NavigationColumns" or "SearchRow" or "SearchColumn" or "SearchColumnSpan" or "CompactLayout" or
             "SidebarVisible" or "SidebarWidth" or "WideSidebar" or "DeviceLabel" or "TrashLabel" or "DriveLabel" or "ProvidersLabel" or
-            "DeviceSelected" or "TrashSelected" or "DriveSelected" or
+            "DeviceSelected" or "RecentSelected" or "FavouritesSelected" or "TrashSelected" or "DriveSelected" or
             "SidebarButtonPadding" or "SidebarButtonAlignment" or "ShellColumns" or "BodyColumns" or "BodyRows" or "MainColumn" or "ListMargin" or
             "DetailsColumn" or "DetailsRow" or "DetailsWidth" or "DetailsMaxHeight" or "DetailsPadding" or "DetailsGap" or
             "HasSelection" or "DetailsShown" or

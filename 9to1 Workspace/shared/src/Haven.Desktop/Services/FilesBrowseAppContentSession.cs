@@ -123,6 +123,8 @@ internal sealed class FilesBrowseAppContentSession : IBrowseNativeAppContentSess
             }
             if (_useDefaultOnFirstOpen && rootState?.State == HavenOS.Files.NativeHost.FilesWorkspaceRootState.NotRegistered)
                 provisionFailure = await _route.OpenOrProvisionOriginalDefaultWorkspaceAsync(linked.Token);
+            else if (rootState?.State == HavenOS.Files.NativeHost.FilesWorkspaceRootState.Configured)
+                _ = await _route.EnsureOriginalKnownAppFoldersAsync(linked.Token);
         }
         if (_location.StoreId is null && _route.SupportsOriginalWorkspaceSetup
             && await _route.ReadOriginalSetupConfigurationAsync(linked.Token) is null)
@@ -213,7 +215,9 @@ internal sealed class FilesBrowseAppContentSession : IBrowseNativeAppContentSess
     private async Task<HavenOS.Files.NativeHost.FilesWorkspaceRootObservation?> ObserveWorkspaceRootQuietlyAsync(
         CancellationToken token)
     {
-        return await _route.ObserveOriginalWorkspaceRootAsync(token);
+        try { return await _route.ObserveOriginalWorkspaceRootAsync(token); }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception) { return null; } // Observation is advisory; the historic setup decision still runs.
     }
 
     private async Task ChooseRecoveryFolderAsync(CancellationToken token)

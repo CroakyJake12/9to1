@@ -289,7 +289,7 @@ public sealed class HomeAppsCuiBindings : ICuiWritableBindingContext, ICuiAction
         "home.hub-set-query", "home.hub-clear-query", "home.hub-filter", "home.hub-toggle", "home.hub-set-new-name",
         "home.hub-add", "home.hub-set-name", "home.hub-rename", "home.hub-move-up", "home.hub-move-down",
         "home.hub-remove", "home.hub-reset", "home.hub-confirm", "home.hub-cancel-confirm", "home.hub-undo",
-        "home.hub-choose", "home.hub-add-app-menu", "home.hub-add-app", "home.hub-remove-app",
+        "home.hub-add-app", "home.hub-remove-app",
         "home.hub-app-up", "home.hub-app-down"
     };
 
@@ -601,7 +601,7 @@ public sealed class HomeAppsCuiBindings : ICuiWritableBindingContext, ICuiAction
             "home.hub-toggle" => HubsPresentation.State.CanEdit,
             "home.hub-add" or "home.hub-set-name" or "home.hub-rename" or "home.hub-move-up" or
                 "home.hub-move-down" or "home.hub-remove" or "home.hub-reset" or "home.hub-confirm" or
-                "home.hub-undo" or "home.hub-add-app-menu" or "home.hub-add-app" or "home.hub-remove-app" or
+                "home.hub-undo" or "home.hub-add-app" or "home.hub-remove-app" or
                 "home.hub-app-up" or "home.hub-app-down" => HubsPresentation.State.CanEdit && HubsPresentation.State.Customise,
             _ => true
         };

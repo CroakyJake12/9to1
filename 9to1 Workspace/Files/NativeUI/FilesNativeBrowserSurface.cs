@@ -98,7 +98,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
     private bool _showTechnicalDetails;
     private readonly ComboBox _sort = new()
     {
-        ItemsSource = new[] { "Name A–Z", "Name Z–A" },
+        ItemsSource = new[] { "Name A–Z", "Name Z–A", "Newest first", "Oldest first", "Largest first", "Smallest first" },
         SelectedIndex = 0, Width = 152
     };
     private CuiSceneHost? _scene;
@@ -152,7 +152,8 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         };
         _sort.SelectionChanged += (_, _) =>
         {
-            if (!Available || _page is null || _sort.SelectedIndex is < 0 or > 1) return;
+            if (!_suppressSortTouch) _sortTouched = true;
+            if (!Available || _page is null || _sort.SelectedIndex is < 0 or > 5) return;
             RunOriginalNativeMutation(() =>
             {
                 ApplyDisplayedNameSort();
@@ -222,6 +223,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
                 Key.F5 => "9to1.Files.Refresh",
                 Key.Delete when _items.IsKeyboardFocusWithin => "9to1.Files.Delete",
                 Key.X when (args.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta) && _items.IsKeyboardFocusWithin => "9to1.Files.ChooseMove",
+                Key.D when (args.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta) && _items.IsKeyboardFocusWithin => "9to1.Files.Duplicate",
                 Key.V when (args.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta) && _items.IsKeyboardFocusWithin => "9to1.Files.Move",
                 Key.Left when args.KeyModifiers == KeyModifiers.Alt => "9to1.Files.Back",
                 Key.Right when args.KeyModifiers == KeyModifiers.Alt => "9to1.Files.Forward",
@@ -345,9 +347,25 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             "CanOpen" => IsActionAvailable("9to1.Files.Open"),
             "CanEditItemName" => Available && _pendingMutation is null,
             "CanCreateFolder" => IsActionAvailable("9to1.Files.CreateFolder"),
+            "CanCreateProject" => IsActionAvailable("9to1.Files.CreateProject"),
+            "CanCreateTree" => IsActionAvailable("9to1.Files.CreateTree"),
+            "CanCreateSmart" => IsActionAvailable("9to1.Files.CreateSmart"),
+            "CanCreateTimeline" => IsActionAvailable("9to1.Files.CreateTimeline"),
+            "CanCreatePipeline" => IsActionAvailable("9to1.Files.CreatePipeline"),
+            "CanCreateCatalogue" => IsActionAvailable("9to1.Files.CreateCatalogue"),
+            "CanCreateStash" => IsActionAvailable("9to1.Files.CreateStash"),
+            "CanCreateMatrix" => IsActionAvailable("9to1.Files.CreateMatrix"),
+            "CanCreateSheet" => IsActionAvailable("9to1.Files.CreateSheet"),
+
             "CanRename" => IsActionAvailable("9to1.Files.Rename"),
             "CanDelete" => IsActionAvailable("9to1.Files.Delete"),
             "CanRestore" => IsActionAvailable("9to1.Files.Restore"),
+            "CanDuplicate" => IsActionAvailable("9to1.Files.Duplicate"),
+            "CanPurge" => IsActionAvailable("9to1.Files.Purge"),
+            "CanFavourite" => IsActionAvailable("9to1.Files.ToggleFavourite"),
+            "FavouriteLabel" => _items.SelectedItem is HostedItemMetadata favouriteRow
+                && _page?.FavouriteIds?.Contains(favouriteRow.Id.Value) == true
+                ? "Remove from favourites" : "Add to favourites",
             "CanChooseMove" => IsActionAvailable("9to1.Files.ChooseMove"),
             "CanMove" => IsActionAvailable("9to1.Files.Move"),
             "CanCancelMove" => IsActionAvailable("9to1.Files.CancelMove"),
@@ -361,7 +379,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             _ => null
         };
         return path is "SidebarHeading" or "SidebarFolders" or "SelectedDetails" or "FolderTitle" or "Status" or "CanNavigate" or "CanUp" or "CanBack" or "CanForward" or "CanMore" or "CanOpen"
-            or "CanEditItemName" or "CanCreateFolder" or "CanRename" or "CanDelete" or "CanRestore" or "CanApply" or "CanCancelReview" or "CanRetryAudit" or "PendingChange"
+            or "CanEditItemName" or "CanCreateFolder" or "CanCreateProject" or "CanCreateTree" or "CanCreateSmart" or "CanCreateTimeline" or "CanCreatePipeline" or "CanCreateCatalogue" or "CanCreateStash" or "CanCreateMatrix" or "CanCreateSheet" or "CanRename" or "CanDelete" or "CanRestore" or "CanDuplicate" or "CanPurge" or "CanFavourite" or "FavouriteLabel" or "CanApply" or "CanCancelReview" or "CanRetryAudit" or "PendingChange"
             or "CanChooseMove" or "CanMove" or "CanCancelMove" or "MoveSelection" or "CanShowDetails" or "TechnicalDetailsLabel";
     }
     private string SelectedDetails
@@ -374,6 +392,20 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             var size = selected.SizeBytes is { } bytes ? $"{bytes:N0} bytes" : "Not reported";
             var details = $"Size: {size}\n{(selected.IsShared ? "Shared item" : "Private item")}\nCreated: {selected.CreatedAt.ToLocalTime():g}\n" +
                 $"{(_page.IsTrash ? "Deleted" : "Modified")}: {selected.ModifiedAt.ToLocalTime():g}";
+            if (_page.Organisation is { } organisation
+                && _page.ItemSections?.TryGetValue(selected.Id.Value.ToString("D"), out var sectionName) == true)
+            {
+                var groupLabel = organisation.Type switch
+                {
+                    FilesOrganisation.PipelineType => "Stage",
+                    FilesOrganisation.TreeType => "Group",
+                    FilesOrganisation.MatrixType => "Row",
+                    _ => "Section"
+                };
+                details += $"\n{organisation.Type}: {organisation.Name}\n{groupLabel}: {sectionName}";
+                if (organisation.Settings.Length > 0)
+                    details += $"\n{organisation.Type} settings: {organisation.Settings.Replace(";", ", ")}";
+            }
             return !_showTechnicalDetails ? details : details + $"\nIdentity: {selected.Id}\nLocation: {selected.LocationId}\n" +
                 $"Parent: {selected.ParentId?.ToString() ?? "Root"}\nOwner principal: {selected.OwnerPrincipalId}\n" +
                 $"Revision: {selected.CurrentRevisionId?.ToString() ?? "Not reported"}\nContent hash: {selected.ContentHash ?? "Not reported"}";
@@ -392,7 +424,9 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         : IsFolderTabCommand(command) ? FolderTabActionAvailable(command)
         : IsSharingCommand(command) ? SharingActionAvailable(command) : command switch
     {
-        "9to1.Files.OpenSidebarFolder" or "9to1.Files.Home" or "9to1.Files.Trash" or "9to1.Files.Refresh" or "9to1.Files.Search" => Available && _pendingMutation is null,
+        "9to1.Files.OpenSidebarFolder" or "9to1.Files.Home" or "9to1.Files.Trash" or "9to1.Files.Recent" or "9to1.Files.Favourites" or "9to1.Files.Refresh" or "9to1.Files.Search" => Available && _pendingMutation is null,
+        "9to1.Files.ToggleFavourite" => Available && _pendingMutation is null && _page is { IsTrash: false }
+            && _items.SelectedItem is HostedItemMetadata favouriteRow && _page.Items.Any(item => ReferenceEquals(item, favouriteRow)),
         "9to1.Files.Up" => Available && _pendingMutation is null && _page?.ParentID is not null,
         "9to1.Files.Back" => Available && _pendingMutation is null && _historyIndex > 0,
         "9to1.Files.Forward" => Available && _pendingMutation is null && _historyIndex + 1 < _history.Count,
@@ -403,6 +437,25 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         "9to1.Files.Preview.Close" => Available && _textPreview is not null,
         "9to1.Files.CreateFolder" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
             && _localRenameDraft is null && _page?.ParentID is not null && !string.IsNullOrWhiteSpace(_editName.Text),
+        "9to1.Files.CreateProject" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
+            && _localRenameDraft is null && _page?.ParentID is not null && !string.IsNullOrWhiteSpace(_editName.Text),
+        "9to1.Files.CreateTree" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
+            && _localRenameDraft is null && _page?.ParentID is not null && !string.IsNullOrWhiteSpace(_editName.Text),
+        "9to1.Files.CreateSmart" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
+            && _localRenameDraft is null && _page?.ParentID is not null && !string.IsNullOrWhiteSpace(_editName.Text),
+        "9to1.Files.CreateTimeline" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
+            && _localRenameDraft is null && _page?.ParentID is not null && !string.IsNullOrWhiteSpace(_editName.Text),
+        "9to1.Files.CreatePipeline" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
+            && _localRenameDraft is null && _page?.ParentID is not null && !string.IsNullOrWhiteSpace(_editName.Text),
+        "9to1.Files.CreateCatalogue" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
+            && _localRenameDraft is null && _page?.ParentID is not null && !string.IsNullOrWhiteSpace(_editName.Text),
+        "9to1.Files.CreateStash" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
+            && _localRenameDraft is null && _page?.ParentID is not null && !string.IsNullOrWhiteSpace(_editName.Text),
+        "9to1.Files.CreateMatrix" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
+            && _localRenameDraft is null && _page?.ParentID is not null && !string.IsNullOrWhiteSpace(_editName.Text),
+        "9to1.Files.CreateSheet" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
+            && _localRenameDraft is null && _page?.ParentID is not null && !string.IsNullOrWhiteSpace(_editName.Text),
+
         "9to1.Files.Rename" => Available && _pendingMutation is null && !string.IsNullOrWhiteSpace(_editName.Text)
             && _page is { } page && _items.SelectedItem is HostedItemMetadata row && _browser.CanRenameNativeSelection(page, row)
             && (_localRenameDraft is not { } rename || IsCurrentRenameDraft(rename)
@@ -411,6 +464,10 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             && _items.SelectedItem is HostedItemMetadata deleteRow && _browser.CanDeleteNativeSelection(deletePage, deleteRow),
         "9to1.Files.Restore" => Available && _pendingMutation is null && _page is { } restorePage
             && _items.SelectedItem is HostedItemMetadata restoreRow && _browser.CanRestoreNativeSelection(restorePage, restoreRow),
+        "9to1.Files.Duplicate" => Available && _pendingMutation is null && _page is { } copyPage
+            && _items.SelectedItem is HostedItemMetadata copyRow && _browser.CanCopyNativeSelection(copyPage, copyRow),
+        "9to1.Files.Purge" => Available && _pendingMutation is null && _page is { } purgePage
+            && _items.SelectedItem is HostedItemMetadata purgeRow && _browser.CanPurgeNativeSelection(purgePage, purgeRow),
         "9to1.Files.ChooseMove" => Available && _pendingMutation is null && _page is { } movePage
             && _items.SelectedItem is HostedItemMetadata moveRow && _browser.CanMoveNativeSelection(movePage, moveRow),
         "9to1.Files.Move" => Available && _pendingMutation is null && _moveSource is { } source
@@ -418,6 +475,8 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         "9to1.Files.CancelMove" => Available && _pendingMutation is null && _moveSource is not null,
         "9to1.Files.TechnicalDetails" => Available && _page is { } detailsPage
             && _items.SelectedItem is HostedItemMetadata detailsRow && detailsPage.Items.Any(item => ReferenceEquals(item, detailsRow)),
+        "9to1.Files.Properties" => Available && _page is { } propertiesPage
+            && _items.SelectedItem is HostedItemMetadata propertiesRow && propertiesPage.Items.Any(item => ReferenceEquals(item, propertiesRow)),
         "9to1.Files.Apply" => Available && _pendingMutation is { HasObservedOutcome: false } pending
             && (pending.Approval.IsAllowed || pending.Approval.State == HomePermissionRequestState.PendingApproval),
         "9to1.Files.CancelReview" => Available && _pendingMutation is { HasObservedOutcome: false },
@@ -519,6 +578,8 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             { await PreviewOriginalTextAsync(originalPage!, originalSelection!, linked.Token); return; }
             if (command == "9to1.Files.TechnicalDetails")
             { _detailsVisible = true; _showTechnicalDetails = !_showTechnicalDetails; return; }
+            if (command == "9to1.Files.Properties")
+            { _detailsVisible = true; _showTechnicalDetails = true; return; }
             if (command == "9to1.Files.ChooseMove")
             {
                 SetCutSource(new(originalPage!, originalSelection!, DateTimeOffset.UtcNow + CutLifetime));
@@ -535,18 +596,28 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
                 _status = "Review this move in Home, then choose Apply.";
                 return;
             }
-            if (command is "9to1.Files.CreateFolder" or "9to1.Files.Rename" or "9to1.Files.Delete" or "9to1.Files.Restore")
+            if (command == "9to1.Files.ToggleFavourite")
+            {
+                var selection = originalSelection!;
+                var favourite = !(_page!.FavouriteIds?.Contains(selection.Id.Value) ?? false);
+                await _browser.SetNativeFavouriteAsync(originalPage!, selection, _originalActor, favourite, linked.Token);
+                RequireRetainedPage();
+                completedMessage = favourite
+                    ? $"Added ‘{selection.Name}’ to favourites."
+                    : $"Removed ‘{selection.Name}’ from favourites.";
+            }
+            if (command is "9to1.Files.CreateFolder" or "9to1.Files.CreateProject" or "9to1.Files.CreateTree" or "9to1.Files.CreateSmart" or "9to1.Files.CreateTimeline" or "9to1.Files.CreatePipeline" or "9to1.Files.CreateCatalogue" or "9to1.Files.CreateStash" or "9to1.Files.CreateMatrix" or "9to1.Files.CreateSheet" or "9to1.Files.Rename" or "9to1.Files.Delete" or "9to1.Files.Restore" or "9to1.Files.Duplicate" or "9to1.Files.Purge")
             {
                 _pendingMutation = await _browser.PrepareNativeMutationAsync(originalPage!,
-                    command != "9to1.Files.CreateFolder" ? originalSelection : null, _originalActor,
-                    command["9to1.Files.".Length..],
-                    command is "9to1.Files.Delete" or "9to1.Files.Restore" ? originalSelection!.Name : originalName,
+                    command is "9to1.Files.CreateFolder" or "9to1.Files.CreateProject" or "9to1.Files.CreateTree" or "9to1.Files.CreateSmart" or "9to1.Files.CreateTimeline" or "9to1.Files.CreatePipeline" or "9to1.Files.CreateCatalogue" or "9to1.Files.CreateStash" or "9to1.Files.CreateMatrix" or "9to1.Files.CreateSheet" ? null : originalSelection, _originalActor,
+                    command == "9to1.Files.Duplicate" ? "Copy" : command == "9to1.Files.Purge" ? "Purge" : command["9to1.Files.".Length..],
+                    command is "9to1.Files.Delete" or "9to1.Files.Restore" or "9to1.Files.Purge" or "9to1.Files.Duplicate" ? originalSelection!.Name : originalName.Trim(),
                     OriginalAlive, _mutationSession, linked.Token);
                 RequireRetainedPage();
                 _status = _pendingMutation.Approval.IsAllowed ? "Ready to apply this change."
                     : _pendingMutation.Approval.State == HomePermissionRequestState.PendingApproval
                         ? "Review this change in Home, then choose Apply." : _pendingMutation.Approval.Message;
-                if (command != "9to1.Files.CreateFolder" || _presentCreateFolderReview is null) return;
+                if (command is not ("9to1.Files.CreateFolder" or "9to1.Files.CreateProject" or "9to1.Files.CreateTree" or "9to1.Files.CreateSmart" or "9to1.Files.CreateTimeline" or "9to1.Files.CreatePipeline" or "9to1.Files.CreateCatalogue" or "9to1.Files.CreateStash" or "9to1.Files.CreateMatrix" or "9to1.Files.CreateSheet" or "9to1.Files.Duplicate" or "9to1.Files.Purge") || _presentCreateFolderReview is null) return;
                 var originalMutation = _pendingMutation;
                 if (originalMutation.Approval.State == HomePermissionRequestState.PendingApproval)
                 {
@@ -587,7 +658,9 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
                     {
                         _browser.RetireNativeMutationReview(_pendingMutation!);
                         _pendingMutation = null;
-                        _status = "Folder was not created. Home did not grant this request.";
+                        _status = command == "9to1.Files.CreateFolder"
+                            ? "Folder was not created. Home did not grant this request."
+                            : "Change was not applied. Home did not grant this request.";
                     }
                     return;
                 }
@@ -638,6 +711,8 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             }
             else if (command == "9to1.Files.Home") { destination = (null, "Files", false); appendHistory = true; _query = ""; _search.Text = ""; RequireRetainedPage(); }
             else if (command == "9to1.Files.Trash") { destination = (null, "Trash", true); appendHistory = true; _query = ""; _search.Text = ""; RequireRetainedPage(); }
+            else if (command == "9to1.Files.Recent") { destination = (FilesNativeBrowserService.RecentFolderId, "Recent", false); appendHistory = true; _query = ""; _search.Text = ""; RequireRetainedPage(); }
+            else if (command == "9to1.Files.Favourites") { destination = (FilesNativeBrowserService.FavouritesFolderId, "Favourites", false); appendHistory = true; _query = ""; _search.Text = ""; RequireRetainedPage(); }
             else if (command == "9to1.Files.Back") { index--; destination = _history[index]; _query = ""; _search.Text = ""; RequireRetainedPage(); }
             else if (command == "9to1.Files.Forward") { index++; destination = _history[index]; _query = ""; _search.Text = ""; RequireRetainedPage(); }
             else if (command == "9to1.Files.Search") _query = originalSearch;
@@ -708,7 +783,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         {
             RequireOriginalAlive(linked.Token);
             if (!ReferenceEquals(_page, originalPage) || _historyIndex != originalHistoryIndex ||
-                (command is "9to1.Files.Open" or "9to1.Files.OpenStacks" or "9to1.Files.Preview" or "9to1.Files.Rename" or "9to1.Files.Delete" or "9to1.Files.Restore" or "9to1.Files.ChooseMove" or "9to1.Files.TechnicalDetails")
+                (command is "9to1.Files.Open" or "9to1.Files.OpenStacks" or "9to1.Files.Preview" or "9to1.Files.Rename" or "9to1.Files.Delete" or "9to1.Files.Restore" or "9to1.Files.Duplicate" or "9to1.Files.Purge" or "9to1.Files.ChooseMove" or "9to1.Files.TechnicalDetails")
                     && _items.SelectedItem as HostedItemMetadata != originalSelection)
                 throw new InvalidOperationException("The original Files selection changed before navigation.");
             if (command == "9to1.Files.Rename" && (!ReferenceEquals(_localRenameDraft, originalRename) ||
@@ -782,15 +857,47 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         { _history.Clear(); _history.Add((null, "Files", false)); _historyIndex = 0; }
         Changed();
     }
+    private bool _sortTouched;
+    private bool _suppressSortTouch;
+
     private void ApplyDisplayedNameSort()
     {
         RequireOriginalAlive(CancellationToken.None);
         if (_page is null) return;
         // Reorder retained metadata objects, never replace canonical identities or fetch a new page.
         var selected = _items.SelectedItem as HostedItemMetadata;
-        var ordered = _sort.SelectedIndex == 1
-            ? _page.Items.OrderByDescending(item => item.Name, StringComparer.CurrentCultureIgnoreCase)
-            : _page.Items.OrderBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase);
+        // Recent is a recency projection: until the user explicitly picks a sort, keep
+        // genuine newest-first order (the service already applied it) instead of the
+        // folder-list name default flattening it away.
+        if (!_sortTouched && _page.PageKind == "Recent")
+        {
+            _suppressSortTouch = true;
+            try { if (_sort.SelectedIndex != 2) _sort.SelectedIndex = 2; }
+            finally { _suppressSortTouch = false; }
+            _items.ItemsSource = _page.Items.OrderByDescending(item => item.ModifiedAt)
+                .ThenBy(item => item.Name, StringComparer.Ordinal)
+                .ThenBy(item => item.Id.Value).ToArray();
+            RetireUnrepresentedDetailsRows();
+            RequireOriginalAlive(CancellationToken.None);
+            _items.SelectedItem = selected is not null && _page.Items.Any(item => ReferenceEquals(item, selected))
+                ? selected : null;
+            RequireOriginalAlive(CancellationToken.None);
+            return;
+        }
+        // Folders first for every key; identity is never changed by presentation order.
+        var ordered = _sort.SelectedIndex switch
+        {
+            1 => _page.Items.OrderByDescending(item => item.Name, StringComparer.CurrentCultureIgnoreCase),
+            2 => _page.Items.OrderByDescending(item => item.Kind == HostedItemKind.Folder)
+                .ThenByDescending(item => item.ModifiedAt),
+            3 => _page.Items.OrderByDescending(item => item.Kind == HostedItemKind.Folder)
+                .ThenBy(item => item.ModifiedAt),
+            4 => _page.Items.OrderByDescending(item => item.Kind == HostedItemKind.Folder)
+                .ThenByDescending(item => item.SizeBytes ?? -1),
+            5 => _page.Items.OrderByDescending(item => item.Kind == HostedItemKind.Folder)
+                .ThenBy(item => item.SizeBytes ?? long.MaxValue),
+            _ => _page.Items.OrderBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase)
+        };
         _items.ItemsSource = ordered.ThenBy(item => item.Name, StringComparer.Ordinal)
             .ThenBy(item => item.Id.Value).ToArray();
         RetireUnrepresentedDetailsRows();
@@ -974,12 +1081,13 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
     }
     private static readonly string[][] RowContextMenuCommands = [["Open", "9to1.Files.Open"], ["Open in Stacks", "9to1.Files.OpenStacks"], ["Preview", "9to1.Files.Preview"],
         ["Rename", "9to1.Files.Rename"], ["Cut", "9to1.Files.ChooseMove"], ["Move to Trash", "9to1.Files.Delete"], ["Restore", "9to1.Files.Restore"],
-        ["Manage access", "9to1.Files.Share.Get"], ["Technical details", "9to1.Files.TechnicalDetails"]];
+        ["Duplicate", "9to1.Files.Duplicate"], ["Delete permanently", "9to1.Files.Purge"], ["Favourite", "9to1.Files.ToggleFavourite"],
+        ["Manage access", "9to1.Files.Share.Get"], ["Properties", "9to1.Files.Properties"], ["Technical details", "9to1.Files.TechnicalDetails"]];
     private ContextMenu BuildRowContextMenu(Control container)
     {
         var context = new ContextMenu
         {
-            Width = 270, Padding = new Avalonia.Thickness(8), CornerRadius = new Avalonia.CornerRadius(14)
+            Width = 310, Padding = new Avalonia.Thickness(8), CornerRadius = new Avalonia.CornerRadius(14)
         };
         var caption = new TextBlock
         {

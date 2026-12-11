@@ -91,6 +91,70 @@ public sealed partial class NativeFilesWorkspaceService
             cancellationToken, includeStacks: includeStacks).ConfigureAwait(false);
     }
 
+    /// <summary>Backfills canonical app folders that a later build added to the known set into an
+    /// already-configured workspace: existing workspaces keep working, and a newly registered app
+    /// gains its folder without re-running setup. Idempotent; an already-complete workspace is
+    /// returned unchanged and nothing is written. Existing content is never cleared or moved.</summary>
+    public async Task<NativeFilesWorkspace?> EnsureKnownAppFoldersAsync(CancellationToken cancellationToken = default)
+    {
+        await _setupGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var workspace = await GetConfiguredAsync(cancellationToken).ConfigureAwait(false);
+            if (workspace is null) return null;
+            var missing = LocalWorkspaceFolders.KnownAppFolders
+                .Where(known => !workspace.Configuration.AppFolders.ContainsKey(known.AppId)).ToArray();
+            if (missing.Length == 0) return workspace;
+            var actor = workspace.Actor;
+            if (!Guid.TryParse(actor.ProfileId, out var profile))
+                throw new UnauthorizedAccessException("The local profile identity is unavailable.");
+            string appsDirectory;
+            var anyExisting = workspace.Configuration.AppFolders.Keys.FirstOrDefault();
+            if (anyExisting is not null
+                && (await workspace.Directories.ResolveProfileAsync(profile, anyExisting, cancellationToken).ConfigureAwait(false)) is { IsSuccess: true, Value: { } binding }
+                && Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(
+                    Path.GetFullPath(binding.DirectoryPath))) is { } parent)
+                appsDirectory = parent;
+            else
+                appsDirectory = LocalWorkspaceFolders.Provision(workspace.Configuration.RootDirectory,
+                    includeStacks: workspace.Configuration.AppFolders.ContainsKey("stacks") || missing.Any(m => m.AppId == "stacks"))
+                    .AppFoldersDirectory;
+            // Refuse before changing anything when a target path is occupied by a file.
+            foreach (var known in missing)
+            {
+                var physical = Path.Combine(appsDirectory, known.FolderName);
+                if (File.Exists(physical))
+                    throw new InvalidOperationException($"{physical} is a file, not a folder. Move that file; nothing was changed.");
+            }
+            var folders = new Dictionary<string, HostedItemId>(workspace.Configuration.AppFolders, StringComparer.Ordinal);
+            foreach (var (appId, name) in missing)
+            {
+                if (await profiles.GetCurrentAsync(cancellationToken).ConfigureAwait(false) != actor)
+                    throw new UnauthorizedAccessException("Home profile changed during Files folder backfill.");
+                var physical = Path.Combine(appsDirectory, name);
+                if (!Directory.Exists(physical)) Directory.CreateDirectory(physical);
+                RequireDirectDirectory(physical);
+                if (!OperatingSystem.IsWindows())
+                    File.SetUnixFileMode(physical, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                var now = DateTimeOffset.UtcNow;
+                var id = HostedItemId.New();
+                var operation = new FilesOperation(new(Guid.NewGuid()), actor.ActorId, id, null, null, "CreateFolder", null, null,
+                    FilesOperationState.Pending, now, now, null, null);
+                var created = await workspace.Provider.MutateAsync(operation, name, cancellationToken).ConfigureAwait(false);
+                if (!created.IsSuccess) throw new InvalidOperationException(created.Error!.Message);
+                var registered = await workspace.Directories.RegisterProfileAsync(profile, id, appId, physical, cancellationToken).ConfigureAwait(false);
+                if (!registered.IsSuccess) throw new UnauthorizedAccessException(registered.Error!.Message);
+                folders.Add(appId, id);
+            }
+            var record = await ReadConfigurationRecordAsync(actor.ProfileId, cancellationToken).ConfigureAwait(false)
+                ?? throw new InvalidDataException("Files workspace configuration is unavailable; backfilled folders were preserved for recovery.");
+            var updated = workspace.Configuration with { AppFolders = folders };
+            await WriteConfigurationRecordAsync(actor, updated, record.Record.Revision, cancellationToken).ConfigureAwait(false);
+            return await GetConfiguredAsync(cancellationToken).ConfigureAwait(false) ?? workspace;
+        }
+        finally { _setupGate.Release(); }
+    }
+
     /// <summary>Points the profile's existing Files workspace at the folder the owner chose, or at the one
     /// the app found by itself. The store identity in the folder's own metadata must match the recorded
     /// store, so a different or unrelated folder can never be adopted as if it were the user's data.</summary>

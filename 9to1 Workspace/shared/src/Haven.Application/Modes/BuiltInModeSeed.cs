@@ -237,6 +237,20 @@ public sealed class BuiltInModeSeed
             HavenMode.Studio, "[\"Games\"]", "[]", "[]", "[]", "Support the user's own game development with explanations and attributable assistance. Opening a project does not execute its code.",
             ModeSource.BuiltIn, ModeInstallState.BuiltIn, "Haven", "1.0.0", "[\"developer\",\"creative\"]",
             DateTimeOffset.MinValue, DateTimeOffset.MinValue)
+        { InvocationOperability = new(AppOperabilityClassification.OrdinaryApplication, AppOperabilityPath.TypedApi) },
+        new ModeDefinition(
+            Guid.Parse("a0000000-0000-0000-0000-000000000032"),
+            "flow", "Flow", "Continuous documents and connected sources", "link",
+            HavenMode.Chat, "[\"Flow\"]", "[]", "[]", "[]", "Act as 9to1 Flow. Compose owned content and authorised source sections into one continuous document, preserve original owners and identities, and never flatten a referenced source into a disconnected copy.",
+            ModeSource.BuiltIn, ModeInstallState.BuiltIn, "Haven", "1.0.0", "[\"productivity\",\"documents\"]",
+            DateTimeOffset.MinValue, DateTimeOffset.MinValue)
+        { InvocationOperability = new(AppOperabilityClassification.OrdinaryApplication, AppOperabilityPath.TypedApi) },
+        new ModeDefinition(
+            Guid.Parse("a0000000-0000-0000-0000-000000000033"),
+            "cards", "Decks", "Cards and personal review", "layers",
+            HavenMode.Chat, "[\"Decks\"]", "[]", "[]", "[]", "Act as 9to1 Decks. Preserve stable card, set and review identities and scheduled-review semantics; report unavailable study links truthfully instead of inventing progress.",
+            ModeSource.BuiltIn, ModeInstallState.BuiltIn, "Haven", "1.0.0", "[\"productivity\",\"study\"]",
+            DateTimeOffset.MinValue, DateTimeOffset.MinValue)
         { InvocationOperability = new(AppOperabilityClassification.OrdinaryApplication, AppOperabilityPath.TypedApi) }
     ];
 }

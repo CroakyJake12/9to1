@@ -50,6 +50,11 @@
     <ProjectReference Include="../../../Files/NativeUI/HavenOS.Files.NativeUI.csproj" />
     <ProjectReference Include="../../../Canvas/NativeUI/HavenOS.Canvas.NativeUI.csproj" />
     <ProjectReference Include="../../../Flow/NativeUI/HavenOS.Flow.NativeUI.csproj" />
+    <!-- Decks/Cards domain, CUI workspace and Home bridge: registration contract with lane 07
+         (seed modes flow/cards, NativeAppContentRegistrations.Build flow/cards slots). -->
+    <ProjectReference Include="../../../Cards/HavenOS.Cards.csproj" />
+    <ProjectReference Include="../../../Cards/CUI/HavenOS.Cards.CUI.csproj" />
+    <ProjectReference Include="../../../Cards/HomeIntegration/HavenOS.Cards.HomeIntegration.csproj" />
     <!-- The standalone rich Boards document renderer is shared with the native Home-hosted
          read-only Files view. The embedding project is cross-platform and owns the source once. -->
     <ProjectReference Include="../../../Boards/app/CakeOS.Apps.Boards.Embedding.csproj" />

@@ -43,7 +43,8 @@ public sealed partial class DurableDriveProvider : IFilesProvider, IFilesOwningA
         _subscribers = Subscriptions.GetOrAdd(Path.GetFullPath(statePath), static _ => new());
         Location = new(locationId, "9to1 Drive", FilesLocationKind.Drive,
             FilesProviderCapabilities.Read | FilesProviderCapabilities.Write | FilesProviderCapabilities.Rename |
-            FilesProviderCapabilities.Move | FilesProviderCapabilities.Trash | FilesProviderCapabilities.Search |
+            FilesProviderCapabilities.Move | FilesProviderCapabilities.Copy | FilesProviderCapabilities.Trash |
+            FilesProviderCapabilities.PermanentDelete | FilesProviderCapabilities.Search |
             FilesProviderCapabilities.ChangeFeed | FilesProviderCapabilities.Sharing, "9to1.drive");
         _store = new(statePath, 1, () => new State([], [], [])
         {
@@ -67,7 +68,11 @@ public sealed partial class DurableDriveProvider : IFilesProvider, IFilesOwningA
         int offset = ParseOffset(pageToken);
         int limit = query?.Limit ?? 100;
         if (limit is < 1 or > 500) throw new ArgumentOutOfRangeException(nameof(query));
-        var items = state.Items.Where(item => IsVisible(state, item) && item.Metadata.ParentId == parentId &&
+        var scopeId = query?.ParentId ?? parentId;
+        var items = state.Items.Where(item => IsVisible(state, item) &&
+            (query is null || !query.Recursive
+                ? item.Metadata.ParentId == parentId
+                : IsInScope(state, item, scopeId)) &&
             (query is null || item.Metadata.Name.Contains(query.Text, StringComparison.OrdinalIgnoreCase)))
             .Select(item => ProjectSharingMetadata(state, item.Metadata)).OrderBy(item => item.Name, StringComparer.OrdinalIgnoreCase).ThenBy(item => item.Id.Value).ToArray();
         if (offset > items.Length) throw new ArgumentException("Invalid page token.", nameof(pageToken));
@@ -113,13 +118,16 @@ public sealed partial class DurableDriveProvider : IFilesProvider, IFilesOwningA
         if (originalStoreId == Guid.Empty || string.IsNullOrWhiteSpace(originalStoreRevision)
             || operation.State != FilesOperationState.Pending || operation.Id.Value == Guid.Empty
             || operation.ItemId.Value == Guid.Empty || operation.ActorId != _owner || originalAuthority.ActorId != _owner
-            || operation.Operation is not ("CreateFolder" or "Rename" or "Move" or "Delete" or "Restore") || parents.Length > 2
+            || operation.Operation is not ("CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" or "Move" or "Delete" or "Restore" or "Copy" or "Purge") || parents.Length > 2
             || parents.Any(parent => parent is null || parent.ItemId.Value == Guid.Empty || parent.ExpectedRevision is null)
             || parents.Select(parent => parent.ItemId).Distinct().Count() != parents.Length
-            || operation.Operation == "CreateFolder" && (operation.BaseRevisionId is not null
+            || operation.Operation is "CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" && (operation.BaseRevisionId is not null
                 || operation.DestinationParentId is not { } destination || parents.Length != 1 || parents[0].ItemId != destination)
-            || operation.Operation != "CreateFolder" && operation.BaseRevisionId is null
-            || operation.Operation is "Delete" or "Restore" or "Move" && newName is not null
+            || operation.Operation is not ("CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet") && operation.BaseRevisionId is null
+            || operation.Operation is "Delete" or "Restore" or "Move" or "Purge" && newName is not null
+            || operation.Operation == "Copy" && (operation.DestinationParentId is not { } copyDestination
+                || parents.Length != 1 || parents[0].ItemId != copyDestination)
+            || operation.Operation == "Purge" && parents.Length != 0
             || operation.Operation != "Move" && parents.Length > 1
             || operation.Operation == "Move" && (operation.DestinationParentId is not { } moveDestination
                 || !parents.Any(parent => parent.ItemId == moveDestination)
@@ -181,24 +189,26 @@ public sealed partial class DurableDriveProvider : IFilesProvider, IFilesOwningA
             if (sharedAccess is null && operation.ActorId != _owner)
             { result = Fail<FilesOperation>(FilesErrorCode.PermissionDenied, "Caller does not own this Drive.", operation.Operation, operation.ItemId); return state; }
             var existing = state.Items.FirstOrDefault(item => item.Metadata.Id == operation.ItemId);
-            bool create = operation.Operation == "CreateFolder";
+            bool create = operation.Operation is "CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet";
             if ((!create && existing is null) || (create && existing is not null))
             { result = Fail<FilesOperation>(FilesErrorCode.ItemNotFound, "Invalid target identity.", operation.Operation, operation.ItemId); return state; }
-            if (!create && !IsVisible(state, existing!) && operation.Operation != "Restore")
+            if (!create && !IsVisible(state, existing!) && operation.Operation is not ("Restore" or "Purge"))
             { result = Fail<FilesOperation>(FilesErrorCode.ItemNotFound, "Item is in Trash.", operation.Operation, operation.ItemId); return state; }
             if (operation.Operation == "Restore" && !existing!.Deleted)
             { result = Fail<FilesOperation>(FilesErrorCode.InvalidState, "Only a deleted item can be restored.", operation.Operation, operation.ItemId); return state; }
+            if (operation.Operation == "Purge" && !existing!.Deleted)
+            { result = Fail<FilesOperation>(FilesErrorCode.InvalidState, "Only a trashed item can be permanently deleted.", operation.Operation, operation.ItemId); return state; }
             if (!create && operation.BaseRevisionId != existing!.Metadata.CurrentRevisionId)
             { result = Fail<FilesOperation>(FilesErrorCode.RevisionConflict, "The item changed; refresh before retrying.", operation.Operation, operation.ItemId); return state; }
             if (operation.Operation == "Move" && operation.SourceParentId != existing!.Metadata.ParentId)
             { result = Fail<FilesOperation>(FilesErrorCode.RevisionConflict, "The original source folder changed; refresh before moving.", operation.Operation, operation.ItemId); return state; }
             if (operation.Operation == "Move" && operation.DestinationParentId == existing!.Metadata.ParentId)
             { result = Fail<FilesOperation>(FilesErrorCode.InvalidState, "The item is already in this folder.", operation.Operation, operation.ItemId); return state; }
-            var name = create || operation.Operation == "Rename" ? newName : existing!.Metadata.Name;
+            var name = create || operation.Operation is "Rename" or "Copy" ? newName : existing!.Metadata.Name;
             if (string.IsNullOrWhiteSpace(name) || name is "." or ".." || name.IndexOfAny(['/', '\\', '\0']) >= 0)
             { result = Fail<FilesOperation>(FilesErrorCode.InvalidName, "Name must be a single non-empty path component.", operation.Operation, operation.ItemId); return state; }
-            var parent = create || operation.Operation == "Move" ? operation.DestinationParentId : existing!.Metadata.ParentId;
-            if (parent is { } parentId)
+            var parent = create || operation.Operation is "Move" or "Copy" ? operation.DestinationParentId : existing!.Metadata.ParentId;
+            if (parent is { } parentId && operation.Operation != "Purge")
             {
                 var destination = state.Items.FirstOrDefault(item => item.Metadata.Id == parentId);
                 if (destination is null || !IsVisible(state, destination) || destination.Metadata.Kind != HostedItemKind.Folder)
@@ -230,9 +240,26 @@ public sealed partial class DurableDriveProvider : IFilesProvider, IFilesOwningA
                 if (permissionChanges && operation.PermissionInheritancePolicy is FilesPermissionInheritancePolicy.PreserveExplicitGrants)
                     inheritedSharesToPreserve = InheritedSharesToPreserve(state, operation.ItemId, parent, DateTimeOffset.UtcNow);
             }
-            if (operation.Operation is not ("CreateFolder" or "Rename" or "Move" or "Delete" or "Restore"))
+            if (operation.Operation is not ("CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" or "Move" or "Delete" or "Restore" or "Copy" or "Purge"))
             { result = FilesProviderCapabilityExtensions.Unsupported<FilesOperation>(Location, operation.Operation); return state; }
-            if (operation.Operation != "Delete" && state.Items.Any(item => !item.Deleted && item.Metadata.Id != operation.ItemId && item.Metadata.ParentId == parent && item.Metadata.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+            bool NameTaken(string candidate) => state.Items.Any(item => !item.Deleted && item.Metadata.Id != operation.ItemId && item.Metadata.ParentId == parent && item.Metadata.Name.Equals(candidate, StringComparison.OrdinalIgnoreCase));
+            if (operation.Operation == "Copy")
+            {
+                // Keep-both is the copy collision policy: uniquify inside this transaction
+                // (the source itself counts as taken) so a race after review can never
+                // silently overwrite an existing item.
+                bool Taken(string candidate) => state.Items.Any(item => !item.Deleted && item.Metadata.ParentId == parent && item.Metadata.Name.Equals(candidate, StringComparison.OrdinalIgnoreCase));
+                var dot = name!.LastIndexOf('.');
+                var (stem, extension) = dot > 0 && !name.Contains(' ') ? (name[..dot], name[dot..]) : (name, string.Empty);
+                var attempt = 0;
+                while (Taken(name))
+                {
+                    attempt++;
+                    name = attempt == 1 ? $"{stem} (copy){extension}" : $"{stem} (copy {attempt}){extension}";
+                    if (attempt > 1000) break;
+                }
+            }
+            if (operation.Operation is not ("Delete" or "Purge") && NameTaken(name!))
             { result = Fail<FilesOperation>(FilesErrorCode.NameConflict, "Destination already contains this name.", operation.Operation, operation.ItemId); return state; }
             var now = DateTimeOffset.UtcNow;
             var revision = new FilesRevisionId(Guid.NewGuid());
@@ -242,6 +269,70 @@ public sealed partial class DurableDriveProvider : IFilesProvider, IFilesOwningA
                 shares = [.. state.Shares, .. inheritedSharesToPreserve.Select(grant => new FilesEmailShare(
                     grant.Share with { Id = new FilesShareId(Guid.NewGuid()), ItemId = operation.ItemId,
                         CreatedAt = now, IsRevoked = false }, grant.RecipientEmail, _owner))];
+            }
+            if (operation.Operation == "Copy")
+            {
+                // Independent copy: new identities and revisions for the item and its live
+                // descendants; shares are not copied; trashed descendants stay behind.
+                var subtree = SubtreeIds(state, operation.ItemId);
+                var sources = subtree.Select(id => state.Items.First(item => item.Metadata.Id == id))
+                    .Where(item => !item.Deleted && IsVisible(state, item))
+                    .OrderBy(item => item.Metadata.ParentId is null ? 0 : 1).ToArray();
+                var idMap = sources.ToDictionary(item => item.Metadata.Id, _ => new HostedItemId(Guid.NewGuid()));
+                var copied = new List<Entry>();
+                var copyEvents = new List<FilesChangeEvent>();
+                FilesRevisionId? rootRevision = null;
+                foreach (var source in sources)
+                {
+                    var copyRevision = new FilesRevisionId(Guid.NewGuid());
+                    if (source.Metadata.Id == operation.ItemId) rootRevision = copyRevision;
+                    var copyParent = source.Metadata.Id == operation.ItemId ? parent
+                        : source.Metadata.ParentId is { } oldParent && idMap.TryGetValue(oldParent, out var mapped) ? (HostedItemId?)mapped : null;
+                    var copyMetadata = source.Metadata with
+                    {
+                        Id = idMap[source.Metadata.Id], ParentId = copyParent,
+                        Name = source.Metadata.Id == operation.ItemId ? name! : source.Metadata.Name,
+                        CurrentRevisionId = copyRevision, CreatedAt = now, ModifiedAt = now, IsShared = false
+                    };
+                    copied.Add(new Entry(copyMetadata));
+                    copyEvents.Add(new FilesChangeEvent(Guid.NewGuid().ToString("N"),
+                        new(state.Events.Count + copyEvents.Count + 1), operation.Id, copyMetadata.Id, operation.ActorId,
+                        operation.Operation, source.Metadata.CurrentRevisionId, copyRevision, now, copyMetadata));
+                }
+                var copyCommitted = operation with
+                {
+                    State = FilesOperationState.Committed, ResultRevisionId = rootRevision, UpdatedAt = now,
+                    Payload = (operation.Payload ?? new FilesOperationPayload()) with { NewName = name },
+                    Sequence = state.Events.Count + 1
+                };
+                result = FilesResult<FilesOperation>.Success(copyCommitted);
+                return state with
+                {
+                    Items = [.. state.Items, .. copied], Shares = shares,
+                    Operations = [.. state.Operations, copyCommitted], Events = [.. state.Events, .. copyEvents]
+                };
+            }
+            if (operation.Operation == "Purge")
+            {
+                // Permanent deletion removes the trashed entry, its whole retained subtree
+                // and every direct grant on those items. Revision records are retained as
+                // orphaned history metadata; no live item can reach them.
+                var removed = SubtreeIds(state, operation.ItemId);
+                var purgeCommitted = operation with
+                {
+                    State = FilesOperationState.Committed, ResultRevisionId = revision, UpdatedAt = now,
+                    Payload = (operation.Payload ?? new FilesOperationPayload()) with { NewName = newName },
+                    Sequence = state.Events.Count + 1
+                };
+                var purgeChange = new FilesChangeEvent(Guid.NewGuid().ToString("N"), new(state.Events.Count + 1),
+                    operation.Id, operation.ItemId, operation.ActorId, operation.Operation, operation.BaseRevisionId, revision, now, existing!.Metadata);
+                result = FilesResult<FilesOperation>.Success(purgeCommitted);
+                return state with
+                {
+                    Items = state.Items.Where(item => !removed.Contains(item.Metadata.Id)).ToArray(),
+                    Shares = state.Shares.Where(share => !removed.Contains(share.Share.ItemId)).ToArray(),
+                    Operations = [.. state.Operations, purgeCommitted], Events = [.. state.Events, purgeChange]
+                };
             }
             var metadata = create ? new HostedItemMetadata(operation.ItemId, Location.Id, parent, name!, HostedItemKind.Folder, null, _owner, "personal", null, now, now, revision, SyncAvailability.Synced, false, null) :
                 existing!.Metadata with { Name = name!, ParentId = parent, CurrentRevisionId = revision, ModifiedAt = now, IsShared = false };
@@ -299,6 +390,35 @@ public sealed partial class DurableDriveProvider : IFilesProvider, IFilesOwningA
             }
         }
         finally { _subscribers.TryRemove(id, out _); }
+    }
+
+    // Recursive-search scope: an item is in scope when its ancestry passes through the
+    // scope folder (or anywhere when the scope is the root). Cycle-safe.
+    private static bool IsInScope(State state, Entry entry, HostedItemId? scopeId)
+    {
+        if (scopeId is null) return true;
+        var seen = new HashSet<HostedItemId>();
+        Entry? cursor = entry;
+        while (cursor is not null && seen.Add(cursor.Metadata.Id))
+        {
+            if (cursor.Metadata.ParentId == scopeId) return true;
+            cursor = cursor.Metadata.ParentId is { } parent
+                ? state.Items.FirstOrDefault(item => item.Metadata.Id == parent) : null;
+        }
+        return false;
+    }
+
+    // The item itself plus every entry below it, cycle-safe. Trashed subtrees included
+    // so permanent deletion removes the whole retained tree.
+    private static HashSet<HostedItemId> SubtreeIds(State state, HostedItemId rootId)
+    {
+        var ids = new HashSet<HostedItemId> { rootId };
+        var frontier = new Queue<HostedItemId>();
+        frontier.Enqueue(rootId);
+        while (frontier.TryDequeue(out var current))
+            foreach (var child in state.Items.Where(item => item.Metadata.ParentId == current))
+                if (ids.Add(child.Metadata.Id)) frontier.Enqueue(child.Metadata.Id);
+        return ids;
     }
 
     private static bool IsVisible(State state, Entry entry)

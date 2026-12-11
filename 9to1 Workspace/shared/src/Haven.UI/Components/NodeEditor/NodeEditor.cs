@@ -564,9 +564,9 @@ public sealed class NodeEditor : HavenElement, INodeEditorGraphApi, IHavenDrawCo
         context.Add(new HavenFillRoundedRectCommand(new HavenRect(rect.X, rect.Y, rect.Width, Math.Max(3, 4 * Zoom)),
             new HavenTokenBrush(CategoryMaterialToken(node.Category)), 4, opacity));
         context.Add(new HavenStrokeRoundedRectCommand(rect, borderPen, 10, opacity));
-        context.Add(new HavenTextCommand(new HavenRect(rect.X + 14, rect.Y + 10, Math.Max(20, rect.Width - 28), 18), new HavenTextLayout(node.Category.ToUpperInvariant(), "Segoe UI", Math.Max(9, 10 * Zoom), 600, Math.Max(20, rect.Width - 28)), new HavenTokenBrush("TextSecondary"), opacity));
-        context.Add(new HavenTextCommand(new HavenRect(rect.X + 14, rect.Y + 30, Math.Max(20, rect.Width - 28), 24), new HavenTextLayout(node.Title, "Segoe UI", Math.Max(11, 15 * Zoom), 650, Math.Max(20, rect.Width - 28)), new HavenTokenBrush("TextPrimary"), opacity));
-        if (!string.IsNullOrWhiteSpace(node.Subtitle)) context.Add(new HavenTextCommand(new HavenRect(rect.X + 14, rect.Y + 54, Math.Max(20, rect.Width - 28), 20), new HavenTextLayout(node.Subtitle, "Segoe UI", Math.Max(9, 11 * Zoom), 400, Math.Max(20, rect.Width - 28)), new HavenTokenBrush("TextSecondary"), opacity));
+        context.Add(new HavenTextCommand(new HavenRect(rect.X + 14, rect.Y + 10, Math.Max(20, rect.Width - 28), 18), new HavenTextLayout(node.Category.ToUpperInvariant(), "Montserrat", Math.Max(9, 10 * Zoom), 600, Math.Max(20, rect.Width - 28)), new HavenTokenBrush("TextSecondary"), opacity));
+        context.Add(new HavenTextCommand(new HavenRect(rect.X + 14, rect.Y + 30, Math.Max(20, rect.Width - 28), 24), new HavenTextLayout(node.Title, "Montserrat", Math.Max(11, 15 * Zoom), 650, Math.Max(20, rect.Width - 28)), new HavenTokenBrush("TextPrimary"), opacity));
+        if (!string.IsNullOrWhiteSpace(node.Subtitle)) context.Add(new HavenTextCommand(new HavenRect(rect.X + 14, rect.Y + 54, Math.Max(20, rect.Width - 28), 20), new HavenTextLayout(node.Subtitle, "Montserrat", Math.Max(9, 11 * Zoom), 400, Math.Max(20, rect.Width - 28)), new HavenTokenBrush("TextSecondary"), opacity));
         foreach (var port in node.Ports)
         {
             var point = PortScreenPoint(node, port); var radius = Math.Max(3, PortRadius * Math.Sqrt(Zoom));

@@ -10,7 +10,9 @@ public sealed record FilesNativeBrowserCursor(Guid StoreID, string StoreRevision
 
 public sealed record FilesNativeBrowserPage(Guid StoreID, string StoreRevision, Guid? ParentID,
     IReadOnlyList<HostedItemMetadata> Items, FilesNativeBrowserCursor? Next, bool IsTrash = false,
-    string FolderTitle = "Files");
+    string FolderTitle = "Files", string PageKind = "Folder",
+    IReadOnlyList<Guid>? FavouriteIds = null, FilesOrganisation? Organisation = null,
+    IReadOnlyDictionary<string, string>? ItemSections = null);
 
 /// <summary>Canonical metadata navigation bound to the actor captured at the original host click.
 /// Cursor revisions pin the real Files state, rather than inferring stability from names or timestamps.</summary>
@@ -18,6 +20,11 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
     IAuthenticatedResourceActorSource actors, ResourceAuthorizationService resources,
     ICompatibilityPackageContentSource packages)
 {
+    /// <summary>Synthetic navigation identities for the personal Recent/Favourites places.
+    /// They are never item identities; ListAsync branches on them before folder validation.</summary>
+    public static readonly Guid RecentFolderId = Guid.Parse("f17e5a01-0000-4000-8000-000000000001");
+    public static readonly Guid FavouritesFolderId = Guid.Parse("f17e5a01-0000-4000-8000-000000000002");
+
     private sealed record OriginalPage(NativeFilesWorkspace Workspace, AuthenticatedResourceActor Actor);
     private readonly ConditionalWeakTable<FilesNativeBrowserPage, OriginalPage> _originalPages = new();
     private readonly FilesOriginalChildFolderReadSource? _originalFolders;
@@ -83,8 +90,10 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
         if (cursor is not null && (cursor.OriginalActor != originalActor || cursor.StoreID != before.StoreId ||
             cursor.StoreRevision != before.Revision || cursor.ParentID != parentID || cursor.Search != search || cursor.IsTrash != isTrash))
             throw new InvalidOperationException("This Files page changed. Refresh before continuing.");
-        var folderTitle = isTrash ? "Trash" : "Files";
-        if (parentID is { } parent)
+        var isRecent = parentID == RecentFolderId;
+        var isFavourites = parentID == FavouritesFolderId;
+        var folderTitle = isTrash ? "Trash" : isRecent ? "Recent" : isFavourites ? "Favourites" : "Files";
+        if (parentID is { } parent && !isRecent && !isFavourites)
         {
             var result = await workspace.Provider.GetAsync(new(parent), token).ConfigureAwait(false);
             if (!result.IsSuccess || result.Value!.Kind != HostedItemKind.Folder)
@@ -99,18 +108,111 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
                 search, cursor?.Offset, 100, token).ConfigureAwait(false);
             page = new(trash.Items.Select(entry => entry.Metadata).ToArray(), trash.NextPageToken);
         }
+        else if (isRecent || isFavourites)
+        {
+            var all = await TraverseAllItemsAsync(workspace, token).ConfigureAwait(false);
+            IEnumerable<HostedItemMetadata> scoped = all;
+            if (search.Length > 0)
+                scoped = scoped.Where(item => item.Name.Contains(search, StringComparison.OrdinalIgnoreCase));
+            if (isRecent)
+                scoped = scoped.OrderByDescending(item => item.ModifiedAt).ThenBy(item => item.Name, StringComparer.OrdinalIgnoreCase);
+            else
+            {
+                var favourites = (await PresentationStoreFor(workspace).ListFavouriteIdsAsync(token).ConfigureAwait(false))
+                    .Select(id => id.Value).ToHashSet();
+                scoped = scoped.Where(item => favourites.Contains(item.Id.Value))
+                    .OrderBy(item => item.Name, StringComparer.OrdinalIgnoreCase);
+            }
+            page = new(scoped.Take(100).ToArray(), null);
+        }
         else page = await workspace.Provider.ListAsync(parentID is { } id ? new HostedItemId(id) : null,
-            new FilesSearchQuery(search, Limit: 100), cursor?.Offset, token).ConfigureAwait(false);
+            // A typed search scopes to this folder and below; an empty query is the folder listing itself.
+            new FilesSearchQuery(search, Limit: 100, Recursive: search.Length > 0), cursor?.Offset, token).ConfigureAwait(false);
+        FilesOrganisation? organisation = null;
+        IReadOnlyDictionary<string, string>? itemSections = null;
+        if (!isTrash && !isRecent && !isFavourites && parentID is { } orgParentId)
+        {
+            organisation = await OrganisationStoreFor(workspace)
+                .GetByFolderAsync(orgParentId.ToString("D"), token).ConfigureAwait(false);
+            if (organisation is not null && search.Length == 0)
+            {
+                var sectionRank = organisation.Sections.OrderBy(section => section.Order)
+                    .Select((section, index) => (section.Id, index)).ToDictionary(pair => pair.Id, pair => pair.index);
+                var entryByItem = organisation.Entries.ToDictionary(entry => entry.ItemId, entry => entry);
+                var ordered = page.Items
+                    .OrderBy(item => entryByItem.TryGetValue(item.Id.Value.ToString("D"), out var entry)
+                        && sectionRank.TryGetValue(entry.SectionId, out var rank) ? rank : sectionRank.Count)
+                    .ThenBy(item => entryByItem.TryGetValue(item.Id.Value.ToString("D"), out var entry) ? entry.Order : int.MaxValue)
+                    .ThenBy(item => item.Name, StringComparer.OrdinalIgnoreCase)
+                    .ToArray();
+                page = new(ordered, page.NextPageToken);
+                itemSections = ordered.ToDictionary(
+                    item => item.Id.Value.ToString("D"),
+                    item => organisation.SectionNameForItem(item.Id.Value.ToString("D")));
+            }
+        }
         foreach (var item in page.Items)
             await RequireMetadataAsync(item, originalActor, workspace.Configuration.StoreId, token, isTrash).ConfigureAwait(false);
         var after = await workspace.Provider.GetStoreEvidenceAsync(workspace.Configuration.StoreId, token).ConfigureAwait(false);
         if (before.StoreId != workspace.Configuration.StoreId || after != before ||
             !ReferenceEquals((await RequireWorkspaceAsync(originalActor, expectedStoreId, token).ConfigureAwait(false)).Provider, workspace.Provider))
             throw new InvalidOperationException("Files changed during navigation. Refresh this folder.");
+        var favouriteIds = (await PresentationStoreFor(workspace).ListFavouriteIdsAsync(token).ConfigureAwait(false))
+            .Select(id => id.Value).ToArray();
         var issued = new FilesNativeBrowserPage(before.StoreId, before.Revision, parentID, Array.AsReadOnly(page.Items.ToArray()),
-            page.NextPageToken is { } next ? new(before.StoreId, before.Revision, parentID, search, next, originalActor, isTrash) : null, isTrash, folderTitle);
+            page.NextPageToken is { } next ? new(before.StoreId, before.Revision, parentID, search, next, originalActor, isTrash) : null, isTrash, folderTitle,
+            isRecent ? "Recent" : isFavourites ? "Favourites" : "Folder", favouriteIds, organisation, itemSections);
         _originalPages.Add(issued, new(workspace, originalActor));
         return issued;
+    }
+
+    private static FilesFolderPresentationStore PresentationStoreFor(NativeFilesWorkspace workspace) =>
+        new(Path.Combine(workspace.Configuration.RootDirectory,
+            LocalWorkspaceFolders.MetadataFolderName, "presentations.json"));
+
+    private static FilesOrganisationStore OrganisationStoreFor(NativeFilesWorkspace workspace) =>
+        new(Path.Combine(workspace.Configuration.RootDirectory,
+            LocalWorkspaceFolders.MetadataFolderName, "organisations.json"));
+
+    // Bounded breadth-first walk of live items across every folder. Recent/Favourites are
+    // personal projections over the same canonical identities; they never copy items.
+    private static async Task<IReadOnlyList<HostedItemMetadata>> TraverseAllItemsAsync(
+        NativeFilesWorkspace workspace, CancellationToken token)
+    {
+        var all = new List<HostedItemMetadata>();
+        var seenFolders = new HashSet<Guid>();
+        var frontier = new Queue<HostedItemId?>();
+        frontier.Enqueue(null);
+        while (frontier.TryDequeue(out var parentId))
+        {
+            string? pageToken = null;
+            do
+            {
+                var page = await workspace.Provider.ListAsync(parentId, null, pageToken, token).ConfigureAwait(false);
+                foreach (var item in page.Items)
+                {
+                    all.Add(item);
+                    if (all.Count > 2000) return all;
+                    if (item.Kind == HostedItemKind.Folder && seenFolders.Add(item.Id.Value))
+                        frontier.Enqueue(item.Id);
+                }
+                pageToken = page.NextPageToken;
+            } while (pageToken is not null);
+        }
+        return all;
+    }
+
+    /// <summary>Personal favourite toggle for an item displayed on the SAME issued page.
+    /// Presentation-only state: no canonical revision, share or Home-review effect.</summary>
+    public async Task SetNativeFavouriteAsync(FilesNativeBrowserPage page, HostedItemMetadata row,
+        AuthenticatedResourceActor actor, bool favourite, CancellationToken token = default)
+    {
+        ArgumentNullException.ThrowIfNull(page); ArgumentNullException.ThrowIfNull(row); ArgumentNullException.ThrowIfNull(actor);
+        if (page.IsTrash || !_originalPages.TryGetValue(page, out var original) || original.Actor != actor
+            || !page.Items.Any(item => ReferenceEquals(item, row)))
+            throw new UnauthorizedAccessException("Retain the SAME original displayed Files page, actor and selection.");
+        await RevalidateAsync(page, actor, token).ConfigureAwait(false);
+        await PresentationStoreFor(original.Workspace).SetFavouriteAsync(row.Id, favourite, token).ConfigureAwait(false);
     }
 
     /// <summary>Retain the SAME privately issued page's Home/configuration observation.

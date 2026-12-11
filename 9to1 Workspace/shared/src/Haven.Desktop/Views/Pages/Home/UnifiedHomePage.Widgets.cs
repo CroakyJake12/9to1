@@ -62,6 +62,10 @@ internal sealed partial class UnifiedHomePage
 
     private void MountNewTabWidgets()
     {
+        // Spec s3.B.b.ii.4: New Tab has no widgets, widget pickers or widget configuration;
+        // Dashboard exclusively owns configurable widgets. Saved New Tab widget records are
+        // preserved untouched (s3.B.b.ii.8); they are simply not mounted or editable here.
+        if (_newTabWidgetMount is not null || _newTabWidgetSources is not null) return;
         if (_newTabWidgetMount is null || _newTabWidgetSources is null) return;
         using var stream = typeof(UnifiedHomePage).Assembly.GetManifestResourceStream("Haven.Desktop.Home.NewTabWidgets.cui")
             ?? throw new InvalidDataException("The New Tab widgets document is missing.");
@@ -358,15 +362,15 @@ internal sealed partial class UnifiedHomePage
         PublishNewTabWidgets();
     }
 
-    private bool IsNewTabWidgetActionAvailable(string command) =>
-        _section == "newtab" && _newTabWidgetSources is not null && command.StartsWith(widgetActionPrefix, StringComparison.Ordinal);
+    // New Tab widgets are retired (s3.B.b.ii.4): no widget action is reachable from New Tab.
+    private bool IsNewTabWidgetActionAvailable(string command) => false;
 
     private bool CanEditWidgetLayout => _widgetLayoutWritable && CanChangeNewTabLayout;
 
     private async Task RefreshNewTabWidgetsAsync(DesktopOriginalWorkLifetime.Original original, CancellationToken token,
         string? widgetId = null)
     {
-        if (_newTabWidgetSources is null || _section != "newtab") return;
+        if (_newTabWidgetSources is null || _section != "newtab" || _newTabWidgetMount?.Child is null) return;
         foreach (var placement in _widgetLayout.Widgets.Where(placement => placement.IsVisible && placement.Id != "focus-timer" &&
             (widgetId is null || placement.Id == widgetId)).ToArray())
         {

@@ -208,7 +208,8 @@ public sealed partial class FilesNativeBrowserMutationTests
                     Assert.True(detailsPosition.Value.X >= -1 && detailsPosition.Value.X + details.Bounds.Width <= view.Bounds.Width + 1);
                     var expectedInset = size.Width >= 1180 ? 22d : 12d;
                     Assert.Equal(new Thickness(expectedInset), details.Padding);
-                    Assert.Equal(size.Width >= 1180 ? 12d : 6d, Assert.IsType<Grid>(details.Layout).RowSpacing);
+                    // CuiOverlapGrid derives from Grid; the spacing contract is what matters.
+                    Assert.Equal(size.Width >= 1180 ? 12d : 6d, Assert.IsAssignableFrom<Grid>(details.Layout).RowSpacing);
                     var title = FilesPresentationControl<TextBlock>(view, "files-details-title");
                     var titlePoint = title.TranslatePoint(default, details); Assert.NotNull(titlePoint);
                     Assert.InRange(titlePoint.Value.X, expectedInset, expectedInset + 2);
@@ -423,6 +424,83 @@ public sealed partial class FilesNativeBrowserMutationTests
         Assert.Equal(originalChild, (await h.Workspace.Provider.GetAsync(child, token)).Value);
         Assert.Equal(folder, Assert.Single((await h.Browser.ListAsync(h.Workspace.Actor, h.Parent.Value, token: token)).Items).Id);
         Assert.Equal(4, (await h.Workspace.Provider.GetChangesAsync(null, 100, token)).Items.Count(change => change.ItemId == folder || change.ItemId == child));
+    }
+
+    [Fact]
+    public async Task Duplicate_and_purge_require_Home_review_and_keep_both_or_remove_permanently()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        async Task<HostedItemId> Create(Guid parent, string name)
+        {
+            var page = await h.Browser.ListAsync(h.Workspace.Actor, parent, token: token);
+            var request = await h.Browser.PrepareNativeMutationAsync(page, null, h.Workspace.Actor,
+                "CreateFolder", name, () => true, "files-copy-control", token);
+            Assert.True((await h.Permissions.DecideAsync(request.Approval.RequestId, HomeApprovalChoice.Accept, cancellationToken: token)).Succeeded);
+            return (await h.Browser.ApplyNativeMutationAsync(request, token)).Operation!.Value!.ItemId;
+        }
+        async Task ReviewAndApply(FilesNativeBrowserService.PreparedMutation prepared)
+        {
+            Assert.Equal(HomePermissionRequestState.PendingApproval, prepared.Approval.State);
+            Assert.True((await h.Browser.ApplyNativeMutationAsync(prepared, token)).AwaitingHomeReview);
+            Assert.True((await h.Permissions.DecideAsync(prepared.Approval.RequestId, HomeApprovalChoice.Accept, cancellationToken: token)).Succeeded);
+            var result = await h.Browser.ApplyNativeMutationAsync(prepared, token);
+            Assert.True(result.Operation!.IsSuccess, result.Operation.Error?.Message); Assert.True(result.AuditRecorded);
+        }
+        var folder = await Create(h.Parent.Value, "Original");
+        var child = await Create(folder.Value, "Child");
+        var page = await h.Browser.ListAsync(h.Workspace.Actor, h.Parent.Value, token: token);
+        var row = Assert.Single(page.Items);
+        Assert.True(h.Browser.CanCopyNativeSelection(page, row));
+        var copy = await h.Browser.PrepareNativeMutationAsync(page, row, h.Workspace.Actor,
+            "Copy", row.Name, () => true, "files-copy-control", token);
+        await ReviewAndApply(copy);
+        var afterCopy = await h.Browser.ListAsync(h.Workspace.Actor, h.Parent.Value, token: token);
+        Assert.Equal(2, afterCopy.Items.Count);
+        var duplicate = afterCopy.Items.Single(item => item.Name == "Original (copy)");
+        Assert.NotEqual(folder, duplicate.Id);
+        var copiedChild = Assert.Single((await h.Browser.ListAsync(h.Workspace.Actor, duplicate.Id.Value, token: token)).Items);
+        Assert.Equal("Child", copiedChild.Name);
+        Assert.NotEqual(child, copiedChild.Id);
+        Assert.True((await h.Workspace.Provider.GetAsync(child, token)).IsSuccess);
+
+        var deletion = await h.Browser.PrepareNativeMutationAsync(afterCopy,
+            afterCopy.Items.Single(item => item.Id == folder), h.Workspace.Actor,
+            "Delete", "Original", () => true, "files-copy-control", token);
+        await ReviewAndApply(deletion);
+        var trash = await h.Browser.ListAsync(h.Workspace.Actor, token: token, isTrash: true);
+        var trashed = Assert.Single(trash.Items);
+        Assert.True(h.Browser.CanPurgeNativeSelection(trash, trashed));
+        var purge = await h.Browser.PrepareNativeMutationAsync(trash, trashed, h.Workspace.Actor,
+            "Purge", trashed.Name, () => true, "files-copy-control", token);
+        await ReviewAndApply(purge);
+        Assert.False((await h.Workspace.Provider.GetAsync(folder, token)).IsSuccess);
+        Assert.False((await h.Workspace.Provider.GetAsync(child, token)).IsSuccess);
+        Assert.False((await h.Workspace.Provider.GetTrashedAsync(folder, token)).IsSuccess);
+        Assert.Empty((await h.Browser.ListAsync(h.Workspace.Actor, token: token, isTrash: true)).Items);
+        Assert.True((await h.Workspace.Provider.GetAsync(duplicate.Id, token)).IsSuccess);
+        Assert.Contains((await h.Workspace.Provider.GetChangesAsync(null, 100, token)).Items, change => change.Kind == "Purge");
+    }
+
+    [Fact]
+    public async Task Recent_and_favourites_places_project_canonical_items()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        var folder = await CreateReviewedFolder(h, h.Parent.Value, "Pinned review folder", token);
+        var recent = await h.Browser.ListAsync(h.Workspace.Actor, FilesNativeBrowserService.RecentFolderId, token: token);
+        Assert.Equal("Recent", recent.PageKind);
+        Assert.Contains(recent.Items, item => item.Id == folder);
+        var favouritesBefore = await h.Browser.ListAsync(h.Workspace.Actor, FilesNativeBrowserService.FavouritesFolderId, token: token);
+        Assert.DoesNotContain(favouritesBefore.Items, item => item.Id == folder);
+        var row = recent.Items.Single(item => item.Id == folder);
+        await h.Browser.SetNativeFavouriteAsync(recent, row, h.Workspace.Actor, true, token);
+        var favourites = await h.Browser.ListAsync(h.Workspace.Actor, FilesNativeBrowserService.FavouritesFolderId, token: token);
+        Assert.Equal("Favourites", favourites.PageKind);
+        Assert.Equal(folder, Assert.Single(favourites.Items).Id);
+        await h.Browser.SetNativeFavouriteAsync(favourites, favourites.Items[0], h.Workspace.Actor, false, token);
+        Assert.Empty((await h.Browser.ListAsync(h.Workspace.Actor, FilesNativeBrowserService.FavouritesFolderId, token: token)).Items);
+        Assert.True((await h.Workspace.Provider.GetAsync(folder, token)).IsSuccess);
     }
 
     [Fact]

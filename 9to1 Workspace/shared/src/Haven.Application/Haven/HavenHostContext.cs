@@ -26,6 +26,10 @@ public interface IHavenHostContext
     /// <summary>True when the native account/profile owner is available to this host.</summary>
     bool ProfileSupported { get; }
 
+    /// <summary>Retained unread notification count from the real notification service, or
+    /// null when this host cannot supply it (badge hidden; never fabricated as zero).</summary>
+    int? NotificationsUnreadCount => null;
+
     /// <summary>The typed gateway that opens the genuine borrowed shared surfaces.
     /// Returns null when a host does not own the shared control cluster.</summary>
     IHavenSharedControlGateway? SharedControls { get; }

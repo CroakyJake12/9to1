@@ -184,7 +184,8 @@ public sealed partial class FilesArtifactResourceResolver : IOriginalCanonicalRe
         var browserRead = actionId == "files.browser.read" && scope.Access == ResourceAccess.Read;
         var trashRead = actionId == "files.browser.trash.read" && scope.Access == ResourceAccess.Read;
         var trashRestore = actionId == "9to1.Files.Restore" && scope.Access == ResourceAccess.Write;
-        var browserWrite = (actionId is "9to1.Files.CreateFolder" or "9to1.Files.Rename" or "9to1.Files.Move" or "9to1.Files.Delete" or "9to1.Files.RegisterBrowserDownload")
+        var trashPurge = actionId == "9to1.Files.Purge" && scope.Access == ResourceAccess.Write;
+        var browserWrite = (actionId is "9to1.Files.CreateFolder" or "9to1.Files.CreateProject" or "9to1.Files.CreateTree" or "9to1.Files.CreateSmart" or "9to1.Files.CreateTimeline" or "9to1.Files.CreatePipeline" or "9to1.Files.CreateCatalogue" or "9to1.Files.CreateStash" or "9to1.Files.CreateMatrix" or "9to1.Files.CreateSheet" or "9to1.Files.Rename" or "9to1.Files.Move" or "9to1.Files.Copy" or "9to1.Files.Delete" or "9to1.Files.RegisterBrowserDownload")
             && scope.Access == ResourceAccess.Write;
         var browserShare = (actionId is "9to1.Files.Share.Grant" or "9to1.Files.Share.Revoke")
             && scope.Access == ResourceAccess.Write;
@@ -212,13 +213,13 @@ public sealed partial class FilesArtifactResourceResolver : IOriginalCanonicalRe
         };
         if ((sitesWrite || pictureImport) && scope.Access != ResourceAccess.Write) return Deny("FilesActionInvalid");
         if ((pictureExport || pictureCopy) && scope.Access is not (ResourceAccess.Read or ResourceAccess.Write)) return Deny("FilesActionInvalid");
-        if (!pictureExport && !pictureCopy && !sitesWrite && !mediaRead && !packageRead && !mailAttachmentRead && !textPreviewRead && !boardDocumentRead && !boardDocumentWrite && !boardDocumentCreate && !stacksBranchWrite && !folderRead && !browserRead && !browserWrite && !browserShare && !trashRead && !trashRestore && (ownerApp is null || scope.Access != ((actionId.EndsWith(".open", StringComparison.Ordinal) || actionId == "games.scene.observe") ? ResourceAccess.Read : ResourceAccess.Write)))
+        if (!pictureExport && !pictureCopy && !sitesWrite && !mediaRead && !packageRead && !mailAttachmentRead && !textPreviewRead && !boardDocumentRead && !boardDocumentWrite && !boardDocumentCreate && !stacksBranchWrite && !folderRead && !browserRead && !browserWrite && !browserShare && !trashRead && !trashRestore && !trashPurge && (ownerApp is null || scope.Access != ((actionId.EndsWith(".open", StringComparison.Ordinal) || actionId == "games.scene.observe") ? ResourceAccess.Read : ResourceAccess.Write)))
             return Deny("FilesActionInvalid");
         var provider = originalProvider ?? await _providers(actor, cancellationToken).ConfigureAwait(false);
         if (provider is null) return Deny("FilesProviderUnauthorised");
         if (originalStoreId is not null && provider is not DurableDriveProvider) return Deny("FilesOwningAppUnavailable");
         FilesResult<HostedItemMetadata> result;
-        if (trashRead || trashRestore)
+        if (trashRead || trashRestore || trashPurge)
         {
             if (originalSource is not null) throw new NotSupportedException("The original scoped Files trash producer is unavailable.");
             if (provider is not DurableDriveProvider durableTrash) return Deny("FilesTrashUnavailable");
@@ -261,8 +262,8 @@ public sealed partial class FilesArtifactResourceResolver : IOriginalCanonicalRe
         if (browserShare) return item.CurrentRevisionId is not null &&
             provider.Location.Capabilities.HasFlag(FilesProviderCapabilities.Sharing)
             ? new(true, "Allowed", actor.ActorId, revision, null) : Deny("FilesSharingUnavailable");
-        if (browserRead || trashRead || trashRestore) return new(true, "Allowed", actor.ActorId, revision, null);
-        if (browserWrite) return actionId is "9to1.Files.Rename" or "9to1.Files.Move" or "9to1.Files.Delete" || item.Kind == HostedItemKind.Folder
+        if (browserRead || trashRead || trashRestore || trashPurge) return new(true, "Allowed", actor.ActorId, revision, null);
+        if (browserWrite) return actionId is "9to1.Files.Rename" or "9to1.Files.Move" or "9to1.Files.Copy" or "9to1.Files.Delete" || item.Kind == HostedItemKind.Folder
             ? new(true, "Allowed", actor.ActorId, revision, null) : Deny("FilesDestinationInvalid");
         if (mediaRead || packageRead || mailAttachmentRead || textPreviewRead || boardDocumentRead) return item.Kind == HostedItemKind.File
             ? new(true, "Allowed", actor.ActorId, revision, null) : Deny("FilesMediaSourceInvalid");

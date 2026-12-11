@@ -151,8 +151,13 @@
                 </Container>
               </Container>
             </Button>
-            <Button id="HavenNotificationsButton" action="9to1.Haven.OpenNotifications" IsVisible="{Binding Browse.HeaderExtrasVisible}" accessible-name="Notifications" Tooltip="Open notifications" Interactive="{Binding Haven.NotificationsAvailable}" Height="34" MinHeight="34" Width="34" MinWidth="34" Padding="8" HorizontalAlignment="Center" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="17">
-              <Image Source="avares://Haven/Assets/haven-notifications.svg" Width="18" Height="18" />
+            <Button id="HavenNotificationsButton" action="9to1.Haven.OpenNotifications" IsVisible="{Binding Browse.HeaderExtrasVisible}" accessible-name="{Binding Haven.NotificationsAccessibleName}" Tooltip="Open notifications" Interactive="{Binding Haven.NotificationsAvailable}" Height="34" MinHeight="34" Width="34" MinWidth="34" Padding="8" HorizontalAlignment="Center" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="17">
+              <Container Type="Grid" ColumnSizes="1fr" Width="18" Height="18">
+                <Image Source="avares://Haven/Assets/haven-notifications.svg" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                <Container Type="Horizontal Stack" IsVisible="{Binding Haven.NotificationsUnreadVisible}" Background="{Resource CuiAccentPrimaryBrush}" CornerRadius="7" Padding="3 0" MinWidth="14" HorizontalAlignment="Right" VerticalAlignment="Top">
+                  <Text id="HavenNotificationBadge" Text="{Binding Haven.NotificationBadge}" FontSize="9" FontWeight="800" Foreground="{Resource CuiAccentPrimaryForegroundBrush}" TextAlignment="Center" />
+                </Container>
+              </Container>
             </Button>
           </Container>
           <Button id="BrowseBookmarkButton" action="9to1.Browse.Bookmark" Column="6" IsVisible="{Binding Browse.HeaderExtrasVisible}" AccessibleName="{Binding BookmarkLabel}" Tooltip="{Binding BookmarkLabel}" Text="{Binding BookmarkGlyph}" Selected="{Binding IsBookmarked}" Interactive="{Binding Can.Bookmark}" Height="30" MinHeight="30" Width="28" MinWidth="28" Padding="4" FontSize="18" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="15" />
@@ -177,6 +182,11 @@
         <Container id="BrowseNativePagePanel" Type="Overlay" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding IsNativePage}">
           <Container Type="Vertical Stack" CellGap="8" Margin="12">
             <Text Text="{Binding NativeTitle}" AccessibleName="Native Browse page title" />
+            <Container id="BrowsePrivateNewTabPage" Type="Vertical Stack" CellGap="10" IsVisible="{Binding IsPrivateNewTab}">
+              <Text Text="You are browsing privately" FontWeight="Bold" FontSize="18" />
+              <Text Text="This is a private tab. Your personal Home, shortcuts, recent work and suggestions are not shown here." TextWrapping="Wrap" />
+              <Text Text="History, permissions, downloads and tab state for this tab are not saved by Browse. Type an address above, or open a new standard tab when you are ready to return to your saved work." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            </Container>
             <Container id="BrowseBookmarksPage" Type="Vertical Stack" CellGap="6" IsVisible="{Binding IsBookmarks}">
               <Repeat Source="{Binding Bookmarks}" As="bookmark" Key="{Binding bookmark.Key}">
                 <Container Type="Vertical Stack">

@@ -22,6 +22,33 @@ public sealed partial class BrowseChrome
         public Task<IBrowseEngineTab>? Factory { get; set; }
     }
 
+    // Generic counterpart for any engine factory that faulted before returning a host:
+    // once the previous backend is restored and the caller receives the exact failure,
+    // the attempt stays inspectable here but must not poison a later close. Preference
+    // persistence failures are not settled (the factory task did not fault with them).
+    private readonly List<(Task Source, Exception Failure, ContentTransition? Admission)> _settledEngineStartups = [];
+    public IReadOnlyList<Task> SettledEngineStartupFailures
+    {
+        get { lock (_nativeSourceGate) return _settledEngineStartups.Select(item => item.Source).ToArray(); }
+    }
+
+    private bool TrySettleRestoredEngineStartup(EngineStartupAttempt? startup, Exception failure)
+    {
+        if (startup?.Factory is null) return false;
+        lock (_nativeSourceGate)
+        {
+            if (_executingContentTransition.Value is not { } admission ||
+                startup.Factory is not { Exception: { InnerExceptions.Count: 1 } graph } source ||
+                !ReferenceEquals(graph.InnerExceptions[0], failure) ||
+                !admission.Retained.Contains(source) || !_originalContentTransitions.Contains(source) ||
+                _contractSources.Contains(source) || _settledEngineStartups.Count >= 128 ||
+                _settledEngineStartups.Any(item => ReferenceEquals(item.Source, source))) return false;
+            _settledEngineStartups.Add((source, failure, admission));
+            _originalContentTransitions.Remove(source);
+            return true;
+        }
+    }
+
     private bool TrySettleRestoredChromiumStartup(EngineStartupAttempt startup, ChromiumPreHandshakeUnavailable failure)
     {
         lock (_nativeSourceGate)

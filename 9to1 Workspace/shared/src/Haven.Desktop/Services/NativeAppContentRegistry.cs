@@ -757,6 +757,8 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
         private static readonly ModeDefinition Mesh = BuiltInModeSeed.Modes.Single(mode => mode.Key == "mesh");
         private static readonly ModeDefinition Games = BuiltInModeSeed.Modes.Single(mode => mode.Key == "games");
         private static readonly ModeDefinition Present = BuiltInModeSeed.Modes.Single(mode => mode.Key == "present");
+        private static readonly ModeDefinition Flow = BuiltInModeSeed.Modes.Single(mode => mode.Key == "flow");
+        private static readonly ModeDefinition Cards = BuiltInModeSeed.Modes.Single(mode => mode.Key == "cards");
 
         public static IEnumerable<NativeAppContentRegistration> Build(
             IBrowseAppContentFactory files,
@@ -781,6 +783,16 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
             IBrowseAppContentFactory files, IBrowseAppContentFactory spaces, IBrowseAppContentFactory build,
             IBrowseAppContentFactory? boards, IBrowseAppContentFactory? canvas, IBrowseAppContentFactory? present,
             IBrowseAppContentFactory? write, IBrowseAppContentFactory? mesh, IBrowseAppContentFactory? games)
+            => Build(files, spaces, build, boards, canvas, present, write, mesh, games, null, null);
+
+        // Flow/Cards factories are supplied by their owning lane when their host pages land
+        // (contract in lane 04 receipt); null keeps those catalogue identities truthfully
+        // unavailable instead of inventing a launchable surface.
+        public static IEnumerable<NativeAppContentRegistration> Build(
+            IBrowseAppContentFactory files, IBrowseAppContentFactory spaces, IBrowseAppContentFactory build,
+            IBrowseAppContentFactory? boards, IBrowseAppContentFactory? canvas, IBrowseAppContentFactory? present,
+            IBrowseAppContentFactory? write, IBrowseAppContentFactory? mesh, IBrowseAppContentFactory? games,
+            IBrowseAppContentFactory? flow, IBrowseAppContentFactory? cards)
         {
             ArgumentNullException.ThrowIfNull(files);
             ArgumentNullException.ThrowIfNull(spaces);
@@ -798,6 +810,8 @@ internal sealed partial class NativeAppContentRegistry : IBrowseAppContentFactor
             if (write is not null) result.Add(new(Write.Id, Write.Key, HavenAppRouteKind.Write, write));
             if (mesh is not null) result.Add(new(Mesh.Id, Mesh.Key, HavenAppRouteKind.Mesh, mesh));
             if (games is not null) result.Add(new(Games.Id, Games.Key, HavenAppRouteKind.ModeWorkspace, games));
+            if (flow is not null) result.Add(new(Flow.Id, Flow.Key, HavenAppRouteKind.ModeWorkspace, flow));
+            if (cards is not null) result.Add(new(Cards.Id, Cards.Key, HavenAppRouteKind.ModeWorkspace, cards));
             return result;
         }
     }

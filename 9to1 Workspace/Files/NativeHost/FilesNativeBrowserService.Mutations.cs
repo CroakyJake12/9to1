@@ -64,6 +64,29 @@ public sealed partial class FilesNativeBrowserService
         !page.IsTrash && CanChangeNativeSelection(page, row);
     public bool CanRestoreNativeSelection(FilesNativeBrowserPage page, HostedItemMetadata row) =>
         page.IsTrash && CanChangeNativeSelection(page, row);
+    public bool CanCopyNativeSelection(FilesNativeBrowserPage page, HostedItemMetadata row) =>
+        !page.IsTrash && page.ParentID is not null && CanChangeNativeSelection(page, row);
+    public bool CanPurgeNativeSelection(FilesNativeBrowserPage page, HostedItemMetadata row) =>
+        page.IsTrash && CanChangeNativeSelection(page, row);
+    // Keep-both naming for a duplicate, computed against the displayed page. The provider
+    // transaction is the authority and repeats this policy for post-review races.
+    private static string UniqueCopyName(FilesNativeBrowserPage page, string sourceName)
+    {
+        bool Taken(string candidate) => page.Items.Any(item =>
+            item.Name.Equals(candidate, StringComparison.OrdinalIgnoreCase));
+        if (!Taken(sourceName)) return sourceName;
+        var dot = sourceName.LastIndexOf('.');
+        var (stem, extension) = dot > 0 && !sourceName.Contains(' ') ? (sourceName[..dot], sourceName[dot..]) : (sourceName, string.Empty);
+        var attempt = 0;
+        string candidate = sourceName;
+        while (Taken(candidate) && attempt < 1000)
+        {
+            attempt++;
+            candidate = attempt == 1 ? $"{stem} (copy){extension}" : $"{stem} (copy {attempt}){extension}";
+        }
+        return candidate;
+    }
+
     private bool CanChangeNativeSelection(FilesNativeBrowserPage page, HostedItemMetadata row) =>
         HasNativeMutationOwner && _originalPages.TryGetValue(page, out var original)
         && page.Items.Any(item => ReferenceEquals(item, row)) && row.CurrentRevisionId is not null
@@ -105,9 +128,21 @@ public sealed partial class FilesNativeBrowserService
         public string Description => OriginalOperation.Operation switch
         {
             "CreateFolder" => $"New folder: {Name}",
+            "CreateProject" => $"New project: {Name}",
+            "CreateTree" => $"New tree: {Name}",
+            "CreateSmart" => $"New smart: {Name}",
+            "CreateTimeline" => $"New timeline: {Name}",
+            "CreatePipeline" => $"New pipeline: {Name}",
+            "CreateCatalogue" => $"New catalogue: {Name}",
+            "CreateStash" => $"New stash: {Name}",
+            "CreateMatrix" => $"New matrix: {Name}",
+            "CreateSheet" => $"New sheet: {Name}",
+
             "Delete" => $"Move to Trash: {Name}. Contents remain recoverable.",
             "Restore" => $"Restore to original folder: {Name}",
             "Move" => $"Move ‘{Name}’ to ‘{DestinationName}’",
+            "Copy" => $"Duplicate as: {Name}",
+            "Purge" => $"Delete permanently: {Name}",
             "Share.Revoke" or "Share.Grant" => Issuer.DescribeNativeShareMutation(this),
             _ => $"Rename to: {Name}"
         };
@@ -142,26 +177,28 @@ public sealed partial class FilesNativeBrowserService
         await start.ConfigureAwait(false);
         ArgumentNullException.ThrowIfNull(lifetime);
         var broker = _mutationBroker ?? throw new NotSupportedException("Home-reviewed Files editing is not configured.");
-        if (operation is not ("CreateFolder" or "Rename" or "Delete" or "Restore") || string.IsNullOrWhiteSpace(name)
-            || operation is "CreateFolder" or "Rename" && (name.Length > 255 || name is "." or ".."
+        if (operation is not ("CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" or "Delete" or "Restore" or "Copy" or "Purge") || string.IsNullOrWhiteSpace(name)
+            || operation is "CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" && (name.Length > 255 || name is "." or ".."
                 || name.Any(character => char.IsControl(character) || "/\\<>:\"|?*".Contains(character)))
             || string.IsNullOrWhiteSpace(sessionId) || sessionId.Length > 256)
             throw new ArgumentException("Choose a supported operation and a single bounded file name.");
         if (!lifetime() || !_originalPages.TryGetValue(page, out var original) || original.Actor != actor)
             throw new UnauthorizedAccessException("Retain the SAME original displayed Files page and actor.");
-        if (page.IsTrash != (operation == "Restore"))
-            throw new InvalidOperationException("Restore an original Trash selection; other changes require a live folder.");
+        if (page.IsTrash != (operation is "Restore" or "Purge"))
+            throw new InvalidOperationException("Restore or permanently delete an original Trash selection; other changes require a live folder.");
         await RevalidateAsync(page, actor, token).ConfigureAwait(false);
         var workspace = original.Workspace;
         HostedItemMetadata scopeItem;
         var parents = new List<FilesItemRevisionPrecondition>();
-        if (operation == "CreateFolder")
+        if (operation is "CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet")
         {
             if (row is not null || page.ParentID is not { } parentId)
                 throw new InvalidOperationException("Open a folder before creating a child folder.");
             var parent = await workspace.Provider.GetForOriginalStoreAsync(page.StoreID, new(parentId), token).ConfigureAwait(false);
             scopeItem = parent.IsSuccess && parent.Value is { Kind: HostedItemKind.Folder, CurrentRevisionId: not null }
                 ? parent.Value : throw new InvalidOperationException("The original destination folder is unavailable.");
+            if (page.Items.Any(item => item.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException($"‘{name}’ already exists in this folder. Choose another name.");
             parents.Add(new(scopeItem.Id, scopeItem.CurrentRevisionId));
         }
         else
@@ -169,8 +206,16 @@ public sealed partial class FilesNativeBrowserService
             if (row is null || !page.Items.Any(item => ReferenceEquals(item, row)) || row.CurrentRevisionId is null
                 || workspace.Configuration.AppFolders.Values.Contains(row.Id))
                 throw new InvalidOperationException("Select an original item; configured App folders keep their registered names.");
-            if (operation is "Delete" or "Restore" && name != row.Name)
+            if (operation is "Delete" or "Restore" or "Purge" && name != row.Name)
                 throw new InvalidOperationException("Retain the original selected item name for this review.");
+            // Fail fast on a name collision visible on this page, before spending a Home
+            // review on an operation the provider transaction would refuse. The provider
+            // repeats the check inside the commit transaction for races beyond the page.
+            if (operation == "Rename" && page.Items.Any(item => !ReferenceEquals(item, row)
+                && item.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException($"‘{name}’ already exists in this folder. Choose another name.");
+            if (operation == "Copy" && page.ParentID is null)
+                throw new InvalidOperationException("Open a folder before duplicating an item.");
             scopeItem = row;
             var parent = operation == "Restore" ? row.ParentId?.Value : page.ParentID;
             if (parent is { } parentId)
@@ -182,28 +227,53 @@ public sealed partial class FilesNativeBrowserService
             }
         }
         var now = DateTimeOffset.UtcNow;
-        var itemId = operation == "CreateFolder" ? HostedItemId.New() : scopeItem.Id;
+        // Copy keeps both items: uniquify the displayed name against this page now; the
+        // provider transaction repeats the policy for any race after review.
+        var effectiveName = operation == "Copy" ? UniqueCopyName(page, scopeItem.Name) : name;
+        var itemId = operation is "CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" ? HostedItemId.New() : scopeItem.Id;
         var intent = new FilesOperation(new(Guid.NewGuid()), actor.ActorId, itemId, scopeItem.ParentId,
-            operation == "CreateFolder" ? scopeItem.Id : null, operation,
-            operation != "CreateFolder" ? scopeItem.CurrentRevisionId : null, null, FilesOperationState.Pending, now, now, null, null);
-        var scopes = Array.AsReadOnly(new[] { new ResourceScope("files.item", scopeItem.Id.ToString(),
-            scopeItem.CurrentRevisionId!.Value.ToString(), ResourceAccess.Write) });
+            operation is "CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" ? scopeItem.Id
+                : operation == "Copy" ? new HostedItemId(page.ParentID!.Value) : null, operation,
+            operation is not ("CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet") ? scopeItem.CurrentRevisionId : null, null, FilesOperationState.Pending, now, now, null, null);
+        var scopeItems = new List<HostedItemMetadata> { scopeItem };
+        if (operation == "Copy" && page.ParentID is { } copyDestId)
+        {
+            var dest = await workspace.Provider.GetForOriginalStoreAsync(page.StoreID, new(copyDestId), token).ConfigureAwait(false);
+            if (!dest.IsSuccess || dest.Value is not { Kind: HostedItemKind.Folder, CurrentRevisionId: not null } destFolder)
+                throw new InvalidOperationException("The original destination folder is unavailable.");
+            scopeItems.Add(destFolder);
+        }
+        var scopes = Array.AsReadOnly(scopeItems.Select(item => new ResourceScope("files.item", item.Id.ToString(),
+            item.CurrentRevisionId!.Value.ToString(), ResourceAccess.Write)).ToArray());
         var arguments = JsonSerializer.SerializeToElement(new { operationID = intent.Id.Value, storeID = page.StoreID,
             expectedStoreRevision = page.StoreRevision, itemID = itemId.Value,
             parentID = operation == "Restore" ? scopeItem.ParentId?.Value : page.ParentID,
-            expectedRevision = intent.BaseRevisionId?.ToString(), operation, name });
+            expectedRevision = intent.BaseRevisionId?.ToString(), operation, name = effectiveName });
         var description = operation switch
         {
             "CreateFolder" => $"Create folder ‘{name}’ in ‘{scopeItem.Name}’.",
+            "CreateProject" => $"Create project ‘{name}’ in ‘{scopeItem.Name}’.",
+            "CreateTree" => $"Create tree ‘{name}’ in ‘{scopeItem.Name}’.",
+            "CreateSmart" => $"Create smart ‘{name}’ in ‘{scopeItem.Name}’.",
+            "CreateTimeline" => $"Create timeline ‘{name}’ in ‘{scopeItem.Name}’.",
+            "CreatePipeline" => $"Create pipeline ‘{name}’ in ‘{scopeItem.Name}’.",
+            "CreateCatalogue" => $"Create catalogue ‘{name}’ in ‘{scopeItem.Name}’.",
+            "CreateStash" => $"Create stash ‘{name}’ in ‘{scopeItem.Name}’.",
+            "CreateMatrix" => $"Create matrix ‘{name}’ in ‘{scopeItem.Name}’.",
+            "CreateSheet" => $"Create sheet ‘{name}’ in ‘{scopeItem.Name}’.",
             "Delete" => $"Move ‘{scopeItem.Name}’ to Trash. Its contents are retained for recovery; no files are permanently removed.",
             "Restore" => $"Restore ‘{scopeItem.Name}’ to its original parent folder.",
+            "Copy" => $"Duplicate ‘{scopeItem.Name}’ as ‘{effectiveName}’ in this folder. The copy is a separate item; the original is unchanged.",
+            "Purge" => scopeItem.Kind == HostedItemKind.Folder
+                ? $"Permanently delete ‘{scopeItem.Name}’ and everything inside it. This cannot be undone."
+                : $"Permanently delete ‘{scopeItem.Name}’. This cannot be undone.",
             _ => $"Rename ‘{scopeItem.Name}’ to ‘{name}’."
         };
         var approval = await ObserveOriginalAsync(broker.AuthorizeForActorAsync(actor, "files", "9to1.Files." + operation,
             scopes, arguments, description, null, sessionId, token)).ConfigureAwait(false);
         await RevalidateAsync(page, actor, token).ConfigureAwait(false);
         if (!lifetime()) throw new ObjectDisposedException("Original Files view");
-        var prepared = new PreparedMutation(this, workspace, page, actor, intent, name, scopes,
+        var prepared = new PreparedMutation(this, workspace, page, actor, intent, effectiveName, scopes,
             Array.AsReadOnly(parents.ToArray()), arguments, lifetime, approval);
         _issuedNativeMutations.Add(prepared, new ActualOperationObservation());
         return prepared;
@@ -252,7 +322,7 @@ public sealed partial class FilesNativeBrowserService
                 Alive, token).AsTask()).ConfigureAwait(false);
             var guard = new FilesCommitAuthorityGuard(original.Actor.ActorId, fence.ValidateAsync);
             var actual = original.Workspace.Provider.CommitNativeBrowserStructureAsync(original.OriginalOperation,
-                original.OriginalOperation.Operation is "Delete" or "Restore" or "Move" ? null : original.Name,
+                original.OriginalOperation.Operation is "Delete" or "Restore" or "Move" or "Purge" ? null : original.Name,
                 original.Page.StoreID, original.Page.StoreRevision, original.Parents, guard, token);
             try
             {
@@ -260,6 +330,18 @@ public sealed partial class FilesNativeBrowserService
                 // Only the actual provider Task return can populate this once-only ACK.
                 // Capture BEFORE fence disposal and Home terminal audit can fault.
                 _issuedNativeMutations.GetValue(original, _ => throw new UnauthorizedAccessException()).Capture(result);
+                if (result is { IsSuccess: true, Value.State: FilesOperationState.Committed }
+                    && original.OriginalOperation.Operation is "CreateProject" or "CreateTree" or "CreateSmart"
+                        or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash"
+                        or "CreateMatrix" or "CreateSheet")
+                {
+                    // The backing folder committed above; registering the organisation record
+                    // is metadata-only and never re-runs the folder effect.
+                    var organisation = FilesOrganisation.CreateOrganisation(
+                        original.OriginalOperation.Operation["Create".Length..], original.Name,
+                        original.OriginalOperation.ItemId.Value.ToString("D"));
+                    await OrganisationStoreFor(original.Workspace).AddAsync(organisation, token).ConfigureAwait(false);
+                }
             }
             catch when (actual.IsFaulted) { throw actual.Exception!; }
         }

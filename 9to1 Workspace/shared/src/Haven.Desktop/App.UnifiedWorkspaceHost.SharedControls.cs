@@ -54,6 +54,15 @@ public sealed partial class App
             public bool ModelSupported => _host._services.GetService<IModelProviderRegistry>() is not null
                 && _host._services.GetService<IPrivacyPreferenceStore>() is not null;
             public bool NotificationsSupported => _host._services.GetService<HavenNotificationService>() is not null;
+            private bool _unreadKickStarted;
+            public int? NotificationsUnreadCount
+            {
+                get
+                {
+                    if (!_unreadKickStarted) { _unreadKickStarted = true; _host.RefreshNotificationsUnread(); }
+                    return _host.NotificationsUnreadSnapshot;
+                }
+            }
             public bool ProfileSupported => _host._services.GetService<NativeCakeAccountUiOwner>() is not null;
             public IHavenSharedControlGateway? SharedControls => _host._sharedGateway;
             public HavenTopBarModelInfo? ModelInfo => _host.ReadCurrentModelInfo();
@@ -574,6 +583,48 @@ public sealed partial class App
         /// generation and publishes only if it is still current, so an out-of-order completion never
         /// overwrites a newer selection.</summary>
         private long _modelProjectionGeneration;
+
+        // Retained unread count for the bell badge: -1 = not yet loaded (badge hidden, never
+        // fabricated as zero). Refreshed from the real notification service on panel journeys
+        // and service changes; published to the Browse consumer like the model projection.
+        private int _notificationsUnread = -1;
+        private long _notificationsUnreadGeneration;
+        private bool _notificationsHooked;
+        internal int? NotificationsUnreadSnapshot => Volatile.Read(ref _notificationsUnread) < 0
+            ? null : Volatile.Read(ref _notificationsUnread);
+
+        internal void RefreshNotificationsUnread()
+        {
+            if (!IsCurrent) return;
+            var generation = Interlocked.Increment(ref _notificationsUnreadGeneration);
+            _ = Track(AdmitOriginal(async () =>
+            {
+                try
+                {
+                    var service = _services.GetService<HavenNotificationService>();
+                    if (service is null) return true;
+                    if (!_notificationsHooked)
+                    {
+                        _notificationsHooked = true;
+                        service.Changed += (_, _) => RefreshNotificationsUnread();
+                    }
+                    var items = await service.GetRecentAsync(500, includeDismissed: false, ModelProjectionToken).ConfigureAwait(false);
+                    var count = items.Count(item => !item.IsRead && !item.IsDismissed);
+                    if (generation != Volatile.Read(ref _notificationsUnreadGeneration) || !IsCurrent) return true;
+                    Volatile.Write(ref _notificationsUnread, count);
+                    var publish = Dispatcher.UIThread.InvokeAsync(() =>
+                    {
+                        if (generation == Volatile.Read(ref _notificationsUnreadGeneration) && IsCurrent)
+                            _workspace?.PublishModelProjectionChanged();
+                    }).GetTask();
+                    _ = Track(publish);
+                    await publish.ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) { }
+                catch (Exception) { /* keep previous snapshot; badge never fabricates */ }
+                return true;
+            }));
+        }
         private long _chatRouteCommitGeneration;
 
         /// <summary>Composes the genuine selected-model projection from the real Home/Dulche route
@@ -1112,7 +1163,9 @@ public sealed partial class App
                         "The authored shared-panel host is unavailable.")
                     : settled;
             }
-            return await JoinReadAsync(load);
+            var result = await JoinReadAsync(load);
+            if (result.Opened) RefreshNotificationsUnread();
+            return result;
         }
 
         /// <summary>Joins an already-admitted shared-panel read so its real settlement/fault is
@@ -1889,6 +1942,7 @@ public sealed partial class App
                 // retirement rolled the commit back.
                 if (!IsCurrent() || await ReobserveActorAsync(token) != ActorAdmissionStatus.Current) return;
                 await LoadCoreAsync(token).ConfigureAwait(false);
+                _host.RefreshNotificationsUnread();
             }
 
             private async Task DismissCoreAsync(Guid id, CancellationToken token)
@@ -1916,6 +1970,7 @@ public sealed partial class App
                 await _service.DismissAsync(id, token).ConfigureAwait(false);
                 if (!IsCurrent() || await ReobserveActorAsync(token) != ActorAdmissionStatus.Current) return;
                 await LoadCoreAsync(token).ConfigureAwait(false);
+                _host.RefreshNotificationsUnread();
             }
 
             private bool IsMemberRow(Guid id) => Array.Exists(_rows, row => row.Id == id);
