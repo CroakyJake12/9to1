@@ -21,6 +21,14 @@
         <Button id="flow-insert-placement" action="9to1.Flow.InsertPlacement" content="Insert source reference" accessible-name="Insert a reference to the authorised source section selected in this host" Interactive="{Binding CanInsertPlacement}" />
         <Button id="flow-placement-policy" action="9to1.Flow.TogglePlacementPolicy" content="Toggle Live/Pinned placement" accessible-name="Switch the selected placement between Live and Pinned revision policy" Interactive="{Binding CanTogglePlacement}" />
         <Text text="{Binding SelectedPlacementPolicy}" accessible-name="Selected placement revision policy" />
+        <Input Type="Text" id="flow-find" text="{Binding FindText, Mode=TwoWay}" accessible-name="Find in Flow" PlaceholderText="Find in Flow" Interactive="{Binding CanFind}" />
+        <Button id="flow-find-run" action="9to1.Flow.Find" content="Find" accessible-name="Find text in this Flow" Interactive="{Binding CanFind}" />
+        <Text text="{Binding FindSummary}" text-wrapping="Wrap" accessible-name="Find results" />
+        <Input Type="Select" id="flow-placement-width" ItemsSource="{Binding PlacementWidthModes}" SelectedIndex="{Binding SelectedPlacementWidthIndex, mode=TwoWay, type=int}" accessible-name="Placement width" Interactive="{Binding CanApplyPlacementLayout}" />
+        <Input Type="Text" id="flow-placement-custom-width" text="{Binding PlacementCustomWidthText, Mode=TwoWay}" accessible-name="Placement custom width" PlaceholderText="Custom width" Interactive="{Binding CanApplyPlacementLayout}" />
+        <Input Type="Text" id="flow-placement-before" text="{Binding PlacementSpaceBeforeText, Mode=TwoWay}" accessible-name="Placement space before" PlaceholderText="Space before" Interactive="{Binding CanApplyPlacementLayout}" />
+        <Input Type="Text" id="flow-placement-after" text="{Binding PlacementSpaceAfterText, Mode=TwoWay}" accessible-name="Placement space after" PlaceholderText="Space after" Interactive="{Binding CanApplyPlacementLayout}" />
+        <Button id="flow-placement-apply" action="9to1.Flow.ApplyPlacementLayout" content="Apply placement layout" accessible-name="Apply width and spacing to the selected placement" Interactive="{Binding CanApplyPlacementLayout}" />
       </Container>
       <Container Type="Vertical Stack" Column="1" CellGap="8" VerticalScrolling="True" accessible-name="Flow document">
         <Text text="{Binding Status}" text-wrapping="Wrap" accessible-name="Flow status" />

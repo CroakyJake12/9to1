@@ -93,6 +93,15 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
     public string? SelectedPlacementPolicy => SelectedOutlineIndex >= 0 && SelectedOutlineIndex < Outline.Count
         && _session is not null
         ? _session.Artifact.PlacementPolicy(Outline[SelectedOutlineIndex].ObjectId) : null;
+    public string FindText { get; private set; } = string.Empty;
+    public string FindSummary { get; private set; } = "Find not run yet.";
+    public IReadOnlyList<string> PlacementWidthModes => ["Standard", "Full width", "Custom"];
+    public int SelectedPlacementWidthIndex { get; private set; }
+    public string PlacementSpaceBeforeText { get; private set; } = "0";
+    public string PlacementSpaceAfterText { get; private set; } = "0";
+    public string PlacementCustomWidthText { get; private set; } = string.Empty;
+    public bool CanFind => !_busy && _session is not null && !string.IsNullOrWhiteSpace(FindText);
+    public bool CanApplyPlacementLayout => CanTogglePlacement;
     public bool HasSession => _session is not null;
     public HomeProductivityCuiNotesRunSession? ActiveRunSession => _session?.Editor;
     public IReadOnlyList<FlowOutlineEntry> Outline => _session is null ? [] : OutlineOf(_session.Artifact);
@@ -155,6 +164,13 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
             "CanDuplicateBlock" => CanDuplicateBlock,
             "CanInsertPlacement" => CanInsertPlacement, "CanTogglePlacement" => CanTogglePlacement,
             "SelectedPlacementPolicy" => SelectedPlacementPolicy ?? "None",
+            "FindText" => FindText, "FindSummary" => FindSummary, "CanFind" => CanFind,
+            "PlacementWidthModes" => PlacementWidthModes,
+            "SelectedPlacementWidthIndex" => SelectedPlacementWidthIndex,
+            "PlacementSpaceBeforeText" => PlacementSpaceBeforeText,
+            "PlacementSpaceAfterText" => PlacementSpaceAfterText,
+            "PlacementCustomWidthText" => PlacementCustomWidthText,
+            "CanApplyPlacementLayout" => CanApplyPlacementLayout,
             "OutlineLabels" => OutlineLabels,
             "SelectedOutlineIndex" => SelectedOutlineIndex,
             _ => null
@@ -168,6 +184,36 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
         if (path == "NewBlockText" && value is string blockText)
         {
             NewBlockText = blockText;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+            return true;
+        }
+        if (path == "FindText" && value is string findText)
+        {
+            FindText = findText;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+            return true;
+        }
+        if (path == "SelectedPlacementWidthIndex" && value is int widthIndex && widthIndex is >= 0 and <= 2)
+        {
+            SelectedPlacementWidthIndex = widthIndex;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+            return true;
+        }
+        if (path == "PlacementSpaceBeforeText" && value is string beforeText)
+        {
+            PlacementSpaceBeforeText = beforeText;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+            return true;
+        }
+        if (path == "PlacementSpaceAfterText" && value is string afterText)
+        {
+            PlacementSpaceAfterText = afterText;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+            return true;
+        }
+        if (path == "PlacementCustomWidthText" && value is string customText)
+        {
+            PlacementCustomWidthText = customText;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
             return true;
         }
@@ -196,6 +242,8 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
         "9to1.Flow.DuplicateBlock" => CanDuplicateBlock,
         "9to1.Flow.InsertPlacement" => CanInsertPlacement,
         "9to1.Flow.TogglePlacementPolicy" => CanTogglePlacement,
+        "9to1.Flow.Find" => CanFind,
+        "9to1.Flow.ApplyPlacementLayout" => CanApplyPlacementLayout,
         _ => false
     };
 
@@ -290,6 +338,12 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
                         else await FinishIntentAsync(intent, $"Placement policy set to {(makeLive ? "Live" : "Pinned")}.", cancellationToken).ConfigureAwait(false);
                         break;
                     }
+                    case "9to1.Flow.Find":
+                        await FindAsync(cancellationToken).ConfigureAwait(false);
+                        break;
+                    case "9to1.Flow.ApplyPlacementLayout":
+                        await ApplyPlacementLayoutAsync(cancellationToken).ConfigureAwait(false);
+                        break;
                     case "9to1.Flow.DuplicateBlock":
                     {
                         var entry = Outline[SelectedOutlineIndex];
@@ -311,6 +365,61 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
             _operations.Release();
         }
+    }
+
+
+    // e.iv.1 Find in Flow: searches owned paragraph text (and other objects'
+    // plain content) and jumps to the first match's outline position.
+    private async Task FindAsync(CancellationToken cancellationToken)
+    {
+        var query = FindText.Trim();
+        var matches = new List<int>();
+        for (var index = 0; index < Outline.Count; index++)
+        {
+            var item = _session!.Artifact.Content.Objects[index];
+            var text = item.ObjectType == "text.paragraph" && item.SchemaVersion == 2
+                ? HomeNotesSharedObjects.Read(item).PlainText
+                : item.Content.GetRawText();
+            if (text.Contains(query, StringComparison.OrdinalIgnoreCase)) matches.Add(index);
+        }
+        FindSummary = matches.Count == 0
+            ? $"No matches for \\u201c{query}\\u201d in this Flow."
+            : $"{matches.Count} match(es) for \\u201c{query}\\u201d; first shown.";
+        if (matches.Count > 0)
+        {
+            SelectedOutlineIndex = matches[0];
+            if (Outline[SelectedOutlineIndex].IsTextParagraphV2)
+                await SelectOutlineAsync(cancellationToken).ConfigureAwait(false);
+        }
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+    }
+
+    private async Task ApplyPlacementLayoutAsync(CancellationToken cancellationToken)
+    {
+        var entry = Outline[SelectedOutlineIndex];
+        static bool TryParse(string text, out double value) =>
+            double.TryParse(text.Trim(), System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out value) && double.IsFinite(value) && value >= 0;
+        if (!TryParse(PlacementSpaceBeforeText, out var before) || !TryParse(PlacementSpaceAfterText, out var after))
+        {
+            _status = "Space before/after must be finite non-negative numbers. Your entries are kept.";
+            return;
+        }
+        double? customWidth = null;
+        if (SelectedPlacementWidthIndex == 2)
+        {
+            if (!TryParse(PlacementCustomWidthText, out var parsedCustom) || parsedCustom <= 0)
+            {
+                _status = "Custom width must be a positive finite number. Your entries are kept.";
+                return;
+            }
+            customWidth = parsedCustom;
+        }
+        var intent = await _session!.SetPlacementLayoutAsync(entry.ObjectId,
+            PlacementWidthModes[SelectedPlacementWidthIndex], customWidth, before, after, cancellationToken)
+            .ConfigureAwait(false);
+        if (intent is null) _status = "Placement layout updated in the draft.";
+        else await FinishIntentAsync(intent, "Placement layout updated.", cancellationToken).ConfigureAwait(false);
     }
 
     private async Task ReplaceSessionAsync(FlowOriginalFileSession session, CancellationToken cancellationToken)

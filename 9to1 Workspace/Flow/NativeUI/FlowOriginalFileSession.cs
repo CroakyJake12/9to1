@@ -365,6 +365,11 @@ public sealed class FlowOriginalFileSession : IAsyncDisposable
     public Task<FlowHomeFileIntent?> SetPlacementPolicyAsync(Guid objectId, bool live, CancellationToken token = default) =>
         PrepareBlockTransformAsync(artifact => artifact.WithPlacement(objectId, live), token);
 
+    public Task<FlowHomeFileIntent?> SetPlacementLayoutAsync(Guid objectId, string widthMode,
+        double? customWidth, double spaceBefore, double spaceAfter, CancellationToken token = default) =>
+        PrepareBlockTransformAsync(artifact => artifact.WithPlacement(objectId,
+            artifact.PlacementPolicy(objectId) == "Live", widthMode, customWidth, spaceBefore, spaceAfter), token);
+
     private Task<FlowHomeFileIntent?> PrepareBlockTransformAsync(
         Func<FlowArtifact, FlowArtifact> transform, CancellationToken token)
     {
