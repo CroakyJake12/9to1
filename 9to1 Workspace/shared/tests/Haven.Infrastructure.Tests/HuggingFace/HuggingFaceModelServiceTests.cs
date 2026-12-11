@@ -265,7 +265,7 @@ public sealed class HuggingFaceModelServiceTests
             Assert.Null(request.Headers.Authorization);
             return Reply(Metadata());
         };
-        var result = await service.GetDetailsAsync("profile-a", "owner/model", CancellationToken.None);
+        var result = await service.GetDetailsAsync("profile-a", Details.RepositoryId, CancellationToken.None);
         Assert.Equal(Details.RepositoryId, result.RepositoryId);
     }
 
