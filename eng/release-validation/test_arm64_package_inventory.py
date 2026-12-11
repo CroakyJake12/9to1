@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""Unit tests for eng/release-validation/arm64_package_inventory.py."""
+
+import struct
+import tempfile
+import unittest
+from pathlib import Path
+
+import arm64_package_inventory as inv
+
+
+def write_fake_elf(path: Path, machine: int) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # Minimal 20-byte little-endian 64-bit ELF header with specified e_machine
+    hdr = bytearray(20)
+    hdr[0:4] = b"\x7fELF"
+    hdr[4] = 2  # 64-bit
+    hdr[5] = 1  # little-endian
+    hdr[6] = 1  # ELF version
+    struct.pack_into("<H", hdr, 16, 3)  # ET_DYN
+    struct.pack_into("<H", hdr, 18, machine)
+    path.write_bytes(bytes(hdr))
+
+
+class Arm64PackageInventoryTests(unittest.TestCase):
+    def test_plain_desktop_publish_is_rejected_and_flagged(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for core in ["Haven", "libSkiaSharp.so", "libHarfBuzzSharp.so", "libe_sqlite3.so", "libonnxruntime.so"]:
+                write_fake_elf(root / core, 183)
+            report = inv.audit_package(root, "linux-arm64")
+            self.assertFalse(report["releaseAccepted"])
+            self.assertTrue(report["plainDesktopPublishDetected"])
+            self.assertEqual(
+                report["verdict"],
+                "REJECTED_PLAIN_DESKTOP_PUBLISH_MISSING_PLATFORM_AND_DONOR_ARTIFACTS",
+            )
+            by_name = {c["name"]: c for c in report["checks"]}
+            self.assertEqual(by_name["Haven"]["status"], "ok")
+            self.assertEqual(by_name["home-root-launcher"]["status"], "missing")
+            self.assertEqual(by_name["libcakeos_canvas_rnote_poc.so"]["status"], "missing")
+            self.assertEqual(by_name["engines/godot"]["status"], "directory_missing")
+
+    def test_x86_64_rnote_binary_in_arm64_package_is_rejected_as_wrong_architecture(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for core in [
+                "Haven",
+                "home-root-launcher",
+                "libSkiaSharp.so",
+                "libHarfBuzzSharp.so",
+                "libe_sqlite3.so",
+                "libonnxruntime.so",
+            ]:
+                write_fake_elf(root / core, 183)
+            write_fake_elf(root / "engines/godot/godot-runtime", 183)
+            # Wrong architecture: x86-64 (62) instead of AArch64 (183)
+            write_fake_elf(root / "libcakeos_canvas_rnote_poc.so", 62)
+
+            report = inv.audit_package(root, "linux-arm64")
+            self.assertFalse(report["releaseAccepted"])
+            by_name = {c["name"]: c for c in report["checks"]}
+            self.assertEqual(by_name["libcakeos_canvas_rnote_poc.so"]["status"], "wrong_architecture")
+            self.assertEqual(by_name["libcakeos_canvas_rnote_poc.so"]["detected_machine"], "x86-64")
+            self.assertEqual(report["foreignElfCount"], 1)
+
+    def test_complete_aarch64_platform_package_is_accepted(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for core in [
+                "Haven",
+                "home-root-launcher",
+                "libSkiaSharp.so",
+                "libHarfBuzzSharp.so",
+                "libe_sqlite3.so",
+                "libonnxruntime.so",
+                "libcakeos_canvas_rnote_poc.so",
+                "engines/godot/godot-arm64",
+            ]:
+                write_fake_elf(root / core, 183)
+
+            report = inv.audit_package(root, "linux-arm64")
+            self.assertTrue(report["releaseAccepted"])
+            self.assertFalse(report["plainDesktopPublishDetected"])
+            self.assertEqual(report["verdict"], "RELEASE_ACCEPTED")
+            self.assertEqual(report["requiredFailureCount"], 0)
+            self.assertEqual(report["foreignElfCount"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

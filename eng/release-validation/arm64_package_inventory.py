@@ -1,0 +1,401 @@
+#!/usr/bin/env python3
+"""Authoritative ARM64/x64 platform package and donor runtime inventory gate for 9to1 Haven.
+
+Distinguishes a plain `dotnet publish` archive from an acceptance-ready platform package.
+Verifies real ELF headers (e_machine == 183 for linux-arm64, 62 for linux-x64), checks required
+platform core binaries and app donor runtimes, and refuses release acceptance if any required
+architecture artifact is missing or wrong-architecture.
+
+Read-only with respect to `.github/scripts/native16-arm64/verify-arm64-publish.READONLY.py` and
+isolated from updater services (owned by rolling-update) and Games/Build lanes (Ember 01-06).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import struct
+import sys
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+
+ELF_MAGIC = b"\x7fELF"
+ELF_MACHINE_BY_RID = {
+    "linux-arm64": (183, "AArch64"),
+    "linux-x64": (62, "x86-64"),
+}
+ELF_MACHINE_NAMES = {
+    40: "ARM (32-bit)",
+    62: "x86-64",
+    183: "AArch64",
+}
+
+
+@dataclass(frozen=True)
+class ArtifactCheck:
+    name: str
+    category: str  # core_platform | donor_runtime
+    route_owner: str
+    required_for_release: bool
+    status: str  # ok | missing | wrong_architecture | non_elf | directory_missing
+    matched_paths: List[str]
+    detected_machine: Optional[str]
+    remediation: str
+
+
+def read_elf_machine(path: Path) -> Optional[Tuple[int, str]]:
+    """Return (e_machine, human_name) for a 64/32-bit little-endian ELF file, or None if not ELF."""
+    try:
+        with path.open("rb") as fh:
+            hdr = fh.read(20)
+    except OSError:
+        return None
+    if len(hdr) < 20 or hdr[:4] != ELF_MAGIC:
+        return None
+    endian = "<" if hdr[5] == 1 else ">"
+    machine = struct.unpack(f"{endian}H", hdr[18:20])[0]
+    return machine, ELF_MACHINE_NAMES.get(machine, f"ELF-{machine}")
+
+
+def _find_exact_filenames(root: Path, filename: str) -> List[Path]:
+    return sorted(p for p in root.rglob(filename) if p.is_file())
+
+
+def _check_elf_artifact(
+    root: Path,
+    name: str,
+    category: str,
+    route_owner: str,
+    required_for_release: bool,
+    expected_machine: int,
+    expected_arch_name: str,
+    remediation: str,
+) -> ArtifactCheck:
+    matches = _find_exact_filenames(root, name)
+    if not matches:
+        return ArtifactCheck(
+            name=name,
+            category=category,
+            route_owner=route_owner,
+            required_for_release=required_for_release,
+            status="missing",
+            matched_paths=[],
+            detected_machine=None,
+            remediation=remediation,
+        )
+
+    rel_paths = [str(p.relative_to(root)) for p in matches]
+    machines = [read_elf_machine(p) for p in matches]
+    valid = [m for m in machines if m is not None and m[0] == expected_machine]
+    if valid:
+        return ArtifactCheck(
+            name=name,
+            category=category,
+            route_owner=route_owner,
+            required_for_release=required_for_release,
+            status="ok",
+            matched_paths=rel_paths,
+            detected_machine=expected_arch_name,
+            remediation="",
+        )
+
+    non_none = [m for m in machines if m is not None]
+    if non_none:
+        detected = ", ".join(sorted({m[1] for m in non_none}))
+        return ArtifactCheck(
+            name=name,
+            category=category,
+            route_owner=route_owner,
+            required_for_release=required_for_release,
+            status="wrong_architecture",
+            matched_paths=rel_paths,
+            detected_machine=detected,
+            remediation=f"Found {detected} instead of {expected_arch_name}. {remediation}",
+        )
+
+    return ArtifactCheck(
+        name=name,
+        category=category,
+        route_owner=route_owner,
+        required_for_release=required_for_release,
+        status="non_elf",
+        matched_paths=rel_paths,
+        detected_machine="non-ELF",
+        remediation=remediation,
+    )
+
+
+def _check_engine_dir(
+    root: Path,
+    name: str,
+    subpath: str,
+    route_owner: str,
+    required_for_release: bool,
+    expected_machine: int,
+    expected_arch_name: str,
+    remediation: str,
+) -> ArtifactCheck:
+    target = root / subpath
+    if not target.exists() or not target.is_dir():
+        return ArtifactCheck(
+            name=name,
+            category="donor_runtime",
+            route_owner=route_owner,
+            required_for_release=required_for_release,
+            status="directory_missing",
+            matched_paths=[],
+            detected_machine=None,
+            remediation=remediation,
+        )
+
+    elf_hits: List[Tuple[str, int, str]] = []
+    for f in sorted(target.rglob("*")):
+        if not f.is_file():
+            continue
+        m = read_elf_machine(f)
+        if m is not None:
+            elf_hits.append((str(f.relative_to(root)), m[0], m[1]))
+
+    if not elf_hits:
+        return ArtifactCheck(
+            name=name,
+            category="donor_runtime",
+            route_owner=route_owner,
+            required_for_release=required_for_release,
+            status="missing",
+            matched_paths=[],
+            detected_machine=None,
+            remediation=remediation,
+        )
+
+    wrong = [h for h in elf_hits if h[1] != expected_machine]
+    if wrong:
+        detected = ", ".join(sorted({h[2] for h in wrong}))
+        return ArtifactCheck(
+            name=name,
+            category="donor_runtime",
+            route_owner=route_owner,
+            required_for_release=required_for_release,
+            status="wrong_architecture",
+            matched_paths=[h[0] for h in wrong[:10]],
+            detected_machine=detected,
+            remediation=f"Engine directory contains {detected} binaries instead of {expected_arch_name}. {remediation}",
+        )
+
+    return ArtifactCheck(
+        name=name,
+        category="donor_runtime",
+        route_owner=route_owner,
+        required_for_release=required_for_release,
+        status="ok",
+        matched_paths=[h[0] for h in elf_hits[:10]],
+        detected_machine=expected_arch_name,
+        remediation="",
+    )
+
+
+def audit_package(package_dir: Path, target_rid: str = "linux-arm64") -> Dict[str, object]:
+    if target_rid not in ELF_MACHINE_BY_RID:
+        raise ValueError(f"Unsupported target RID '{target_rid}'. Supported: {sorted(ELF_MACHINE_BY_RID)}")
+    expected_machine, expected_arch = ELF_MACHINE_BY_RID[target_rid]
+
+    if not package_dir.exists() or not package_dir.is_dir():
+        raise FileNotFoundError(f"Package directory does not exist: {package_dir}")
+
+    # Scan all ELFs to detect stray wrong-architecture binaries bundled into the archive
+    elf_summary: Dict[str, List[str]] = {"target": [], "foreign": []}
+    total_files = 0
+    for f in sorted(package_dir.rglob("*")):
+        if not f.is_file():
+            continue
+        total_files += 1
+        m = read_elf_machine(f)
+        if m is None:
+            continue
+        rel = str(f.relative_to(package_dir))
+        if m[0] == expected_machine:
+            elf_summary["target"].append(rel)
+        else:
+            elf_summary["foreign"].append(f"{rel} ({m[1]})")
+
+    checks: List[ArtifactCheck] = [
+        _check_elf_artifact(
+            package_dir,
+            "Haven",
+            "core_platform",
+            "Haven Shell / Home / New Tab",
+            True,
+            expected_machine,
+            expected_arch,
+            f"Publish Haven.Desktop for {target_rid}.",
+        ),
+        _check_elf_artifact(
+            package_dir,
+            "home-root-launcher",
+            "core_platform",
+            "Haven Root Launcher / Platform Packaging",
+            True,
+            expected_machine,
+            expected_arch,
+            f"Build native {expected_arch} home-root-launcher via .github/scripts/native16-arm64/build-native-arm64.py (cmake).",
+        ),
+        _check_elf_artifact(
+            package_dir,
+            "libSkiaSharp.so",
+            "core_platform",
+            "CUI / Avalonia Skia Rendering",
+            True,
+            expected_machine,
+            expected_arch,
+            f"Bundle {target_rid} SkiaSharp native runtime.",
+        ),
+        _check_elf_artifact(
+            package_dir,
+            "libHarfBuzzSharp.so",
+            "core_platform",
+            "CUI / Typography Shaping",
+            True,
+            expected_machine,
+            expected_arch,
+            f"Bundle {target_rid} HarfBuzzSharp native runtime.",
+        ),
+        _check_elf_artifact(
+            package_dir,
+            "libe_sqlite3.so",
+            "core_platform",
+            "Home / Files / Write / Present Local Storage",
+            True,
+            expected_machine,
+            expected_arch,
+            f"Bundle {target_rid} SQLite native runtime.",
+        ),
+        _check_elf_artifact(
+            package_dir,
+            "libonnxruntime.so",
+            "core_platform",
+            "Local On-Device Inference / Voice",
+            True,
+            expected_machine,
+            expected_arch,
+            f"Bundle {target_rid} ONNX Runtime native library.",
+        ),
+        _check_elf_artifact(
+            package_dir,
+            "libcakeos_canvas_rnote_poc.so",
+            "donor_runtime",
+            "9to1://canvas (and shared ink in Present/Write)",
+            True,
+            expected_machine,
+            expected_arch,
+            f"Build native {expected_arch} libcakeos_canvas_rnote_poc.so on native {expected_arch} via '9to1 Workspace/shared/eng/build-canvas-engine-linux.py'.",
+        ),
+        _check_engine_dir(
+            package_dir,
+            "engines/godot",
+            "engines/godot",
+            "9to1://games (coordinated with Ember 02/06)",
+            True,
+            expected_machine,
+            expected_arch,
+            f"Bundle native {expected_arch} Godot engine runtime under engines/godot/ (coordinated with Ember 02/06).",
+        ),
+        _check_engine_dir(
+            package_dir,
+            "engines/browser",
+            "engines/browser",
+            "Browse / Web Engine",
+            False,
+            expected_machine,
+            expected_arch,
+            f"Bundle native {expected_arch} browser engine sidecar under engines/browser/ for full web browsing.",
+        ),
+        _check_engine_dir(
+            package_dir,
+            "engines/libreoffice",
+            "engines/libreoffice",
+            "9to1://present & 9to1://write (optional LibreOfficeKit donor)",
+            False,
+            expected_machine,
+            expected_arch,
+            f"Bundle or verify system {expected_arch} LibreOffice donor runtime for office format conversion (local native editor works independently).",
+        ),
+    ]
+
+    required_failures = [c for c in checks if c.required_for_release and c.status != "ok"]
+    plain_desktop_publish = (
+        any(c.name == "Haven" and c.status == "ok" for c in checks)
+        and any(c.name == "home-root-launcher" and c.status != "ok" for c in checks)
+        and any(c.name == "libcakeos_canvas_rnote_poc.so" and c.status != "ok" for c in checks)
+    )
+    release_accepted = len(required_failures) == 0
+
+    return {
+        "schema": "9to1.platform-package-inventory/v1",
+        "packageDir": str(package_dir),
+        "targetRid": target_rid,
+        "expectedArchitecture": expected_arch,
+        "totalFiles": total_files,
+        "targetElfCount": len(elf_summary["target"]),
+        "foreignElfCount": len(elf_summary["foreign"]),
+        "foreignElfs": elf_summary["foreign"],
+        "plainDesktopPublishDetected": plain_desktop_publish,
+        "releaseAccepted": release_accepted,
+        "verdict": "RELEASE_ACCEPTED"
+        if release_accepted
+        else (
+            "REJECTED_PLAIN_DESKTOP_PUBLISH_MISSING_PLATFORM_AND_DONOR_ARTIFACTS"
+            if plain_desktop_publish
+            else "REJECTED_MISSING_OR_WRONG_ARCH_ARTIFACTS"
+        ),
+        "requiredFailureCount": len(required_failures),
+        "checks": [asdict(c) for c in checks],
+    }
+
+
+def render_markdown(report: Dict[str, object]) -> str:
+    lines = [
+        f"# 9to1 Platform Package Inventory ({report['targetRid']})",
+        f"- **Package**: `{report['packageDir']}` ({report['totalFiles']} files)",
+        f"- **Verdict**: `{report['verdict']}` (`releaseAccepted={report['releaseAccepted']}`)",
+        f"- **ELF Summary**: `{report['targetElfCount']}` `{report['expectedArchitecture']}` ELFs; `{report['foreignElfCount']}` foreign-arch ELFs",
+        "",
+        "| Artifact | Category | Route / Owner | Required | Status | Detected Arch | Remediation |",
+        "| :--- | :--- | :--- | :---: | :--- | :--- | :--- |",
+    ]
+    for c in report["checks"]:  # type: ignore[index]
+        req = "Yes" if c["required_for_release"] else "Optional"
+        det = c["detected_machine"] or "—"
+        rem = c["remediation"] or "—"
+        lines.append(
+            f"| `{c['name']}` | `{c['category']}` | {c['route_owner']} | {req} | `{c['status']}` | {det} | {rem} |"
+        )
+    if report["foreignElfs"]:
+        lines.append("")
+        lines.append("## Foreign-Architecture ELFs Present in Archive")
+        for fe in report["foreignElfs"]:  # type: ignore[index]
+            lines.append(f"- `{fe}`")
+    return "\n".join(lines) + "\n"
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = argparse.ArgumentParser(description="Audit a staged 9to1 platform package for architecture & donor runtime completeness.")
+    parser.add_argument("package_dir", type=Path, help="Staged publish/package directory to audit.")
+    parser.add_argument("--rid", default="linux-arm64", choices=sorted(ELF_MACHINE_BY_RID), help="Target runtime identifier.")
+    parser.add_argument("--format", default="markdown", choices=["json", "markdown"], help="Output format.")
+    parser.add_argument("--require-accepted", action="store_true", help="Exit non-zero if releaseAccepted is false.")
+    args = parser.parse_args(argv)
+
+    report = audit_package(args.package_dir, args.rid)
+    if args.format == "json":
+        print(json.dumps(report, indent=2))
+    else:
+        print(render_markdown(report))
+
+    if args.require_accepted and not report["releaseAccepted"]:
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
