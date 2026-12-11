@@ -1,4 +1,6 @@
+using System.Text.Json;
 using Avalonia.Controls;
+using HavenOS.Home.Core;
 using Avalonia.Platform.Storage;
 using Haven.Application;
 using Haven.Core;
@@ -69,6 +71,7 @@ public sealed partial class PresentPage
         _route.SlideCanvas.ShapeInsertionRequested += OnShapeInsertionRequested;
         _route.ViewStateChanged += OnViewStateChanged;
         _route.ConnectorModeRequested += OnConnectorModeRequested;
+        _route.EquationInsertRequested += OnEquationInsertRequested;
         _route.AutoFitRequested += OnAutoFitRequested;
         _route.OverflowActionRequested += OnOverflowActionRequested;
         _route.SlideCanvas.ConnectorTargetRequested += OnConnectorTargetRequested;
@@ -495,6 +498,40 @@ public sealed partial class PresentPage
         }
     });
 
+
+    private void OnEquationInsertRequested(string latex, string alternative) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null) return;
+        var source = (latex ?? string.Empty).Trim();
+        if (source.Length == 0)
+        {
+            PublishOriginalPresentSource(() =>
+            {
+                _route.SetEquationVisible(true);
+                _route.SetStatus("Enter LaTeX source first; nothing was inserted.");
+            });
+            return;
+        }
+        var block = new NotesBlock
+        {
+            Id = Guid.NewGuid(),
+            Kind = NotesBlockKind.Equation,
+            StyleId = string.Empty,
+            PlainText = source,
+            Equation = new NotesEquationData
+            {
+                Source = source,
+                AccessibleAlternative = (alternative ?? string.Empty).Trim()
+            }
+        };
+        var projected = HomeEquationObjectHandler.Project(block);
+        var bundle = JsonSerializer.SerializeToElement(projected);
+        var result = _editor.TryInsertSharedObject(_editor.Selection.SlideId, bundle, new PresentHomeEquationBridge());
+        PublishOriginalPresentSource(() => _route.SetStatus(result.Inserted
+            ? "Equation inserted. It shows its LaTeX source until mathematical layout rendering is available."
+            : $"Equation not inserted: {result.Message}"));
+    });
+
     private void OnConnectorModeRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
     {
         if (_editor is null) return;
@@ -841,6 +878,7 @@ public sealed partial class PresentPage
         _route.ElementLockRequested -= OnElementLockRequested; _route.SlideCanvas.ShapeInsertionRequested -= OnShapeInsertionRequested;
         _route.ViewStateChanged -= OnViewStateChanged;
         _route.ConnectorModeRequested -= OnConnectorModeRequested;
+        _route.EquationInsertRequested -= OnEquationInsertRequested;
         _route.AutoFitRequested -= OnAutoFitRequested;
         _route.OverflowActionRequested -= OnOverflowActionRequested;
         _route.SlideCanvas.ConnectorTargetRequested -= OnConnectorTargetRequested;

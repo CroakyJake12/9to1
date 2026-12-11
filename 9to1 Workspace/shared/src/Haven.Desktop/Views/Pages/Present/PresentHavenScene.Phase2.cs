@@ -21,6 +21,7 @@ internal sealed partial class PresentHavenScene
     public event EventHandler? AddTextRequested;
     public event EventHandler? AddShapeRequested;
     public event Action<string>? ShapePresetRequested;
+    public event Action<string, string>? EquationInsertRequested;
     public event EventHandler? CopyRequested;
     public event EventHandler? PasteRequested;
     public event EventHandler? DeleteObjectRequested;

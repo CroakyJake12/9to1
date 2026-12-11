@@ -515,8 +515,12 @@ internal sealed partial class PresentSlideCanvas : HavenElement, IHavenDrawComma
                 if (source is not null)
                     context.Add(new HavenImageCommand(rect, new HavenImage(source), HavenImageLayout.Contain, opacity * element.Opacity));
                 else
-                    context.Add(new HavenTextCommand(rect, new HavenTextLayout("Shared drawing unavailable", "Segoe UI", 13, 500, rect.Width, true),
+                {
+                    var equationSource = EquationSourceOf(element);
+                    var label = equationSource is not null ? $"Equation: {equationSource}" : "Shared drawing unavailable";
+                    context.Add(new HavenTextCommand(rect, new HavenTextLayout(label, "Montserrat", 13, 500, rect.Width, true),
                         new HavenTokenBrush("TextSecondary"), opacity * element.Opacity));
+                }
                 break;
             case PresentElementKind.Media:
             {
@@ -535,6 +539,20 @@ internal sealed partial class PresentSlideCanvas : HavenElement, IHavenDrawComma
             }
         }
         if (Math.Abs(rotation) > .001) context.Add(new HavenPopTransformCommand(rect));
+    }
+
+    private static string? EquationSourceOf(PresentElement element)
+    {
+        try
+        {
+            var bundle = element.SharedProductivityBundle;
+            if (bundle is not { ValueKind: System.Text.Json.JsonValueKind.Object } root) return null;
+            if (!root.TryGetProperty("Content", out var content) || content.ValueKind != System.Text.Json.JsonValueKind.Object) return null;
+            if (!content.TryGetProperty("Equation", out var equation) || equation.ValueKind != System.Text.Json.JsonValueKind.Object) return null;
+            return equation.TryGetProperty("Source", out var source) && source.ValueKind == System.Text.Json.JsonValueKind.String
+                ? source.GetString() : null;
+        }
+        catch (Exception) { return null; }
     }
 
     private void DrawConnector(HavenDrawingContext context, PresentElement element, HavenRect rect, HavenRect slideRect, double opacity)

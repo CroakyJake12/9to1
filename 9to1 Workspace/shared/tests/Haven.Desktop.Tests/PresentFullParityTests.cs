@@ -4,6 +4,7 @@ using Haven.Application;
 using Haven.Core;
 using Haven.Desktop.HavenUI.Backend;
 using Haven.Desktop.Views.Pages.Present;
+using HavenOS.Home.Core;
 using Haven.UI;
 using Haven.UI.Components;
 using HavenButton = Haven.UI.Components.Button;
@@ -865,6 +866,67 @@ public sealed class PresentFullParityTests
             Assert.Contains(commands, command => command.Layout.Paragraph is not null
                 && command.Layout.Paragraph.Runs.Count == 3
                 && command.Layout.Paragraph.Runs.Any(run => run.FontWeight == 700));
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+        }
+    }
+
+
+    [Fact]
+    public void Equation_bridge_inserts_shared_object_and_clone_remints_identity()
+    {
+        var document = TwoSlideDeck();
+        var editor = new PresentEditor(document);
+        var block = new NotesBlock
+        {
+            Id = Guid.NewGuid(), Kind = NotesBlockKind.Equation, StyleId = string.Empty,
+            PlainText = "x^2 + y^2 = z^2",
+            Equation = new NotesEquationData { Source = "x^2 + y^2 = z^2", AccessibleAlternative = "x squared plus y squared" }
+        };
+        var bundle = System.Text.Json.JsonSerializer.SerializeToElement(HomeEquationObjectHandler.Project(block));
+        var bridge = new PresentHomeEquationBridge();
+        var support = bridge.GetSupport(bundle);
+        Assert.True(support.Compatible && support.CanRender);
+        var result = editor.TryInsertSharedObject(editor.SelectedSlide.Id, bundle, bridge);
+        Assert.True(result.Inserted, result.Message);
+        var element = editor.SelectedSlide.Elements.Single(item => item.Id == result.ElementId);
+        Assert.Equal(PresentElementKind.SharedObject, element.Kind);
+        var clone = bridge.CloneForPaste(element.SharedProductivityBundle!.Value);
+        Assert.NotEqual(element.Id, clone.ObjectId);
+        Assert.True(editor.Undo());
+        Assert.DoesNotContain(editor.SelectedSlide.Elements, item => item.Id == result.ElementId);
+    }
+
+    [AvaloniaFact]
+    public void Canvas_shows_equation_source_when_no_renderer_image()
+    {
+        var scene = new PresentHavenScene();
+        var document = TwoSlideDeck();
+        var editor = new PresentEditor(document);
+        var block = new NotesBlock
+        {
+            Id = Guid.NewGuid(), Kind = NotesBlockKind.Equation, StyleId = string.Empty,
+            PlainText = "E = mc^2",
+            Equation = new NotesEquationData { Source = "E = mc^2" }
+        };
+        var bundle = System.Text.Json.JsonSerializer.SerializeToElement(HomeEquationObjectHandler.Project(block));
+        var result = editor.TryInsertSharedObject(document.Slides[0].Id, bundle, new PresentHomeEquationBridge());
+        Assert.True(result.Inserted, result.Message);
+        scene.SetDocument(document, 0, 1, 0);
+        scene.SetWorkspaceDocument(document, 0);
+        scene.SetPhase2Document(document, 0, [], true, true);
+        var host = new HavenSceneControl { Root = scene.Root };
+        var window = new Window { Width = 1400, Height = 900, Content = host };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            var texts = new HavenSceneRenderer().Render(scene.Root).OfType<HavenTextCommand>()
+                .Select(command => command.Layout.Text).ToArray();
+            Assert.Contains(texts, text => text.Contains("E = mc^2", StringComparison.Ordinal));
         }
         finally
         {

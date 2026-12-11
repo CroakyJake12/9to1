@@ -76,6 +76,9 @@ internal sealed partial class PresentHavenScene
     public Input ChartSourceRangeInput { get; private set; } = null!;
     public Input ChartSourceRevisionInput { get; private set; } = null!;
     public Container ExportPanel { get; private set; } = null!;
+    public Container EquationPanel { get; private set; } = null!;
+    public Input EquationLatexInput { get; private set; } = null!;
+    public Input EquationAltInput { get; private set; } = null!;
     public Select ExportScopeSelect { get; private set; } = null!;
     public Input ExportFromInput { get; private set; } = null!;
     public Input ExportToInput { get; private set; } = null!;
@@ -533,6 +536,7 @@ internal sealed partial class PresentHavenScene
         BuildActionsPanel();
         BuildVariantsPanel();
         BuildExportPanel();
+        BuildEquationPanel();
 
         // The presenter host was built into the legacy EditorHost, which the
         // Atlas workspace collapses; a Visible child of a Collapsed parent
@@ -1916,6 +1920,7 @@ internal sealed partial class PresentHavenScene
         new PopupMenuItem("Table", () => AddTableRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Chart", () => AddChartRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Connector", () => ConnectorModeRequested?.Invoke(this, EventArgs.Empty)),
+        new PopupMenuItem("Equation…", () => SetEquationVisible(true)),
         new PopupMenuItem("Media", () => AddMediaRequested?.Invoke(this, EventArgs.Empty))
     ]);
 
@@ -1932,6 +1937,46 @@ internal sealed partial class PresentHavenScene
             new PopupMenuItem("Toggle Auto-fit", () => OverflowActionRequested?.Invoke("autofit"))
         ]);
         _ = elementId;
+    }
+
+
+    // s8.B.c.iii.7 equation insertion: LaTeX source + accessible alternative
+    // go to the shared semantic editor owner; Cancel inserts nothing.
+    private void BuildEquationPanel()
+    {
+        EquationPanel = OverlayPanel("Present.EquationPanel", 240);
+        var heading = new Container { Name = "Present.Equation.Header", Layout = HavenLayout.Grid, Columns = "1fr Auto", Rows = "Auto" };
+        var title = new HavenText("Equation") { Level = TextLevel.H4 };
+        title.SetValue(HavenProperties.FontSize, 15d);
+        title.SetValue(HavenProperties.FontWeight, 650);
+        heading.Add(title);
+        var close = ActionButton("Present.Equation.Close", "X", ButtonVariant.Ghost, () => SetEquationVisible(false));
+        close.Accessibility.AccessibleName = "Close Equation";
+        close.SetValue(HavenProperties.Column, 1);
+        heading.Add(close);
+        EquationPanel.Add(heading);
+        EquationLatexInput = new Input { Name = "Present.Equation.Latex", Placeholder = "LaTeX source, e.g. x^2 + y^2 = z^2" };
+        EquationLatexInput.Accessibility.AccessibleName = "Equation LaTeX source";
+        EquationPanel.Add(EquationLatexInput);
+        EquationAltInput = new Input { Name = "Present.Equation.Alternative", Placeholder = "Accessible alternative text" };
+        EquationAltInput.Accessibility.AccessibleName = "Equation accessible alternative text";
+        EquationPanel.Add(EquationAltInput);
+        var row = new Container { Name = "Present.Equation.Actions", Layout = HavenLayout.Wrap };
+        row.SetValue(HavenProperties.Gap, HavenLength.Px(6));
+        row.Add(ActionButton("Present.Equation.Cancel", "Cancel", ButtonVariant.Ghost, () => SetEquationVisible(false)));
+        row.Add(ActionButton("Present.Equation.Insert", "Insert equation", ButtonVariant.Primary, () =>
+        {
+            SetEquationVisible(false);
+            EquationInsertRequested?.Invoke(EquationLatexInput.Text ?? string.Empty, EquationAltInput.Text ?? string.Empty);
+        }));
+        EquationPanel.Add(row);
+        CanvasOverlay.Add(EquationPanel);
+    }
+
+    public void SetEquationVisible(bool visible)
+    {
+        if (EquationPanel is null) return;
+        EquationPanel.SetValue(HavenProperties.Visibility, visible ? HavenVisibility.Visible : HavenVisibility.Collapsed);
     }
 
     private void ShowShapeGalleryMenu(HavenButton anchor)
