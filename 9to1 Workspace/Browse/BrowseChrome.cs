@@ -198,7 +198,8 @@ public sealed partial class BrowseChrome : IAsyncDisposable
                 // Older versions may have left private tabs in the session file; never restore them.
                 if (tab.Privacy == BrowserTabPrivacy.Private) continue;
                 if (!TryStoredAddress(tab.Address, out var address)) continue;
-                if (chrome._tabs.Any(existing => existing.Id == tab.Id || IsHomeAddress(address!) && existing.IsHome)) continue;
+                var effectiveProfileId = string.IsNullOrEmpty(tab.ProfileId) ? homeProfileId : tab.ProfileId;
+                if (chrome._tabs.Any(existing => existing.Id == tab.Id || (IsHomeAddress(address!) && existing.IsHome && existing.ProfileId == effectiveProfileId))) continue;
                 await chrome.AddRuntimeAsync(tab.Id, tab.Title, address!, tab.Privacy, tab.Group, cancellationToken,
                     string.IsNullOrEmpty(tab.ProfileId) ? homeProfileId : tab.ProfileId, restoring: true,
                     isPinned: tab.IsPinned == true, titleOverride: tab.TitleOverride,
@@ -977,13 +978,12 @@ public sealed partial class BrowseChrome : IAsyncDisposable
                     BrowseStacksRouteReopenRequired { IsSourceFile: false }
                         when address.Authority == "dev" && address.ResourceSegments is ["stacks", ..] =>
                         "Reopen this Stacks project from Files.",
-                    _ => "The saved native app could not start: " + FirstLine(failure)
-                        + ". Its route is retained; reopen it from Home."
+                    _ => BuildRestoreFailureStatus(failure)
                 };
                 try { await ReleaseContentAsync(tab, preservePendingHosts: true).ConfigureAwait(false); }
                 catch (Exception cleanup)
                 {
-                    tab.Status += " Resource cleanup also failed: " + FirstLine(cleanup);
+                    tab.Status = AppendCleanupFailure(tab.Status, failure, cleanup);
                 }
                 RetainAppSource(SaveTabsAsync(CancellationToken.None));
             }

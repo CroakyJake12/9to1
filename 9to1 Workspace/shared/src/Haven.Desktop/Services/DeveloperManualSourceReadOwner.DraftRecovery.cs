@@ -25,8 +25,19 @@ public sealed partial class DeveloperManualSourceReadOwner
         ArgumentNullException.ThrowIfNull(keys); ArgumentNullException.ThrowIfNull(actualPaths);
         if (OperatingSystem.IsLinux() && keys is LinuxProviderSecretStore linux && linux.HasOriginalComposition(actualPaths)) return;
         if (OperatingSystem.IsWindows() && keys is WindowsProviderSecretStore) return;
+        if (keys is UnavailableProviderSecretStore unavailable)
+            throw new UnauthorizedAccessException("Protected credential storage is unavailable: " + unavailable.Reason +
+                " Draft recovery cannot be read or saved until credential storage is available; no plaintext fallback is used.");
         throw new UnauthorizedAccessException("The actual protected platform credential owner is unavailable for draft recovery.");
     }
+
+    /// <summary>True when credential custody itself refused composition (for example an
+    /// insecure existing application root). This is the maintained typed-unavailable
+    /// capability state, distinct from a substitute store: a caller may still prove that
+    /// no protected draft exists without keys, and must demand keys only before any
+    /// protected draft is read or written.</summary>
+    internal static bool IsCredentialStorageUnavailable(IProviderSecretStore keys) =>
+        keys is UnavailableProviderSecretStore;
 
     /// <summary>Fresh original Home/Files/kernel admission before any protected draft is
     /// disclosed. Every source is freshly read before returning the complete observation.
@@ -38,7 +49,10 @@ public sealed partial class DeveloperManualSourceReadOwner
     {
         try
         {
-            DemandOriginalRecoveryKeys(keys, actualPaths);
+            // A substitute store is refused before any source access. Typed-unavailable
+            // custody is deferred: opening a project with no saved protected draft needs
+            // no credentials, so keys are demanded only once a snapshot actually exists.
+            if (!IsCredentialStorageUnavailable(keys)) DemandOriginalRecoveryKeys(keys, actualPaths);
             var selection = await SelectRegisteredAsync(project, token).ConfigureAwait(false);
             var profile = DemandEditorSessionStore(store, selection);
             var scope = new DeveloperDraftRecoveryScope(profile, Guid.Empty, Guid.Empty, Guid.Empty, IsManual: true);
@@ -57,6 +71,7 @@ public sealed partial class DeveloperManualSourceReadOwner
                 await lease.Admission.RevalidateOriginalAsync(token).ConfigureAwait(false);
                 return DeveloperOperationResult<DeveloperManualRecoveryState>.Success(new(scope, 0, [], null, false));
             }
+            DemandOriginalRecoveryKeys(keys, actualPaths);
             byte[] key = [];
             DeveloperDraftRecoveryPayload payload;
             try
@@ -183,9 +198,15 @@ public sealed partial class DeveloperManualSourceReadOwner
         catch { CryptographicOperations.ZeroMemory(created); throw; }
     }
 
-    private static DeveloperOperationResult<T> RecoveryFailure<T>(DeveloperResolvedProject project, Exception error, string message) =>
-        DeveloperOperationResult<T>.Failure(error is UnauthorizedAccessException ? DeveloperOperationErrorCode.PermissionRequired :
+    private static DeveloperOperationResult<T> RecoveryFailure<T>(DeveloperResolvedProject project, Exception error, string message)
+    {
+        // Keep the fail-closed typed reason visible at this boundary when credential
+        // custody itself is unavailable; the generic sentence alone would hide it.
+        if (error is UnauthorizedAccessException && error.Message.StartsWith("Protected credential storage is unavailable", StringComparison.Ordinal))
+            message += " " + error.Message;
+        return DeveloperOperationResult<T>.Failure(error is UnauthorizedAccessException ? DeveloperOperationErrorCode.PermissionRequired :
             error is ArgumentException ? DeveloperOperationErrorCode.InvalidInput :
             error is IOException or AggregateException or CryptographicException or FormatException ? DeveloperOperationErrorCode.StorageUnavailable : DeveloperOperationErrorCode.RevisionConflict,
             message, project.Reference.ProjectId.ToString("D"));
+    }
 }

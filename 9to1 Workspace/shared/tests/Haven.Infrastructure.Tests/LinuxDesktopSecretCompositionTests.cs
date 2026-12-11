@@ -80,7 +80,12 @@ public sealed class LinuxDesktopSecretCompositionTests
             services.RemoveAll<IAppPaths>();
             services.AddSingleton<IAppPaths>(new Paths(root)); // Equal path text is not the same owner.
             await using var provider = services.BuildServiceProvider();
-            Assert.Throws<UnauthorizedAccessException>(() => provider.GetRequiredService<IProviderSecretStore>());
+            // The capability gate refuses acquisition before any credential root exists:
+            // resolution yields typed-unavailable custody, which fails closed on use.
+            var secrets = provider.GetRequiredService<IProviderSecretStore>();
+            Assert.IsType<UnavailableProviderSecretStore>(secrets);
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                secrets.GetAsync("provider", "name", CancellationToken.None));
             Assert.False(Directory.Exists(Path.Combine(root, "Credentials")));
         }
         finally { Directory.Delete(root, recursive: true); }
@@ -101,8 +106,13 @@ public sealed class LinuxDesktopSecretCompositionTests
             var services = Graph();
             services.AddHavenOwnedWindowsHomeDomain(home, paths, principal);
             await using var provider = services.BuildServiceProvider();
-            var failure = Assert.Throws<AggregateException>(() => provider.GetRequiredService<IProviderSecretStore>());
-            Assert.Contains(failure.Flatten().InnerExceptions, cause => cause is UnauthorizedAccessException);
+            // The capability gate reports the refusal on use as typed-unavailable
+            // custody instead of aborting resolution; nothing is adopted or repaired.
+            var secrets = provider.GetRequiredService<IProviderSecretStore>();
+            var unavailable = Assert.IsType<UnavailableProviderSecretStore>(secrets);
+            Assert.Contains("not owned by this user with owner-only permissions", unavailable.Reason);
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                secrets.GetAsync("provider", "name", CancellationToken.None));
             Assert.Equal(mode, File.GetUnixFileMode(root));
             Assert.False(Directory.Exists(Path.Combine(root, "Credentials")));
         }

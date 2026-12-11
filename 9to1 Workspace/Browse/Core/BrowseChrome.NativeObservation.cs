@@ -133,6 +133,27 @@ public sealed partial class BrowseChrome
         return line.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)[0];
     }
 
+    /// <summary>Builds the tab status string for a restore failure. Extracted from
+    /// InitializeRuntimeContentAsync so the status-building logic is testable without
+    /// requiring a full tab runtime. The production code path calls this method directly.</summary>
+    internal static string BuildRestoreFailureStatus(Exception failure)
+    {
+        return "The saved native app could not start: " + FirstLine(failure)
+            + ". Its route is retained; reopen it from Home.";
+    }
+
+    /// <summary>Appends a cleanup failure reason to the status string, deduplicating
+    /// when the cleanup reason matches the start reason. Extracted from
+    /// InitializeRuntimeContentAsync for testability.</summary>
+    internal static string AppendCleanupFailure(string status, Exception startFailure, Exception cleanupFailure)
+    {
+        var startLine = FirstLine(startFailure);
+        var cleanupLine = FirstLine(cleanupFailure);
+        if (cleanupLine != startLine)
+            status += " Resource cleanup also failed: " + cleanupLine;
+        return status;
+    }
+
     /// <summary>Read-only per-engine capability probe: true only when the
     /// installed factory exposes typed <see cref="IBrowseEngineAvailability"/> and
     /// reports that EXACT engine supported. Fail-closed — a factory without a

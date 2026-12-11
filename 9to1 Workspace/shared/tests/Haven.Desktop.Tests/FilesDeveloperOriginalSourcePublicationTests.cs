@@ -1163,6 +1163,23 @@ public sealed partial class FilesDeveloperOriginalSourcePublicationTests
     }
 
     [AvaloniaFact(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real manual project fixture requires Linux.")]
+    public async Task Manual_restore_with_unavailable_credentials_succeeds_when_no_draft_is_saved()
+    {
+        // Real Home/Files rig and disposable profile, but credential custody unavailable:
+        // opening the project must not require the secret store when no protected
+        // draft exists (the healthy offline restore path).
+        await using var rig = await Rig.CreateWithManualReviewAsync(canonicalSavedProject: true);
+        var files = rig.Graph.GetRequiredService<NativeFilesWorkspaceService>();
+        var reader = new DeveloperManualSourceReadOwner(files, rig.Selections, rig.Reads, rig.Kernel);
+        var paths = rig.Graph.GetRequiredService<IAppPaths>();
+        var unavailable = new UnavailableProviderSecretStore("test-root-reason");
+        var restored = await reader.RestoreManualDraftRecoveryAsync(rig.SavedStore, unavailable, paths, rig.Saved, rig.Token);
+        Assert.True(restored.Succeeded, restored.Error?.Message);
+        Assert.False(restored.Value!.HasSavedSnapshot);
+        Assert.Empty(restored.Value.Tabs);
+    }
+
+    [AvaloniaFact(SkipUnless = nameof(UsesLinuxManualApprovalFixture), Skip = "The real manual project fixture requires Linux.")]
     public async Task Manual_Build_empty_restore_skips_source_review_and_native_decisions_admit_edit_and_Run()
     {
         var presented = Channel.CreateUnbounded<string>();
