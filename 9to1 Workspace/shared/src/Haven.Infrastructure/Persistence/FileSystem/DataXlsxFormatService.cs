@@ -61,6 +61,17 @@ public sealed class DataXlsxFormatService : IDataWorkbookFormatService
         }
         if (workbook.Sheets.Count == 0)
             throw new InvalidDataException("The XLSX workbook has no worksheets.");
+        // Workbook-scoped defined names round-trip so formulas that use them keep
+        // resolving after import. Sheet-local names have no 9to1 representation
+        // yet and are skipped rather than mis-filed as workbook names.
+        foreach (var defined in workbookXml.Root.Element(Main + "definedNames")?.Elements(Main + "definedName") ?? Enumerable.Empty<XElement>())
+        {
+            if (defined.Attribute("localSheetId") is not null) continue;
+            var name = (string?)defined.Attribute("name");
+            var refersTo = defined.Value?.Trim();
+            if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(refersTo)) continue;
+            workbook.NamedRanges.Add(new DataNamedRange { Name = name.Trim(), RefersTo = refersTo });
+        }
         var query = DataQuery.Create("Query 1");
         query.Visual.Source = workbook.Sheets[0].Name;
         query.Sql = query.Visual.BuildSql();
@@ -179,7 +190,30 @@ public sealed class DataXlsxFormatService : IDataWorkbookFormatService
             return element; } if (cell.Kind == DataCellKind.Boolean && bool.TryParse(cell.Value, out var boolean)) return new XElement(Main + "c", new XAttribute("r", reference), new XAttribute("t", "b"), new XElement(Main + "v", boolean ? "1" : "0")); if (cell.Kind == DataCellKind.Number && double.TryParse(cell.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number)) return new XElement(Main + "c", new XAttribute("r", reference), new XElement(Main + "v", number.ToString("R", CultureInfo.InvariantCulture))); return new XElement(Main + "c", new XAttribute("r", reference), new XAttribute("t", "inlineStr"), new XElement(Main + "is", new XElement(Main + "t", new XAttribute(XNamespace.Xml + "space", "preserve"), cell.Value ?? string.Empty)));
     }
 
-    private static XDocument BuildWorkbook(DataWorkbook workbook) { var sheets = workbook.Sheets.Select((sheet, index) => new XElement(Main + "sheet", new XAttribute("name", SafeSheetName(sheet.Name, index)), new XAttribute("sheetId", index + 1), new XAttribute(Rel + "id", $"rId{index + 1}"))); return new XDocument(new XDeclaration("1.0", "UTF-8", "yes"), new XElement(Main + "workbook", new XAttribute(XNamespace.Xmlns + "r", Rel), new XElement(Main + "sheets", sheets), new XElement(Main + "calcPr", new XAttribute("fullCalcOnLoad", "1"), new XAttribute("forceFullCalc", "1")))); }
+    private static XDocument BuildWorkbook(DataWorkbook workbook)
+    {
+        var sheets = workbook.Sheets.Select((sheet, index) => new XElement(Main + "sheet", new XAttribute("name", SafeSheetName(sheet.Name, index)), new XAttribute("sheetId", index + 1), new XAttribute(Rel + "id", $"rId{index + 1}")));
+        var root = new XElement(Main + "workbook", new XAttribute(XNamespace.Xmlns + "r", Rel), new XElement(Main + "sheets", sheets));
+        // Only names Excel accepts as defined names are written; other 9to1 names
+        // remain available in the native store instead of producing an invalid package.
+        var definedNames = workbook.NamedRanges
+            .Where(named => IsPortableDefinedName(named.Name) && !string.IsNullOrWhiteSpace(named.RefersTo))
+            .Select(named => new XElement(Main + "definedName", new XAttribute("name", named.Name.Trim()), named.RefersTo.Trim().TrimStart('=')))
+            .ToArray();
+        if (definedNames.Length > 0) root.Add(new XElement(Main + "definedNames", definedNames));
+        root.Add(new XElement(Main + "calcPr", new XAttribute("fullCalcOnLoad", "1"), new XAttribute("forceFullCalc", "1")));
+        return new XDocument(new XDeclaration("1.0", "UTF-8", "yes"), root);
+    }
+
+    private static bool IsPortableDefinedName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return false;
+        var value = name.Trim();
+        if (!(char.IsLetter(value[0]) || value[0] is '_' or '\\')) return false;
+        if (value.Any(character => char.IsWhiteSpace(character) || "[]:*?/\\'\"".Contains(character))) return false;
+        // Names that look like cell references (A1, R1C1-style rows) are not portable defined names.
+        return !TryParseCellReference(value, out _, out _);
+    }
     private static XDocument BuildWorkbookRelationships(int count) => new(new XDeclaration("1.0", "UTF-8", "yes"), new XElement(PackageRel + "Relationships", Enumerable.Range(1, count).Select(i => new XElement(PackageRel + "Relationship", new XAttribute("Id", $"rId{i}"), new XAttribute("Type", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet"), new XAttribute("Target", $"worksheets/sheet{i}.xml")))));
     private static XDocument BuildRootRelationships() => new(new XDeclaration("1.0", "UTF-8", "yes"), new XElement(PackageRel + "Relationships", new XElement(PackageRel + "Relationship", new XAttribute("Id", "rId1"), new XAttribute("Type", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument"), new XAttribute("Target", "xl/workbook.xml"))));
     private static XDocument BuildContentTypes(int count) { XNamespace types = "http://schemas.openxmlformats.org/package/2006/content-types"; return new XDocument(new XDeclaration("1.0", "UTF-8", "yes"), new XElement(types + "Types", new XElement(types + "Default", new XAttribute("Extension", "rels"), new XAttribute("ContentType", "application/vnd.openxmlformats-package.relationships+xml")), new XElement(types + "Default", new XAttribute("Extension", "xml"), new XAttribute("ContentType", "application/xml")), new XElement(types + "Override", new XAttribute("PartName", "/xl/workbook.xml"), new XAttribute("ContentType", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml")), Enumerable.Range(1, count).Select(i => new XElement(types + "Override", new XAttribute("PartName", $"/xl/worksheets/sheet{i}.xml"), new XAttribute("ContentType", "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"))))); }

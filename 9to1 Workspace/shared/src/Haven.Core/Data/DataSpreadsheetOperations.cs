@@ -104,8 +104,10 @@ public sealed class DataChartDefinition
     public bool FirstRowIsHeaders { get; set; } = true;
     public int CategoryColumn { get; set; }
     public List<int> SeriesColumns { get; set; } = [];
+    /// <summary>Authored per-series colours (hex or theme-token names) in SeriesColumns order. Empty entries are dropped; a short list leaves later series to the renderer palette. Persisted with the chart so application theme changes never recolour authored output.</summary>
+    public List<string> SeriesColours { get; set; } = [];
     public Dictionary<string, string> Metadata { get; set; } = new(StringComparer.Ordinal);
-    public void Normalize() { if (Id == Guid.Empty) Id = Guid.NewGuid(); SourceRange ??= new(); SourceRange.Normalize(); Title = string.IsNullOrWhiteSpace(Title) ? "Chart" : Title.Trim(); XAxisTitle ??= string.Empty; YAxisTitle ??= string.Empty; CategoryColumn = Math.Max(0, CategoryColumn); SeriesColumns ??= []; SeriesColumns = SeriesColumns.Where(value => value >= 0).Distinct().ToList(); Metadata ??= new(StringComparer.Ordinal); }
+    public void Normalize() { if (Id == Guid.Empty) Id = Guid.NewGuid(); SourceRange ??= new(); SourceRange.Normalize(); Title = string.IsNullOrWhiteSpace(Title) ? "Chart" : Title.Trim(); XAxisTitle ??= string.Empty; YAxisTitle ??= string.Empty; CategoryColumn = Math.Max(0, CategoryColumn); SeriesColumns ??= []; SeriesColumns = SeriesColumns.Where(value => value >= 0).Distinct().ToList(); SeriesColours = (SeriesColours ?? []).Where(value => !string.IsNullOrWhiteSpace(value)).Select(value => value.Trim()[..Math.Min(64, value.Trim().Length)]).Take(64).ToList(); Metadata ??= new(StringComparer.Ordinal); }
 }
 
 public static class DataCellFormatMetadata
@@ -113,7 +115,7 @@ public static class DataCellFormatMetadata
     public const string NumberFormat = "format.number"; public const string FontFamily = "format.fontFamily"; public const string FontSize = "format.fontSize"; public const string FontWeight = "format.fontWeight"; public const string Italic = "format.italic"; public const string Underline = "format.underline"; public const string Foreground = "format.foreground"; public const string Fill = "format.fill"; public const string Border = "format.border"; public const string HorizontalAlignment = "format.horizontalAlignment";
 }
 
-public static class DataSpreadsheetOperations
+public static partial class DataSpreadsheetOperations
 {
     public static void FillRange(DataSheet sheet, DataCellRange range, string? value, string? formula = null) { ArgumentNullException.ThrowIfNull(sheet); ArgumentNullException.ThrowIfNull(range); range.Normalize(); for (var row = range.StartRow; row <= range.EndRow; row++) for (var column = range.StartColumn; column <= range.EndColumn; column++) sheet.SetCell(row, column, value, formula, string.IsNullOrWhiteSpace(formula) ? null : DataCellKind.Formula); }
 
@@ -144,6 +146,10 @@ public static class DataSpreadsheetOperations
         if (!delete && sheet.Cells.Any(cell => (rows ? cell.Row : cell.Column) >= index && (rows ? cell.Row : cell.Column) > int.MaxValue - count))
             throw new ArgumentOutOfRangeException(nameof(count), "The shifted cells exceed the sheet coordinate range.");
         var commitIdentities = DataTableIdentity.PrepareStructure(sheet, index, count, rows, delete);
+        // Plan every dependent-reference rewrite before mutating cells, so a failure
+        // in canonical-table preparation or overflow checks leaves formulas, named
+        // ranges, chart bindings and validation ranges exactly as they were.
+        var commitReferences = PlanWorkbookReferenceAdjustment(sheet, index, count, rows, delete, end);
         if (delete) sheet.Cells.RemoveAll(cell => (rows ? cell.Row : cell.Column) >= index && (rows ? cell.Row : cell.Column) < end);
         foreach (var cell in sheet.Cells)
         {
@@ -152,8 +158,246 @@ public static class DataSpreadsheetOperations
             var target = delete ? coordinate - count : checked(coordinate + count);
             if (rows) cell.Row = target; else cell.Column = target;
         }
-        sheet.Normalize(sheet.Order); commitIdentities();
+        sheet.Normalize(sheet.Order); commitReferences(); commitIdentities();
     }
+
+    /// <summary>
+    /// Builds the dependent-binding adjustments for a structural edit without applying them.
+    /// Covers cell formulas (workbook-wide, including cross-sheet references), named-range
+    /// targets, chart source ranges with category/series columns, validation ranges and
+    /// legacy (non-canonical) table ranges on the changed sheet. Canonical tables are
+    /// adjusted separately by <see cref="DataTableIdentity.PrepareStructure"/>.
+    /// </summary>
+    private static Action PlanWorkbookReferenceAdjustment(DataSheet sheet, int index, int count, bool rows, bool delete, int end)
+    {
+        var workbook = sheet.Workbook;
+        var targetSheetName = sheet.Name ?? string.Empty;
+        var formulaUpdates = new List<(DataCell Cell, string Formula)>();
+        var namedRangeUpdates = new List<(DataNamedRange Range, string RefersTo)>();
+        var chartUpdates = new List<(DataChartDefinition Chart, DataCellRange Range, int CategoryColumn, List<int> SeriesColumns)>();
+        var removedCharts = new List<DataChartDefinition>();
+        var validationUpdates = new List<(DataValidationRule Rule, DataCellRange Range)>();
+        var removedValidations = new List<DataValidationRule>();
+        var legacyTableUpdates = new List<(DataTableDefinition Table, DataCellRange Range)>();
+
+        void ConsiderFormulas(DataSheet owner)
+        {
+            foreach (var cell in owner.Cells)
+            {
+                if (string.IsNullOrWhiteSpace(cell.Formula)) continue;
+                var rewritten = RewriteFormulaReferences(cell.Formula, owner.Name, targetSheetName, rows, index, count, delete, end);
+                if (!string.Equals(rewritten, cell.Formula, StringComparison.Ordinal)) formulaUpdates.Add((cell, rewritten));
+            }
+        }
+
+        if (workbook is null)
+        {
+            ConsiderFormulas(sheet);
+        }
+        else
+        {
+            foreach (var owner in workbook.Sheets) ConsiderFormulas(owner);
+            foreach (var named in workbook.NamedRanges)
+            {
+                if (string.IsNullOrWhiteSpace(named.RefersTo)) continue;
+                var rewritten = RewriteFormulaReferences(named.RefersTo, null, targetSheetName, rows, index, count, delete, end);
+                if (!string.Equals(rewritten, named.RefersTo, StringComparison.Ordinal)) namedRangeUpdates.Add((named, rewritten));
+            }
+            foreach (var chart in workbook.Charts.Where(value => value is not null && value.SheetId == sheet.Id))
+            {
+                chart.Normalize();
+                var range = AdjustRange(chart.SourceRange, rows, index, count, delete, end, out var rangeValid);
+                var category = chart.CategoryColumn; var categoryValid = true;
+                var series = new List<int>();
+                if (!rows)
+                {
+                    category = AdjustSingleCoordinate(category, index, count, delete, end, out categoryValid);
+                    foreach (var column in chart.SeriesColumns)
+                    {
+                        var adjusted = AdjustSingleCoordinate(column, index, count, delete, end, out var columnValid);
+                        if (columnValid && !series.Contains(adjusted)) series.Add(adjusted);
+                    }
+                }
+                else series.AddRange(chart.SeriesColumns);
+                if (!rangeValid || !categoryValid || series.Count == 0) removedCharts.Add(chart);
+                else chartUpdates.Add((chart, range, category, series));
+            }
+            foreach (var rule in workbook.Validations.Where(value => value is not null && value.SheetId == sheet.Id))
+            {
+                rule.Normalize();
+                var range = AdjustRange(rule.Range, rows, index, count, delete, end, out var valid);
+                if (!valid) removedValidations.Add(rule); else validationUpdates.Add((rule, range));
+            }
+            foreach (var table in workbook.Tables.Where(value => value is not null && value.SheetId == sheet.Id && value.RecordIdentityVersion == 0))
+            {
+                // Deliberately no Normalize here: legacy tables were not validated by
+                // structural edits before, and their range adjustment must stay a pure
+                // transform that cannot newly reject an otherwise editable workbook.
+                var range = AdjustRange(table.Range ?? new DataCellRange(), rows, index, count, delete, end, out var valid);
+                if (valid) legacyTableUpdates.Add((table, range));
+                // A legacy table whose whole range was deleted keeps its (now empty) range
+                // clamped by Normalize; removing user tables silently would lose the name.
+            }
+        }
+
+        return () =>
+        {
+            foreach (var (cell, formula) in formulaUpdates) cell.Formula = formula;
+            foreach (var (range, refersTo) in namedRangeUpdates) range.RefersTo = refersTo;
+            if (workbook is not null)
+            {
+                foreach (var chart in removedCharts) workbook.Charts.Remove(chart);
+                foreach (var (chart, range, category, series) in chartUpdates) { chart.SourceRange = range; chart.CategoryColumn = category; chart.SeriesColumns = series; }
+                foreach (var rule in removedValidations) workbook.Validations.Remove(rule);
+                foreach (var (rule, range) in validationUpdates) rule.Range = range;
+                foreach (var (table, range) in legacyTableUpdates) table.Range = range;
+            }
+        };
+    }
+
+    private static int AdjustSingleCoordinate(int coordinate, int index, int count, bool delete, int end, out bool valid)
+    {
+        if (!delete) { valid = true; return coordinate >= index ? checked(coordinate + count) : coordinate; }
+        if (coordinate < index) { valid = true; return coordinate; }
+        if (coordinate >= end) { valid = true; return coordinate - count; }
+        valid = false; return coordinate;
+    }
+
+    private static DataCellRange AdjustRange(DataCellRange source, bool rows, int index, int count, bool delete, int end, out bool valid)
+    {
+        var range = source.Clone();
+        var start = rows ? range.StartRow : range.StartColumn;
+        var last = rows ? range.EndRow : range.EndColumn;
+        if (!delete)
+        {
+            if (start >= index) start = checked(start + count);
+            if (last >= index) last = checked(last + count);
+            valid = true;
+        }
+        else
+        {
+            var newStart = start < index ? start : start >= end ? start - count : index;
+            var newLast = last < index ? last : last >= end ? last - count : index - 1;
+            start = newStart; last = newLast;
+            valid = last >= start;
+            if (!valid) { last = start; }
+        }
+        if (rows) { range.StartRow = start; range.EndRow = last; } else { range.StartColumn = start; range.EndColumn = last; }
+        return range;
+    }
+
+    internal static string RewriteFormulaReferences(string formula, string? contextSheetName, string targetSheetName, bool rows, int index, int count, bool delete, int end)
+    {
+        if (string.IsNullOrWhiteSpace(formula)) return formula ?? string.Empty;
+        var builder = new System.Text.StringBuilder(formula.Length + 16);
+        for (var i = 0; i < formula.Length;)
+        {
+            if (formula[i] == '"')
+            {
+                var start = i++;
+                while (i < formula.Length)
+                {
+                    if (formula[i] != '"') { i++; continue; }
+                    if (i + 1 < formula.Length && formula[i + 1] == '"') { i += 2; continue; }
+                    i++; break;
+                }
+                builder.Append(formula, start, i - start); continue;
+            }
+            var before = i > 0 ? formula[i - 1] : (char)0;
+            var match = StructuralReferencePattern().Match(formula, i);
+            if (match.Success && match.Index == i
+                && !char.IsLetterOrDigit(before) && before != '_' && before != '$' && before != '.'
+                && IsStructuralBoundary(formula, i + match.Length))
+            {
+                builder.Append(RewriteStructuralToken(match, contextSheetName, targetSheetName, rows, index, count, delete, end));
+                i += match.Length; continue;
+            }
+            builder.Append(formula[i++]);
+        }
+        return builder.ToString();
+    }
+
+    private static bool IsStructuralBoundary(string text, int index) =>
+        index >= text.Length || (!char.IsLetterOrDigit(text[index]) && text[index] != '_' && text[index] != '(' && text[index] != '.');
+
+    private static string RewriteStructuralToken(System.Text.RegularExpressions.Match match, string? contextSheetName, string targetSheetName, bool rows, int index, int count, bool delete, int end)
+    {
+        var original = match.Value;
+        var sheetName = UnquoteSheetName(match.Groups["sheet"].Value);
+        var effectiveSheet = sheetName ?? contextSheetName;
+        if (effectiveSheet is null || !string.Equals(effectiveSheet.Trim(), targetSheetName.Trim(), StringComparison.OrdinalIgnoreCase)) return original;
+        var secondSheet = UnquoteSheetName(match.Groups["sheet2"].Value);
+        if (match.Groups["column2"].Success && secondSheet is not null && !string.Equals(secondSheet.Trim(), targetSheetName.Trim(), StringComparison.OrdinalIgnoreCase)) return original;
+
+        var start = ReadStructuralReference(match, suffix: string.Empty);
+        if (!match.Groups["column2"].Success)
+        {
+            var adjusted = AdjustReferenceCoordinate(start, rows, index, count, delete, end, out var valid);
+            return valid ? BuildStructuralReference(match.Groups["sheet"].Value, adjusted) : "#REF!";
+        }
+        var finish = ReadStructuralReference(match, suffix: "2");
+        var adjustedStart = AdjustReferenceCoordinate(start, rows, index, count, delete, end, out _);
+        // Range endpoints clamp into the deleted zone instead of becoming #REF! individually.
+        var adjustedFinish = AdjustReferenceCoordinate(finish, rows, index, count, delete, end, out _);
+        if (delete)
+        {
+            var startAxis = AxisOf(start, rows); var finishAxis = AxisOf(finish, rows);
+            var newStart = startAxis < index ? startAxis : startAxis >= end ? startAxis - count : index;
+            var newFinish = finishAxis < index ? finishAxis : finishAxis >= end ? finishAxis - count : index - 1;
+            if (newFinish < newStart) return "#REF!";
+            adjustedStart = WithAxis(start, rows, newStart); adjustedFinish = WithAxis(finish, rows, newFinish);
+        }
+        return BuildStructuralReference(match.Groups["sheet"].Value, adjustedStart) + ":" + BuildStructuralReference(match.Groups["sheet2"].Value, adjustedFinish);
+    }
+
+    private readonly record struct StructuralCellReference(string ColumnAbs, string Column, string RowAbs, string Row);
+
+    private static StructuralCellReference ReadStructuralReference(System.Text.RegularExpressions.Match match, string suffix) => new(
+        match.Groups["columnAbs" + suffix].Value, match.Groups["column" + suffix].Value,
+        match.Groups["rowAbs" + suffix].Value, match.Groups["row" + suffix].Value);
+
+    private static int AxisOf(StructuralCellReference reference, bool rows) =>
+        rows ? int.Parse(reference.Row, CultureInfo.InvariantCulture) - 1 : ColumnIndexOf(reference.Column);
+
+    private static StructuralCellReference WithAxis(StructuralCellReference reference, bool rows, int axis) => rows
+        ? reference with { Row = (axis + 1).ToString(CultureInfo.InvariantCulture) }
+        : reference with { Column = ColumnNameOf(axis) };
+
+    private static StructuralCellReference AdjustReferenceCoordinate(StructuralCellReference reference, bool rows, int index, int count, bool delete, int end, out bool valid)
+    {
+        var axis = AxisOf(reference, rows);
+        var adjusted = AdjustSingleCoordinate(axis, index, count, delete, end, out valid);
+        return valid ? WithAxis(reference, rows, adjusted) : reference;
+    }
+
+    private static string BuildStructuralReference(string sheetPrefix, StructuralCellReference reference) =>
+        sheetPrefix + reference.ColumnAbs + reference.Column + reference.RowAbs + reference.Row;
+
+    private static string? UnquoteSheetName(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        var value = text.Trim();
+        if (value.EndsWith('!')) value = value[..^1];
+        if (value.Length >= 2 && value[0] == '\'' && value[^1] == '\'') value = value[1..^1].Replace("''", "'", StringComparison.Ordinal);
+        return value;
+    }
+
+    private static int ColumnIndexOf(string column)
+    {
+        var result = 0;
+        foreach (var character in column.ToUpperInvariant()) { if (character is < 'A' or > 'Z') return -1; result = result * 26 + (character - 'A' + 1); }
+        return result - 1;
+    }
+
+    private static string ColumnNameOf(int column)
+    {
+        var value = column + 1; var result = string.Empty;
+        while (value > 0) { value--; result = (char)('A' + value % 26) + result; value /= 26; }
+        return result;
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"(?<sheet>(?:'(?:[^']|'')+'|[A-Za-z_][A-Za-z0-9_ .]*)!)?(?<columnAbs>\$?)(?<column>[A-Za-z]{1,4})(?<rowAbs>\$?)(?<row>[1-9][0-9]*)(?::(?<sheet2>(?:'((?:[^']|'')+)'|[A-Za-z_][A-Za-z0-9_ .]*)!)?(?<columnAbs2>\$?)(?<column2>[A-Za-z]{1,4})(?<rowAbs2>\$?)(?<row2>[1-9][0-9]*))?", System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+    private static partial System.Text.RegularExpressions.Regex StructuralReferencePattern();
 
     public static void SortRange(DataSheet sheet, DataCellRange range, int keyColumn, bool descending = false, bool hasHeader = true)
     {
