@@ -10,7 +10,7 @@ namespace NineToOne.Web.Productivity.Boards;
 /// <summary>Presentation and typed page actions over the existing Boards owner, with no private document/store.</summary>
 public sealed partial class BoardsBrowserCore
 {
-    private bool _showPicker, _showTrash, _showDetails, _showBoardExpert;
+    private bool _showPicker, _showTrash, _showDetails, _showBoardExpert, _showDocumentTools, _showBoardSettings;
     private bool _compact, _drawerOpen, _pageInkCanvasActive;
     internal void ConfigurePageInkCanvas(bool active)
     { if (_pageInkCanvasActive == active) return; _pageInkCanvasActive = active; Notify(); }
@@ -101,6 +101,10 @@ public sealed partial class BoardsBrowserCore
             "StorageDetail" => "Boards on this device use local storage. Account sign-in does not sync them. Keep browser data to retain these copies.",
             "CapabilitiesDetail" => "Native text, headings, tables, lists, nested topic pages and page recovery use the shared owner and editor. Compatible native hosts also support shared inline and page drawing with whole-stroke erasing. Split erasing, shared Data views and Chat pages are not connected here yet. Existing unsupported content is preserved.",
             "ShowBoardExpert" => _showBoardExpert,
+            "ShowDocumentTools" => _showDocumentTools,
+            "ShowBoardSettings" => _showBoardSettings,
+            "DocumentToolsDetail" => "Document tools\n\u00b7 Save as template: use Export JSON below and Import JSON on a new board.\n\u00b7 Document theme: set in Home appearance (shared chrome).\n\u00b7 Comments and components: not connected in this host yet.",
+            "BoardSettingsDetail" => _document is null ? "No board open." : $"{_document.Title}\nID {_document.Id}\n{_document.Sections.Count} section(s)", 
             "BoardExpertDetail" => "Board Expert (agent) is not connected in this host, so no action is taken from here. This board's actual capabilities: native pages and sections, flowing and positioned blocks, page ink with whole-stroke erasing, tables, checklists, equations, Find, version history with restore-as-draft, and trash recovery. Split erasing, shared Data views and Chat pages are not connected here yet.", 
             "CanRestorePage" => CanChangeBoard,
             "IsViewMode" => ActivePageId is { } viewId && _document is not null && (IsReadOnly || _boards.GetEditMode(_document, viewId) == BoardsPageEditMode.View),
@@ -111,7 +115,7 @@ public sealed partial class BoardsBrowserCore
             or "CanEditPage" or "IsEditMode" or "LayoutUnlocked" or "EditModeLabel" or "PageRows" or "DeletedPages"
             or "HasDeletedPages" or "PagePosition" or "SelectionLabel" or "IsChecklistSelected" or "HasUnsupportedPageContent" or "ChecklistItems" or "CanMovePageUp" or "CanMovePageDown" or "CanIndentPage" or "CanOutdentPage" or "CanDeletePage"
             or "PageInkCanvas" or "SharedInkAvailable" or "SharedInkUnavailable" or "HasSharedDrawings" or "HasSelectedSharedDrawing" or "SharedDrawingRows"
-            or "DetailsLabel" or "StorageLabel" or "StorageDetail" or "CapabilitiesDetail" or "ShowBoardExpert" or "BoardExpertDetail" or "CanRestorePage" or "IsViewMode";
+            or "DetailsLabel" or "StorageLabel" or "StorageDetail" or "CapabilitiesDetail" or "ShowBoardExpert" or "ShowDocumentTools" or "ShowBoardSettings" or "DocumentToolsDetail" or "BoardSettingsDetail" or "BoardExpertDetail" or "CanRestorePage" or "IsViewMode";
     }
 
     public bool TrySetValue(string path, object? value)
@@ -290,7 +294,7 @@ public sealed partial class BoardsBrowserCore
 
     private bool IsWorkspaceActionAvailable(string command) => command switch
     {
-        "ToggleBoardPicker" or "ToggleDetails" or "ToggleSidebar" or "ToggleBoardExpert" => true,
+        "ToggleBoardPicker" or "ToggleDetails" or "ToggleSidebar" or "ToggleBoardExpert" or "ToggleDocumentTools" or "ToggleBoardSettings" => true,
         "SelectPage" or "ToggleTrash" or "TogglePageBranch" => _document is not null,
         "AddPage" or "AddSection" or "AddChildPage" => CanChangeBoard && RichEditingPermitted,
         "DuplicatePage" => CanChangeBoard && RichEditingPermitted,
@@ -317,6 +321,8 @@ public sealed partial class BoardsBrowserCore
             case "ToggleTrash": _showTrash = !_showTrash; Notify(); return true;
             case "ToggleDetails": _showDetails = !_showDetails; Notify(); return true;
             case "ToggleBoardExpert": _showBoardExpert = !_showBoardExpert; Notify(); return true;
+            case "ToggleDocumentTools": _showDocumentTools = !_showDocumentTools; Notify(); return true;
+            case "ToggleBoardSettings": _showBoardSettings = !_showBoardSettings; Notify(); return true;
             case "SelectPage" when parameter is BoardsPageRow row: await SelectPageAsync(row.Id, token); return true;
             case "TogglePageBranch" when parameter is BoardsPageRow branch && branch.BoardId == DocumentId:
                 if (_document is not null && _boards.ListPageHierarchy(_document).Any(item => item.Page.Id == branch.Id && item.HasChildren))

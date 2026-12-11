@@ -275,6 +275,31 @@ public sealed partial class BoardsBrowserCore : ICuiWritableBindingContext, ICui
         catch (Exception) { return null; }
     }
 
+    /// <summary>Printable HTML export of the current board (host owns
+    /// opening/printing the returned document text).</summary>
+    public string? ExportBoardHtml()
+    {
+        if (_document is null) return null;
+        static string Escape(string text) => text.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;");
+        var builder = new System.Text.StringBuilder();
+        builder.Append("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>")
+            .Append(Escape(_document.Title)).Append("</title></head><body><h1>")
+            .Append(Escape(_document.Title)).Append("</h1>");
+        foreach (var section in _document.Sections)
+        {
+            builder.Append("<h2>").Append(Escape(section.Title)).Append("</h2>");
+            foreach (var page in section.Pages)
+            {
+                if (BoardsWorkspaceService.IsPageDeleted(_document, page.Id)) continue;
+                builder.Append("<h3>").Append(Escape(page.Title)).Append("</h3>");
+                foreach (var block in page.Blocks)
+                    if (!string.IsNullOrWhiteSpace(block.PlainText))
+                        builder.Append("<p>").Append(Escape(block.PlainText)).Append("</p>");
+            }
+        }
+        return builder.Append("</body></html>").ToString();
+    }
+
     /// <summary>Native JSON import: strict-deserializes a board payload,
     /// remints its notebook identity, saves it through the canonical
     /// owner and switches to it. Invalid payloads write nothing.</summary>
@@ -448,6 +473,7 @@ public sealed partial class BoardsBrowserCore : ICuiWritableBindingContext, ICui
             "SaveAsCopy" => _document is not null && !IsHistoryPreview,
             "SaveAs" => _document is not null && !IsHistoryPreview,
             "ExportBoardJson" => _document is not null,
+            "ExportBoardHtml" => _document is not null,
             "ImportBoardJson" => !string.IsNullOrWhiteSpace(TransferText),
             "Close" => _document is not null, "Inspect" => _pending is not null,
             "Bold" => RichEditingPermitted, "Undo" => RichEditingPermitted && _richEditor?.CanUndo == true,
@@ -479,6 +505,10 @@ public sealed partial class BoardsBrowserCore : ICuiWritableBindingContext, ICui
             case "ExportBoardJson":
                 TransferText = ExportBoardJson() ?? string.Empty;
                 Status = TransferText.Length == 0 ? "Nothing to export: open a board first." : "Native JSON export ready in the transfer box.";
+                Notify(); break;
+            case "ExportBoardHtml":
+                TransferText = ExportBoardHtml() ?? string.Empty;
+                Status = TransferText.Length == 0 ? "Nothing to export: open a board first." : "Printable HTML ready in the transfer box.";
                 Notify(); break;
             case "ImportBoardJson":
                 await ImportBoardJsonAsync(TransferText, cancellationToken); Notify(); break;

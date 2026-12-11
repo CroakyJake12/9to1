@@ -392,6 +392,7 @@
                       <Input accessible-name="Board transfer JSON" Type="Text" Value="{Binding TransferText, mode=TwoWay}" PlaceholderText="Board JSON transfer text" />
                       <Container Type="Wrap" CellGap="6">
                         <Button content="Export JSON" action="ExportBoardJson" />
+                        <Button content="Export HTML" action="ExportBoardHtml" />
                         <Button content="Import JSON" action="ImportBoardJson" />
                       </Container>
                       <Repeat Source="{Binding Notebooks}" As="savedNotebook" Key="{Binding savedNotebook.Id}">
@@ -411,6 +412,14 @@
                       <Button content="Board Expert" action="ToggleBoardExpert" horizontal-content-alignment="Left" />
                       <If condition="{Binding ShowBoardExpert}">
                         <Text text="{Binding BoardExpertDetail}" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" />
+                      </If>
+                      <Button content="Document tools" action="ToggleDocumentTools" horizontal-content-alignment="Left" />
+                      <If condition="{Binding ShowDocumentTools}">
+                        <Text text="{Binding DocumentToolsDetail}" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" />
+                      </If>
+                      <Button content="Board settings" action="ToggleBoardSettings" horizontal-content-alignment="Left" />
+                      <If condition="{Binding ShowBoardSettings}">
+                        <Text text="{Binding BoardSettingsDetail}" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" />
                       </If>
                       <Input accessible-name="Search pages" Type="Text" Value="{Binding PageSearch, mode=TwoWay}" PlaceholderText="Search pages" />
                       <Text text="Pages" foreground="{Resource CuiTextSoftBrush}" margin="4,0,0,8" />

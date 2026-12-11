@@ -125,6 +125,14 @@ internal static class BoardsWorkspaceRegression
         Check(reopened.GetDocumentSnapshot()!.Title == "Lesson notes", "Imported board opens with its content");
         var invalidImport = await reopened.ImportBoardJsonAsync("{not json");
         Check(!invalidImport.Succeeded, "Invalid import JSON is refused without writing");
+        var html = reopened.ExportBoardHtml();
+        Check(!string.IsNullOrWhiteSpace(html) && html.Contains("<h1>Lesson notes</h1>", StringComparison.Ordinal)
+            && html.Contains("Key ideas and examples.", StringComparison.Ordinal), "HTML export renders board structure and text");
+        await reopened.DispatchAsync("ToggleDocumentTools", null);
+        Check(reopened.TryGetValue("ShowDocumentTools", out var toolsShown) && toolsShown is true, "Document tools panel toggles on");
+        await reopened.DispatchAsync("ToggleBoardSettings", null);
+        Check(reopened.TryGetValue("BoardSettingsDetail", out var settingsDetail) && settingsDetail is string settingsText && settingsText.Contains("Lesson notes", StringComparison.Ordinal),
+            "Board settings detail names the current board");
         await reopened.CloseAsync(); await reopened.DisposeAsync();
 
         var emptyScope = NotesDocument.Create();
