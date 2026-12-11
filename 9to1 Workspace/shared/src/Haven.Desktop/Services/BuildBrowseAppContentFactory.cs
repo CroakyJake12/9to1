@@ -13,6 +13,7 @@ using HavenOS.Apps.Spaces.Tasks;
 using HavenOS.Files.NativeHost;
 using HavenOS.Home.Core;
 using HavenOS.Home.NativeUI;
+using HavenOS.Home.PermissionsTrustNotifications;
 using Microsoft.Extensions.DependencyInjection;
 using NineToOne.Cui.AI;
 
@@ -232,9 +233,37 @@ internal sealed partial class BuildBrowseAppContentFactory : IBrowseAppContentFa
                             : null;
                     }, DispatcherPriority.Normal, ct).GetTask().Unwrap());
             // BUI-11: the shared floating AI bar factory comes from the same Home/Dulche
-            // composition. When lane08/Home have not registered it, the session binds no
-            // bar (honestly absent) instead of fabricating a Build-local composer.
-            session.AttachSharedAiBarFactory(_services.GetService<IAppAiCoordinatorFactory>());
+            // composition. A pre-registered factory wins; otherwise construct the
+            // canonical HomeAppAiServices lazily per session from the SAME same-process
+            // Home objects (current authenticated actor captured at first bind, the
+            // session's own lifetime). Any missing piece leaves the bar honestly
+            // absent instead of fabricating a Build-local composer. Lane08 contract:
+            // per-actor caller capture at first use per session; durable approval
+            // decisions still go through HomePermissionTrustService as that caller.
+            session.AttachSharedAiBarFactoryProvider(async ct =>
+            {
+                try
+                {
+                    if (_services.GetService<IAppAiCoordinatorFactory>() is { } registered) return registered;
+                    var providers = _services.GetService<IModelProviderRegistry>();
+                    var graph = _services.GetService<IExecutionEventRepository>();
+                    var modes = _services.GetService<IModeRegistry>();
+                    var extensions = _services.GetService<IExtensionRepository>();
+                    if (providers is null || graph is null || modes is null || extensions is null) return null;
+                    var actor = await _home.Profiles.GetCurrentAsync(ct).ConfigureAwait(false);
+                    if (actor is null) return null;
+                    var caller = new HomePermissionCallerIdentity(
+                        actor.ActorId, actor.ActorId, actor.ProfileId, actor.AuthenticationRevision, true).Validate();
+                    var routes = new HomePersonalModelRoutes(
+                        _home.Profiles, new HomeVersionedModelRouteRepository(_home.StateStore), _home.Resources);
+                    return new HomeAppAiServices(providers, _home.StateStore, caller, graph,
+                        new HomeInvocationCatalogue(modes, extensions),
+                        personalRoutes: routes,
+                        modelSelectionSource: _services.GetService<HomeModelSelectionSource>());
+                }
+                catch (OperationCanceledException) { throw; }
+                catch { return null; }
+            });
             return session;
 
             Task<bool> ObserveOriginalGitEnrollmentDecisionAsync(string requestId, CancellationToken token)

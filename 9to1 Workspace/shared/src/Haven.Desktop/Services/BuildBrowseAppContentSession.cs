@@ -51,6 +51,8 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
     private Func<DeveloperProjectReference, DeveloperProjectTemplateMaterialization, Task>? _templateOpenAgent;
     private Func<Control, string, bool, CancellationToken, Task<string?>>? _prepareProjectDestination;
     private IAppAiCoordinatorFactory? _aiBarFactory;
+    private Func<CancellationToken, Task<IAppAiCoordinatorFactory?>>? _aiBarFactoryProvider;
+    private Task<IAppAiCoordinatorFactory?>? _aiBarFactoryResolution;
     private readonly List<FloatingAiBarState> _aiBarStates = [];
     private Func<CancellationToken, Task<string?>>? _defaultDestinationParent;
     private Func<DeveloperProjectReference, CancellationToken, Task>? _stacksPublisher;
@@ -155,10 +157,28 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
         lock (_gate) _aiBarFactory = factory;
     }
 
-    private void BindSharedAiBarIfAvailable(DeveloperProjectWorkbenchPage page)
+    internal void AttachSharedAiBarFactoryProvider(Func<CancellationToken, Task<IAppAiCoordinatorFactory?>>? provider)
+    {
+        lock (_gate) _aiBarFactoryProvider = provider;
+    }
+
+    private async Task BindSharedAiBarIfAvailableAsync(DeveloperProjectWorkbenchPage page, CancellationToken token)
     {
         IAppAiCoordinatorFactory? factory;
         lock (_gate) factory = _aiBarFactory;
+        if (factory is null)
+        {
+            lock (_gate) _aiBarFactoryResolution ??= _aiBarFactoryProvider?.Invoke(token);
+            Task<IAppAiCoordinatorFactory?>? resolution;
+            lock (_gate) resolution = _aiBarFactoryResolution;
+            if (resolution is not null)
+            {
+                try { factory = await resolution.ConfigureAwait(false); }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+                catch { factory = null; } // Composition piece unavailable: bar stays honestly absent.
+            }
+            if (factory is not null) lock (_gate) _aiBarFactory = factory;
+        }
         if (factory is null) return;
         var state = factory.Create(
             new DeveloperAppAiContext(page.CaptureSharedAiContext),
@@ -405,7 +425,7 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
         }
         else if (documentPath is not null)
             throw new InvalidOperationException("This Build host cannot open a Haven source tab.");
-        BindSharedAiBarIfAvailable(page);
+        await BindSharedAiBarIfAvailableAsync(page, token).ConfigureAwait(false);
         await page.ActivateAsync(token);
         if (documentPath is not null)
         {
@@ -622,7 +642,7 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
         if (documentPath is null && _gitEnrollment is { } enrollment)
             await page.BindOriginalGitEnrollmentAsync(enrollment.Owner, enrollment.Present,
                 next => PublishOriginalGitEnrollmentAddress(page, resolved.Reference, next), token);
-        BindSharedAiBarIfAvailable(page);
+        await BindSharedAiBarIfAvailableAsync(page, token).ConfigureAwait(false);
         await page.ActivateAsync(token);
         DemandCurrentProjectOpen(openGeneration, token);
         if (documentPath is not null)
