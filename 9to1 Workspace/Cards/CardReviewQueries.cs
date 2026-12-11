@@ -51,13 +51,30 @@ public static class CardReviewQueries
             .Select(card => card.CardId).ToHashSet();
         // Defence in depth: even if an owner returned extraneous rows, data
         // from another principal or set cannot influence this projection.
-        var latest = authorisedReviews
+        var matching = authorisedReviews
             .Where(review => review is not null
                 && string.Equals(review.PrincipalId, principalId, StringComparison.Ordinal)
                 && review.SetId == set.SetId && liveIds.Contains(review.CardId))
-            .GroupBy(review => review.CardId)
+            .ToList();
+
+        // Reject any matching review whose Rating is not a defined enum value.
+        foreach (var review in matching)
+        {
+            if (!Enum.IsDefined(review.Rating))
+                throw new CardOperationException(CardFailureCode.InvalidState,
+                    $"Review record for card {review.CardId} carries an undefined rating value.");
+        }
+
+        // When multiple valid reviews for the same card have equal ReviewedAt
+        // timestamps, the last record in input sequence order wins deterministically.
+        var latest = matching
+            .Select((review, index) => (review, index))
+            .GroupBy(x => x.review.CardId)
             .ToDictionary(group => group.Key,
-                group => group.OrderByDescending(review => review.ReviewedAt).First());
+                group => group
+                    .OrderBy(x => x.review.ReviewedAt)
+                    .ThenBy(x => x.index)
+                    .Last().review);
 
         IEnumerable<CardReviewQueueItem> queue = set.Cards
             .Where(card => !card.IsDeleted)
