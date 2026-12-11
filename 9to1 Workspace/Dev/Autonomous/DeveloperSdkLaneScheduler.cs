@@ -237,7 +237,20 @@ public sealed class DeveloperSdkLaneScheduler
         LaneLease? lease = null;
         var tentativeSlots = new HashSet<int>(admitted.Select(t => t.Slot));
         var tentativeTrees = new HashSet<string>(admitted.Select(t => t.TreeKey), StringComparer.Ordinal);
-        var activeCount = admitted.Count + (LegacySameTreeHolder() is not null ? 1 : 0);
+        // Transitional shell builds hold slot flocks without native tickets. Count them
+        // and skip their slots, rather than repeatedly trying the first occupied slot.
+        foreach (var slot in Enumerable.Range(1, _options.MaxSlots))
+        {
+            if (tentativeSlots.Contains(slot)) continue;
+            using var probe = TryOpenFlockFile(SlotLockPath(slot));
+            if (probe is null || !TryFlock(probe)) tentativeSlots.Add(slot);
+        }
+        var activeCount = tentativeSlots.Count;
+        if (_legacyLockPath is not null && File.Exists(_legacyLockPath))
+        {
+            using var probe = TryOpenFlockFile(_legacyLockPath);
+            if (probe is null || !TryFlock(probe)) activeCount++;
+        }
 
         foreach (var (candidate, _) in ordered)
         {

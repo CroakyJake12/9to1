@@ -20,6 +20,10 @@ namespace HavenOS.Apps.Dev.Autonomous;
 public sealed class DeveloperGuardedCommandRunner
 {
     private readonly TimeSpan _sdkLockWaitTimeout;
+    internal static bool IsCustomSdkLockPath(string? configured, string standardLegacyLock) =>
+        !string.IsNullOrWhiteSpace(configured) &&
+        !string.Equals(Path.GetFullPath(configured), Path.GetFullPath(standardLegacyLock), StringComparison.Ordinal);
+
     private readonly DeveloperSdkLaneScheduler? _laneScheduler;
 
     // The serial SDK lock is shared by every lane on this machine (Ember
@@ -121,14 +125,17 @@ public sealed class DeveloperGuardedCommandRunner
         }
         void EmitTest(string line) { lock (outputGate) testOutput.AppendLine(line); Emit(line); }
 
-        var customLockPath = string.IsNullOrWhiteSpace(options.SdkLockPath) ? null : options.SdkLockPath;
+        var standardLegacyLock = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "state", "9to1-sdk.lock");
+        // Existing native mission configurations explicitly pin the old canonical lock.
+        // It is a transition guard, not a custom shared tree lock.
+        var customLockPath = IsCustomSdkLockPath(options.SdkLockPath, standardLegacyLock) ? options.SdkLockPath : null;
         var laneScheduler = _laneScheduler ?? new DeveloperSdkLaneScheduler(new DeveloperSdkLaneSchedulerOptions
         {
             MaxSlots = options.SdkLaneMaxSlots,
             GuardMiB = options.SdkLaneGuardMiB,
             ReservePerSlotMiB = options.SdkLaneReservePerSlotMiB,
             StateDirectory = options.SdkLaneStateDirectory,
-            LegacyLockPath = customLockPath is null ? options.SdkLockPath : null,
+            LegacyLockPath = customLockPath is null ? standardLegacyLock : null,
             TreeLockPathOverride = customLockPath,
         });
         IAsyncDisposable acquiredLock;

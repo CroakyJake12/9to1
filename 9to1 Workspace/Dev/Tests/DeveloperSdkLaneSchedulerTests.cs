@@ -37,6 +37,15 @@ public sealed class DeveloperSdkLaneSchedulerTests
     }
 
     [Fact]
+    public void CanonicalLegacyPathIsNotACustomTreeLock()
+    {
+        var standard = Path.Combine(Path.GetTempPath(), "9to1-sdk.lock");
+        Assert.False(DeveloperGuardedCommandRunner.IsCustomSdkLockPath(standard, standard));
+        Assert.False(DeveloperGuardedCommandRunner.IsCustomSdkLockPath(null, standard));
+        Assert.True(DeveloperGuardedCommandRunner.IsCustomSdkLockPath(standard + ".custom", standard));
+    }
+
+    [Fact]
     public async Task BoundedSlotsDeferThenAdmitAfterRelease()
     {
         if (!OperatingSystem.IsLinux()) return;
