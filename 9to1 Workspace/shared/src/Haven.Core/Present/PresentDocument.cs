@@ -32,6 +32,9 @@ public sealed class PresentDocument
     public PresentSlideSize SlideSize { get; set; } = PresentSlideSize.Widescreen();
     public PresentTheme Theme { get; set; } = new();
     public List<PresentLayoutDefinition> Layouts { get; set; } = [];
+    /// <summary>Masters (s8.B.c.ii.4); empty in older files until Normalize
+    /// assigns the default master to every layout.</summary>
+    public List<PresentMasterDefinition> Masters { get; set; } = [];
     public List<PresentSection> Sections { get; set; } = [];
     public List<PresentSlide> Slides { get; set; } = [];
     /// <summary>Last eligible selected slide, restored on reopen (s8.B.c.i.9). Personal viewport state, not authored content.</summary>
@@ -65,6 +68,7 @@ public sealed class PresentDocument
         SlideSize ??= PresentSlideSize.Widescreen();
         Theme ??= new PresentTheme();
         Layouts ??= [];
+        Masters ??= [];
         Sections ??= [];
         Slides ??= [];
         Recovery ??= new PresentRecoveryState();
@@ -78,6 +82,30 @@ public sealed class PresentDocument
             Layouts.Add(PresentLayoutDefinition.CreateBlank());
         }
         foreach (var layout in Layouts) layout?.Normalize();
+        foreach (var master in Masters) master?.Normalize();
+        DeduplicateIdentities(Masters, master => master!.Id, (master, id) => master!.Id = id, "9to1-present-master");
+        if (Masters.Count == 0)
+        {
+            var seedLayout = Layouts.FirstOrDefault(layout => layout is not null);
+            var mainMaster = new PresentMasterDefinition
+            {
+                Name = "Main master",
+                Placeholders = seedLayout?.Placeholders.Select(placeholder => new PresentLayoutPlaceholder
+                {
+                    Kind = placeholder.Kind, Role = placeholder.Role,
+                    X = placeholder.X, Y = placeholder.Y, Width = placeholder.Width, Height = placeholder.Height
+                }).ToList() ?? []
+            };
+            Masters.Add(mainMaster);
+        }
+        var masterIds = Masters.Where(master => master is not null).Select(master => master.Id).ToHashSet();
+        var fallbackMaster = Masters.First(master => master is not null).Id;
+        foreach (var layout in Layouts)
+        {
+            if (layout is null) continue;
+            if (layout.MasterId is not { } masterId || !masterIds.Contains(masterId))
+                layout.MasterId = fallbackMaster;
+        }
         foreach (var section in Sections) section?.Normalize();
         // Stable identities (s8.B.c.i.9): the first occurrence of an identity
         // keeps it, so existing references stay attached to that item; later

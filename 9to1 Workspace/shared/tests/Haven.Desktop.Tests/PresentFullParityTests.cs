@@ -316,6 +316,50 @@ public sealed class PresentFullParityTests
         }
     }
 
+
+    [Fact]
+    public void Masters_inherit_background_and_cascade_placeholders_keeping_overrides()
+    {
+        var document = TwoSlideDeck();
+        var editor = new PresentEditor(document);
+        var master = Assert.Single(document.Masters);
+        var inheritingSlide = document.Slides[0];
+        var overrideSlide = document.Slides[1];
+        editor.SetSlideBackgroundColor(overrideSlide.Id, "#123456");
+
+        Assert.True(editor.SetMasterBackground(master.Id, "#FFF7ED"));
+        var effective = editor.EffectiveSlideBackground(inheritingSlide.Id);
+        Assert.True(effective.FromMaster);
+        Assert.Equal("#FFF7ED", effective.Color);
+        // Explicit slide background is an override and stays untouched.
+        Assert.False(editor.EffectiveSlideBackground(overrideSlide.Id).FromMaster);
+        Assert.Contains(inheritingSlide.Id, editor.InheritingSlides(master.Id));
+        Assert.DoesNotContain(overrideSlide.Id, editor.InheritingSlides(master.Id));
+
+        var bodyRole = master.Placeholders.First(placeholder => placeholder.Role == PresentElementRoles.Body).Role;
+        var layout = document.Layouts.First(item => item.MasterId == master.Id);
+        var overriddenLayout = document.Layouts.Skip(1).FirstOrDefault(item =>
+            item.MasterId == master.Id && item.Placeholders.Any(p => p.Role == bodyRole));
+        if (overriddenLayout is not null)
+            Assert.True(editor.SetLayoutPlaceholderGeometry(overriddenLayout.Id, bodyRole, .2, .2, .5, .4));
+        var updated = editor.SetMasterPlaceholderGeometry(master.Id, bodyRole, .1, .3, .8, .5);
+        Assert.True(updated >= 1);
+        var layoutBody = layout.Placeholders.First(item => item.Role == bodyRole);
+        Assert.Equal(.1, layoutBody.X, 3);
+        if (overriddenLayout is not null)
+        {
+            var overriddenBody = overriddenLayout.Placeholders.First(item => item.Role == bodyRole);
+            Assert.False(overriddenBody.InheritsFromMaster);
+            Assert.Equal(.2, overriddenBody.X, 3);
+        }
+
+        // Masters survive a serialization round-trip with stable identity.
+        var json = System.Text.Json.JsonSerializer.Serialize(document, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+        var restored = System.Text.Json.JsonSerializer.Deserialize<PresentDocument>(json, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))!;
+        Assert.Equal(master.Id, Assert.Single(restored.Masters).Id);
+        Assert.Equal("#FFF7ED", restored.Masters[0].BackgroundColor);
+    }
+
     private static void Invoke(HavenButton button)
     {
         var input = new HavenKeyInput(HavenKey.Enter, HavenKeyModifiers.None);

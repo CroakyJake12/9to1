@@ -538,6 +538,12 @@ internal sealed partial class PresentSlideCanvas : HavenElement, IHavenDrawComma
     {
         var themeColor = document.Theme.Colors.Background;
         if (slide.Background.Kind == PresentBackgroundKind.Solid) return Brush(slide.Background.Color, themeColor);
+        // s8.B.c.ii.4: a slide without its own background inherits its
+        // layout master's background before falling back to the theme.
+        if (slide.Background.Kind == PresentBackgroundKind.Theme && slide.LayoutId is { } layoutId
+            && document.Layouts.FirstOrDefault(layout => layout.Id == layoutId)?.MasterId is { } masterId
+            && document.Masters.FirstOrDefault(master => master.Id == masterId) is { BackgroundColor: { Length: > 0 } masterColor })
+            return Brush(masterColor, themeColor);
         if (slide.Background.Kind == PresentBackgroundKind.Theme && document.Theme.Background.Kind == PresentBackgroundKind.Solid)
             return Brush(document.Theme.Background.Color, themeColor);
         return Brush(themeColor, "Surface");

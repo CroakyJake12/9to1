@@ -19,6 +19,8 @@ internal sealed partial class PresentHavenScene
     public event Action<double>? TransitionDurationRequested;
     public event EventHandler? TransitionPreviewRequested;
     public event EventHandler? TransitionPreviewStopRequested;
+    public event Action<Guid, string>? MasterBackgroundRequested;
+    public event Action<Guid, string, double, double, double, double>? MasterPlaceholderRequested;
     public event Action<PresentAnimationEffect, PresentAnimationTrigger>? AddAnimationRequested;
     public event EventHandler? RemoveAnimationRequested;
     public event Action<bool>? SlideHiddenRequested;
@@ -200,6 +202,11 @@ internal sealed partial class PresentHavenScene
 
     private Container? _layoutGalleryButtons;
     private HavenButton? _layoutApplyButton;
+    private Container? _masterButtons;
+    private HavenText? _masterInfoText;
+    private Input? _masterXInput, _masterYInput, _masterWInput, _masterHInput;
+    private Guid? _selectedMasterId;
+    private string _selectedMasterRole = string.Empty;
 
     // s8.B.c.ii.3 layout gallery: named previews (buttons naming each layout,
     // checkmark on the current one). Browsing/focusing a layout commits
@@ -213,6 +220,45 @@ internal sealed partial class PresentHavenScene
         _layoutGalleryButtons = new Container { Name = "Present.Design.LayoutGallery.Choices", Layout = HavenLayout.Wrap };
         _layoutGalleryButtons.SetValue(HavenProperties.Gap, HavenLength.Px(4));
         LayoutGalleryPanel.Add(_layoutGalleryButtons);
+        var mastersHeading = new HavenText("Master") { Name = "Present.Design.MasterHeading", Level = TextLevel.Caption };
+        mastersHeading.SetValue(HavenProperties.FontWeight, 650);
+        LayoutGalleryPanel.Add(mastersHeading);
+        _masterButtons = new Container { Name = "Present.Design.Masters", Layout = HavenLayout.Wrap };
+        _masterButtons.SetValue(HavenProperties.Gap, HavenLength.Px(4));
+        LayoutGalleryPanel.Add(_masterButtons);
+        var masterBackgrounds = NewToolbar("Present.Design.MasterBackgrounds", 0);
+        foreach (var preset in new[] { ("Theme", string.Empty), ("White", "#FFFFFF"), ("Warm", "#FFF7ED"), ("Dark", "#111827") })
+        {
+            var captured = preset;
+            var button = NewButton("Present.Design.MasterBackground." + captured.Item1, captured.Item1);
+            button.Invoked += (_, _) => { if (_selectedMasterId is { } masterId) MasterBackgroundRequested?.Invoke(masterId, captured.Item2); };
+            masterBackgrounds.Add(button);
+        }
+        LayoutGalleryPanel.Add(masterBackgrounds);
+        _masterInfoText = new HavenText { Name = "Present.Design.MasterInfo", Level = TextLevel.Caption };
+        _masterInfoText.SetValue(HavenProperties.Foreground, "TextSecondary");
+        LayoutGalleryPanel.Add(_masterInfoText);
+        var masterGeometry = NewToolbar("Present.Design.MasterGeometry", 0);
+        _masterXInput = NewInspectorInput("Present.Design.Master.X", "Master placeholder X in inches", "X (in)");
+        _masterYInput = NewInspectorInput("Present.Design.Master.Y", "Master placeholder Y in inches", "Y (in)");
+        _masterWInput = NewInspectorInput("Present.Design.Master.Width", "Master placeholder width in inches", "Width (in)");
+        _masterHInput = NewInspectorInput("Present.Design.Master.Height", "Master placeholder height in inches", "Height (in)");
+        foreach (var input in new[] { _masterXInput, _masterYInput, _masterWInput, _masterHInput }) masterGeometry.Add(input);
+        var applyMaster = NewButton("Present.Design.Master.ApplyPlaceholder", "Apply to inheriting layouts");
+        applyMaster.Accessibility.AccessibleName = "Apply master placeholder geometry to inheriting layouts";
+        masterGeometry.Add(applyMaster);
+        LayoutGalleryPanel.Add(masterGeometry);
+        applyMaster.Invoked += (_, _) =>
+        {
+            if (_selectedMasterId is not { } masterId || _selectedMasterRole.Length == 0) return;
+            static double? Parse(Input? input) =>
+                double.TryParse((input?.Text ?? string.Empty).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var value)
+                && double.IsFinite(value) ? value : null;
+            if (Parse(_masterXInput) is { } x && Parse(_masterYInput) is { } y
+                && Parse(_masterWInput) is { } w && Parse(_masterHInput) is { } h && w > 0 && h > 0)
+                MasterPlaceholderRequested?.Invoke(masterId, _selectedMasterRole, x, y, w, h);
+            else SetStatus("Master placeholder needs finite X/Y and positive width/height in inches. Your entries are kept.");
+        };
         var footer = NewToolbar("Present.Design.LayoutGallery.Footer", 0);
         _layoutApplyButton = NewButton("Present.Design.LayoutGallery.Apply", "Apply layout");
         var cancel = NewButton("Present.Design.LayoutGallery.Cancel", "Cancel");
@@ -267,6 +313,56 @@ internal sealed partial class PresentHavenScene
             _layoutApplyButton.SetValue(HavenProperties.Enabled, _pendingLayoutId is not null);
         if (!string.IsNullOrEmpty(_currentLayoutName))
             LayoutMappingText.Content = $"Current layout: {_currentLayoutName}";
+        RefreshMasters(document, slide);
+    }
+
+
+    private void RefreshMasters(PresentDocument document, PresentSlide slide)
+    {
+        if (_masterButtons is null) return;
+        foreach (var child in _masterButtons.Children.ToArray()) _masterButtons.Remove(child);
+        var slideMasterId = slide.LayoutId is { } layoutId
+            ? document.Layouts.FirstOrDefault(layout => layout.Id == layoutId)?.MasterId
+            : null;
+        _selectedMasterId ??= slideMasterId;
+        if (_selectedMasterId is not { } selectedId || document.Masters.All(master => master.Id != selectedId))
+            _selectedMasterId = slideMasterId;
+        foreach (var master in document.Masters)
+        {
+            var captured = master;
+            var isCurrent = slideMasterId == captured.Id;
+            var button = NewButton($"Present.Design.Master.{captured.Id:N}", (isCurrent ? "✓ " : string.Empty) + captured.Name);
+            button.Accessibility.AccessibleName = $"Master {captured.Name}{(isCurrent ? ", current" : string.Empty)}";
+            button.SetState(HavenElementState.Selected, _selectedMasterId == captured.Id);
+            button.Invoked += (_, _) =>
+            {
+                _selectedMasterId = captured.Id;
+                RefreshMasters(document, slide);
+            };
+            _masterButtons.Add(button);
+        }
+        if (_selectedMasterId is { } chosenId && document.Masters.FirstOrDefault(item => item.Id == chosenId) is { } chosenMaster)
+        {
+            var layoutIds = document.Layouts.Where(layout => layout.MasterId == chosenId).Select(layout => layout.Id).ToHashSet();
+            var inheriting = document.Slides.Count(item => item.LayoutId is { } id && layoutIds.Contains(id)
+                && item.Background.Kind == PresentBackgroundKind.Theme);
+            if (_masterInfoText is not null)
+                _masterInfoText.Content = $"{chosenMaster.Name}: {inheriting} slide(s) inherit its background; explicit slide backgrounds are overrides.";
+            var placeholder = chosenMaster.Placeholders.FirstOrDefault();
+            _selectedMasterRole = placeholder?.Role ?? string.Empty;
+            if (placeholder is not null && _masterXInput is not null)
+            {
+                _suppressChanges = true;
+                try
+                {
+                    _masterXInput.Text = (placeholder.X * document.SlideSize.WidthInches).ToString("0.###", CultureInfo.InvariantCulture);
+                    _masterYInput!.Text = (placeholder.Y * document.SlideSize.HeightInches).ToString("0.###", CultureInfo.InvariantCulture);
+                    _masterWInput!.Text = (placeholder.Width * document.SlideSize.WidthInches).ToString("0.###", CultureInfo.InvariantCulture);
+                    _masterHInput!.Text = (placeholder.Height * document.SlideSize.HeightInches).ToString("0.###", CultureInfo.InvariantCulture);
+                }
+                finally { _suppressChanges = false; }
+            }
+        }
     }
 
     private void SetDesignPlaybackDocument(PresentDocument document, PresentSlide slide, IReadOnlyList<PresentElement> selectedElements)

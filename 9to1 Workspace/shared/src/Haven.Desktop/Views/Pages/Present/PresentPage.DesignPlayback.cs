@@ -23,6 +23,8 @@ public sealed partial class PresentPage
         _route.AlternativeTextRequested += OnAlternativeTextRequested;
         _route.TransitionPreviewRequested += OnTransitionPreviewRequested;
         _route.TransitionPreviewStopRequested += OnTransitionPreviewStopRequested;
+        _route.MasterBackgroundRequested += OnMasterBackgroundRequested;
+        _route.MasterPlaceholderRequested += OnMasterPlaceholderRequested;
         InitializePresenterPlayback();
     }
 
@@ -43,6 +45,8 @@ public sealed partial class PresentPage
         _route.AlternativeTextRequested -= OnAlternativeTextRequested;
         _route.TransitionPreviewRequested -= OnTransitionPreviewRequested;
         _route.TransitionPreviewStopRequested -= OnTransitionPreviewStopRequested;
+        _route.MasterBackgroundRequested -= OnMasterBackgroundRequested;
+        _route.MasterPlaceholderRequested -= OnMasterPlaceholderRequested;
         StopTransitionPreview();
         DisposePresenterPlayback();
     }
@@ -83,6 +87,21 @@ public sealed partial class PresentPage
         _transitionPreviewSession = null;
         PublishOriginalPresentSource(() => _route.SetPresenterVisible(false));
     }
+
+
+    private void OnMasterBackgroundRequested(Guid masterId, string color) => RunOriginalPresentEvent(() =>
+    {
+        _editor?.SetMasterBackground(masterId, color);
+    });
+
+    private void OnMasterPlaceholderRequested(Guid masterId, string role, double xInches, double yInches, double widthInches, double heightInches) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null || Document is null) return;
+        var size = Document.SlideSize;
+        _editor.SetMasterPlaceholderGeometry(masterId, role,
+            xInches / size.WidthInches, yInches / size.HeightInches,
+            widthInches / size.WidthInches, heightInches / size.HeightInches);
+    });
 
     private void OnThemePresetRequested(string preset) => RunOriginalPresentEvent(() =>
     {

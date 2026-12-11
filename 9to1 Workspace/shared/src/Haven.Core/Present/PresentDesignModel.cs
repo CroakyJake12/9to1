@@ -189,10 +189,30 @@ public sealed class PresentBackground
     }
 }
 
+/// <summary>s8.B.c.ii.4 master: inherited background and placeholder geometry
+/// for its child layouts. Slides/layouts keep explicit overrides separately.</summary>
+public sealed class PresentMasterDefinition
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Name { get; set; } = "Main master";
+    public string BackgroundColor { get; set; } = string.Empty;
+    public List<PresentLayoutPlaceholder> Placeholders { get; set; } = [];
+
+    public void Normalize()
+    {
+        if (Id == Guid.Empty) Id = Guid.NewGuid();
+        Name = string.IsNullOrWhiteSpace(Name) ? "Main master" : Name.Trim();
+        BackgroundColor ??= string.Empty;
+        Placeholders ??= [];
+        foreach (var placeholder in Placeholders) placeholder?.Normalize();
+    }
+}
+
 public sealed class PresentLayoutDefinition
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Name { get; set; } = "Blank";
+    public Guid? MasterId { get; set; }
     public List<PresentLayoutPlaceholder> Placeholders { get; set; } = [];
 
     public static PresentLayoutDefinition CreateTitleAndContent() => new()
@@ -232,6 +252,10 @@ public sealed class PresentLayoutPlaceholder
     public double Y { get; set; }
     public double Width { get; set; } = 1;
     public double Height { get; set; } = 1;
+    /// <summary>False once this layout placeholder was explicitly edited
+    /// (ii.4 override); master placeholder edits cascade only while true.
+    /// Missing in older files defaults to inheriting.</summary>
+    public bool InheritsFromMaster { get; set; } = true;
 
     public void Normalize()
     {
