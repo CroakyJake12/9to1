@@ -241,7 +241,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch
         {
-            lock (_gate) _aiBarOverlay.IsVisible = false;
+            lock (_gate) { if (_aiBarOverlay is not null) _aiBarOverlay.IsVisible = false; }
         }
     }
 }
