@@ -111,10 +111,20 @@ public sealed partial class FilesNativeBrowserMutationTests
         var second = await h.Browser.ListAsync(h.Workspace.Actor, games.Value, token: token);
         Assert.Single(second.Items, item => item.Name == "QA Garden");
 
-        // Adoption is bounded to canonical app folders: no enumeration inside adopted folders.
+        // Adoption recurses through resolvable physical ancestry: children of the
+        // adopted folder are adopted when it is listed.
         Directory.CreateDirectory(Path.Combine(binding.Value.DirectoryPath, "QA Garden", "inner"));
         var inner = await h.Browser.ListAsync(h.Workspace.Actor, adopted.Id.Value, token: token);
-        Assert.Empty(inner.Items);
+        Assert.Single(inner.Items, item => item.Name == "inner");
+
+        // Top-level workspace folders created on disk by other apps (Build's Projects)
+        // are adopted at the root listing, and their children on listing too.
+        var projectsPhysical = Path.Combine(h.Workspace.Configuration.RootDirectory, "Projects", "MyBuildApp");
+        Directory.CreateDirectory(projectsPhysical);
+        var root = await h.Browser.ListAsync(h.Workspace.Actor, token: token);
+        var projects = Assert.Single(root.Items, item => item.Name == "Projects");
+        var projectsPage = await h.Browser.ListAsync(h.Workspace.Actor, projects.Id.Value, token: token);
+        Assert.Single(projectsPage.Items, item => item.Name == "MyBuildApp");
     }
 
     [AvaloniaFact]

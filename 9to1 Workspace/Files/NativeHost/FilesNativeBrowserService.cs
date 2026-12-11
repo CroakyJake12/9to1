@@ -130,14 +130,15 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
             page = await workspace.Provider.ListAsync(parentID is { } id ? new HostedItemId(id) : null,
                 // A typed search scopes to this folder and below; an empty query is the folder listing itself.
                 new FilesSearchQuery(search, Limit: 100, Recursive: search.Length > 0), cursor?.Offset, token).ConfigureAwait(false);
-            // Adopt-on-read (lane01 QA): apps such as Games create project folders on the
-            // filesystem under their canonical app folder without a catalogue record, so the
-            // folder was invisible here. Register missing immediate child directories of a
-            // canonical app folder as ordinary provider folders, then re-list once.
-            if (cursor is null && search.Length == 0 && parentID is { } adoptParentId
-                && await AdoptPhysicalChildFoldersAsync(workspace, adoptParentId, page.Items, token).ConfigureAwait(false) > 0)
+            // Adopt-on-read (lane01/03 QA): apps such as Games and Build create project
+            // folders on the filesystem (under their canonical app folder, or under a
+            // top-level workspace folder such as Projects) without a catalogue record, so
+            // they were invisible here. Register missing immediate child directories of
+            // the listed folder as ordinary provider folders, then re-list once.
+            if (cursor is null && search.Length == 0
+                && await AdoptPhysicalChildFoldersAsync(workspace, parentID, page.Items, token).ConfigureAwait(false) > 0)
             {
-                page = await workspace.Provider.ListAsync(new HostedItemId(adoptParentId),
+                page = await workspace.Provider.ListAsync(parentID is { } adoptParentId ? new HostedItemId(adoptParentId) : null,
                     new FilesSearchQuery(search, Limit: 100, Recursive: false), null, token).ConfigureAwait(false);
                 before = await workspace.Provider.GetStoreEvidenceAsync(workspace.Configuration.StoreId, token).ConfigureAwait(false);
             }
@@ -180,20 +181,18 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
         return issued;
     }
 
-    /// <summary>Registers immediate physical child directories of a canonical app folder
-    /// that have no catalogue item yet (created directly on disk by their owning app).
+    /// <summary>Registers immediate physical child directories of the listed folder that
+    /// have no catalogue item yet (created directly on disk by their owning app: Games
+    /// projects under Games, Build projects under Projects, and their children).
     /// Bounded and idempotent: names already listed are skipped, the provider transaction
-    /// remains the authority for name conflicts, and only canonical app folders are adopted
-    /// into — arbitrary directories are never enumerated. Returns the number adopted.</summary>
-    private static async Task<int> AdoptPhysicalChildFoldersAsync(NativeFilesWorkspace workspace, Guid parentId,
+    /// remains the authority for name conflicts, hidden/reparse-point directories are
+    /// skipped, and folders with no resolvable physical directory (purely virtual
+    /// catalogue folders) are never enumerated. Returns the number adopted.</summary>
+    private static async Task<int> AdoptPhysicalChildFoldersAsync(NativeFilesWorkspace workspace, Guid? parentId,
         IReadOnlyList<HostedItemMetadata> listed, CancellationToken token)
     {
-        var appId = workspace.Configuration.AppFolders
-            .FirstOrDefault(pair => pair.Value.Value == parentId).Key;
-        if (appId is null || !Guid.TryParse(workspace.Actor.ProfileId, out var profile)) return 0;
-        var binding = await workspace.Directories.ResolveProfileAsync(profile, appId, token).ConfigureAwait(false);
-        if (!binding.IsSuccess || binding.Value is null) return 0;
-        var physical = binding.Value.DirectoryPath;
+        var physical = await ResolvePhysicalDirectoryAsync(workspace, parentId, token).ConfigureAwait(false);
+        if (physical is null) return 0;
         try
         {
             if (!Directory.Exists(physical)
@@ -208,17 +207,49 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
         foreach (var directory in directories.OrderBy(value => value, StringComparer.OrdinalIgnoreCase).Take(100))
         {
             var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(directory));
-            if (name.Length == 0 || name is "." or ".." || known.Contains(name)) continue;
+            if (name.Length == 0 || name is "." or ".." || name.StartsWith('.') || known.Contains(name)) continue;
             try { if (new DirectoryInfo(directory).LinkTarget is not null) continue; }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException) { continue; }
             var now = DateTimeOffset.UtcNow;
             var operation = new FilesOperation(new(Guid.NewGuid()), workspace.Actor.ActorId, HostedItemId.New(),
-                null, new HostedItemId(parentId), "CreateFolder", null, null,
+                null, parentId is { } parent ? new HostedItemId(parent) : null, "CreateFolder", null, null,
                 FilesOperationState.Pending, now, now, null, null);
             var created = await workspace.Provider.MutateAsync(operation, name, token).ConfigureAwait(false);
             if (created.IsSuccess) { adopted++; known.Add(name); }
         }
         return adopted;
+    }
+
+    /// <summary>Resolves the physical directory backing a folder item by walking its
+    /// catalogue ancestry to the workspace root or a canonical app-folder binding.
+    /// Names along the chain are catalogue identities (single path components enforced
+    /// by the provider), so the composed path stays inside the binding/root.</summary>
+    private static async Task<string?> ResolvePhysicalDirectoryAsync(NativeFilesWorkspace workspace, Guid? parentId,
+        CancellationToken token)
+    {
+        var names = new List<string>();
+        var current = parentId;
+        for (var depth = 0; depth < 16; depth++)
+        {
+            if (current is null)
+                return names.Count == 0 ? workspace.Configuration.RootDirectory
+                    : Path.Combine([workspace.Configuration.RootDirectory, .. names.AsEnumerable().Reverse()]);
+            var appId = workspace.Configuration.AppFolders
+                .FirstOrDefault(pair => pair.Value.Value == current.Value).Key;
+            if (appId is not null)
+            {
+                if (!Guid.TryParse(workspace.Actor.ProfileId, out var profile)) return null;
+                var binding = await workspace.Directories.ResolveProfileAsync(profile, appId, token).ConfigureAwait(false);
+                if (!binding.IsSuccess || binding.Value is null) return null;
+                return names.Count == 0 ? binding.Value.DirectoryPath
+                    : Path.Combine([binding.Value.DirectoryPath, .. names.AsEnumerable().Reverse()]);
+            }
+            var item = await workspace.Provider.GetAsync(new(current.Value), token).ConfigureAwait(false);
+            if (!item.IsSuccess || item.Value!.Kind != HostedItemKind.Folder) return null;
+            names.Add(item.Value.Name);
+            current = item.Value.ParentId?.Value;
+        }
+        return null;
     }
 
     private static FilesFolderPresentationStore PresentationStoreFor(NativeFilesWorkspace workspace) =>
