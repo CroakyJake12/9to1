@@ -17,12 +17,11 @@ public sealed class DataAppWorkflowTests
         await using var fixture = new PhysicalWorkbooks();
         var host = fixture.CreateHost(fixture.Repository);
         await host.InitializeAsync(token);
-        Assert.Null(host.Workbook);
-        Assert.Empty(await fixture.Repository.ListAsync(token));
+        // Full V8 Data scope: first open creates the workbook automatically
+        // instead of requiring the landing New button.
+        Assert.NotNull(host.Workbook);
+        Assert.Single(await fixture.Repository.ListAsync(token));
 
-        var landing = Element<Button>(host, "Data.Landing.New");
-        var intent = new HavenKeyInput(HavenKey.Enter, HavenKeyModifiers.None);
-        landing.KeyDown(intent); landing.KeyUp(intent);
         await WaitUntilAsync(() => host.Workbook is not null
             && Element<Button>(host, "Data.Workbook.New").GetValue(HavenProperties.Enabled), token);
         var id = host.Workbook!.Id;

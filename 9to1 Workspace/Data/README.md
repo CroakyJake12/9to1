@@ -2,6 +2,24 @@
 
 Data belongs to Develop. Preserve workbook, sheet, cell, table and query identities through edits and exchanges between the spreadsheet and database surfaces. The app couples its CUI controller to the owning services and separates Calc/UNO operations from DuckDB worker requests.
 
+## Canonical desktop route (reconciliation, 2026-12-11)
+
+The running Data product surface is the shared desktop route:
+`Haven.Desktop` `DataPage`/`DataHavenScene` over the managed
+`DataWorkbook` repository/formats/query services (Browse-hosted via
+`DataBrowseAppContentFactory`, and standalone via `Data/Native`
+`DataAppHost`, which hosts the same `DataPage`). Verification for V8 Atlas
+parity (s5.B.d) targets that route; see the 05-data lane receipt.
+
+The projects under `Cui/`, `Hui/` and `RecordsUI/` in this folder, plus
+`App/` (`DataGridSession` over the Calc/UNO and DuckDB JSON workers), are a
+separate donor-baseline implementation track (fixed 10×8 viewport, worker
+protocol) that is **not mounted by the desktop route**. They remain in tree
+as the Calc/DuckDB engine evidence base; they do not own the user-facing
+workbook. Consolidating or retiring that track is an integrator/owner
+decision — until then, do not wire new Data UI into `Cui/`/`Hui/` and do not
+treat their behaviour as product evidence for the desktop route.
+
 For a workbook change, inspect the original revisions and check edit, calculation, save and reopen. For a cross-engine change, test the actual transfer with explicit type and null handling. An incompatible sort, filter or list validation should preserve the workbook and return a meaningful diagnostic.
 
 The compatibility rules below describe the engine boundaries and supported data shapes. Where a cited result is from an earlier platform or disposable test, record a new observation before asserting current support.

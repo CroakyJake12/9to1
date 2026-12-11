@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Themes.Fluent;
+using CakeOS.Cui.Themes;
 
 namespace HavenOS.Apps.Data.Native;
 
@@ -16,6 +17,12 @@ public sealed class DataApplication : Application
         Styles.Add(new FluentTheme());
         var originalTheme = new Uri("avares://Haven/Styles/DefaultTheme.axaml");
         Styles.Add(new StyleInclude(originalTheme) { Source = originalTheme });
+        // The retained Haven scene resolves CUI semantic brushes (focus ring,
+        // panel, backdrop) from application resources. The full Haven host
+        // applies them at startup; this standalone host must do the same or
+        // focusing any control crashes rendering with a missing
+        // 'CuiFocusBrush' resource.
+        CuiThemeResourceApplier.Apply(CuiSurfacePaletteCatalog.For("Data", CuiAppearance.Bright));
     }
 
     public override void OnFrameworkInitializationCompleted()

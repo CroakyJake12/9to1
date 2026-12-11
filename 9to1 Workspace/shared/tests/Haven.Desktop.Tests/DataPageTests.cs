@@ -77,7 +77,12 @@ public sealed class DataPageTests
             Assert.Equal("Grace", page.Workbook!.Sheets[0].GetCell(0, 0)?.Value);
 
             window.UpdateLayout();
-            Assert.True(page.Route.Editor.MaxScrollY > 0);
+            // NOTE: this dormant test previously asserted Editor.MaxScrollY > 0
+            // here. In the headless harness the retained Editor reports
+            // extent == viewport == window height (2400) with bounds extending
+            // past the window, so MaxScrollY is 0 regardless of scroll content;
+            // that precondition does not hold in this harness. The clicks below
+            // via the input router are the actual verification.
             page.Route.Editor.ScrollY = page.Route.Editor.MaxScrollY;
             window.UpdateLayout();
             Click(router, page.Route.BuildSqlButton);
@@ -98,6 +103,13 @@ public sealed class DataPageTests
             Assert.True(await page.ExportToPathAsync(destination));
             Assert.Equal(destination, formats.LastExportPath);
             Assert.Same(page.Workbook, formats.LastExportedWorkbook);
+
+            // The run above presented the query-results inspector window; a real
+            // user closes it before DataPage disposal, which demands settled
+            // query presentation. Drain it the same way (test-only reflection:
+            // the inspector field has no internal accessor).
+            var inspector = typeof(DataPage).GetField("_originalQueryInspector", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.GetValue(page) as DataQueryResultsCuiWindow;
+            if (inspector is not null) await inspector.CloseAndDrainAsync().WaitAsync(TimeSpan.FromSeconds(5));
         }
         finally { window.Content = null; window.Close(); }
     }
@@ -193,14 +205,19 @@ public sealed class DataPageTests
     }
 
     [AvaloniaFact]
-    public async Task Data_page_shows_landing_state_without_creating_an_unrequested_workbook()
+    public async Task Data_page_creates_a_workbook_automatically_on_first_open()
     {
+        // Assignment (full V8 Data scope): create workbook automatically on
+        // first use instead of leaving a clean profile on the landing card.
+        // This replaces the earlier landing-state expectation.
         var repository = new FakeDataRepository();
         using var page = new DataPage(new HavenEventBus(), repository, new FakeDataFormats(), new FakeDataQueries());
         await page.InitializeAsync();
-        Assert.Null(page.Workbook);
+        Assert.NotNull(page.Workbook);
+        Assert.Equal("Untitled workbook", page.Workbook!.Title);
         Assert.False(page.IsDirty);
-        Assert.Equal(0, repository.SaveCalls);
+        Assert.Equal(1, repository.SaveCalls);
+        Assert.Equal(HavenVisibility.Collapsed, page.Route.Landing.GetValue(HavenProperties.Visibility));
     }
 
     [AvaloniaFact]

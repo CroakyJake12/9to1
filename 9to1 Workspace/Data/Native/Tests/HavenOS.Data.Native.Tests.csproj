@@ -5,7 +5,15 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../HavenOS.Data.Native.csproj" />
-    <PackageReference Include="Avalonia.Headless.XUnit" /><PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <!-- Vendor-fork headless, mirroring Haven.Desktop.Tests: the NuGet
+         Avalonia.Headless.XUnit package pulls NuGet Avalonia core binaries
+         that mismatch the fork built into Haven.Desktop/Data.Native
+         (ToolTip.SetConfigurePopup missing at runtime). -->
+    <ProjectReference Include="../../../../framework/CUI/vendor/Avalonia/src/Headless/Avalonia.Headless.XUnit/Avalonia.Headless.XUnit.csproj" />
+    <ProjectReference Include="../../../../framework/CUI/vendor/Avalonia/src/Avalonia.Base/Avalonia.Base.csproj" />
+    <ProjectReference Include="../../../../framework/CUI/vendor/Avalonia/src/Avalonia.Controls/Avalonia.Controls.csproj" />
+    <PackageReference Include="Avalonia" ExcludeAssets="all" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="xunit.runner.visualstudio"><PrivateAssets>all</PrivateAssets></PackageReference>
     <Using Include="Xunit" />

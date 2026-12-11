@@ -76,15 +76,11 @@ public sealed partial class DataPage
         _chartDraftActions.Add(RecoveredButton("Data.Chart.Close", "Close preview", CancelChartDraft));
         _chartInsertButton = RecoveredButton("Data.Chart.Insert", "Insert chart", InsertChartDraft);
         _chartInsertButton.Variant = ButtonVariant.Primary; _chartDraftActions.Add(_chartInsertButton); _chartCard.Add(_chartDraftActions);
-        // Keep the review next to its source sheet rather than below drawings and SQL.
-        var children = _route.Editor.Children.ToArray();
-        foreach (var child in children) _route.Editor.Remove(child);
-        foreach (var child in children)
-        {
-            _route.Editor.Add(child);
-            if (child.Name == "Data.Sheet.Tabs") _route.Editor.Add(_chartCard);
-        }
-        if (_chartCard.Parent is null) _route.Editor.Add(_chartCard);
+        // s5.B.d.iii.1: the Insert chart panel is a right-side panel beside the
+        // workbook (which stays visible), not a card in the editor scroll flow.
+        _chartCard.SetValue(HavenProperties.Width, HavenLength.Px(380));
+        _chartCard.SetValue(HavenProperties.MaxWidth, HavenLength.Px(380));
+        if (_chartCard.Parent is null) _route.ChartHost.Add(_chartCard);
         SyncChartUi();
     }
 

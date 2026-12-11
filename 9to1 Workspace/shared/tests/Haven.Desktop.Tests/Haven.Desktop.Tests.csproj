@@ -85,6 +85,9 @@
     <Compile Include="OriginalAutomationLibraryGraphEditingTests.cs" />
     <Compile Include="DataSharedInkTests.cs" />
     <Compile Include="DataRecordViewControlTests.cs;BoardsDatabaseIntegrationTests.cs" />
+    <!-- Data V8 Atlas chrome pass: these Data desktop tests were present but
+         never registered, so they were not compiled or run. -->
+    <Compile Include="DataAtlasChromeTests.cs;DataPageTests.cs;DataSpreadsheetChromeTests.cs;DataBrowsePageLifetimeTests.cs;DataSpreadsheetSurfaceTests.cs;DataVisualQueryGraphTests.cs" />
     <Compile Include="PresentFreehandTests.cs" />
     <Compile Include="PresentAtlasCompositionTests.cs" />
     <Compile Include="DeveloperManualSaveAllTests.cs" />

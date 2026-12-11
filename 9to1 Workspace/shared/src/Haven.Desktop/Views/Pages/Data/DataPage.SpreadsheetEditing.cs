@@ -173,7 +173,8 @@ public sealed partial class DataPage
         workbook.Tables.Where(value => value.SheetId == sheet.Id).Select(CloneTableDefinition).ToList(),
         workbook.Validations.Where(value => value.SheetId == sheet.Id).Select(CloneValidationRule).ToList(),
         workbook.Charts.Where(value => value.SheetId == sheet.Id).Select(CloneChartDefinition).ToList(),
-        sheet.Drawings.Select(CloneDrawing).ToList());
+        sheet.Drawings.Select(CloneDrawing).ToList(),
+        workbook.NamedRanges.Select(CloneNamedRange).ToList());
 
     private static void RestoreSheetSnapshot(DataWorkbook workbook, DataSheet sheet, DataSheetEditSnapshot snapshot)
     {
@@ -182,7 +183,10 @@ public sealed partial class DataPage
         workbook.Tables.RemoveAll(value => value.SheetId == sheet.Id); workbook.Tables.AddRange(snapshot.Tables.Select(CloneTableDefinition));
         workbook.Validations.RemoveAll(value => value.SheetId == sheet.Id); workbook.Validations.AddRange(snapshot.Validations.Select(CloneValidationRule));
         workbook.Charts.RemoveAll(value => value.SheetId == sheet.Id); workbook.Charts.AddRange(snapshot.Charts.Select(CloneChartDefinition));
+        workbook.NamedRanges = snapshot.NamedRanges.Select(CloneNamedRange).ToList();
     }
+
+    private static DataNamedRange CloneNamedRange(DataNamedRange value) => new() { Id = value.Id, Name = value.Name, RefersTo = value.RefersTo, Comment = value.Comment, Metadata = new Dictionary<string, string>(value.Metadata, StringComparer.Ordinal) };
 
     private static DataDrawingObject CloneDrawing(DataDrawingObject value) => System.Text.Json.JsonSerializer.Deserialize<DataDrawingObject>(System.Text.Json.JsonSerializer.Serialize(value))
         ?? throw new InvalidDataException("The canonical drawing could not be included in spreadsheet history.");
@@ -197,6 +201,6 @@ public sealed partial class DataPage
     private static string Address(int row, int column) => ColumnNameForTools(column) + (row + 1).ToString(CultureInfo.InvariantCulture);
     private static string ColumnNameForTools(int column) { var value = column + 1; var result = string.Empty; while (value > 0) { value--; result = (char)('A' + value % 26) + result; value /= 26; } return result; }
 
-    private sealed record DataSheetEditSnapshot(Guid WorkbookId, Guid SheetId, List<DataCell> Cells, Dictionary<string, string> Metadata, List<DataTableDefinition> Tables, List<DataValidationRule> Validations, List<DataChartDefinition> Charts, List<DataDrawingObject> Drawings);
+    private sealed record DataSheetEditSnapshot(Guid WorkbookId, Guid SheetId, List<DataCell> Cells, Dictionary<string, string> Metadata, List<DataTableDefinition> Tables, List<DataValidationRule> Validations, List<DataChartDefinition> Charts, List<DataDrawingObject> Drawings, List<DataNamedRange> NamedRanges);
     private sealed record SpreadsheetSortRow(int Row, DataCell? Cell);
 }

@@ -19,6 +19,27 @@ public sealed class DataSpreadsheetSurfaceTests
     }
 
     [Fact]
+    public void Tab_during_cell_edit_commits_the_buffer_before_moving_right()
+    {
+        // Regression (native journey): typing a value then Tab used to discard
+        // the buffer; Tab must commit the pending edit, then move.
+        var surface = Layout(DataSheet.Create(0)); var commits = new List<(int Row, int Column, string Text)>(); surface.CellCommitted += (row, column, text) => commits.Add((row, column, text)); surface.SelectCell(2, 1, raiseChanged: false);
+        Assert.True(surface.TextInput("Day"));
+        Assert.True(surface.KeyDown(new HavenKeyInput(HavenKey.Tab, HavenKeyModifiers.None)));
+        var commit = Assert.Single(commits); Assert.Equal((2, 1, "Day"), commit);
+        Assert.Equal(2, surface.ActiveRow); Assert.Equal(2, surface.ActiveColumn);
+    }
+
+    [Fact]
+    public void Escape_during_cell_edit_discards_the_buffer_without_committing()
+    {
+        var surface = Layout(DataSheet.Create(0)); var commits = new List<(int Row, int Column, string Text)>(); surface.CellCommitted += (row, column, text) => commits.Add((row, column, text)); surface.SelectCell(0, 0, raiseChanged: false);
+        Assert.True(surface.TextInput("discard-me"));
+        Assert.True(surface.KeyDown(new HavenKeyInput(HavenKey.Escape, HavenKeyModifiers.None)));
+        Assert.Empty(commits);
+    }
+
+    [Fact]
     public void Copy_and_paste_use_tab_separated_rectangular_ranges()
     {
         var sheet = DataSheet.Create(0); sheet.SetCell(0, 0, "one"); sheet.SetCell(0, 1, "two"); sheet.SetCell(1, 0, "three"); sheet.SetCell(1, 1, "four"); var surface = Layout(sheet); surface.SelectRange(0, 0, 1, 1); Assert.Equal("one\ttwo" + Environment.NewLine + "three\tfour", surface.Copy()); var commits = new List<(int Row, int Column, string Text)>(); surface.CellCommitted += (row, column, text) => commits.Add((row, column, text)); surface.SelectCell(10, 4, raiseChanged: false); Assert.True(surface.Paste("a\tb\nc\td")); Assert.Equal(4, commits.Count); Assert.Contains(commits, edit => edit == (10, 4, "a")); Assert.Contains(commits, edit => edit == (11, 5, "d")); Assert.Equal(2, surface.Selection.RowCount); Assert.Equal(2, surface.Selection.ColumnCount);

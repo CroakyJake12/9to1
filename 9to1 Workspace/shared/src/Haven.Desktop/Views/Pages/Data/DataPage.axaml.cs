@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
@@ -17,6 +18,7 @@ public sealed partial class DataPage : UserControl, IDisposable
     private readonly IDataWorkbookQueryService _queries;
     private readonly GenUiLiveActivityTracker _activities;
     private readonly GenUiInstanceStore _genUiInstances;
+    private readonly IDataAgentProposalSource? _agentProposals;
     private readonly DataHavenScene _route;
     private readonly DispatcherTimer _autosaveTimer;
     private IReadOnlyList<DataWorkbookSummary> _workbooks = [];
@@ -39,8 +41,10 @@ public sealed partial class DataPage : UserControl, IDisposable
         : this(bus, repository, formats, queries, activities, genUiInstances, null) { }
 
     public DataPage(HavenEventBus bus, IDataWorkbookRepository repository, IDataWorkbookFormatService formats, IDataWorkbookQueryService queries,
-        GenUiLiveActivityTracker? activities, GenUiInstanceStore? genUiInstances, HavenOS.Home.Core.HomeProductivityEngine? sharedInkEngine)
+        GenUiLiveActivityTracker? activities, GenUiInstanceStore? genUiInstances, HavenOS.Home.Core.HomeProductivityEngine? sharedInkEngine,
+        IDataAgentProposalSource? agentProposals = null)
     {
+        _agentProposals = agentProposals;
         _bus = bus ?? throw new ArgumentNullException(nameof(bus));
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _formats = formats ?? throw new ArgumentNullException(nameof(formats));
@@ -48,7 +52,14 @@ public sealed partial class DataPage : UserControl, IDisposable
         _activities = activities ?? new GenUiLiveActivityTracker();
         _genUiInstances = genUiInstances ?? new GenUiInstanceStore();
         InitializeComponent();
-        _route = new DataHavenScene(); InitializeSharedInkMount(sharedInkEngine); _ = VisualQueryGraph; _ = SpreadsheetChrome; InitializeSpreadsheetEditingTools(); InitializeRecoveredDataUi();
+        _route = new DataHavenScene(); InitializeSharedInkMount(sharedInkEngine); _ = VisualQueryGraph; _ = SpreadsheetChrome; InitializeSpreadsheetEditingTools(); InitializeRecoveredDataUi(); InitializeAtlasChrome();
+        _route.ShareRequested += OnShareRequested;
+        // Formula-editor keys (s5.B.d.ii): Tab completion is intercepted in the
+        // tunnel phase while the editor is open (the Haven router otherwise
+        // moves focus on Tab); Enter submits through the scene host's
+        // InputSubmitted forwarding for the editor input only.
+        _dataScene.InputSubmitted += OnSceneInputSubmitted;
+        AddHandler(InputElement.KeyDownEvent, OnDataPagePreviewKeyDown, RoutingStrategies.Tunnel, handledEventsToo: false);
         _route.PreviousWorkbookRequested += OnPreviousWorkbookRequested; _route.NextWorkbookRequested += OnNextWorkbookRequested; _route.NewWorkbookRequested += OnNewWorkbookRequested; _route.SaveRequested += OnSaveRequested; _route.ImportRequested += OnImportRequested; _route.ExportRequested += OnExportRequested;
         _route.AddSheetRequested += OnAddSheetRequested; _route.DeleteSheetRequested += OnDeleteSheetRequested; _route.AddQueryRequested += OnAddQueryRequested; _route.DeleteQueryRequested += OnDeleteQueryRequested; _route.BuildSqlRequested += OnBuildSqlRequested; _route.RunQueryRequested += OnRunQueryRequested;
         _route.AddShapeRequested += OnAddShapeRequested; _route.PreviousDrawingRequested += OnPreviousDrawingRequested; _route.NextDrawingRequested += OnNextDrawingRequested; _route.RotateDrawingRequested += OnRotateDrawingRequested; _route.DeleteDrawingRequested += OnDeleteDrawingRequested;
@@ -71,8 +82,11 @@ public sealed partial class DataPage : UserControl, IDisposable
             await RefreshWorkbooksAsync(cancellationToken);
             if (_workbooks.Count == 0)
             {
-                Workbook = null;
-                _route.SetLandingState(true);
+                // First use (assignment: create workbook automatically): a clean
+                // profile opens straight into a new Untitled workbook instead of
+                // a landing dead end. The landing card remains only as the
+                // collapsed host for the retained standalone entry point.
+                await CreateWorkbookAsync(cancellationToken);
             }
             else
             {
@@ -125,13 +139,53 @@ public sealed partial class DataPage : UserControl, IDisposable
         finally { Interlocked.Exchange(ref _saveRunning, 0); RefreshSharedInkMount(); }
     }
 
+    // Managed .9to1d copies use the repository's own JSON shape (Web defaults,
+    // indented) so a Save As file reopens through Import unchanged.
+    private static readonly System.Text.Json.JsonSerializerOptions ManagedWorkbookJsonOptions = new(System.Text.Json.JsonSerializerDefaults.Web) { WriteIndented = true };
+
+    internal async Task<bool> SaveAsManagedCopyAsync(string destinationPath, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(destinationPath);
+        if (Workbook is null) { _route.SetStatus("Open a workbook before saving a copy."); return false; }
+        if (_dirty && !await SaveAsync("Save before Save As", cancellationToken)) return false;
+        try
+        {
+            var clone = System.Text.Json.JsonSerializer.Deserialize<DataWorkbook>(
+                System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(Workbook, ManagedWorkbookJsonOptions), ManagedWorkbookJsonOptions)
+                ?? throw new InvalidDataException("The workbook copy could not be prepared.");
+            clone.Id = Guid.NewGuid();
+            clone.CreatedAt = DateTimeOffset.UtcNow;
+            clone.UpdatedAt = DateTimeOffset.UtcNow;
+            clone.Version = 0;
+            clone.Recovery = new DataRecoveryState();
+            var title = Path.GetFileNameWithoutExtension(destinationPath);
+            if (!string.IsNullOrWhiteSpace(title)) clone.Title = title.Trim();
+            clone.Normalize();
+            var directory = Path.GetDirectoryName(Path.GetFullPath(destinationPath));
+            if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+            await File.WriteAllTextAsync(destinationPath, System.Text.Json.JsonSerializer.Serialize(clone, ManagedWorkbookJsonOptions), cancellationToken);
+            var result = await _repository.SaveAsync(clone, "Saved as copy", cancellationToken);
+            clone.Version = result.Version;
+            _route.SetStatus($"Saved copy ‘{clone.Title}’ to {destinationPath} and added it to the Data library.");
+            _bus.Fire("Data.Workbook.SavedAs");
+            return true;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception ex) { _route.SetStatus("Couldn’t save the workbook copy: " + ex.Message); return false; }
+    }
+
     internal async Task<bool> ImportFromPathAsync(string sourcePath, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sourcePath);
         if (Workbook is not null && _dirty && !await SaveAsync("Autosave before import", cancellationToken)) return false;
         try
         {
-            var workbook = await _formats.ImportAsync(sourcePath, cancellationToken); _formulaReport = _formulaEngine.Recalculate(workbook); var result = await _repository.SaveAsync(workbook, "Imported XLSX", cancellationToken); workbook.Version = result.Version;
+            var isManagedCopy = string.Equals(Path.GetExtension(sourcePath), ".9to1d", StringComparison.OrdinalIgnoreCase);
+            var workbook = isManagedCopy
+                ? System.Text.Json.JsonSerializer.Deserialize<DataWorkbook>(await File.ReadAllTextAsync(sourcePath, cancellationToken), ManagedWorkbookJsonOptions)
+                    ?? throw new InvalidDataException("The managed workbook file did not contain a Data workbook.")
+                : await _formats.ImportAsync(sourcePath, cancellationToken);
+            _formulaReport = _formulaEngine.Recalculate(workbook); var result = await _repository.SaveAsync(workbook, isManagedCopy ? "Imported managed workbook" : "Imported XLSX", cancellationToken); workbook.Version = result.Version;
             await RefreshWorkbooksAsync(cancellationToken); Workbook = workbook; _workbookIndex = IndexOfWorkbook(workbook.Id); ResetViewState(); _dirty = false; RenderCurrent(); _route.SetSavingState("Saved locally"); _route.SetStatus($"Imported {Path.GetFileName(sourcePath)} · {_formulaReport.FormulaCells} formula cell(s), {_formulaReport.Issues.Count} calculation issue(s) · formatting/charts remain explicitly unsupported."); _bus.Fire("Data.Workbook.Imported"); return true;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
@@ -153,7 +207,35 @@ public sealed partial class DataPage : UserControl, IDisposable
     private async void OnPreviousWorkbookRequested(object? sender, EventArgs e) => await RunBusyAsync(() => MoveWorkbookAsync(-1), "open the previous workbook");
     private async void OnNextWorkbookRequested(object? sender, EventArgs e) => await RunBusyAsync(() => MoveWorkbookAsync(1), "open the next workbook");
     private async void OnNewWorkbookRequested(object? sender, EventArgs e) => await RunBusyAsync(() => CreateWorkbookAsync(CancellationToken.None), "create a workbook");
+    private void OnSceneInputSubmitted(Haven.UI.Components.Input input)
+    {
+        if (ReferenceEquals(input, _formulaEditorInput)) CommitFormulaEditor();
+    }
+
+    private void OnDataPagePreviewKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Tab && e.KeyModifiers != KeyModifiers.Shift && TryCompleteFunctionWithTab())
+            e.Handled = true;
+    }
+
     private async void OnSaveRequested(object? sender, EventArgs e) => await SaveAsync();
+    private async void OnShareRequested(object? sender, EventArgs e)
+    {
+        // s5.B.d.i.1 header Share: Data has no sharing service in this route, so
+        // Share copies an exact workbook reference (title, sheet, active cell,
+        // version) to the clipboard rather than simulating a sent share.
+        if (Workbook is null || CurrentSheet is null) { _route.SetStatus("Open a workbook before sharing its reference."); return; }
+        var address = Address(_selectedRow, _selectedColumn);
+        var reference = $"{Workbook.Title} · {CurrentSheet.Name}!{address} · v{Workbook.Version}";
+        try
+        {
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard is null) { _route.SetStatus($"Share reference: {reference} (clipboard unavailable on this surface)."); return; }
+            await clipboard.SetTextAsync(reference);
+            _route.SetStatus($"Copied workbook reference: {reference}");
+        }
+        catch (Exception ex) { _route.SetStatus("Couldn’t copy the workbook reference: " + ex.Message); }
+    }
     private async void OnImportRequested(object? sender, EventArgs e) => await RunBusyAsync(PickImportAsync, "import an XLSX workbook");
     private async void OnExportRequested(object? sender, EventArgs e) => await RunBusyAsync(PickExportAsync, "export this workbook");
     private void OnAddSheetRequested(object? sender, EventArgs e) => AddSheet();
@@ -223,8 +305,15 @@ public sealed partial class DataPage : UserControl, IDisposable
     private async Task PickImportAsync()
     {
         var top = TopLevel.GetTopLevel(this); if (top?.StorageProvider is null) { _route.SetStatus("Import isn’t available from this platform surface."); return; }
-        var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "Import workbook", AllowMultiple = false, FileTypeFilter = [new FilePickerFileType("Excel workbook") { Patterns = ["*.xlsx"] }] }); if (files.Count == 0) return; var file = files[0]; var localPath = file.TryGetLocalPath(); if (!string.IsNullOrWhiteSpace(localPath)) { await ImportFromPathAsync(localPath); return; }
+        var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "Import workbook", AllowMultiple = false, FileTypeFilter = [new FilePickerFileType("Excel workbook") { Patterns = ["*.xlsx"] }, new FilePickerFileType("Managed Data workbook") { Patterns = ["*.9to1d"] }] }); if (files.Count == 0) return; var file = files[0]; var localPath = file.TryGetLocalPath(); if (!string.IsNullOrWhiteSpace(localPath)) { await ImportFromPathAsync(localPath); return; }
         var temporary = Path.Combine(Path.GetTempPath(), $"haven-data-import-{Guid.NewGuid():N}.xlsx"); try { await using var source = await file.OpenReadAsync(); await using (var destination = File.Create(temporary)) await source.CopyToAsync(destination); await ImportFromPathAsync(temporary); } finally { TryDeleteTemporary(temporary); }
+    }
+
+    private async Task PickSaveAsAsync()
+    {
+        if (Workbook is null) return; var top = TopLevel.GetTopLevel(this); if (top?.StorageProvider is null) { _route.SetStatus("Save As isn’t available from this platform surface."); return; }
+        var file = await top.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions { Title = "Save workbook as", SuggestedFileName = SanitizeFileName(Workbook.Title) + ".9to1d", DefaultExtension = "9to1d", FileTypeChoices = [new FilePickerFileType("Managed Data workbook") { Patterns = ["*.9to1d"] }], ShowOverwritePrompt = true }); if (file is null) return; var localPath = file.TryGetLocalPath(); if (!string.IsNullOrWhiteSpace(localPath)) { await SaveAsManagedCopyAsync(localPath); return; }
+        var temporary = Path.Combine(Path.GetTempPath(), $"haven-data-saveas-{Guid.NewGuid():N}.9to1d"); try { if (!await SaveAsManagedCopyAsync(temporary)) return; await using var source = File.OpenRead(temporary); await using var destination = await file.OpenWriteAsync(); destination.SetLength(0); await source.CopyToAsync(destination); await destination.FlushAsync(); _route.SetStatus("Saved copy to " + file.Name); } finally { TryDeleteTemporary(temporary); }
     }
 
     private async Task PickExportAsync()
@@ -235,7 +324,7 @@ public sealed partial class DataPage : UserControl, IDisposable
     }
 
     private void MarkDirty() { if (Workbook is null) return; ++_sharedInkEditGeneration; Workbook.UpdatedAt = DateTimeOffset.UtcNow; _dirty = true; _route.SetStatus("Unsaved changes · autosave is on"); _route.SetSavingState("Unsaved changes"); }
-    private void RenderCurrent() { if (Workbook is null) return; Workbook.Normalize(); _sheetIndex = Math.Clamp(_sheetIndex, 0, Workbook.Sheets.Count - 1); _queryIndex = Math.Clamp(_queryIndex, 0, Workbook.Queries.Count - 1); var sheet = CurrentSheet; if (sheet is not null) _drawingIndex = Math.Clamp(_drawingIndex, 0, Math.Max(0, sheet.Drawings.Count - 1)); _route.SetWorkbook(Workbook, _workbookIndex, _workbooks.Count, _sheetIndex, _queryIndex, _selectedRow, _selectedColumn, _rowOffset, _columnOffset, _lastQueryResult); if (sheet is not null) _route.SetDrawingState(sheet, _drawingIndex); RenderFormulaState(); SyncSpreadsheetEditingUi(); SyncRecoveredDataUi(); RefreshSharedInkMount(); }
+    private void RenderCurrent() { if (Workbook is null) return; Workbook.Normalize(); _sheetIndex = Math.Clamp(_sheetIndex, 0, Workbook.Sheets.Count - 1); _queryIndex = Math.Clamp(_queryIndex, 0, Workbook.Queries.Count - 1); var sheet = CurrentSheet; if (sheet is not null) _drawingIndex = Math.Clamp(_drawingIndex, 0, Math.Max(0, sheet.Drawings.Count - 1)); _route.SetWorkbook(Workbook, _workbookIndex, _workbooks.Count, _sheetIndex, _queryIndex, _selectedRow, _selectedColumn, _rowOffset, _columnOffset, _lastQueryResult); if (sheet is not null) _route.SetDrawingState(sheet, _drawingIndex); RenderFormulaState(); SyncSpreadsheetEditingUi(); SyncRecoveredDataUi(); SyncAtlasChromeUi(); RefreshSharedInkMount(); }
     private void ResetViewState() { _sheetIndex = _queryIndex = _selectedRow = _selectedColumn = _drawingIndex = _rowOffset = _columnOffset = 0; _lastQueryResult = null; ResetSpreadsheetHistory(); }
     private void ResetGridState() { _selectedRow = _selectedColumn = _drawingIndex = _rowOffset = _columnOffset = 0; }
     private async Task RefreshWorkbooksAsync(CancellationToken cancellationToken) => _workbooks = await _repository.ListAsync(cancellationToken);
@@ -248,6 +337,8 @@ public sealed partial class DataPage : UserControl, IDisposable
     public void Dispose()
     {
         if (_disposed) return; if (_browseCanAdmit is not null) { _route.LandingNewWorkbookButton.Invoked -= OnNewWorkbookRequested; _route.LandingImportButton.Invoked -= OnImportRequested; } CloseRecordViewSynchronously(); DemandQueryResultsSettledBeforeDispose(); DemandSharedInkSettledBeforeDispose(); DisposeSharedInkMount(); _disposed = true; _autosaveTimer.Stop(); _autosaveTimer.Tick -= OnAutosaveTick; Loaded -= OnLoaded; DetachedFromVisualTree -= OnDetachedFromVisualTree;
+        _route.ShareRequested -= OnShareRequested; _dataScene.InputSubmitted -= OnSceneInputSubmitted;
+        RemoveHandler(InputElement.KeyDownEvent, OnDataPagePreviewKeyDown); DisposeAtlasChrome();
         _route.PreviousWorkbookRequested -= OnPreviousWorkbookRequested; _route.NextWorkbookRequested -= OnNextWorkbookRequested; _route.NewWorkbookRequested -= OnNewWorkbookRequested; _route.SaveRequested -= OnSaveRequested; _route.ImportRequested -= OnImportRequested; _route.ExportRequested -= OnExportRequested;
         _route.AddSheetRequested -= OnAddSheetRequested; _route.DeleteSheetRequested -= OnDeleteSheetRequested; _route.AddQueryRequested -= OnAddQueryRequested; _route.DeleteQueryRequested -= OnDeleteQueryRequested; _route.BuildSqlRequested -= OnBuildSqlRequested; _route.RunQueryRequested -= OnRunQueryRequested;
         _route.AddShapeRequested -= OnAddShapeRequested; _route.PreviousDrawingRequested -= OnPreviousDrawingRequested; _route.NextDrawingRequested -= OnNextDrawingRequested; _route.RotateDrawingRequested -= OnRotateDrawingRequested; _route.DeleteDrawingRequested -= OnDeleteDrawingRequested;

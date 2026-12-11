@@ -15,6 +15,8 @@ public sealed class DataBrowsePageLifetimeTests
     [AvaloniaFact]
     public async Task Unified_landing_creates_real_workbook_and_stale_close_fence_refuses_new_edit()
     {
+        // Full V8 Data scope: first open creates the workbook automatically;
+        // the landing card is no longer the first-use state.
         var token = TestContext.Current.CancellationToken;
         using var paths = new Paths();
         using var bus = new HavenEventBus();
@@ -23,16 +25,7 @@ public sealed class DataBrowsePageLifetimeTests
         page.BindOriginalBrowsePresentation(() => true);
         await page.InitializeAsync(token);
         page.DemandOriginalInitializedWorkbook();
-        Assert.Null(page.Workbook);
-        var key = new HavenKeyInput(HavenKey.Enter, HavenKeyModifiers.None);
-        page.Route.LandingNewWorkbookButton.KeyDown(key);
-        page.Route.LandingNewWorkbookButton.KeyUp(key);
-        var deadline = DateTime.UtcNow.AddSeconds(5);
-        while (page.Workbook is null || !page.Route.NewWorkbookButton.GetValue(HavenProperties.Enabled))
-        {
-            if (DateTime.UtcNow >= deadline) throw new TimeoutException("Native Data create did not settle.");
-            await Task.Delay(10, token);
-        }
+        Assert.NotNull(page.Workbook);
         var id = page.Workbook!.Id;
         page.Route.CellValueInput.Text = "first draft";
         Assert.True(await page.PrepareToCloseAsync("First preparation", token));
@@ -40,7 +33,7 @@ public sealed class DataBrowsePageLifetimeTests
         Assert.NotNull(stale);
         page.Route.CellValueInput.Text = "newer draft";
         Assert.False(page.IsOriginalBrowseCloseFenceCurrent(stale));
-        Assert.Throws<InvalidOperationException>(() => { page.BeginOriginalPreparedBrowseClose(stale); });
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => { _ = page.BeginOriginalPreparedBrowseClose(stale); await Task.CompletedTask; });
         Assert.Null(page.OriginalClose);
         Assert.True(page.IsDirty);
         Assert.True(await page.PrepareToCloseAsync("Second preparation", token));
