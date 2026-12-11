@@ -10,11 +10,13 @@ internal sealed partial class GamesWorkspacePage
 
     private static readonly SceneTemplate[] SceneTemplates =
     [
-        new("2D · Node2D", "2d", "[gd_scene format=3]\n\n[node name=\"World\" type=\"Node2D\"]\n"),
-        new("UI · Control", "ui", "[gd_scene format=3]\n\n[node name=\"UI\" type=\"Control\"]\n"
+        new("2D · Scene", "2d", "[gd_scene format=3]\n\n[node name=\"World\" type=\"Node2D\"]\n"),
+        // User-facing CUI name; the internal engine root type below is storage
+        // only and existing scenes keep their format untouched.
+        new("UI · CUI Canvas", "ui", "[gd_scene format=3]\n\n[node name=\"UI\" type=\"Control\"]\n"
             + "layout_mode = 3\nanchors_preset = 15\nanchor_right = 1.0\nanchor_bottom = 1.0\n"
             + "grow_horizontal = 2\ngrow_vertical = 2\n"),
-        new("3D · Node3D", "3d", "[gd_scene format=3]\n\n[node name=\"World\" type=\"Node3D\"]\n")
+        new("3D · Scene", "3d", "[gd_scene format=3]\n\n[node name=\"World\" type=\"Node3D\"]\n")
     ];
 
     private sealed record SceneCreationRequest(GodotProjectSnapshot? Project, GodotSourceSnapshot? Source,

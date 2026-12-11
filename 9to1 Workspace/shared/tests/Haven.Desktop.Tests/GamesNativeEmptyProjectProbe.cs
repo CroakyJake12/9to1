@@ -329,7 +329,7 @@ internal static class GamesNativeEmptyProjectProbe
             Require((await workspace.OpenAsync(project, token)).MainScene is null, "The empty fixture unexpectedly has a main scene.");
             await ClickButton("projects", () => Visible("recent"));
             await ClickButton("open-scene-creation", () => Visible("scene-create-path"));
-            await TypeText("scene-create-path", "world.tscn"); await Choose("scene-create-type", "2D · Node2D");
+            await TypeText("scene-create-path", "world.tscn"); await Choose("scene-create-type", "2D · Scene");
             await CaptureShell("create-2d-input", Get<Button>("create-scene"));
             await ClickButton("create-scene", () => Text("scene-heading") == "world.tscn" && File.Exists(Path.Combine(project, "world.tscn")));
             Require(!page.HasDirtySource && Text("viewport-mode") == "2D · top view"
@@ -348,7 +348,7 @@ internal static class GamesNativeEmptyProjectProbe
             await ClickButton("development", () => Visible("source")); sourceEditor = Get<TextBox>("source");
             Require(!Directory.Exists("/proc/" + Number(twoDTarget.ProcessId)), "Leaving 2D retained its owned authoring process.");
             await ClickButton("new-scene", () => Visible("scene-create-path"));
-            await TypeText("scene-create-path", "hud.tscn"); await Choose("scene-create-type", "UI · Control");
+            await TypeText("scene-create-path", "hud.tscn"); await Choose("scene-create-type", "UI · CUI Canvas");
             await CaptureShell("create-ui-input", Get<Button>("create-scene"));
             await ClickButton("create-scene", () => Text("scene-heading") == "hud.tscn" && File.Exists(Path.Combine(project, "hud.tscn")));
             Require(Text("viewport-mode") == "UI · HUD" && Text("entity-name") == "UI" && !page.HasDirtySource,
