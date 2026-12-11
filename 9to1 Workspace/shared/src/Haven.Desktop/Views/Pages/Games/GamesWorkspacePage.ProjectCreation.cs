@@ -150,8 +150,8 @@ internal sealed partial class GamesWorkspacePage
         Label("new-project-help", HasDirtySource
             ? "Save the current draft before creating a new game."
             : typed.Length == 0
-                ? "Games creates a folder with this name inside the destination, with project.godot, the project.9to1game manifest, a main scene, a starter C# script and a starter CUI HUD. The engine project is selected automatically."
-                : "Games creates " + parent + Path.DirectorySeparatorChar + typed + " with project.godot, the project.9to1game manifest, a main scene, a starter C# script (scripts/Main.cs) and a starter CUI HUD (Hud/main.cui). The engine project is selected automatically.");
+                ? "Games creates a folder with this name inside the destination, with its main scene, a starter C# script and a starter CUI HUD. Its game engine is selected automatically."
+                : "Games creates " + parent + Path.DirectorySeparatorChar + typed + " with its main scene, a starter C# script (scripts/Main.cs) and a starter CUI HUD (Hud/main.cui). Its game engine is selected automatically.");
     }
 
     private NewProjectRequest CaptureNewProject() => new(
@@ -187,9 +187,8 @@ internal sealed partial class GamesWorkspacePage
         Input("new-project-name").Text = "";
         _signalListingChange?.Invoke(created.Root);
         Present();
-        Label("status", "Created a game project with project.godot, project.9to1game, " + NewProjectScene +
-            ", " + NewProjectScript + " and " + NewProjectHud + " in " + created.Root +
-            ". It is listed in Games and Files. Start from Contents to add or import content.");
+        Label("status", "Created a game project with its main scene, a starter C# script and a starter CUI HUD in " + created.Root +
+            ". It is listed in Games and in Files. Start from Contents to add or import content.");
     }
 
     /// <summary>The one New Game flow: a name and a parent destination. Games
@@ -241,8 +240,8 @@ internal sealed partial class GamesWorkspacePage
             throw new InvalidDataException("Choose an existing empty folder. Games writes the project inside the folder you selected.");
         if (Directory.EnumerateFileSystemEntries(root).Any())
             throw new InvalidDataException(File.Exists(Path.Combine(root, "project.godot"))
-                ? "That folder already contains a project.godot. Use Open existing project to read it."
-                : "Choose an empty folder. Games creates project.godot, project.9to1game and " + NewProjectScene + " without overwriting anything.");
+                ? "That folder already contains a game project. Use Open existing project to read it."
+                : "Choose an empty folder. Games creates the new game project inside it without overwriting anything.");
         var operations = FileOperations();
         var bootstrap = _workspace as IGodotProjectBootstrap
             ?? throw new InvalidOperationException("This project provider cannot create a new project.");
@@ -316,9 +315,8 @@ internal sealed partial class GamesWorkspacePage
         token.ThrowIfCancellationRequested();
         await RefreshFilesAsync(token);
         _signalListingChange?.Invoke(root);
-        Label("status", "Created a game project with project.godot, project.9to1game, " + NewProjectScene +
-            ", " + NewProjectScript + " and " + NewProjectHud +
-            ". Start from Contents to add or import content." + runtimeNote + csharpNote);
+        Label("status", "Created a game project with its main scene, a starter C# script and a starter CUI HUD. " +
+            "Start from Contents to add or import content." + runtimeNote + csharpNote);
         return Project();
     }
 
