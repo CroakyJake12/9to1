@@ -978,16 +978,12 @@ public sealed partial class BrowseChrome : IAsyncDisposable
                     BrowseStacksRouteReopenRequired { IsSourceFile: false }
                         when address.Authority == "dev" && address.ResourceSegments is ["stacks", ..] =>
                         "Reopen this Stacks project from Files.",
-                    _ => "The saved native app could not start: " + FirstLine(failure)
-                        + ". Its route is retained; reopen it from Home."
+                    _ => BuildRestoreFailureStatus(failure)
                 };
                 try { await ReleaseContentAsync(tab, preservePendingHosts: true).ConfigureAwait(false); }
                 catch (Exception cleanup)
                 {
-                    var startLine = FirstLine(failure);
-                    var cleanupLine = FirstLine(cleanup);
-                    if (cleanupLine != startLine)
-                        tab.Status += " Resource cleanup also failed: " + cleanupLine;
+                    tab.Status = AppendCleanupFailure(tab.Status, failure, cleanup);
                 }
                 RetainAppSource(SaveTabsAsync(CancellationToken.None));
             }
