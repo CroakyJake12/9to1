@@ -66,6 +66,17 @@ public interface ICardCuiCardCreator
     Task<CardDraft?> CreateAsync(Guid setId, CancellationToken cancellationToken);
 }
 
+/// <summary>One Study topic choice for the card-properties inspector
+/// (f.vi.1). The Study host owns the catalogue; Cards never invents topics.</summary>
+public sealed record CardTopicOption(string TopicId, string? SubjectId, string Label);
+
+/// <summary>Study topic catalogue seam. Null in a host means the topic
+/// chooser is honestly unavailable there; clearing an override still works.</summary>
+public interface ICardCuiTopicCatalogue
+{
+    Task<IReadOnlyList<CardTopicOption>> ListAsync(CancellationToken cancellationToken);
+}
+
 /// <summary>The Home preferences owner stores authorised per-user Cards settings.
 /// This adapter MUST bind settings to the current authenticated principal and
 /// canonical SetID rather than accepting an arbitrary caller-supplied identity.</summary>
@@ -91,7 +102,8 @@ public sealed class CardCuiWorkspace(
     ICardCuiPreferencesOwner? preferences = null,
     ICardCuiCardCreator? creator = null,
     ICardCuiDeleteReviewer? deletion = null,
-    ICardCuiReviewHistory? history = null)
+    ICardCuiReviewHistory? history = null,
+    ICardCuiTopicCatalogue? topics = null)
     : ICuiWritableBindingContext, ICuiActionDispatcher, ICuiActionAvailability, INotifyPropertyChanged
 {
     private readonly SemaphoreSlim _operations = new(1, 1);
@@ -133,6 +145,14 @@ public sealed class CardCuiWorkspace(
     private string _bulkCreateFront = string.Empty;
     private string _bulkCreateBack = string.Empty;
     private int _selectedBulkCreateRowIndex = -1;
+    // Card-properties inspector (f.vi.1): topic link + this-side background.
+    // Undo slots store the card identity because a commit reload resets the
+    // navigation selection; undo reapplies the previous authored values.
+    private IReadOnlyList<CardTopicOption> _topicOptions = [];
+    private int _selectedTopicIndex = -1;
+    private (Guid CardId, string? SubjectId, string? TopicId)? _topicUndo;
+    private (Guid CardId, bool Front, string? Color)? _backgroundUndo;
+    private int _inspectorBackgroundIndex;
     private bool _bulkCreateIncludeValid;
     private string? _bulkCreateOperationId;
     private string? _bulkCreateOperationSignature;
@@ -247,6 +267,28 @@ public sealed class CardCuiWorkspace(
     public bool CanCreateBulkCards => CanPreviewBulkCreate;
     public bool CanRemoveBulkCreateRow => BulkCreateEditable
         && _selectedBulkCreateRowIndex >= 0 && _selectedBulkCreateRowIndex < _bulkCreateRows.Count;
+    public string CardLabelText => Selected is null ? "No card selected"
+        : string.IsNullOrWhiteSpace(Selected.Front.SearchText) ? "Card (no front text)" : Truncate(Selected.Front.SearchText);
+    public string TopicLinkText => Selected is null ? "Topic: \u2014"
+        : Selected.TopicId is null && Selected.SubjectId is null
+            ? "Topic: Unlinked \u2014 no card override (set default applies)"
+            : $"Topic: {Selected.TopicId ?? "(no topic)"} \u00b7 Subject: {Selected.SubjectId ?? "\u2014"}";
+    public IReadOnlyList<string> TopicOptionLabels => _topicOptions.Select(option =>
+        string.IsNullOrWhiteSpace(option.SubjectId) ? option.Label : $"{option.Label} ({option.SubjectId})").ToArray();
+    public int SelectedTopicIndex { get => _selectedTopicIndex; private set => _selectedTopicIndex = value; }
+    public string TopicChooserHint => topics is null
+        ? "Topic chooser unavailable in this host (Study catalogue not connected). Clearing an override still works."
+        : _topicOptions.Count == 0 ? "No topics available from Study."
+        : "Choose a topic, then Apply topic.";
+    private bool InspectorEditable => !_busy && _navigation.Mode == CardInteractionMode.Edit && _set is not null;
+    public bool CanApplyTopic => InspectorEditable && Selected is not null
+        && _selectedTopicIndex >= 0 && _selectedTopicIndex < _topicOptions.Count;
+    public bool CanClearTopic => InspectorEditable && Selected is { } card
+        && (card.TopicId is not null || card.SubjectId is not null);
+    public bool CanUndoTopic => InspectorEditable && _topicUndo is not null;
+    public int SelectedInspectorBackgroundIndex { get => _inspectorBackgroundIndex; private set => _inspectorBackgroundIndex = value; }
+    public bool CanApplyInspectorBackground => InspectorEditable && Selected is not null;
+    public bool CanUndoInspectorBackground => InspectorEditable && _backgroundUndo is not null;
     public string ReviewHint => reviews?.HasPendingReview == true
         ? "A rating is pending. Check its result before submitting another rating."
         : _navigation.Current is null ? "Select a card to review."
@@ -329,6 +371,13 @@ public sealed class CardCuiWorkspace(
             "BulkCreateSummary" => BulkCreateSummary, "CanAddBulkCreateRow" => CanAddBulkCreateRow,
             "CanPasteBulkCreate" => CanPasteBulkCreate, "CanPreviewBulkCreate" => CanPreviewBulkCreate,
             "CanCreateBulkCards" => CanCreateBulkCards, "CanRemoveBulkCreateRow" => CanRemoveBulkCreateRow,
+            "CardLabelText" => CardLabelText, "TopicLinkText" => TopicLinkText,
+            "TopicOptionLabels" => TopicOptionLabels, "SelectedTopicIndex" => SelectedTopicIndex,
+            "TopicChooserHint" => TopicChooserHint, "CanApplyTopic" => CanApplyTopic,
+            "CanClearTopic" => CanClearTopic, "CanUndoTopic" => CanUndoTopic,
+            "SelectedInspectorBackgroundIndex" => SelectedInspectorBackgroundIndex,
+            "CanApplyInspectorBackground" => CanApplyInspectorBackground,
+            "CanUndoInspectorBackground" => CanUndoInspectorBackground,
             "CanBulkApply" => CanBulkApply, "CanUndoBulk" => CanUndoBulk,
             "CanPrevious" => CanPrevious,
             "CanNext" => CanNext,
@@ -345,6 +394,7 @@ public sealed class CardCuiWorkspace(
             or "BulkBackgroundNames" or "SelectedBulkBackgroundIndex" or "BulkSideNames" or "SelectedBulkSideIndex"
             or "BulkSelectionLabel" or "CanToggleBulkSelect" or "CanBulkApply" or "CanUndoBulk" or "BulkText" or "BulkTextModes" or "SelectedBulkTextModeIndex" or "CanBulkText"
             or "BulkCreatePaste" or "BulkCreateFront" or "BulkCreateBack" or "BulkCreateRowLabels" or "SelectedBulkCreateRowIndex" or "BulkCreateIncludeValidLabel" or "BulkCreateSummary" or "CanAddBulkCreateRow" or "CanPasteBulkCreate" or "CanPreviewBulkCreate" or "CanCreateBulkCards" or "CanRemoveBulkCreateRow"
+            or "CardLabelText" or "TopicLinkText" or "TopicOptionLabels" or "SelectedTopicIndex" or "TopicChooserHint" or "CanApplyTopic" or "CanClearTopic" or "CanUndoTopic" or "SelectedInspectorBackgroundIndex" or "CanApplyInspectorBackground" or "CanUndoInspectorBackground"
             or "CanPrevious" or "CanNext" or "CanCreate" or "CanDuplicate" or "CanDelete"
             or "CanRestore" or "CanNextRecoveryPage" or "CanPreviousRecoveryPage"
             or "RecoveryNames" or "SelectedRecoveryIndex" or "RecoveryPosition";
@@ -363,6 +413,20 @@ public sealed class CardCuiWorkspace(
         if (path == "SelectedReviewOrderIndex" && value is int orderIndex && orderIndex is >= 0 and <= 1)
         {
             _reviewOrderMode = orderIndex == 1 ? "Shuffle" : "Set order";
+            Changed();
+            return true;
+        }
+        if (path == "SelectedTopicIndex" && value is int topicIndex
+            && topicIndex >= 0 && topicIndex < _topicOptions.Count)
+        {
+            SelectedTopicIndex = topicIndex;
+            Changed();
+            return true;
+        }
+        if (path == "SelectedInspectorBackgroundIndex" && value is int inspectorBackgroundIndex
+            && inspectorBackgroundIndex >= 0 && inspectorBackgroundIndex < BulkBackgrounds.Count)
+        {
+            SelectedInspectorBackgroundIndex = inspectorBackgroundIndex;
             Changed();
             return true;
         }
@@ -478,6 +542,11 @@ public sealed class CardCuiWorkspace(
         "9to1.Cards.CreateBulkCards" => CanCreateBulkCards,
         "9to1.Cards.RemoveBulkCreateRow" => CanRemoveBulkCreateRow,
         "9to1.Cards.ToggleBulkCreateIncludeValid" => BulkCreateEditable,
+        "9to1.Cards.ApplyTopic" => CanApplyTopic,
+        "9to1.Cards.ClearTopic" => CanClearTopic,
+        "9to1.Cards.UndoTopic" => CanUndoTopic,
+        "9to1.Cards.ApplyInspectorBackground" => CanApplyInspectorBackground,
+        "9to1.Cards.UndoInspectorBackground" => CanUndoInspectorBackground,
         _ => false,
     });
 
@@ -636,6 +705,21 @@ public sealed class CardCuiWorkspace(
                         _bulkCreateIncludeValid = !_bulkCreateIncludeValid;
                         _status = $"Bulk create: {BulkCreateIncludeValidLabel}.";
                         break;
+                    case "9to1.Cards.ApplyTopic":
+                        await AssignTopicAsync(cancellationToken, undo: false).ConfigureAwait(false);
+                        break;
+                    case "9to1.Cards.ClearTopic":
+                        await AssignTopicAsync(cancellationToken, undo: false, clear: true).ConfigureAwait(false);
+                        break;
+                    case "9to1.Cards.UndoTopic":
+                        await AssignTopicAsync(cancellationToken, undo: true).ConfigureAwait(false);
+                        break;
+                    case "9to1.Cards.ApplyInspectorBackground":
+                        await ApplyInspectorBackgroundAsync(cancellationToken, undo: false).ConfigureAwait(false);
+                        break;
+                    case "9to1.Cards.UndoInspectorBackground":
+                        await ApplyInspectorBackgroundAsync(cancellationToken, undo: true).ConfigureAwait(false);
+                        break;
                     case "9to1.Cards.UndoBulk":
                         await ApplyBulkBackgroundAsync(undo: true, cancellationToken).ConfigureAwait(false);
                         break;
@@ -672,6 +756,11 @@ public sealed class CardCuiWorkspace(
         _recoveryOffset = 0;
         _selectedRecoveryIndex = 0;
         _navigation.Load(loaded);
+        if (topics is not null && _topicOptions.Count == 0)
+        {
+            _topicOptions = await topics.ListAsync(token).ConfigureAwait(false);
+            _selectedTopicIndex = _topicOptions.Count > 0 ? 0 : -1;
+        }
         _status = $"Opened {loaded.Title} at revision {loaded.Revision}";
     }
 
@@ -1021,6 +1110,82 @@ public sealed class CardCuiWorkspace(
             : $"Applied background to {targets.Count} card(s) at revision {saved.Revision}.";
     }
 
+
+    // f.vi.1 topic link: apply a Study catalogue choice, clear the card
+    // override back to the set default, or undo the last inspector change.
+    // Every change is one gateway commit; undo reapplies captured values.
+    private async Task AssignTopicAsync(CancellationToken token, bool undo, bool clear = false)
+    {
+        var set = _set!;
+        Guid cardId;
+        string? subjectId, topicId;
+        (Guid CardId, string? SubjectId, string? TopicId)? previous = null;
+        if (undo)
+        {
+            var captured = _topicUndo!.Value;
+            cardId = captured.CardId;
+            subjectId = captured.SubjectId;
+            topicId = captured.TopicId;
+        }
+        else
+        {
+            var card = Selected!;
+            cardId = card.CardId;
+            previous = (card.CardId, card.SubjectId, card.TopicId);
+            if (clear) { subjectId = null; topicId = null; }
+            else
+            {
+                var option = _topicOptions[_selectedTopicIndex];
+                subjectId = option.SubjectId;
+                topicId = option.TopicId;
+            }
+        }
+        var request = new CardMutation.AssignGrouping(Guid.NewGuid().ToString("D"), set.SetId,
+            set.Revision, CardInteractionMode.Edit, cardId, subjectId, topicId);
+        var receipt = await mutations.ExecuteAsync(request, token).ConfigureAwait(false);
+        if (receipt.Succeeded && previous is { } before) _topicUndo = before;
+        else if (receipt.Succeeded && undo) _topicUndo = null;
+        await ReloadAfterCommitAsync(set, receipt,
+            undo ? "Topic link change undone" : clear ? "Topic override cleared" : "Topic link updated", token)
+            .ConfigureAwait(false);
+    }
+
+    // f.vi.1 card background: one authored side property edit through the
+    // gateway (same seam as bulk background), undoable with the prior color.
+    private async Task ApplyInspectorBackgroundAsync(CancellationToken token, bool undo)
+    {
+        var set = _set!;
+        Guid cardId;
+        bool front;
+        string? color;
+        (Guid CardId, bool Front, string? Color)? previous = null;
+        if (undo)
+        {
+            var captured = _backgroundUndo!.Value;
+            cardId = captured.CardId;
+            front = captured.Front;
+            color = captured.Color;
+        }
+        else
+        {
+            var card = Selected!;
+            cardId = card.CardId;
+            front = _navigation.FrontVisible;
+            previous = (card.CardId, front, front ? card.Front.BackgroundColor : card.Back.BackgroundColor);
+            color = BulkBackgrounds[_inspectorBackgroundIndex].Color;
+        }
+        var target = set.Cards.Single(card => card.CardId == cardId);
+        var edit = new CardSideEdit(cardId, target.Revision,
+            front ? target.Front with { BackgroundColor = color } : null,
+            front ? null : target.Back with { BackgroundColor = color });
+        var request = new CardMutation.BulkEdit(Guid.NewGuid().ToString("D"), set.SetId,
+            set.Revision, CardInteractionMode.Edit, [edit]);
+        var receipt = await mutations.ExecuteAsync(request, token).ConfigureAwait(false);
+        if (receipt.Succeeded && previous is { } before) _backgroundUndo = before;
+        else if (receipt.Succeeded && undo) _backgroundUndo = null;
+        await ReloadAfterCommitAsync(set, receipt,
+            undo ? "Card background change undone" : "Card background updated", token).ConfigureAwait(false);
+    }
 
     private string BulkCreateSignature(IEnumerable<BulkCreateDraftRow> rows) =>
         string.Join("\u001f", rows.Select(row => row.Front + "\u001e" + row.Back));
