@@ -597,7 +597,7 @@ public sealed partial class App
         {
             if (!IsCurrent) return;
             var generation = Interlocked.Increment(ref _notificationsUnreadGeneration);
-            Track(AdmitOriginal(async () =>
+            _ = Track(AdmitOriginal(async () =>
             {
                 try
                 {
@@ -617,7 +617,7 @@ public sealed partial class App
                         if (generation == Volatile.Read(ref _notificationsUnreadGeneration) && IsCurrent)
                             _workspace?.PublishModelProjectionChanged();
                     }).GetTask();
-                    Track(publish);
+                    _ = Track(publish);
                     await publish.ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) { }

@@ -44,7 +44,6 @@ public sealed partial class UnifiedHomeContentTests
             window.Show(); SettleFixtureLayout(window);
 
             await Click("home-newtab-customise-open", pointer: true);
-            Assert.True(SettingsCategorySelected(SettingsControl<Button>(page, "home-newtab-layout-balanced")));
             AssertEditorGeometry();
             var beforeConflict = await peer.ReadAsync(token);
             Assert.Equal(new[] { "up-next", "pinned-note" }, beforeConflict.Layout.Widgets.Select(widget => widget.Id));
@@ -54,23 +53,22 @@ public sealed partial class UnifiedHomeContentTests
                 Widgets = [.. beforeConflict.Layout.Widgets.Reverse().Select(widget => widget with { IsWide = true })]
             }, token)).Saved);
 
-            await Click("home-newtab-layout-focus", pointer: true);
+            await Click("home-newtab-background-horizon", pointer: true);
             Assert.Contains("changed in another tab", SettingsControl<TextBlock>(page, "home-newtab-editor-status").Text);
-            Assert.Equal(NewTabLayoutPreset.Balanced, (await peer.ReadAsync(token)).Layout.Preset);
+            Assert.NotEqual(NewTabBackgroundPreset.Horizon, (await peer.ReadAsync(token)).Layout.Background);
             await Click("home-newtab-retry");
             var retried = (await peer.ReadAsync(token)).Layout;
             Assert.Equal(2, retried.Revision);
-            Assert.Equal(NewTabLayoutPreset.Focus, retried.Preset);
+            Assert.Equal(NewTabBackgroundPreset.Horizon, retried.Background);
             Assert.False(retried.ShowShortcuts); // The retained typed edit did not overwrite its peer's visibility.
             Assert.Equal(new[] { "pinned-note", "up-next" }, retried.Widgets.Select(widget => widget.Id));
             Assert.All(retried.Widgets, widget => Assert.True(widget.IsWide));
             Assert.DoesNotContain(page.GetVisualDescendants(), control => control is Control { Name: "home-newtab-shortcuts-section", IsEffectivelyVisible: true });
 
-            await Click("home-newtab-background-horizon");
             await Click("home-newtab-visibility");
             await Click("home-newtab-visibility-clock");
             var edited = (await peer.ReadAsync(token)).Layout;
-            Assert.Equal(4, edited.Revision);
+            Assert.Equal(3, edited.Revision);
             Assert.Equal(NewTabBackgroundPreset.Horizon, edited.Background);
             Assert.False(edited.ShowClock);
             Assert.DoesNotContain(page.GetVisualDescendants(), control => control is Control { Name: "home-newtab-clock", IsEffectivelyVisible: true });
@@ -81,7 +79,7 @@ public sealed partial class UnifiedHomeContentTests
             await Click("home-newtab-reset");
             await Click("home-newtab-reset-confirm");
             var reset = (await peer.ReadAsync(token)).Layout;
-            Assert.Equal(5, reset.Revision);
+            Assert.Equal(4, reset.Revision);
             Assert.Equal("haven.new-tab", reset.LayoutId);
             Assert.Equal(NewTabLayoutPreset.Balanced, reset.Preset);
             Assert.Equal(NewTabBackgroundPreset.Horizon, reset.Background);
@@ -124,36 +122,23 @@ public sealed partial class UnifiedHomeContentTests
         void AssertEditorGeometry()
         {
             var editor = SettingsControl<CuiContainerControl>(page, "home-newtab-editor");
-            var layoutChoices = SettingsControl<CuiContainerControl>(page, "home-newtab-layout-choices");
             var backgroundChoices = SettingsControl<CuiContainerControl>(page, "home-newtab-background-choices");
-            var placement = backgroundChoices.TranslatePoint(default, layoutChoices);
-            Assert.NotNull(placement);
             Assert.True(SettingsControl<Button>(page, "home-newtab-customise-done").IsEffectivelyVisible);
             Assert.DoesNotContain(page.GetVisualDescendants(), control => control is Button { IsEffectivelyVisible: true } button &&
                 button.Name is "home-newtab-customise-open" or "home-newtab-visibility-clock");
-
-            if (width >= 1000)
-            {
-                Assert.InRange(editor.Bounds.Height, 210, 320);
-                Assert.InRange(placement.Value.Y, -3, 3);
-                Assert.True(placement.Value.X >= layoutChoices.Bounds.Width);
-                var focus = SettingsControl<Button>(page, "home-newtab-layout-focus");
-                var more = SettingsControl<Button>(page, "home-newtab-layout-more");
-                Assert.InRange(Math.Abs(focus.Bounds.Width - more.Bounds.Width), 0, 1);
-                Assert.True(focus.Bounds.Width >= 130);
-            }
-            else
-            {
-                Assert.InRange(placement.Value.X, -2, 2);
-                Assert.True(placement.Value.Y > layoutChoices.Bounds.Height);
-                Assert.True(backgroundChoices.Bounds.Width <= editor.Bounds.Width);
-            }
+            Assert.InRange(editor.Bounds.Height, 100, 340);
+            Assert.True(backgroundChoices.Bounds.Width <= editor.Bounds.Width);
+            Assert.DoesNotContain(page.GetVisualDescendants(), control => control.Name == "home-newtab-layout-focus"
+                || control.Name == "home-newtab-layout-balanced" || control.Name == "home-newtab-layout-more");
         }
     }
 
     [AvaloniaFact]
     public async Task New_Tab_customisation_disclosure_preserves_hidden_widget_configuration()
     {
+        // Spec s3.B.b.ii.4/ii.8: widget visibility configuration is retired from New Tab,
+        // but saved widget records are preserved untouched and never rewritten by opening
+        // the customisation disclosure.
         var paths = new LayoutPaths();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
         var token = timeout.Token;
@@ -165,6 +150,7 @@ public sealed partial class UnifiedHomeContentTests
         var before = await preferences.ReadAsync(token);
         var existing = new NewTabWidgetPlacement("up-next", "planner:calendar", IsWide: true, IsPinned: true, IsLocked: true);
         Assert.True((await preferences.SaveAsync(before, before.Layout with { Widgets = [existing] }, token)).Saved);
+        var savedRevision = (await preferences.ReadAsync(token)).Layout.Revision;
         var page = new UnifiedHomePage(request, new Registry(),
             () => throw new InvalidOperationException("Widget visibility must not construct Dashboard."),
             () => throw new InvalidOperationException("Widget visibility must not construct model discovery."),
@@ -179,27 +165,11 @@ public sealed partial class UnifiedHomeContentTests
             await Activate(SettingsControl<Button>(page, "home-newtab-customise-open"));
             Assert.Empty(VisibleWidgets());
             await Activate(SettingsControl<Button>(page, "home-newtab-visibility"));
-            Assert.Equal(NewTabWidgetSources.Catalogue.Count, VisibleWidgets().Count());
-            var upNext = Visibility("Up next");
-            Assert.True(SettingsCategorySelected(upNext));
-            await Activate(upNext);
-            var hidden = (await preferences.ReadAsync(token)).Layout;
-            Assert.Equal(2, hidden.Revision);
-            Assert.Equal(existing with { IsVisible = false }, Assert.Single(hidden.Widgets));
-
-            await Activate(SettingsControl<Button>(page, "home-newtab-visibility"));
             Assert.Empty(VisibleWidgets());
-            await Activate(SettingsControl<Button>(page, "home-newtab-visibility"));
-            Assert.False(SettingsCategorySelected(Visibility("Up next")));
-            Assert.Equal(hidden.Revision, (await preferences.ReadAsync(token)).Layout.Revision);
-            await Activate(Visibility("Up next"));
-            Assert.Equal(existing, Assert.Single((await preferences.ReadAsync(token)).Layout.Widgets));
-            await Activate(Visibility("Focus timer"));
-            var shown = (await preferences.ReadAsync(token)).Layout;
-            Assert.Equal(4, shown.Revision);
-            Assert.Equal(new NewTabWidgetPlacement("focus-timer", "timer:25"),
-                Assert.Single(shown.Widgets, widget => widget.Id == "focus-timer"));
-            Assert.Equal(existing, Assert.Single(shown.Widgets, widget => widget.Id == "up-next"));
+            Assert.Contains(SettingsControl<Button>(page, "home-newtab-visibility-clock"), VisibleWidgetsClockAndShortcuts());
+            var after = (await preferences.ReadAsync(token)).Layout;
+            Assert.Equal(savedRevision, after.Revision);
+            Assert.Equal(existing, Assert.Single(after.Widgets));
             Assert.Equal(0, (await otherProfile.ReadAsync(token)).Layout.Revision);
         }
         finally
@@ -208,10 +178,11 @@ public sealed partial class UnifiedHomeContentTests
             finally { window.Close(); Directory.Delete(paths.DataDirectory, recursive: true); }
         }
 
-        Button Visibility(string label) => Assert.Single(VisibleWidgets(), control => AutomationProperties.GetName(control) == label);
-
         IEnumerable<Button> VisibleWidgets() => page.GetVisualDescendants().OfType<Button>()
             .Where(control => control.Name == "home-newtab-widget-visibility" && control.IsEffectivelyVisible);
+
+        IEnumerable<Button> VisibleWidgetsClockAndShortcuts() => page.GetVisualDescendants().OfType<Button>()
+            .Where(control => control.IsEffectivelyVisible);
 
         async Task Activate(Button button)
         {
@@ -251,7 +222,7 @@ public sealed partial class UnifiedHomeContentTests
         {
             await page.InitializeAsync(token);
             window.Show(); SettleFixtureLayout(window);
-            Assert.True(SettingsControl<Button>(page, "home-newtab-layout-focus").IsFocused);
+            Assert.True(SettingsControl<Button>(page, "home-newtab-upload").IsFocused);
             Assert.Contains("saved background image is unavailable", SettingsControl<TextBlock>(page, "home-newtab-editor-status").Text);
             var accent = SettingsControl<Button>(page, "home-newtab-background-accent");
             Assert.True(accent.IsEnabled && accent.Focus(NavigationMethod.Tab));

@@ -1,58 +1,8 @@
 <Cui id="home.new-tab.customisation" version="1">
-  <Actions>
-    <Action name="ChangeWidgetVisibility" command="home.newtab-customise-widget-visibility" parameter="{Binding widget.Id}" />
-  </Actions>
   <Page AccessibleName="Customise New Tab">
     <Container id="home-newtab-editor" Type="Vertical Stack" CellGap="20" Margin="0 18 0 0" Padding="20" CornerRadius="16" Background="{Resource CuiPanelBrush}">
       <Container id="home-newtab-editor-fields" Type="Grid" ColumnSizes="{Binding EditorColumns, fallback=1fr}"
                  RowSizes="{Binding EditorRows, fallback=Auto Auto}" CellGap="20">
-        <Container Type="Vertical Stack" CellGap="8">
-          <Text Text="Layout" MinHeight="34" VerticalAlignment="Center" FontWeight="750" />
-          <Container id="home-newtab-layout-choices" Type="Grid" ColumnSizes="{Binding ChoiceColumns, fallback=1fr}"
-                     RowSizes="{Binding ChoiceRows, fallback=Auto Auto Auto}" CellGap="8">
-            <Button id="home-newtab-layout-focus" Action="home.newtab-customise-focus" AccessibleName="Focus layout"
-                    Selected="{Binding FocusSelected, fallback=false}" IsEnabled="{Binding CanEdit, fallback=false}" MinHeight="106">
-              <Container id="home-newtab-focus-preview" Type="Vertical Stack" CellGap="6">
-                <Container id="home-newtab-focus-diagram" Type="Vertical Stack" Height="48" Width="78" CellGap="5" Padding="6" CornerRadius="5" Background="{Resource CuiBackgroundBrush}">
-                  <Container id="home-newtab-focus-preview-clock" Type="Overlay" Width="18" Height="5" HorizontalAlignment="Center" Background="{Resource CuiAccentBrush}" CornerRadius="2" />
-                  <Container Type="Overlay" Height="6" Background="{Resource CuiAccentSoftBrush}" CornerRadius="2" />
-                </Container>
-                <Text Text="Focus" FontWeight="700" TextAlignment="Center" />
-              </Container>
-            </Button>
-            <Button id="home-newtab-layout-balanced" Action="home.newtab-customise-balanced" AccessibleName="Balanced layout"
-                    Column="{Binding SecondChoiceColumn, fallback=0}" Row="{Binding SecondChoiceRow, fallback=1}"
-                    Selected="{Binding BalancedSelected, fallback=false}" IsEnabled="{Binding CanEdit, fallback=false}" MinHeight="106">
-              <Container id="home-newtab-balanced-preview" Type="Vertical Stack" CellGap="6">
-                <Container id="home-newtab-balanced-diagram" Type="Vertical Stack" Height="48" Width="78" CellGap="4" Padding="6" CornerRadius="5" Background="{Resource CuiBackgroundBrush}">
-                  <Container id="home-newtab-balanced-preview-clock" Type="Overlay" Width="18" Height="5" HorizontalAlignment="Center" Background="{Resource CuiAccentBrush}" CornerRadius="2" />
-                  <Container Type="Overlay" Height="5" Background="{Resource CuiAccentSoftBrush}" CornerRadius="2" />
-                  <Container Type="Grid" ColumnSizes="1fr 1fr" CellGap="3" Height="12">
-                    <Container Type="Overlay" Background="{Resource CuiAccentSoftBrush}" CornerRadius="2" />
-                    <Container Type="Overlay" Column="1" Background="{Resource CuiAccentSoftBrush}" CornerRadius="2" />
-                  </Container>
-                </Container>
-                <Text Text="Balanced" FontWeight="700" TextAlignment="Center" />
-              </Container>
-            </Button>
-            <Button id="home-newtab-layout-more" Action="home.newtab-customise-more-widgets" AccessibleName="More widgets layout"
-                    Column="{Binding ThirdChoiceColumn, fallback=0}" Row="{Binding ThirdChoiceRow, fallback=2}"
-                    Selected="{Binding MoreWidgetsSelected, fallback=false}" IsEnabled="{Binding CanEdit, fallback=false}" MinHeight="106">
-              <Container id="home-newtab-more-preview" Type="Vertical Stack" CellGap="6">
-                <Container id="home-newtab-more-diagram" Type="Vertical Stack" Height="48" Width="78" CellGap="4" Padding="6" CornerRadius="5" Background="{Resource CuiBackgroundBrush}">
-                  <Container id="home-newtab-more-preview-clock" Type="Overlay" Width="15" Height="4" HorizontalAlignment="Center" Background="{Resource CuiAccentBrush}" CornerRadius="2" />
-                  <Container Type="Overlay" Height="4" Background="{Resource CuiAccentSoftBrush}" CornerRadius="2" />
-                  <Container Type="Grid" ColumnSizes="1fr 1fr 1fr" CellGap="3" Height="14">
-                    <Container id="home-newtab-more-preview-widget-left" Type="Overlay" Background="{Resource CuiAccentSoftBrush}" CornerRadius="2" />
-                    <Container id="home-newtab-more-preview-widget-centre" Type="Overlay" Column="1" Background="{Resource CuiAccentSoftBrush}" CornerRadius="2" />
-                    <Container Type="Overlay" Column="2" Background="{Resource CuiAccentSoftBrush}" CornerRadius="2" />
-                  </Container>
-                </Container>
-                <Text Text="More widgets" FontWeight="700" TextAlignment="Center" TextWrapping="Wrap" />
-              </Container>
-            </Button>
-          </Container>
-        </Container>
         <Container Type="Vertical Stack" Row="{Binding BackgroundRow, fallback=1}" Column="{Binding BackgroundColumn, fallback=0}" CellGap="8">
           <Container id="home-newtab-image-drop" Type="Grid" ColumnSizes="1fr Auto" CellGap="8" MinHeight="34"
                      Background="Transparent" AccessibleName="Background image upload and drop area">
@@ -111,16 +61,10 @@
                   Selected="{Binding ClockVisible, fallback=false}" IsEnabled="{Binding CanEdit, fallback=false}" />
           <Button id="home-newtab-visibility-shortcuts" Action="home.newtab-customise-shortcuts" Content="Shortcuts"
                   Selected="{Binding ShortcutsVisible, fallback=false}" IsEnabled="{Binding CanEdit, fallback=false}" />
-          <Repeat id="home-newtab-widget-visibility-choices" Source="{Binding WidgetVisibility}" As="widget"
-                  Key="{Binding widget.Id}" Panel="Wrap">
-            <Button id="home-newtab-widget-visibility" Action="ChangeWidgetVisibility" Content="{Binding widget.Title}"
-                    AccessibleName="{Binding widget.Title}" Selected="{Binding widget.IsShown, fallback=false}"
-                    IsEnabled="{Binding widget.CanEdit, fallback=false}" Margin="0 0 8 6" />
-          </Repeat>
         </Container>
       </Container>
       <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding ResetRequested, fallback=false}">
-        <Text Text="Reset the preset, visibility, shortcut order, widget order, sizes, pins and locks. Your background, shortcuts and widget sources will be kept."
+        <Text Text="Reset the preset, visibility and shortcut order. Your background and shortcuts will be kept."
               TextWrapping="Wrap" />
         <Container Type="Wrap" CellGap="8">
           <Button id="home-newtab-reset-confirm" Action="home.newtab-customise-confirm-reset" Content="Reset New Tab"

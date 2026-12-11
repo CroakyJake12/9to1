@@ -309,14 +309,14 @@ public sealed partial class UnifiedHomeContentTests
             Assert.Equal(new BrowseNavigationIntent(settingsTab, address, true), intent);
             Assert.Equal(address, chrome.State.SelectedTab.Address);
             Assert.Equal("New Tab", chrome.State.SelectedTab.Title);
-            var focusLayout = SettingsControl<Button>(window, "home-newtab-layout-focus");
-            Assert.True(focusLayout.IsEffectivelyVisible && focusLayout.IsEnabled);
-            focusLayout.BringIntoView();
+            var horizon = SettingsControl<Button>(window, "home-newtab-background-horizon");
+            Assert.True(horizon.IsEffectivelyVisible && horizon.IsEnabled);
+            horizon.BringIntoView();
             SettleFixtureLayout(window);
-            ClickSettingsButton(window, focusLayout);
-            var page = Assert.Single(focusLayout.GetVisualAncestors().OfType<UnifiedHomePage>());
+            ClickSettingsButton(window, horizon);
+            var page = Assert.Single(horizon.GetVisualAncestors().OfType<UnifiedHomePage>());
             await page.WhenActionsIdleAsync().WaitAsync(limit);
-            Assert.Equal(NewTabLayoutPreset.Focus, (await layout.ReadAsync(lifetime.Token)).Layout.Preset);
+            Assert.Equal(NewTabBackgroundPreset.Horizon, (await layout.ReadAsync(lifetime.Token)).Layout.Background);
 
             await chrome.SelectTabAsync(settingsTab, lifetime.Token).WaitAsync(limit);
             await RenderAsync();

@@ -21,21 +21,17 @@ internal sealed partial class UnifiedHomePage
     private readonly Dictionary<string, string> _hubNameDrafts = new(StringComparer.Ordinal);
     private long _hubDraftRevision = -1;
     private HubConfirmation? _hubConfirmation;
-    private Button? _hubChooser;
-    private Button? _hubAddApp;
     private Task _hubKeyboardAction = Task.CompletedTask;
 
     private void RegisterHomeHubs()
     {
-        _appsLoader.BindAuthoredControl("home-hub-chooser", _ => _hubChooser = new Button());
-        _appsLoader.BindAuthoredControl("home-hub-add-app-menu", _ => _hubAddApp = new Button());
+        // Hub chooser/add-app are native CUI menu buttons in UnifiedHomeHubs.cui; no
+        // Avalonia anchor or ContextMenu plumbing lives here.
         AddHandler(KeyDownEvent, OnHubEditorKey, RoutingStrategies.Tunnel);
     }
 
     private void StopHomeHubs()
     {
-        _hubChooser?.ContextMenu?.Close();
-        _hubAddApp?.ContextMenu?.Close();
         RemoveHandler(KeyDownEvent, OnHubEditorKey);
     }
 
@@ -97,13 +93,8 @@ internal sealed partial class UnifiedHomePage
                         _appsState.HubsView?.Hubs.Any(hub => hub.Key == selected.HubKey) == true)
                     {
                         _selectedHub = selected.HubKey; _hubQuery = string.Empty;
-                        _hubChooser?.ContextMenu?.Close(); _hubAddApp?.ContextMenu?.Close();
                         RefreshHubPresentation();
                     }
-                    return;
-                case "home.hub-choose": OpenHubMenu(_hubChooser); return;
-                case "home.hub-add-app-menu":
-                    if (_appHubSnapshot.Layout.Customise && !_appsMutation) OpenHubMenu(_hubAddApp);
                     return;
                 case "home.hub-open-app": OpenHubApp(parameter as HomeHubActionTarget, original); return;
                 case "home.hub-cancel-confirm": _hubConfirmation = null; RefreshHubPresentation(); return;
@@ -172,7 +163,6 @@ internal sealed partial class UnifiedHomePage
                     DemandCurrentHub(target);
                     if (target?.AppIdentity is null || !_appsBindings.HubsPresentation.AddableApps.Any(app => app.Target == target))
                         throw new InvalidOperationException("That app is no longer available to add from this catalogue.");
-                    _hubAddApp?.ContextMenu?.Close();
                     next = HomeHubEdits.AddApp(layout, target); status = "App placement added."; break;
                 case "home.hub-remove-app":
                     DemandCurrentHub(target);
@@ -254,14 +244,6 @@ internal sealed partial class UnifiedHomePage
     }
 
     private void RefreshHubPresentation() { ApplyAppPresentation(); _appsBindings.Refresh(); }
-
-    private static void OpenHubMenu(Button? anchor)
-    {
-        if (anchor is not { IsEffectivelyVisible: true, ContextMenu: { } menu }) return;
-        menu.Placement = PlacementMode.Bottom;
-        anchor.Focus(NavigationMethod.Tab);
-        menu.Open(anchor);
-    }
 
     private void OnHubEditorKey(object? sender, KeyEventArgs args)
     {

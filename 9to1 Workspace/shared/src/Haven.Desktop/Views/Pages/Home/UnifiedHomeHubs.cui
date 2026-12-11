@@ -188,13 +188,11 @@
               <Text Text="{Binding hubs.placementHeading}" FontSize="18" FontWeight="750" TextWrapping="Wrap" />
               <Text Text="An app can appear in several hubs. Removing a placement does not uninstall it."
                     FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-              <Button id="home-hub-chooser" Content="{Binding hubs.selectedName}" Action="home.hub-choose" AccessibleName="Choose a hub to edit"
+              <Button id="home-hub-chooser" Type="Menu Item" Content="{Binding hubs.selectedName}" AccessibleName="Choose a hub to edit"
                       IsEnabled="{Binding hubs.hasHubs}" HorizontalContentAlignment="Left" MinHeight="37" Padding="12 8" CornerRadius="{Binding apps.buttonRadius}">
-                <Container Type="Context Menu" AccessibleName="Choose a hub">
-                  <Repeat Source="{Binding hubs.navigation}" As="hub" Key="{Binding hub.key}">
-                    <Button Type="Menu Item" Content="{Binding hub.name}" Action="SelectHub" ToggleType="Radio" Checked="{Binding hub.selected}" />
-                  </Repeat>
-                </Container>
+                <Repeat Source="{Binding hubs.navigation}" As="hub" Key="{Binding hub.key}">
+                  <Button Type="Menu Item" Content="{Binding hub.name}" Action="SelectHub" ToggleType="Radio" Checked="{Binding hub.selected}" />
+                </Repeat>
               </Button>
               <Repeat Source="{Binding hubs.apps}" As="placement" Key="{Binding placement.identity}">
                 <Container Type="Vertical Stack" CellGap="7" Padding="12" Margin="0 0 0 7" Background="{Resource CuiPanel2Brush}" CornerRadius="16">
@@ -215,13 +213,11 @@
                 </Container>
               </Repeat>
               <Text Text="Add a hub to choose its apps." IsVisible="{Binding hubs.noHubs}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
-              <Button id="home-hub-add-app-menu" Content="Add app" Action="home.hub-add-app-menu" AccessibleName="Choose an app to add"
+              <Button id="home-hub-add-app-menu" Type="Menu Item" Content="Add app" AccessibleName="Choose an app to add"
                       IsEnabled="{Binding hubs.canAddApp}" MinHeight="37" Padding="12 8" AccentRole="Primary" HorizontalAlignment="Left" CornerRadius="{Binding apps.buttonRadius}">
-                <Container Type="Context Menu" AccessibleName="Add an app placement">
-                  <Repeat Source="{Binding hubs.addableApps}" As="placement" Key="{Binding placement.identity}">
-                    <Button Type="Menu Item" Content="{Binding placement.addLabel}" Action="AddPlacement" />
-                  </Repeat>
-                </Container>
+                <Repeat Source="{Binding hubs.addableApps}" As="placement" Key="{Binding placement.identity}">
+                  <Button Type="Menu Item" Content="{Binding placement.addLabel}" Action="AddPlacement" />
+                </Repeat>
               </Button>
             </Container>
           </Container>

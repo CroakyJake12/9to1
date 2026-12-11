@@ -81,7 +81,7 @@ internal sealed partial class UnifiedHomePage
         if (_focusNewTabEditorOnAttach)
         {
             _focusNewTabEditorOnAttach = false;
-            FocusNewTabEditorControl("home-newtab-layout-focus");
+            FocusNewTabEditorControl("home-newtab-upload");
         }
     }
 
@@ -361,7 +361,7 @@ internal sealed partial class UnifiedHomePage
         _newTabCustomiseMount.Child = _newTabEditorRoot;
         Set(_newTabCustomiseMount, "IsVisible", true);
         PublishNewTabLayout();
-        if (this.IsAttachedToVisualTree()) FocusNewTabEditorControl("home-newtab-layout-focus");
+        if (this.IsAttachedToVisualTree()) FocusNewTabEditorControl("home-newtab-upload");
         else _focusNewTabEditorOnAttach = true;
     }
 

@@ -114,23 +114,16 @@ public sealed partial class UnifiedHomeContentTests
                 keyboardSaved.Shortcuts.AsEnumerable());
             Assert.True(Grip("Apps").IsFocused);
 
-            var options = ButtonByName("newtab-widget-options", "Options for Up next");
+            // New Tab widgets are retired (s3.B.b.ii.4): no widget controls exist to
+            // mutually exclude with shortcut editing.
+            Assert.DoesNotContain(page.GetVisualDescendants().OfType<Button>(),
+                button => button.Name?.StartsWith("newtab-widget", StringComparison.Ordinal) == true && button.IsEffectivelyVisible);
             var edit = ButtonByName("home-newtab-shortcut-edit", "Edit Apps");
-            await OpenAsync(options);
+            await OpenAsync(edit);
             Assert.False(Grip("Apps").IsEnabled);
-            Assert.False(edit.IsEnabled);
-            Assert.False(ButtonByName("home-newtab-shortcut-add", "Add shortcut").IsEnabled);
             PressSettingsKey(window, PhysicalKey.Escape);
             await SettleAsync();
             Assert.True(Grip("Apps").IsEnabled);
-
-            await OpenAsync(edit);
-            Assert.False(options.IsEnabled);
-            Assert.False(ButtonByName("newtab-widget-picker-open").IsEnabled);
-            Assert.False(ButtonByName("newtab-widget-drag", "Reorder Up next").IsEffectivelyEnabled);
-            PressSettingsKey(window, PhysicalKey.Escape);
-            await SettleAsync();
-            Assert.True(options.IsEnabled);
             Assert.Equal(2, (await reloaded.ReadAsync(token)).Layout.Revision);
         }
         finally
