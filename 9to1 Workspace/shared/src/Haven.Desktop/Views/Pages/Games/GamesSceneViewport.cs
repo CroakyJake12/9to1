@@ -1060,12 +1060,20 @@ internal sealed class GamesSceneViewport : Control
             var dx = e.Key == Key.Left ? -1 : e.Key == Key.Right ? 1 : 0;
             var dy = e.Key == Key.Up ? -1 : e.Key == Key.Down ? 1 : 0;
             GamesViewportTransformEventArgs? edit = null;
+            // Keyboard nudges are transformations too: when Move snapping is
+            // enabled the saved increment quantises them (Games V3.1 §4/D11),
+            // exactly as a drag delta is quantised from the original transform.
             if (node.CanTransform && node.HudBounds is { } hud)
-                edit = new(node.NodePath, node.Position, node.RotationDegrees, node.Scale, new(hud.X + dx, hud.Y + dy, hud.Width, hud.Height));
+            {
+                var stepX = SnapSettings.MoveEnabled ? GamesSnapSettings.Quantize(dx, SnapSettings.MoveIncrement) : dx;
+                var stepY = SnapSettings.MoveEnabled ? GamesSnapSettings.Quantize(dy, SnapSettings.MoveIncrement) : dy;
+                edit = new(node.NodePath, node.Position, node.RotationDegrees, node.Scale, new(hud.X + stepX, hud.Y + stepY, hud.Width, hud.Height));
+            }
             else if (node.HudBounds is null)
             {
                 var amount = node.Is2D ? 1f : 0.1f;
                 var delta = node.Is2D ? new Vector3(dx * amount, dy * amount, 0) : new Vector3(dx * amount, 0, dy * amount);
+                delta = SnapSettings.QuantizeMoveDelta(delta);
                 TryMoveByWorldDelta(node, delta, out edit);
             }
             if (edit is not null) TransformProposed?.Invoke(this, edit);
