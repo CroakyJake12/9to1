@@ -129,6 +129,37 @@ public sealed class CloudflareLocalDomainRegistrationTests
         finally { await Cleanup(registration, provider, root, primary); }
     }
 
+    [Fact]
+    public async Task Linux_insecure_root_resolves_typed_unavailable_secret_store()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        string? root = null; CloudflareLocalDomainRegistration? registration = null; ServiceProvider? provider = null;
+        Exception? primary = null;
+        try
+        {
+            root = NewRoot(); // 0700 data root; pre-create an insecure Credentials dir.
+            var credentials = Path.Combine(root, "Credentials");
+            Directory.CreateDirectory(credentials);
+            File.SetUnixFileMode(credentials, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
+                UnixFileMode.GroupRead | UnixFileMode.OtherRead);
+            var paths = new Paths(root);
+            registration = CloudflareLocalDomainRegistration.CreateOriginal(new(Path.Combine(root, "home.json")),
+                new OperatingSystemPrincipalSource(), paths);
+            var services = Graph(); registration.ConfigureOriginalServices(services); provider = services.BuildServiceProvider();
+            var secrets = provider.GetRequiredService<IProviderSecretStore>();
+            var unavailable = Assert.IsType<UnavailableProviderSecretStore>(secrets);
+            Assert.Contains("not owned by this user with owner-only permissions", unavailable.Reason);
+            var failure = await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                secrets.GetAsync("provider", "name", CancellationToken.None));
+            Assert.Contains("Local provider credentials are unavailable", failure.Message);
+            // No plaintext fallback state was created under the insecure root.
+            Assert.DoesNotContain(Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories),
+                path => path.EndsWith(".credential", StringComparison.Ordinal));
+        }
+        catch (Exception cause) { primary = cause; }
+        finally { await Cleanup(registration, provider, root, primary); }
+    }
+
     private static string NewRoot()
     {
         var root = Directory.CreateTempSubdirectory("cloudflare-domain-").FullName;

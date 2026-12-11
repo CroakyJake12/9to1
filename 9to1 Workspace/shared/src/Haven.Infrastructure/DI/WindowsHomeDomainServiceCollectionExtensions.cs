@@ -63,18 +63,10 @@ public static class WindowsHomeDomainServiceCollectionExtensions
             // never repairs or adopts it. The refusal is reported on use instead of
             // aborting startup, so unrelated native apps (Games, editors, Files) remain
             // usable and provider settings state the exact reason.
-            services.AddSingleton<IProviderSecretStore>(provider =>
-            {
-                try { return provider.GetRequiredService<LinuxProviderSecretStore>(); }
-                catch (Exception error) when (error is UnauthorizedAccessException ||
-                    (error is AggregateException aggregate && aggregate.Flatten().InnerExceptions.Count > 0 &&
-                     aggregate.Flatten().InnerExceptions.All(inner => inner is UnauthorizedAccessException)))
-                {
-                    return new UnavailableProviderSecretStore(
-                        "the private application root is not owned by this user with owner-only permissions. " +
-                        "Existing insecure state is not adopted or rewritten; correct that folder's permissions, then restart.");
-                }
-            });
+            services.AddSingleton<IProviderSecretStore>(provider => ProviderSecretStoreGate.AcquireOrUnavailable(
+                () => provider.GetRequiredService<LinuxProviderSecretStore>(),
+                "the private application root is not owned by this user with owner-only permissions. " +
+                "Existing insecure state is not adopted or rewritten; correct that folder's permissions, then restart."));
         }
         services.AddSingleton(sameHome);
         services.AddSingleton(sameHome.StateStore); services.AddSingleton<IHomeCoreStateStore>(sameHome.StateStore);

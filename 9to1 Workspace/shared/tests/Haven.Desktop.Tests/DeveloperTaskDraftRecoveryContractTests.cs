@@ -1,5 +1,6 @@
 using Haven.Application;
 using Haven.Desktop.Services;
+using Haven.Infrastructure;
 using HavenOS.Apps.Dev;
 using Xunit;
 
@@ -44,6 +45,20 @@ public sealed class DeveloperTaskDraftRecoveryContractTests
         var cause = await Assert.ThrowsAsync<AggregateException>(() => actual);
         Assert.Contains(cause.InnerExceptions, error => error is UnauthorizedAccessException);
         Assert.Equal(0, keys.Calls); Assert.True(actual.IsFaulted);
+    }
+    [Fact]
+    public async Task Unavailable_keys_are_not_refused_at_the_restore_gate()
+    {
+        // Typed-unavailable custody defers the key demand until a saved snapshot exists,
+        // so this null-rig owner must get PAST the credential gate and fail on the absent
+        // task/source owners instead of the credential refusal a substitute store meets.
+        var owner = new DeveloperTaskDraftRecoveryOwner(null!, null!, null!, new UnavailableProviderSecretStore("test-root-reason"), new Paths(), null!, null!, null!, null!,
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var actual = owner.RestoreAsync(null!, callback => callback(), CancellationToken.None);
+        var cause = await Assert.ThrowsAsync<AggregateException>(() => actual);
+        Assert.DoesNotContain(cause.InnerExceptions,
+            error => error is UnauthorizedAccessException && error.Message.Contains("Protected credential storage is unavailable", StringComparison.Ordinal));
+        Assert.True(actual.IsFaulted);
     }
     private sealed class SubstituteKeys : IProviderSecretStore
     {

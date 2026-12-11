@@ -25,3 +25,22 @@ public sealed class UnavailableProviderSecretStore(string reason) : IProviderSec
     public Task DeleteAsync(string providerId, string secretName, CancellationToken cancellationToken) =>
         Task.FromException(Failure());
 }
+
+/// <summary>The one capability gate every Linux desktop composition uses when resolving
+/// <see cref="IProviderSecretStore"/>: the genuine platform store when custody acquires,
+/// otherwise the typed-unavailable store. Only a custody refusal (UnauthorizedAccess,
+/// alone or as the sole leaves of an AggregateException) is gated; every other failure
+/// propagates unchanged and is never swallowed.</summary>
+internal static class ProviderSecretStoreGate
+{
+    internal static IProviderSecretStore AcquireOrUnavailable(Func<IProviderSecretStore> acquire, string unavailableReason)
+    {
+        try { return acquire(); }
+        catch (Exception error) when (error is UnauthorizedAccessException ||
+            (error is AggregateException aggregate && aggregate.Flatten().InnerExceptions.Count > 0 &&
+             aggregate.Flatten().InnerExceptions.All(inner => inner is UnauthorizedAccessException)))
+        {
+            return new UnavailableProviderSecretStore(unavailableReason);
+        }
+    }
+}

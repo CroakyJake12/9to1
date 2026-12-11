@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using Haven.Application;
 using Haven.Desktop.Services;
+using Haven.Infrastructure;
 using Haven.Desktop.Views.Pages.Development;
 using HavenOS.Apps.Dev;
 using Xunit;
@@ -67,6 +68,33 @@ public sealed class DeveloperManualDraftRecoveryTests : IDisposable
             Manual(Guid.NewGuid()), 0, Draft("no source grant"), TestContext.Current.CancellationToken);
         Assert.Equal(DeveloperOperationErrorCode.PermissionRequired, saved.Error!.Code);
         Assert.Equal(0, substitute.Calls); // No fake-key or raw-path fallback can create a successful restore.
+    }
+
+    [Fact]
+    public async Task Unavailable_credential_store_save_fails_closed_with_typed_reason()
+    {
+        var (store, project) = await CreateAsync();
+        var unavailable = new UnavailableProviderSecretStore("test-root-reason");
+        var owner = new DeveloperManualSourceReadOwner(null!, null!, null!, null!);
+        var saved = await owner.SaveManualDraftRecoveryAsync(store, null!, unavailable, new Paths(_root), project,
+            Manual(Guid.NewGuid()), 0, Draft("typed refusal"), TestContext.Current.CancellationToken);
+        Assert.Equal(DeveloperOperationErrorCode.PermissionRequired, saved.Error!.Code);
+        Assert.Contains("Protected credential storage is unavailable", saved.Error.Message);
+        Assert.Contains("test-root-reason", saved.Error.Message);
+        Assert.Contains("no plaintext fallback", saved.Error.Message);
+    }
+
+    [Fact]
+    public void Demand_distinguishes_unavailable_custody_from_a_substitute_store()
+    {
+        var paths = new Paths(_root);
+        var unavailableError = Assert.Throws<UnauthorizedAccessException>(() =>
+            DeveloperManualSourceReadOwner.DemandOriginalRecoveryKeys(new UnavailableProviderSecretStore("test-root-reason"), paths));
+        Assert.Contains("test-root-reason", unavailableError.Message);
+        Assert.Throws<UnauthorizedAccessException>(() =>
+            DeveloperManualSourceReadOwner.DemandOriginalRecoveryKeys(new RefusedSecrets(), paths));
+        Assert.True(DeveloperManualSourceReadOwner.IsCredentialStorageUnavailable(new UnavailableProviderSecretStore("x")));
+        Assert.False(DeveloperManualSourceReadOwner.IsCredentialStorageUnavailable(new RefusedSecrets()));
     }
 
     private async Task<(FileDeveloperWorkspaceStore Store, DeveloperResolvedProject Project)> CreateAsync()

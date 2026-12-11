@@ -154,13 +154,18 @@ internal sealed class DeveloperTaskDraftRecoveryOwner(
     public Task<DeveloperManualRecoveryState> RestoreAsync(DeveloperResolvedProject project, Action<Action> scope,
         CancellationToken token) => Start<DeveloperManualRecoveryState>(scope, async sources =>
     {
-        DeveloperManualSourceReadOwner.DemandOriginalRecoveryKeys(keys, paths);
+        // A substitute store is refused before any task/source access. Typed-unavailable
+        // custody is deferred until a saved snapshot actually exists: restoring a task
+        // project with no protected draft must not require credential storage.
+        if (!DeveloperManualSourceReadOwner.IsCredentialStorageUnavailable(keys))
+            DeveloperManualSourceReadOwner.DemandOriginalRecoveryKeys(keys, paths);
         var current = await CurrentAsync(sources, null, token).ConfigureAwait(false);
         var read = await ReadAsync(sources, project, token).ConfigureAwait(false); DemandSameActor(read, current.Attempt);
         var partition = RecoveryScope(read);
         var loaded = await Observe(sources, () => store.GetDraftRecoveryAsync(project, partition, token)).ConfigureAwait(false);
         if (!loaded.Succeeded) throw new InvalidOperationException(loaded.Error?.Message ?? "Protected task recovery could not be read.");
         if (loaded.Value is not { } snapshot) return new(partition, 0, [], null, false);
+        DeveloperManualSourceReadOwner.DemandOriginalRecoveryKeys(keys, paths);
         byte[] key = []; DeveloperDraftRecoveryPayload payload;
         try
         {

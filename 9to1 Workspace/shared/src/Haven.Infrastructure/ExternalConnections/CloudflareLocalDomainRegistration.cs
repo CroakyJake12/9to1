@@ -96,7 +96,13 @@ public sealed class CloudflareLocalDomainRegistration
                         throw new UnauthorizedAccessException("The protected credential owner requires SAME actual paths.");
                     return new LinuxProviderSecretStore(_paths);
                 }));
-                services.AddSingleton<IProviderSecretStore>(provider => provider.GetRequiredService<LinuxProviderSecretStore>());
+                // Same capability gate as the WindowsHomeDomain composition: an insecure
+                // existing application root yields typed-unavailable custody on use
+                // instead of aborting resolution (and with it every local native app).
+                services.AddSingleton<IProviderSecretStore>(provider => ProviderSecretStoreGate.AcquireOrUnavailable(
+                    () => provider.GetRequiredService<LinuxProviderSecretStore>(),
+                    "the private application root is not owned by this user with owner-only permissions. " +
+                    "Existing insecure state is not adopted or rewritten; correct that folder's permissions, then restart."));
                 services.AddSingleton(this); services.AddSingleton(OriginalHome);
                 services.AddSingleton(OriginalHome.StateStore); services.AddSingleton<IHomeCoreStateStore>(OriginalHome.StateStore);
                 services.AddSingleton(OriginalHome.Profiles); services.AddSingleton<IAuthenticatedResourceActorSource>(OriginalHome.Profiles);
