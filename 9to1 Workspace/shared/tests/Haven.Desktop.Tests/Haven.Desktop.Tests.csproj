@@ -306,7 +306,6 @@
       <Compile Include="DeveloperProjectSearchTests.cs" />
     <Compile Include="BoardsSharedInkCoreTests.cs" />
     <Compile Include="../../../Dev/Tests/DeveloperSourceOpenPublicationTests.cs" Link="Dev/DeveloperSourceOpenPublicationTests.cs" />
-    <Compile Include="../../../Dev/Tests/DeveloperTaskWorkspaceServiceTests.cs" Link="Dev/DeveloperTaskWorkspaceServiceTests.cs" />
     <Compile Include="DeveloperWorkbenchSearchPublicationTests.cs" />
     <Compile Include="DeveloperLiveReloadWorkbenchTests.cs;TerminalPageLifecycleTests.cs;DataChartInsertionTests.cs" />
     <Compile Include="DeveloperReloadPresentationWorkbenchTests.cs" />
