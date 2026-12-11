@@ -293,7 +293,12 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
         CanvasPrimaryTool.Select => _selectionInput?.TargetSummary ?? "No stroke selected",
         CanvasPrimaryTool.Pen => $"{_tools.InkStyle.Kind}; colour {_tools.InkStyle.Color}; width {_tools.InkStyle.BaseWidth}; opacity {_tools.InkStyle.Opacity}",
         CanvasPrimaryTool.Eraser => $"{_tools.EraserOptions.Mode}; {_tools.EraserOptions.NaturalStyle}; width {_tools.EraserOptions.Width}",
-        _ => "",
+        // s8.B.d.vii.1/vii.6: name the catalogue and the actual capability
+        // reason; never present an empty panel as if it were the tool.
+        CanvasPrimaryTool.Insert => $"Insert: Text, Shapes, Media, Table, Other. {_tools.Capability(CanvasPrimaryTool.Insert).Reason}",
+        CanvasPrimaryTool.Tools => $"Tools: Measure distance, Straightedge, Colour picker, Fill closed shape. {_tools.Capability(CanvasPrimaryTool.Tools).Reason}",
+        CanvasPrimaryTool.Pan => _tools.Capability(CanvasPrimaryTool.Pan).Reason,
+        _ => _tools is null ? "" : _tools.Capability(_tools.Selected).Reason,
     };
     private void ToolsChanged(object? sender, EventArgs args) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
     public void Dispose() { if (_tools is not null) _tools.Changed -= ToolsChanged; if(_eraser is not null)_eraser.Changed-=ToolsChanged; if (_selectionInput is not null) _selectionInput.Changed -= ToolsChanged; }
