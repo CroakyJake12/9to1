@@ -183,7 +183,7 @@ public sealed class WriteV8RuntimeTests
         Assert.Equal(4, document.PageSetup.PageNumberStart);
         Assert.True(editor.SetPageNumbering("UpperAlpha", 3, document.Sections[0].Id));
         Assert.Equal("UpperAlpha", document.Sections[0].PageSetup!.PageNumberFormat);
-        Assert.Equal("Decimal", document.PageSetup.PageNumberFormat);
+        Assert.Equal("LowerRoman", document.PageSetup.PageNumberFormat); // Section scope must not rewrite the document setup.
     }
 
     [Fact]
