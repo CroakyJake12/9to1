@@ -47,6 +47,29 @@ public sealed class DecksCuiWorkspace(
     public bool CanTransfer => !_busy && SelectedSetIndex >= 0 && SelectedSetIndex < _sets.Count;
     public bool CanImport => !_busy && !string.IsNullOrWhiteSpace(TransferText);
 
+    // Delimited import mapping (s8.B.f.vii.2): delimiter + Front/Back column
+    // choices (Auto = header-name/positional resolution in the domain),
+    // first-row-headings and Include-valid-rows-only explicit choices.
+    private int _delimiterIndex;
+    private int _frontColumnIndex;
+    private int _backColumnIndex;
+    private bool _hasHeader = true;
+    private bool _includeValidRowsOnly;
+    private string _delimitedTitle = string.Empty;
+    public IReadOnlyList<string> DelimiterModes => ["CSV (comma)", "TSV (tab)", "Semicolon"];
+    public int SelectedDelimiterIndex { get => _delimiterIndex; private set => _delimiterIndex = value; }
+    public IReadOnlyList<string> ColumnModes => ["Auto", "Column 1", "Column 2", "Column 3", "Column 4"];
+    public int SelectedFrontColumnIndex { get => _frontColumnIndex; private set => _frontColumnIndex = value; }
+    public int SelectedBackColumnIndex { get => _backColumnIndex; private set => _backColumnIndex = value; }
+    public string ImportHeaderLabel => _hasHeader ? "First row is headings: On" : "First row is headings: Off";
+    public string IncludeValidLabel => _includeValidRowsOnly ? "Include valid rows only: On" : "Include valid rows only: Off";
+    public string DelimitedTitle { get => _delimitedTitle; private set => _delimitedTitle = value; }
+    private char Delimiter => _delimiterIndex switch { 1 => '\t', 2 => ';', _ => ',' };
+    private CardDelimitedMapping ImportMapping => new(
+        FrontColumn: _frontColumnIndex == 0 ? -1 : _frontColumnIndex - 1,
+        BackColumn: _backColumnIndex == 0 ? -1 : _backColumnIndex - 1,
+        HasHeader: _hasHeader);
+
     public static CuiDocument LoadDocument()
     {
         const string name = "HavenOS.Apps.Cards.CUI.UI.DecksWorkspace.cui";
@@ -77,6 +100,11 @@ public sealed class DecksCuiWorkspace(
             "CanTrashSet" => CanTrashSet,
             "CanRestoreSet" => CanRestoreSet,
             "TransferText" => TransferText, "CanTransfer" => CanTransfer, "CanImport" => CanImport,
+            "DelimiterModes" => DelimiterModes, "SelectedDelimiterIndex" => SelectedDelimiterIndex,
+            "ColumnModes" => ColumnModes, "SelectedFrontColumnIndex" => SelectedFrontColumnIndex,
+            "SelectedBackColumnIndex" => SelectedBackColumnIndex,
+            "ImportHeaderLabel" => ImportHeaderLabel, "IncludeValidLabel" => IncludeValidLabel,
+            "DelimitedTitle" => DelimitedTitle,
             _ => null
         };
         return value is not null;
@@ -103,6 +131,22 @@ public sealed class DecksCuiWorkspace(
                 SelectedTrashIndex = trashIndex;
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
                 return true;
+            case "SelectedDelimiterIndex" when value is int delimiterIndex && delimiterIndex is >= 0 and <= 2:
+                SelectedDelimiterIndex = delimiterIndex;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+                return true;
+            case "SelectedFrontColumnIndex" when value is int frontIndex && frontIndex is >= 0 and <= 4:
+                SelectedFrontColumnIndex = frontIndex;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+                return true;
+            case "SelectedBackColumnIndex" when value is int backIndex && backIndex is >= 0 and <= 4:
+                SelectedBackColumnIndex = backIndex;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+                return true;
+            case "DelimitedTitle" when value is string title:
+                DelimitedTitle = title;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+                return true;
             default:
                 return false;
         }
@@ -118,7 +162,12 @@ public sealed class DecksCuiWorkspace(
         "9to1.Decks.RestoreSet" => CanRestoreSet,
         "9to1.Decks.ExportJson" => CanTransfer,
         "9to1.Decks.ExportCsv" => CanTransfer,
+        "9to1.Decks.ExportTsv" => CanTransfer,
         "9to1.Decks.ImportJson" => CanImport,
+        "9to1.Decks.PreviewDelimitedImport" => CanImport,
+        "9to1.Decks.ImportDelimited" => CanImport,
+        "9to1.Decks.ToggleImportHeader" => true,
+        "9to1.Decks.ToggleIncludeValid" => true,
         _ => false
     };
 
@@ -181,6 +230,37 @@ public sealed class DecksCuiWorkspace(
                         TransferText = await catalogue.ExportSetCsvAsync(_sets[SelectedSetIndex].SetId, cancellationToken).ConfigureAwait(false);
                         _status = "CSV export ready in the transfer box (rich formatting is lost; see its header note).";
                         break;
+                    case "9to1.Decks.ExportTsv":
+                        TransferText = await catalogue.ExportSetTsvAsync(_sets[SelectedSetIndex].SetId, cancellationToken).ConfigureAwait(false);
+                        _status = "TSV export ready in the transfer box (rich formatting is lost; see its header note).";
+                        break;
+                    case "9to1.Decks.ToggleImportHeader":
+                        _hasHeader = !_hasHeader;
+                        _status = $"Delimited import: {ImportHeaderLabel}.";
+                        break;
+                    case "9to1.Decks.ToggleIncludeValid":
+                        _includeValidRowsOnly = !_includeValidRowsOnly;
+                        _status = $"Delimited import: {IncludeValidLabel}.";
+                        break;
+                    case "9to1.Decks.PreviewDelimitedImport":
+                    {
+                        var preview = CardSetOperations.PreviewDelimitedImport(TransferText, Delimiter, ImportMapping);
+                        _status = DescribePreview(preview);
+                        break;
+                    }
+                    case "9to1.Decks.ImportDelimited":
+                    {
+                        var title = string.IsNullOrWhiteSpace(_delimitedTitle) ? "Imported set" : _delimitedTitle.Trim();
+                        var (imported, preview) = await catalogue.ImportSetDelimitedAsync(
+                            TransferText, Delimiter, ImportMapping, _includeValidRowsOnly,
+                            title, await currentOwnerScope().ConfigureAwait(false),
+                            cancellationToken).ConfigureAwait(false);
+                        await RefreshAsync(cancellationToken).ConfigureAwait(false);
+                        SelectedSetIndex = IndexOf(imported.SetId);
+                        _status = $"Imported \u201c{imported.Title}\u201d with {preview.ValidCount} card(s)"
+                            + (preview.InvalidCount > 0 ? $" ({preview.InvalidCount} invalid row(s) excluded by Include valid rows only)." : ".");
+                        break;
+                    }
                     case "9to1.Decks.ImportJson":
                     {
                         var imported = await catalogue.ImportSetJsonAsync(TransferText, cancellationToken).ConfigureAwait(false);
@@ -211,6 +291,16 @@ public sealed class DecksCuiWorkspace(
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
             _operations.Release();
         }
+    }
+
+    private static string DescribePreview(CardDelimitedImportPreview preview)
+    {
+        var lines = preview.Rows.Take(12).Select(row =>
+            $"Row {row.RowNumber}: {(row.IsValid ? "valid" : "invalid")} — {row.Message}");
+        return $"Import preview: {preview.ValidCount} valid row(s), {preview.InvalidCount} invalid row(s) " +
+            $"(Front = column {preview.Mapping.FrontColumn + 1}, Back = column {preview.Mapping.BackColumn + 1}).\n"
+            + string.Join("\n", lines)
+            + (preview.Rows.Count > 12 ? $"\n\u2026 and {preview.Rows.Count - 12} more row(s)." : string.Empty);
     }
 
     private int IndexOf(Guid setId)

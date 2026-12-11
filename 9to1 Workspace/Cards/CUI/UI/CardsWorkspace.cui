@@ -56,6 +56,10 @@
                 <Button id="cards-bulk-preview" action="9to1.Cards.BulkPreview" content="Preview bulk changes" accessible-name="Preview bulk background changes per selected card" Interactive="{Binding CanBulkApply}" />
                 <Button id="cards-bulk-apply" action="9to1.Cards.BulkApply" content="Apply bulk background" accessible-name="Apply the bulk background to selected cards" Interactive="{Binding CanBulkApply}" />
                 <Button id="cards-bulk-undo" action="9to1.Cards.UndoBulk" content="Undo bulk background" accessible-name="Restore the previous backgrounds of bulk-edited cards" Interactive="{Binding CanUndoBulk}" />
+                <Input Type="Text" id="cards-bulk-text" text="{Binding BulkText, Mode=TwoWay}" accessible-name="Bulk text replacement or append text" PlaceholderText="Replacement or appended text" />
+                <Input Type="Select" id="cards-bulk-text-mode" ItemsSource="{Binding BulkTextModes}" SelectedIndex="{Binding SelectedBulkTextModeIndex, mode=TwoWay, type=int}" accessible-name="Bulk text mode" />
+                <Button id="cards-bulk-text-preview" action="9to1.Cards.BulkTextPreview" content="Preview bulk text" accessible-name="Preview bulk text changes per selected card" Interactive="{Binding CanBulkText}" />
+                <Button id="cards-bulk-text-apply" action="9to1.Cards.BulkApplyText" content="Apply bulk text" accessible-name="Apply text to selected cards through the shared editor" Interactive="{Binding CanBulkText}" />
               </Container>
             </Container>
             <Text text="{Binding ReviewHint}" accessible-name="Personal review guidance" />

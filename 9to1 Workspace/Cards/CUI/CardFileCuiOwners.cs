@@ -178,8 +178,15 @@ public interface ICardCuiSetCatalogue
     Task<string> ExportSetJsonAsync(Guid setId, CancellationToken cancellationToken);
     /// <summary>Lossy CSV of front/back search text with an explicit loss note.</summary>
     Task<string> ExportSetCsvAsync(Guid setId, CancellationToken cancellationToken);
+    /// <summary>Lossy TSV of front/back search text with an explicit loss note.</summary>
+    Task<string> ExportSetTsvAsync(Guid setId, CancellationToken cancellationToken);
     /// <summary>Native JSON import into a new SetID (card identities retained).</summary>
     Task<CardSet> ImportSetJsonAsync(string json, CancellationToken cancellationToken);
+    /// <summary>Delimited CSV/TSV import (f.vii.2) into a new SetID; returns
+    /// the created set plus the mapping-page preview outcomes.</summary>
+    Task<(CardSet Set, CardDelimitedImportPreview Preview)> ImportSetDelimitedAsync(
+        string text, char delimiter, CardDelimitedMapping mapping, bool includeValidRowsOnly,
+        string title, string ownerScope, CancellationToken cancellationToken);
 }
 
 /// <summary>File-backed catalogue over the same directory as
@@ -264,22 +271,29 @@ public sealed class CardFileSetCatalogue(string directory) : ICardCuiSetCatalogu
         return CardSetOperations.ExportJson(set);
     }
 
-    public async Task<string> ExportSetCsvAsync(Guid setId, CancellationToken cancellationToken)
+    public Task<string> ExportSetCsvAsync(Guid setId, CancellationToken cancellationToken) =>
+        ExportSetDelimitedAsync(setId, ',', cancellationToken);
+
+    public Task<string> ExportSetTsvAsync(Guid setId, CancellationToken cancellationToken) =>
+        ExportSetDelimitedAsync(setId, '\t', cancellationToken);
+
+    private async Task<string> ExportSetDelimitedAsync(Guid setId, char delimiter, CancellationToken cancellationToken)
     {
         var set = JsonSerializer.Deserialize<CardSet>(
             await File.ReadAllTextAsync(SetPath(setId), cancellationToken).ConfigureAwait(false), Json)
             ?? throw new CardOperationException(CardFailureCode.CardNotFound, "The set to export was not found.");
-        static string Escape(string value) =>
-            value.Contains(',') || value.Contains('"') || value.Contains('\n')
-                ? "\"" + value.Replace("\"", "\"\"") + "\"" : value;
-        var lines = new List<string>
-        {
-            "# CSV export loses rich formatting, assets and review history; use Native JSON for an editable copy.",
-            "Front,Back"
-        };
-        lines.AddRange(set.Cards.Where(card => !card.IsDeleted)
-            .Select(card => $"{Escape(card.Front.SearchText)},{Escape(card.Back.SearchText)}"));
-        return string.Join("\n", lines);
+        return CardSetOperations.ExportDelimited(set, delimiter);
+    }
+
+    public async Task<(CardSet Set, CardDelimitedImportPreview Preview)> ImportSetDelimitedAsync(
+        string text, char delimiter, CardDelimitedMapping mapping, bool includeValidRowsOnly,
+        string title, string ownerScope, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var preview = CardSetOperations.PreviewDelimitedImport(text, delimiter, mapping);
+        var imported = CardSetOperations.ImportDelimited(text, delimiter, ownerScope, title, mapping, includeValidRowsOnly);
+        var created = await _store.CreateSetAsync(imported, cancellationToken).ConfigureAwait(false);
+        return (created, preview);
     }
 
     public async Task<CardSet> ImportSetJsonAsync(string json, CancellationToken cancellationToken)

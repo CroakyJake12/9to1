@@ -203,6 +203,60 @@ public sealed class CardProductionOwnerTests : IDisposable
     }
 
 
+
+    [Fact]
+    public async Task Decks_delimited_import_previews_then_creates_set()
+    {
+        var catalogue = new CardFileSetCatalogue(_directory);
+        var ui = new DecksCuiWorkspace(catalogue, () => Task.FromResult("owner:alpha"));
+        Assert.NotNull(DecksCuiWorkspace.LoadDocument());
+        Assert.True(ui.TrySetValue("TransferText", "Front,Back,Topic\nMens rea?,Fault,Law\nBrokenRow\nActus reus?,Conduct,Law\n"));
+        Assert.True(ui.TrySetValue("DelimitedTitle", "Law basics"));
+        await ui.DispatchAsync("9to1.Decks.PreviewDelimitedImport", null);
+        Assert.Contains("Import preview: 2 valid row(s), 1 invalid row(s)", ui.Status, StringComparison.Ordinal);
+        // Without the explicit choice the invalid row blocks creation.
+        await ui.DispatchAsync("9to1.Decks.ImportDelimited", null);
+        Assert.Empty(ui.SetLabels);
+        await ui.DispatchAsync("9to1.Decks.ToggleIncludeValid", null);
+        await ui.DispatchAsync("9to1.Decks.ImportDelimited", null);
+        Assert.Contains("Imported \u201cLaw basics\u201d with 2 card(s)", ui.Status, StringComparison.Ordinal);
+        Assert.Single(ui.SetLabels);
+        var stored = await catalogue.ExportSetTsvAsync(ui.Sets[ui.SelectedSetIndex].SetId, default);
+        Assert.Contains("Mens rea?", stored, StringComparison.Ordinal);
+        Assert.Contains("Actus reus?", stored, StringComparison.Ordinal);
+    }
+
+    private sealed class AcceptingRichEditor : ICardCuiRichEditor
+    {
+        public Task<CardSide?> EditAsync(Guid setId, Guid cardId, bool front, CardSide current,
+            CancellationToken cancellationToken) => Task.FromResult<CardSide?>(current);
+    }
+
+    [Fact]
+    public async Task Production_bulk_text_through_rich_editor_apply_and_undo()
+    {
+        var store = new CardFileCanonicalStore(_directory);
+        var set = await SeedSetAsync(store);
+        var ui = CardProductionCui.Create(_directory, new CallerSource(_caller), new AllowAdmission(),
+            new UnlinkedTopics(), new ExplodingStudy(), () => set.SetId, richEditor: new AcceptingRichEditor());
+        await ui.DispatchAsync("9to1.Cards.Open", null);
+        await ui.DispatchAsync("9to1.Cards.ToggleMode", null);
+        await ui.DispatchAsync("9to1.Cards.ToggleBulkSelect", null);
+        await ui.DispatchAsync("9to1.Cards.Next", null);
+        await ui.DispatchAsync("9to1.Cards.ToggleBulkSelect", null);
+        Assert.True(ui.TrySetValue("BulkText", "Replaced front"));
+        Assert.True(ui.CanBulkText);
+        await ui.DispatchAsync("9to1.Cards.BulkTextPreview", null);
+        Assert.Contains("Bulk text preview", ui.Status, StringComparison.Ordinal);
+        await ui.DispatchAsync("9to1.Cards.BulkApplyText", null);
+        var stored = await store.ReadForPrincipalAsync(_caller, set.SetId, default);
+        Assert.All(stored!.Cards, card => Assert.Equal("Replaced front", card.Front.SearchText));
+        Assert.All(stored.Cards, card => Assert.Equal("Replaced front", card.Back.SearchText));
+        await ui.DispatchAsync("9to1.Cards.UndoBulk", null);
+        var restored = await store.ReadForPrincipalAsync(_caller, set.SetId, default);
+        Assert.Equal("Mens rea", restored!.Cards[0].Front.SearchText);
+    }
+
     [Fact]
     public async Task Production_review_session_prepares_rates_advances_and_shows_history()
     {

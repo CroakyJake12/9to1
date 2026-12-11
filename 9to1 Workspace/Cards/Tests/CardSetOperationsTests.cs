@@ -202,4 +202,57 @@ public sealed class CardSetOperationsTests
             () => CardSetOperations.ExportJson(set with { SchemaVersion = 12 }));
         Assert.Equal(CardFailureCode.UnsupportedSchema, failure.Code);
     }
+
+    [Fact]
+    public void Delimited_preview_auto_maps_headers_and_reports_rows()
+    {
+        var preview = CardSetOperations.PreviewDelimitedImport(
+            "Back,Front,Subject\n\"Answer, with comma\",Question,Law\n\nOnlyOneCell\n,NoFront,\n",
+            ',', new CardDelimitedMapping(HasHeader: true));
+        Assert.Equal(1, preview.Mapping.FrontColumn);
+        Assert.Equal(0, preview.Mapping.BackColumn);
+        Assert.Equal(2, preview.Mapping.SubjectColumn);
+        Assert.Equal(1, preview.ValidCount);
+        Assert.Equal("Question", preview.Rows[0].Front);
+        Assert.Equal("Answer, with comma", preview.Rows[0].Back);
+        Assert.Equal("Law", preview.Rows[0].Subject);
+        Assert.False(preview.Rows[1].IsValid); // the blank row, excluded from failures
+        Assert.Contains("Empty row", preview.Rows[1].Message, StringComparison.Ordinal);
+        Assert.Equal(2, preview.InvalidCount); // one-cell row + empty-Back row
+    }
+
+    [Fact]
+    public void Delimited_import_requires_explicit_include_valid_for_invalid_rows()
+    {
+        var text = "Front,Back,Topic\nQ1,A1,Law\nBroken\nQ2,A2,History\n";
+        var mapping = new CardDelimitedMapping(HasHeader: true);
+        Assert.Throws<CardOperationException>(() =>
+            CardSetOperations.ImportDelimited(text, ',', "personal:owner-01", "Imported", mapping, includeValidRowsOnly: false));
+        var imported = CardSetOperations.ImportDelimited(text, ',', "personal:owner-01", "Imported", mapping, includeValidRowsOnly: true);
+        Assert.Equal(2, imported.Cards.Count);
+        Assert.Equal("Q1", imported.Cards[0].Front.SearchText);
+        Assert.Equal("Law", imported.Cards[0].TopicId);
+        Assert.Equal("History", imported.Cards[1].TopicId);
+        Assert.Contains("text", imported.Cards[0].Front.Document.GetProperty("blocks")[0].GetProperty("type").GetString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Delimited_export_tsv_round_trips_through_preview()
+    {
+        var set = WithTwoCards();
+        var tsv = CardSetOperations.ExportDelimited(set, '\t');
+        Assert.Contains("loses rich formatting", tsv, StringComparison.Ordinal);
+        Assert.Contains("Front\tBack", tsv, StringComparison.Ordinal);
+        var preview = CardSetOperations.PreviewDelimitedImport(tsv, '\t', new CardDelimitedMapping(HasHeader: true));
+        Assert.Equal(2, preview.ValidCount);
+        Assert.Equal("Cell", preview.Rows[0].Front);
+    }
+
+    [Fact]
+    public void Delimited_preview_rejects_duplicate_column_mapping()
+    {
+        Assert.Throws<CardOperationException>(() =>
+            CardSetOperations.PreviewDelimitedImport("A,B\n1,2\n", ',',
+                new CardDelimitedMapping(FrontColumn: 0, BackColumn: 0)));
+    }
 }

@@ -113,6 +113,8 @@ public sealed class CardCuiWorkspace(
     private int _bulkBackgroundIndex;
     private string _bulkSide = "Both";
     private List<(Guid CardId, CardSide Front, CardSide Back)>? _bulkUndo;
+    private string _bulkText = string.Empty;
+    private string _bulkTextMode = "Replace";
     private int _selectedHistoryIndex = -1;
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -196,6 +198,11 @@ public sealed class CardCuiWorkspace(
     public bool CanBulkApply => !_busy && _navigation.Mode == CardInteractionMode.Edit
         && _set is not null && _bulkSelected.Count > 0;
     public bool CanUndoBulk => !_busy && _navigation.Mode == CardInteractionMode.Edit && _bulkUndo is { Count: > 0 };
+    public string BulkText { get => _bulkText; private set => _bulkText = value; }
+    public IReadOnlyList<string> BulkTextModes => ["Replace", "Append"];
+    public int SelectedBulkTextModeIndex => _bulkTextMode == "Append" ? 1 : 0;
+    public bool CanBulkText => !_busy && _navigation.Mode == CardInteractionMode.Edit && _set is not null
+        && _bulkSelected.Count > 0 && richEditor is not null && !string.IsNullOrWhiteSpace(_bulkText);
     public string ReviewHint => reviews?.HasPendingReview == true
         ? "A rating is pending. Check its result before submitting another rating."
         : _navigation.Current is null ? "Select a card to review."
@@ -269,6 +276,8 @@ public sealed class CardCuiWorkspace(
             "BulkBackgroundNames" => BulkBackgroundNames, "SelectedBulkBackgroundIndex" => SelectedBulkBackgroundIndex,
             "BulkSideNames" => BulkSideNames, "SelectedBulkSideIndex" => SelectedBulkSideIndex,
             "BulkSelectionLabel" => BulkSelectionLabel, "CanToggleBulkSelect" => CanToggleBulkSelect,
+            "BulkText" => BulkText, "BulkTextModes" => BulkTextModes,
+            "SelectedBulkTextModeIndex" => SelectedBulkTextModeIndex, "CanBulkText" => CanBulkText,
             "CanBulkApply" => CanBulkApply, "CanUndoBulk" => CanUndoBulk,
             "CanPrevious" => CanPrevious,
             "CanNext" => CanNext,
@@ -283,7 +292,7 @@ public sealed class CardCuiWorkspace(
             or "CanCheckReview" or "ReviewOrderMode" or "ReviewOrderModes" or "SelectedReviewOrderIndex" or "ReviewSessionLabel" or "CanPrepareReview"
             or "CanUndoRating" or "CanShowHistory" or "HistoryLabels" or "SelectedHistoryIndex" or "CanCorrectHistory"
             or "BulkBackgroundNames" or "SelectedBulkBackgroundIndex" or "BulkSideNames" or "SelectedBulkSideIndex"
-            or "BulkSelectionLabel" or "CanToggleBulkSelect" or "CanBulkApply" or "CanUndoBulk"
+            or "BulkSelectionLabel" or "CanToggleBulkSelect" or "CanBulkApply" or "CanUndoBulk" or "BulkText" or "BulkTextModes" or "SelectedBulkTextModeIndex" or "CanBulkText"
             or "CanPrevious" or "CanNext" or "CanCreate" or "CanDuplicate" or "CanDelete"
             or "CanRestore" or "CanNextRecoveryPage" or "CanPreviousRecoveryPage"
             or "RecoveryNames" or "SelectedRecoveryIndex" or "RecoveryPosition";
@@ -302,6 +311,18 @@ public sealed class CardCuiWorkspace(
         if (path == "SelectedReviewOrderIndex" && value is int orderIndex && orderIndex is >= 0 and <= 1)
         {
             _reviewOrderMode = orderIndex == 1 ? "Shuffle" : "Set order";
+            Changed();
+            return true;
+        }
+        if (path == "BulkText" && value is string bulkText)
+        {
+            BulkText = bulkText;
+            Changed();
+            return true;
+        }
+        if (path == "SelectedBulkTextModeIndex" && value is int textModeIndex && textModeIndex is >= 0 and <= 1)
+        {
+            _bulkTextMode = BulkTextModes[textModeIndex];
             Changed();
             return true;
         }
@@ -372,6 +393,8 @@ public sealed class CardCuiWorkspace(
         "9to1.Cards.BulkPreview" => CanBulkApply,
         "9to1.Cards.BulkApply" => CanBulkApply,
         "9to1.Cards.UndoBulk" => CanUndoBulk,
+        "9to1.Cards.BulkTextPreview" => CanBulkText,
+        "9to1.Cards.BulkApplyText" => CanBulkText,
         _ => false,
     });
 
@@ -474,6 +497,12 @@ public sealed class CardCuiWorkspace(
                         break;
                     case "9to1.Cards.BulkApply":
                         await ApplyBulkBackgroundAsync(undo: false, cancellationToken).ConfigureAwait(false);
+                        break;
+                    case "9to1.Cards.BulkTextPreview":
+                        PreviewBulkText();
+                        break;
+                    case "9to1.Cards.BulkApplyText":
+                        await ApplyBulkTextAsync(cancellationToken).ConfigureAwait(false);
                         break;
                     case "9to1.Cards.UndoBulk":
                         await ApplyBulkBackgroundAsync(undo: true, cancellationToken).ConfigureAwait(false);
@@ -858,6 +887,78 @@ public sealed class CardCuiWorkspace(
         _status = undo
             ? $"Undid bulk background for {targets.Count} card(s)."
             : $"Applied background to {targets.Count} card(s) at revision {saved.Revision}.";
+    }
+
+
+    private string ProposedBulkText(string currentSearchText) =>
+        _bulkTextMode == "Append" ? currentSearchText + _bulkText : _bulkText;
+
+    private void PreviewBulkText()
+    {
+        var lines = _set!.Cards.Where(card => _bulkSelected.Contains(card.CardId))
+            .Select(card => $"{card.CardId:D} front \\u201c{Truncate(card.Front.SearchText)}\\u201d -> \\u201c{Truncate(ProposedBulkText(card.Front.SearchText))}\\u201d")
+            .Take(8).ToList();
+        _status = $"Bulk text preview ({_bulkTextMode}):\n" + string.Join("\n", lines)
+            + (_bulkSelected.Count > 8 ? $"\n\\u2026 and {_bulkSelected.Count - 8} more" : string.Empty);
+    }
+
+    private static string Truncate(string text) => text.Length <= 40 ? text : text[..37] + "\\u2026";
+
+    // Bulk text goes through the shared rich editor per card/side: the
+    // editor owns the structured Document result; cancelled cards are
+    // skipped and reported, never silently overwritten from SearchText.
+    private async Task ApplyBulkTextAsync(CancellationToken token)
+    {
+        var set = _set!;
+        var edits = new List<CardSideEdit>();
+        var undo = new List<(Guid CardId, CardSide Front, CardSide Back)>();
+        var skipped = 0;
+        foreach (var card in set.Cards.Where(item => _bulkSelected.Contains(item.CardId)))
+        {
+            CardSide? front = card.Front, back = card.Back;
+            var cancelled = false;
+            if (_bulkSide is "Front" or "Both")
+            {
+                var proposed = card.Front with { SearchText = ProposedBulkText(card.Front.SearchText) };
+                front = await richEditor!.EditAsync(set.SetId, card.CardId, true, proposed, token).ConfigureAwait(false);
+                if (front is null) cancelled = true;
+            }
+            if (!cancelled && _bulkSide is "Back" or "Both")
+            {
+                var proposed = card.Back with { SearchText = ProposedBulkText(card.Back.SearchText) };
+                back = await richEditor!.EditAsync(set.SetId, card.CardId, false, proposed, token).ConfigureAwait(false);
+                if (back is null) cancelled = true;
+            }
+            if (cancelled) { skipped++; continue; }
+            undo.Add((card.CardId, card.Front, card.Back));
+            edits.Add(new CardSideEdit(card.CardId, card.Revision,
+                _bulkSide is "Front" or "Both" ? front : null,
+                _bulkSide is "Back" or "Both" ? back : null));
+        }
+        if (edits.Count == 0)
+        {
+            _status = "No bulk text changes applied (all editor sessions cancelled).";
+            return;
+        }
+        var result = await mutations.ExecuteAsync(new CardMutation.BulkEdit(
+            Guid.NewGuid().ToString("D"), set.SetId, set.Revision, CardInteractionMode.Edit, edits), token).ConfigureAwait(false);
+        if (!result.Succeeded)
+        {
+            _status = $"Bulk text not saved: {result.Code}";
+            return;
+        }
+        var saved = await sets.OpenCurrentAsync(token).ConfigureAwait(false);
+        if (saved is null || saved.SetId != set.SetId || saved.Revision != result.CommittedRevision)
+        {
+            _status = "Bulk text acknowledged; reopen the canonical revision to refresh";
+            return;
+        }
+        CardSetOperations.Validate(saved);
+        _bulkUndo = undo;
+        _set = saved;
+        _navigation.Load(saved);
+        _status = $"Applied text to {edits.Count} card(s) at revision {saved.Revision}"
+            + (skipped > 0 ? $"; {skipped} cancelled in the editor and skipped." : ".");
     }
 
     private void Changed() => PropertyChanged?.Invoke(this,
