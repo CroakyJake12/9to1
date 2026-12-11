@@ -106,6 +106,54 @@ public sealed class FlowArtifact
         return WithObjects(objects);
     }
 
+    /// <summary>Inserts a host-supplied source section object (s8.B.e.ii.2):
+    /// the object keeps its canonical identity/content; placement policy
+    /// and layout are recorded separately via WithPlacementPolicy.</summary>
+    public FlowArtifact WithInsertedObject(HomeProductivityObject sourceObject, Guid? afterObjectId)
+    {
+        ArgumentNullException.ThrowIfNull(sourceObject);
+        var objects = Content.Objects.ToList();
+        var index = afterObjectId is { } anchor ? objects.FindIndex(item => item.ObjectId == anchor) : -1;
+        objects.Insert(index >= 0 ? index + 1 : objects.Count, SnapshotObject(sourceObject));
+        return WithObjects(objects);
+    }
+
+    /// <summary>Stamps Live/Pinned placement policy + width/spacing layout on
+    /// one placement object (e.iii.1-3). Policy lives in the placement's own
+    /// extensions so the canonical source object is never modified.</summary>
+    public FlowArtifact WithPlacement(Guid objectId, bool live,
+        string widthMode = "Standard", double? customWidth = null,
+        double spaceBefore = 0, double spaceAfter = 0)
+    {
+        var objects = Content.Objects.ToList();
+        var index = objects.FindIndex(item => item.ObjectId == objectId);
+        if (index < 0) throw new ArgumentException("Select an existing Flow object.", nameof(objectId));
+        var placement = JsonSerializer.SerializeToElement(new
+        {
+            policy = live ? "Live" : "Pinned",
+            widthMode = string.IsNullOrWhiteSpace(widthMode) ? "Standard" : widthMode.Trim(),
+            customWidth,
+            spaceBefore = Math.Max(0, double.IsFinite(spaceBefore) ? spaceBefore : 0),
+            spaceAfter = Math.Max(0, double.IsFinite(spaceAfter) ? spaceAfter : 0)
+        });
+        var extensions = new Dictionary<string, JsonElement>(
+            objects[index].Extensions ?? new Dictionary<string, JsonElement>(), StringComparer.Ordinal)
+        {
+            ["flow.placement"] = placement
+        };
+        objects[index] = objects[index] with { Extensions = new ReadOnlyDictionary<string, JsonElement>(extensions) };
+        return WithObjects(objects);
+    }
+
+    public string? PlacementPolicy(Guid objectId)
+    {
+        var item = Content.Objects.FirstOrDefault(candidate => candidate.ObjectId == objectId);
+        if (item?.Extensions is null || !item.Extensions.TryGetValue("flow.placement", out var placement)
+            || placement.ValueKind != JsonValueKind.Object
+            || !placement.TryGetProperty("policy", out var policy)) return null;
+        return policy.GetString();
+    }
+
     private FlowArtifact WithObjects(IReadOnlyList<HomeProductivityObject> objects) =>
         new(ArtifactId, Guid.NewGuid(), Title,
             Content with { Objects = Array.AsReadOnly(objects.ToArray()) }, Extensions);

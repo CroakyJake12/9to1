@@ -359,6 +359,12 @@ public sealed class FlowOriginalFileSession : IAsyncDisposable
     public Task<FlowHomeFileIntent?> DuplicateObjectAsync(Guid objectId, CancellationToken token = default) =>
         PrepareBlockTransformAsync(artifact => artifact.WithDuplicatedObject(objectId), token);
 
+    public Task<FlowHomeFileIntent?> InsertSourceObjectAsync(HomeProductivityObject sourceObject, Guid? afterObjectId, CancellationToken token = default) =>
+        PrepareBlockTransformAsync(artifact => artifact.WithInsertedObject(sourceObject, afterObjectId), token);
+
+    public Task<FlowHomeFileIntent?> SetPlacementPolicyAsync(Guid objectId, bool live, CancellationToken token = default) =>
+        PrepareBlockTransformAsync(artifact => artifact.WithPlacement(objectId, live), token);
+
     private Task<FlowHomeFileIntent?> PrepareBlockTransformAsync(
         Func<FlowArtifact, FlowArtifact> transform, CancellationToken token)
     {

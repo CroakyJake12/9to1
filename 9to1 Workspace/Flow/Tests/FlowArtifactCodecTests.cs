@@ -442,6 +442,29 @@ public sealed class FlowArtifactCodecTests
         Assert.Equal("Inserted para", HomeNotesSharedObjects.Read(restored.Content.Objects[1]).PlainText);
     }
 
+
+    [Fact]
+    public void Artifact_source_placement_insert_and_policy_roundtrip()
+    {
+        var blank = FlowArtifact.CreateBlank("Placements");
+        var source = HomeNotesSharedObjects.Project(new NotesBlock
+        {
+            Kind = NotesBlockKind.Paragraph, StyleId = string.Empty, PlainText = "Source section",
+            Runs = [new NotesTextRun { Text = "Source section" }]
+        });
+        var placed = blank.WithInsertedObject(source, blank.Content.Objects[0].ObjectId)
+            .WithPlacement(source.ObjectId, live: false, widthMode: "Full width", spaceBefore: 8, spaceAfter: 4);
+        Assert.Equal(2, placed.Content.Objects.Count);
+        Assert.Equal("Pinned", placed.PlacementPolicy(source.ObjectId));
+        var live = placed.WithPlacement(source.ObjectId, live: true);
+        Assert.Equal("Live", live.PlacementPolicy(source.ObjectId));
+        // Placement policy lives on the placement, not the canonical source object.
+        Assert.False(source.Extensions?.ContainsKey("flow.placement") ?? false);
+        var bytes = FlowArtifactCodec.Serialize(live, FixtureBudget);
+        var restored = FlowArtifactCodec.Deserialize(bytes, FixtureBudget);
+        Assert.Equal("Live", restored.PlacementPolicy(source.ObjectId));
+    }
+
     private static FlowArtifact RichFlow()
     {
         var block = new NotesBlock

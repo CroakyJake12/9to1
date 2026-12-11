@@ -19,6 +19,11 @@ public interface IFlowCuiHost
 {
     Task<FlowOriginalFileSession> CreateBlankAsync(string title, CancellationToken cancellationToken);
     Task<FlowOriginalFileSession?> OpenSelectedAsync(CancellationToken cancellationToken);
+    /// <summary>Host Files/source picker seam: returns the canonical object
+    /// for the selected source section, or null when this host has no
+    /// authorised source selection. Placement insertion never invents one.</summary>
+    Task<HomeProductivityObject?> AcquireSourcePlacementAsync(CancellationToken cancellationToken) =>
+        Task.FromResult<HomeProductivityObject?>(null);
 }
 
 /// <summary>Production host adapter over the original Flow factory. The
@@ -83,6 +88,11 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
     public bool CanMoveBlockUp => CanMoveBlock && SelectedOutlineIndex > 0;
     public bool CanMoveBlockDown => CanMoveBlock && SelectedOutlineIndex < Outline.Count - 1;
     public bool CanDuplicateBlock => CanMoveBlock;
+    public bool CanInsertPlacement => !_busy && _session is not null;
+    public bool CanTogglePlacement => CanMoveBlock && SelectedPlacementPolicy is not null;
+    public string? SelectedPlacementPolicy => SelectedOutlineIndex >= 0 && SelectedOutlineIndex < Outline.Count
+        && _session is not null
+        ? _session.Artifact.PlacementPolicy(Outline[SelectedOutlineIndex].ObjectId) : null;
     public bool HasSession => _session is not null;
     public HomeProductivityCuiNotesRunSession? ActiveRunSession => _session?.Editor;
     public IReadOnlyList<FlowOutlineEntry> Outline => _session is null ? [] : OutlineOf(_session.Artifact);
@@ -143,6 +153,8 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
             "CanMoveBlockUp" => CanMoveBlockUp,
             "CanMoveBlockDown" => CanMoveBlockDown,
             "CanDuplicateBlock" => CanDuplicateBlock,
+            "CanInsertPlacement" => CanInsertPlacement, "CanTogglePlacement" => CanTogglePlacement,
+            "SelectedPlacementPolicy" => SelectedPlacementPolicy ?? "None",
             "OutlineLabels" => OutlineLabels,
             "SelectedOutlineIndex" => SelectedOutlineIndex,
             _ => null
@@ -182,6 +194,8 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
         "9to1.Flow.MoveBlockUp" => CanMoveBlockUp,
         "9to1.Flow.MoveBlockDown" => CanMoveBlockDown,
         "9to1.Flow.DuplicateBlock" => CanDuplicateBlock,
+        "9to1.Flow.InsertPlacement" => CanInsertPlacement,
+        "9to1.Flow.TogglePlacementPolicy" => CanTogglePlacement,
         _ => false
     };
 
@@ -244,6 +258,36 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
                         SelectedOutlineIndex = Math.Clamp(destination, 0, Math.Max(0, Outline.Count - 1));
                         if (intent is null) _status = "Block moved in the draft. Create/Save commits it.";
                         else await FinishIntentAsync(intent, "Block moved.", cancellationToken).ConfigureAwait(false);
+                        break;
+                    }
+                    case "9to1.Flow.InsertPlacement":
+                    {
+                        var sourceObject = await host.AcquireSourcePlacementAsync(cancellationToken).ConfigureAwait(false);
+                        if (sourceObject is null)
+                        {
+                            _status = "No authorised source section is selected in this host. Select one in Files/Data/Write, then insert its reference.";
+                            break;
+                        }
+                        var stamped = sourceObject with
+                        {
+                            Extensions = new System.Collections.ObjectModel.ReadOnlyDictionary<string, System.Text.Json.JsonElement>(
+                                new Dictionary<string, System.Text.Json.JsonElement>(
+                                    sourceObject.Extensions ?? new Dictionary<string, System.Text.Json.JsonElement>(), StringComparer.Ordinal))
+                        };
+                        var afterId = SelectedOutlineIndex >= 0 && SelectedOutlineIndex < Outline.Count
+                            ? (Guid?)Outline[SelectedOutlineIndex].ObjectId : null;
+                        var insertIntent = await _session!.InsertSourceObjectAsync(stamped, afterId, cancellationToken).ConfigureAwait(false);
+                        if (insertIntent is null) _status = "Source placement inserted in the draft (Pinned by default).";
+                        else await FinishIntentAsync(insertIntent, "Source placement inserted.", cancellationToken).ConfigureAwait(false);
+                        break;
+                    }
+                    case "9to1.Flow.TogglePlacementPolicy":
+                    {
+                        var entry = Outline[SelectedOutlineIndex];
+                        var makeLive = SelectedPlacementPolicy != "Live";
+                        var intent = await _session!.SetPlacementPolicyAsync(entry.ObjectId, makeLive, cancellationToken).ConfigureAwait(false);
+                        if (intent is null) _status = $"Placement policy set to {(makeLive ? "Live" : "Pinned")} in the draft.";
+                        else await FinishIntentAsync(intent, $"Placement policy set to {(makeLive ? "Live" : "Pinned")}.", cancellationToken).ConfigureAwait(false);
                         break;
                     }
                     case "9to1.Flow.DuplicateBlock":
