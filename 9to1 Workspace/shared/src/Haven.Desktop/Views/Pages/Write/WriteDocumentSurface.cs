@@ -326,6 +326,51 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
             context.Add(new HavenStrokeRoundedRectCommand(absolute, new HavenPen(new HavenSolidBrush(35, 25, 35, 45), 1), 3, opacity));
         }
         foreach (var layout in _layouts) DrawBlock(context, layout, opacity);
+        DrawPageFurniture(context, opacity);
+    }
+
+    /// <summary>Draws per-section header/footer text and page numbers inside the authored
+    /// margins on Pages/Book sheets (s8.B.b.ii.9). Continuous keeps the values in the
+    /// document without repeating page decoration; hiding it never deletes it or
+    /// converts page-number fields into static text.</summary>
+    private void DrawPageFurniture(HavenDrawingContext context, double opacity)
+    {
+        if (_editor is null || _workspaceForeground is not null) return;
+        var brush = new HavenSolidBrush(255, 90, 100, 112);
+        for (var pageIndex = 0; pageIndex < _pages.Count; pageIndex++)
+        {
+            var page = _pages[pageIndex];
+            var firstLayout = _layouts.FirstOrDefault(layout => layout.Rect.Y < page.Bottom && layout.Rect.Bottom > page.Y && layout.Rect.X < page.Right && layout.Rect.Right > page.X);
+            if (firstLayout is null) continue;
+            var section = _editor.Document.Sections.FirstOrDefault(candidate =>
+                candidate.Pages.Any(pg => pg.Blocks.Any(block => block.Id == firstLayout.Block.Id)));
+            if (section is null) continue;
+            var setup = _editor.EffectivePageSetup(section);
+            var absolute = Absolute(page);
+            var marginLeft = Math.Clamp(setup.MarginLeftPoints * _zoom, 18 * _zoom, page.Width * .32);
+            var marginRight = Math.Clamp(setup.MarginRightPoints * _zoom, 18 * _zoom, page.Width * .32);
+            var marginTop = Math.Clamp(setup.MarginTopPoints * _zoom, 18 * _zoom, page.Height * .25);
+            var marginBottom = Math.Clamp(setup.MarginBottomPoints * _zoom, 18 * _zoom, page.Height * .25);
+            var textWidth = Math.Max(60, page.Width - marginLeft - marginRight);
+            if (!string.IsNullOrWhiteSpace(section.Header))
+            {
+                var rect = new HavenRect(absolute.X + marginLeft, absolute.Y + marginTop / 2, textWidth, 16 * _zoom);
+                context.Add(new HavenTextCommand(rect,
+                    new HavenTextLayout(section.Header, "Montserrat", 10 * _zoom, 500, textWidth), brush, opacity));
+            }
+            if (!string.IsNullOrWhiteSpace(section.Footer))
+            {
+                var rect = new HavenRect(absolute.X + marginLeft, absolute.Bottom - marginBottom / 2 - 16 * _zoom, textWidth, 16 * _zoom);
+                context.Add(new HavenTextCommand(rect,
+                    new HavenTextLayout(section.Footer, "Montserrat", 10 * _zoom, 500, textWidth), brush, opacity));
+            }
+            if (setup.ShowPageNumbers)
+            {
+                var rect = new HavenRect(absolute.X + marginLeft, absolute.Bottom - marginBottom / 2 - 16 * _zoom, textWidth, 16 * _zoom);
+                context.Add(new HavenTextCommand(rect,
+                    new HavenTextLayout((pageIndex + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), "Montserrat", 10 * _zoom, 500, textWidth, CenterVertically: true), brush, opacity));
+            }
+        }
     }
 
     private void DrawBlock(HavenDrawingContext context, BlockLayout layout, double opacity)
