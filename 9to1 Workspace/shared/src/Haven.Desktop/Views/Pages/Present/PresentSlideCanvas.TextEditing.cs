@@ -132,6 +132,22 @@ internal sealed partial class PresentSlideCanvas
         if (!IsTextEditing)
         {
             if (key == HavenKey.Escape && _selectedIds.Count > 0) { SelectionSetRequested?.Invoke(Array.Empty<Guid>()); return true; }
+            // s8.B.c.viii.3: arrows nudge the selected objects when the stage
+            // owns focus (one document unit, ten with Shift); text caret
+            // movement above keeps precedence while text editing is active.
+            if (_selectedIds.Count > 0 && key is HavenKey.Left or HavenKey.Right or HavenKey.Up or HavenKey.Down)
+            {
+                var step = modifiers.Shift ? .1d : .01d;
+                var (dx, dy) = key switch
+                {
+                    HavenKey.Left => (-step, 0d),
+                    HavenKey.Right => (step, 0d),
+                    HavenKey.Up => (0d, -step),
+                    _ => (0d, step)
+                };
+                MoveSelectionRequested?.Invoke(dx, dy);
+                return true;
+            }
             if (key == HavenKey.Enter && _slide is not null && _selectedIds.Count == 1
                 && _slide.Elements.FirstOrDefault(element => _selectedIds.Contains(element.Id)) is { Kind: PresentElementKind.Text or PresentElementKind.Shape, Locked: false } text)
             {

@@ -67,7 +67,7 @@ public sealed partial class PresentEditor
         PresentMotionDirection direction = PresentMotionDirection.None)
     {
         var slide = RequireSlide(slideId);
-        var duration = kind == PresentTransitionKind.None ? 0 : Math.Clamp(double.IsFinite(durationSeconds) ? durationSeconds : .35, .05, 30);
+        var duration = kind == PresentTransitionKind.None ? 0 : Math.Clamp(double.IsFinite(durationSeconds) ? durationSeconds : .35, 0, 30);
         if (slide.Transition.Kind == kind && Math.Abs(slide.Transition.DurationSeconds - duration) < .001 && slide.Transition.Easing == easing && slide.Transition.Direction == direction) return false;
         Mutate(() =>
         {
@@ -153,6 +153,28 @@ public sealed partial class PresentEditor
         var next = alternativeText?.Trim() ?? string.Empty;
         if (selected.All(element => string.Equals(element.AlternativeText, next, StringComparison.Ordinal))) return false;
         Mutate(() => { foreach (var element in selected) element.AlternativeText = next; });
+        return true;
+    }
+
+    // s8.B.c.ii.8 Layers: hidden objects stay listed and saved; locked
+    // objects stay inspectable/selectable but reject editing gestures.
+    public bool SetElementVisible(Guid slideId, Guid elementId, bool visible)
+    {
+        var slide = RequireSlide(slideId);
+        var element = slide.Elements.FirstOrDefault(item => item.Id == elementId)
+            ?? throw new ArgumentOutOfRangeException(nameof(elementId));
+        if (element.Visible == visible) return false;
+        Mutate(() => element.Visible = visible);
+        return true;
+    }
+
+    public bool SetElementLocked(Guid slideId, Guid elementId, bool locked)
+    {
+        var slide = RequireSlide(slideId);
+        var element = slide.Elements.FirstOrDefault(item => item.Id == elementId)
+            ?? throw new ArgumentOutOfRangeException(nameof(elementId));
+        if (element.Locked == locked) return false;
+        Mutate(() => element.Locked = locked);
         return true;
     }
 

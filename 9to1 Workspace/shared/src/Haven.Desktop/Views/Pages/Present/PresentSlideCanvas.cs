@@ -111,8 +111,15 @@ internal sealed partial class PresentSlideCanvas : HavenElement, IHavenDrawComma
         if (hit is not null)
         {
             if (input.ClickCount == 2 && !input.Modifiers.HasFlag(HavenKeyModifiers.Shift)
-                && (hit.Kind is PresentElementKind.Text or PresentElementKind.Shape) && !hit.Locked && _selectedIds.Contains(hit.Id))
+                && (hit.Kind is PresentElementKind.Text or PresentElementKind.Shape) && !hit.Locked)
             {
+                // s8.B.c.ii.5: double-click enters text editing directly,
+                // selecting the hit object first when it was not selected.
+                if (!_selectedIds.Contains(hit.Id))
+                {
+                    _selectedIds.Clear(); _selectedIds.Add(hit.Id);
+                    SelectionSetRequested?.Invoke(_selectedIds.ToArray());
+                }
                 BeginElementTextEdit(hit, input.LocalPosition, ToInputModifiers(input.Modifiers));
                 return true;
             }

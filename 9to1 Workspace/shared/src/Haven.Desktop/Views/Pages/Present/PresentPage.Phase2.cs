@@ -61,6 +61,10 @@ public sealed partial class PresentPage
         _route.SlidesReorderRequested += OnSlidesReorderRequested;
         _route.PreciseGeometryRequested += OnPreciseGeometryRequested;
         _route.PreciseOpacityRequested += OnPreciseOpacityRequested;
+        _route.ShapePresetRequested += OnShapePresetRequested;
+        _route.ElementVisibilityRequested += OnElementVisibilityRequested;
+        _route.ElementLockRequested += OnElementLockRequested;
+        _route.SlideCanvas.ShapeInsertionRequested += OnShapeInsertionRequested;
         _route.SlideSelected += OnSlideSelected;
         _route.SlideReorderRequested += OnSlideReorderRequested;
         _route.ObjectSelectionToggled += OnObjectSelectionToggled;
@@ -398,6 +402,35 @@ public sealed partial class PresentPage
 
     private void OnPreciseOpacityRequested(double opacity) => RunOriginalPresentEvent(() => _editor?.SetSelectedOpacity(opacity));
 
+
+    // s8.B.c.iii.3: gallery choice arms canvas placement; the canvas click/
+    // drag then commits one editable shape at the captured bounds.
+    private void OnShapePresetRequested(string presetId) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null) return;
+        _route.SlideCanvas.BeginShapeInsertion(presetId, DocumentShapePresets.Create(presetId));
+        PublishOriginalPresentSource(() => _route.SetStatus("Click or drag on the slide to place the shape; Escape cancels."));
+    });
+
+    private void OnShapeInsertionRequested(string presetId, double x, double y, double width, double height) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null) return;
+        _editor.AddShapeAt(_editor.Selection.SlideId, presetId, x, y, width, height);
+        PublishOriginalPresentSource(() => _bus.Fire("Present.Object.Added"));
+    });
+
+    private void OnElementVisibilityRequested(Guid elementId, bool visible) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null) return;
+        _editor.SetElementVisible(_editor.Selection.SlideId, elementId, visible);
+    });
+
+    private void OnElementLockRequested(Guid elementId, bool locked) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null) return;
+        _editor.SetElementLocked(_editor.Selection.SlideId, elementId, locked);
+    });
+
     private void OnMoveObjectLeftRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
     {
         _editor?.MoveSelection(-0.01, 0, snap: true);
@@ -617,6 +650,8 @@ public sealed partial class PresentPage
         _route.VersionHistoryRequested -= OnVersionHistoryRequested;
         _route.SlidesSelectionChanged -= OnSlidesSelectionChanged; _route.SlidesReorderRequested -= OnSlidesReorderRequested;
         _route.PreciseGeometryRequested -= OnPreciseGeometryRequested; _route.PreciseOpacityRequested -= OnPreciseOpacityRequested;
+        _route.ShapePresetRequested -= OnShapePresetRequested; _route.ElementVisibilityRequested -= OnElementVisibilityRequested;
+        _route.ElementLockRequested -= OnElementLockRequested; _route.SlideCanvas.ShapeInsertionRequested -= OnShapeInsertionRequested;
         _route.SlideSelected -= OnSlideSelected; _route.SlideReorderRequested -= OnSlideReorderRequested; _route.ObjectSelectionToggled -= OnObjectSelectionToggled;
         _route.CanvasSelectionRequested -= OnCanvasSelectionRequested;
         _route.CanvasSelectionSetRequested -= OnCanvasSelectionSetRequested;

@@ -231,6 +231,54 @@ public sealed class PresentFullParityTests
         }
     }
 
+
+    [Fact]
+    public void Editor_element_visibility_lock_and_zero_transition_are_undoable_state()
+    {
+        var document = TwoSlideDeck();
+        var editor = new PresentEditor(document);
+        var slide = editor.SelectedSlide;
+        var element = slide.Elements.First();
+        Assert.True(editor.SetElementVisible(slide.Id, element.Id, false));
+        Assert.False(element.Visible);
+        Assert.True(editor.SetElementLocked(slide.Id, element.Id, true));
+        Assert.True(element.Locked);
+        Assert.True(editor.SetSlideTransition(slide.Id, PresentTransitionKind.Fade, 0));
+        Assert.Equal(0, editor.Document.Slides[0].Transition.DurationSeconds, 3);
+        Assert.True(editor.Undo());
+        Assert.Equal(PresentTransitionKind.None, editor.Document.Slides[0].Transition.Kind);
+    }
+
+    [Fact]
+    public void Canvas_arrow_keys_nudge_selection_and_shift_moves_ten_units()
+    {
+        var document = TwoSlideDeck();
+        var slide = document.Slides[0];
+        var element = slide.GetOrCreateBodyText();
+        var canvas = new PresentSlideCanvas();
+        canvas.SetSlide(document, slide, [element.Id]);
+        (double X, double Y)? move = null;
+        canvas.MoveSelectionRequested += (dx, dy) => move = (dx, dy);
+        Assert.True(canvas.KeyDown(HavenKey.Left, new HavenInputModifiers()));
+        Assert.Equal((-0.01d, 0d), move);
+        Assert.True(canvas.KeyDown(HavenKey.Down, new HavenInputModifiers(Shift: true)));
+        Assert.Equal((0d, 0.1d), move);
+    }
+
+    [Fact]
+    public void Editor_shape_at_inserts_editable_preset_at_captured_bounds()
+    {
+        var document = TwoSlideDeck();
+        var editor = new PresentEditor(document);
+        var before = editor.SelectedSlide.Elements.Count;
+        var shape = editor.AddShapeAt(editor.SelectedSlide.Id, "diamond", .4, .3, .2, .15);
+        Assert.Equal(before + 1, editor.SelectedSlide.Elements.Count);
+        Assert.Equal("diamond", shape.ShapeType);
+        Assert.Equal(.4, shape.X, 3);
+        Assert.Equal(.2, shape.Width, 3);
+        Assert.NotNull(shape.VectorShape);
+    }
+
     private static void Invoke(HavenButton button)
     {
         var input = new HavenKeyInput(HavenKey.Enter, HavenKeyModifiers.None);

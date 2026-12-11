@@ -17,6 +17,7 @@ internal sealed partial class PresentHavenScene
     public event EventHandler? MoveSlideLaterRequested;
     public event EventHandler? AddTextRequested;
     public event EventHandler? AddShapeRequested;
+    public event Action<string>? ShapePresetRequested;
     public event EventHandler? CopyRequested;
     public event EventHandler? PasteRequested;
     public event EventHandler? DeleteObjectRequested;
@@ -36,6 +37,9 @@ internal sealed partial class PresentHavenScene
     // s8.B.c.ii.7 precise inspector (inches for X/Y/W/H, degrees, opacity 0-1).
     public event Action<double?, double?, double?, double?, double?>? PreciseGeometryRequested;
     public event Action<double>? PreciseOpacityRequested;
+    // s8.B.c.ii.8 Layers visibility/lock for the named object.
+    public event Action<Guid, bool>? ElementVisibilityRequested;
+    public event Action<Guid, bool>? ElementLockRequested;
     public event EventHandler? BringFrontRequested;
     public event EventHandler? SendBackRequested;
     public event EventHandler? BoldRequested;
@@ -256,11 +260,24 @@ internal sealed partial class PresentHavenScene
                 PresentElementKind.GenUi => "Interactive 9to1 UI",
                 _ => element.Kind.ToString()
             };
+            var row = new Container { Name = $"Present.Object.Row.{element.Id:N}", Layout = HavenLayout.Wrap };
+            row.SetValue(HavenProperties.Gap, HavenLength.Px(4));
             var button = NewButton($"Present.Object.{element.Id:N}", label);
             button.Accessibility.AccessibleName = $"{element.Kind} object: {label}";
             button.SetState(HavenElementState.Selected, selected.Contains(element.Id));
             button.Invoked += (_, _) => ObjectSelectionToggled?.Invoke(capturedId);
-            ObjectNavigator.Add(button);
+            row.Add(button);
+            var capturedElement = element;
+            var hideButton = NewButton($"Present.Object.Hide.{element.Id:N}", capturedElement.Visible ? "Hide" : "Show");
+            hideButton.Accessibility.AccessibleName = capturedElement.Visible ? $"Hide {label}" : $"Show {label}";
+            hideButton.Invoked += (_, _) => ElementVisibilityRequested?.Invoke(capturedId, !capturedElement.Visible);
+            row.Add(hideButton);
+            var lockButton = NewButton($"Present.Object.Lock.{element.Id:N}", capturedElement.Locked ? "Unlock" : "Lock");
+            lockButton.Accessibility.AccessibleName = capturedElement.Locked ? $"Unlock {label}" : $"Lock {label}";
+            lockButton.SetState(HavenElementState.Selected, capturedElement.Locked);
+            lockButton.Invoked += (_, _) => ElementLockRequested?.Invoke(capturedId, !capturedElement.Locked);
+            row.Add(lockButton);
+            ObjectNavigator.Add(row);
         }
 
         StatisticsDocument = document;

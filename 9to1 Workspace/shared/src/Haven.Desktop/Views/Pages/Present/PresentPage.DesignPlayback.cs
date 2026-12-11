@@ -1,3 +1,5 @@
+using Avalonia.Threading;
+using Haven.Application;
 using Haven.Core;
 
 namespace Haven.Desktop.Views.Pages.Present;
@@ -19,6 +21,8 @@ public sealed partial class PresentPage
         _route.SlideHiddenRequested += OnSlideHiddenRequested;
         _route.MediaPlaybackRequested += OnMediaPlaybackRequested;
         _route.AlternativeTextRequested += OnAlternativeTextRequested;
+        _route.TransitionPreviewRequested += OnTransitionPreviewRequested;
+        _route.TransitionPreviewStopRequested += OnTransitionPreviewStopRequested;
         InitializePresenterPlayback();
     }
 
@@ -37,7 +41,47 @@ public sealed partial class PresentPage
         _route.SlideHiddenRequested -= OnSlideHiddenRequested;
         _route.MediaPlaybackRequested -= OnMediaPlaybackRequested;
         _route.AlternativeTextRequested -= OnAlternativeTextRequested;
+        _route.TransitionPreviewRequested -= OnTransitionPreviewRequested;
+        _route.TransitionPreviewStopRequested -= OnTransitionPreviewStopRequested;
+        StopTransitionPreview();
         DisposePresenterPlayback();
+    }
+
+
+    private DispatcherTimer? _transitionPreviewTimer;
+    private PresentPlaybackSession? _transitionPreviewSession;
+
+    // s8.B.c.iv.4: bounded, resettable stage preview of the current slide's
+    // transition. It runs on a snapshot session in the presenter surface;
+    // authoring gestures stay disabled there and Stop returns the stage
+    // untouched. A second Preview starts a fresh run from the same state.
+    private void OnTransitionPreviewRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null || Document is null || CurrentSlide is not { } slide) return;
+        StopTransitionPreview();
+        var session = new PresentPlaybackSession(Document);
+        session.GoToSlide(slide.Id);
+        _transitionPreviewSession = session;
+        var duration = slide.Transition.DurationSeconds;
+        PublishOriginalPresentSource(() => _route.SetStatus($"Transition preview · {slide.Transition.Kind} {duration:0.##}s"));
+        PublishOriginalPresentSource(() => _route.SetPresenterFrame(Document, session.Frame));
+        _transitionPreviewTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(Math.Max(100d, duration * 1000d))
+        };
+        _transitionPreviewTimer.Tick += (_, _) => StopTransitionPreview();
+        _transitionPreviewTimer.Start();
+    });
+
+    private void OnTransitionPreviewStopRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(StopTransitionPreview);
+
+    private void StopTransitionPreview()
+    {
+        _transitionPreviewTimer?.Stop();
+        _transitionPreviewTimer = null;
+        if (_transitionPreviewSession is null) return;
+        _transitionPreviewSession = null;
+        PublishOriginalPresentSource(() => _route.SetPresenterVisible(false));
     }
 
     private void OnThemePresetRequested(string preset) => RunOriginalPresentEvent(() =>

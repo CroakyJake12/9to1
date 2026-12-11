@@ -3,6 +3,7 @@ using Haven.Core;
 using Haven.UI;
 using Haven.UI.Components;
 using HavenButton = Haven.UI.Components.Button;
+using HavenText = Haven.UI.Components.Text;
 
 namespace Haven.Desktop.Views.Pages.Present;
 
@@ -16,6 +17,8 @@ internal sealed partial class PresentHavenScene
     public event Action<PresentEasingKind>? TransitionEasingRequested;
     public event Action<PresentMotionDirection>? TransitionDirectionRequested;
     public event Action<double>? TransitionDurationRequested;
+    public event EventHandler? TransitionPreviewRequested;
+    public event EventHandler? TransitionPreviewStopRequested;
     public event Action<PresentAnimationEffect, PresentAnimationTrigger>? AddAnimationRequested;
     public event EventHandler? RemoveAnimationRequested;
     public event Action<bool>? SlideHiddenRequested;
@@ -29,7 +32,13 @@ internal sealed partial class PresentHavenScene
     public Select TransitionSelect { get; private set; } = null!;
     public Select TransitionEasingSelect { get; private set; } = null!;
     public Select TransitionDirectionSelect { get; private set; } = null!;
-    public Select TransitionDurationSelect { get; private set; } = null!;
+    public Input TransitionDurationInput { get; private set; } = null!;
+    public HavenButton TransitionPreviewButton { get; private set; } = null!;
+    public HavenButton LayoutGalleryButton { get; private set; } = null!;
+    public HavenText LayoutMappingText { get; private set; } = null!;
+    public Container LayoutGalleryPanel { get; private set; } = null!;
+    private Guid? _pendingLayoutId;
+    private string _currentLayoutName = string.Empty;
     public Select AnimationEffectSelect { get; private set; } = null!;
     public Select AnimationTriggerSelect { get; private set; } = null!;
     public Toggle HiddenSlideToggle { get; private set; } = null!;
@@ -78,11 +87,31 @@ internal sealed partial class PresentHavenScene
         TransitionSelect = NewInspectorSelect("Present.Transition.Kind", "Slide transition", Enum.GetNames<PresentTransitionKind>());
         TransitionEasingSelect = NewInspectorSelect("Present.Transition.Easing", "Transition easing", Enum.GetNames<PresentEasingKind>());
         TransitionDirectionSelect = NewInspectorSelect("Present.Transition.Direction", "Transition direction", Enum.GetNames<PresentMotionDirection>());
-        TransitionDurationSelect = NewInspectorSelect("Present.Transition.Duration", "Transition duration", ["0.20 s", "0.35 s", "0.50 s", "0.75 s", "1.00 s"]);
+        TransitionDurationInput = new Input { Name = "Present.Transition.Duration", Placeholder = "Duration (s): 0 = instant" };
+        TransitionDurationInput.Accessibility.AccessibleName = "Transition duration in seconds, zero is instantaneous";
+        TransitionDurationInput.SetValue(HavenProperties.Width, HavenLength.Percent(100));
+        TransitionDurationInput.SetValue(HavenProperties.MinHeight, HavenLength.Px(40));
         DesignPlaybackControls.Add(TransitionSelect);
         DesignPlaybackControls.Add(TransitionEasingSelect);
         DesignPlaybackControls.Add(TransitionDirectionSelect);
-        DesignPlaybackControls.Add(TransitionDurationSelect);
+        DesignPlaybackControls.Add(TransitionDurationInput);
+        var transitionActions = NewToolbar("Present.Transition.Actions", 0);
+        TransitionPreviewButton = NewButton("Present.Transition.Preview", "Preview transition");
+        TransitionPreviewButton.Accessibility.AccessibleName = "Preview transition on stage";
+        var stopPreview = NewButton("Present.Transition.StopPreview", "Stop preview");
+        transitionActions.Add(TransitionPreviewButton);
+        transitionActions.Add(stopPreview);
+        DesignPlaybackControls.Add(transitionActions);
+        LayoutGalleryButton = NewButton("Present.Design.LayoutGallery", "Layout gallery…");
+        LayoutGalleryButton.Accessibility.AccessibleName = "Open layout gallery";
+        DesignPlaybackControls.Add(LayoutGalleryButton);
+        LayoutMappingText = new HavenText { Name = "Present.Design.LayoutMapping", Level = TextLevel.Caption };
+        LayoutMappingText.SetValue(HavenProperties.Foreground, "TextSecondary");
+        DesignPlaybackControls.Add(LayoutMappingText);
+        BuildLayoutGalleryPanel();
+        TransitionPreviewButton.Invoked += (_, _) => TransitionPreviewRequested?.Invoke(this, EventArgs.Empty);
+        stopPreview.Invoked += (_, _) => TransitionPreviewStopRequested?.Invoke(this, EventArgs.Empty);
+        LayoutGalleryButton.Invoked += (_, _) => SetLayoutGalleryVisible(LayoutGalleryPanel.GetValue<HavenVisibility>(HavenProperties.Visibility) != HavenVisibility.Visible);
 
         DesignPlaybackControls.Add(Caption("Animations"));
         AnimationEffectSelect = NewInspectorSelect("Present.Animation.Effect", "Animation effect", Enum.GetNames<PresentAnimationEffect>());
@@ -144,11 +173,16 @@ internal sealed partial class PresentHavenScene
         {
             if (!_suppressChanges && TransitionDirectionSelect.SelectedItem is { } value && Enum.TryParse<PresentMotionDirection>(value, out var direction)) TransitionDirectionRequested?.Invoke(direction);
         };
-        TransitionDurationSelect.SelectionChanged += (_, _) =>
+        TransitionDurationInput.Invalidated += (_, _) =>
         {
-            if (_suppressChanges || TransitionDurationSelect.SelectedItem is not { } value) return;
-            var token = value.Replace(" s", string.Empty, StringComparison.Ordinal);
-            if (double.TryParse(token, NumberStyles.Float, CultureInfo.InvariantCulture, out var duration)) TransitionDurationRequested?.Invoke(duration);
+            if (_suppressChanges) return;
+            var token = (TransitionDurationInput.Text ?? string.Empty).Trim().TrimEnd('s').Trim();
+            if (double.TryParse(token, NumberStyles.Float, CultureInfo.InvariantCulture, out var duration)
+                && double.IsFinite(duration) && duration >= 0 && duration <= 30)
+            {
+                TransitionDurationRequested?.Invoke(duration);
+            }
+            else SetStatus("Transition duration must be a finite number of seconds from 0 to 30; 0 is instantaneous. Your entry is kept.");
         };
         AddAnimationButton.Invoked += (_, _) =>
         {
@@ -161,6 +195,78 @@ internal sealed partial class PresentHavenScene
         MediaLoopToggle.CheckedChanged += (_, _) => EmitMediaPlaybackSettings();
         MediaStartInput.Invalidated += (_, _) => EmitMediaPlaybackSettings();
         MediaEndInput.Invalidated += (_, _) => EmitMediaPlaybackSettings();
+    }
+
+
+    private Container? _layoutGalleryButtons;
+    private HavenButton? _layoutApplyButton;
+
+    // s8.B.c.ii.3 layout gallery: named previews (buttons naming each layout,
+    // checkmark on the current one). Browsing/focusing a layout commits
+    // nothing; selecting one shows how the body placeholder maps; Apply
+    // commits as one undoable change through the editor, Cancel retains.
+    private void BuildLayoutGalleryPanel()
+    {
+        LayoutGalleryPanel = new Container { Name = "Present.Design.LayoutGalleryPanel", Layout = HavenLayout.Vertical };
+        LayoutGalleryPanel.SetValue(HavenProperties.Gap, HavenLength.Px(6));
+        LayoutGalleryPanel.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
+        _layoutGalleryButtons = new Container { Name = "Present.Design.LayoutGallery.Choices", Layout = HavenLayout.Wrap };
+        _layoutGalleryButtons.SetValue(HavenProperties.Gap, HavenLength.Px(4));
+        LayoutGalleryPanel.Add(_layoutGalleryButtons);
+        var footer = NewToolbar("Present.Design.LayoutGallery.Footer", 0);
+        _layoutApplyButton = NewButton("Present.Design.LayoutGallery.Apply", "Apply layout");
+        var cancel = NewButton("Present.Design.LayoutGallery.Cancel", "Cancel");
+        _layoutApplyButton.Accessibility.AccessibleName = "Apply selected layout";
+        footer.Add(_layoutApplyButton);
+        footer.Add(cancel);
+        LayoutGalleryPanel.Add(footer);
+        DesignPlaybackControls.Add(LayoutGalleryPanel);
+        _layoutApplyButton.Invoked += (_, _) =>
+        {
+            if (_pendingLayoutId is { } layoutId) SlideLayoutRequested?.Invoke(layoutId);
+            _pendingLayoutId = null;
+            SetLayoutGalleryVisible(false);
+        };
+        cancel.Invoked += (_, _) =>
+        {
+            _pendingLayoutId = null;
+            LayoutMappingText.Content = string.Empty;
+            SetLayoutGalleryVisible(false);
+        };
+    }
+
+    public void SetLayoutGalleryVisible(bool visible)
+    {
+        if (LayoutGalleryPanel is null) return;
+        LayoutGalleryPanel.SetValue(HavenProperties.Visibility, visible ? HavenVisibility.Visible : HavenVisibility.Collapsed);
+    }
+
+    private void RefreshLayoutGallery(PresentDocument document, PresentSlide slide)
+    {
+        if (_layoutGalleryButtons is null) return;
+        foreach (var child in _layoutGalleryButtons.Children.ToArray()) _layoutGalleryButtons.Remove(child);
+        _pendingLayoutId = null;
+        foreach (var layout in document.Layouts)
+        {
+            var captured = layout;
+            var isCurrent = slide.LayoutId == captured.Id;
+            var button = NewButton($"Present.Design.Layout.{captured.Id:N}", (isCurrent ? "✓ " : string.Empty) + captured.Name);
+            button.Accessibility.AccessibleName = $"Layout {captured.Name}{(isCurrent ? ", current" : string.Empty)}";
+            button.SetState(HavenElementState.Selected, isCurrent);
+            button.Invoked += (_, _) =>
+            {
+                _pendingLayoutId = captured.Id;
+                var body = captured.Placeholders.FirstOrDefault(value => value.Kind == PresentPlaceholderKind.Body);
+                LayoutMappingText.Content = body is null
+                    ? $"{captured.Name}: no body placeholder; existing objects stay as independent objects."
+                    : $"{captured.Name}: body text moves to the new body placeholder; other objects stay as independent objects.";
+            };
+            _layoutGalleryButtons.Add(button);
+        }
+        if (_layoutApplyButton is not null)
+            _layoutApplyButton.SetValue(HavenProperties.Enabled, _pendingLayoutId is not null);
+        if (!string.IsNullOrEmpty(_currentLayoutName))
+            LayoutMappingText.Content = $"Current layout: {_currentLayoutName}";
     }
 
     private void SetDesignPlaybackDocument(PresentDocument document, PresentSlide slide, IReadOnlyList<PresentElement> selectedElements)
@@ -178,8 +284,11 @@ internal sealed partial class PresentHavenScene
             TransitionSelect.SelectedIndex = (int)slide.Transition.Kind;
             TransitionEasingSelect.SelectedIndex = (int)slide.Transition.Easing;
             TransitionDirectionSelect.SelectedIndex = (int)slide.Transition.Direction;
-            var durations = new[] { .2, .35, .5, .75, 1d };
-            TransitionDurationSelect.SelectedIndex = NearestIndex(durations, slide.Transition.DurationSeconds <= 0 ? .35 : slide.Transition.DurationSeconds);
+            TransitionDurationInput.Text = slide.Transition.DurationSeconds.ToString("0.##", CultureInfo.InvariantCulture);
+            _currentLayoutName = slide.LayoutId is { } currentLayoutId
+                ? document.Layouts.FirstOrDefault(layout => layout.Id == currentLayoutId)?.Name ?? string.Empty
+                : string.Empty;
+            RefreshLayoutGallery(document, slide);
             if (AnimationEffectSelect.SelectedIndex < 0) AnimationEffectSelect.SelectedIndex = (int)PresentAnimationEffect.Fade;
             if (AnimationTriggerSelect.SelectedIndex < 0) AnimationTriggerSelect.SelectedIndex = (int)PresentAnimationTrigger.OnClick;
 

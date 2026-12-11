@@ -267,10 +267,12 @@ public sealed class PresentTransition
 
     public void Normalize()
     {
-        if (!double.IsFinite(DurationSeconds)) DurationSeconds = 0;
+        // s8.B.c.iv.3: zero duration is a valid instantaneous transition for
+        // any kind; only non-finite values fall back to the .35s default.
+        if (!double.IsFinite(DurationSeconds)) DurationSeconds = .35;
         DurationSeconds = Kind == PresentTransitionKind.None
             ? 0
-            : Math.Clamp(DurationSeconds <= 0 ? 0.35 : DurationSeconds, 0.05, 30);
+            : Math.Clamp(DurationSeconds, 0, 30);
     }
 }
 

@@ -1338,11 +1338,23 @@ internal sealed partial class PresentHavenScene
     [
         new PopupMenuItem("Text box", () => AddTextRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Image", () => AddImageRequested?.Invoke(this, EventArgs.Empty)),
-        new PopupMenuItem("Shape", () => AddShapeRequested?.Invoke(this, EventArgs.Empty)),
+        new PopupMenuItem("Shape…", () => ShowShapeGalleryMenu(anchor)),
         new PopupMenuItem("Table", () => AddTableRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Chart", () => AddChartRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Media", () => AddMediaRequested?.Invoke(this, EventArgs.Empty))
     ]);
+
+    // s8.B.c.iii.1/iii.3 shape gallery: choosing a tile arms canvas placement
+    // (click inserts default size, drag defines bounds, Escape cancels).
+    private void ShowShapeGalleryMenu(HavenButton anchor)
+    {
+        var items = DocumentShapePresets.All.Select(preset =>
+        {
+            var captured = preset;
+            return new PopupMenuItem($"{captured.Category}: {captured.Name}", () => ShapePresetRequested?.Invoke(captured.Id));
+        }).ToList();
+        ShowWorkspacePopup(anchor, "Shape gallery", items);
+    }
 
     private void ShowWorkspacePopup(HavenElement anchor, string name, IReadOnlyList<PopupMenuItem> items)
     {
