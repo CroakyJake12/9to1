@@ -20,6 +20,13 @@ internal sealed partial class WriteDocumentSurface
 
     public Guid? ActiveTableCellId => _activeTableCellId;
 
+    /// <summary>Test hook: places the document caret without pointer geometry.</summary>
+    internal void SetCaretForTest(Guid blockId, int offset)
+    {
+        _editor?.SetDocumentCaret(blockId, offset);
+        Invalidate();
+    }
+
     private string? SelectedTableText
     {
         get
@@ -36,6 +43,12 @@ internal sealed partial class WriteDocumentSurface
     internal int LaidOutPageCount
     {
         get { BuildLayout(); return _pages.Count; }
+    }
+
+    /// <summary>Laid-out paper rects for the current view (empty in Continuous); used to verify Book facing pages.</summary>
+    internal IReadOnlyList<HavenRect> LaidOutPages
+    {
+        get { BuildLayout(); return _pages.ToArray(); }
     }
 
     internal bool TryGetBlockBounds(Guid blockId, out HavenRect bounds)
