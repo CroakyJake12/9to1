@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using HavenOS.Apps.Dev.Autonomous;
 using Xunit;
 
@@ -132,6 +133,142 @@ public sealed class DeveloperSdkLaneSchedulerTests
 
         await holder.DisposeAsync();
         Assert.Empty(Directory.EnumerateFiles(Path.Combine(fx.State, "tickets"), "*.json"));
+    }
+
+    /// <summary>
+    /// Owner bridge (1348): real concurrent shell/native admission. The Python broker
+    /// (shell lanes) and this C# scheduler (native host) share one state directory, so
+    /// a shell-held tree defers native admission and vice versa — no duplicate build
+    /// of the same tree through either entry point.
+    /// </summary>
+    [Fact]
+    public async Task ShellBrokerAndNativeSchedulerExcludeSameTree()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        var brokerScript = FindRepoBrokerScript();
+        var python = FindOnPath("python3");
+        if (brokerScript is null || python is null) return; // transitional tooling unavailable on this host
+
+        using var fx = new TempTree();
+        var scheduler = Scheduler(fx.State);
+
+        // Phase 1: shell broker holds TreeA -> native defers same tree, admits other tree.
+        var broker = StartBroker(python, brokerScript, fx.State, fx.TreeA, timeoutSeconds: 10, childTimeoutSeconds: 120, "/bin/sleep", "60");
+        try
+        {
+            await WaitForShellAdmissionAsync(fx.State, fx.TreeA);
+            var deferred = await Assert.ThrowsAsync<DeveloperSdkLaneDeferredException>(() =>
+                scheduler.AcquireAsync(fx.TreeA, DeveloperSdkLanePriority.Normal, TimeSpan.FromMilliseconds(800)));
+            Assert.Contains("worktree", deferred.Reason, StringComparison.OrdinalIgnoreCase);
+            await using var otherTree = await scheduler.AcquireAsync(fx.TreeB, DeveloperSdkLanePriority.Normal, TimeSpan.FromSeconds(5));
+        }
+        finally
+        {
+            try { broker.Kill(entireProcessTree: true); } catch { }
+            try { await broker.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10)); } catch { }
+            broker.Dispose();
+        }
+
+        // Native admission succeeds for the same tree once the shell holder is gone.
+        await using (await scheduler.AcquireAsync(fx.TreeA, DeveloperSdkLanePriority.Normal, TimeSpan.FromSeconds(5)))
+        {
+        }
+        Assert.DoesNotContain(EnumerateTickets(fx.State), t => t.Slot > 0);
+
+        // Phase 2: native holds TreeA -> shell broker defers with exit 75.
+        await using var nativeLease = await scheduler.AcquireAsync(fx.TreeA, DeveloperSdkLanePriority.Normal, TimeSpan.FromSeconds(5));
+        var shell = StartBroker(python, brokerScript, fx.State, fx.TreeA, timeoutSeconds: 1, childTimeoutSeconds: 30, "/bin/echo", "SHOULD_NOT_RUN");
+        // The broker reports waiting/admission deferral on stderr.
+        var output = await shell.StandardError.ReadToEndAsync().WaitAsync(TimeSpan.FromSeconds(30));
+        await shell.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal(75, shell.ExitCode);
+        Assert.Contains("deferred", output, StringComparison.OrdinalIgnoreCase);
+        shell.Dispose();
+    }
+
+    private static string? FindRepoBrokerScript()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        for (var i = 0; i < 16 && dir is not null; i++, dir = dir.Parent)
+        {
+            var candidate = Path.Combine(dir.FullName, "eng", "development", "sdk_lane_broker.py");
+            if (File.Exists(candidate)) return candidate;
+        }
+        return null;
+    }
+
+    private static string? FindOnPath(string fileName)
+    {
+        var pathVar = Environment.GetEnvironmentVariable("PATH") ?? "";
+        foreach (var part in pathVar.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var candidate = Path.Combine(part, fileName);
+            if (File.Exists(candidate)) return candidate;
+        }
+        return null;
+    }
+
+    private static Process StartBroker(string python, string script, string stateDir, string treeRoot,
+        double timeoutSeconds, int childTimeoutSeconds, params string[] childCommand)
+    {
+        var psi = new ProcessStartInfo(python)
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        psi.ArgumentList.Add(script);
+        psi.ArgumentList.Add("run");
+        psi.ArgumentList.Add("--state-dir"); psi.ArgumentList.Add(stateDir);
+        psi.ArgumentList.Add("--tree-root"); psi.ArgumentList.Add(treeRoot);
+        psi.ArgumentList.Add("--guard-mib"); psi.ArgumentList.Add("1");
+        psi.ArgumentList.Add("--reserve-mib"); psi.ArgumentList.Add("1");
+        psi.ArgumentList.Add("--floor-mib"); psi.ArgumentList.Add("1");
+        psi.ArgumentList.Add("--priority"); psi.ArgumentList.Add("1");
+        psi.ArgumentList.Add("--timeout"); psi.ArgumentList.Add(timeoutSeconds.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture));
+        psi.ArgumentList.Add("--child-timeout"); psi.ArgumentList.Add(childTimeoutSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        psi.ArgumentList.Add("--");
+        foreach (var arg in childCommand) psi.ArgumentList.Add(arg);
+        return Process.Start(psi) ?? throw new InvalidOperationException("Failed to start shell broker.");
+    }
+
+    private static async Task WaitForShellAdmissionAsync(string stateDir, string treeRoot)
+    {
+        var key = DeveloperSdkLaneScheduler.ComputeTreeKey(treeRoot);
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(15);
+        while (DateTime.UtcNow < deadline)
+        {
+            if (EnumerateTickets(stateDir).Any(t => t.Slot > 0 && t.TreeKey == key))
+                return;
+            await Task.Delay(200);
+        }
+        throw new TimeoutException($"Shell broker never admitted {treeRoot}.");
+    }
+
+    private static IReadOnlyList<DeveloperSdkLaneScheduler.LaneTicket> EnumerateTickets(string stateDir)
+    {
+        var ticketsDir = Path.Combine(stateDir, "tickets");
+        if (!Directory.Exists(ticketsDir)) return [];
+        var result = new List<DeveloperSdkLaneScheduler.LaneTicket>();
+        foreach (var path in Directory.EnumerateFiles(ticketsDir, "*.json"))
+        {
+            try
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
+                var root = doc.RootElement;
+                result.Add(new DeveloperSdkLaneScheduler.LaneTicket(
+                    root.GetProperty("id").GetString()!,
+                    root.GetProperty("tree_key").GetString()!,
+                    root.GetProperty("tree_root").GetString()!,
+                    root.GetProperty("pid").GetInt32(),
+                    root.GetProperty("priority").GetInt32(),
+                    root.GetProperty("enqueued_unix_ms").GetInt64(),
+                    root.GetProperty("slot").GetInt32()));
+            }
+            catch { }
+        }
+        return result;
     }
 
     [Fact]

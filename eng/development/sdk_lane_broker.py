@@ -178,7 +178,8 @@ class Broker:
     def _memory_admits(self, active: int):
         avail = mem_available_mib()
         if avail is None:
-            return True, None
+            # Fail closed: admission requires measured headroom (live broker fix).
+            return False, "MemAvailable unavailable"
         required = self.guard_mib + self.reserve_mib * (active + 1)
         if avail >= required:
             return True, None
@@ -210,7 +211,24 @@ class Broker:
             used_slots = {t["slot"] for t in admitted}
             used_trees = {t["tree_key"] for t in admitted}
             legacy = self._legacy_same_tree(Path(mine["tree_root"]))
-            active = len(admitted) + (1 if legacy else 0)
+            # Transitional shell builds hold slot flocks without native tickets.
+            # Probe real flock ownership and count/skip occupied slots (live fix,
+            # parity with DeveloperSdkLaneScheduler 0a345ef32).
+            for n in range(1, self.max_slots + 1):
+                if n in used_slots:
+                    continue
+                probe = self._try_flock(self.state / f"lane-{n}.lock")
+                if probe is None:
+                    used_slots.add(n)
+                else:
+                    os.close(probe)
+            active = len(used_slots)
+            if legacy_lock_path().exists():
+                probe = self._try_flock(legacy_lock_path())
+                if probe is None:
+                    active += 1
+                else:
+                    os.close(probe)
             result = (0, None, None)
             for cand in ordered:
                 reason = None
@@ -248,10 +266,9 @@ class Broker:
                     mine["detail"] = None
                     self._write_ticket(mine)
                     result = (slot, tree_fd, slot_fd)
-                else:
-                    cand["slot"] = slot
-                    cand["detail"] = None
-                    self._write_ticket(cand)
+                # Reserve other waiting tickets in memory only. Their owners
+                # acquire their own real flocks before publishing admission;
+                # persisting a slot here would strand their admission loop.
                 used_slots.add(slot)
                 used_trees.add(cand["tree_key"])
                 active += 1
