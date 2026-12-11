@@ -172,6 +172,36 @@ public sealed class CardProductionOwnerTests : IDisposable
         Assert.Single(await new CardFileSetCatalogue(_directory).ListAsync(default));
     }
 
+
+    [Fact]
+    public async Task Production_review_session_prepares_rates_advances_and_shows_history()
+    {
+        var store = new CardFileCanonicalStore(_directory);
+        var set = await SeedSetAsync(store);
+        var ui = CardProductionCui.Create(_directory, new CallerSource(_caller), new AllowAdmission(),
+            new UnlinkedTopics(), new ExplodingStudy(), () => set.SetId);
+        await ui.DispatchAsync("9to1.Cards.Open", null);
+        var firstCardId = ui.SelectedCardId!.Value;
+        Assert.True(ui.TrySetValue("SelectedReviewOrderIndex", 0));
+        await ui.DispatchAsync("9to1.Cards.PrepareReview", null);
+        Assert.Contains("card 1 of 2", ui.ReviewSessionLabel, StringComparison.Ordinal);
+        await ui.DispatchAsync("9to1.Cards.Flip", null);
+        await ui.DispatchAsync("9to1.Cards.RateGreen", null);
+        Assert.Contains("1 rated", ui.ReviewSessionLabel, StringComparison.Ordinal);
+        Assert.NotEqual(firstCardId, ui.SelectedCardId);
+        Assert.True(ui.CanUndoRating);
+        await ui.DispatchAsync("9to1.Cards.ShowHistory", null);
+        Assert.Single(ui.HistoryLabels);
+        Assert.Contains("Green", ui.HistoryLabels[0], StringComparison.Ordinal);
+        // Undo with no earlier rating explains honestly and stands.
+        await ui.DispatchAsync("9to1.Cards.UndoRating", null);
+        Assert.Contains("No earlier rating", ui.Status, StringComparison.Ordinal);
+        // Correct the history record to Amber (superseding record).
+        await ui.DispatchAsync("9to1.Cards.CorrectAmber", null);
+        Assert.Contains("Corrected rating to Amber", ui.Status, StringComparison.Ordinal);
+        Assert.Equal(2, ui.HistoryLabels.Count);
+    }
+
     [Fact]
     public async Task Production_cui_opens_stored_set_and_navigates()
     {

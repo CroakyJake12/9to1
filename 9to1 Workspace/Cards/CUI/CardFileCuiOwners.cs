@@ -76,6 +76,52 @@ public sealed class CardFilePreferencesOwner(string directory, ICardTrustedCalle
     }
 }
 
+/// <summary>Production review history over the private review store:
+/// reads only the current caller's records; corrections go through the
+/// coordinator as new superseding records bound to the card's current
+/// revision (latest-per-card wins in CardReviewQueries).</summary>
+public sealed class CardFileReviewHistory(
+    string directory, ICardTrustedCallerSource callers,
+    CardFileCanonicalStore store, CardStudyReviewCoordinator coordinator) : ICardCuiReviewHistory
+{
+    private readonly CardFilePrivateReviewStore _reviews = new(directory);
+
+    public async Task<IReadOnlyList<CardReviewRecord>> ReadAsync(Guid setId, CancellationToken cancellationToken)
+    {
+        var caller = await ResolveAsync(cancellationToken).ConfigureAwait(false);
+        return await _reviews.ReadReviewsAsync(caller, setId, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<CardReviewWriteReceipt> CorrectAsync(Guid setId, Guid cardId,
+        CardReviewRating rating, CancellationToken cancellationToken)
+    {
+        var caller = await ResolveAsync(cancellationToken).ConfigureAwait(false);
+        var deck = await store.ReadForPrincipalAsync(caller, setId, cancellationToken).ConfigureAwait(false)
+            ?? throw new CardOperationException(CardFailureCode.CardNotFound, "The authorised set is unavailable.");
+        var card = deck.Cards.FirstOrDefault(item => item.CardId == cardId && !item.IsDeleted)
+            ?? throw new CardOperationException(CardFailureCode.CardNotFound, "The card to correct was not found in the set.");
+        var outcome = await coordinator.RateAsync(new CardReviewRequest(
+            Guid.NewGuid().ToString("D"), setId, cardId, rating, card.Revision)
+        {
+            ExpectedPrincipalId = caller.PrincipalId
+        }, cancellationToken).ConfigureAwait(false);
+        return new CardReviewWriteReceipt(outcome.ReviewSaved, outcome.ReviewCode, outcome.StudyState)
+        {
+            Rating = rating
+        };
+    }
+
+    private async ValueTask<CardTrustedCaller> ResolveAsync(CancellationToken cancellationToken)
+    {
+        var caller = await callers.ResolveAsync(cancellationToken).ConfigureAwait(false);
+        if (caller is null || string.IsNullOrWhiteSpace(caller.PrincipalId)
+            || string.IsNullOrWhiteSpace(caller.SessionEvidenceId))
+            throw new CardOperationException(CardFailureCode.InvalidState,
+                "A live authenticated caller is required for review history.");
+        return caller;
+    }
+}
+
 /// <summary>
 /// Production CUI composition over the file-backed canonical + private
 /// review stores. Caller identity, mutation admission and Study
@@ -110,7 +156,8 @@ public static class CardProductionCui
         var reviews = new CardCuiStudyReviewOwner(coordinator, callers);
         var preferences = new CardFilePreferencesOwner(directory, callers);
         var source = new CardFileCuiSetSource(store, callers, currentSetId);
-        return new CardCuiWorkspace(source, gateway, richEditor, reviews, preferences, creator, deletion);
+        var history = new CardFileReviewHistory(directory, callers, store, coordinator);
+        return new CardCuiWorkspace(source, gateway, richEditor, reviews, preferences, creator, deletion, history);
     }
 }
 

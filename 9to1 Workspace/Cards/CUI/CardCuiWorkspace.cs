@@ -41,6 +41,16 @@ public sealed record CardReviewWriteReceipt(
     public CardReviewRating? Rating { get; init; }
 }
 
+/// <summary>Personal review history seam (f.iv.6): read this learner's
+/// retained reviews and correct one by superseding it with a newer record
+/// (latest-per-card wins in CardReviewQueries). Host supplies the owner;
+/// without it history/undo stay honestly unavailable.</summary>
+public interface ICardCuiReviewHistory
+{
+    Task<IReadOnlyList<CardReviewRecord>> ReadAsync(Guid setId, CancellationToken cancellationToken);
+    Task<CardReviewWriteReceipt> CorrectAsync(Guid setId, Guid cardId, CardReviewRating rating, CancellationToken cancellationToken);
+}
+
 /// <summary>Actual native UI owner must show a destructive impact preview and
 /// collect user approval; permission is checked separately by the canonical
 /// Home admission owner at dispatch and commit.</summary>
@@ -80,7 +90,8 @@ public sealed class CardCuiWorkspace(
     ICardCuiReviewOwner? reviews = null,
     ICardCuiPreferencesOwner? preferences = null,
     ICardCuiCardCreator? creator = null,
-    ICardCuiDeleteReviewer? deletion = null)
+    ICardCuiDeleteReviewer? deletion = null,
+    ICardCuiReviewHistory? history = null)
     : ICuiWritableBindingContext, ICuiActionDispatcher, ICuiActionAvailability, INotifyPropertyChanged
 {
     private readonly SemaphoreSlim _operations = new(1, 1);
@@ -91,6 +102,14 @@ public sealed class CardCuiWorkspace(
     private int _selectedRecoveryIndex;
     private const int RecoveryPageSize = 25;
     private string _status = "Open an authorised Cards set";
+    private List<Guid> _reviewOrder = [];
+    private int _reviewPosition = -1;
+    private int _reviewRatedCount;
+    private bool _reviewActive;
+    private (Guid CardId, CardReviewRating Rating)? _lastRated;
+    private string _reviewOrderMode = "Set order";
+    private IReadOnlyList<CardReviewRecord> _historyRecords = [];
+    private int _selectedHistoryIndex = -1;
 
     public event PropertyChangedEventHandler? PropertyChanged;
     public string SetTitle => _set?.Title ?? "Cards";
@@ -142,6 +161,22 @@ public sealed class CardCuiWorkspace(
         && !reviews.HasPendingReview && _navigation.Mode == CardInteractionMode.View
         && _navigation.HasRevealedCurrentBack;
     public bool CanCheckReview => !_busy && reviews?.HasPendingReview == true;
+    public string ReviewOrderMode => _reviewOrderMode;
+    public IReadOnlyList<string> ReviewOrderModes => ["Set order", "Shuffle"];
+    public int SelectedReviewOrderIndex => _reviewOrderMode == "Shuffle" ? 1 : 0;
+    public string ReviewSessionLabel => !_reviewActive
+        ? "No review session. Prepare one to capture card scope and order."
+        : _reviewPosition >= _reviewOrder.Count
+            ? $"Session complete: {_reviewRatedCount} rated"
+            : $"Session: {_reviewRatedCount} rated \u00b7 card {_reviewPosition + 1} of {_reviewOrder.Count}";
+    public bool CanPrepareReview => !_busy && _set is not null && reviews is not null && _navigation.Count > 0;
+    public bool CanUndoRating => !_busy && _lastRated is not null && history is not null;
+    public bool CanShowHistory => !_busy && _set is not null && history is not null;
+    public IReadOnlyList<string> HistoryLabels => _historyRecords.Select(record =>
+        $"{record.Rating} \u00b7 {record.ReviewedAt:yyyy-MM-dd HH:mm} \u00b7 rev {record.ReviewedCardRevision}").ToArray();
+    public int SelectedHistoryIndex => _selectedHistoryIndex >= 0 && _selectedHistoryIndex < _historyRecords.Count
+        ? _selectedHistoryIndex : -1;
+    public bool CanCorrectHistory => !_busy && history is not null && SelectedHistoryIndex >= 0;
     public string ReviewHint => reviews?.HasPendingReview == true
         ? "A rating is pending. Check its result before submitting another rating."
         : _navigation.Current is null ? "Select a card to review."
@@ -207,6 +242,11 @@ public sealed class CardCuiWorkspace(
             "RecoveryNames" => RecoveryNames, "SelectedRecoveryIndex" => SelectedRecoveryIndex,
             "RecoveryPosition" => RecoveryPosition, "CanRate" => CanRate,
             "ReviewHint" => ReviewHint, "CanCheckReview" => CanCheckReview,
+            "ReviewOrderMode" => ReviewOrderMode, "ReviewOrderModes" => ReviewOrderModes,
+            "SelectedReviewOrderIndex" => SelectedReviewOrderIndex, "ReviewSessionLabel" => ReviewSessionLabel,
+            "CanPrepareReview" => CanPrepareReview, "CanUndoRating" => CanUndoRating,
+            "CanShowHistory" => CanShowHistory, "HistoryLabels" => HistoryLabels,
+            "SelectedHistoryIndex" => SelectedHistoryIndex, "CanCorrectHistory" => CanCorrectHistory,
             "CanPrevious" => CanPrevious,
             "CanNext" => CanNext,
             _ => null,
@@ -217,7 +257,8 @@ public sealed class CardCuiWorkspace(
             or "CanGroup" or "CanSelectGroup" or "SideLabel"
             or "PreviousPreview" or "NextPreview" or "ContentHint" or "PositionLabel"
             or "CanOpen" or "CanChangeMode" or "CanFlip" or "CanEdit" or "CanRate" or "ReviewHint"
-            or "CanCheckReview"
+            or "CanCheckReview" or "ReviewOrderMode" or "ReviewOrderModes" or "SelectedReviewOrderIndex" or "ReviewSessionLabel" or "CanPrepareReview"
+            or "CanUndoRating" or "CanShowHistory" or "HistoryLabels" or "SelectedHistoryIndex" or "CanCorrectHistory"
             or "CanPrevious" or "CanNext" or "CanCreate" or "CanDuplicate" or "CanDelete"
             or "CanRestore" or "CanNextRecoveryPage" or "CanPreviousRecoveryPage"
             or "RecoveryNames" or "SelectedRecoveryIndex" or "RecoveryPosition";
@@ -226,6 +267,26 @@ public sealed class CardCuiWorkspace(
     public bool TrySetValue(string path, object? value)
     {
         if (_busy) return false;
+        if (path == "ReviewOrderMode" && value is string orderMode
+            && (orderMode == "Set order" || orderMode == "Shuffle"))
+        {
+            _reviewOrderMode = orderMode;
+            Changed();
+            return true;
+        }
+        if (path == "SelectedReviewOrderIndex" && value is int orderIndex && orderIndex is >= 0 and <= 1)
+        {
+            _reviewOrderMode = orderIndex == 1 ? "Shuffle" : "Set order";
+            Changed();
+            return true;
+        }
+        if (path == "SelectedHistoryIndex" && value is int historyIndex
+            && historyIndex >= 0 && historyIndex < _historyRecords.Count)
+        {
+            _selectedHistoryIndex = historyIndex;
+            Changed();
+            return true;
+        }
         if (path == "SelectedRecoveryIndex" && _set is not null
             && value is int selected && selected >= 0 && selected < RecoveryNames.Count)
         {
@@ -265,6 +326,10 @@ public sealed class CardCuiWorkspace(
         "9to1.Cards.RecoveryPrevious" => CanPreviousRecoveryPage,
         "9to1.Cards.RateRed" or "9to1.Cards.RateAmber" or "9to1.Cards.RateGreen" => CanRate,
         "9to1.Cards.CheckReview" => CanCheckReview,
+        "9to1.Cards.PrepareReview" => CanPrepareReview,
+        "9to1.Cards.UndoRating" => CanUndoRating,
+        "9to1.Cards.ShowHistory" => CanShowHistory,
+        "9to1.Cards.CorrectRed" or "9to1.Cards.CorrectAmber" or "9to1.Cards.CorrectGreen" => CanCorrectHistory,
         _ => false,
     });
 
@@ -344,6 +409,20 @@ public sealed class CardCuiWorkspace(
                     case "9to1.Cards.RateAmber":
                     case "9to1.Cards.RateGreen":
                         await RateAsync(command, cancellationToken).ConfigureAwait(false);
+                        break;
+                    case "9to1.Cards.PrepareReview":
+                        PrepareReviewSession();
+                        break;
+                    case "9to1.Cards.UndoRating":
+                        await UndoRatingAsync(cancellationToken).ConfigureAwait(false);
+                        break;
+                    case "9to1.Cards.ShowHistory":
+                        await ShowHistoryAsync(cancellationToken).ConfigureAwait(false);
+                        break;
+                    case "9to1.Cards.CorrectRed":
+                    case "9to1.Cards.CorrectAmber":
+                    case "9to1.Cards.CorrectGreen":
+                        await CorrectHistoryAsync(command, cancellationToken).ConfigureAwait(false);
                         break;
                     case "9to1.Cards.CheckReview":
                         CardReviewWriteReceipt checkedReview = await reviews!.CheckPendingAsync(cancellationToken)
@@ -536,6 +615,110 @@ public sealed class CardCuiWorkspace(
         CardReviewWriteReceipt receipt = await reviews!.RateCurrentAsync(_set!.SetId,
             card.CardId, card.Revision, rating, token).ConfigureAwait(false);
         _status = DescribeReview(receipt, rating);
+        if (receipt.Committed)
+        {
+            _lastRated = (card.CardId, rating);
+            if (_reviewActive)
+            {
+                _reviewRatedCount++;
+                AdvanceReviewSession();
+            }
+        }
+    }
+
+
+    // f.iii.3: prepare captures the currently visible (filtered/grouped)
+    // CardIDs and their order for this session; Shuffle fixes the sequence
+    // once here (reconnecting/navigation never reshuffles it).
+    private void PrepareReviewSession()
+    {
+        _reviewOrder = _navigation.VisibleCards.Select(card => card.CardId).ToList();
+        if (_reviewOrderMode == "Shuffle")
+        {
+            for (var index = _reviewOrder.Count - 1; index > 0; index--)
+            {
+                var swap = Random.Shared.Next(index + 1);
+                (_reviewOrder[index], _reviewOrder[swap]) = (_reviewOrder[swap], _reviewOrder[index]);
+            }
+        }
+        _reviewPosition = 0;
+        _reviewRatedCount = 0;
+        _reviewActive = _reviewOrder.Count > 0;
+        _lastRated = null;
+        SelectReviewCard(_reviewOrder[0]);
+        _status = $"Review session prepared ({_reviewOrderMode}): {_reviewOrder.Count} card(s). Reveal Back, then rate.";
+    }
+
+    private void AdvanceReviewSession()
+    {
+        if (!_reviewActive) return;
+        var ratedIndex = _reviewOrder.IndexOf(_lastRated!.Value.CardId);
+        _reviewPosition = ratedIndex + 1;
+        if (_reviewPosition >= _reviewOrder.Count)
+        {
+            _status = $"Session complete: {_reviewRatedCount} rated. {_status}";
+            return;
+        }
+        SelectReviewCard(_reviewOrder[_reviewPosition]);
+        _status = $"{_status} Session: {_reviewRatedCount} rated.";
+    }
+
+    private void SelectReviewCard(Guid cardId)
+    {
+        var visibleIndex = Array.FindIndex(_navigation.VisibleCards.ToArray(), card => card.CardId == cardId);
+        if (visibleIndex < 0) return;
+        _navigation.Move(visibleIndex - _navigation.Index);
+        if (!_navigation.FrontVisible) _navigation.Flip();
+    }
+
+    // f.iv.5 Undo rating supersedes via a correction record restoring the
+    // card's previous rating (latest-per-card wins). With no earlier rating
+    // there is nothing to restore to: the rating stands and status says so.
+    private async Task UndoRatingAsync(CancellationToken token)
+    {
+        if (_lastRated is not { } last || history is null) return;
+        var records = (await history.ReadAsync(_set!.SetId, token).ConfigureAwait(false))
+            .Where(record => record.CardId == last.CardId)
+            .OrderByDescending(record => record.ReviewedAt).ToArray();
+        var prior = records.Skip(1).FirstOrDefault(record => record.Rating != last.Rating) ?? records.Skip(1).FirstOrDefault();
+        if (prior is null)
+        {
+            _lastRated = null;
+            _status = "No earlier rating to restore; this rating stands.";
+            return;
+        }
+        var receipt = await history.CorrectAsync(_set.SetId, last.CardId, prior.Rating, token).ConfigureAwait(false);
+        _lastRated = null;
+        if (_reviewActive && _reviewRatedCount > 0) _reviewRatedCount--;
+        _status = receipt.Committed
+            ? $"Rating undone: restored {prior.Rating} for this card."
+            : $"Undo not saved: {receipt.Code}";
+    }
+
+    private async Task ShowHistoryAsync(CancellationToken token)
+    {
+        _historyRecords = (await history!.ReadAsync(_set!.SetId, token).ConfigureAwait(false))
+            .OrderByDescending(record => record.ReviewedAt).ToArray();
+        _selectedHistoryIndex = _historyRecords.Count > 0 ? 0 : -1;
+        _status = _historyRecords.Count == 0
+            ? "No personal review history for this set yet."
+            : $"Review history: {_historyRecords.Count} record(s), newest first.";
+    }
+
+    private async Task CorrectHistoryAsync(string action, CancellationToken token)
+    {
+        var record = _historyRecords[SelectedHistoryIndex];
+        var rating = action.EndsWith("Red", StringComparison.Ordinal) ? CardReviewRating.Red
+            : action.EndsWith("Amber", StringComparison.Ordinal) ? CardReviewRating.Amber : CardReviewRating.Green;
+        var receipt = await history!.CorrectAsync(_set!.SetId, record.CardId, rating, token).ConfigureAwait(false);
+        _status = receipt.Committed
+            ? $"Corrected rating to {rating} for this card (superseding record saved)."
+            : $"Correction not saved: {receipt.Code}";
+        if (receipt.Committed)
+        {
+            await ShowHistoryAsync(token).ConfigureAwait(false);
+            _status = $"Corrected rating to {rating} for this card (superseding record saved).";
+        }
     }
 
     private static string DescribeReview(CardReviewWriteReceipt receipt, CardReviewRating? rating) =>

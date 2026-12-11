@@ -38,6 +38,17 @@
               <Button id="cards-green" action="9to1.Cards.RateGreen" content="Confident" accessible-name="Rate your recall: Confident, green" Interactive="{Binding CanRate}" />
             </Container>
             <Button id="cards-check-review" action="9to1.Cards.CheckReview" content="Check rating result" accessible-name="Check the pending rating for its original card and version" Interactive="{Binding CanCheckReview}" />
+            <Container Type="Wrap" Orientation="Horizontal" CellGap="8" accessible-name="Review session and history">
+              <Input Type="Select" id="cards-review-order" ItemsSource="{Binding ReviewOrderModes}" SelectedIndex="{Binding SelectedReviewOrderIndex, mode=TwoWay, type=int}" accessible-name="Review session order" />
+              <Button id="cards-prepare-review" action="9to1.Cards.PrepareReview" content="Prepare review session" accessible-name="Prepare a review session from the current card scope and order" Interactive="{Binding CanPrepareReview}" />
+              <Text text="{Binding ReviewSessionLabel}" accessible-name="Review session progress" />
+              <Button id="cards-undo-rating" action="9to1.Cards.UndoRating" content="Undo rating" accessible-name="Undo the last session rating by restoring the previous rating" Interactive="{Binding CanUndoRating}" />
+              <Button id="cards-show-history" action="9to1.Cards.ShowHistory" content="Review history" accessible-name="Show personal review history for this set" Interactive="{Binding CanShowHistory}" />
+              <Input Type="Select" id="cards-history" ItemsSource="{Binding HistoryLabels}" SelectedIndex="{Binding SelectedHistoryIndex, mode=TwoWay, type=int}" accessible-name="Choose a history record to correct" Interactive="{Binding CanCorrectHistory}" />
+              <Button id="cards-correct-red" action="9to1.Cards.CorrectRed" content="Correct to Revisit" accessible-name="Correct the selected history record to Revisit" Interactive="{Binding CanCorrectHistory}" />
+              <Button id="cards-correct-amber" action="9to1.Cards.CorrectAmber" content="Correct to Developing" accessible-name="Correct the selected history record to Developing" Interactive="{Binding CanCorrectHistory}" />
+              <Button id="cards-correct-green" action="9to1.Cards.CorrectGreen" content="Correct to Confident" accessible-name="Correct the selected history record to Confident" Interactive="{Binding CanCorrectHistory}" />
+            </Container>
             <Text text="{Binding ReviewHint}" accessible-name="Personal review guidance" />
           </Container>
           <Text text="{Binding NextPreview}" accessible-name="Partially visible next card preview" />
