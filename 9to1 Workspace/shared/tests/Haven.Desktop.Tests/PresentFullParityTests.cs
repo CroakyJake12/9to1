@@ -279,6 +279,43 @@ public sealed class PresentFullParityTests
         Assert.NotNull(shape.VectorShape);
     }
 
+
+    [AvaloniaFact]
+    public void Image_element_renders_asset_image_when_source_resolves()
+    {
+        var scene = new PresentHavenScene();
+        var document = TwoSlideDeck();
+        var editor = new PresentEditor(document);
+        editor.AddImage(document.Slides[0].Id, "asset-diagram", "Diagram");
+        scene.SetDocument(document, 0, 1, 0);
+        scene.SetWorkspaceDocument(document, 0);
+        scene.SetPhase2Document(document, 0, [], true, true);
+        scene.SlideCanvas.AssetImageSource = (_, element) =>
+            element.AssetId == "asset-diagram" ? "asset://diagram.png" : null;
+        var host = new HavenSceneControl { Root = scene.Root };
+        var window = new Window { Width = 1400, Height = 900, Content = host };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            var commands = new HavenSceneRenderer().Render(scene.Root);
+            Assert.Contains(commands, command => command is HavenImageCommand);
+            // Unresolved media keeps a labelled placeholder with its alt text.
+            scene.SlideCanvas.AssetImageSource = null;
+            editor.AddMedia(document.Slides[0].Id, "asset-clip", "video/mp4", "Demo clip");
+            scene.SetWorkspaceSelection(document, 0, []);
+            window.UpdateLayout();
+            var texts = new HavenSceneRenderer().Render(scene.Root).OfType<HavenTextCommand>()
+                .Select(command => command.Layout.Text).ToArray();
+            Assert.Contains("Demo clip", texts);
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+        }
+    }
+
     private static void Invoke(HavenButton button)
     {
         var input = new HavenKeyInput(HavenKey.Enter, HavenKeyModifiers.None);

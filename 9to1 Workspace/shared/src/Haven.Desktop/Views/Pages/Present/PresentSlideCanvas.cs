@@ -22,6 +22,9 @@ internal sealed partial class PresentSlideCanvas : HavenElement, IHavenDrawComma
     internal HavenRect PaperBounds => SlideRectLocal();
     // Prepared resource lookup only. Home/Rnote rendering and all ownership checks happen before paint.
     internal Func<PresentDocument, PresentElement, string?>? SharedObjectImageSource { get; set; }
+    /// <summary>Resolves an image/poster asset reference to a renderable source
+    /// (host-owned Files/package assets). Null keeps the labelled placeholder.</summary>
+    internal Func<PresentDocument, PresentElement, string?>? AssetImageSource { get; set; }
     public double ViewScale
     {
         get => _viewScale;
@@ -298,9 +301,22 @@ internal sealed partial class PresentSlideCanvas : HavenElement, IHavenDrawComma
                 DrawChart(context, element.ReadChart(), rect, opacity * element.Opacity);
                 break;
             case PresentElementKind.Image:
-                context.Add(new HavenFillRoundedRectCommand(rect, new HavenTokenBrush("SurfaceRaised"), 6, opacity * element.Opacity));
-                context.Add(new HavenTextCommand(rect, new HavenTextLayout(string.IsNullOrWhiteSpace(element.AlternativeText) ? "Image" : element.AlternativeText, "Segoe UI", 14, 600, rect.Width, true), new HavenTokenBrush("TextSecondary"), opacity));
+            {
+                var imageSource = _document is not null ? AssetImageSource?.Invoke(_document, element) : null;
+                if (!string.IsNullOrWhiteSpace(imageSource))
+                {
+                    context.Add(new HavenImageCommand(rect, new HavenImage(imageSource), HavenImageLayout.Contain, opacity * element.Opacity));
+                }
+                else
+                {
+                    context.Add(new HavenFillRoundedRectCommand(rect, new HavenTokenBrush("SurfaceRaised"), 6, opacity * element.Opacity));
+                    var label = string.IsNullOrWhiteSpace(element.AlternativeText)
+                        ? (string.IsNullOrWhiteSpace(element.AssetId) ? "Image" : "Image unavailable")
+                        : element.AlternativeText;
+                    context.Add(new HavenTextCommand(rect, new HavenTextLayout(label, "Montserrat", 14, 600, rect.Width, true), new HavenTokenBrush("TextSecondary"), opacity));
+                }
                 break;
+            }
             case PresentElementKind.GenUi:
                 context.Add(new HavenFillRoundedRectCommand(rect, new HavenTokenBrush("SurfaceRaised"), 8, opacity * element.Opacity)); context.Add(new HavenStrokeRoundedRectCommand(rect, new HavenPen(new HavenTokenBrush("Accent"), 1.5), 8, opacity));
                 context.Add(new HavenTextCommand(rect, new HavenTextLayout("GenUI · " + (string.IsNullOrWhiteSpace(element.AlternativeText) ? "interactive object" : element.AlternativeText), "Segoe UI", 13, 600, rect.Width, true), new HavenTokenBrush("TextPrimary"), opacity));
@@ -314,8 +330,20 @@ internal sealed partial class PresentSlideCanvas : HavenElement, IHavenDrawComma
                         new HavenTokenBrush("TextSecondary"), opacity * element.Opacity));
                 break;
             case PresentElementKind.Media:
-                context.Add(new HavenFillRoundedRectCommand(rect, new HavenTokenBrush("SurfaceRaised"), 8, opacity * element.Opacity)); context.Add(new HavenTextCommand(rect, new HavenTextLayout("Media", "Segoe UI", 14, 600, rect.Width, true), new HavenTokenBrush("TextSecondary"), opacity));
+            {
+                var poster = _document is not null ? AssetImageSource?.Invoke(_document, element) : null;
+                if (!string.IsNullOrWhiteSpace(poster))
+                {
+                    context.Add(new HavenImageCommand(rect, new HavenImage(poster), HavenImageLayout.Contain, opacity * element.Opacity));
+                }
+                else
+                {
+                    context.Add(new HavenFillRoundedRectCommand(rect, new HavenTokenBrush("SurfaceRaised"), 8, opacity * element.Opacity));
+                    var label = string.IsNullOrWhiteSpace(element.AlternativeText) ? "Media" : element.AlternativeText;
+                    context.Add(new HavenTextCommand(rect, new HavenTextLayout(label, "Montserrat", 14, 600, rect.Width, true), new HavenTokenBrush("TextSecondary"), opacity));
+                }
                 break;
+            }
         }
         if (Math.Abs(rotation) > .001) context.Add(new HavenPopTransformCommand(rect));
     }
