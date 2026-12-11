@@ -1,0 +1,271 @@
+using Avalonia.Headless.XUnit;
+using Haven.Application;
+using Haven.Core;
+using Haven.Desktop.Events;
+using Haven.Desktop.Views.Pages.Data;
+using Haven.UI;
+using Haven.UI.Components;
+using HavenButton = Haven.UI.Components.Button;
+using HavenText = Haven.UI.Components.Text;
+
+namespace Haven.Desktop.Tests;
+
+/// <summary>
+/// V8 Atlas chrome (s5.B.d.i–iv): menu row, trailing toolbar group, anchored
+/// formula editor with commit/cancel and function help, named ranges, and the
+/// exact-action AI review. Interactions use the retained Haven buttons/inputs
+/// through their ordinary KeyDown activation, as in DataChartInsertionTests.
+/// </summary>
+public sealed class DataAtlasChromeTests
+{
+    [AvaloniaFact]
+    public void Atlas_toolbar_and_menubar_groups_are_present_with_real_dispatch_targets()
+    {
+        var workbook = CreateWorkbook();
+        using var page = CreatePage(workbook, out _);
+        page.InitializeAsync(TestContext.Current.CancellationToken).GetAwaiter().GetResult();
+
+        var menuLabels = page.Route.MenuBar.Children.OfType<HavenButton>().Select(button => button.Content?.ToString()).ToArray();
+        Assert.Equal(new[] { "File", "Edit", "Insert", "Format", "Data", "Tools", "View", "Help" }, menuLabels);
+
+        var toolbarNames = page.Route.WorkbookToolbar.Children.Select(element => element.Name).ToArray();
+        Assert.Contains("Data.Grid.Undo", toolbarNames);
+        Assert.Contains("Data.Grid.Redo", toolbarNames);
+        Assert.Contains("Data.Chart.Create", toolbarNames);
+        Assert.Contains("Data.Toolbar.Functions", toolbarNames);
+        Assert.Contains("Data.Toolbar.Filter", toolbarNames);
+        Assert.Contains("Data.Toolbar.Sql", toolbarNames);
+        Assert.Contains("Data.Toolbar.ReviewAi", toolbarNames);
+
+        Assert.Contains(page.SceneRoot.DescendantsAndSelf(), element => element.Name == "Data.Format.Italic");
+        Assert.Contains(page.SceneRoot.DescendantsAndSelf(), element => element.Name == "Data.Format.Left");
+        Assert.Contains(page.SceneRoot.DescendantsAndSelf(), element => element.Name == "Data.Format.FontSize");
+        Assert.Contains(page.SceneRoot.DescendantsAndSelf(), element => element.Name == "Data.Workbook.Share");
+    }
+
+    [AvaloniaFact]
+    public async Task File_menu_save_item_dispatches_a_real_save()
+    {
+        var workbook = CreateWorkbook();
+        using var page = CreatePage(workbook, out var repository);
+        await page.InitializeAsync(TestContext.Current.CancellationToken);
+        page.Route.CellValueInput.Text = "edited in menu test";
+        Assert.True(page.IsDirty);
+
+        Activate(page, "Data.Menu.File");
+        var saveItem = Assert.Single(page.SceneRoot.DescendantsAndSelf().OfType<HavenButton>(),
+            button => button.Content?.ToString() == "Save workbook");
+        PressEnter(saveItem);
+        await WaitUntilAsync(() => !page.IsDirty);
+
+        Assert.Equal(1, repository.SaveCalls);
+        Assert.Equal("edited in menu test", repository.LastSaved?.Sheets[0].GetCell(0, 0)?.Value);
+    }
+
+    [AvaloniaFact]
+    public async Task Formula_editor_commit_applies_to_pinned_cell_and_cancel_leaves_it_unchanged()
+    {
+        var workbook = CreateWorkbook();
+        using var page = CreatePage(workbook, out _);
+        await page.InitializeAsync(TestContext.Current.CancellationToken);
+        var surface = Grid(page);
+        var sheet = workbook.Sheets[0];
+
+        surface.SelectCell(1, 1);
+        Activate(page, "Data.Toolbar.Functions");
+        Assert.Equal(HavenVisibility.Visible, Element<Container>(page, "Data.FormulaEditor").GetValue(HavenProperties.Visibility));
+        Assert.Equal("B2", Element<HavenText>(page, "Data.FormulaEditor.Target").Content);
+
+        Field(page, "Data.FormulaEditor.Input").Text = "=SUM(A1:A2)";
+        var help = Element<HavenText>(page, "Data.FormulaEditor.Help").Content;
+        Assert.Contains("SUM", help, StringComparison.Ordinal);
+        Assert.Contains("Tab to complete", help, StringComparison.Ordinal);
+        Assert.Contains("A1:A2", help, StringComparison.Ordinal);
+
+        Activate(page, "Data.FormulaEditor.Commit");
+        Assert.Equal("=SUM(A1:A2)", sheet.GetCell(1, 1)?.Formula);
+        Assert.Equal("5", sheet.GetCell(1, 1)?.Value);
+        Assert.Equal(HavenVisibility.Collapsed, Element<Container>(page, "Data.FormulaEditor").GetValue(HavenProperties.Visibility));
+
+        surface = Grid(page);
+        surface.SelectCell(0, 1);
+        Activate(page, "Data.Toolbar.Functions");
+        Activate(page, "Data.FormulaEditor.Insert.SUM");
+        Assert.StartsWith("=SUM(", Field(page, "Data.FormulaEditor.Input").Text, StringComparison.Ordinal);
+        Field(page, "Data.FormulaEditor.Input").Text = "=SUM(A1:A9)";
+        Activate(page, "Data.FormulaEditor.Cancel");
+        Assert.Equal(string.Empty, sheet.GetCell(0, 1)?.Formula ?? string.Empty);
+        Assert.Equal(HavenVisibility.Collapsed, Element<Container>(page, "Data.FormulaEditor").GetValue(HavenProperties.Visibility));
+    }
+
+    [AvaloniaFact]
+    public async Task Named_ranges_create_navigate_and_delete_round_trip_through_undo()
+    {
+        var workbook = CreateWorkbook();
+        using var page = CreatePage(workbook, out _);
+        await page.InitializeAsync(TestContext.Current.CancellationToken);
+        var surface = Grid(page);
+
+        surface.SelectRange(0, 0, 1, 0);
+        Field(page, "Data.NamedRanges.Name").Text = "Inputs";
+        Activate(page, "Data.NamedRanges.Create");
+        var range = Assert.Single(page.Workbook!.NamedRanges);
+        Assert.Equal("Inputs", range.Name);
+        Assert.Equal("'Sheet 1'!$A$1:$A$2", range.RefersTo);
+
+        surface = Grid(page);
+        surface.SelectCell(4, 3);
+        Activate(page, "Data.NamedRanges.Open.Inputs");
+        var selection = Grid(page).Selection;
+        Assert.Equal(0, selection.StartRow);
+        Assert.Equal(1, selection.EndRow);
+        Assert.Equal(0, selection.StartColumn);
+        Assert.Equal(0, selection.EndColumn);
+
+        Activate(page, "Data.NamedRanges.Delete.Inputs");
+        Assert.Empty(page.Workbook!.NamedRanges);
+
+        Activate(page, "Data.Grid.Undo");
+        Assert.Single(page.Workbook!.NamedRanges);
+    }
+
+    [AvaloniaFact]
+    public async Task Ai_review_reject_leaves_data_and_approve_then_execute_applies_exactly()
+    {
+        var workbook = CreateWorkbook();
+        using var page = CreatePage(workbook, out _);
+        await page.InitializeAsync(TestContext.Current.CancellationToken);
+        var sheet = workbook.Sheets[0];
+        Assert.Equal("old", sheet.GetCell(2, 0)?.Value);
+
+        Grid(page).SelectCell(2, 0);
+        Activate(page, "Data.Toolbar.ReviewAi");
+        Assert.Equal(HavenVisibility.Visible, Element<Container>(page, "Data.AiReview").GetValue(HavenProperties.Visibility));
+        Assert.Contains("Sheet 1!A3 = old", Element<HavenText>(page, "Data.AiReview.Diff").Content, StringComparison.Ordinal);
+        Assert.Contains("Write access", Element<HavenText>(page, "Data.AiReview.Target").Content, StringComparison.Ordinal);
+
+        Field(page, "Data.AiReview.ProposedValue").Text = "new";
+        Assert.Contains("Sheet 1!A3 = new", Element<HavenText>(page, "Data.AiReview.Diff").Content, StringComparison.Ordinal);
+        Assert.Equal("Approve 1-cell update", Command(page, "Data.AiReview.Approve").Content?.ToString());
+
+        Activate(page, "Data.AiReview.Reject");
+        Assert.Equal("old", sheet.GetCell(2, 0)?.Value);
+        Assert.Equal(HavenVisibility.Collapsed, Element<Container>(page, "Data.AiReview").GetValue(HavenProperties.Visibility));
+
+        Grid(page).SelectCell(2, 0);
+        Activate(page, "Data.Toolbar.ReviewAi");
+        Field(page, "Data.AiReview.ProposedValue").Text = "new";
+        Activate(page, "Data.AiReview.Approve");
+        Assert.Equal("old", sheet.GetCell(2, 0)?.Value);
+        Assert.Contains("not executed", Element<HavenText>(page, "Data.AiReview.Status").Content, StringComparison.OrdinalIgnoreCase);
+        Assert.True(Command(page, "Data.AiReview.Execute").GetValue(HavenProperties.Enabled));
+
+        Activate(page, "Data.AiReview.Execute");
+        Assert.Equal("new", sheet.GetCell(2, 0)?.Value);
+        Assert.Contains("Applied 1 reviewed cell change", Element<HavenText>(page, "Data.AiReview.Status").Content, StringComparison.Ordinal);
+    }
+
+    [AvaloniaFact]
+    public void Chart_surface_reads_live_values_from_the_bound_source_range()
+    {
+        var sheet = DataSheet.Create(0, "Sales");
+        sheet.SetCell(0, 0, "Day"); sheet.SetCell(0, 1, "Revenue");
+        sheet.SetCell(1, 0, "Mon"); sheet.SetCell(1, 1, "10", kind: DataCellKind.Number);
+        sheet.SetCell(2, 0, "Tue"); sheet.SetCell(2, 1, "20", kind: DataCellKind.Number);
+        var chart = new DataChartDefinition
+        {
+            SheetId = sheet.Id, Title = "Weekly", SourceRange = new DataCellRange { StartRow = 0, EndRow = 2, StartColumn = 0, EndColumn = 1 },
+            FirstRowIsHeaders = true, CategoryColumn = 0, SeriesColumns = [1], SeriesColours = ["#3a9b76"]
+        };
+        var surface = new DataChartSurface(sheet, chart);
+        Assert.Equal(new double[] { 10, 20 }, Assert.Single(surface.SnapshotSeriesValues()));
+
+        sheet.SetCell(2, 1, "25", kind: DataCellKind.Number);
+        surface.Update(sheet, chart);
+        Assert.Equal(new double[] { 10, 25 }, Assert.Single(surface.SnapshotSeriesValues()));
+    }
+
+    private static DataWorkbook CreateWorkbook()
+    {
+        var workbook = DataWorkbook.Create("Atlas chrome");
+        var sheet = workbook.Sheets[0];
+        sheet.SetCell(0, 0, "2", kind: DataCellKind.Number);
+        sheet.SetCell(1, 0, "3", kind: DataCellKind.Number);
+        // A3 holds the text cell used by the AI-review journey.
+        sheet.SetCell(2, 0, "old", kind: DataCellKind.Text);
+        return workbook;
+    }
+
+    private static DataPage CreatePage(DataWorkbook workbook, out MemoryRepository repository)
+    {
+        repository = new MemoryRepository(workbook);
+        return new DataPage(new HavenEventBus(), repository, new UnusedFormats(), new UnusedQueries());
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> predicate)
+    {
+        var deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(3);
+        while (!predicate())
+        {
+            if (DateTimeOffset.UtcNow >= deadline) throw new TimeoutException("The Data Atlas chrome action did not complete.");
+            await Task.Delay(10);
+        }
+    }
+
+    private static T Element<T>(DataPage page, string name) where T : HavenElement =>
+        Assert.IsType<T>(Assert.Single(page.SceneRoot.DescendantsAndSelf(), element => element.Name == name));
+    private static Input Field(DataPage page, string name) => Element<Input>(page, name);
+    private static HavenButton Command(DataPage page, string name) => Element<HavenButton>(page, name);
+    private static DataSpreadsheetSurface Grid(DataPage page) => Assert.Single(page.Route.GridHost.Children.OfType<DataSpreadsheetSurface>());
+    private static void Activate(DataPage page, string name)
+    {
+        var button = Command(page, name);
+        Assert.True(button.GetValue(HavenProperties.Enabled), name + " should be enabled.");
+        PressEnter(button);
+    }
+    private static void PressEnter(HavenButton button)
+    {
+        var input = new HavenKeyInput(HavenKey.Enter, HavenKeyModifiers.None);
+        Assert.True(button.KeyDown(input)); Assert.True(button.KeyUp(input));
+    }
+
+    private sealed class MemoryRepository(params DataWorkbook[] workbooks) : IDataWorkbookRepository
+    {
+        private readonly List<DataWorkbook> _workbooks = [.. workbooks];
+        public int SaveCalls { get; private set; }
+        public DataWorkbook? LastSaved { get; private set; }
+        public Task<IReadOnlyList<DataWorkbookSummary>> ListAsync(CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            IReadOnlyList<DataWorkbookSummary> result = _workbooks.Select(workbook => new DataWorkbookSummary(workbook.Id, workbook.Title, workbook.UpdatedAt,
+                workbook.Version, workbook.Sheets.Count, workbook.Queries.Count, workbook.Recovery.RecoveredFromBackup)).ToArray();
+            return Task.FromResult(result);
+        }
+        public Task<DataWorkbook?> LoadAsync(Guid workbookId, CancellationToken cancellationToken)
+        { cancellationToken.ThrowIfCancellationRequested(); return Task.FromResult(_workbooks.FirstOrDefault(workbook => workbook.Id == workbookId)); }
+        public Task<DataSaveResult> SaveAsync(DataWorkbook workbook, string reason, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            SaveCalls++;
+            workbook.Version++;
+            LastSaved = workbook;
+            if (!_workbooks.Contains(workbook)) _workbooks.Add(workbook);
+            return Task.FromResult(new DataSaveResult(workbook.Id, workbook.Version, DateTimeOffset.UtcNow, "current.json", "previous.json"));
+        }
+        public Task DeleteAsync(Guid workbookId, CancellationToken cancellationToken)
+        { cancellationToken.ThrowIfCancellationRequested(); _workbooks.RemoveAll(workbook => workbook.Id == workbookId); return Task.CompletedTask; }
+    }
+
+    private sealed class UnusedFormats : IDataWorkbookFormatService
+    {
+        public IReadOnlyList<string> ImportExtensions { get; } = [];
+        public IReadOnlyList<string> ExportExtensions { get; } = [];
+        public Task<DataWorkbook> ImportAsync(string sourcePath, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<string> ExportAsync(DataWorkbook workbook, string destinationPath, CancellationToken cancellationToken) => throw new NotSupportedException();
+    }
+
+    private sealed class UnusedQueries : IDataWorkbookQueryService
+    {
+        public Task<DataQueryResult> ExecuteReadOnlyAsync(DataWorkbook workbook, string sql, int maxRows, CancellationToken cancellationToken) => throw new NotSupportedException();
+    }
+}

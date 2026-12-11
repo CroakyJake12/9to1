@@ -7,8 +7,18 @@
   <ItemGroup>
     <ProjectReference Include="../../shared/src/Haven.Desktop/Haven.Desktop.csproj" />
     <ProjectReference Include="../../shared/src/Haven.Infrastructure/Haven.Infrastructure.csproj" />
-    <PackageReference Include="Avalonia" /><PackageReference Include="Avalonia.Desktop" />
-    <PackageReference Include="Avalonia.Themes.Fluent" />
+    <!-- Use the approved vendor Avalonia fork consistently, mirroring
+         Haven.Desktop: mixing NuGet Avalonia 12.0.1 binaries with the fork
+         built into Haven.Desktop loaded mismatched Avalonia.Controls at
+         runtime (ToolTip.SetConfigurePopup missing) and the standalone
+         host could not open. -->
+    <ProjectReference Include="../../../framework/CUI/vendor/Avalonia/src/Avalonia.Desktop/Avalonia.Desktop.csproj" />
+    <ProjectReference Include="../../../framework/CUI/vendor/Avalonia/src/Avalonia.X11/Avalonia.X11.csproj" />
+    <ProjectReference Include="../../../framework/CUI/vendor/Avalonia/src/Avalonia.Base/Avalonia.Base.csproj" />
+    <ProjectReference Include="../../../framework/CUI/vendor/Avalonia/src/Avalonia.Controls/Avalonia.Controls.csproj" />
+    <ProjectReference Include="../../../framework/CUI/vendor/Avalonia/src/Skia/Avalonia.Skia/Avalonia.Skia.csproj" />
+    <ProjectReference Include="../../../framework/CUI/vendor/Avalonia/src/Avalonia.Themes.Fluent/Avalonia.Themes.Fluent.csproj" />
+    <PackageReference Include="Avalonia" ExcludeAssets="all" />
     <Compile Remove="Tests/**/*.cs" />
   </ItemGroup>
 </Project>

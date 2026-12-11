@@ -21,10 +21,15 @@ public sealed partial class DataPage
             formatToolbar.Add(RecoveredButton("Data.Validation.WholeNumber", "Whole #", ApplyWholeNumberValidation));
             formatToolbar.Add(RecoveredButton("Data.Validation.Clear", "Clear validation", ClearValidation));
             formatToolbar.Add(RecoveredButton("Data.Format.Bold", "Bold", () => ApplySelectionFormat(DataCellFormatMetadata.FontWeight, "700", "Applied bold formatting.")));
+            formatToolbar.Add(RecoveredButton("Data.Format.Italic", "Italic", () => ApplySelectionFormat(DataCellFormatMetadata.Italic, "true", "Applied italic formatting.")));
             formatToolbar.Add(RecoveredButton("Data.Format.Underline", "Underline", () => ApplySelectionFormat(DataCellFormatMetadata.Underline, "true", "Applied underline formatting.")));
             formatToolbar.Add(RecoveredButton("Data.Format.Fill", "Fill", () => ApplySelectionFormat(DataCellFormatMetadata.Fill, "AccentSoft", "Applied cell fill.")));
             formatToolbar.Add(RecoveredButton("Data.Format.Border", "Border", () => ApplySelectionFormat(DataCellFormatMetadata.Border, "Accent", "Applied cell border.")));
+            formatToolbar.Add(RecoveredButton("Data.Format.Left", "Align left", () => ApplySelectionFormat(DataCellFormatMetadata.HorizontalAlignment, "left", "Left-aligned selected cells.")));
             formatToolbar.Add(RecoveredButton("Data.Format.Center", "Center", () => ApplySelectionFormat(DataCellFormatMetadata.HorizontalAlignment, "center", "Centered selected cells.")));
+            var fontSize = RecoveredButton("Data.Format.FontSize", "11", CycleFontSize);
+            fontSize.Accessibility.AccessibleName = "Cell font size (cycles 11, 12, 14, 16)";
+            formatToolbar.Add(fontSize);
             formatToolbar.Add(RecoveredButton("Data.Format.Decimal", "0.00", () => ApplySelectionFormat(DataCellFormatMetadata.NumberFormat, "0.00", "Applied decimal number format.")));
             formatToolbar.Add(RecoveredButton("Data.Format.Percent", "%", () => ApplySelectionFormat(DataCellFormatMetadata.NumberFormat, "percent", "Applied percentage number format.")));
             var siblings = editor.Children.ToArray();
@@ -82,6 +87,20 @@ public sealed partial class DataPage
         if (CurrentSheet is not { } sheet || SpreadsheetSurface() is not { } surface) return; var selection = surface.Selection; if (!ValidateCommandRange(selection, "format this range")) return;
         var activity = BeginDataActivity("Format spreadsheet range", $"Formatting {Address(selection.StartRow, selection.StartColumn)}:{Address(selection.EndRow, selection.EndColumn)}.");
         CaptureSpreadsheetUndo(); DataSpreadsheetOperations.ApplyFormat(sheet, ToCoreRange(selection), new Dictionary<string, string?> { [key] = value }); MarkDirty(); RenderCurrent(); _route.SetStatus(status); CompleteDataActivity(activity, status);
+    }
+
+    // s5.B.d.i.1 toolbar font size: cycles the applied size for the selection.
+    // The surface reads format.fontSize per cell (default 12); starting at the
+    // Atlas-shown 11 matches the first-use label. Family stays the shared
+    // Montserrat interface default per AGENTS.md; cell content families are
+    // authored document data and are not overridden here.
+    private void CycleFontSize()
+    {
+        var button = _route.Root.DescendantsAndSelf().OfType<HavenButton>().FirstOrDefault(element => element.Name == "Data.Format.FontSize");
+        var current = button is not null && int.TryParse(button.Content?.ToString(), out var parsed) ? parsed : 11;
+        var next = current switch { 11 => 12, 12 => 14, 14 => 16, _ => 11 };
+        if (button is not null) button.Content = next.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        ApplySelectionFormat(DataCellFormatMetadata.FontSize, next.ToString(System.Globalization.CultureInfo.InvariantCulture), $"Applied font size {next} to the selected cells.");
     }
 
     private DataValidationResult ValidateCellValue(DataSheet sheet, int row, int column, string value) => Workbook is null ? DataValidationResult.Valid : DataSpreadsheetOperations.ValidateValue(Workbook.Validations, sheet.Id, row, column, value);

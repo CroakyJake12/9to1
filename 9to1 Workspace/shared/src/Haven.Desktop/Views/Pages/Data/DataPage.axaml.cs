@@ -48,7 +48,8 @@ public sealed partial class DataPage : UserControl, IDisposable
         _activities = activities ?? new GenUiLiveActivityTracker();
         _genUiInstances = genUiInstances ?? new GenUiInstanceStore();
         InitializeComponent();
-        _route = new DataHavenScene(); InitializeSharedInkMount(sharedInkEngine); _ = VisualQueryGraph; _ = SpreadsheetChrome; InitializeSpreadsheetEditingTools(); InitializeRecoveredDataUi();
+        _route = new DataHavenScene(); InitializeSharedInkMount(sharedInkEngine); _ = VisualQueryGraph; _ = SpreadsheetChrome; InitializeSpreadsheetEditingTools(); InitializeRecoveredDataUi(); InitializeAtlasChrome();
+        _route.ShareRequested += OnShareRequested;
         _route.PreviousWorkbookRequested += OnPreviousWorkbookRequested; _route.NextWorkbookRequested += OnNextWorkbookRequested; _route.NewWorkbookRequested += OnNewWorkbookRequested; _route.SaveRequested += OnSaveRequested; _route.ImportRequested += OnImportRequested; _route.ExportRequested += OnExportRequested;
         _route.AddSheetRequested += OnAddSheetRequested; _route.DeleteSheetRequested += OnDeleteSheetRequested; _route.AddQueryRequested += OnAddQueryRequested; _route.DeleteQueryRequested += OnDeleteQueryRequested; _route.BuildSqlRequested += OnBuildSqlRequested; _route.RunQueryRequested += OnRunQueryRequested;
         _route.AddShapeRequested += OnAddShapeRequested; _route.PreviousDrawingRequested += OnPreviousDrawingRequested; _route.NextDrawingRequested += OnNextDrawingRequested; _route.RotateDrawingRequested += OnRotateDrawingRequested; _route.DeleteDrawingRequested += OnDeleteDrawingRequested;
@@ -71,8 +72,11 @@ public sealed partial class DataPage : UserControl, IDisposable
             await RefreshWorkbooksAsync(cancellationToken);
             if (_workbooks.Count == 0)
             {
-                Workbook = null;
-                _route.SetLandingState(true);
+                // First use (assignment: create workbook automatically): a clean
+                // profile opens straight into a new Untitled workbook instead of
+                // a landing dead end. The landing card remains only as the
+                // collapsed host for the retained standalone entry point.
+                await CreateWorkbookAsync(cancellationToken);
             }
             else
             {
@@ -154,6 +158,23 @@ public sealed partial class DataPage : UserControl, IDisposable
     private async void OnNextWorkbookRequested(object? sender, EventArgs e) => await RunBusyAsync(() => MoveWorkbookAsync(1), "open the next workbook");
     private async void OnNewWorkbookRequested(object? sender, EventArgs e) => await RunBusyAsync(() => CreateWorkbookAsync(CancellationToken.None), "create a workbook");
     private async void OnSaveRequested(object? sender, EventArgs e) => await SaveAsync();
+    private async void OnShareRequested(object? sender, EventArgs e)
+    {
+        // s5.B.d.i.1 header Share: Data has no sharing service in this route, so
+        // Share copies an exact workbook reference (title, sheet, active cell,
+        // version) to the clipboard rather than simulating a sent share.
+        if (Workbook is null || CurrentSheet is null) { _route.SetStatus("Open a workbook before sharing its reference."); return; }
+        var address = Address(_selectedRow, _selectedColumn);
+        var reference = $"{Workbook.Title} · {CurrentSheet.Name}!{address} · v{Workbook.Version}";
+        try
+        {
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard is null) { _route.SetStatus($"Share reference: {reference} (clipboard unavailable on this surface)."); return; }
+            await clipboard.SetTextAsync(reference);
+            _route.SetStatus($"Copied workbook reference: {reference}");
+        }
+        catch (Exception ex) { _route.SetStatus("Couldn’t copy the workbook reference: " + ex.Message); }
+    }
     private async void OnImportRequested(object? sender, EventArgs e) => await RunBusyAsync(PickImportAsync, "import an XLSX workbook");
     private async void OnExportRequested(object? sender, EventArgs e) => await RunBusyAsync(PickExportAsync, "export this workbook");
     private void OnAddSheetRequested(object? sender, EventArgs e) => AddSheet();
@@ -235,7 +256,7 @@ public sealed partial class DataPage : UserControl, IDisposable
     }
 
     private void MarkDirty() { if (Workbook is null) return; ++_sharedInkEditGeneration; Workbook.UpdatedAt = DateTimeOffset.UtcNow; _dirty = true; _route.SetStatus("Unsaved changes · autosave is on"); _route.SetSavingState("Unsaved changes"); }
-    private void RenderCurrent() { if (Workbook is null) return; Workbook.Normalize(); _sheetIndex = Math.Clamp(_sheetIndex, 0, Workbook.Sheets.Count - 1); _queryIndex = Math.Clamp(_queryIndex, 0, Workbook.Queries.Count - 1); var sheet = CurrentSheet; if (sheet is not null) _drawingIndex = Math.Clamp(_drawingIndex, 0, Math.Max(0, sheet.Drawings.Count - 1)); _route.SetWorkbook(Workbook, _workbookIndex, _workbooks.Count, _sheetIndex, _queryIndex, _selectedRow, _selectedColumn, _rowOffset, _columnOffset, _lastQueryResult); if (sheet is not null) _route.SetDrawingState(sheet, _drawingIndex); RenderFormulaState(); SyncSpreadsheetEditingUi(); SyncRecoveredDataUi(); RefreshSharedInkMount(); }
+    private void RenderCurrent() { if (Workbook is null) return; Workbook.Normalize(); _sheetIndex = Math.Clamp(_sheetIndex, 0, Workbook.Sheets.Count - 1); _queryIndex = Math.Clamp(_queryIndex, 0, Workbook.Queries.Count - 1); var sheet = CurrentSheet; if (sheet is not null) _drawingIndex = Math.Clamp(_drawingIndex, 0, Math.Max(0, sheet.Drawings.Count - 1)); _route.SetWorkbook(Workbook, _workbookIndex, _workbooks.Count, _sheetIndex, _queryIndex, _selectedRow, _selectedColumn, _rowOffset, _columnOffset, _lastQueryResult); if (sheet is not null) _route.SetDrawingState(sheet, _drawingIndex); RenderFormulaState(); SyncSpreadsheetEditingUi(); SyncRecoveredDataUi(); SyncAtlasChromeUi(); RefreshSharedInkMount(); }
     private void ResetViewState() { _sheetIndex = _queryIndex = _selectedRow = _selectedColumn = _drawingIndex = _rowOffset = _columnOffset = 0; _lastQueryResult = null; ResetSpreadsheetHistory(); }
     private void ResetGridState() { _selectedRow = _selectedColumn = _drawingIndex = _rowOffset = _columnOffset = 0; }
     private async Task RefreshWorkbooksAsync(CancellationToken cancellationToken) => _workbooks = await _repository.ListAsync(cancellationToken);
@@ -248,6 +269,7 @@ public sealed partial class DataPage : UserControl, IDisposable
     public void Dispose()
     {
         if (_disposed) return; if (_browseCanAdmit is not null) { _route.LandingNewWorkbookButton.Invoked -= OnNewWorkbookRequested; _route.LandingImportButton.Invoked -= OnImportRequested; } CloseRecordViewSynchronously(); DemandQueryResultsSettledBeforeDispose(); DemandSharedInkSettledBeforeDispose(); DisposeSharedInkMount(); _disposed = true; _autosaveTimer.Stop(); _autosaveTimer.Tick -= OnAutosaveTick; Loaded -= OnLoaded; DetachedFromVisualTree -= OnDetachedFromVisualTree;
+        _route.ShareRequested -= OnShareRequested; DisposeAtlasChrome();
         _route.PreviousWorkbookRequested -= OnPreviousWorkbookRequested; _route.NextWorkbookRequested -= OnNextWorkbookRequested; _route.NewWorkbookRequested -= OnNewWorkbookRequested; _route.SaveRequested -= OnSaveRequested; _route.ImportRequested -= OnImportRequested; _route.ExportRequested -= OnExportRequested;
         _route.AddSheetRequested -= OnAddSheetRequested; _route.DeleteSheetRequested -= OnDeleteSheetRequested; _route.AddQueryRequested -= OnAddQueryRequested; _route.DeleteQueryRequested -= OnDeleteQueryRequested; _route.BuildSqlRequested -= OnBuildSqlRequested; _route.RunQueryRequested -= OnRunQueryRequested;
         _route.AddShapeRequested -= OnAddShapeRequested; _route.PreviousDrawingRequested -= OnPreviousDrawingRequested; _route.NextDrawingRequested -= OnNextDrawingRequested; _route.RotateDrawingRequested -= OnRotateDrawingRequested; _route.DeleteDrawingRequested -= OnDeleteDrawingRequested;
