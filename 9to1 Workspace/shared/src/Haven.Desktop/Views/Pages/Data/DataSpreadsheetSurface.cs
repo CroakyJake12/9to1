@@ -25,7 +25,8 @@ internal sealed partial class DataSpreadsheetSurface : HavenElement, IHavenDrawC
         SetValue(HavenProperties.Background, "SurfaceRaised"); SetValue(HavenProperties.Clip, true); SetValue(HavenProperties.MinHeight, HavenLength.Px(520)); SetValue(HavenProperties.Width, HavenLength.Percent(100)); SetValue(HavenProperties.Height, HavenLength.Percent(100));
     }
 
-    public event Action<int, int>? SelectionChanged; public event Action<int, int, string>? CellCommitted; public event Action? ViewportChanged; public event Action? UndoRequested; public event Action? RedoRequested;
+    public event Action<int, int>? SelectionChanged; public event Action<DataSpreadsheetRange, DataSpreadsheetRange>? SelectionRangeChanged; public event Action<int, int, string>? CellCommitted; public event Action? ViewportChanged; public event Action? UndoRequested; public event Action? RedoRequested;
+    private DataSpreadsheetRange _lastNotifiedSelection = new(0, 0, 0, 0);
     public double OffsetX { get; private set; } public double OffsetY { get; private set; } public double Zoom { get; private set; } = 1; public int ActiveRow => _activeRow; public int ActiveColumn => _activeColumn; public int RealizedCellCount { get; private set; }
     public double RowHeight => BaseRowHeight * Zoom; public double ColumnWidth => BaseColumnWidth * Zoom;
     public int FirstVisibleRow => FirstScrollableRow(); public int FirstVisibleColumn => FirstScrollableColumn();
@@ -130,7 +131,7 @@ internal sealed partial class DataSpreadsheetSurface : HavenElement, IHavenDrawC
     private bool TryCellAt(HavenPoint local, out int row, out int column) { row = column = 0; if (local.X < HeaderWidth || local.Y < HeaderHeight || local.X > Bounds.Width || local.Y > Bounds.Height) return false; return TryColumnAtScreenX(local.X, out column) && TryRowAtScreenY(local.Y, out row); }
     private void EnsureActiveVisible() => EnsureActiveVisibleAdvanced();
     private void ClampOffsets() { OffsetX = Math.Clamp(OffsetX, 0, MaxOffsetX()); OffsetY = Math.Clamp(OffsetY, 0, MaxOffsetY()); } private double MaxOffsetX() => AdvancedMaxOffsetX(); private double MaxOffsetY() => AdvancedMaxOffsetY();
-    private void UpdateSemanticState() { Name = $"Data.Cell.{ActiveAddress}.Spreadsheet"; var range = Selection; Accessibility.Selected = true; Accessibility.Description = range.RowCount == 1 && range.ColumnCount == 1 ? $"Selected cell {ActiveAddress}. Type to edit or paste tab-separated data." : $"Selected range {ColumnName(range.StartColumn)}{range.StartRow + 1}:{ColumnName(range.EndColumn)}{range.EndRow + 1}."; }
+    private void UpdateSemanticState() { Name = $"Data.Cell.{ActiveAddress}.Spreadsheet"; var range = Selection; Accessibility.Selected = true; Accessibility.Description = range.RowCount == 1 && range.ColumnCount == 1 ? $"Selected cell {ActiveAddress}. Type to edit or paste tab-separated data." : $"Selected range {ColumnName(range.StartColumn)}{range.StartRow + 1}:{ColumnName(range.EndColumn)}{range.EndRow + 1}."; if (range != _lastNotifiedSelection) { var previous = _lastNotifiedSelection; _lastNotifiedSelection = range; SelectionRangeChanged?.Invoke(previous, range); } }
     private static void DrawText(HavenDrawingContext context, string text, HavenRect rect, double size, int weight, string token, double opacity) { context.Add(new HavenTextCommand(rect, new HavenTextLayout(text, "Montserrat", size, weight, Math.Max(8, rect.Width)), new HavenTokenBrush(token), opacity)); }
     private static string ColumnName(int column) { var value = column + 1; var result = string.Empty; while (value > 0) { value--; result = (char)('A' + value % 26) + result; value /= 26; } return result; }
 }

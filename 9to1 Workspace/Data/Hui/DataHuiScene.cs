@@ -87,7 +87,7 @@ public sealed class DataHuiScene
             Name = "Data.Hui.Root",
             Layout = HavenLayout.Grid,
             Columns = "1fr",
-            Rows = "Auto Auto 1fr Auto",
+            Rows = "Auto Auto Auto 1fr Auto",
         };
         Root.SetValue(HavenProperties.Width, HavenLength.Percent(100));
         Root.SetValue(HavenProperties.Height, HavenLength.Percent(100));
@@ -126,6 +126,15 @@ public sealed class DataHuiScene
         toolbar.Add(NextColumnsButton);
         Root.Add(toolbar);
 
+        var formulaBar = new Container { Name = "Data.Hui.FormulaBar", Layout = HavenLayout.Horizontal };
+        formulaBar.SetValue(HavenProperties.Row, 2);
+        formulaBar.SetValue(HavenProperties.Gap, HavenLength.Px(8));
+        FormulaAddressText = new HuiText(string.Empty) { Name = "Data.Hui.Formula.Address", Level = TextLevel.Caption };
+        FormulaValueText = new HuiText(string.Empty) { Name = "Data.Hui.Formula.Value", Level = TextLevel.Caption };
+        formulaBar.Add(FormulaAddressText);
+        formulaBar.Add(FormulaValueText);
+        Root.Add(formulaBar);
+
         Grid = new Container
         {
             Name = "Data.Hui.Grid",
@@ -133,7 +142,7 @@ public sealed class DataHuiScene
             Columns = string.Join(' ', Enumerable.Repeat("1fr", DataGridSession.VisibleColumns)),
             Rows = string.Join(' ', Enumerable.Repeat("1fr", DataGridSession.VisibleRows)),
         };
-        Grid.SetValue(HavenProperties.Row, 2);
+        Grid.SetValue(HavenProperties.Row, 3);
         Grid.SetValue(HavenProperties.Gap, HavenLength.Px(3));
         Grid.SetValue(HavenProperties.Overflow, HavenOverflow.Clip);
 
@@ -166,7 +175,7 @@ public sealed class DataHuiScene
             Name = "Data.Hui.Status",
             Level = TextLevel.Caption,
         };
-        StatusText.SetValue(HavenProperties.Row, 3);
+        StatusText.SetValue(HavenProperties.Row, 4);
         StatusText.SetValue(HavenProperties.Foreground, "TextSecondary");
         Root.Add(StatusText);
 
@@ -184,6 +193,8 @@ public sealed class DataHuiScene
     public HuiButton PreviousColumnsButton { get; }
     public HuiButton NextColumnsButton { get; }
     public HuiText StatusText { get; }
+    public HuiText FormulaAddressText { get; }
+    public HuiText FormulaValueText { get; }
     public int SelectedRow => _selectedRow;
     public int SelectedColumn => _selectedColumn;
 
@@ -294,6 +305,12 @@ public sealed class DataHuiScene
         var lastColumn = ColumnName(_columnStart + DataGridSession.VisibleColumns - 1);
         var selectedCell = $"{ColumnName(_columnStart + _selectedColumn)}{_rowStart + _selectedRow + 1}";
         StatusText.Content = $"{_activeSheetName} · {DataGridSession.VisibleRows} rows × {DataGridSession.VisibleColumns} columns · rows {_rowStart + 1}–{_rowStart + DataGridSession.VisibleRows} · columns {firstColumn}–{lastColumn} · selected {selectedCell}";
+        // Formula-bar presentation (s5.B.d.i.2): active address at left, its value/expression beside it.
+        FormulaAddressText.Content = selectedCell;
+        FormulaAddressText.Accessibility.AccessibleName = $"Active cell {selectedCell}";
+        var selectedValue = _cells[_selectedRow, _selectedColumn].Content?.ToString() ?? string.Empty;
+        FormulaValueText.Content = selectedValue;
+        FormulaValueText.Accessibility.AccessibleName = string.IsNullOrEmpty(selectedValue) ? $"{selectedCell} is blank" : $"{selectedCell}: {selectedValue}";
     }
 
     private static string DisplayValue(string value) => string.IsNullOrEmpty(value) ? "blank" : value;

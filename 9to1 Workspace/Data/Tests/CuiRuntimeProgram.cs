@@ -60,6 +60,30 @@ await originalClose;
 try { await late; throw new InvalidOperationException("A late edit entered a closed workbook."); }
 catch (ObjectDisposedException) { }
 Assert(held.CloseCalls == 1 && held.Edits.Count == 1, "Close did not join the original operation exactly once.");
+
+var presentation = new HeldSpreadsheet();
+presentation.Release.SetResult();
+await using (var presenter = new DataCuiWorkspaceController(new(presentation), new(presentation, new UnusedDatabase()), surface))
+{
+    await presenter.OpenAsync("fixture.ods");
+    Assert(presenter.Current.SavingState == "Saved locally" && presenter.Current.WorkbookName == "fixture.ods",
+        "The workbook header did not report the saved state on open.");
+    Assert(presenter.Current.SelectionRangeText == "A1" && presenter.Current.SelectionSummaryText == "1 cell",
+        "The single-cell name box or selection summary was incorrect on open.");
+    presenter.SelectRange(1, 1, 2, 2);
+    Assert(presenter.Current.SelectionRangeText == "B2:C3" && presenter.Current.Selection.Address == "C3",
+        "Selecting a range did not keep C3 as the active cell inside B2:C3.");
+    Assert(presenter.Current.SelectionSummaryText == "4 cells",
+        "The selection summary did not count the four selected visible cells.");
+    await presenter.CommitFormulaBarAsync("9");
+    Assert(presentation.Edits.Count == 1 && presentation.Edits[^1] is { Row: 2, Column: 2 },
+        $"Committing from a range edited the wrong cell (edits: {string.Join(", ", presentation.Edits)}).");
+    Assert(presenter.Current.SavingState == "Unsaved changes",
+        $"Committing did not mark the workbook unsaved (state: {presenter.Current.SavingState}; dirty: {presenter.Current.IsDirty}).");
+    presenter.SelectCell(0, 0);
+    Assert(presenter.Current.SelectionRangeText == "A1",
+        "Selecting a single cell did not collapse the name box back to that cell.");
+}
 Console.WriteLine("Data CUI original-cell, original-sheet and close-drain controls passed (managed seams; donor/runtime/graphical acceptance unrun).");
 
 sealed class Approval : IDataWorkbookActionAuthorizer
