@@ -29,6 +29,20 @@ public sealed class AppPaths : IAppPaths
         return string.IsNullOrWhiteSpace(profile) ? Path.GetFullPath(".config") : Path.Combine(profile, ".config");
     }
 
+    /// <summary>The per-user local-data root, with the same fresh-profile fallback as
+    /// <see cref="ResolveApplicationDataDirectory"/>: .NET returns an empty
+    /// LocalApplicationData path on Unix when ~/.local/share does not exist yet.</summary>
+    public static string ResolveLocalApplicationDataDirectory()
+    {
+        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (!string.IsNullOrWhiteSpace(local)) return local;
+        var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var relative = OperatingSystem.IsWindows() ? Path.Combine("AppData", "Local")
+            : OperatingSystem.IsMacOS() ? Path.Combine("Library", "Application Support")
+            : Path.Combine(".local", "share");
+        return string.IsNullOrWhiteSpace(profile) ? Path.GetFullPath(relative) : Path.Combine(profile, relative);
+    }
+
     public AppPaths()
     {
         var custom = Environment.GetEnvironmentVariable("HAVEN_DATA_DIR");

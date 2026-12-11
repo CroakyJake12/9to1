@@ -306,7 +306,7 @@ public sealed partial class ProjectIntelligenceService(IWorkspaceToolService pro
     /// </summary>
     public async Task LaunchTerminalAsync(string root, CancellationToken cancellationToken)
     {
-        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var local = AppPaths.ResolveLocalApplicationDataDirectory();
         var terminal = Path.Combine(local, "Microsoft", "WindowsApps", "wt.exe");
         if (File.Exists(terminal))
             await processes.RunProcessAsync(new ProcessRequest(terminal, $"-d \"{root}\"", root, TimeSpan.FromSeconds(5), DetachGui: true), cancellationToken).ConfigureAwait(false);

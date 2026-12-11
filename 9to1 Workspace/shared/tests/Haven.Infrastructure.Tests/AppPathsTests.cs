@@ -16,6 +16,13 @@ public sealed class AppPathsTests
     }
 
     [Fact]
+    public void LocalApplicationDataDirectoryIsFullyQualified()
+    {
+        var resolved = AppPaths.ResolveLocalApplicationDataDirectory();
+        Assert.True(Path.IsPathFullyQualified(resolved), resolved);
+    }
+
+    [Fact]
     public void FreshProfileWithoutConfigDirectoryStillResolvesAbsolutePaths()
     {
         if (!OperatingSystem.IsLinux()) return;

@@ -39,7 +39,7 @@ public sealed class HuggingFaceModelCtlImporter : IHuggingFaceModelImporter
         actual = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR");
         if (!string.IsNullOrWhiteSpace(actual)) return Path.Combine(actual, "haven");
         if (OperatingSystem.IsLinux()) return Path.Combine(Path.GetTempPath(), "haven-" + GetUid());
-        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "haven", "runtime");
+        return Path.Combine(AppPaths.ResolveLocalApplicationDataDirectory(), "haven", "runtime");
     }
     [DllImport("libc", EntryPoint = "getuid", ExactSpelling = true)] private static extern uint GetUid();
 
