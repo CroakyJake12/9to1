@@ -39,6 +39,92 @@ public enum DeveloperAgentRole
     DelegatedSubagent
 }
 
+public enum DeveloperLoopKind
+{
+    RepeatedSemanticAction,
+    RepeatedFailedTool,
+    RepeatedReasoning,
+    NoProgressCycle,
+    OscillatingReversal
+}
+
+public enum DeveloperLoopResultClass
+{
+    Succeeded,
+    Failed,
+    Rejected,
+    VerificationFailed,
+    VerificationPassed,
+    TransientDeferred
+}
+
+public enum DeveloperLoopEscalation
+{
+    None,
+    Interrupt,
+    ContextRenewal,
+    Ejection
+}
+
+/// <summary>One bounded turn of loop evidence. All keys are hashes; never raw prompts.</summary>
+public sealed record DeveloperLoopTurnEvidence(
+    string SemanticKeySha256,
+    string ReasoningSha256,
+    DeveloperLoopResultClass ResultClass,
+    string DiagnosticSha256,
+    string ProgressSha256,
+    int TurnCount,
+    DateTimeOffset Timestamp);
+
+/// <summary>Typed loop detection report persisted as a receipt and carried in event details.</summary>
+public sealed record DeveloperLoopDetectionReport(
+    string ReportId,
+    string MissionId,
+    string TaskId,
+    DeveloperLoopKind Kind,
+    DeveloperLoopEscalation Escalation,
+    bool BudgetExhausted,
+    int TurnCount,
+    int NoProgressStreak,
+    int InterruptCount,
+    int RenewalCount,
+    string ProgressFingerprint,
+    string DiffSha256,
+    IReadOnlyList<int> EvidenceTurns,
+    IReadOnlyList<string> AttemptedStrategyKeys,
+    string AlternativeStrategy,
+    string ExpectedNextVerifiableAction,
+    DateTimeOffset DetectedAt)
+{
+    public const string CurrentSchema = "9to1.loop-detection/v1";
+    public const string DetectedEventKind = "loop_detected";
+    public const string InterruptEventKind = "loop_interrupt_issued";
+    public const string RenewedEventKind = "loop_context_renewed";
+    public const string RenewalRefusedEventKind = "loop_context_renewal_refused";
+    public const string EjectedEventKind = "loop_ejected";
+    public string Schema { get; init; } = CurrentSchema;
+}
+
+/// <summary>
+/// Retained ejection evidence. The matching blocked task snapshot establishes
+/// that ejection happened; this receipt alone is prepared evidence. Worktree,
+/// diff, history and permissions are always retained; nothing is reset.
+/// </summary>
+public sealed record DeveloperLoopEjectionReceipt(
+    string ReceiptId,
+    string MissionId,
+    string TaskId,
+    DeveloperLoopKind Kind,
+    string DiffSha256,
+    string? WorktreePath,
+    string? SuggestedAssigneeModelId,
+    int CumulativeTurnCount,
+    int InterruptCount,
+    int RenewalCount,
+    bool BudgetExhausted,
+    string ReportId,
+    DateTimeOffset EjectedAt);
+
 public enum DeveloperAdmissionResource { MemoryMiB, DiskBytes }
 public enum DeveloperMissionStopIntent { Owner, Budget }
 
@@ -157,6 +243,18 @@ public sealed record DeveloperAutonomousMissionOptions
     public int? MaxTurnsPerTask { get; init; }
     // Consecutive turns without a source change or fresh evidence remain bounded separately.
     public int MaxIdleTurns { get; init; } = 5;
+    // Permanent loop detection extends the no-progress supervisor (it does not
+    // replace it): semantic repetition, identical failures, no-progress cycles
+    // and oscillating reversals are detected against progress fingerprints
+    // (exact diff + fresh verification on that diff + milestone advancement),
+    // never against a total-turn ceiling. Transient deferrals are excluded.
+    public bool EnableLoopDetection { get; init; } = true;
+    public int LoopNoProgressTurnsBeforeInterrupt { get; init; } = 10;
+    public int LoopRepeatedActionThreshold { get; init; } = 3;
+    public int LoopOscillationReturnThreshold { get; init; } = 2;
+    public int LoopMaxInterruptsPerTask { get; init; } = 2;
+    public int LoopMaxContextRenewalsPerTask { get; init; } = 2;
+    public int LoopEvidenceWindowTurns { get; init; } = 32;
     // Null means no overall task-count limit; explicit bounded runs remain supported.
     public int? MaxTasksPerRun { get; init; }
     public int MemoryFloorMiB { get; init; } = 1100;
@@ -485,6 +583,25 @@ public sealed record DeveloperMissionTask
     // Preserve pre-existing task JSON and snapshot hashes when no marker exists.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DeveloperNoProgressReview? NoProgressReview { get; init; }
+    // Bounded loop-detection state (extension of the no-progress supervisor).
+    // Evidence/history lists are capped by the engine; counters are cumulative
+    // within the task and are never treated as a total-turn ceiling.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<DeveloperLoopTurnEvidence>? LoopEvidence { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? LoopProgressHistory { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? LastProgressFingerprint { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int LoopNoProgressStreak { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int LoopInterruptCount { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int LoopRenewalCount { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DeveloperLoopKind? LastLoopKind { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? LastLoopAt { get; init; }
     public string? ReworkId { get; init; }
     public IReadOnlyList<string> VisitedActionDigests { get; init; } = [];
     public string? Summary { get; init; }
