@@ -145,11 +145,13 @@ public static class TasksSpaceStateMachine
     public static TasksAgentJob Fail(TasksAgentJob job, string error, DateTimeOffset now)
     {
         RequireNonTerminal(job, "fail");
+        var approvals = SettlePendingApprovals(job.Approvals, "Job failed before approval was decided.", now);
         return job with
         {
             State = TasksAgentJobState.Failed,
             ProgressLabel = "Needs attention",
             Error = RequiredText(error, nameof(error), 1000),
+            Approvals = approvals,
             UpdatedAt = now,
             CompletedAt = now,
         };
@@ -158,10 +160,12 @@ public static class TasksSpaceStateMachine
     public static TasksAgentJob Cancel(TasksAgentJob job, DateTimeOffset now)
     {
         RequireNonTerminal(job, "cancel");
+        var approvals = SettlePendingApprovals(job.Approvals, "Job cancelled before approval was decided.", now);
         return job with
         {
             State = TasksAgentJobState.Cancelled,
             ProgressLabel = "Cancelled",
+            Approvals = approvals,
             UpdatedAt = now,
             CompletedAt = now,
         };
@@ -193,6 +197,18 @@ public static class TasksSpaceStateMachine
         var trimmed = value.Trim();
         if (trimmed.Length > maximumLength) throw new ArgumentException($"Value must be at most {maximumLength} characters.", parameterName);
         return trimmed;
+    }
+
+    private static TasksApproval[] SettlePendingApprovals(IReadOnlyList<TasksApproval> approvals, string reason, DateTimeOffset now)
+    {
+        return approvals.Select(item => item.State == TasksApprovalState.Pending
+            ? item with
+            {
+                State = TasksApprovalState.Expired,
+                DecidedAt = now,
+                DecisionReason = reason,
+            }
+            : item).ToArray();
     }
 
     private static void EnsureUniqueOutputs(

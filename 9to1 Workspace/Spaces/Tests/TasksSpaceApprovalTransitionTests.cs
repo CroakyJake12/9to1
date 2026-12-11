@@ -144,6 +144,126 @@ public sealed class TasksSpaceApprovalTransitionTests
             TasksSpaceStateMachine.ExpireApproval(waiting, approval.Id, reason!, Decided));
     }
 
+    [Fact]
+    public void Cancel_settles_pending_approvals_as_expired()
+    {
+        var waiting = WaitingJob();
+        var approval = Assert.Single(waiting.Approvals);
+
+        var cancelled = TasksSpaceStateMachine.Cancel(waiting, Decided);
+
+        Assert.Equal(TasksAgentJobState.Cancelled, cancelled.State);
+        Assert.Equal(Decided, cancelled.UpdatedAt);
+        Assert.Equal(Decided, cancelled.CompletedAt);
+        var actual = Assert.Single(cancelled.Approvals);
+        Assert.Equal(approval.Id, actual.Id);
+        Assert.Equal(TasksApprovalState.Expired, actual.State);
+        Assert.Equal(Decided, actual.DecidedAt);
+        Assert.Equal("Job cancelled before approval was decided.", actual.DecisionReason);
+    }
+
+    [Fact]
+    public void Fail_settles_pending_approvals_as_expired()
+    {
+        var waiting = WaitingJob();
+        var approval = Assert.Single(waiting.Approvals);
+
+        var failed = TasksSpaceStateMachine.Fail(waiting, "Something went wrong", Decided);
+
+        Assert.Equal(TasksAgentJobState.Failed, failed.State);
+        Assert.Equal(Decided, failed.UpdatedAt);
+        Assert.Equal(Decided, failed.CompletedAt);
+        var actual = Assert.Single(failed.Approvals);
+        Assert.Equal(approval.Id, actual.Id);
+        Assert.Equal(TasksApprovalState.Expired, actual.State);
+        Assert.Equal(Decided, actual.DecidedAt);
+        Assert.Equal("Job failed before approval was decided.", actual.DecisionReason);
+    }
+
+    [Fact]
+    public void Cancel_preserves_already_decided_approvals()
+    {
+        var running = new TasksAgentJob(Guid.NewGuid(), Guid.NewGuid(), "Agent", "Work",
+            TasksAgentJobState.Running, 10, "Running", [], [], Guid.NewGuid(), null,
+            Created, Created, null);
+        var pendingApproval = new TasksApproval(Guid.NewGuid(), running.Id, "files.write", "Write a file",
+            CapabilityRiskClass.Consequential, TasksApprovalState.Pending, Requested, null, null);
+        var approvedApproval = new TasksApproval(Guid.NewGuid(), running.Id, "net.access", "Network access",
+            CapabilityRiskClass.Consequential, TasksApprovalState.Approved, Requested, Requested.AddMinutes(1), "Approved by user");
+        var deniedApproval = new TasksApproval(Guid.NewGuid(), running.Id, "shell.exec", "Shell access",
+            CapabilityRiskClass.Consequential, TasksApprovalState.Denied, Requested, Requested.AddMinutes(1), "Denied by user");
+        var waiting = running with { Approvals = [pendingApproval, approvedApproval, deniedApproval], State = TasksAgentJobState.WaitingForApproval };
+
+        var cancelled = TasksSpaceStateMachine.Cancel(waiting, Decided);
+
+        Assert.Equal(TasksAgentJobState.Cancelled, cancelled.State);
+        Assert.Equal(3, cancelled.Approvals.Count);
+        var pending = cancelled.Approvals.First(a => a.Id == pendingApproval.Id);
+        Assert.Equal(TasksApprovalState.Expired, pending.State);
+        Assert.Equal(Decided, pending.DecidedAt);
+        Assert.Equal("Job cancelled before approval was decided.", pending.DecisionReason);
+        var approved = cancelled.Approvals.First(a => a.Id == approvedApproval.Id);
+        Assert.Equal(TasksApprovalState.Approved, approved.State);
+        Assert.Equal(Requested.AddMinutes(1), approved.DecidedAt);
+        Assert.Equal("Approved by user", approved.DecisionReason);
+        var denied = cancelled.Approvals.First(a => a.Id == deniedApproval.Id);
+        Assert.Equal(TasksApprovalState.Denied, denied.State);
+        Assert.Equal(Requested.AddMinutes(1), denied.DecidedAt);
+        Assert.Equal("Denied by user", denied.DecisionReason);
+    }
+
+    [Fact]
+    public void Fail_preserves_already_decided_approvals()
+    {
+        var running = new TasksAgentJob(Guid.NewGuid(), Guid.NewGuid(), "Agent", "Work",
+            TasksAgentJobState.Running, 10, "Running", [], [], Guid.NewGuid(), null,
+            Created, Created, null);
+        var pendingApproval = new TasksApproval(Guid.NewGuid(), running.Id, "files.write", "Write a file",
+            CapabilityRiskClass.Consequential, TasksApprovalState.Pending, Requested, null, null);
+        var approvedApproval = new TasksApproval(Guid.NewGuid(), running.Id, "net.access", "Network access",
+            CapabilityRiskClass.Consequential, TasksApprovalState.Approved, Requested, Requested.AddMinutes(1), "Approved by user");
+        var deniedApproval = new TasksApproval(Guid.NewGuid(), running.Id, "shell.exec", "Shell access",
+            CapabilityRiskClass.Consequential, TasksApprovalState.Denied, Requested, Requested.AddMinutes(1), "Denied by user");
+        var waiting = running with { Approvals = [pendingApproval, approvedApproval, deniedApproval], State = TasksAgentJobState.WaitingForApproval };
+
+        var failed = TasksSpaceStateMachine.Fail(waiting, "Something went wrong", Decided);
+
+        Assert.Equal(TasksAgentJobState.Failed, failed.State);
+        Assert.Equal(3, failed.Approvals.Count);
+        var pending = failed.Approvals.First(a => a.Id == pendingApproval.Id);
+        Assert.Equal(TasksApprovalState.Expired, pending.State);
+        Assert.Equal(Decided, pending.DecidedAt);
+        Assert.Equal("Job failed before approval was decided.", pending.DecisionReason);
+        var approved = failed.Approvals.First(a => a.Id == approvedApproval.Id);
+        Assert.Equal(TasksApprovalState.Approved, approved.State);
+        Assert.Equal(Requested.AddMinutes(1), approved.DecidedAt);
+        Assert.Equal("Approved by user", approved.DecisionReason);
+        var denied = failed.Approvals.First(a => a.Id == deniedApproval.Id);
+        Assert.Equal(TasksApprovalState.Denied, denied.State);
+        Assert.Equal(Requested.AddMinutes(1), denied.DecidedAt);
+        Assert.Equal("Denied by user", denied.DecisionReason);
+    }
+
+    [Fact]
+    public void Cancel_leaves_no_dangling_pending_approvals()
+    {
+        var waiting = WaitingJob();
+
+        var cancelled = TasksSpaceStateMachine.Cancel(waiting, Decided);
+
+        Assert.All(cancelled.Approvals, a => Assert.NotEqual(TasksApprovalState.Pending, a.State));
+    }
+
+    [Fact]
+    public void Fail_leaves_no_dangling_pending_approvals()
+    {
+        var waiting = WaitingJob();
+
+        var failed = TasksSpaceStateMachine.Fail(waiting, "Something went wrong", Decided);
+
+        Assert.All(failed.Approvals, a => Assert.NotEqual(TasksApprovalState.Pending, a.State));
+    }
+
     private static TasksAgentJob WaitingJob()
     {
         var running = new TasksAgentJob(Guid.NewGuid(), Guid.NewGuid(), "Agent", "Work",
