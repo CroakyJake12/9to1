@@ -165,6 +165,10 @@ public sealed class NotesPageSetup
     /// Gets or sets whether page numbers are shown.
     /// </summary>
     public bool ShowPageNumbers { get; set; } = true;
+    /// <summary>Page-number format: Decimal, LowerRoman, UpperRoman, LowerAlpha or UpperAlpha (s8.B.b.ii.9).</summary>
+    public string PageNumberFormat { get; set; } = "Decimal";
+    /// <summary>Number shown on the first page of the scope this setup applies to.</summary>
+    public int PageNumberStart { get; set; } = 1;
 }
 
 /// <summary>
@@ -179,6 +183,8 @@ public sealed class NotesFootnote
     public int Offset { get; set; }
     /// <summary>Note text (rich content is represented as plain text runs in v1 rendering).</summary>
     public string Text { get; set; } = string.Empty;
+    /// <summary>True for an endnote (numbered in its own sequence and rendered at the section/document end); false for a footnote (s8.B.b.iii.8).</summary>
+    public bool IsEndnote { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 }
 

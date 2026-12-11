@@ -584,7 +584,8 @@ internal sealed partial class WordWriteHavenScene
                 _editor?.InsertPageBreak();
                 RebuildAll();
             });
-            Entry("Footnote", OpenFootnoteForm);
+            Entry("Footnote", () => OpenFootnoteForm(isEndnote: false));
+            Entry("Endnote", () => OpenFootnoteForm(isEndnote: true));
             Entry("Hyperlink", OpenLinkForm);
             if (entries.Children.Count == 0)
                 entries.Add(Caption("No insert options match your search."));
@@ -716,16 +717,18 @@ internal sealed partial class WordWriteHavenScene
         _formPanel!.Add(close);
     }
 
-    internal void OpenFootnoteForm()
+    internal void OpenFootnoteForm(bool isEndnote = false)
     {
         if (_editor is null) return;
-        BeginForm("Footnote", "A footnote marker is inserted at the caret and the note number follows document order.", "Write.FootnoteForm.");
+        BeginForm(isEndnote ? "Endnote" : "Footnote", isEndnote
+            ? "An endnote marker is inserted at the caret; endnotes render at the end of their section and renumber in their own sequence."
+            : "A footnote marker is inserted at the caret and the note number follows document order.", "Write.FootnoteForm.");
         var text = Field("Write.Form.FootnoteText", "Footnote text", "Footnote text");
         text.Multiline = true;
         _formPanel!.Add(text);
-        AddFormErrorAndButtons("Insert footnote", () =>
+        AddFormErrorAndButtons(isEndnote ? "Insert endnote" : "Insert footnote", () =>
         {
-            var note = _editor!.InsertFootnote(text.Text);
+            var note = isEndnote ? _editor!.InsertEndnote(text.Text) : _editor!.InsertFootnote(text.Text);
             if (note is null)
             {
                 ShowFormError(_editMode == WriteEditMode.Edit
@@ -736,6 +739,32 @@ internal sealed partial class WordWriteHavenScene
             CloseForm();
             RebuildAll();
             SetStatus($"Inserted footnote {_editor.FootnoteMarker(note)}.");
+        }, CloseForm);
+    }
+
+    internal void OpenHeaderFooterForm(Guid sectionId, bool isHeader)
+    {
+        if (_editor is null) return;
+        var section = _editor.Document.Sections.FirstOrDefault(value => value.Id == sectionId);
+        if (section is null) return;
+        BeginForm(isHeader ? "Edit header" : "Edit footer", $"Section '{section.Title}'. Header and footer text use the document content; page numbers stay fields.", "Write.HeaderFooterForm.");
+        var text = Field("Write.Form.HeaderFooterText", isHeader ? "Header text" : "Footer text", isHeader ? "Header text" : "Footer text");
+        text.Text = isHeader ? section.Header : section.Footer;
+        _formPanel!.Add(text);
+        AddFormErrorAndButtons("Save", () =>
+        {
+            var firstBlock = section.Pages.SelectMany(page => page.Blocks).FirstOrDefault();
+            if (firstBlock is not null) _editor!.SelectBlock(firstBlock.Id);
+            if (_editor!.SetSectionHeaderFooter(isHeader, text.Text))
+            {
+                CloseForm();
+                RebuildAll();
+                SetStatus(isHeader ? "Header updated." : "Footer updated.");
+            }
+            else
+            {
+                ShowFormError("No change was made. The current text is retained.");
+            }
         }, CloseForm);
     }
 

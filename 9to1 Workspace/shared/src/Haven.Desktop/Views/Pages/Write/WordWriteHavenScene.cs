@@ -222,6 +222,7 @@ internal sealed partial class WordWriteHavenScene : IDisposable
         DocumentSurface.InputLimitation += message => OwnOriginalCallback(() => SetStatus(message));
         DocumentSurface.SaveShortcutRequested += (_, _) => OwnOriginalCallback(() => SaveRequested?.Invoke(this, EventArgs.Empty));
         DocumentSurface.FindShortcutRequested += (_, _) => OwnOriginalCallback(OpenFindForm);
+        DocumentSurface.HeaderFooterEditRequested += (sectionId, isHeader) => OwnOriginalCallback(() => OpenHeaderFooterForm(sectionId, isHeader));
         DocumentSurface.ViewportWidthChanged += width => OwnOriginalCallback(() => OnViewportWidthChanged(width));
         Root.Add(Scroller);
 

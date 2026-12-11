@@ -60,6 +60,8 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
 
     public event EventHandler? SaveShortcutRequested;
     public event EventHandler? FindShortcutRequested;
+    /// <summary>Raised on double-click in a page header/footer band (s8.B.b.ii.9): section id + isHeader.</summary>
+    public event Action<Guid, bool>? HeaderFooterEditRequested;
 
     /// <summary>Raised with the surface width when layout width actually changes; the scene uses it for compact-drawer breakpoints (s8.B.b.i.6).</summary>
     public event Action<double>? ViewportWidthChanged;
@@ -134,6 +136,11 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
     {
         if (_editor is null) return false;
         BuildLayout();
+        if (input.ClickCount >= 2 && TryHeaderFooterAt(input.LocalPosition, out var headerSectionId, out var isHeader))
+        {
+            HeaderFooterEditRequested?.Invoke(headerSectionId, isHeader);
+            return true;
+        }
         if (!_readOnly && (_workspaceForeground is null || !_workspaceLayoutLocked || HitTableCell(input.LocalPosition) is not null)
             && TryPointerPressSpecial(input)) return true;
         if (HitTextPosition(input.LocalPosition) is { } position)
@@ -327,6 +334,35 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
         }
         foreach (var layout in _layouts) DrawBlock(context, layout, opacity);
         DrawPageFurniture(context, opacity);
+        DrawContinuousEndnotes(context, opacity);
+    }
+
+    /// <summary>Endnotes render at the end of their section in Continuous view (s8.B.b.iii.8); Pages/Book list them in Review without displacing page furniture.</summary>
+    private void DrawContinuousEndnotes(HavenDrawingContext context, double opacity)
+    {
+        if (_editor is null || _editor.View != WriteDocumentView.Continuous || _workspaceForeground is not null) return;
+        var brush = DefaultTextBrush();
+        foreach (var section in _editor.Document.Sections)
+        {
+            var endnotes = _editor.EndnotesInDocumentOrder().Where(note =>
+                section.Pages.Any(pg => pg.Blocks.Any(block => block.Id == note.BlockId))).ToList();
+            if (endnotes.Count == 0) continue;
+            var sectionLayouts = _layouts.Where(layout => section.Pages.Any(pg => pg.Blocks.Contains(layout.Block))).ToList();
+            if (sectionLayouts.Count == 0) continue;
+            var last = sectionLayouts.OrderByDescending(layout => layout.Rect.Bottom).First();
+            var y = last.Rect.Bottom + 12 * _zoom;
+            var x = sectionLayouts.OrderBy(layout => layout.Rect.Y).First().Rect.X;
+            var width = sectionLayouts.Max(layout => layout.Rect.Right) - x;
+            foreach (var note in endnotes)
+            {
+                var marker = _editor.FootnoteMarker(note);
+                var rect = new HavenRect(Absolute(new HavenRect(x, y, Math.Max(80, width), 18 * _zoom)).X,
+                    Absolute(new HavenRect(x, y, Math.Max(80, width), 18 * _zoom)).Y, Math.Max(80, width), 18 * _zoom);
+                context.Add(new HavenTextCommand(rect,
+                    new HavenTextLayout($"{marker}. {note.Text}", "Montserrat", 10 * _zoom, 400, Math.Max(80, width)), brush, opacity));
+                y += 22 * _zoom;
+            }
+        }
     }
 
     /// <summary>Draws per-section header/footer text and page numbers inside the authored
@@ -368,7 +404,7 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
             {
                 var rect = new HavenRect(absolute.X + marginLeft, absolute.Bottom - marginBottom / 2 - 16 * _zoom, textWidth, 16 * _zoom);
                 context.Add(new HavenTextCommand(rect,
-                    new HavenTextLayout((pageIndex + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), "Montserrat", 10 * _zoom, 500, textWidth, CenterVertically: true), brush, opacity));
+                    new HavenTextLayout(FormatPageNumber(PageNumberValueFor(section, page, pageIndex), setup.PageNumberFormat), "Montserrat", 10 * _zoom, 500, textWidth, CenterVertically: true), brush, opacity));
             }
         }
     }
@@ -778,6 +814,83 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
         if (text.Length == 8 && uint.TryParse(text, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var argb))
             return new HavenSolidBrush((byte)(argb >> 24), (byte)(argb >> 16), (byte)(argb >> 8), (byte)argb);
         return transparentFallback ? new HavenSolidBrush(0, 0, 0, 0) : new HavenSolidBrush(255, 28, 34, 42);
+    }
+
+    private int PageNumberValueFor(NotesSection section, HavenRect page, int pageIndex)
+    {
+        var setup = _editor!.EffectivePageSetup(section);
+        var sectionPageIndex = 0;
+        for (var index = 0; index < pageIndex; index++)
+        {
+            var prior = _pages[index];
+            var priorLayout = _layouts.FirstOrDefault(layout => layout.Rect.Y < prior.Bottom && layout.Rect.Bottom > prior.Y && layout.Rect.X < prior.Right && layout.Rect.Right > prior.X);
+            var priorSection = priorLayout is null ? null : _editor.Document.Sections.FirstOrDefault(candidate =>
+                candidate.Pages.Any(pg => pg.Blocks.Any(block => block.Id == priorLayout.Block.Id)));
+            if (ReferenceEquals(priorSection, section)) sectionPageIndex++;
+        }
+        _ = page;
+        return Math.Max(1, setup.PageNumberStart) + sectionPageIndex;
+    }
+
+    internal static string FormatPageNumber(int value, string? format) => format switch
+    {
+        "LowerRoman" => ToRoman(Math.Max(1, value)).ToLowerInvariant(),
+        "UpperRoman" => ToRoman(Math.Max(1, value)),
+        "LowerAlpha" => ToAlpha(Math.Max(1, value)).ToLowerInvariant(),
+        "UpperAlpha" => ToAlpha(Math.Max(1, value)),
+        _ => Math.Max(1, value).ToString(System.Globalization.CultureInfo.InvariantCulture)
+    };
+
+    private static string ToRoman(int value)
+    {
+        var result = string.Empty;
+        foreach (var (number, glyph) in new[] { (1000, "M"), (900, "CM"), (500, "D"), (400, "CD"), (100, "C"), (90, "XC"), (50, "L"), (40, "XL"), (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I") })
+        {
+            while (value >= number) { result += glyph; value -= number; }
+        }
+        return result;
+    }
+
+    private static string ToAlpha(int value)
+    {
+        var result = string.Empty;
+        while (value > 0)
+        {
+            value--;
+            result = (char)('A' + value % 26) + result;
+            value /= 26;
+        }
+        return result;
+    }
+
+    private bool TryHeaderFooterAt(HavenPoint point, out Guid sectionId, out bool isHeader)
+    {
+        sectionId = Guid.Empty;
+        isHeader = true;
+        if (_editor is null || _editor.View is not (WriteDocumentView.Pages or WriteDocumentView.Book)) return false;
+        BuildLayout();
+        foreach (var page in _pages)
+        {
+            if (!page.Contains(point)) continue;
+            var firstLayout = _layouts.FirstOrDefault(layout => layout.Rect.Y < page.Bottom && layout.Rect.Bottom > page.Y && layout.Rect.X < page.Right && layout.Rect.Right > page.X);
+            if (firstLayout is null) return false;
+            var section = _editor.Document.Sections.FirstOrDefault(candidate =>
+                candidate.Pages.Any(pg => pg.Blocks.Any(block => block.Id == firstLayout.Block.Id)));
+            if (section is null) return false;
+            var setup = _editor.EffectivePageSetup(section);
+            var marginTop = Math.Clamp(setup.MarginTopPoints * _zoom, 18 * _zoom, page.Height * .25);
+            var marginBottom = Math.Clamp(setup.MarginBottomPoints * _zoom, 18 * _zoom, page.Height * .25);
+            if (point.Y < page.Y + marginTop)
+            {
+                sectionId = section.Id; isHeader = true; return true;
+            }
+            if (point.Y > page.Bottom - marginBottom)
+            {
+                sectionId = section.Id; isHeader = false; return true;
+            }
+            return false;
+        }
+        return false;
     }
 
     private HavenBrush DocumentTextColour(string? value)

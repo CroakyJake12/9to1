@@ -528,7 +528,9 @@ public sealed partial class WriteDocumentEditor
         MarginLeftPoints = source.MarginLeftPoints,
         Orientation = source.Orientation,
         Background = source.Background,
-        ShowPageNumbers = source.ShowPageNumbers
+        ShowPageNumbers = source.ShowPageNumbers,
+        PageNumberFormat = source.PageNumberFormat,
+        PageNumberStart = source.PageNumberStart
     };
 
     /// <summary>Sets a custom page size in points (s8.B.b.ii.7); unsupported dimensions stay editable values in the Layout pane rather than being discarded here beyond the supported clamp.</summary>
@@ -685,32 +687,69 @@ public sealed partial class WriteDocumentEditor
     }
 
     /// <summary>Inserts a footnote at the document caret (s8.B.b.iii.8). Edit mode only: in Suggest/View the host explains the limitation instead of silently bypassing it.</summary>
-    public NotesFootnote? InsertFootnote(string? text)
+    public NotesFootnote? InsertFootnote(string? text) => InsertNote(text, isEndnote: false);
+    /// <summary>Inserts an endnote at the caret; endnotes renumber in their own sequence (s8.B.b.iii.8).</summary>
+    public NotesFootnote? InsertEndnote(string? text) => InsertNote(text, isEndnote: true);
+    private NotesFootnote? InsertNote(string? text, bool isEndnote)
     {
         var noteText = text?.Trim() ?? string.Empty;
         if (!AllowsDirectEdit || noteText.Length == 0) return null;
         var caret = DocumentCaret;
         var blockId = caret.BlockId != Guid.Empty ? caret.BlockId : SelectedBlockId ?? Guid.Empty;
         if (blockId == Guid.Empty) return null;
-        var footnote = new NotesFootnote { BlockId = blockId, Offset = Math.Max(0, caret.Offset), Text = noteText };
-        Mutate(() => Document.Footnotes.Add(footnote), "Inserted footnote");
+        var footnote = new NotesFootnote { BlockId = blockId, Offset = Math.Max(0, caret.Offset), Text = noteText, IsEndnote = isEndnote };
+        Mutate(() => Document.Footnotes.Add(footnote), isEndnote ? "Inserted endnote" : "Inserted footnote");
         return footnote;
     }
     /// <summary>Footnotes in document order; marker numbers are 1-based positions in this order and renumber automatically (ii.8/iii.8).</summary>
-    public IReadOnlyList<NotesFootnote> FootnotesInDocumentOrder()
+    public IReadOnlyList<NotesFootnote> FootnotesInDocumentOrder() => NotesInDocumentOrder(isEndnote: false);
+    public IReadOnlyList<NotesFootnote> EndnotesInDocumentOrder() => NotesInDocumentOrder(isEndnote: true);
+    private IReadOnlyList<NotesFootnote> NotesInDocumentOrder(bool isEndnote)
     {
         var order = Blocks().Select((block, index) => (block.Id, Index: index)).ToDictionary(value => value.Id, value => value.Index);
         return Document.Footnotes
+            .Where(footnote => footnote.IsEndnote == isEndnote)
             .OrderBy(footnote => order.GetValueOrDefault(footnote.BlockId, int.MaxValue))
             .ThenBy(footnote => footnote.Offset)
             .ToArray();
     }
     public int FootnoteMarker(NotesFootnote footnote)
     {
-        var ordered = FootnotesInDocumentOrder();
+        var ordered = NotesInDocumentOrder(footnote.IsEndnote);
         for (var index = 0; index < ordered.Count; index++)
             if (ordered[index].Id == footnote.Id) return index + 1;
         return 0;
+    }
+    /// <summary>Sets page-number format and starting number for the document or one section scope (s8.B.b.ii.9), as one undoable change. Unknown formats normalize to Decimal.</summary>
+    public bool SetPageNumbering(string? format, int start, Guid? sectionId = null)
+    {
+        var normalized = format switch
+        {
+            "LowerRoman" => "LowerRoman",
+            "UpperRoman" => "UpperRoman",
+            "LowerAlpha" => "LowerAlpha",
+            "UpperAlpha" => "UpperAlpha",
+            _ => "Decimal"
+        };
+        var clampedStart = Math.Clamp(start, 1, 100000);
+        if (sectionId is { } id)
+        {
+            var section = Document.Sections.FirstOrDefault(value => value.Id == id);
+            if (section is null) return false;
+            Mutate(() =>
+            {
+                section.PageSetup ??= ClonePageSetup(Document.PageSetup);
+                section.PageSetup.PageNumberFormat = normalized;
+                section.PageSetup.PageNumberStart = clampedStart;
+            }, "Changed page numbering");
+            return true;
+        }
+        Mutate(() =>
+        {
+            Document.PageSetup.PageNumberFormat = normalized;
+            Document.PageSetup.PageNumberStart = clampedStart;
+        }, "Changed page numbering");
+        return true;
     }
     public bool UpdateFootnoteText(Guid footnoteId, string? text)
     {

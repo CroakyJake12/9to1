@@ -557,6 +557,11 @@ internal sealed partial class WordWriteHavenScene
     {
         var footnotes = editor.FootnotesInDocumentOrder();
         RightPaneBody.Add(Caption($"Footnotes ({footnotes.Count})"));
+        foreach (var endnote in editor.EndnotesInDocumentOrder())
+        {
+            var endMarker = editor.FootnoteMarker(endnote);
+            RightPaneBody.Add(Caption($"Endnote {endMarker}: {TruncateReview(endnote.Text)} (renders at the end of its section in Continuous view)"));
+        }
         foreach (var footnote in footnotes)
         {
             var marker = editor.FootnoteMarker(footnote);
@@ -908,6 +913,32 @@ internal sealed partial class WordWriteHavenScene
             errorText.Name = "Write.LayoutPane.Error";
             RightPaneBody.Add(errorText);
         }
+        RightPaneBody.Add(Caption("Page numbers"));
+        var numberFormat = Choice("Write.LayoutPane.PageNumberFormat", "Page number format",
+            ["Decimal", "LowerRoman", "UpperRoman", "LowerAlpha", "UpperAlpha"],
+            Math.Max(0, new[] { "Decimal", "LowerRoman", "UpperRoman", "LowerAlpha", "UpperAlpha" }.IndexOf(setup.PageNumberFormat)));
+        RightPaneBody.Add(numberFormat);
+        var numberStart = Field("Write.LayoutPane.PageNumberStart", "Starting page number", "1");
+        numberStart.Text = setup.PageNumberStart.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        numberStart.SetValue(HavenProperties.Width, HavenLength.Px(120));
+        RightPaneBody.Add(numberStart);
+        var applyNumbering = Btn("Write.LayoutPane.ApplyNumbering", "Apply page numbering");
+        applyNumbering.Invoked += (_, _) => OwnOriginalCallback(() =>
+        {
+            if (!int.TryParse(numberStart.Text, out var start) || start < 1 || start > 100000)
+            {
+                _paneError = "Enter a starting page number between 1 and 100000. Numbering is unchanged.";
+                RebuildRightPane();
+                return;
+            }
+            var scoped = _layoutScopeSection ? editor.SelectedSection : null;
+            if (editor.SetPageNumbering(numberFormat.SelectedItem, start, scoped?.Id))
+            {
+                RebuildAll();
+                SetStatus(scoped is not null ? "Page numbering updated for the selected section." : "Page numbering updated for the document.");
+            }
+        });
+        RightPaneBody.Add(applyNumbering);
         RightPaneBody.Add(Caption($"Header and footer apply to section '{(string.IsNullOrWhiteSpace(selectedSection?.Title) ? "Section 1" : selectedSection!.Title)}'. Page-number fields stay fields; hiding decoration in Continuous does not delete them."));
         var headerField = Field("Write.LayoutPane.SectionHeader", "Section header text", "Header text");
         headerField.Text = selectedSection?.Header ?? string.Empty;

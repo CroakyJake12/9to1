@@ -164,6 +164,29 @@ public sealed class WriteV8RuntimeTests
     }
 
     [Fact]
+    public void Endnotes_number_independently_and_page_numbering_scopes()
+    {
+        var document = DocumentWithParagraph("Body text here.");
+        var editor = new WriteDocumentEditor(document);
+        editor.SetDocumentCaret(document.Sections[0].Pages[0].Blocks[0].Id, 5);
+        var end1 = editor.InsertEndnote("First endnote");
+        var note1 = editor.InsertFootnote("First footnote");
+        Assert.NotNull(end1);
+        Assert.NotNull(note1);
+        Assert.Equal(1, editor.FootnoteMarker(end1!));
+        Assert.Equal(1, editor.FootnoteMarker(note1!));
+        Assert.True(editor.DeleteFootnote(note1!.Id));
+        Assert.Single(editor.EndnotesInDocumentOrder());
+
+        Assert.True(editor.SetPageNumbering("LowerRoman", 4));
+        Assert.Equal("LowerRoman", document.PageSetup.PageNumberFormat);
+        Assert.Equal(4, document.PageSetup.PageNumberStart);
+        Assert.True(editor.SetPageNumbering("UpperAlpha", 3, document.Sections[0].Id));
+        Assert.Equal("UpperAlpha", document.Sections[0].PageSetup!.PageNumberFormat);
+        Assert.Equal("Decimal", document.PageSetup.PageNumberFormat);
+    }
+
+    [Fact]
     public void Paragraph_constraints_persist_and_toggle_independently()
     {
         var document = DocumentWithParagraph("Body");

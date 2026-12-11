@@ -839,6 +839,41 @@ public sealed class WriteV8ParityTests
         }
     }
 
+    [AvaloniaFact]
+    public void Page_number_formats_and_double_click_header_opens_editor()
+    {
+        Assert.Equal("iv", WriteDocumentSurface.FormatPageNumber(4, "LowerRoman"));
+        Assert.Equal("XIV", WriteDocumentSurface.FormatPageNumber(14, "UpperRoman"));
+        Assert.Equal("c", WriteDocumentSurface.FormatPageNumber(3, "LowerAlpha"));
+        Assert.Equal("7", WriteDocumentSurface.FormatPageNumber(7, "Decimal"));
+        Assert.Equal("7", WriteDocumentSurface.FormatPageNumber(7, "Bogus"));
+
+        var document = TwoSectionDocument();
+        document.Sections[0].Header = "Section header";
+        var (scene, window, router) = Show(document);
+        try
+        {
+            scene.SetDocumentView(WriteDocumentView.Pages);
+            window.UpdateLayout();
+            var page = scene.DocumentSurface.LaidOutPages[0];
+            var headerPoint = new HavenPoint(page.X + page.Width / 2, page.Y + 10);
+            var pressed = scene.DocumentSurface.PointerPressed(new HavenPointerInput(
+                headerPoint, headerPoint, HavenPointerKind.Mouse, HavenKeyModifiers.None, HavenPointerButton.Primary, ClickCount: 2));
+            window.UpdateLayout();
+            Assert.True(pressed);
+            Assert.True(scene.FormIsOpen);
+            Assert.Contains(scene.Root.DescendantsAndSelf().OfType<Haven.UI.Components.Text>().Select(text => text.Content?.ToString()),
+                text => text?.Contains("Edit header", StringComparison.Ordinal) == true);
+            _ = router;
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+            scene.Dispose();
+        }
+    }
+
     private sealed class ParityNotesRepository : INotesRepository
     {
         private readonly List<NotesDocument> _documents = [];
