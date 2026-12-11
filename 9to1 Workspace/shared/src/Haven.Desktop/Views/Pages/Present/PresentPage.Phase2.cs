@@ -65,6 +65,7 @@ public sealed partial class PresentPage
         _route.ElementVisibilityRequested += OnElementVisibilityRequested;
         _route.ElementLockRequested += OnElementLockRequested;
         _route.SlideCanvas.ShapeInsertionRequested += OnShapeInsertionRequested;
+        _route.ViewStateChanged += OnViewStateChanged;
         _route.SlideSelected += OnSlideSelected;
         _route.SlideReorderRequested += OnSlideReorderRequested;
         _route.ObjectSelectionToggled += OnObjectSelectionToggled;
@@ -99,6 +100,7 @@ public sealed partial class PresentPage
         _editor.Changed += OnEditorChanged;
         _playback = null;
         _objectClipboard = string.Empty;
+        RestorePersonalViewState();
     }
 
     private void OnEditorChanged(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
@@ -321,6 +323,34 @@ public sealed partial class PresentPage
         });
     }
 
+
+
+    // s8.B.c.i.9: personal panel/zoom state persists in document metadata
+    // (written without undo history) and is restored on reopen. It rides
+    // the next ordinary save; it never marks authored content dirty.
+    private void OnViewStateChanged(bool railVisible, bool notesVisible, bool inspectorVisible, double zoomScale) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null) return;
+        _editor.SetPersonalViewValue("view.rail", railVisible ? "1" : "0");
+        _editor.SetPersonalViewValue("view.notes", notesVisible ? "1" : "0");
+        _editor.SetPersonalViewValue("view.inspector", inspectorVisible ? "1" : "0");
+        _editor.SetPersonalViewValue("view.zoom", zoomScale.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture));
+    });
+
+    private void RestorePersonalViewState()
+    {
+        if (_editor is null) return;
+        if (_editor.GetPersonalViewValue("view.rail") is { } rail)
+            _route.SetSlideRailVisible(rail == "1");
+        if (_editor.GetPersonalViewValue("view.notes") is { } notes)
+            _route.SetNotesVisible(notes == "1");
+        if (_editor.GetPersonalViewValue("view.inspector") is { } inspector)
+            _route.SetInspectorVisible(inspector == "1");
+        if (_editor.GetPersonalViewValue("view.zoom") is { } zoom
+            && double.TryParse(zoom, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var scale)
+            && double.IsFinite(scale) && scale >= .1 && scale <= 4)
+            _route.ApplyViewScale(scale);
+    }
 
     private void OnBringForwardRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() => _editor?.BringForward());
     private void OnSendBackwardRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() => _editor?.SendBackward());
@@ -652,6 +682,7 @@ public sealed partial class PresentPage
         _route.PreciseGeometryRequested -= OnPreciseGeometryRequested; _route.PreciseOpacityRequested -= OnPreciseOpacityRequested;
         _route.ShapePresetRequested -= OnShapePresetRequested; _route.ElementVisibilityRequested -= OnElementVisibilityRequested;
         _route.ElementLockRequested -= OnElementLockRequested; _route.SlideCanvas.ShapeInsertionRequested -= OnShapeInsertionRequested;
+        _route.ViewStateChanged -= OnViewStateChanged;
         _route.SlideSelected -= OnSlideSelected; _route.SlideReorderRequested -= OnSlideReorderRequested; _route.ObjectSelectionToggled -= OnObjectSelectionToggled;
         _route.CanvasSelectionRequested -= OnCanvasSelectionRequested;
         _route.CanvasSelectionSetRequested -= OnCanvasSelectionSetRequested;

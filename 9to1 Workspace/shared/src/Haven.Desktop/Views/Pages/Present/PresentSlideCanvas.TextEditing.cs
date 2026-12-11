@@ -131,7 +131,30 @@ internal sealed partial class PresentSlideCanvas
         if (key == HavenKey.Escape && (HasDirectGesture || _insertionPreset is not null)) { CancelInteraction(); return true; }
         if (!IsTextEditing)
         {
+            // s8.B.c.ii.5: Escape first leaves the entered group (one level),
+            // selecting its parent, before clearing the outer selection.
+            if (key == HavenKey.Escape && _enteredGroupId is { } entered)
+            {
+                var parent = _slide?.Elements.FirstOrDefault(element => element.Id == entered)?.ParentGroupId;
+                _enteredGroupId = parent;
+                _selectedIds.Clear();
+                if (parent is { } parentId) _selectedIds.Add(parentId);
+                SelectionSetRequested?.Invoke(_selectedIds.ToArray());
+                GroupEnteredChanged?.Invoke(GroupBreadcrumb());
+                InvalidateInteraction();
+                return true;
+            }
             if (key == HavenKey.Escape && _selectedIds.Count > 0) { SelectionSetRequested?.Invoke(Array.Empty<Guid>()); return true; }
+            if (key == HavenKey.Enter && _slide is not null && _selectedIds.Count == 1
+                && _slide.Elements.FirstOrDefault(element => _selectedIds.Contains(element.Id)) is { Kind: PresentElementKind.Group } group)
+            {
+                _enteredGroupId = group.Id;
+                _selectedIds.Clear();
+                SelectionSetRequested?.Invoke(Array.Empty<Guid>());
+                GroupEnteredChanged?.Invoke(GroupBreadcrumb());
+                InvalidateInteraction();
+                return true;
+            }
             // s8.B.c.viii.3: arrows nudge the selected objects when the stage
             // owns focus (one document unit, ten with Shift); text caret
             // movement above keeps precedence while text editing is active.

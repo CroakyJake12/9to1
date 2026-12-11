@@ -1724,34 +1724,42 @@ internal sealed partial class PresentHavenScene
     // object selection and any recoverable text draft, per s8.B.c.i.1-3,8.
     private void ToggleSlideRail() => SetSlideRailVisible(!_slideRailVisible);
 
-    private void SetSlideRailVisible(bool visible)
+    public event Action<bool, bool, bool, double>? ViewStateChanged;
+
+    private void RaiseViewStateChanged() =>
+        ViewStateChanged?.Invoke(_slideRailVisible, _notesVisible, _inspectorVisible, SlideCanvas.ViewScale);
+
+    internal void SetSlideRailVisible(bool visible)
     {
         _slideRailVisible = visible;
         SlideRail.SetValue(HavenProperties.Visibility, visible ? HavenVisibility.Visible : HavenVisibility.Collapsed);
         SlideRailToggleButton.SetState(HavenElementState.Selected, visible);
         SlideRailToggleButton.Accessibility.AccessibleName = visible ? "Hide slide rail" : "Show slide rail";
         ApplyWorkspaceColumns();
+        RaiseViewStateChanged();
     }
 
     private void ToggleInspector() => SetInspectorVisible(!_inspectorVisible);
 
-    private void SetInspectorVisible(bool visible)
+    internal void SetInspectorVisible(bool visible)
     {
         _inspectorVisible = visible;
         InspectorPane.SetValue(HavenProperties.Visibility, visible ? HavenVisibility.Visible : HavenVisibility.Collapsed);
         PropertiesButton.SetState(HavenElementState.Selected, visible);
         PropertiesButton.Accessibility.AccessibleName = visible ? "Close Properties inspector" : "Toggle Properties inspector";
         ApplyWorkspaceColumns();
+        RaiseViewStateChanged();
     }
 
     private void ToggleNotesPane() => SetNotesVisible(!_notesVisible);
 
-    private void SetNotesVisible(bool visible)
+    internal void SetNotesVisible(bool visible)
     {
         _notesVisible = visible;
         NotesPane.SetValue(HavenProperties.Visibility, visible ? HavenVisibility.Visible : HavenVisibility.Collapsed);
         NotesToggleButton.SetState(HavenElementState.Selected, visible);
         NotesToggleButton.Accessibility.AccessibleName = visible ? "Collapse Slide Notes" : "Show Slide Notes";
+        RaiseViewStateChanged();
     }
 
     private void ApplyWorkspaceColumns()
@@ -1788,7 +1796,7 @@ internal sealed partial class PresentHavenScene
     private double ZoomSliderExplicitValue =>
         ZoomSlider.GetValue(Slider.ValueProperty, HavenValueSource.Explicit) is double value ? value : ZoomSlider.Value;
 
-    private void ApplyViewScale(double scale)
+    internal void ApplyViewScale(double scale)
     {
         if (ZoomSlider is null || ZoomPercentInput is null) return;
         var next = double.IsFinite(scale) ? Math.Clamp(scale, .1d, 4d) : 1d;
@@ -1804,6 +1812,12 @@ internal sealed partial class PresentHavenScene
         ZoomPercentInput.Accessibility.AccessibleName = next >= .999d && next <= 1.001d
             ? "Zoom percentage, Fit"
             : $"Zoom percentage, {next * 100d:0} percent";
+        RaiseViewStateChanged();
+    }
+
+    private void RaiseViewScaleChanged()
+    {
+        if (!_suppressZoomSync) RaiseViewStateChanged();
     }
 
     private void OnZoomPercentTextChanged(object? sender, EventArgs e)

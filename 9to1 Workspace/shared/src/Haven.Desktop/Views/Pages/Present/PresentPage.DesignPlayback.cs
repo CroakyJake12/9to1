@@ -10,6 +10,7 @@ public sealed partial class PresentPage
     {
         _route.ThemePresetRequested += OnThemePresetRequested;
         _route.SlideSizePresetRequested += OnSlideSizePresetRequested;
+        _route.SlideSizeCustomRequested += OnSlideSizeCustomRequested;
         _route.SlideLayoutRequested += OnSlideLayoutRequested;
         _route.SlideBackgroundRequested += OnSlideBackgroundRequested;
         _route.TransitionKindRequested += OnTransitionKindRequested;
@@ -45,6 +46,7 @@ public sealed partial class PresentPage
     {
         _route.ThemePresetRequested -= OnThemePresetRequested;
         _route.SlideSizePresetRequested -= OnSlideSizePresetRequested;
+        _route.SlideSizeCustomRequested -= OnSlideSizeCustomRequested;
         _route.SlideLayoutRequested -= OnSlideLayoutRequested;
         _route.SlideBackgroundRequested -= OnSlideBackgroundRequested;
         _route.TransitionKindRequested -= OnTransitionKindRequested;
@@ -250,6 +252,15 @@ public sealed partial class PresentPage
     private void OnSlideSizePresetRequested(PresentSlideSizePreset preset) => RunOriginalPresentEvent(() =>
     {
         _editor?.SetSlideSizePreset(preset);
+    });
+
+    private void OnSlideSizeCustomRequested(double widthInches, double heightInches, bool scaleContent) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null) return;
+        _editor.SetSlideSizeCustom(widthInches, heightInches, scaleContent);
+        PublishOriginalPresentSource(() => _route.SetStatus(scaleContent
+            ? $"Slide size {widthInches:0.###} \u00d7 {heightInches:0.###} in; content scaled with the slide."
+            : $"Slide size {widthInches:0.###} \u00d7 {heightInches:0.###} in; object sizes kept in inches."));
     });
 
     private void OnSlideLayoutRequested(Guid layoutId) => RunOriginalPresentEvent(() =>

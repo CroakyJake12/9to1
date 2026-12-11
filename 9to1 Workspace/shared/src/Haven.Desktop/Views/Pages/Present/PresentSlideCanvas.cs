@@ -11,6 +11,41 @@ internal sealed partial class PresentSlideCanvas : HavenElement, IHavenDrawComma
     private PresentDocument? _document;
     private PresentSlide? _slide;
     private HashSet<Guid> _selectedIds = [];
+    private Guid? _enteredGroupId;
+    public Guid? EnteredGroupId => _enteredGroupId;
+    public event Action<string>? GroupEnteredChanged;
+
+    internal string GroupBreadcrumb()
+    {
+        if (_slide is null || _enteredGroupId is not { } entered) return "Slide";
+        var names = new List<string>();
+        var seen = new HashSet<Guid>();
+        var current = entered;
+        while (seen.Add(current)
+            && _slide.Elements.FirstOrDefault(element => element.Id == current) is { } group)
+        {
+            var label = !string.IsNullOrWhiteSpace(group.Text) ? group.Text.Trim()
+                : !string.IsNullOrWhiteSpace(group.AlternativeText) ? group.AlternativeText.Trim() : "Group";
+            names.Add(label);
+            if (group.ParentGroupId is not { } parent) break;
+            current = parent;
+        }
+        names.Reverse();
+        return string.Join(" \u203a ", names);
+    }
+
+    private bool IsDescendantOfEnteredGroup(PresentElement element)
+    {
+        if (_enteredGroupId is not { } entered || _slide is null) return true;
+        var seen = new HashSet<Guid>();
+        var parent = element.ParentGroupId;
+        while (parent is { } id && seen.Add(id))
+        {
+            if (id == entered) return true;
+            parent = _slide.Elements.FirstOrDefault(item => item.Id == id)?.ParentGroupId;
+        }
+        return false;
+    }
     private Guid? _dragElementId;
     private VectorHandleHit? _dragVectorHandle;
     private Guid? _vectorPointEditingElementId;
@@ -57,7 +92,7 @@ internal sealed partial class PresentSlideCanvas : HavenElement, IHavenDrawComma
         if (_slide?.Id != slide.Id) { CancelInteraction(); ClearTextEditState(); _hoveredElementId = null; }
         ResetDirectGesture();
         if (_textEditElementId is { } textId && (!selectedIds.Contains(textId) || slide.Elements.All(item => item.Id != textId))) ClearTextEditState();
-        _document = document ?? throw new ArgumentNullException(nameof(document)); _slide = slide ?? throw new ArgumentNullException(nameof(slide)); _selectedIds = selectedIds?.ToHashSet() ?? []; _vectorPointEditingElementId = _vectorPointEditingElementId is { } editingId && _selectedIds.Contains(editingId) && slide.Elements.Any(element => element.Id == editingId && !element.Locked && element.VectorShape is not null) ? editingId : null; _dragElementId = null; _dragVectorHandle = null; _pointerStart = _pointerCurrent = default; Accessibility.Description = $"Slide {slide.Order + 1}. {slide.Elements.Count} editable objects."; InvalidateInteraction();
+        _document = document ?? throw new ArgumentNullException(nameof(document)); _slide = slide ?? throw new ArgumentNullException(nameof(slide)); _enteredGroupId = null; _selectedIds = selectedIds?.ToHashSet() ?? []; _vectorPointEditingElementId = _vectorPointEditingElementId is { } editingId && _selectedIds.Contains(editingId) && slide.Elements.Any(element => element.Id == editingId && !element.Locked && element.VectorShape is not null) ? editingId : null; _dragElementId = null; _dragVectorHandle = null; _pointerStart = _pointerCurrent = default; Accessibility.Description = $"Slide {slide.Order + 1}. {slide.Elements.Count} editable objects."; InvalidateInteraction();
     }
 
     internal Guid? VectorPointEditingElementId => _vectorPointEditingElementId;
@@ -113,6 +148,15 @@ internal sealed partial class PresentSlideCanvas : HavenElement, IHavenDrawComma
         var hit = HitElement(input.LocalPosition);
         if (hit is not null)
         {
+            if (input.ClickCount == 2 && hit.Kind == PresentElementKind.Group && _enteredGroupId != hit.Id)
+            {
+                _enteredGroupId = hit.Id;
+                _selectedIds.Clear();
+                SelectionSetRequested?.Invoke(Array.Empty<Guid>());
+                GroupEnteredChanged?.Invoke(GroupBreadcrumb());
+                InvalidateInteraction();
+                return true;
+            }
             if (input.ClickCount == 2 && !input.Modifiers.HasFlag(HavenKeyModifiers.Shift)
                 && (hit.Kind is PresentElementKind.Text or PresentElementKind.Shape) && !hit.Locked)
             {
@@ -488,7 +532,7 @@ internal sealed partial class PresentSlideCanvas : HavenElement, IHavenDrawComma
         if (_slide is null) return null;
         var slideRect = SlideRectLocal();
         if (!slideRect.Contains(local)) return null;
-        foreach (var element in _slide.Elements.Where(element => IsEffectivelyVisible(element) && element.Kind != PresentElementKind.Group).OrderByDescending(element => SelectionRoot(element).Order).ThenByDescending(element => element.Order))
+        foreach (var element in _slide.Elements.Where(element => IsEffectivelyVisible(element) && element.Kind != PresentElementKind.Group && IsDescendantOfEnteredGroup(element)).OrderByDescending(element => SelectionRoot(element).Order).ThenByDescending(element => element.Order))
         {
             var rect = ElementRect(element, slideRect, false);
             if (rect.Contains(InverseRotatePoint(local, rect, element.RotationDegrees))) return SelectionRoot(element);

@@ -598,6 +598,74 @@ public sealed class PresentFullParityTests
         }
     }
 
+
+    [Fact]
+    public void Custom_slide_size_scales_or_keeps_object_inches()
+    {
+        var document = TwoSlideDeck();
+        var editor = new PresentEditor(document);
+        var element = editor.SelectedSlide.Elements.First();
+        var oldWidth = document.SlideSize.WidthInches;
+        var oldElementWidth = element.Width;
+        Assert.True(editor.SetSlideSizeCustom(20, document.SlideSize.HeightInches, scaleContent: true));
+        Assert.Equal(PresentSlideSizePreset.Custom, document.SlideSize.Preset);
+        Assert.Equal(20, document.SlideSize.WidthInches, 3);
+        Assert.Equal(oldElementWidth, editor.SelectedSlide.Elements.First().Width, 6);
+
+        var kept = TwoSlideDeck();
+        var keptEditor = new PresentEditor(kept);
+        var keptElement = keptEditor.SelectedSlide.Elements.First();
+        var keptFraction = keptElement.Width;
+        Assert.True(keptEditor.SetSlideSizeCustom(20, kept.SlideSize.HeightInches, scaleContent: false));
+        Assert.Equal(keptFraction * oldWidth / 20, keptEditor.SelectedSlide.Elements.First().Width, 6);
+        Assert.False(keptEditor.SetSlideSizeCustom(0, 7.5, scaleContent: true));
+    }
+
+    [Fact]
+    public void Personal_view_metadata_persists_without_undo_history()
+    {
+        var document = TwoSlideDeck();
+        var editor = new PresentEditor(document);
+        Assert.False(editor.CanUndo);
+        editor.SetPersonalViewValue("view.rail", "0");
+        editor.SetPersonalViewValue("view.zoom", "1.5");
+        Assert.False(editor.CanUndo);
+        var json = System.Text.Json.JsonSerializer.Serialize(document,
+            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+        var restored = System.Text.Json.JsonSerializer.Deserialize<PresentDocument>(json,
+            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))!;
+        var restoredEditor = new PresentEditor(restored);
+        Assert.Equal("0", restoredEditor.GetPersonalViewValue("view.rail"));
+        Assert.Equal("1.5", restoredEditor.GetPersonalViewValue("view.zoom"));
+    }
+
+    [Fact]
+    public void Canvas_group_enter_breadcrumb_and_escape_exit()
+    {
+        var document = TwoSlideDeck();
+        var slide = document.Slides[0];
+        var child = slide.GetOrCreateBodyText();
+        child.Text = "Grouped child";
+        var second = new PresentElement
+        {
+            Kind = PresentElementKind.Text, Text = "Second", X = .1, Y = .6, Width = .5, Height = .2
+        };
+        slide.Elements.Add(second);
+        var group = PresentElement.CreateGroup([child, second]);
+        slide.Elements.Add(group);
+        document.Normalize();
+        var canvas = new PresentSlideCanvas();
+        canvas.SetSlide(document, slide, [group.Id]);
+        string? breadcrumb = null;
+        canvas.GroupEnteredChanged += text => breadcrumb = text;
+        Assert.True(canvas.KeyDown(HavenKey.Enter, new HavenInputModifiers()));
+        Assert.Equal(group.Id, canvas.EnteredGroupId);
+        Assert.Contains("Group", breadcrumb!, StringComparison.Ordinal);
+        Assert.True(canvas.KeyDown(HavenKey.Escape, new HavenInputModifiers()));
+        Assert.Null(canvas.EnteredGroupId);
+        Assert.Equal("Slide", breadcrumb);
+    }
+
     private static void Invoke(HavenButton button)
     {
         var input = new HavenKeyInput(HavenKey.Enter, HavenKeyModifiers.None);

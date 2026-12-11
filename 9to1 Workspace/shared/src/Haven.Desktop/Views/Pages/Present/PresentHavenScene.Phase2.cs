@@ -198,6 +198,8 @@ internal sealed partial class PresentHavenScene
         SlideCanvas.ElementTextPreviewRequested += (elementId, value) => CanvasElementTextPreviewRequested?.Invoke(elementId, value);
         SlideCanvas.TextEditCommitRequested += (_, _) => CanvasTextEditCommitRequested?.Invoke(this, EventArgs.Empty);
         SlideCanvas.TextEditCancelRequested += (_, _) => CanvasTextEditCancelRequested?.Invoke(this, EventArgs.Empty);
+        SlideCanvas.GroupEnteredChanged += breadcrumb => SetStatus(
+            breadcrumb == "Slide" ? "Exited group · slide level." : $"Inside group: {breadcrumb} · Escape leaves this group.");
 
         ImportButton.Invoked += (_, _) => ImportRequested?.Invoke(this, EventArgs.Empty);
         PresentButton.Invoked += (_, _) => PresentRequested?.Invoke(this, EventArgs.Empty);

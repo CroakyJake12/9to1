@@ -11,6 +11,7 @@ internal sealed partial class PresentHavenScene
 {
     public event Action<string>? ThemePresetRequested;
     public event Action<PresentSlideSizePreset>? SlideSizePresetRequested;
+    public event Action<double, double, bool>? SlideSizeCustomRequested;
     public event Action<Guid>? SlideLayoutRequested;
     public event Action<string>? SlideBackgroundRequested;
     public event Action<PresentTransitionKind>? TransitionKindRequested;
@@ -30,6 +31,8 @@ internal sealed partial class PresentHavenScene
     public Container DesignPlaybackControls { get; private set; } = null!;
     public Select ThemeSelect { get; private set; } = null!;
     public Select SlideSizeSelect { get; private set; } = null!;
+    public Input SlideSizeWidthInput { get; private set; } = null!;
+    public Input SlideSizeHeightInput { get; private set; } = null!;
     public Select LayoutSelect { get; private set; } = null!;
     public Select TransitionSelect { get; private set; } = null!;
     public Select TransitionEasingSelect { get; private set; } = null!;
@@ -67,6 +70,28 @@ internal sealed partial class PresentHavenScene
         LayoutSelect = NewInspectorSelect("Present.Design.Layout", "Slide layout", []);
         DesignPlaybackControls.Add(ThemeSelect);
         DesignPlaybackControls.Add(SlideSizeSelect);
+        var customSizeRow = NewToolbar("Present.Design.CustomSize", 0);
+        SlideSizeWidthInput = NewInspectorInput("Present.Design.Size.Width", "Custom slide width in inches", "Width (in)");
+        SlideSizeHeightInput = NewInspectorInput("Present.Design.Size.Height", "Custom slide height in inches", "Height (in)");
+        customSizeRow.Add(SlideSizeWidthInput);
+        customSizeRow.Add(SlideSizeHeightInput);
+        var scaleButton = NewButton("Present.Design.Size.Scale", "Scale content");
+        scaleButton.Accessibility.AccessibleName = "Apply custom slide size scaling content";
+        var keepButton = NewButton("Present.Design.Size.Keep", "Keep object sizes");
+        keepButton.Accessibility.AccessibleName = "Apply custom slide size keeping object sizes in inches";
+        customSizeRow.Add(scaleButton);
+        customSizeRow.Add(keepButton);
+        DesignPlaybackControls.Add(customSizeRow);
+        void ApplyCustomSize(bool scaleContent)
+        {
+            if (double.TryParse((SlideSizeWidthInput.Text ?? string.Empty).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var w)
+                && double.TryParse((SlideSizeHeightInput.Text ?? string.Empty).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var h)
+                && double.IsFinite(w) && double.IsFinite(h) && w is >= 1 and <= 100 && h is >= 1 and <= 100)
+                SlideSizeCustomRequested?.Invoke(w, h, scaleContent);
+            else SetStatus("Slide size needs finite width and height from 1 to 100 inches. Your entries are kept.");
+        }
+        scaleButton.Invoked += (_, _) => ApplyCustomSize(true);
+        keepButton.Invoked += (_, _) => ApplyCustomSize(false);
         DesignPlaybackControls.Add(LayoutSelect);
 
         var backgrounds = NewToolbar("Present.Design.Background", 0);
@@ -373,6 +398,8 @@ internal sealed partial class PresentHavenScene
         {
             ThemeSelect.SelectedIndex = Math.Max(0, Array.FindIndex(ThemeSelect.Items.ToArray(), item => item.Equals(document.Theme.Name, StringComparison.OrdinalIgnoreCase)));
             SlideSizeSelect.SelectedIndex = Array.IndexOf(Enum.GetNames<PresentSlideSizePreset>(), document.SlideSize.Preset.ToString());
+            SlideSizeWidthInput.Text = document.SlideSize.WidthInches.ToString("0.###", CultureInfo.InvariantCulture);
+            SlideSizeHeightInput.Text = document.SlideSize.HeightInches.ToString("0.###", CultureInfo.InvariantCulture);
             _designLayoutIds = document.Layouts.Select(layout => layout.Id).ToArray();
             LayoutSelect.Items = document.Layouts.Select(layout => layout.Name).ToArray();
             LayoutSelect.SelectedIndex = slide.LayoutId is { } layoutId ? Array.IndexOf(_designLayoutIds, layoutId) : -1;

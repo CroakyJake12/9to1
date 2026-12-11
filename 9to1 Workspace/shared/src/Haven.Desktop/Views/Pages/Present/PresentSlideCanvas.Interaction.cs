@@ -160,6 +160,9 @@ internal sealed partial class PresentSlideCanvas
     {
         var seen = new HashSet<Guid>();
         while (_slide is not null && element.ParentGroupId is { } groupId && seen.Add(groupId)
+            // Inside an entered group, children select themselves; only
+            // climbing within the entered subtree stops at its boundary.
+            && groupId != _enteredGroupId
             && _slide.Elements.FirstOrDefault(item => item.Id == groupId && item.Kind == PresentElementKind.Group) is { } group)
             element = group;
         return element;
