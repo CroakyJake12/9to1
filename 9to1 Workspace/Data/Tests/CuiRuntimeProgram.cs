@@ -76,8 +76,10 @@ await using (var presenter = new DataCuiWorkspaceController(new(presentation), n
     Assert(presenter.Current.SelectionSummaryText == "4 cells",
         "The selection summary did not count the four selected visible cells.");
     await presenter.CommitFormulaBarAsync("9");
-    Assert(presentation.Edits[^1] is { Row: 2, Column: 3 } && presenter.Current.SavingState == "Unsaved changes",
-        "Committing from a range did not edit the active cell or mark the workbook unsaved.");
+    Assert(presentation.Edits.Count == 1 && presentation.Edits[^1] is { Row: 2, Column: 2 },
+        $"Committing from a range edited the wrong cell (edits: {string.Join(", ", presentation.Edits)}).");
+    Assert(presenter.Current.SavingState == "Unsaved changes",
+        $"Committing did not mark the workbook unsaved (state: {presenter.Current.SavingState}; dirty: {presenter.Current.IsDirty}).");
     presenter.SelectCell(0, 0);
     Assert(presenter.Current.SelectionRangeText == "A1",
         "Selecting a single cell did not collapse the name box back to that cell.");
