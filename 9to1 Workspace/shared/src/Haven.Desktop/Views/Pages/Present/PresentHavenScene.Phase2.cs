@@ -1,3 +1,4 @@
+using Haven.Application;
 using Haven.Core;
 using Haven.UI;
 using Haven.UI.Components;
@@ -47,6 +48,12 @@ internal sealed partial class PresentHavenScene
     public event Action<Guid, Guid?>? ActionNodeTargetSlideRequested;
     public event EventHandler? BuildTransitionActionsRequested;
     public event EventHandler? ActionsPreviewRequested;
+    public event Action<string>? VariantCreateRequested;
+    public event Action<Guid>? VariantSwitchRequested;
+    public event Action<Guid>? VariantDuplicateRequested;
+    public event Action<Guid>? VariantArchiveRequested;
+    public event Action<Guid, Guid>? VariantCompareRequested;
+    public event Action<Guid, Guid, IReadOnlyCollection<Guid>, IReadOnlyDictionary<Guid, PresentMergeResolution>>? VariantMergeRequested;
     public event EventHandler? BringFrontRequested;
     public event EventHandler? SendBackRequested;
     public event EventHandler? BoldRequested;
@@ -297,6 +304,7 @@ internal sealed partial class PresentHavenScene
             UnderlineButton.SetState(HavenElementState.Selected, selectedElements[0].TextStyle.Underline);
         RefreshStatisticsPanel();
         RefreshActionsPanel(document);
+        RefreshVariantsPanel(document);
         _notesSlideNumber = slideIndex + 1;
         UpdateNotesHeading();
         UpdateSelectionStatus(selectedElements.Length, selectedElements.Length == 1 ? selectedElements[0].Kind.ToString() : null);

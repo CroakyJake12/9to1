@@ -32,6 +32,12 @@ public sealed partial class PresentPage
         _route.ActionNodeTargetSlideRequested += OnActionNodeTargetSlideRequested;
         _route.BuildTransitionActionsRequested += OnBuildTransitionActionsRequested;
         _route.ActionsPreviewRequested += OnActionsPreviewRequested;
+        _route.VariantCreateRequested += OnVariantCreateRequested;
+        _route.VariantSwitchRequested += OnVariantSwitchRequested;
+        _route.VariantDuplicateRequested += OnVariantDuplicateRequested;
+        _route.VariantArchiveRequested += OnVariantArchiveRequested;
+        _route.VariantCompareRequested += OnVariantCompareRequested;
+        _route.VariantMergeRequested += OnVariantMergeRequested;
         InitializePresenterPlayback();
     }
 
@@ -61,6 +67,12 @@ public sealed partial class PresentPage
         _route.ActionNodeTargetSlideRequested -= OnActionNodeTargetSlideRequested;
         _route.BuildTransitionActionsRequested -= OnBuildTransitionActionsRequested;
         _route.ActionsPreviewRequested -= OnActionsPreviewRequested;
+        _route.VariantCreateRequested -= OnVariantCreateRequested;
+        _route.VariantSwitchRequested -= OnVariantSwitchRequested;
+        _route.VariantDuplicateRequested -= OnVariantDuplicateRequested;
+        _route.VariantArchiveRequested -= OnVariantArchiveRequested;
+        _route.VariantCompareRequested -= OnVariantCompareRequested;
+        _route.VariantMergeRequested -= OnVariantMergeRequested;
         StopTransitionPreview();
         DisposePresenterPlayback();
     }
@@ -103,6 +115,61 @@ public sealed partial class PresentPage
     }
 
 
+
+
+    private void OnVariantCreateRequested(string name) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null) return;
+        var created = _editor.CreateVariant(name);
+        PublishOriginalPresentSource(() => _route.SetStatus($"Created variant “{created.Name}”. Open it to edit separately."));
+    });
+
+    private void OnVariantSwitchRequested(Guid variantId) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null) return;
+        if (_editor.SwitchVariant(variantId))
+            PublishOriginalPresentSource(() => _route.SetStatus($"Now editing variant “{_editor.ActiveVariant.Name}”."));
+    });
+
+    private void OnVariantDuplicateRequested(Guid variantId) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null) return;
+        var copy = _editor.DuplicateVariant(variantId, null);
+        PublishOriginalPresentSource(() => _route.SetStatus($"Duplicated as “{copy.Name}”."));
+    });
+
+    private void OnVariantArchiveRequested(Guid variantId) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null) return;
+        PublishOriginalPresentSource(() => _route.SetStatus(_editor.ArchiveVariant(variantId)
+            ? "Variant archived (history preserved)."
+            : "The active or Main variant cannot be archived."));
+    });
+
+    private void OnVariantCompareRequested(Guid sourceId, Guid targetId) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null) return;
+        if (sourceId == targetId)
+        {
+            PublishOriginalPresentSource(() => _route.SetStatus("Choose two different variants to compare."));
+            return;
+        }
+        var comparison = _editor.CompareVariants(sourceId, targetId);
+        PublishOriginalPresentSource(() => _route.SetVariantComparison(comparison));
+        PublishOriginalPresentSource(() => _route.SetStatus(
+            $"Compared {comparison.SourceName} into {comparison.TargetName}: {comparison.Diffs.Count} difference(s), {comparison.Diffs.Count(diff => diff.IsConflict)} conflict(s)."));
+    });
+
+    private void OnVariantMergeRequested(Guid sourceId, Guid targetId,
+        IReadOnlyCollection<Guid> included,
+        IReadOnlyDictionary<Guid, PresentMergeResolution> resolutions) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null) return;
+        var applied = _editor.ApplyMerge(sourceId, targetId, included, resolutions);
+        PublishOriginalPresentSource(() => _route.SetStatus(applied
+            ? "Merge committed to the target variant."
+            : "Merge refused: resolve every included conflict or include at least one change."));
+    });
 
     private void OnActionNodeAddRequested(string kindName) => RunOriginalPresentEvent(() =>
     {

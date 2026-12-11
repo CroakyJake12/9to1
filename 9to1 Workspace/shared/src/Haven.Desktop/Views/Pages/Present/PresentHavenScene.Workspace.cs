@@ -118,6 +118,17 @@ internal sealed partial class PresentHavenScene
     private Guid? _selectedActionNodeId;
     private Guid[] _actionNodeIds = [];
     private Guid[] _actionSlideIds = [];
+    public Container VariantsPanel { get; private set; } = null!;
+    private Container? _variantBranchesContainer;
+    private Container? _variantDiffsContainer;
+    private Select? _variantSourceSelect;
+    private Select? _variantTargetSelect;
+    private Input? _variantNameInput;
+    private Guid? _selectedVariantId;
+    private Guid[] _variantIds = [];
+    private PresentVariantComparison? _variantComparison;
+    private readonly HashSet<Guid> _variantIncluded = [];
+    private readonly Dictionary<Guid, PresentMergeResolution> _variantResolutions = [];
     private bool _statisticsExcludeHidden = true;
     private double _statisticsWpm = 130;
     private string _positionBase = string.Empty;
@@ -458,6 +469,7 @@ internal sealed partial class PresentHavenScene
         BuildStatisticsPanel();
         BuildHelpAndVersionsPanels();
         BuildActionsPanel();
+        BuildVariantsPanel();
 
         // The presenter host was built into the legacy EditorHost, which the
         // Atlas workspace collapses; a Visible child of a Collapsed parent
@@ -938,6 +950,7 @@ internal sealed partial class PresentHavenScene
         new PopupMenuItem("Design, transitions and animations", ToggleAdvancedPanel),
         new PopupMenuItem("Text statistics", () => SetStatisticsVisible(StatisticsPanel.GetValue<HavenVisibility>(HavenProperties.Visibility) != HavenVisibility.Visible)),
         new PopupMenuItem("Actions graph", () => SetActionsVisible(ActionsPanel.GetValue<HavenVisibility>(HavenProperties.Visibility) != HavenVisibility.Visible)),
+        new PopupMenuItem("Variants", () => SetVariantsVisible(VariantsPanel.GetValue<HavenVisibility>(HavenProperties.Visibility) != HavenVisibility.Visible)),
         new PopupMenuItem("Fit to window", () => ApplyViewScale(1d)),
         new PopupMenuItem("Presentation library", () => ReturnToLibraryRequested?.Invoke(this, EventArgs.Empty))
     ]);
@@ -1353,6 +1366,187 @@ internal sealed partial class PresentHavenScene
             ? "No diagnostics. Graph is ready to preview."
             : string.Join("\n", diagnostics.Select(diagnostic =>
                 $"{(diagnostic.IsError ? "Error" : "Warning")} [{diagnostic.Code}] {diagnostic.Message}"));
+    }
+
+
+    // s8.B.c.vii Variants workspace: branch list, create/switch/duplicate/
+    // archive, three-way compare with inclusion + conflict resolution,
+    // preview summary, and one-transaction commit through the editor.
+    private void BuildVariantsPanel()
+    {
+        VariantsPanel = OverlayPanel("Present.VariantsPanel", 220);
+        VariantsPanel.SetValue(HavenProperties.Width, HavenLength.Px(380));
+        var heading = new Container { Name = "Present.Variants.Header", Layout = HavenLayout.Grid, Columns = "1fr Auto", Rows = "Auto" };
+        var title = new HavenText("Variants") { Level = TextLevel.H4 };
+        title.SetValue(HavenProperties.FontSize, 15d);
+        title.SetValue(HavenProperties.FontWeight, 650);
+        heading.Add(title);
+        var close = ActionButton("Present.Variants.Close", "X", ButtonVariant.Ghost, () => SetVariantsVisible(false));
+        close.Accessibility.AccessibleName = "Close Variants";
+        close.SetValue(HavenProperties.Column, 1);
+        heading.Add(close);
+        VariantsPanel.Add(heading);
+        _variantBranchesContainer = new Container { Name = "Present.Variants.Branches", Layout = HavenLayout.Wrap };
+        _variantBranchesContainer.SetValue(HavenProperties.Gap, HavenLength.Px(4));
+        VariantsPanel.Add(_variantBranchesContainer);
+        var branchActions = new Container { Name = "Present.Variants.BranchActions", Layout = HavenLayout.Wrap };
+        branchActions.SetValue(HavenProperties.Gap, HavenLength.Px(4));
+        branchActions.Add(ActionButton("Present.Variants.Switch", "Open branch", ButtonVariant.Secondary, () =>
+        {
+            if (_selectedVariantId is { } id) VariantSwitchRequested?.Invoke(id);
+        }));
+        branchActions.Add(ActionButton("Present.Variants.Duplicate", "Duplicate branch", ButtonVariant.Ghost, () =>
+        {
+            if (_selectedVariantId is { } id) VariantDuplicateRequested?.Invoke(id);
+        }));
+        branchActions.Add(ActionButton("Present.Variants.Archive", "Archive branch", ButtonVariant.Ghost, () =>
+        {
+            if (_selectedVariantId is { } id) VariantArchiveRequested?.Invoke(id);
+        }));
+        VariantsPanel.Add(branchActions);
+        _variantNameInput = new Input { Name = "Present.Variants.NewName", Placeholder = "New variant name" };
+        _variantNameInput.Accessibility.AccessibleName = "New variant name";
+        VariantsPanel.Add(_variantNameInput);
+        VariantsPanel.Add(ActionButton("Present.Variants.Create", "Create variant from current", ButtonVariant.Secondary, () =>
+            VariantCreateRequested?.Invoke(_variantNameInput.Text ?? string.Empty)));
+        var compareRow = new Container { Name = "Present.Variants.CompareRow", Layout = HavenLayout.Wrap };
+        compareRow.SetValue(HavenProperties.Gap, HavenLength.Px(4));
+        _variantSourceSelect = new Select { Name = "Present.Variants.Source" };
+        _variantSourceSelect.Accessibility.AccessibleName = "Bring changes from variant";
+        _variantTargetSelect = new Select { Name = "Present.Variants.Target" };
+        _variantTargetSelect.Accessibility.AccessibleName = "Into variant";
+        compareRow.Add(_variantSourceSelect);
+        compareRow.Add(_variantTargetSelect);
+        compareRow.Add(ActionButton("Present.Variants.Compare", "Compare", ButtonVariant.Secondary, () =>
+        {
+            if (_variantSourceSelect.SelectedIndex >= 0 && _variantTargetSelect.SelectedIndex >= 0
+                && _variantSourceSelect.SelectedIndex < _variantIds.Length
+                && _variantTargetSelect.SelectedIndex < _variantIds.Length)
+                VariantCompareRequested?.Invoke(_variantIds[_variantSourceSelect.SelectedIndex], _variantIds[_variantTargetSelect.SelectedIndex]);
+        }));
+        VariantsPanel.Add(compareRow);
+        _variantDiffsContainer = new Container { Name = "Present.Variants.Diffs", Layout = HavenLayout.Vertical };
+        _variantDiffsContainer.SetValue(HavenProperties.Gap, HavenLength.Px(4));
+        VariantsPanel.Add(_variantDiffsContainer);
+        var mergeRow = new Container { Name = "Present.Variants.MergeRow", Layout = HavenLayout.Wrap };
+        mergeRow.SetValue(HavenProperties.Gap, HavenLength.Px(4));
+        mergeRow.Add(ActionButton("Present.Variants.PreviewMerge", "Preview merge", ButtonVariant.Ghost, PreviewVariantMerge));
+        mergeRow.Add(ActionButton("Present.Variants.CommitMerge", "Commit merge", ButtonVariant.Primary, CommitVariantMerge));
+        VariantsPanel.Add(mergeRow);
+        var back = ActionButton("Present.Variants.Back", "Back to editor", ButtonVariant.Ghost, () => SetVariantsVisible(false));
+        back.Accessibility.AccessibleName = "Back to editor";
+        VariantsPanel.Add(back);
+        CanvasOverlay.Add(VariantsPanel);
+    }
+
+    public void SetVariantsVisible(bool visible)
+    {
+        if (VariantsPanel is null) return;
+        VariantsPanel.SetValue(HavenProperties.Visibility, visible ? HavenVisibility.Visible : HavenVisibility.Collapsed);
+        if (visible) RefreshVariantsPanel(StatisticsDocument);
+    }
+
+    public void SetVariantComparison(PresentVariantComparison comparison)
+    {
+        _variantComparison = comparison;
+        _variantIncluded.Clear();
+        foreach (var diff in comparison.Diffs.Where(diff => !diff.IsConflict)) _variantIncluded.Add(diff.SlideId);
+        _variantResolutions.Clear();
+        RefreshVariantsPanel(StatisticsDocument);
+    }
+
+    private void PreviewVariantMerge()
+    {
+        if (_variantComparison is null) { SetStatus("Compare two variants first."); return; }
+        var included = _variantComparison.Diffs.Where(diff => _variantIncluded.Contains(diff.SlideId)).ToArray();
+        var unresolved = included.Where(diff => diff.IsConflict && !_variantResolutions.ContainsKey(diff.SlideId)).ToArray();
+        var lines = new List<string>
+        {
+            $"Merge preview into {_variantComparison.TargetName} from {_variantComparison.SourceName} (base {_variantComparison.BaseName}): {included.Length} change(s)."
+        };
+        lines.AddRange(included.Select(diff => $"- {diff.Title}: {diff.Kind} ({string.Join(", ", diff.Changes)})"));
+        if (unresolved.Length > 0)
+            lines.Add($"Unresolved conflicts: {string.Join(", ", unresolved.Select(diff => diff.Title))}. Commit is disabled until each is resolved.");
+        SetStatus(string.Join("\n", lines));
+    }
+
+    private void CommitVariantMerge()
+    {
+        if (_variantComparison is null || _variantSourceSelect?.SelectedIndex is not { } sourceIndex
+            || _variantTargetSelect?.SelectedIndex is not { } targetIndex
+            || sourceIndex < 0 || targetIndex < 0
+            || sourceIndex >= _variantIds.Length || targetIndex >= _variantIds.Length) return;
+        VariantMergeRequested?.Invoke(_variantIds[sourceIndex], _variantIds[targetIndex],
+            _variantIncluded.ToArray(), new Dictionary<Guid, PresentMergeResolution>(_variantResolutions));
+    }
+
+    private void RefreshVariantsPanel(PresentDocument? document)
+    {
+        if (_variantBranchesContainer is null || document is null) return;
+        document.Normalize();
+        _variantIds = document.Variants.Where(variant => !variant.Archived).Select(variant => variant.Id).ToArray();
+        foreach (var child in _variantBranchesContainer.Children.ToArray()) _variantBranchesContainer.Remove(child);
+        foreach (var variant in document.Variants.Where(item => !item.Archived))
+        {
+            var captured = variant;
+            var isActive = captured.Id == document.ActiveVariantId;
+            var button = ActionButton($"Present.Variants.Branch.{captured.Id:N}",
+                (isActive ? "✓ " : string.Empty) + captured.Name, ButtonVariant.Ghost, () =>
+                {
+                    _selectedVariantId = captured.Id;
+                    RefreshVariantsPanel(document);
+                });
+            button.Accessibility.AccessibleName = $"Variant {captured.Name}{(isActive ? ", active" : string.Empty)}";
+            button.SetState(HavenElementState.Selected, _selectedVariantId == captured.Id);
+            _variantBranchesContainer.Add(button);
+        }
+        var names = document.Variants.Where(variant => !variant.Archived).Select(variant => variant.Name).ToArray();
+        if (_variantSourceSelect is not null) { _variantSourceSelect.Items = names; _variantSourceSelect.SelectedIndex = -1; }
+        if (_variantTargetSelect is not null)
+        {
+            _variantTargetSelect.Items = names;
+            var activeIndex = Array.IndexOf(_variantIds, document.ActiveVariantId);
+            _variantTargetSelect.SelectedIndex = activeIndex;
+        }
+        if (_variantDiffsContainer is null) return;
+        foreach (var child in _variantDiffsContainer.Children.ToArray()) _variantDiffsContainer.Remove(child);
+        if (_variantComparison is null) return;
+        foreach (var diff in _variantComparison.Diffs)
+        {
+            var captured = diff;
+            var row = ActionButton($"Present.Variants.Diff.{captured.SlideId:N}",
+                $"{(captured.IsConflict ? "Conflict · " : string.Empty)}{captured.Title}: {captured.Kind} ({string.Join(", ", captured.Changes)})",
+                ButtonVariant.Ghost, () =>
+                {
+                    if (!_variantIncluded.Add(captured.SlideId)) _variantIncluded.Remove(captured.SlideId);
+                    RefreshVariantsPanel(document);
+                });
+            row.Accessibility.AccessibleName = $"Toggle inclusion of {captured.Title}: {captured.Kind}";
+            row.SetState(HavenElementState.Selected, _variantIncluded.Contains(captured.SlideId));
+            _variantDiffsContainer.Add(row);
+            if (captured.IsConflict)
+            {
+                var resolutionRow = new Container { Name = $"Present.Variants.Resolution.{captured.SlideId:N}", Layout = HavenLayout.Wrap };
+                resolutionRow.SetValue(HavenProperties.Gap, HavenLength.Px(4));
+                var keep = ActionButton($"Present.Variants.KeepTarget.{captured.SlideId:N}", "Keep target", ButtonVariant.Ghost, () =>
+                {
+                    _variantResolutions[captured.SlideId] = PresentMergeResolution.KeepTarget;
+                    RefreshVariantsPanel(document);
+                });
+                keep.SetState(HavenElementState.Selected,
+                    _variantResolutions.GetValueOrDefault(captured.SlideId) == PresentMergeResolution.KeepTarget);
+                var take = ActionButton($"Present.Variants.TakeSource.{captured.SlideId:N}", "Take source", ButtonVariant.Ghost, () =>
+                {
+                    _variantResolutions[captured.SlideId] = PresentMergeResolution.TakeSource;
+                    RefreshVariantsPanel(document);
+                });
+                take.SetState(HavenElementState.Selected,
+                    _variantResolutions.GetValueOrDefault(captured.SlideId) == PresentMergeResolution.TakeSource);
+                resolutionRow.Add(keep);
+                resolutionRow.Add(take);
+                _variantDiffsContainer.Add(resolutionRow);
+            }
+        }
     }
 
     private void ToggleAdvancedPanel()

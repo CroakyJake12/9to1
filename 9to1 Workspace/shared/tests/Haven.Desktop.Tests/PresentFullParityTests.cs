@@ -430,6 +430,82 @@ public sealed class PresentFullParityTests
         Assert.Equal(4, document.Actions.Nodes.Count);
     }
 
+
+    [Fact]
+    public void Variants_create_switch_compare_and_merge_without_losing_active_work()
+    {
+        var document = TwoSlideDeck();
+        var editor = new PresentEditor(document);
+        var mainId = editor.ActiveVariant.Id;
+        Assert.Equal("Main", editor.ActiveVariant.Name);
+
+        var branch = editor.CreateVariant("Short version");
+        Assert.NotEqual(mainId, branch.Id);
+        Assert.Equal(2, branch.Slides.Count);
+
+        // Edit the branch, switch back, and confirm main work is intact.
+        Assert.True(editor.SwitchVariant(branch.Id));
+        var second = editor.Document.Slides[1];
+        editor.SetSlideTitle(second.Id, "Branch second");
+        editor.SetSpeakerNotes(second.Id, "Branch notes");
+        Assert.True(editor.SwitchVariant(mainId));
+        Assert.Equal("Second slide", editor.Document.Slides[1].Title);
+
+        var comparison = editor.CompareVariants(branch.Id, mainId);
+        var diff = Assert.Single(comparison.Diffs);
+        Assert.Equal(PresentVariantDiffKind.Modified, diff.Kind);
+        Assert.False(diff.IsConflict);
+        Assert.Contains("Title changed", diff.Changes);
+
+        Assert.True(editor.ApplyMerge(branch.Id, mainId, [diff.SlideId]));
+        Assert.Equal("Branch second", editor.Document.Slides[1].Title);
+        Assert.Equal("Branch notes", editor.Document.Slides[1].SpeakerNotes);
+    }
+
+    [Fact]
+    public void Variants_conflicting_merge_requires_explicit_resolution()
+    {
+        var document = TwoSlideDeck();
+        var editor = new PresentEditor(document);
+        var mainId = editor.ActiveVariant.Id;
+        var branch = editor.CreateVariant("Conflict branch");
+        Assert.True(editor.SwitchVariant(branch.Id));
+        editor.SetSlideTitle(editor.Document.Slides[0].Id, "Branch title");
+        Assert.True(editor.SwitchVariant(mainId));
+        editor.SetSlideTitle(editor.Document.Slides[0].Id, "Main title");
+
+        var comparison = editor.CompareVariants(branch.Id, mainId);
+        var conflict = Assert.Single(comparison.Diffs, diff => diff.IsConflict);
+        // No resolution -> refused, target untouched.
+        Assert.False(editor.ApplyMerge(branch.Id, mainId, [conflict.SlideId]));
+        Assert.Equal("Main title", editor.Document.Slides[0].Title);
+        // Explicit KeepTarget -> commits without overwriting.
+        Assert.True(editor.ApplyMerge(branch.Id, mainId, [conflict.SlideId],
+            new Dictionary<Guid, PresentMergeResolution> { [conflict.SlideId] = PresentMergeResolution.KeepTarget }));
+        Assert.Equal("Main title", editor.Document.Slides[0].Title);
+        // Explicit TakeSource -> source wins.
+        Assert.True(editor.ApplyMerge(branch.Id, mainId, [conflict.SlideId],
+            new Dictionary<Guid, PresentMergeResolution> { [conflict.SlideId] = PresentMergeResolution.TakeSource }));
+        Assert.Equal("Branch title", editor.Document.Slides[0].Title);
+    }
+
+    [Fact]
+    public void Variants_archive_rules_and_roundtrip()
+    {
+        var document = TwoSlideDeck();
+        var editor = new PresentEditor(document);
+        var mainId = editor.ActiveVariant.Id;
+        Assert.False(editor.ArchiveVariant(mainId));
+        var branch = editor.CreateVariant("To archive");
+        Assert.True(editor.ArchiveVariant(branch.Id));
+        Assert.False(editor.SwitchVariant(branch.Id));
+        var json = System.Text.Json.JsonSerializer.Serialize(document, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+        var restored = System.Text.Json.JsonSerializer.Deserialize<PresentDocument>(json, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))!;
+        Assert.Equal(2, restored.Variants.Count);
+        Assert.Equal(mainId, restored.ActiveVariantId);
+        Assert.True(restored.Variants.Single(variant => variant.Id == branch.Id).Archived);
+    }
+
     private static void Invoke(HavenButton button)
     {
         var input = new HavenKeyInput(HavenKey.Enter, HavenKeyModifiers.None);

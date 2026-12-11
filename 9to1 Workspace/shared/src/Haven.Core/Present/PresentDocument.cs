@@ -37,6 +37,10 @@ public sealed class PresentDocument
     /// <summary>Masters (s8.B.c.ii.4); empty in older files until Normalize
     /// assigns the default master to every layout.</summary>
     public List<PresentMasterDefinition> Masters { get; set; } = [];
+    /// <summary>Variant branches (s8.B.c.vii); empty in older files until
+    /// Normalize creates the Main branch from the working slides.</summary>
+    public List<PresentVariantBranch> Variants { get; set; } = [];
+    public Guid ActiveVariantId { get; set; }
     public List<PresentSection> Sections { get; set; } = [];
     public List<PresentSlide> Slides { get; set; } = [];
     /// <summary>Last eligible selected slide, restored on reopen (s8.B.c.i.9). Personal viewport state, not authored content.</summary>
@@ -71,6 +75,7 @@ public sealed class PresentDocument
         Theme ??= new PresentTheme();
         Layouts ??= [];
         Masters ??= [];
+        Variants ??= [];
         Sections ??= [];
         Slides ??= [];
         Actions ??= new PresentActionGraph();
@@ -111,6 +116,20 @@ public sealed class PresentDocument
                 layout.MasterId = fallbackMaster;
         }
         foreach (var section in Sections) section?.Normalize();
+        foreach (var variant in Variants) variant?.Normalize();
+        DeduplicateIdentities(Variants, variant => variant!.Id, (variant, id) => variant!.Id = id, "9to1-present-variant");
+        if (Variants.Count == 0)
+        {
+            Variants.Add(new PresentVariantBranch
+            {
+                Name = "Main",
+                BaseRevision = Version,
+                Slides = CloneSlidesForNormalize(Slides),
+                BaseSlides = CloneSlidesForNormalize(Slides)
+            });
+        }
+        if (ActiveVariantId == Guid.Empty || Variants.All(variant => variant.Id != ActiveVariantId))
+            ActiveVariantId = Variants.First(variant => variant is not null).Id;
         // Stable identities (s8.B.c.i.9): the first occurrence of an identity
         // keeps it, so existing references stay attached to that item; later
         // duplicates get a deterministic replacement, stable across reopens
@@ -182,7 +201,12 @@ public sealed class PresentDocument
             LastSelectedSlideId = null;
     }
 
-    private static void DeduplicateIdentities<T>(
+        private static List<PresentSlide> CloneSlidesForNormalize(List<PresentSlide> slides) =>
+        JsonSerializer.Deserialize<List<PresentSlide>>(
+            JsonSerializer.Serialize(slides, new JsonSerializerOptions(JsonSerializerDefaults.Web)),
+            new JsonSerializerOptions(JsonSerializerDefaults.Web)) ?? [];
+
+private static void DeduplicateIdentities<T>(
         IEnumerable<T?> items, Func<T?, Guid> getId, Action<T?, Guid> setId, string purpose)
     {
         var seen = new HashSet<Guid>();

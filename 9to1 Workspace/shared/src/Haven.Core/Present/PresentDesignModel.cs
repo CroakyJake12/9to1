@@ -189,6 +189,41 @@ public sealed class PresentBackground
     }
 }
 
+
+/// <summary>s8.B.c.vii variant branch: alternative authored content with a
+/// recorded common base for three-way compare/merge. The active branch's
+/// working slides live on the document; inactive branches keep snapshots.</summary>
+public sealed class PresentVariantBranch
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Name { get; set; } = "Main";
+    public Guid? ParentVariantId { get; set; }
+    public long BaseRevision { get; set; }
+    public long Revision { get; set; } = 1;
+    public bool Archived { get; set; }
+    public List<PresentSlide> Slides { get; set; } = [];
+    public List<PresentSlide> BaseSlides { get; set; } = [];
+
+    public void Normalize()
+    {
+        if (Id == Guid.Empty) Id = Guid.NewGuid();
+        Name = string.IsNullOrWhiteSpace(Name) ? "Variant" : Name.Trim();
+        Slides ??= [];
+        BaseSlides ??= [];
+        for (var index = 0; index < Slides.Count; index++)
+        {
+            Slides[index] ??= PresentSlide.Create(index);
+            Slides[index].Normalize(index);
+        }
+        for (var index = 0; index < BaseSlides.Count; index++)
+        {
+            BaseSlides[index] ??= PresentSlide.Create(index);
+            BaseSlides[index].Normalize(index);
+        }
+        if (Revision < 1) Revision = 1;
+    }
+}
+
 /// <summary>s8.B.c.ii.4 master: inherited background and placeholder geometry
 /// for its child layouts. Slides/layouts keep explicit overrides separately.</summary>
 public sealed class PresentMasterDefinition
