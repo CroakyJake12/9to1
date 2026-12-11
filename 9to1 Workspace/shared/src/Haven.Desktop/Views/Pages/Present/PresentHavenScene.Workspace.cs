@@ -98,6 +98,17 @@ internal sealed partial class PresentHavenScene
     private bool _notesVisible = true;
     private bool _suppressZoomSync;
     private int _notesSlideNumber;
+    public Container StatisticsPanel { get; private set; } = null!;
+    public HavenText StatisticsText { get; private set; } = null!;
+    public HavenButton StatisticsScopeButton { get; private set; } = null!;
+    public HavenButton StatisticsExcludeButton { get; private set; } = null!;
+    public Input StatisticsWpmInput { get; private set; } = null!;
+    public Container HelpPanel { get; private set; } = null!;
+    public HavenText VersionsText { get; private set; } = null!;
+    public Container VersionsPanel { get; private set; } = null!;
+    private string _statisticsScope = "All slides";
+    private bool _statisticsExcludeHidden = true;
+    private double _statisticsWpm = 130;
     private string _positionBase = string.Empty;
     private string _selectionSuffix = string.Empty;
 
@@ -433,6 +444,18 @@ internal sealed partial class PresentHavenScene
         StructuredEditor.Add(ActionButton("Present.Chart.ApplyData", "Apply chart data", ButtonVariant.Tertiary, () => ChartDataRequested?.Invoke(ChartDataInput.Text)));
         CanvasOverlay.Add(StructuredEditor);
 
+        BuildStatisticsPanel();
+        BuildHelpAndVersionsPanels();
+
+        // The presenter host was built into the legacy EditorHost, which the
+        // Atlas workspace collapses; a Visible child of a Collapsed parent
+        // never renders. Reparent it into the visible stage overlay so the
+        // private presenter surface actually appears over the stage.
+        EditorHost.Remove(PresenterHost);
+        PresenterHost.SetValue(HavenProperties.LayoutParticipation, HavenLayoutParticipation.Overlay);
+        PresenterHost.SetValue(HavenProperties.ZIndex, 300);
+        CanvasOverlay.Add(PresenterHost);
+
         StageHost.Add(CanvasOverlay);
         // Spec s8.B.c.ii.10 / Atlas selected state: Slide Notes expands below
         // the stage with a heading naming the active slide and a Collapse
@@ -490,7 +513,7 @@ internal sealed partial class PresentHavenScene
         ZoomOutButton.Accessibility.AccessibleName = "Zoom out";
         ZoomOutButton.SetValue(HavenProperties.Column, 2);
         StatusBar.Add(ZoomOutButton);
-        ZoomSlider = new Slider { Name = "Present.Zoom.Slider", Minimum = .1d, Maximum = 1d, Step = .05d, Value = 1d };
+        ZoomSlider = new Slider { Name = "Present.Zoom.Slider", Minimum = .1d, Maximum = 4d, Step = .05d, Value = 1d };
         ZoomSlider.Accessibility.AccessibleName = "Zoom";
         ZoomSlider.SetValue(HavenProperties.Column, 3);
         ZoomSlider.SetValue(HavenProperties.Width, HavenLength.Px(120));
@@ -627,6 +650,10 @@ internal sealed partial class PresentHavenScene
         SetEditorChromeVisible(true);
         PlaybackOverlay.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
         SlideNavigator.SetDocument(document, slideIndex);
+        StatisticsDocument = document;
+        StatisticsSlideIndex = Math.Clamp(slideIndex, 0, Math.Max(0, document.Slides.Count - 1));
+        CurrentSlideHidden = document.Slides[StatisticsSlideIndex].Hidden;
+        RefreshStatisticsPanel();
         _notesSlideNumber = Math.Clamp(slideIndex, 0, Math.Max(0, document.Slides.Count - 1)) + 1;
         UpdateNotesHeading();
         StatusText.SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
@@ -637,6 +664,17 @@ internal sealed partial class PresentHavenScene
         var selected = selectedElementIds?.ToHashSet() ?? [];
         var slide = document.Slides[Math.Clamp(slideIndex, 0, document.Slides.Count - 1)];
         var elements = slide.Elements.Where(element => selected.Contains(element.Id)).ToArray();
+        // The workspace-selection projection is the live sync point for the
+        // precise inspector, statistics scope and skip state (the Phase2
+        // document path updates the same fields with the same values).
+        StatisticsDocument = document;
+        StatisticsSlideIndex = Math.Clamp(slideIndex, 0, Math.Max(0, document.Slides.Count - 1));
+        StatisticsSelectedIds = selected;
+        CurrentSlideHidden = slide.Hidden;
+        SyncPreciseInspector(document, elements);
+        if (elements.Length == 1 && elements[0].Kind is PresentElementKind.Text or PresentElementKind.Shape)
+            UnderlineButton.SetState(HavenElementState.Selected, elements[0].TextStyle.Underline);
+        RefreshStatisticsPanel();
         // Pure projection of the actual selection the page passed in: the
         // status row describes it, this call never changes it.
         UpdateSelectionStatus(elements.Length, elements.Length == 1 ? elements[0].Kind.ToString() : null);
@@ -837,18 +875,44 @@ internal sealed partial class PresentHavenScene
     private void ShowFileMenu(HavenButton anchor) => ShowWorkspacePopup(anchor, "File menu",
     [
         new PopupMenuItem("New presentation", () => NewDeckRequested?.Invoke(this, EventArgs.Empty)),
+        new PopupMenuItem("Open presentation…", () => ReturnToLibraryRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Open / import PowerPoint", () => ImportRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Save", () => SaveRequested?.Invoke(this, EventArgs.Empty)),
+        new PopupMenuItem("Save a copy", () => SaveCopyRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Export PowerPoint", () => ExportRequested?.Invoke(this, EventArgs.Empty)),
+        new PopupMenuItem("Print — unavailable: no print service connected to Present", () => { }, false, "", false),
+        new PopupMenuItem("Version history", () => VersionHistoryRequested?.Invoke(this, EventArgs.Empty)),
+        new PopupMenuItem("Document tools", () => ShowDocumentToolsMenu(anchor)),
         new PopupMenuItem("Back to presentations", () => ReturnToLibraryRequested?.Invoke(this, EventArgs.Empty))
     ]);
+
+    // s8.B.c.i.4 Document tools: the shared menu targets that Present can
+    // honour today act on the real document; unavailable targets stay
+    // labelled with their reason instead of simulating success.
+    private void ShowDocumentToolsMenu(HavenButton anchor) => ShowWorkspacePopup(anchor, "Document tools",
+    [
+        new PopupMenuItem("Document properties", () => ShowDocumentProperties()),
+        new PopupMenuItem("Document theme", ToggleAdvancedPanel),
+        new PopupMenuItem("Save as template — unavailable: templates are not connected to Present yet", () => { }, false, "", false),
+        new PopupMenuItem("Comments — unavailable: no comment service connected to Present", () => { }, false, "", false)
+    ]);
+
+    private void ShowDocumentProperties()
+    {
+        var document = StatisticsDocument;
+        if (document is null) { SetStatus("Open a presentation to see its document properties."); return; }
+        SetStatus($"Document properties · {document.Title} · {document.Slides.Count} slide(s) · version {document.Version} · updated {document.UpdatedAt:yyyy-MM-dd HH:mm}");
+    }
 
     private void ShowEditMenu(HavenButton anchor) => ShowWorkspacePopup(anchor, "Edit menu",
     [
         new PopupMenuItem("Undo", () => UndoRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Redo", () => RedoRequested?.Invoke(this, EventArgs.Empty)),
+        new PopupMenuItem("Cut", () => CutRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Copy", () => CopyRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Paste", () => PasteRequested?.Invoke(this, EventArgs.Empty)),
+        new PopupMenuItem("Duplicate object", () => DuplicateObjectRequested?.Invoke(this, EventArgs.Empty)),
+        new PopupMenuItem("Select all objects", () => SelectAllObjectsRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Delete selected object", () => DeleteObjectRequested?.Invoke(this, EventArgs.Empty), true)
     ]);
 
@@ -860,12 +924,15 @@ internal sealed partial class PresentHavenScene
         new PopupMenuItem(_notesVisible ? "Collapse Slide Notes" : "Show Slide Notes", () => SetNotesVisible(!_notesVisible)),
         new PopupMenuItem(_inspectorVisible ? "Close Properties" : "Properties", () => SetInspectorVisible(!_inspectorVisible)),
         new PopupMenuItem("Design, transitions and animations", ToggleAdvancedPanel),
+        new PopupMenuItem("Text statistics", () => SetStatisticsVisible(StatisticsPanel.GetValue<HavenVisibility>(HavenProperties.Visibility) != HavenVisibility.Visible)),
+        new PopupMenuItem("Fit to window", () => ApplyViewScale(1d)),
         new PopupMenuItem("Presentation library", () => ReturnToLibraryRequested?.Invoke(this, EventArgs.Empty))
     ]);
 
     private void ShowSlideMenu(HavenButton anchor) => ShowWorkspacePopup(anchor, "Slide menu",
     [
         new PopupMenuItem("New slide", () => AddSlideRequested?.Invoke(this, EventArgs.Empty)),
+        new PopupMenuItem(CurrentSlideHidden ? "Include in presentation (currently skipped)" : "Skip in presentation", () => SkipSlideRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Layout and slide size", ToggleAdvancedPanel),
         new PopupMenuItem("Duplicate slide", () => DuplicateSlideRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Move earlier", () => MoveSlideEarlierRequested?.Invoke(this, EventArgs.Empty)),
@@ -915,15 +982,200 @@ internal sealed partial class PresentHavenScene
 
     private void ShowArrangeMenu(HavenButton anchor) => ShowWorkspacePopup(anchor, "Arrange menu",
     [
+        new PopupMenuItem("Bring forward", () => BringForwardRequested?.Invoke(this, EventArgs.Empty)),
+        new PopupMenuItem("Send backward", () => SendBackwardRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Bring to front", () => BringFrontRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Send to back", () => SendBackRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Group", () => GroupRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Ungroup", () => UngroupRequested?.Invoke(this, EventArgs.Empty)),
-        new PopupMenuItem("Align left", () => AlignLeftRequested?.Invoke(this, EventArgs.Empty)),
-        new PopupMenuItem("Align centre", () => AlignCenterRequested?.Invoke(this, EventArgs.Empty)),
+        new PopupMenuItem("Align left (selection bounds)", () => AlignLeftRequested?.Invoke(this, EventArgs.Empty)),
+        new PopupMenuItem("Align centre (selection bounds)", () => AlignCenterRequested?.Invoke(this, EventArgs.Empty)),
+        new PopupMenuItem("Align top (selection bounds)", () => AlignTopRequested?.Invoke(this, EventArgs.Empty)),
+        new PopupMenuItem("Align middle (selection bounds)", () => AlignMiddleRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Distribute horizontally", () => DistributeHorizontalRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Distribute vertically", () => DistributeVerticalRequested?.Invoke(this, EventArgs.Empty))
     ]);
+
+
+    // s8.B.c.ii.10-11: Text statistics panel. Scope, hidden/skipped filter and
+    // speaking rate are personal view preferences; recounting never edits content.
+    private void BuildStatisticsPanel()
+    {
+        StatisticsPanel = new Container { Name = "Present.StatisticsPanel", Layout = HavenLayout.Vertical };
+        StatisticsPanel.SetValue(HavenProperties.LayoutParticipation, HavenLayoutParticipation.Overlay);
+        StatisticsPanel.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.End);
+        StatisticsPanel.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Start);
+        StatisticsPanel.SetValue(HavenProperties.Width, HavenLength.Px(300));
+        StatisticsPanel.SetValue(HavenProperties.Margin, HavenThickness.Parse("64px 12px 0px 0px"));
+        StatisticsPanel.SetValue(HavenProperties.Padding, HavenThickness.Parse("14px"));
+        StatisticsPanel.SetValue(HavenProperties.Gap, HavenLength.Px(8));
+        StatisticsPanel.SetValue(HavenProperties.Background, "SurfaceRaised");
+        StatisticsPanel.SetValue(HavenProperties.BorderColor, "Border");
+        StatisticsPanel.SetValue(HavenProperties.BorderWidth, HavenLength.Px(1));
+        StatisticsPanel.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(16)));
+        StatisticsPanel.SetValue(HavenProperties.Shadow, "Card");
+        StatisticsPanel.SetValue(HavenProperties.ZIndex, 190);
+        StatisticsPanel.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
+        var heading = new Container { Name = "Present.Statistics.Header", Layout = HavenLayout.Grid, Columns = "1fr Auto", Rows = "Auto" };
+        var title = new HavenText("Text statistics") { Level = TextLevel.H4 };
+        title.SetValue(HavenProperties.FontSize, 15d);
+        title.SetValue(HavenProperties.FontWeight, 650);
+        heading.Add(title);
+        var close = ActionButton("Present.Statistics.Close", "X", ButtonVariant.Ghost, () => SetStatisticsVisible(false));
+        close.Accessibility.AccessibleName = "Close Text statistics";
+        close.SetValue(HavenProperties.Column, 1);
+        heading.Add(close);
+        StatisticsPanel.Add(heading);
+        StatisticsScopeButton = ActionButton("Present.Statistics.Scope", "Scope: All slides", ButtonVariant.Secondary, ShowStatisticsScopeMenu);
+        StatisticsScopeButton.Accessibility.AccessibleName = "Statistics scope";
+        StatisticsPanel.Add(StatisticsScopeButton);
+        StatisticsExcludeButton = ActionButton("Present.Statistics.ExcludeHidden", "Exclude hidden/skipped slides: On", ButtonVariant.Ghost, () =>
+        {
+            _statisticsExcludeHidden = !_statisticsExcludeHidden;
+            StatisticsExcludeButton.Content = $"Exclude hidden/skipped slides: {(_statisticsExcludeHidden ? "On" : "Off")}";
+            StatisticsExcludeButton.SetState(HavenElementState.Selected, _statisticsExcludeHidden);
+            RefreshStatisticsPanel();
+        });
+        StatisticsExcludeButton.SetState(HavenElementState.Selected, true);
+        StatisticsPanel.Add(StatisticsExcludeButton);
+        StatisticsWpmInput = new Input { Name = "Present.Statistics.WordsPerMinute", Placeholder = "Words per minute (130)" };
+        StatisticsWpmInput.Accessibility.AccessibleName = "Words per minute for speaking estimate";
+        StatisticsWpmInput.Text = "130";
+        StatisticsWpmInput.Invalidated += (_, _) =>
+        {
+            if (_disposed) return;
+            var text = StatisticsWpmInput.Text?.Trim() ?? string.Empty;
+            if (double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var rate)
+                && double.IsFinite(rate) && rate > 0)
+            {
+                _statisticsWpm = rate;
+                RefreshStatisticsPanel();
+            }
+            else SetStatus("Words per minute must be a positive number. Your entry is kept.");
+        };
+        StatisticsPanel.Add(StatisticsWpmInput);
+        StatisticsText = new HavenText { Name = "Present.Statistics.Text", Level = TextLevel.Caption };
+        StatisticsPanel.Add(StatisticsText);
+        CanvasOverlay.Add(StatisticsPanel);
+    }
+
+    private void ShowStatisticsScopeMenu()
+    {
+        var scopes = new[] { "Selection", "Current slide", "Current notes", "All slides", "All notes", "Slides and notes" };
+        ShowWorkspacePopup(StatisticsScopeButton, "Statistics scope",
+            scopes.Select(scope => new PopupMenuItem(scope, () =>
+            {
+                _statisticsScope = scope;
+                StatisticsScopeButton.Content = $"Scope: {scope}";
+                RefreshStatisticsPanel();
+            })).ToArray());
+    }
+
+    public void RefreshStatisticsPanel()
+    {
+        if (StatisticsText is null || StatisticsDocument is null) return;
+        static (int Words, int WithSpaces, int WithoutSpaces) Count(string text)
+        {
+            var words = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
+            var without = text.Count(character => !char.IsWhiteSpace(character));
+            return (words, text.Length, without);
+        }
+        static string SlideText(PresentSlide slide) =>
+            string.Join("\n", new[] { slide.Title }.Concat(slide.Elements.Select(element => element.Text)));
+        var document = StatisticsDocument;
+        var slide = document.Slides[Math.Clamp(StatisticsSlideIndex, 0, document.Slides.Count - 1)];
+        var slidesForScope = document.Slides.Where(active => !_statisticsExcludeHidden || !active.Hidden).ToArray();
+        var selectedText = string.Join("\n", slide.Elements.Where(element => StatisticsSelectedIds.Contains(element.Id)).Select(element => element.Text));
+        string slideScopeText, notesScopeText;
+        var hiddenTag = slide.Hidden ? " (Hidden/skipped)" : string.Empty;
+        switch (_statisticsScope)
+        {
+            case "Selection":
+                if (string.IsNullOrWhiteSpace(selectedText))
+                {
+                    StatisticsText.Content = "Select text first";
+                    return;
+                }
+                slideScopeText = selectedText; notesScopeText = string.Empty; break;
+            case "Current slide": slideScopeText = SlideText(slide); notesScopeText = string.Empty; break;
+            case "Current notes": slideScopeText = string.Empty; notesScopeText = slide.SpeakerNotes; break;
+            case "All notes": slideScopeText = string.Empty; notesScopeText = string.Join("\n", slidesForScope.Select(active => active.SpeakerNotes)); break;
+            case "Slides and notes":
+                slideScopeText = string.Join("\n", slidesForScope.Select(SlideText));
+                notesScopeText = string.Join("\n", slidesForScope.Select(active => active.SpeakerNotes)); break;
+            default: // All slides
+                slideScopeText = string.Join("\n", slidesForScope.Select(SlideText)); notesScopeText = string.Empty; break;
+        }
+        var slideCounts = Count(slideScopeText);
+        var noteCounts = Count(notesScopeText);
+        var total = (Words: slideCounts.Words + noteCounts.Words, WithSpaces: slideCounts.WithSpaces + noteCounts.WithSpaces, WithoutSpaces: slideCounts.WithoutSpaces + noteCounts.WithoutSpaces);
+        var lines = new List<string>
+        {
+            $"Scope: {_statisticsScope}{(slideScopeText.Length > 0 && slide.Hidden && _statisticsScope.StartsWith("Current", StringComparison.Ordinal) ? hiddenTag : string.Empty)}",
+            $"Words: {total.Words}",
+            $"Characters with spaces: {total.WithSpaces}",
+            $"Characters without spaces: {total.WithoutSpaces}"
+        };
+        if (_statisticsScope == "Slides and notes")
+        {
+            lines.Add($"Slide text: {slideCounts.Words} words");
+            lines.Add($"Speaker notes: {noteCounts.Words} words");
+        }
+        lines.Add("Speaking estimate (estimate only)");
+        lines.Add(noteCounts.Words == 0
+            ? "No notes in this scope"
+            : $"Notes speaking time: {noteCounts.Words / _statisticsWpm:0.#} min at {_statisticsWpm:0} words per minute");
+        StatisticsText.Content = string.Join("\n", lines);
+    }
+
+    private void BuildHelpAndVersionsPanels()
+    {
+        HelpPanel = OverlayPanel("Present.HelpPanel", 200);
+        var helpTitle = new HavenText("Present help") { Level = TextLevel.H4 };
+        helpTitle.SetValue(HavenProperties.FontSize, 15d);
+        helpTitle.SetValue(HavenProperties.FontWeight, 650);
+        HelpPanel.Add(helpTitle);
+        var helpBody = new HavenText(
+            "Keyboard shortcuts\n" +
+            "Slide rail: Up/Down select a slide, Home/End jump to first/last, Ctrl+Up/Down reorder, Shift+Up/Down extend selection, Escape cancels a drag.\n" +
+            "On the slide: Enter or double-click edits text; Escape leaves text editing, then clears selection.\n\n" +
+            "Present help\n" +
+            "File saves and exports. Insert adds content to the current slide. The Present button plays from the current slide. Slide Notes stay private to the presenter unless an export profile includes them.") { Name = "Present.Help.Text", Level = TextLevel.Caption };
+        HelpPanel.Add(helpBody);
+        HelpPanel.Add(ActionButton("Present.Help.Close", "Close", ButtonVariant.Secondary, () => SetHelpVisible(false)));
+        CanvasOverlay.Add(HelpPanel);
+
+        VersionsPanel = OverlayPanel("Present.VersionsPanel", 201);
+        var versionsTitle = new HavenText("Version history") { Level = TextLevel.H4 };
+        versionsTitle.SetValue(HavenProperties.FontSize, 15d);
+        versionsTitle.SetValue(HavenProperties.FontWeight, 650);
+        VersionsPanel.Add(versionsTitle);
+        VersionsText = new HavenText { Name = "Present.Versions.Text", Level = TextLevel.Caption };
+        VersionsPanel.Add(VersionsText);
+        VersionsPanel.Add(ActionButton("Present.Versions.Close", "Close", ButtonVariant.Secondary,
+            () => VersionsPanel.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed)));
+        CanvasOverlay.Add(VersionsPanel);
+    }
+
+    private static Container OverlayPanel(string name, int zIndex)
+    {
+        var panel = new Container { Name = name, Layout = HavenLayout.Vertical };
+        panel.SetValue(HavenProperties.LayoutParticipation, HavenLayoutParticipation.Overlay);
+        panel.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.End);
+        panel.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Start);
+        panel.SetValue(HavenProperties.Width, HavenLength.Px(340));
+        panel.SetValue(HavenProperties.Margin, HavenThickness.Parse("64px 12px 0px 0px"));
+        panel.SetValue(HavenProperties.Padding, HavenThickness.Parse("14px"));
+        panel.SetValue(HavenProperties.Gap, HavenLength.Px(10));
+        panel.SetValue(HavenProperties.Background, "SurfaceRaised");
+        panel.SetValue(HavenProperties.BorderColor, "Border");
+        panel.SetValue(HavenProperties.BorderWidth, HavenLength.Px(1));
+        panel.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(16)));
+        panel.SetValue(HavenProperties.Shadow, "Card");
+        panel.SetValue(HavenProperties.ZIndex, zIndex);
+        panel.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
+        return panel;
+    }
 
     private void ToggleAdvancedPanel()
     {
@@ -937,12 +1189,32 @@ internal sealed partial class PresentHavenScene
     // opens alongside the current work without disturbing the selection.
     private void ShowHelpMenu(HavenButton anchor) => ShowWorkspacePopup(anchor, "Help menu",
     [
-        new PopupMenuItem("Keyboard shortcuts", () => SetStatus("Slide rail: Up/Down select a slide, Home/End jump to first/last, Ctrl+Up/Down reorder. On the slide: Enter commits text editing; Escape cancels a drag or clears the selection.")),
-        new PopupMenuItem("Present help", () => SetStatus("File saves and exports. Insert adds content to the current slide. The Present button plays from the current slide.")),
+        new PopupMenuItem("Keyboard shortcuts", () => SetHelpVisible(true)),
+        new PopupMenuItem("Present help", () => SetHelpVisible(true)),
         new PopupMenuItem("Toggle slide rail", ToggleSlideRail),
         new PopupMenuItem("Toggle Slide Notes", ToggleNotesPane),
         new PopupMenuItem("Toggle Properties", ToggleInspector)
     ]);
+
+    public void SetHelpVisible(bool visible)
+    {
+        if (HelpPanel is null) return;
+        HelpPanel.SetValue(HavenProperties.Visibility, visible ? HavenVisibility.Visible : HavenVisibility.Collapsed);
+    }
+
+    public void SetStatisticsVisible(bool visible)
+    {
+        if (StatisticsPanel is null) return;
+        StatisticsPanel.SetValue(HavenProperties.Visibility, visible ? HavenVisibility.Visible : HavenVisibility.Collapsed);
+        if (visible) RefreshStatisticsPanel();
+    }
+
+    public void SetVersionHistoryLines(IReadOnlyList<string> lines)
+    {
+        if (VersionsText is null || VersionsPanel is null) return;
+        VersionsText.Content = lines.Count == 0 ? "No saved versions found for this presentation." : string.Join("\n", lines);
+        VersionsPanel.SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
+    }
 
     // Spec s8.B.c.i.7: More commands expose overflowed controls with the same
     // labels and actions as the toolbar/object commands they mirror.
@@ -1032,17 +1304,17 @@ internal sealed partial class PresentHavenScene
     private void ApplyViewScale(double scale)
     {
         if (ZoomSlider is null || ZoomPercentInput is null) return;
-        var next = double.IsFinite(scale) ? Math.Clamp(scale, .1d, 1d) : 1d;
+        var next = double.IsFinite(scale) ? Math.Clamp(scale, .1d, 4d) : 1d;
         SlideCanvas.ManualScale = null;
         if (Math.Abs(SlideCanvas.ViewScale - next) > .000001d) SlideCanvas.ViewScale = next;
         _suppressZoomSync = true;
         try
         {
             if (Math.Abs(ZoomSliderExplicitValue - next) > .000001d) ZoomSlider.Value = next;
-            ZoomPercentInput.Text = next >= .999d ? "Fit" : $"{next * 100d:0}%";
+            ZoomPercentInput.Text = next >= .999d && next <= 1.001d ? "Fit" : $"{next * 100d:0}%";
         }
         finally { _suppressZoomSync = false; }
-        ZoomPercentInput.Accessibility.AccessibleName = next >= .999d
+        ZoomPercentInput.Accessibility.AccessibleName = next >= .999d && next <= 1.001d
             ? "Zoom percentage, Fit"
             : $"Zoom percentage, {next * 100d:0} percent";
     }
@@ -1054,12 +1326,12 @@ internal sealed partial class PresentHavenScene
         if (text.Equals("Fit", StringComparison.OrdinalIgnoreCase)) { ApplyViewScale(1d); return; }
         var digits = text.TrimEnd('%').Trim();
         if (double.TryParse(digits, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var percent)
-            && percent >= 10d && percent <= 100d)
+            && percent >= 10d && percent <= 400d)
         {
             ApplyViewScale(percent / 100d);
             return;
         }
-        SetStatus("Enter a zoom percentage from 10% to 100%, or Fit.");
+        SetStatus("Enter a zoom percentage from 10% to 400%, or Fit.");
     }
 
     private void ShowInsertMenu(HavenButton anchor) => ShowWorkspacePopup(anchor, "Insert menu",

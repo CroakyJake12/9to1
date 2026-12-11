@@ -87,6 +87,7 @@
     <Compile Include="DataRecordViewControlTests.cs;BoardsDatabaseIntegrationTests.cs" />
     <Compile Include="PresentFreehandTests.cs" />
     <Compile Include="PresentAtlasCompositionTests.cs" />
+    <Compile Include="PresentFullParityTests.cs" />
     <Compile Include="DeveloperManualSaveAllTests.cs" />
     <Compile Include="NotificationServiceOriginalLifetimeTests.cs" />
     <Compile Include="NotificationServiceStorageStartupTests.cs" />

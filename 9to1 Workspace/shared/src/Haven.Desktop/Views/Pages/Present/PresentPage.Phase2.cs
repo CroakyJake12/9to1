@@ -48,6 +48,19 @@ public sealed partial class PresentPage
         _route.AlignCenterRequested += OnAlignCenterRequested;
         _route.AlignTopRequested += OnAlignTopRequested;
         _route.AlignMiddleRequested += OnAlignMiddleRequested;
+        _route.BringForwardRequested += OnBringForwardRequested;
+        _route.SendBackwardRequested += OnSendBackwardRequested;
+        _route.CutRequested += OnCutRequested;
+        _route.DuplicateObjectRequested += OnDuplicateObjectRequested;
+        _route.SelectAllObjectsRequested += OnSelectAllObjectsRequested;
+        _route.UnderlineRequested += OnUnderlineRequested;
+        _route.SkipSlideRequested += OnSkipSlideRequested;
+        _route.SaveCopyRequested += OnSaveCopyRequested;
+        _route.VersionHistoryRequested += OnVersionHistoryRequested;
+        _route.SlidesSelectionChanged += OnSlidesSelectionChanged;
+        _route.SlidesReorderRequested += OnSlidesReorderRequested;
+        _route.PreciseGeometryRequested += OnPreciseGeometryRequested;
+        _route.PreciseOpacityRequested += OnPreciseOpacityRequested;
         _route.SlideSelected += OnSlideSelected;
         _route.SlideReorderRequested += OnSlideReorderRequested;
         _route.ObjectSelectionToggled += OnObjectSelectionToggled;
@@ -304,6 +317,87 @@ public sealed partial class PresentPage
         });
     }
 
+
+    private void OnBringForwardRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() => _editor?.BringForward());
+    private void OnSendBackwardRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() => _editor?.SendBackward());
+
+    // s8.B.c.i.5 Edit commands directed at the current object selection.
+    private void OnCutRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null) return;
+        _objectClipboard = _editor.CopySelection();
+        if (_objectClipboard.Length > 0) _editor.RemoveSelectedElements();
+    });
+
+    private void OnDuplicateObjectRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null) return;
+        var clipboard = _editor.CopySelection();
+        if (clipboard.Length > 0) _editor.Paste(clipboard);
+    });
+
+    private void OnSelectAllObjectsRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null) return;
+        _editor.SelectElements(_editor.SelectedSlide.Elements.Select(element => element.Id));
+    });
+
+    private void OnUnderlineRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null) return;
+        var text = _editor.SelectedElements.FirstOrDefault(element => element.Kind == PresentElementKind.Text);
+        if (text is null) return;
+        var source = text.TextStyle;
+        _editor.SetSelectedTextStyle(new PresentTextStyle
+        {
+            FontFamily = source.FontFamily, FontSizePoints = source.FontSizePoints,
+            Bold = source.Bold, Italic = source.Italic, Underline = !source.Underline,
+            Color = source.Color, HorizontalAlignment = source.HorizontalAlignment, VerticalAlignment = source.VerticalAlignment
+        });
+    });
+
+    // s8.B.c.i.5 Skip in presentation: the slide stays in the editor and in
+    // exports; playback omits it from sequential navigation.
+    private void OnSkipSlideRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
+    {
+        var slide = CurrentSlide;
+        if (slide is null || _editor is null) return;
+        _editor.SetSlideHidden(slide.Id, !slide.Hidden);
+    });
+
+    private void OnSlidesSelectionChanged(IReadOnlyList<int> indices) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null || Document is null || indices.Count == 0) return;
+        var valid = indices.Where(index => index >= 0 && index < Document.Slides.Count).ToArray();
+        if (valid.Length == 0) return;
+        _editor.SelectSlides(valid.Select(index => Document.Slides[index].Id));
+    });
+
+    private void OnSlidesReorderRequested(IReadOnlyList<int> indices, int targetIndex) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null || Document is null || indices.Count == 0) return;
+        var ids = indices.Where(index => index >= 0 && index < Document.Slides.Count)
+            .Select(index => Document.Slides[index].Id).ToArray();
+        if (ids.Length == 0 || ids.Length == Document.Slides.Count) return;
+        _editor.MoveSlides(ids, Math.Clamp(targetIndex, 0, Document.Slides.Count - 1));
+    });
+
+    // s8.B.c.ii.7 precise inspector values arrive in inches; the editor
+    // stores fractions of the slide size.
+    private void OnPreciseGeometryRequested(double? xInches, double? yInches, double? widthInches, double? heightInches, double? rotationDegrees) => RunOriginalPresentEvent(() =>
+    {
+        if (_editor is null || Document is null) return;
+        var size = Document.SlideSize;
+        _editor.SetSelectionGeometry(
+            xInches is { } x ? x / size.WidthInches : null,
+            yInches is { } y ? y / size.HeightInches : null,
+            widthInches is { } w ? w / size.WidthInches : null,
+            heightInches is { } h ? h / size.HeightInches : null,
+            rotationDegrees);
+    });
+
+    private void OnPreciseOpacityRequested(double opacity) => RunOriginalPresentEvent(() => _editor?.SetSelectedOpacity(opacity));
+
     private void OnMoveObjectLeftRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
     {
         _editor?.MoveSelection(-0.01, 0, snap: true);
@@ -516,6 +610,13 @@ public sealed partial class PresentPage
         _route.RotateLeftRequested -= OnRotateLeftRequested; _route.RotateRightRequested -= OnRotateRightRequested;
         _route.AlignLeftRequested -= OnAlignLeftRequested; _route.AlignCenterRequested -= OnAlignCenterRequested;
         _route.AlignTopRequested -= OnAlignTopRequested; _route.AlignMiddleRequested -= OnAlignMiddleRequested;
+        _route.BringForwardRequested -= OnBringForwardRequested; _route.SendBackwardRequested -= OnSendBackwardRequested;
+        _route.CutRequested -= OnCutRequested; _route.DuplicateObjectRequested -= OnDuplicateObjectRequested;
+        _route.SelectAllObjectsRequested -= OnSelectAllObjectsRequested; _route.UnderlineRequested -= OnUnderlineRequested;
+        _route.SkipSlideRequested -= OnSkipSlideRequested; _route.SaveCopyRequested -= OnSaveCopyRequested;
+        _route.VersionHistoryRequested -= OnVersionHistoryRequested;
+        _route.SlidesSelectionChanged -= OnSlidesSelectionChanged; _route.SlidesReorderRequested -= OnSlidesReorderRequested;
+        _route.PreciseGeometryRequested -= OnPreciseGeometryRequested; _route.PreciseOpacityRequested -= OnPreciseOpacityRequested;
         _route.SlideSelected -= OnSlideSelected; _route.SlideReorderRequested -= OnSlideReorderRequested; _route.ObjectSelectionToggled -= OnObjectSelectionToggled;
         _route.CanvasSelectionRequested -= OnCanvasSelectionRequested;
         _route.CanvasSelectionSetRequested -= OnCanvasSelectionSetRequested;

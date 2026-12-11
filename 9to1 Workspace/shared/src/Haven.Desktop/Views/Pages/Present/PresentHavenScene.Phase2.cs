@@ -22,6 +22,20 @@ internal sealed partial class PresentHavenScene
     public event EventHandler? DeleteObjectRequested;
     public event EventHandler? GroupRequested;
     public event EventHandler? UngroupRequested;
+    public event EventHandler? BringForwardRequested;
+    public event EventHandler? SendBackwardRequested;
+    public event EventHandler? CutRequested;
+    public event EventHandler? DuplicateObjectRequested;
+    public event EventHandler? SelectAllObjectsRequested;
+    public event EventHandler? UnderlineRequested;
+    public event EventHandler? SkipSlideRequested;
+    public event EventHandler? SaveCopyRequested;
+    public event EventHandler? VersionHistoryRequested;
+    public event Action<IReadOnlyList<int>>? SlidesSelectionChanged;
+    public event Action<IReadOnlyList<int>, int>? SlidesReorderRequested;
+    // s8.B.c.ii.7 precise inspector (inches for X/Y/W/H, degrees, opacity 0-1).
+    public event Action<double?, double?, double?, double?, double?>? PreciseGeometryRequested;
+    public event Action<double>? PreciseOpacityRequested;
     public event EventHandler? BringFrontRequested;
     public event EventHandler? SendBackRequested;
     public event EventHandler? BoldRequested;
@@ -63,6 +77,21 @@ internal sealed partial class PresentHavenScene
     public Container ObjectToolbar { get; private set; } = null!;
     public Container TransformToolbar { get; private set; } = null!;
     public HavenText InspectorText { get; private set; } = null!;
+    public HavenButton UnderlineButton { get; private set; } = null!;
+    public HavenButton BringForwardButton { get; private set; } = null!;
+    public HavenButton SendBackwardButton { get; private set; } = null!;
+    public Input PreciseXInput { get; private set; } = null!;
+    public Input PreciseYInput { get; private set; } = null!;
+    public Input PreciseWidthInput { get; private set; } = null!;
+    public Input PreciseHeightInput { get; private set; } = null!;
+    public Input PreciseRotationInput { get; private set; } = null!;
+    public Input PreciseOpacityInput { get; private set; } = null!;
+    public HavenText PreciseTitleText { get; private set; } = null!;
+    internal PresentDocument? StatisticsDocument { get; private set; }
+    internal int StatisticsSlideIndex { get; private set; }
+    internal IReadOnlyCollection<Guid> StatisticsSelectedIds { get; private set; } = [];
+    internal bool CurrentSlideHidden { get; private set; }
+    private bool _suppressPreciseSync;
 
     private HavenButton[] _phase2Buttons = [];
 
@@ -91,6 +120,8 @@ internal sealed partial class PresentHavenScene
         SlideNavigator.SetPreviewRenderer(previewCanvas.DrawPreview);
         SlideNavigator.SlideSelected += index => SlideSelected?.Invoke(index);
         SlideNavigator.SlideReorderRequested += (fromIndex, toIndex) => SlideReorderRequested?.Invoke(fromIndex, toIndex);
+        SlideNavigator.SlidesSelectionChanged += indices => SlidesSelectionChanged?.Invoke(indices);
+        SlideNavigator.SlidesReorderRequested += (indices, toIndex) => SlidesReorderRequested?.Invoke(indices, toIndex);
         SlidePane.Add(SlideNavigator);
 
         InspectorPane.Add(Caption("Objects · Shift-click on the slide for multi-select"));
@@ -111,7 +142,11 @@ internal sealed partial class PresentHavenScene
         var back = NewButton("Present.Object.Back", "Send back");
         var bold = NewButton("Present.Object.Bold", "Bold");
         var italic = NewButton("Present.Object.Italic", "Italic");
-        foreach (var button in new[] { addText, addShape, copy, paste, delete, group, ungroup, front, back, bold, italic }) ObjectToolbar.Add(button);
+        var underline = NewButton("Present.Object.Underline", "Underline");
+        var forward = NewButton("Present.Object.Forward", "Bring forward");
+        var backward = NewButton("Present.Object.Backward", "Send backward");
+        foreach (var button in new[] { addText, addShape, copy, paste, delete, group, ungroup, front, back, forward, backward, bold, italic, underline }) ObjectToolbar.Add(button);
+        UnderlineButton = underline;
         InspectorPane.Add(ObjectToolbar);
 
         TransformToolbar = NewToolbar("Present.Transform.Toolbar", 0);
@@ -133,6 +168,7 @@ internal sealed partial class PresentHavenScene
         InspectorText = new HavenText { Name = "Present.Inspector", Level = TextLevel.Caption };
         InspectorText.SetValue(HavenProperties.Foreground, "TextSecondary");
         InspectorPane.Add(InspectorText);
+        BuildPreciseInspector();
         BuildDesignPlaybackControls();
 
         SlideCanvas.SelectionRequested += elementId => CanvasSelectionRequested?.Invoke(elementId);
@@ -163,6 +199,10 @@ internal sealed partial class PresentHavenScene
         back.Invoked += (_, _) => SendBackRequested?.Invoke(this, EventArgs.Empty);
         bold.Invoked += (_, _) => BoldRequested?.Invoke(this, EventArgs.Empty);
         italic.Invoked += (_, _) => ItalicRequested?.Invoke(this, EventArgs.Empty);
+        underline.Invoked += (_, _) => UnderlineRequested?.Invoke(this, EventArgs.Empty);
+        forward.Invoked += (_, _) => BringForwardRequested?.Invoke(this, EventArgs.Empty);
+        backward.Invoked += (_, _) => SendBackwardRequested?.Invoke(this, EventArgs.Empty);
+        BringForwardButton = forward; SendBackwardButton = backward;
         left.Invoked += (_, _) => MoveObjectLeftRequested?.Invoke(this, EventArgs.Empty);
         right.Invoked += (_, _) => MoveObjectRightRequested?.Invoke(this, EventArgs.Empty);
         up.Invoked += (_, _) => MoveObjectUpRequested?.Invoke(this, EventArgs.Empty);
@@ -179,7 +219,7 @@ internal sealed partial class PresentHavenScene
         _phase2Buttons =
         [
             ImportButton, PresentButton, UndoButton, RedoButton, DuplicateSlideButton, MoveSlideEarlierButton, MoveSlideLaterButton,
-            addText, addShape, copy, paste, delete, group, ungroup, front, back, bold, italic,
+            addText, addShape, copy, paste, delete, group, ungroup, front, back, forward, backward, bold, italic, underline,
             left, right, up, down, grow, shrink, rotateLeft, rotateRight, alignLeft, alignCenter, alignTop, alignMiddle
         ];
     }
@@ -223,7 +263,15 @@ internal sealed partial class PresentHavenScene
             ObjectNavigator.Add(button);
         }
 
+        StatisticsDocument = document;
+        StatisticsSlideIndex = slideIndex;
+        StatisticsSelectedIds = selected;
+        CurrentSlideHidden = slide.Hidden;
         var selectedElements = slide.Elements.Where(element => selected.Contains(element.Id)).ToArray();
+        SyncPreciseInspector(document, selectedElements);
+        if (selectedElements.Length == 1 && selectedElements[0].Kind is PresentElementKind.Text or PresentElementKind.Shape)
+            UnderlineButton.SetState(HavenElementState.Selected, selectedElements[0].TextStyle.Underline);
+        RefreshStatisticsPanel();
         _notesSlideNumber = slideIndex + 1;
         UpdateNotesHeading();
         UpdateSelectionStatus(selectedElements.Length, selectedElements.Length == 1 ? selectedElements[0].Kind.ToString() : null);
@@ -235,6 +283,96 @@ internal sealed partial class PresentHavenScene
                 : $"{selectedElements.Length} objects selected";
         InspectorText.Content =
             $"{document.SlideSize.WidthInches:0.##} Ã— {document.SlideSize.HeightInches:0.##} in · {document.Theme.Name} · {selectedDescription} · transition {slide.Transition.Kind} · {slide.Animations.Count} animation cue(s)";
+    }
+
+
+    // s8.B.c.ii.7 precise properties: name/type first, then paired X/Y,
+    // Width/Height, aspect note, Rotation and Opacity in the document's
+    // displayed units (inches for geometry on this slide size). Enter (the
+    // input's commit/invalidate) applies the captured selection's fields;
+    // invalid values stay in the field with an inline explanation and are
+    // never coerced. Mixed selections show "Mixed" and stay unchanged until
+    // a single object is selected.
+    private void BuildPreciseInspector()
+    {
+        PreciseTitleText = new HavenText("No object selected") { Name = "Present.Inspector.Precise.Title", Level = TextLevel.Caption };
+        PreciseTitleText.SetValue(HavenProperties.FontWeight, 650);
+        InspectorPane.Add(PreciseTitleText);
+        PreciseXInput = NewInspectorInput("Present.Inspector.X", "X position in inches", "X position in inches");
+        PreciseYInput = NewInspectorInput("Present.Inspector.Y", "Y position in inches", "Y position in inches");
+        PreciseWidthInput = NewInspectorInput("Present.Inspector.Width", "Width in inches", "Width in inches");
+        PreciseHeightInput = NewInspectorInput("Present.Inspector.Height", "Height in inches", "Height in inches");
+        PreciseRotationInput = NewInspectorInput("Present.Inspector.Rotation", "Rotation in degrees", "Rotation in degrees");
+        PreciseOpacityInput = NewInspectorInput("Present.Inspector.Opacity", "Opacity percent", "Opacity percent");
+        foreach (var input in new[] { PreciseXInput, PreciseYInput, PreciseWidthInput, PreciseHeightInput, PreciseRotationInput, PreciseOpacityInput })
+        {
+            input.Invalidated += (_, _) => CommitPreciseInspector();
+            InspectorPane.Add(input);
+        }
+    }
+
+    private void SyncPreciseInspector(PresentDocument document, IReadOnlyList<PresentElement> selectedElements)
+    {
+        if (PreciseXInput is null) return;
+        _suppressPreciseSync = true;
+        try
+        {
+            var widthIn = document.SlideSize.WidthInches;
+            var heightIn = document.SlideSize.HeightInches;
+            if (selectedElements.Count == 1)
+            {
+                var element = selectedElements[0];
+                PreciseTitleText.Content = $"{element.Kind} · {TrimLabel(element.Text.Length > 0 ? element.Text : element.AlternativeText)}";
+                PreciseXInput.Text = (element.X * widthIn).ToString("0.###");
+                PreciseYInput.Text = (element.Y * heightIn).ToString("0.###");
+                PreciseWidthInput.Text = (element.Width * widthIn).ToString("0.###");
+                PreciseHeightInput.Text = (element.Height * heightIn).ToString("0.###");
+                PreciseRotationInput.Text = element.RotationDegrees.ToString("0.#");
+                PreciseOpacityInput.Text = (element.Opacity * 100d).ToString("0");
+            }
+            else
+            {
+                PreciseTitleText.Content = selectedElements.Count == 0 ? "No object selected" : $"{selectedElements.Count} objects selected";
+                foreach (var input in new[] { PreciseXInput, PreciseYInput, PreciseWidthInput, PreciseHeightInput, PreciseRotationInput, PreciseOpacityInput })
+                {
+                    input.Text = string.Empty;
+                    input.Placeholder = selectedElements.Count == 0 ? "Select an object" : "Mixed";
+                }
+            }
+        }
+        finally { _suppressPreciseSync = false; }
+    }
+
+    private void CommitPreciseInspector()
+    {
+        if (_suppressPreciseSync || _disposed) return;
+        if (StatisticsSelectedIds.Count != 1)
+        {
+            SetStatus("Select one object to edit precise position, size, rotation and opacity.");
+            return;
+        }
+        static double? Parse(Input input, string label, Action<string> error)
+        {
+            var text = input.Text?.Trim() ?? string.Empty;
+            if (text.Length == 0 || string.Equals(text, "Mixed", StringComparison.OrdinalIgnoreCase)) return null;
+            if (double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var value)
+                && double.IsFinite(value)) return value;
+            error($"{label} needs a finite number.");
+            return null;
+        }
+        string? error = null;
+        var x = Parse(PreciseXInput, "X", message => error = message);
+        var y = Parse(PreciseYInput, "Y", message => error ??= message);
+        var w = Parse(PreciseWidthInput, "Width", message => error ??= message);
+        var h = Parse(PreciseHeightInput, "Height", message => error ??= message);
+        var rotation = Parse(PreciseRotationInput, "Rotation", message => error ??= message);
+        var opacity = Parse(PreciseOpacityInput, "Opacity", message => error ??= message);
+        if (error is not null) { SetStatus(error); return; }
+        if (opacity is { } percent && (percent < 0 || percent > 100)) { SetStatus("Opacity must be between 0 and 100 percent."); return; }
+        if (w is <= 0 || h is <= 0) { SetStatus("Width and height must be positive."); return; }
+        if (x is null && y is null && w is null && h is null && rotation is null && opacity is null) return;
+        PreciseGeometryRequested?.Invoke(x, y, w, h, rotation);
+        if (opacity is { } value) PreciseOpacityRequested?.Invoke(Math.Clamp(value / 100d, 0, 1));
     }
 
     public void SetPhase2Busy(bool busy)

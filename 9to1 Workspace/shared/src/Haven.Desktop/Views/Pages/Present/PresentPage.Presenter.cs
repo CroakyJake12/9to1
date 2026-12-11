@@ -8,6 +8,8 @@ public sealed partial class PresentPage
         _route.PlaybackPreviousRequested += OnPresenterPreviousRequested;
         _route.PlaybackAdvanceRequested += OnPresenterAdvanceRequested;
         _route.PlaybackExitRequested += OnPresenterExitRequested;
+        _route.PlaybackPauseRequested += OnPresenterPauseRequested;
+        _route.PlaybackGoToRequested += OnPresenterGoToRequested;
     }
 
     private void DisposePresenterPlayback()
@@ -16,7 +18,24 @@ public sealed partial class PresentPage
         _route.PlaybackPreviousRequested -= OnPresenterPreviousRequested;
         _route.PlaybackAdvanceRequested -= OnPresenterAdvanceRequested;
         _route.PlaybackExitRequested -= OnPresenterExitRequested;
+        _route.PlaybackPauseRequested -= OnPresenterPauseRequested;
+        _route.PlaybackGoToRequested -= OnPresenterGoToRequested;
     }
+
+    // s8.B.c.vi.5: Pause freezes timed progression and the elapsed clock;
+    // manual navigation stays available and Resume continues retained state.
+    private void OnPresenterPauseRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
+    {
+        if (_playback is null || Document is null) return;
+        _playback.TogglePaused();
+        PublishOriginalPresentSource(() => _route.SetPresenterFrame(Document, _playback.Frame));
+    });
+
+    private void OnPresenterGoToRequested(Guid slideId) => RunOriginalPresentEvent(() =>
+    {
+        if (_playback is null || Document is null) return;
+        if (_playback.GoToSlide(slideId)) PublishOriginalPresentSource(() => _route.SetPresenterFrame(Document, _playback.Frame));
+    });
 
     private void OnPresenterStarted(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
     {

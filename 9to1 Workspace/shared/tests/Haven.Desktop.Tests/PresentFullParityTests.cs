@@ -1,0 +1,240 @@
+using Avalonia.Controls;
+using Avalonia.Headless.XUnit;
+using Haven.Application;
+using Haven.Core;
+using Haven.Desktop.HavenUI.Backend;
+using Haven.Desktop.Views.Pages.Present;
+using Haven.UI;
+using Haven.UI.Components;
+using HavenButton = Haven.UI.Components.Button;
+
+namespace Haven.Desktop.Tests;
+
+/// <summary>
+/// Full-parity Present checks added for Specification V8 s8.B.c:
+/// presenter surface is visible through its ancestor chain, playback
+/// pause/snapshot semantics, slide-rail multi-selection, zoom above Fit,
+/// Text statistics counts, and the precise Properties inspector.
+/// </summary>
+public sealed class PresentFullParityTests
+{
+    private sealed class StubTimeProvider : TimeProvider
+    {
+        public DateTimeOffset Now = new(2026, 12, 11, 12, 0, 0, TimeSpan.Zero);
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    private static PresentDocument TwoSlideDeck()
+    {
+        var document = PresentDocument.Create("Parity deck");
+        document.Slides[0].Title = "Opening";
+        document.Slides[0].GetOrCreateBodyText().Text = "Hello brave world";
+        document.Slides[0].SpeakerNotes = "Explain the evidence slowly";
+        var second = PresentSlide.Create(1);
+        second.Title = "Second slide";
+        second.GetOrCreateBodyText().Text = "Follow up";
+        second.SpeakerNotes = "Close";
+        document.Slides.Add(second);
+        document.Normalize();
+        return document;
+    }
+
+    [Fact]
+    public void Playback_pause_freezes_elapsed_and_resume_continues()
+    {
+        var time = new StubTimeProvider();
+        var session = new PresentPlaybackSession(TwoSlideDeck(), time);
+        time.Now = time.Now.AddMinutes(2);
+        Assert.Equal(TimeSpan.FromMinutes(2), session.Elapsed);
+        Assert.True(session.Pause());
+        Assert.True(session.IsPaused);
+        time.Now = time.Now.AddMinutes(10);
+        Assert.Equal(TimeSpan.FromMinutes(2), session.Elapsed);
+        Assert.True(session.Frame.IsPaused);
+        Assert.True(session.Resume());
+        time.Now = time.Now.AddMinutes(1);
+        Assert.Equal(TimeSpan.FromMinutes(3), session.Elapsed);
+    }
+
+    [Fact]
+    public void Playback_session_is_a_snapshot_not_the_live_document()
+    {
+        var document = TwoSlideDeck();
+        var session = new PresentPlaybackSession(document);
+        document.Slides[0].Title = "Mutated after start";
+        document.Slides[0].SpeakerNotes = "Mutated notes";
+        Assert.Equal("Opening", session.Frame.Slide.Title);
+        Assert.Equal("Explain the evidence slowly", session.Frame.SpeakerNotes);
+        Assert.False(ReferenceEquals(document, session.Document));
+    }
+
+    [Fact]
+    public void Editor_precise_geometry_validates_and_is_undoable()
+    {
+        var document = TwoSlideDeck();
+        var editor = new PresentEditor(document);
+        var element = editor.SelectedSlide.Elements.First();
+        editor.SelectElements([element.Id]);
+        var originalX = element.X;
+        Assert.False(editor.SetSelectionGeometry(width: 0));
+        Assert.False(editor.SetSelectionGeometry(width: -1));
+        Assert.True(editor.SetSelectionGeometry(x: .25, width: .5, rotationDegrees: 30));
+        Assert.Equal(.25, element.X);
+        Assert.Equal(.5, element.Width);
+        Assert.Equal(30, element.RotationDegrees);
+        Assert.True(editor.Undo());
+        // Undo restores the snapshot document, so re-find the element by id.
+        Assert.Equal(originalX, editor.SelectedSlide.Elements.Single(item => item.Id == element.Id).X);
+    }
+
+    [Fact]
+    public void Slide_rail_shift_extends_multi_selection()
+    {
+        var document = TwoSlideDeck();
+        document.Slides.Add(PresentSlide.Create(2));
+        document.Normalize();
+        var navigator = new PresentThumbnailNavigator();
+        navigator.SetDocument(document, 0);
+        IReadOnlyList<int>? changed = null;
+        navigator.SlidesSelectionChanged += indices => changed = indices;
+        Assert.True(navigator.KeyDown(new HavenKeyInput(HavenKey.Down, HavenKeyModifiers.Shift)));
+        Assert.Equal([0, 1], navigator.SelectedIndices);
+        Assert.Equal([0, 1], changed);
+        Assert.True(navigator.KeyDown(new HavenKeyInput(HavenKey.Down, HavenKeyModifiers.Shift)));
+        Assert.Equal([0, 1, 2], navigator.SelectedIndices);
+    }
+
+    [AvaloniaFact]
+    public void Presenter_surface_is_visible_through_its_ancestor_chain()
+    {
+        var scene = new PresentHavenScene();
+        var document = TwoSlideDeck();
+        scene.SetDocument(document, 0, 1, 0);
+        scene.SetWorkspaceDocument(document, 0);
+        var host = new HavenSceneControl { Root = scene.Root };
+        var window = new Window { Width = 1400, Height = 900, Content = host };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            var session = new PresentPlaybackSession(document);
+            scene.SetPresenterFrame(document, session.Frame);
+            window.UpdateLayout();
+            Assert.Equal(HavenVisibility.Visible, scene.PresenterHost.GetValue(HavenProperties.Visibility));
+            for (HavenElement? current = scene.PresenterCanvas; current is not null; current = current.Parent)
+                Assert.Equal(HavenVisibility.Visible, current.GetValue(HavenProperties.Visibility));
+            Assert.Equal("1 / 2", scene.PresenterCounterButton.Content);
+            Assert.Contains("Slide 1 of 2", scene.PresenterStatus.Content, StringComparison.Ordinal);
+            Assert.Equal("Explain the evidence slowly", scene.PresenterNotes.Content);
+            Assert.Equal("Pause", scene.PresenterPauseButton.Content);
+            // Pointer and Live ink are mutually exclusive transient modes.
+            Invoke(scene.PresenterPointerButton);
+            Assert.True(scene.PresenterPointerActive);
+            Assert.False(scene.PresenterInkActive);
+            Invoke(scene.PresenterInkButton);
+            Assert.False(scene.PresenterPointerActive);
+            Assert.True(scene.PresenterInkActive);
+            scene.SetPresenterVisible(false);
+            Assert.Equal(HavenVisibility.Visible, scene.EditorChrome.GetValue(HavenProperties.Visibility));
+            Assert.Equal(HavenVisibility.Visible, scene.SlideCanvas.GetValue(HavenProperties.Visibility));
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void Zoom_above_fit_uses_percentage_scale()
+    {
+        var scene = new PresentHavenScene();
+        var document = TwoSlideDeck();
+        scene.SetDocument(document, 0, 1, 0);
+        scene.SetWorkspaceDocument(document, 0);
+        var host = new HavenSceneControl { Root = scene.Root };
+        var window = new Window { Width = 1400, Height = 900, Content = host };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            scene.ZoomPercentInput.Text = "150%";
+            Assert.Equal(1.5d, scene.SlideCanvas.ViewScale, 3);
+            Assert.Equal("150%", scene.ZoomPercentInput.Text);
+            scene.ZoomPercentInput.Text = "900%";
+            Assert.Equal(1.5d, scene.SlideCanvas.ViewScale, 3);
+            Assert.Equal("900%", scene.ZoomPercentInput.Text);
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void Text_statistics_counts_slide_text_and_notes_scope()
+    {
+        var scene = new PresentHavenScene();
+        var document = TwoSlideDeck();
+        scene.SetDocument(document, 0, 1, 0);
+        scene.SetWorkspaceDocument(document, 0);
+        var host = new HavenSceneControl { Root = scene.Root };
+        var window = new Window { Width = 1400, Height = 900, Content = host };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            scene.SetStatisticsVisible(true);
+            Assert.Equal(HavenVisibility.Visible, scene.StatisticsPanel.GetValue(HavenProperties.Visibility));
+            // Default scope is All slides: titles + body texts of both slides.
+            Assert.Contains("Scope: All slides", scene.StatisticsText.Content, StringComparison.Ordinal);
+            Assert.Contains("Words:", scene.StatisticsText.Content, StringComparison.Ordinal);
+            Assert.Contains("Speaking estimate", scene.StatisticsText.Content, StringComparison.Ordinal);
+            Assert.Contains("No notes in this scope", scene.StatisticsText.Content, StringComparison.Ordinal);
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void Precise_inspector_shows_selected_geometry_in_inches()
+    {
+        var scene = new PresentHavenScene();
+        var document = TwoSlideDeck();
+        scene.SetDocument(document, 0, 1, 0);
+        scene.SetWorkspaceDocument(document, 0);
+        var host = new HavenSceneControl { Root = scene.Root };
+        var window = new Window { Width = 1400, Height = 900, Content = host };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            var element = document.Slides[0].GetOrCreateBodyText();
+            scene.SetWorkspaceSelection(document, 0, [element.Id]);
+            window.UpdateLayout();
+            var expectedWidth = (element.Width * document.SlideSize.WidthInches).ToString("0.###");
+            Assert.Equal(expectedWidth, scene.PreciseWidthInput.Text);
+            double? capturedWidth = null;
+            scene.PreciseGeometryRequested += (_, _, width, _, _) => capturedWidth = width;
+            scene.PreciseWidthInput.Text = "2";
+            // Setting the text invalidates the input, which commits the field.
+            Assert.Equal(2d, capturedWidth);
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+        }
+    }
+
+    private static void Invoke(HavenButton button)
+    {
+        var input = new HavenKeyInput(HavenKey.Enter, HavenKeyModifiers.None);
+        Assert.True(button.KeyDown(input), button.Name);
+        Assert.True(button.KeyUp(input), button.Name);
+    }
+}

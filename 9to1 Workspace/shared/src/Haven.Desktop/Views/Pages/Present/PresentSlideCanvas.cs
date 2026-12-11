@@ -25,7 +25,7 @@ internal sealed partial class PresentSlideCanvas : HavenElement, IHavenDrawComma
     public double ViewScale
     {
         get => _viewScale;
-        set { var next = double.IsFinite(value) ? Math.Clamp(value, .1, 1) : 1; if (_viewScale == next) return; _viewScale = next; InvalidateInteraction(); }
+        set { var next = double.IsFinite(value) ? Math.Clamp(value, .1, 4) : 1; if (_viewScale == next) return; _viewScale = next; InvalidateInteraction(); }
     }
 
     public PresentSlideCanvas()

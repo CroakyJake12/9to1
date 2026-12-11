@@ -322,6 +322,50 @@ public sealed partial class PresentPage : UserControl, IDisposable
         var next = (_deckIndex + offset + _documents.Count) % _documents.Count; await OpenDeckAtAsync(next, CancellationToken.None, false);
     }
 
+    // s8.B.c.i.4 Save a copy: a new independent presentation at a new identity;
+    // the current original (and its dirty state) is preserved.
+    private void OnSaveCopyRequested(object? sender, EventArgs e) => ObserveOriginalPresentEvent(async () =>
+    {
+        await RunBusyAsync(() => SaveCopyAsync(CancellationToken.None), "save a copy of this presentation");
+    });
+
+    private async Task SaveCopyAsync(CancellationToken cancellationToken)
+    {
+        if (Document is not { } document) return;
+        var copy = JsonSerializer.Deserialize<PresentDocument>(JsonSerializer.Serialize(document, DocumentJson), DocumentJson)
+            ?? throw new InvalidDataException("The presentation could not be copied.");
+        copy.Id = Guid.NewGuid();
+        copy.Title = string.IsNullOrWhiteSpace(copy.Title) ? "Untitled presentation copy" : copy.Title.Trim() + " copy";
+        copy.Version = 0;
+        var result = await AwaitOriginalPresentSource(() => _repository.SaveAsync(copy, "Saved a copy", cancellationToken));
+        copy.Version = result.Version;
+        await RefreshDocumentsAsync(cancellationToken);
+        PublishOriginalPresentSource(() => _route.SetStatus($"Saved a copy · {copy.Title} · the original presentation is unchanged."));
+        PublishOriginalPresentSource(() => _bus.Fire("Present.Document.CopySaved"));
+    }
+
+    // s8.B.c.i.4 Version history inspects the active presentation's saved
+    // versions through the version repository the filesystem store provides.
+    private void OnVersionHistoryRequested(object? sender, EventArgs e) => ObserveOriginalPresentEvent(async () =>
+    {
+        await RunBusyAsync(() => ShowVersionHistoryAsync(CancellationToken.None), "show version history");
+    });
+
+    private async Task ShowVersionHistoryAsync(CancellationToken cancellationToken)
+    {
+        if (Document is not { } document) return;
+        if (_repository is not IPresentVersionRepository versions)
+        {
+            PublishOriginalPresentSource(() => _route.SetVersionHistoryLines(["Version history is unavailable: this presentation store does not retain versions."]));
+            return;
+        }
+        var retained = await AwaitOriginalPresentSource(() => versions.ReadVersionsAsync(document.Id, cancellationToken));
+        var lines = retained.OrderByDescending(version => version.Version)
+            .Select(version => $"Version {version.Version} · {version.Slides.Count} slide(s) · updated {version.UpdatedAt:yyyy-MM-dd HH:mm}")
+            .ToArray();
+        PublishOriginalPresentSource(() => _route.SetVersionHistoryLines(lines));
+    }
+
     private async Task CreateDeckAsync(CancellationToken cancellationToken)
     {
         if (Document is not null && _dirty && !await SaveAsync("Autosave before creating presentation", cancellationToken)) return;

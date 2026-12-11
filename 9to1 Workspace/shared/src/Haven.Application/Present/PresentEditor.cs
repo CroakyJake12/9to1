@@ -587,6 +587,33 @@ public sealed partial class PresentEditor
         return true;
     }
 
+    /// <summary>s8.B.c.ii.7 precise properties: absolute geometry for the
+    /// interaction roots. Null fields keep their current values; invalid
+    /// dimensions are rejected without coercion.</summary>
+    public bool SetSelectionGeometry(double? x = null, double? y = null, double? width = null, double? height = null, double? rotationDegrees = null)
+    {
+        if (x is { } xv && !double.IsFinite(xv)) return false;
+        if (y is { } yv && !double.IsFinite(yv)) return false;
+        if (width is { } w && (!double.IsFinite(w) || w <= 0)) return false;
+        if (height is { } h && (!double.IsFinite(h) || h <= 0)) return false;
+        if (rotationDegrees is { } r && !double.IsFinite(r)) return false;
+        if (x is null && y is null && width is null && height is null && rotationDegrees is null) return false;
+        var roots = InteractionRoots();
+        if (roots.Count == 0) return false;
+        Mutate(() =>
+        {
+            foreach (var root in roots)
+            {
+                if (x is { } nx) root.X = Math.Clamp(nx, 0, 1);
+                if (y is { } ny) root.Y = Math.Clamp(ny, 0, 1);
+                if (width is { } nw) root.Width = Math.Clamp(nw, .001, 1);
+                if (height is { } nh) root.Height = Math.Clamp(nh, .001, 1);
+                if (rotationDegrees is { } nr) root.RotationDegrees = nr;
+            }
+        });
+        return true;
+    }
+
     public bool BringForward() => MoveSelectionInZOrder(1);
     public bool SendBackward() => MoveSelectionInZOrder(-1);
 
