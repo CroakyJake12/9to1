@@ -129,6 +129,15 @@ public sealed partial class FilesNativeBrowserService
         {
             "CreateFolder" => $"New folder: {Name}",
             "CreateProject" => $"New project: {Name}",
+            "CreateTree" => $"New tree: {Name}",
+            "CreateSmart" => $"New smart: {Name}",
+            "CreateTimeline" => $"New timeline: {Name}",
+            "CreatePipeline" => $"New pipeline: {Name}",
+            "CreateCatalogue" => $"New catalogue: {Name}",
+            "CreateStash" => $"New stash: {Name}",
+            "CreateMatrix" => $"New matrix: {Name}",
+            "CreateSheet" => $"New sheet: {Name}",
+
             "Delete" => $"Move to Trash: {Name}. Contents remain recoverable.",
             "Restore" => $"Restore to original folder: {Name}",
             "Move" => $"Move ‘{Name}’ to ‘{DestinationName}’",
@@ -168,8 +177,8 @@ public sealed partial class FilesNativeBrowserService
         await start.ConfigureAwait(false);
         ArgumentNullException.ThrowIfNull(lifetime);
         var broker = _mutationBroker ?? throw new NotSupportedException("Home-reviewed Files editing is not configured.");
-        if (operation is not ("CreateFolder" or "CreateProject" or "Rename" or "Delete" or "Restore" or "Copy" or "Purge") || string.IsNullOrWhiteSpace(name)
-            || operation is "CreateFolder" or "CreateProject" or "Rename" && (name.Length > 255 || name is "." or ".."
+        if (operation is not ("CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" or "Delete" or "Restore" or "Copy" or "Purge") || string.IsNullOrWhiteSpace(name)
+            || operation is "CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" && (name.Length > 255 || name is "." or ".."
                 || name.Any(character => char.IsControl(character) || "/\\<>:\"|?*".Contains(character)))
             || string.IsNullOrWhiteSpace(sessionId) || sessionId.Length > 256)
             throw new ArgumentException("Choose a supported operation and a single bounded file name.");
@@ -181,7 +190,7 @@ public sealed partial class FilesNativeBrowserService
         var workspace = original.Workspace;
         HostedItemMetadata scopeItem;
         var parents = new List<FilesItemRevisionPrecondition>();
-        if (operation is "CreateFolder" or "CreateProject")
+        if (operation is "CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet")
         {
             if (row is not null || page.ParentID is not { } parentId)
                 throw new InvalidOperationException("Open a folder before creating a child folder.");
@@ -221,11 +230,11 @@ public sealed partial class FilesNativeBrowserService
         // Copy keeps both items: uniquify the displayed name against this page now; the
         // provider transaction repeats the policy for any race after review.
         var effectiveName = operation == "Copy" ? UniqueCopyName(page, scopeItem.Name) : name;
-        var itemId = operation is "CreateFolder" or "CreateProject" ? HostedItemId.New() : scopeItem.Id;
+        var itemId = operation is "CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" ? HostedItemId.New() : scopeItem.Id;
         var intent = new FilesOperation(new(Guid.NewGuid()), actor.ActorId, itemId, scopeItem.ParentId,
-            operation is "CreateFolder" or "CreateProject" ? scopeItem.Id
+            operation is "CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" ? scopeItem.Id
                 : operation == "Copy" ? new HostedItemId(page.ParentID!.Value) : null, operation,
-            operation is not ("CreateFolder" or "CreateProject") ? scopeItem.CurrentRevisionId : null, null, FilesOperationState.Pending, now, now, null, null);
+            operation is not ("CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet") ? scopeItem.CurrentRevisionId : null, null, FilesOperationState.Pending, now, now, null, null);
         var scopeItems = new List<HostedItemMetadata> { scopeItem };
         if (operation == "Copy" && page.ParentID is { } copyDestId)
         {
@@ -244,6 +253,14 @@ public sealed partial class FilesNativeBrowserService
         {
             "CreateFolder" => $"Create folder ‘{name}’ in ‘{scopeItem.Name}’.",
             "CreateProject" => $"Create project ‘{name}’ in ‘{scopeItem.Name}’.",
+            "CreateTree" => $"Create tree ‘{name}’ in ‘{scopeItem.Name}’.",
+            "CreateSmart" => $"Create smart ‘{name}’ in ‘{scopeItem.Name}’.",
+            "CreateTimeline" => $"Create timeline ‘{name}’ in ‘{scopeItem.Name}’.",
+            "CreatePipeline" => $"Create pipeline ‘{name}’ in ‘{scopeItem.Name}’.",
+            "CreateCatalogue" => $"Create catalogue ‘{name}’ in ‘{scopeItem.Name}’.",
+            "CreateStash" => $"Create stash ‘{name}’ in ‘{scopeItem.Name}’.",
+            "CreateMatrix" => $"Create matrix ‘{name}’ in ‘{scopeItem.Name}’.",
+            "CreateSheet" => $"Create sheet ‘{name}’ in ‘{scopeItem.Name}’.",
             "Delete" => $"Move ‘{scopeItem.Name}’ to Trash. Its contents are retained for recovery; no files are permanently removed.",
             "Restore" => $"Restore ‘{scopeItem.Name}’ to its original parent folder.",
             "Copy" => $"Duplicate ‘{scopeItem.Name}’ as ‘{effectiveName}’ in this folder. The copy is a separate item; the original is unchanged.",
@@ -314,11 +331,14 @@ public sealed partial class FilesNativeBrowserService
                 // Capture BEFORE fence disposal and Home terminal audit can fault.
                 _issuedNativeMutations.GetValue(original, _ => throw new UnauthorizedAccessException()).Capture(result);
                 if (result is { IsSuccess: true, Value.State: FilesOperationState.Committed }
-                    && original.OriginalOperation.Operation == "CreateProject")
+                    && original.OriginalOperation.Operation is "CreateProject" or "CreateTree" or "CreateSmart"
+                        or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash"
+                        or "CreateMatrix" or "CreateSheet")
                 {
                     // The backing folder committed above; registering the organisation record
                     // is metadata-only and never re-runs the folder effect.
-                    var organisation = FilesOrganisation.CreateProject(original.Name,
+                    var organisation = FilesOrganisation.CreateOrganisation(
+                        original.OriginalOperation.Operation["Create".Length..], original.Name,
                         original.OriginalOperation.ItemId.Value.ToString("D"));
                     await OrganisationStoreFor(original.Workspace).AddAsync(organisation, token).ConfigureAwait(false);
                 }

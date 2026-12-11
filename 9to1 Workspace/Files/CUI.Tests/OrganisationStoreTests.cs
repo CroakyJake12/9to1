@@ -44,6 +44,62 @@ public class OrganisationStoreTests
     }
 
     [Fact]
+    public async Task EveryRecordTypeCreatesWithSpecDefaultsAndRoundTrips()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "files-org-all-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var path = Path.Combine(directory, "organisations.json");
+            var folderId = Guid.NewGuid().ToString("D");
+            var store = new FilesOrganisationStore(path);
+            foreach (var type in FilesOrganisation.RecordTypes)
+                await store.AddAsync(FilesOrganisation.CreateOrganisation(type, $"{type} One", folderId));
+
+            var reopened = new FilesOrganisationStore(path);
+            var loaded = await reopened.ListAsync();
+            Assert.Equal(FilesOrganisation.RecordTypes.Count, loaded.Count);
+            var byType = loaded.ToDictionary(org => org.Type);
+            Assert.Equal(FilesOrganisation.UnsectionedSectionName, byType[FilesOrganisation.ProjectType].Sections.Single().Name);
+            Assert.Equal("Root", byType[FilesOrganisation.TreeType].Sections.Single().Name);
+            Assert.Equal("All", byType[FilesOrganisation.SmartType].Setting("mode"));
+            Assert.Equal("Created", byType[FilesOrganisation.TimelineType].Setting("dateSource"));
+            Assert.Equal("Stage 1", byType[FilesOrganisation.PipelineType].Sections.Single().Name);
+            Assert.Contains("Name", byType[FilesOrganisation.CatalogueType].Setting("fields"));
+            Assert.Equal("0", byType[FilesOrganisation.StashType].Setting("position"));
+            Assert.Equal("Column 1", byType[FilesOrganisation.MatrixType].Setting("columns"));
+            Assert.Equal("Pop-up", byType[FilesOrganisation.SheetType].Setting("openingPolicy"));
+            Assert.All(loaded, org => Assert.Equal(org, byType[org.Type]));
+            Assert.Throws<ArgumentOutOfRangeException>(() =>
+                FilesOrganisation.CreateOrganisation("Folder", "Plain", folderId));
+        }
+        finally { Directory.Delete(directory, true); }
+    }
+
+    [Theory]
+    [InlineData("CreatePipeline", "Pipeline")]
+    [InlineData("CreateSheet", "Sheet")]
+    public async Task ProviderCreatesOrganisationFolderLikeAFolder(string operationName, string type)
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "files-org-prov2-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var provider = new DurableDriveProvider(Path.Combine(directory, "files.json"),
+                new FilesLocationId(Guid.NewGuid()), "org-owner");
+            var now = DateTimeOffset.UtcNow;
+            var operation = new FilesOperation(new(Guid.NewGuid()), "org-owner", HostedItemId.New(), null, null,
+                operationName, null, null, FilesOperationState.Pending, now, now, null, null);
+            var created = await provider.MutateAsync(operation, "My Organisation", default);
+            Assert.True(created.IsSuccess, created.Error?.Message);
+            var item = (await provider.GetAsync(operation.ItemId, default)).Value!;
+            Assert.Equal(HostedItemKind.Folder, item.Kind);
+            Assert.Equal(type, FilesOrganisation.CreateOrganisation(type, "x", null).Type);
+        }
+        finally { Directory.Delete(directory, true); }
+    }
+
+    [Fact]
     public async Task ProviderCreatesProjectFolderLikeAFolder()
     {
         var directory = Path.Combine(Path.GetTempPath(), "files-org-prov-" + Guid.NewGuid().ToString("N"));

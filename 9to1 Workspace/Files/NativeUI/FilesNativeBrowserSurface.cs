@@ -348,6 +348,15 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             "CanEditItemName" => Available && _pendingMutation is null,
             "CanCreateFolder" => IsActionAvailable("9to1.Files.CreateFolder"),
             "CanCreateProject" => IsActionAvailable("9to1.Files.CreateProject"),
+            "CanCreateTree" => IsActionAvailable("9to1.Files.CreateTree"),
+            "CanCreateSmart" => IsActionAvailable("9to1.Files.CreateSmart"),
+            "CanCreateTimeline" => IsActionAvailable("9to1.Files.CreateTimeline"),
+            "CanCreatePipeline" => IsActionAvailable("9to1.Files.CreatePipeline"),
+            "CanCreateCatalogue" => IsActionAvailable("9to1.Files.CreateCatalogue"),
+            "CanCreateStash" => IsActionAvailable("9to1.Files.CreateStash"),
+            "CanCreateMatrix" => IsActionAvailable("9to1.Files.CreateMatrix"),
+            "CanCreateSheet" => IsActionAvailable("9to1.Files.CreateSheet"),
+
             "CanRename" => IsActionAvailable("9to1.Files.Rename"),
             "CanDelete" => IsActionAvailable("9to1.Files.Delete"),
             "CanRestore" => IsActionAvailable("9to1.Files.Restore"),
@@ -370,7 +379,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             _ => null
         };
         return path is "SidebarHeading" or "SidebarFolders" or "SelectedDetails" or "FolderTitle" or "Status" or "CanNavigate" or "CanUp" or "CanBack" or "CanForward" or "CanMore" or "CanOpen"
-            or "CanEditItemName" or "CanCreateFolder" or "CanCreateProject" or "CanRename" or "CanDelete" or "CanRestore" or "CanDuplicate" or "CanPurge" or "CanFavourite" or "FavouriteLabel" or "CanApply" or "CanCancelReview" or "CanRetryAudit" or "PendingChange"
+            or "CanEditItemName" or "CanCreateFolder" or "CanCreateProject" or "CanCreateTree" or "CanCreateSmart" or "CanCreateTimeline" or "CanCreatePipeline" or "CanCreateCatalogue" or "CanCreateStash" or "CanCreateMatrix" or "CanCreateSheet" or "CanRename" or "CanDelete" or "CanRestore" or "CanDuplicate" or "CanPurge" or "CanFavourite" or "FavouriteLabel" or "CanApply" or "CanCancelReview" or "CanRetryAudit" or "PendingChange"
             or "CanChooseMove" or "CanMove" or "CanCancelMove" or "MoveSelection" or "CanShowDetails" or "TechnicalDetailsLabel";
     }
     private string SelectedDetails
@@ -385,7 +394,18 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
                 $"{(_page.IsTrash ? "Deleted" : "Modified")}: {selected.ModifiedAt.ToLocalTime():g}";
             if (_page.Organisation is { } organisation
                 && _page.ItemSections?.TryGetValue(selected.Id.Value.ToString("D"), out var sectionName) == true)
-                details += $"\nProject: {organisation.Name}\nSection: {sectionName}";
+            {
+                var groupLabel = organisation.Type switch
+                {
+                    FilesOrganisation.PipelineType => "Stage",
+                    FilesOrganisation.TreeType => "Group",
+                    FilesOrganisation.MatrixType => "Row",
+                    _ => "Section"
+                };
+                details += $"\n{organisation.Type}: {organisation.Name}\n{groupLabel}: {sectionName}";
+                if (organisation.Settings.Length > 0)
+                    details += $"\n{organisation.Type} settings: {organisation.Settings.Replace(";", ", ")}";
+            }
             return !_showTechnicalDetails ? details : details + $"\nIdentity: {selected.Id}\nLocation: {selected.LocationId}\n" +
                 $"Parent: {selected.ParentId?.ToString() ?? "Root"}\nOwner principal: {selected.OwnerPrincipalId}\n" +
                 $"Revision: {selected.CurrentRevisionId?.ToString() ?? "Not reported"}\nContent hash: {selected.ContentHash ?? "Not reported"}";
@@ -419,6 +439,23 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             && _localRenameDraft is null && _page?.ParentID is not null && !string.IsNullOrWhiteSpace(_editName.Text),
         "9to1.Files.CreateProject" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
             && _localRenameDraft is null && _page?.ParentID is not null && !string.IsNullOrWhiteSpace(_editName.Text),
+        "9to1.Files.CreateTree" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
+            && _localRenameDraft is null && _page?.ParentID is not null && !string.IsNullOrWhiteSpace(_editName.Text),
+        "9to1.Files.CreateSmart" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
+            && _localRenameDraft is null && _page?.ParentID is not null && !string.IsNullOrWhiteSpace(_editName.Text),
+        "9to1.Files.CreateTimeline" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
+            && _localRenameDraft is null && _page?.ParentID is not null && !string.IsNullOrWhiteSpace(_editName.Text),
+        "9to1.Files.CreatePipeline" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
+            && _localRenameDraft is null && _page?.ParentID is not null && !string.IsNullOrWhiteSpace(_editName.Text),
+        "9to1.Files.CreateCatalogue" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
+            && _localRenameDraft is null && _page?.ParentID is not null && !string.IsNullOrWhiteSpace(_editName.Text),
+        "9to1.Files.CreateStash" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
+            && _localRenameDraft is null && _page?.ParentID is not null && !string.IsNullOrWhiteSpace(_editName.Text),
+        "9to1.Files.CreateMatrix" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
+            && _localRenameDraft is null && _page?.ParentID is not null && !string.IsNullOrWhiteSpace(_editName.Text),
+        "9to1.Files.CreateSheet" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
+            && _localRenameDraft is null && _page?.ParentID is not null && !string.IsNullOrWhiteSpace(_editName.Text),
+
         "9to1.Files.Rename" => Available && _pendingMutation is null && !string.IsNullOrWhiteSpace(_editName.Text)
             && _page is { } page && _items.SelectedItem is HostedItemMetadata row && _browser.CanRenameNativeSelection(page, row)
             && (_localRenameDraft is not { } rename || IsCurrentRenameDraft(rename)
@@ -569,10 +606,10 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
                     ? $"Added ‘{selection.Name}’ to favourites."
                     : $"Removed ‘{selection.Name}’ from favourites.";
             }
-            if (command is "9to1.Files.CreateFolder" or "9to1.Files.CreateProject" or "9to1.Files.Rename" or "9to1.Files.Delete" or "9to1.Files.Restore" or "9to1.Files.Duplicate" or "9to1.Files.Purge")
+            if (command is "9to1.Files.CreateFolder" or "9to1.Files.CreateProject" or "9to1.Files.CreateTree" or "9to1.Files.CreateSmart" or "9to1.Files.CreateTimeline" or "9to1.Files.CreatePipeline" or "9to1.Files.CreateCatalogue" or "9to1.Files.CreateStash" or "9to1.Files.CreateMatrix" or "9to1.Files.CreateSheet" or "9to1.Files.Rename" or "9to1.Files.Delete" or "9to1.Files.Restore" or "9to1.Files.Duplicate" or "9to1.Files.Purge")
             {
                 _pendingMutation = await _browser.PrepareNativeMutationAsync(originalPage!,
-                    command is "9to1.Files.CreateFolder" or "9to1.Files.CreateProject" ? null : originalSelection, _originalActor,
+                    command is "9to1.Files.CreateFolder" or "9to1.Files.CreateProject" or "9to1.Files.CreateTree" or "9to1.Files.CreateSmart" or "9to1.Files.CreateTimeline" or "9to1.Files.CreatePipeline" or "9to1.Files.CreateCatalogue" or "9to1.Files.CreateStash" or "9to1.Files.CreateMatrix" or "9to1.Files.CreateSheet" ? null : originalSelection, _originalActor,
                     command == "9to1.Files.Duplicate" ? "Copy" : command == "9to1.Files.Purge" ? "Purge" : command["9to1.Files.".Length..],
                     command is "9to1.Files.Delete" or "9to1.Files.Restore" or "9to1.Files.Purge" or "9to1.Files.Duplicate" ? originalSelection!.Name : originalName.Trim(),
                     OriginalAlive, _mutationSession, linked.Token);
@@ -580,7 +617,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
                 _status = _pendingMutation.Approval.IsAllowed ? "Ready to apply this change."
                     : _pendingMutation.Approval.State == HomePermissionRequestState.PendingApproval
                         ? "Review this change in Home, then choose Apply." : _pendingMutation.Approval.Message;
-                if (command is not ("9to1.Files.CreateFolder" or "9to1.Files.CreateProject" or "9to1.Files.Duplicate" or "9to1.Files.Purge") || _presentCreateFolderReview is null) return;
+                if (command is not ("9to1.Files.CreateFolder" or "9to1.Files.CreateProject" or "9to1.Files.CreateTree" or "9to1.Files.CreateSmart" or "9to1.Files.CreateTimeline" or "9to1.Files.CreatePipeline" or "9to1.Files.CreateCatalogue" or "9to1.Files.CreateStash" or "9to1.Files.CreateMatrix" or "9to1.Files.CreateSheet" or "9to1.Files.Duplicate" or "9to1.Files.Purge") || _presentCreateFolderReview is null) return;
                 var originalMutation = _pendingMutation;
                 if (originalMutation.Approval.State == HomePermissionRequestState.PendingApproval)
                 {

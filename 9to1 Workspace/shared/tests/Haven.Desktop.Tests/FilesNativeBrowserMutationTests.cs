@@ -208,7 +208,8 @@ public sealed partial class FilesNativeBrowserMutationTests
                     Assert.True(detailsPosition.Value.X >= -1 && detailsPosition.Value.X + details.Bounds.Width <= view.Bounds.Width + 1);
                     var expectedInset = size.Width >= 1180 ? 22d : 12d;
                     Assert.Equal(new Thickness(expectedInset), details.Padding);
-                    Assert.Equal(size.Width >= 1180 ? 12d : 6d, Assert.IsType<Grid>(details.Layout).RowSpacing);
+                    // CuiOverlapGrid derives from Grid; the spacing contract is what matters.
+                    Assert.Equal(size.Width >= 1180 ? 12d : 6d, Assert.IsAssignableFrom<Grid>(details.Layout).RowSpacing);
                     var title = FilesPresentationControl<TextBlock>(view, "files-details-title");
                     var titlePoint = title.TranslatePoint(default, details); Assert.NotNull(titlePoint);
                     Assert.InRange(titlePoint.Value.X, expectedInset, expectedInset + 2);

@@ -118,12 +118,12 @@ public sealed partial class DurableDriveProvider : IFilesProvider, IFilesOwningA
         if (originalStoreId == Guid.Empty || string.IsNullOrWhiteSpace(originalStoreRevision)
             || operation.State != FilesOperationState.Pending || operation.Id.Value == Guid.Empty
             || operation.ItemId.Value == Guid.Empty || operation.ActorId != _owner || originalAuthority.ActorId != _owner
-            || operation.Operation is not ("CreateFolder" or "CreateProject" or "Rename" or "Move" or "Delete" or "Restore" or "Copy" or "Purge") || parents.Length > 2
+            || operation.Operation is not ("CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" or "Move" or "Delete" or "Restore" or "Copy" or "Purge") || parents.Length > 2
             || parents.Any(parent => parent is null || parent.ItemId.Value == Guid.Empty || parent.ExpectedRevision is null)
             || parents.Select(parent => parent.ItemId).Distinct().Count() != parents.Length
-            || operation.Operation is "CreateFolder" or "CreateProject" && (operation.BaseRevisionId is not null
+            || operation.Operation is "CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" && (operation.BaseRevisionId is not null
                 || operation.DestinationParentId is not { } destination || parents.Length != 1 || parents[0].ItemId != destination)
-            || operation.Operation is not ("CreateFolder" or "CreateProject") && operation.BaseRevisionId is null
+            || operation.Operation is not ("CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet") && operation.BaseRevisionId is null
             || operation.Operation is "Delete" or "Restore" or "Move" or "Purge" && newName is not null
             || operation.Operation == "Copy" && (operation.DestinationParentId is not { } copyDestination
                 || parents.Length != 1 || parents[0].ItemId != copyDestination)
@@ -189,7 +189,7 @@ public sealed partial class DurableDriveProvider : IFilesProvider, IFilesOwningA
             if (sharedAccess is null && operation.ActorId != _owner)
             { result = Fail<FilesOperation>(FilesErrorCode.PermissionDenied, "Caller does not own this Drive.", operation.Operation, operation.ItemId); return state; }
             var existing = state.Items.FirstOrDefault(item => item.Metadata.Id == operation.ItemId);
-            bool create = operation.Operation is "CreateFolder" or "CreateProject";
+            bool create = operation.Operation is "CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet";
             if ((!create && existing is null) || (create && existing is not null))
             { result = Fail<FilesOperation>(FilesErrorCode.ItemNotFound, "Invalid target identity.", operation.Operation, operation.ItemId); return state; }
             if (!create && !IsVisible(state, existing!) && operation.Operation is not ("Restore" or "Purge"))
@@ -240,7 +240,7 @@ public sealed partial class DurableDriveProvider : IFilesProvider, IFilesOwningA
                 if (permissionChanges && operation.PermissionInheritancePolicy is FilesPermissionInheritancePolicy.PreserveExplicitGrants)
                     inheritedSharesToPreserve = InheritedSharesToPreserve(state, operation.ItemId, parent, DateTimeOffset.UtcNow);
             }
-            if (operation.Operation is not ("CreateFolder" or "CreateProject" or "Rename" or "Move" or "Delete" or "Restore" or "Copy" or "Purge"))
+            if (operation.Operation is not ("CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" or "Move" or "Delete" or "Restore" or "Copy" or "Purge"))
             { result = FilesProviderCapabilityExtensions.Unsupported<FilesOperation>(Location, operation.Operation); return state; }
             bool NameTaken(string candidate) => state.Items.Any(item => !item.Deleted && item.Metadata.Id != operation.ItemId && item.Metadata.ParentId == parent && item.Metadata.Name.Equals(candidate, StringComparison.OrdinalIgnoreCase));
             if (operation.Operation == "Copy")

@@ -60,7 +60,9 @@ public sealed partial class FilesNativeBrowserSurface
     private HostedItemMetadata? SelectedPresentationItem => HasCurrentSelection ? (HostedItemMetadata)_items.SelectedItem! : null;
     private bool DetailsShown => _detailsVisible && HasCurrentSelection;
     private bool SideBySideDetails => Bounds.Width >= 1180;
-    private double StackedDetailsHeight => Math.Min(220, Math.Max(140, Bounds.Height * .28));
+    // The stacked Details pane scrolls internally; at compact heights the file list
+    // keeps priority so rows remain usable (list must stay above ~150px at 720px).
+    private double StackedDetailsHeight => Math.Min(180, Math.Max(120, Bounds.Height * .22));
     private double ItemViewportWidth => Math.Max(180, _items.Bounds.Width > 0 ? _items.Bounds.Width - 20 :
         Bounds.Width - (Bounds.Width >= 520 ? RailWidth : 0) - (SideBySideDetails && DetailsShown ? 250 : 0) - 64);
     private bool WideItemColumns => ItemViewportWidth >= 650;

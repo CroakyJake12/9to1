@@ -101,6 +101,15 @@
                   <Input id="files-name-input" AccessibleName="Folder or item name" PlaceholderText="Folder or item name" Type="Text" IsEnabled="{Binding CanEditItemName}" />
                   <Button id="files-create-folder" content="Create folder" action="9to1.Files.CreateFolder" accessible-name="{Binding CreateAccessibleName}" Interactive="{Binding CanCreateFolder}" />
                   <Button id="files-create-project" content="Create project" action="9to1.Files.CreateProject" accessible-name="Review creating a project in Home" Interactive="{Binding CanCreateProject}" />
+                  <Button id="files-create-tree" content="Create tree" action="9to1.Files.CreateTree" accessible-name="Review creating a tree in Home" Interactive="{Binding CanCreateTree}" />
+                  <Button id="files-create-smart" content="Create smart" action="9to1.Files.CreateSmart" accessible-name="Review creating a smart in Home" Interactive="{Binding CanCreateSmart}" />
+                  <Button id="files-create-timeline" content="Create timeline" action="9to1.Files.CreateTimeline" accessible-name="Review creating a timeline in Home" Interactive="{Binding CanCreateTimeline}" />
+                  <Button id="files-create-pipeline" content="Create pipeline" action="9to1.Files.CreatePipeline" accessible-name="Review creating a pipeline in Home" Interactive="{Binding CanCreatePipeline}" />
+                  <Button id="files-create-catalogue" content="Create catalogue" action="9to1.Files.CreateCatalogue" accessible-name="Review creating a catalogue in Home" Interactive="{Binding CanCreateCatalogue}" />
+                  <Button id="files-create-stash" content="Create stash" action="9to1.Files.CreateStash" accessible-name="Review creating a stash in Home" Interactive="{Binding CanCreateStash}" />
+                  <Button id="files-create-matrix" content="Create matrix" action="9to1.Files.CreateMatrix" accessible-name="Review creating a matrix in Home" Interactive="{Binding CanCreateMatrix}" />
+                  <Button id="files-create-sheet" content="Create sheet" action="9to1.Files.CreateSheet" accessible-name="Review creating a sheet in Home" Interactive="{Binding CanCreateSheet}" />
+
                   <Button id="files-rename" content="Rename" action="9to1.Files.Rename" accessible-name="{Binding RenameAccessibleName}" Interactive="{Binding CanRename}" />
                   <Button id="files-cancel-name" Content="Discard name" Action="9to1.Files.Name.Cancel" Interactive="{Binding CanCancelName}" />
                 </Container>

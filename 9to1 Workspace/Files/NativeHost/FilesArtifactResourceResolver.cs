@@ -185,7 +185,7 @@ public sealed partial class FilesArtifactResourceResolver : IOriginalCanonicalRe
         var trashRead = actionId == "files.browser.trash.read" && scope.Access == ResourceAccess.Read;
         var trashRestore = actionId == "9to1.Files.Restore" && scope.Access == ResourceAccess.Write;
         var trashPurge = actionId == "9to1.Files.Purge" && scope.Access == ResourceAccess.Write;
-        var browserWrite = (actionId is "9to1.Files.CreateFolder" or "9to1.Files.CreateProject" or "9to1.Files.Rename" or "9to1.Files.Move" or "9to1.Files.Copy" or "9to1.Files.Delete" or "9to1.Files.RegisterBrowserDownload")
+        var browserWrite = (actionId is "9to1.Files.CreateFolder" or "9to1.Files.CreateProject" or "9to1.Files.CreateTree" or "9to1.Files.CreateSmart" or "9to1.Files.CreateTimeline" or "9to1.Files.CreatePipeline" or "9to1.Files.CreateCatalogue" or "9to1.Files.CreateStash" or "9to1.Files.CreateMatrix" or "9to1.Files.CreateSheet" or "9to1.Files.Rename" or "9to1.Files.Move" or "9to1.Files.Copy" or "9to1.Files.Delete" or "9to1.Files.RegisterBrowserDownload")
             && scope.Access == ResourceAccess.Write;
         var browserShare = (actionId is "9to1.Files.Share.Grant" or "9to1.Files.Share.Revoke")
             && scope.Access == ResourceAccess.Write;
