@@ -246,6 +246,27 @@ public sealed partial class CanonicalCompatibleTaskContextCompositionTests
         }, includeOriginalManualOwners: true);
     }
 
+    [Fact]
+    public void Build_task_document_address_round_trips_the_exact_document_and_repository()
+    {
+        var reference = new DeveloperProjectReference(Guid.NewGuid(), 3, Guid.NewGuid(), 2, Guid.NewGuid(), "repository:α");
+        var taskId = Guid.NewGuid(); var executionId = Guid.NewGuid(); var contextId = Guid.NewGuid();
+        var address = BuildBrowseAppContentAddress.ForTaskDocument(reference, taskId, executionId, contextId, "UI/Main.cui");
+        var parsed = BuildBrowseAppContentAddress.Parse(address);
+        Assert.Equal(reference, parsed.ProjectReference);
+        Assert.Equal(taskId, parsed.TaskId);
+        Assert.Equal(executionId, parsed.ExecutionId);
+        Assert.Equal(contextId, parsed.ContextId);
+        Assert.Equal("UI/Main.cui", parsed.DocumentPath);
+        Assert.False(parsed.IsManualProject);
+        // The plain Task address remains document-free and distinct.
+        var plain = BuildBrowseAppContentAddress.Parse(BuildBrowseAppContentAddress.For(reference, taskId, executionId, contextId));
+        Assert.Null(plain.DocumentPath);
+        Assert.NotEqual(address, BuildBrowseAppContentAddress.For(reference, taskId, executionId, contextId));
+        Assert.Throws<FormatException>(() => BuildBrowseAppContentAddress.ForTaskDocument(reference, taskId, executionId, contextId, "../outside.cui"));
+        Assert.Throws<FormatException>(() => BuildBrowseAppContentAddress.ForTaskDocument(reference, Guid.Empty, executionId, contextId, "UI/Main.cui"));
+    }
+
     [AvaloniaTheory]
     [InlineData("revision")]
     [InlineData("root")]

@@ -85,9 +85,17 @@ internal sealed record BuildBrowseAppContentAddress(
         Check("ctx", 14, "the context marker");
         var contextId = RequireGuid(segments[15], "context identity");
 
+        var taskOffset = 16;
+        string? taskDocumentPath = null;
+        if (segments.Count > taskOffset && segments[taskOffset] == "source")
+        {
+            var begin = ++taskOffset;
+            while (taskOffset < segments.Count && segments[taskOffset] != "repo") taskOffset++;
+            taskDocumentPath = ReadDocumentPath(segments.Skip(begin).Take(taskOffset - begin).ToArray());
+        }
         var reference = new DeveloperProjectReference(workspaceId, workspaceRevision, projectId, projectRevision,
-            rootId, ReadRepository(segments, 16));
-        return new(reference, taskId, executionId, contextId);
+            rootId, ReadRepository(segments, taskOffset));
+        return new(reference, taskId, executionId, contextId) { DocumentPath = taskDocumentPath };
     }
 
     internal static AppContentAddress ForManual(DeveloperProjectReference reference) =>
@@ -137,6 +145,22 @@ internal sealed record BuildBrowseAppContentAddress(
     internal static AppContentAddress For(DeveloperProjectReference reference, Guid taskId, Guid executionId, Guid contextId) =>
         CreateAddress(ProjectAddress(reference) + $"/task/{taskId:D}/run/{executionId:D}/ctx/{contextId:D}" +
             RepositorySuffix(reference.RepositoryBindingId));
+
+    /// <summary>One Haven address per exact registered document inside a Task-backed Build
+    /// project. Identity only, like the manual document address: it grants no READ/WRITE
+    /// authority and cannot select an unregistered disk root.</summary>
+    internal static AppContentAddress ForTaskDocument(DeveloperProjectReference reference, Guid taskId, Guid executionId, Guid contextId, string relativePath)
+    {
+        if (taskId == Guid.Empty || executionId == Guid.Empty || contextId == Guid.Empty)
+            throw new FormatException("A Task Build document requires its exact Task/Run/context.");
+        var encoded = EncodeRepository(ValidateDocumentPath(relativePath));
+        var pieces = Enumerable.Range(0, (encoded.Length + EncodedSegmentCharacters - 1) / EncodedSegmentCharacters)
+            .Select(i => encoded.Substring(i * EncodedSegmentCharacters,
+                Math.Min(EncodedSegmentCharacters, encoded.Length - i * EncodedSegmentCharacters)));
+        return CreateAddress(ProjectAddress(reference) + $"/task/{taskId:D}/run/{executionId:D}/ctx/{contextId:D}"
+            + "/source/" + string.Join('/', pieces.Select(piece => "_" + piece))
+            + RepositorySuffix(reference.RepositoryBindingId));
+    }
 
     private static string ProjectAddress(DeveloperProjectReference reference)
     {

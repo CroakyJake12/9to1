@@ -928,7 +928,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                 return DispatchProjectFolderAsync(projectFolder, command, generation);
             if (command is "dev.close-source-tab" or "dev.toggle-source-tab-pin")
                 return DispatchTabPresentationAsync(command, requestedTab, generation);
-            if (_manual && command == "dev.open-source" && _queueHavenSourceDocument is not null &&
+            if (command == "dev.open-source" && _queueHavenSourceDocument is not null &&
                 !StringComparer.Ordinal.Equals(_havenSourceDocumentPath, path))
                 return DispatchHavenSourceDocumentAsync(path, generation, cancellationToken);
             if (_manual)

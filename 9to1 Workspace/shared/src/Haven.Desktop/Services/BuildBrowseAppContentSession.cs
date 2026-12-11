@@ -331,7 +331,7 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
             throw new UnauthorizedAccessException("The requested Task/Run/context does not match the current canonical Task.");
         await Borrowed.RevalidateOriginalAppContentAsync(_request.ProfileId, token);
 
-        await AcquireWorkbenchAsync(resolved, snapshot, openGeneration, token);
+        await AcquireWorkbenchAsync(resolved, snapshot, openGeneration, token, _location.DocumentPath);
     }
 
     /// <summary>Acquires the real compiled-CUI workbench for the exact resolved canonical project and
@@ -339,9 +339,11 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
     /// as an owner and drained at close; the published live page is set only after successful
     /// activation and the visible swap, so a failed activation keeps the prior usable landing.</summary>
     private async Task<DeveloperProjectWorkbenchPage> AcquireWorkbenchAsync(DeveloperResolvedProject resolved,
-        TaskExecutionSnapshot snapshot, long openGeneration, CancellationToken token)
+        TaskExecutionSnapshot snapshot, long openGeneration, CancellationToken token, string? documentPath = null)
     {
-        var address = BuildBrowseAppContentAddress.For(resolved.Reference, snapshot.TaskId, snapshot.ExecutionId, snapshot.ContextId);
+        var address = documentPath is null
+            ? BuildBrowseAppContentAddress.For(resolved.Reference, snapshot.TaskId, snapshot.ExecutionId, snapshot.ContextId)
+            : BuildBrowseAppContentAddress.ForTaskDocument(resolved.Reference, snapshot.TaskId, snapshot.ExecutionId, snapshot.ContextId, documentPath);
         DemandCurrentProjectOpen(openGeneration, token);
         var readiness = Borrowed.BorrowOriginalHomeReadiness();
         DeveloperProjectWorkbenchPage? retained = null;
@@ -360,7 +362,31 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
 #if HAVEN_OPERATION_LIVE
         page.BindOperationLiveOutcome();
 #endif
+        // BUI-01: Haven owns the only document tab strip on this route too. Opening
+        // another source queues a new Haven tab for the exact Task document; this
+        // page instance opens only its bound document in place.
+        if (_queueNavigation is not null)
+        {
+            page.BindHavenSourceDocuments(documentPath, (project, relativePath, settlement) =>
+            {
+                Dispatcher.UIThread.VerifyAccess();
+                DemandAlive();
+                if (!ReferenceEquals(_page, page) || !IsPublicationCurrent) return false;
+                Borrowed.CheckOriginalAppContentProfile(_request.ProfileId);
+                return _queueNavigation(new BrowseNavigationIntent(_request.TabId,
+                    BuildBrowseAppContentAddress.ForTaskDocument(project, snapshot.TaskId, snapshot.ExecutionId, snapshot.ContextId, relativePath), OpenInNewTab: true), settlement);
+            }, null);
+        }
+        else if (documentPath is not null)
+            throw new InvalidOperationException("This Build host cannot open a Haven source tab.");
         await page.ActivateAsync(token);
+        if (documentPath is not null)
+        {
+            if (!page.TrySetValue("SourcePath", documentPath))
+                throw new InvalidOperationException("The source tab could not prepare its exact file.");
+            await page.DispatchAsync("dev.open-source", null, token);
+            DemandCurrentProjectOpen(openGeneration, token);
+        }
         await RevalidateProjectOpenAsync(resolved.Reference, openGeneration, token);
         PublishWorkbench(page, address, openGeneration, token);
         return page;
