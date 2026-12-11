@@ -99,7 +99,9 @@ public sealed class GamesSavedHudPlayCapture : IDisposable
         return Task.Run<GamesSavedHudPlayCapture?>(() =>
         {
             if (!GamesPreparedStarterHudDraft.IsPreparedReviewEnabled || !OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture != Architecture.X64)
-                throw new InvalidDataException("This saved CUI HUD needs the qualified Linux x64 Games runtime.");
+                throw new InvalidDataException(RuntimeInformation.ProcessArchitecture == Architecture.Arm64
+                    ? "This saved CUI HUD needs the qualified Linux x64 Games runtime, and no qualified Linux ARM64 HUD runtime is packaged in this build. The saved HUD and scene were not changed. Plain C# Play without a saved HUD is unaffected."
+                    : "This saved CUI HUD needs the qualified Linux x64 Games runtime.");
             token.ThrowIfCancellationRequested();
             var project = Path.TrimEndingDirectorySeparator(Path.GetFullPath(projectRoot));
             SafeFileHandle? root = null;
