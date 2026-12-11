@@ -752,6 +752,28 @@ public sealed class WriteV8ParityTests
         }
     }
 
+    [AvaloniaFact]
+    public void Open_form_suspends_surface_tab_indent_so_fields_are_keyboard_reachable()
+    {
+        var (scene, window, router) = Show(TwoSectionDocument());
+        try
+        {
+            router.Focus(scene.DocumentSurface);
+            Assert.True(router.KeyDown(HavenKey.Tab, new HavenInputModifiers()));
+            scene.ShowFirstSaveForm();
+            Assert.True(scene.DocumentSurface.KeyboardNavigationSuspended);
+            Assert.False(scene.DocumentSurface.KeyDown(HavenKey.Tab, new HavenInputModifiers()));
+            scene.CloseFormForTest();
+            Assert.False(scene.DocumentSurface.KeyboardNavigationSuspended);
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+            scene.Dispose();
+        }
+    }
+
     private sealed class ParityNotesRepository : INotesRepository
     {
         private readonly List<NotesDocument> _documents = [];

@@ -55,6 +55,9 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
     /// instead of the keystroke silently doing nothing (s8.B.b.i.5).
     /// </summary>
     public event Action<string>? InputLimitation;
+    /// <summary>When true, Tab/Shift+Tab move focus instead of indenting (set while a form is open so its fields are keyboard-reachable past the surface).</summary>
+    internal bool KeyboardNavigationSuspended { get; set; }
+
     public event EventHandler? SaveShortcutRequested;
     public event EventHandler? FindShortcutRequested;
 
@@ -242,6 +245,7 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
                 }
                 break;
             case HavenKey.Tab:
+                if (KeyboardNavigationSuspended) return false;
                 if (_editor.SelectedBlock is { } block)
                 {
                     var next = Math.Max(0, block.Paragraph.IndentLeft + (modifiers.Shift ? -24 : 24));
@@ -436,7 +440,7 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
         if (State.HasFlag(HavenElementState.Focused) && _editor.DocumentCaret.BlockId == block.Id)
         {
             var caret = Math.Clamp(_editor.DocumentCaret.Offset, 0, text.Length);
-            context.Add(new HavenCaretCommand(rect, fullLayout, _workspaceForeground ?? new HavenSolidBrush(255, 25, 30, 36), opacity)
+            context.Add(new HavenCaretCommand(rect, fullLayout, DefaultTextBrush(), opacity)
             {
                 FullLayout = fullLayout,
                 CaretIndex = caret
@@ -454,8 +458,8 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
             var item = list.Items[index];
             var indent = item.Level * 22 * _zoom;
             var marker = list.Kind switch { NotesListKind.Numbered => $"{list.StartNumber + index}.", NotesListKind.Checklist => item.Checked ? "☑" : "☐", _ => "•" };
-            context.Add(new HavenTextCommand(new HavenRect(rect.X + indent, y, 26 * _zoom, 24 * _zoom), new HavenTextLayout(marker, "Montserrat", 13 * _zoom, 600, 26 * _zoom), _workspaceForeground ?? new HavenSolidBrush(255, 28, 34, 42), opacity));
-            context.Add(new HavenTextCommand(new HavenRect(rect.X + indent + 28 * _zoom, y, Math.Max(20, rect.Width - indent - 28 * _zoom), 24 * _zoom), new HavenTextLayout(item.Text, "Montserrat", 13 * _zoom, 400, Math.Max(20, rect.Width - indent - 28 * _zoom)), _workspaceForeground ?? new HavenSolidBrush(255, 28, 34, 42), opacity));
+            context.Add(new HavenTextCommand(new HavenRect(rect.X + indent, y, 26 * _zoom, 24 * _zoom), new HavenTextLayout(marker, "Montserrat", 13 * _zoom, 600, 26 * _zoom), DefaultTextBrush(), opacity));
+            context.Add(new HavenTextCommand(new HavenRect(rect.X + indent + 28 * _zoom, y, Math.Max(20, rect.Width - indent - 28 * _zoom), 24 * _zoom), new HavenTextLayout(item.Text, "Montserrat", 13 * _zoom, 400, Math.Max(20, rect.Width - indent - 28 * _zoom)), DefaultTextBrush(), opacity));
             y += 27 * _zoom;
         }
     }
@@ -481,11 +485,11 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
             var textLayout = ParagraphDescriptor(paragraph, textOrigin, textRect.Width);
             if (_tableCellSelection is { } tableSelection && tableSelection.CellId == cell.Id && tableSelection.Length > 0)
                 context.Add(new HavenTextSelectionCommand(textRect, textLayout, tableSelection.Start, tableSelection.Length, new HavenSolidBrush(95, 57, 110, 220), opacity));
-            context.Add(new HavenTextCommand(textRect, textLayout, _workspaceForeground ?? new HavenSolidBrush(255, 35, 42, 52), opacity));
+            context.Add(new HavenTextCommand(textRect, textLayout, DefaultTextBrush(), opacity));
             if (State.HasFlag(HavenElementState.Focused) && selected)
             {
                 var caret = Math.Clamp(_tableCellCaret, 0, cell.Text.Length);
-                context.Add(new HavenCaretCommand(textRect, textLayout, _workspaceForeground ?? new HavenSolidBrush(255, 25, 30, 36), opacity)
+                context.Add(new HavenCaretCommand(textRect, textLayout, DefaultTextBrush(), opacity)
                 { FullLayout = textLayout, CaretIndex = caret });
             }
         }
@@ -725,8 +729,34 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
         if (string.IsNullOrWhiteSpace(normalized)
             || normalized.Equals("#FFEEEEEE", StringComparison.OrdinalIgnoreCase)
             || normalized.Equals("#EEEEEE", StringComparison.OrdinalIgnoreCase))
-            return _workspaceForeground ?? new HavenSolidBrush(255, 28, 34, 42);
+            return DefaultTextBrush();
         return Colour(normalized);
+    }
+
+    /// <summary>Default authored-text brush: dark on white paper (Pages/Book), the
+    /// workspace foreground on embedded surfaces, and the current theme text
+    /// colour in standalone Continuous (which has no paper rect behind it, so
+    /// dark text would vanish on a dark theme).</summary>
+    private HavenBrush DefaultTextBrush()
+    {
+        if (_workspaceForeground is not null) return _workspaceForeground;
+        if (_editor?.View == WriteDocumentView.Continuous) return ThemeForegroundBrush();
+        return new HavenSolidBrush(255, 28, 34, 42);
+    }
+
+    private HavenBrush ThemeForegroundBrush()
+    {
+        try
+        {
+            var token = GetValue(HavenProperties.Foreground) as string;
+            if (string.IsNullOrWhiteSpace(token)) token = "TextPrimary";
+            var color = Haven.Desktop.HavenUI.Backend.HavenAvaloniaThemeResolver.ResolveColor(token);
+            return new HavenSolidBrush(color.A, color.R, color.G, color.B);
+        }
+        catch (Exception)
+        {
+            return new HavenSolidBrush(255, 238, 238, 238);
+        }
     }
 
     private sealed record BlockLayout(NotesBlock Block, HavenRect Rect, HavenRect ContentRect, HavenParagraphLayout? Paragraph, MeasuredTable? Table);

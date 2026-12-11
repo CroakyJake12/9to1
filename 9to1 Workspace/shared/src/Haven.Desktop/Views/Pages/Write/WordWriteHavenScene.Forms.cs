@@ -152,6 +152,7 @@ internal sealed partial class WordWriteHavenScene
         _formPanel.Add(heading);
         _formPanel.Add(Caption(caption));
         Root.Add(_formPanel);
+        DocumentSurface.KeyboardNavigationSuspended = true;
     }
 
     private void AddFormErrorAndButtons(string confirmLabel, Action confirm, Action cancel)
@@ -187,6 +188,7 @@ internal sealed partial class WordWriteHavenScene
 
     private void CloseForm()
     {
+        DocumentSurface.KeyboardNavigationSuspended = false;
         if (_formPanel is { } panel)
         {
             panel.Parent?.Remove(panel);
