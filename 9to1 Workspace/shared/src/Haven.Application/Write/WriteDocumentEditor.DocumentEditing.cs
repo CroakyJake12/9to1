@@ -84,6 +84,8 @@ public sealed partial class WriteDocumentEditor
     public bool InsertDocumentText(string? text)
     {
         text ??= string.Empty;
+        if (Mode == WriteEditingMode.View) return false;
+        if (Mode == WriteEditingMode.Suggest) return ProposeTypedText(text);
         if (text.Length == 0 && !HasDocumentSelection) return false;
         var caret = DocumentCaret;
         if (caret.BlockId == Guid.Empty) return false;
@@ -124,6 +126,8 @@ public sealed partial class WriteDocumentEditor
 
     public bool DeleteDocumentSelection()
     {
+        if (Mode == WriteEditingMode.View) return false;
+        if (Mode == WriteEditingMode.Suggest) return ProposeSelectionDeletion();
         if (!HasDocumentSelection) return false;
         Mutate(DeleteDocumentSelectionCore, "Deleted selected text");
         return true;
@@ -131,6 +135,8 @@ public sealed partial class WriteDocumentEditor
 
     public bool BackspaceDocument()
     {
+        if (Mode == WriteEditingMode.View) return false;
+        if (Mode == WriteEditingMode.Suggest && !HasDocumentSelection) return ProposeBackspace();
         if (HasDocumentSelection) return DeleteDocumentSelection();
         var caret = DocumentCaret;
         var blocks = TextBlocks();
@@ -161,6 +167,8 @@ public sealed partial class WriteDocumentEditor
 
     public bool DeleteForwardDocument()
     {
+        if (Mode == WriteEditingMode.View) return false;
+        if (Mode == WriteEditingMode.Suggest && !HasDocumentSelection) return ProposeDeleteForward();
         if (HasDocumentSelection) return DeleteDocumentSelection();
         var caret = DocumentCaret;
         var blocks = TextBlocks();
