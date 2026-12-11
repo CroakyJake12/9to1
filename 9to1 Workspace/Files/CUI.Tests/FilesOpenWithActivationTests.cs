@@ -77,5 +77,68 @@ namespace HavenOS.Files.CUI.Tests
             Assert.DoesNotContain("password", result.Message, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("credential", result.Message, StringComparison.OrdinalIgnoreCase);
         }
+        [Fact]
+        public async Task OpenMissingTarget_ReturnsTypedFileNotFound()
+        {
+            // Arrange: create a temp file, then delete it before activation
+            var filePath = Path.Combine(_tempDir, "will-be-deleted.txt");
+            await File.WriteAllTextAsync(filePath, "content");
+            File.Delete(filePath);
+
+            // Act
+            var service = new FilesActivationService();
+            var result = await service.ActivateAsync(filePath);
+
+            // Assert: typed missing-target reason, no exception
+            Assert.False(result.IsResolved);
+            Assert.Equal(ActivationUnavailableReason.FileNotFound, result.UnavailableReason);
+            Assert.Contains("not found", result.Message, StringComparison.OrdinalIgnoreCase);
+        }
+
+        [Fact]
+        public async Task OpenMissingTarget_ListingStillWorks()
+        {
+            // Arrange: create two files, delete one between listing and open
+            var file1 = Path.Combine(_tempDir, "keep.txt");
+            var file2 = Path.Combine(_tempDir, "delete-me.txt");
+            await File.WriteAllTextAsync(file1, "keep");
+            await File.WriteAllTextAsync(file2, "delete");
+
+            // Simulate listing: both files exist
+            var listed = Directory.GetFiles(_tempDir);
+            Assert.Equal(2, listed.Length);
+
+            // Delete one file between listing and open
+            File.Delete(file2);
+
+            // Act: activate the deleted file
+            var service = new FilesActivationService();
+            var result = await service.ActivateAsync(file2);
+
+            // Assert: typed missing-target, no exception
+            Assert.False(result.IsResolved);
+            Assert.Equal(ActivationUnavailableReason.FileNotFound, result.UnavailableReason);
+
+            // Assert: subsequent listing of same folder still works
+            var remaining = Directory.GetFiles(_tempDir);
+            Assert.Single(remaining);
+            Assert.Equal(file1, remaining[0]);
+        }
+
+        [Fact]
+        public async Task OpenCorruptTarget_NoExceptionEscapes()
+        {
+            // Arrange: create a file with known extension but corrupt/empty content
+            var filePath = Path.Combine(_tempDir, "corrupt.canvas");
+            await File.WriteAllTextAsync(filePath, "");
+
+            // Act: activation should not throw even with corrupt content
+            var service = new FilesActivationService();
+            var result = await service.ActivateAsync(filePath);
+
+            // Assert: resolves by extension (file exists), no exception
+            Assert.True(result.IsResolved);
+            Assert.Equal(ActivationUnavailableReason.None, result.UnavailableReason);
+        }
     }
 }
