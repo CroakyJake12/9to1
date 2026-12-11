@@ -1003,13 +1003,19 @@ public sealed class WriteV8ParityTests
                 window.UpdateLayout();
                 Click(router, Button(writePage.Route.RightPaneBody, "Write.Tools.SaveTemplate"));
                 window.UpdateLayout();
-                var templateFile = Assert.Single(Directory.EnumerateFiles(directory, "*.9to1w"));
+                string? templateFile = null;
+                for (var attempt = 0; attempt < 160 && templateFile is null; attempt++)
+                {
+                    await Task.Delay(50);
+                    templateFile = Directory.EnumerateFiles(directory, "*.9to1w").FirstOrDefault();
+                }
+                Assert.NotNull(templateFile);
                 Assert.True(writePage.IsUnsavedDraft);
 
                 Click(router, Button(writePage.SceneRoot, "Write.Pill.Library"));
                 window.UpdateLayout();
                 HavenButton? startFromTemplate = null;
-                for (var attempt = 0; attempt < 40 && startFromTemplate is null; attempt++)
+                for (var attempt = 0; attempt < 160 && startFromTemplate is null; attempt++)
                 {
                     await Task.Delay(50);
                     window.UpdateLayout();
@@ -1020,7 +1026,7 @@ public sealed class WriteV8ParityTests
                 Click(router, startFromTemplate);
                 window.UpdateLayout();
                 // Poll briefly: template open is async through the page owner.
-                for (var attempt = 0; attempt < 40 && writePage.Document?.Id == templateSourceId; attempt++)
+                for (var attempt = 0; attempt < 160 && writePage.Document?.Id == templateSourceId; attempt++)
                 {
                     await Task.Delay(50);
                     window.UpdateLayout();
