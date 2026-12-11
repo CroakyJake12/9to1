@@ -142,7 +142,8 @@ public static class CardProductionCui
         ICardCuiRichEditor? richEditor = null,
         ICardCuiCardCreator? creator = null,
         ICardCuiDeleteReviewer? deletion = null,
-        TimeProvider? clock = null)
+        TimeProvider? clock = null,
+        ICardCuiTopicCatalogue? topicCatalogue = null)
     {
         ArgumentNullException.ThrowIfNull(callers);
         ArgumentNullException.ThrowIfNull(admission);
@@ -157,7 +158,7 @@ public static class CardProductionCui
         var preferences = new CardFilePreferencesOwner(directory, callers);
         var source = new CardFileCuiSetSource(store, callers, currentSetId);
         var history = new CardFileReviewHistory(directory, callers, store, coordinator);
-        return new CardCuiWorkspace(source, gateway, richEditor, reviews, preferences, creator, deletion, history);
+        return new CardCuiWorkspace(source, gateway, richEditor, reviews, preferences, creator, deletion, history, topicCatalogue);
     }
 }
 

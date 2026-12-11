@@ -36,7 +36,7 @@ public sealed class LocalMotionPreferencesService : IMotionPreferences
     private long _observationRevision;
 
     private LocalMotionPreferencesService() : this(Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Haven", "ui-preferences.json")) { }
+        AppPaths.ResolveLocalApplicationDataDirectory(), "Haven", "ui-preferences.json")) { }
 
     /// <summary>Trusted host composition supplies an existing preference file; this is not an app-request path.</summary>
     public LocalMotionPreferencesService(string path)

@@ -35,6 +35,12 @@ public abstract record CardMutation(string OperationId, Guid SetId, long Expecte
     public sealed record Restore(string OperationId, Guid SetId, long ExpectedSetRevision,
         CardInteractionMode Mode, Guid CardId)
         : CardMutation(OperationId, SetId, ExpectedSetRevision, Mode);
+
+    /// <summary>Card properties topic link (f.vi.1): explicit Subject/Topic
+    /// override, or nulls to clear back to the inherited set default.</summary>
+    public sealed record AssignGrouping(string OperationId, Guid SetId, long ExpectedSetRevision,
+        CardInteractionMode Mode, Guid CardId, string? SubjectId, string? TopicId)
+        : CardMutation(OperationId, SetId, ExpectedSetRevision, Mode);
 }
 
 /// <summary>Provenance from a trusted Home/host identity service, NOT supplied by a card page.</summary>
@@ -155,6 +161,9 @@ public sealed class CardMutationGateway(
             CardMutation.Delete delete => DeleteCards(current, delete),
             CardMutation.Restore restore => CardSetOperations.Restore(
                 current, restore.CardId, restore.ExpectedSetRevision, restore.Mode),
+            CardMutation.AssignGrouping grouping => CardSetOperations.AssignGrouping(
+                current, grouping.CardId, grouping.SubjectId, grouping.TopicId, null,
+                grouping.ExpectedSetRevision, grouping.Mode),
             _ => throw new CardOperationException(CardFailureCode.InvalidState,
                 "Unsupported Cards command."),
         };

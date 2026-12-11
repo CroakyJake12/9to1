@@ -258,6 +258,46 @@ public sealed class CardProductionOwnerTests : IDisposable
         Assert.Equal(cardsBefore + 2, (await store.ReadForPrincipalAsync(_caller, set.SetId, default))!.Cards.Count);
     }
 
+    private sealed class FakeTopics : ICardCuiTopicCatalogue
+    {
+        public Task<IReadOnlyList<CardTopicOption>> ListAsync(CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<CardTopicOption>>(
+                [new CardTopicOption("topic-law-mens-rea", "Law", "Mens rea"), new CardTopicOption("topic-law-actus", "Law", "Actus reus")]);
+    }
+
+    [Fact]
+    public async Task Production_card_inspector_topic_link_and_background_apply_clear_and_undo()
+    {
+        var store = new CardFileCanonicalStore(_directory);
+        var set = await SeedSetAsync(store);
+        var ui = CardProductionCui.Create(_directory, new CallerSource(_caller), new AllowAdmission(),
+            new UnlinkedTopics(), new ExplodingStudy(), () => set.SetId, topicCatalogue: new FakeTopics());
+        await ui.DispatchAsync("9to1.Cards.Open", null);
+        await ui.DispatchAsync("9to1.Cards.ToggleMode", null);
+        Assert.Equal(2, ui.TopicOptionLabels.Count);
+        Assert.True(ui.CanApplyTopic);
+        await ui.DispatchAsync("9to1.Cards.ApplyTopic", null);
+        var stored = await store.ReadForPrincipalAsync(_caller, set.SetId, default);
+        Assert.Equal("topic-law-mens-rea", stored!.Cards[0].TopicId);
+        Assert.Equal("Law", stored.Cards[0].SubjectId);
+        Assert.Contains("Topic link updated", ui.Status, StringComparison.Ordinal);
+        // Reload resets selection to the first card, which now carries the link.
+        Assert.True(ui.CanClearTopic);
+        await ui.DispatchAsync("9to1.Cards.ClearTopic", null);
+        stored = await store.ReadForPrincipalAsync(_caller, set.SetId, default);
+        Assert.Null(stored!.Cards[0].TopicId);
+        await ui.DispatchAsync("9to1.Cards.UndoTopic", null);
+        stored = await store.ReadForPrincipalAsync(_caller, set.SetId, default);
+        Assert.Equal("topic-law-mens-rea", stored!.Cards[0].TopicId);
+        Assert.True(ui.TrySetValue("SelectedInspectorBackgroundIndex", 1));
+        await ui.DispatchAsync("9to1.Cards.ApplyInspectorBackground", null);
+        stored = await store.ReadForPrincipalAsync(_caller, set.SetId, default);
+        Assert.Equal("#DCE8D8", stored!.Cards[0].Front.BackgroundColor);
+        await ui.DispatchAsync("9to1.Cards.UndoInspectorBackground", null);
+        stored = await store.ReadForPrincipalAsync(_caller, set.SetId, default);
+        Assert.Null(stored!.Cards[0].Front.BackgroundColor);
+    }
+
     private sealed class AcceptingRichEditor : ICardCuiRichEditor
     {
         public Task<CardSide?> EditAsync(Guid setId, Guid cardId, bool front, CardSide current,

@@ -78,6 +78,23 @@
                   <Button id="cards-bulk-create-apply" action="9to1.Cards.CreateBulkCards" content="Create cards" accessible-name="Create the previewed bulk create cards in this set" Interactive="{Binding CanCreateBulkCards}" />
                 </Container>
               </Container>
+              <Container Type="Vertical Stack" CellGap="6" accessible-name="Card properties">
+                <Text text="Card properties" accessible-name="Card properties heading" />
+                <Text text="{Binding CardLabelText}" accessible-name="Selected card label" />
+                <Text text="{Binding TopicLinkText}" accessible-name="Current card topic link" />
+                <Text text="{Binding TopicChooserHint}" accessible-name="Topic chooser availability" />
+                <Input Type="Select" id="cards-inspector-topic" ItemsSource="{Binding TopicOptionLabels}" SelectedIndex="{Binding SelectedTopicIndex, mode=TwoWay, type=int}" accessible-name="Choose a study topic for this card" Interactive="{Binding CanApplyTopic}" />
+                <Container Type="Wrap" Orientation="Horizontal" CellGap="8">
+                  <Button id="cards-inspector-topic-apply" action="9to1.Cards.ApplyTopic" content="Apply topic" accessible-name="Link the selected card to the chosen topic" Interactive="{Binding CanApplyTopic}" />
+                  <Button id="cards-inspector-topic-clear" action="9to1.Cards.ClearTopic" content="Use set default" accessible-name="Clear this card topic override so the set default applies" Interactive="{Binding CanClearTopic}" />
+                  <Button id="cards-inspector-topic-undo" action="9to1.Cards.UndoTopic" content="Undo topic link" accessible-name="Undo the last topic link change" Interactive="{Binding CanUndoTopic}" />
+                </Container>
+                <Input Type="Select" id="cards-inspector-background" ItemsSource="{Binding BulkBackgroundNames}" SelectedIndex="{Binding SelectedInspectorBackgroundIndex, mode=TwoWay, type=int}" accessible-name="Card background for the visible side" Interactive="{Binding CanApplyInspectorBackground}" />
+                <Container Type="Wrap" Orientation="Horizontal" CellGap="8">
+                  <Button id="cards-inspector-background-apply" action="9to1.Cards.ApplyInspectorBackground" content="Apply background" accessible-name="Apply the chosen background to the visible side of this card" Interactive="{Binding CanApplyInspectorBackground}" />
+                  <Button id="cards-inspector-background-undo" action="9to1.Cards.UndoInspectorBackground" content="Undo background" accessible-name="Undo the last card background change" Interactive="{Binding CanUndoInspectorBackground}" />
+                </Container>
+              </Container>
             </Container>
             <Text text="{Binding ReviewHint}" accessible-name="Personal review guidance" />
           </Container>

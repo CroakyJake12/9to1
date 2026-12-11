@@ -111,10 +111,20 @@ public sealed partial class FilesNativeBrowserMutationTests
         var second = await h.Browser.ListAsync(h.Workspace.Actor, games.Value, token: token);
         Assert.Single(second.Items, item => item.Name == "QA Garden");
 
-        // Adoption is bounded to canonical app folders: no enumeration inside adopted folders.
+        // Adoption recurses through resolvable physical ancestry: children of the
+        // adopted folder are adopted when it is listed.
         Directory.CreateDirectory(Path.Combine(binding.Value.DirectoryPath, "QA Garden", "inner"));
         var inner = await h.Browser.ListAsync(h.Workspace.Actor, adopted.Id.Value, token: token);
-        Assert.Empty(inner.Items);
+        Assert.Single(inner.Items, item => item.Name == "inner");
+
+        // Top-level workspace folders created on disk by other apps (Build's Projects)
+        // are adopted at the root listing, and their children on listing too.
+        var projectsPhysical = Path.Combine(h.Workspace.Configuration.RootDirectory, "Projects", "MyBuildApp");
+        Directory.CreateDirectory(projectsPhysical);
+        var root = await h.Browser.ListAsync(h.Workspace.Actor, token: token);
+        var projects = Assert.Single(root.Items, item => item.Name == "Projects");
+        var projectsPage = await h.Browser.ListAsync(h.Workspace.Actor, projects.Id.Value, token: token);
+        Assert.Single(projectsPage.Items, item => item.Name == "MyBuildApp");
     }
 
     [AvaloniaFact]
@@ -761,6 +771,45 @@ public sealed partial class FilesNativeBrowserMutationTests
             Assert.Equal(2, presentations);
         }
         finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Delete_with_presenter_shows_Home_decision_and_applies()
+    {
+        // QA: Delete previously prepared a PendingApproval with no presented
+        // decision surface; with a presenter supplied it must behave like
+        // CreateFolder/Duplicate (present -> decide -> apply).
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        var itemId = await CreateReviewedFolder(h, h.Parent.Value, "Delete me", token);
+        var presentations = 0;
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                presentations++;
+                var pending = Assert.Single((await h.Permissions.GetSnapshotAsync(cancellationToken: cancellation)).PendingRequests);
+                Assert.Equal(requestId, pending.RequestId);
+                Assert.Equal("9to1.Files.Delete", pending.Scope.ActionName);
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 720, Height = 640 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            list.SelectedItem = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            await view.DispatchAsync("9to1.Files.Delete", null, token);
+            Assert.Equal(1, presentations);
+            Assert.Empty(list.Items);
+            Assert.False(view.IsActionAvailable("9to1.Files.Apply"));
+            await view.DispatchAsync("9to1.Files.Trash", null, token);
+            Assert.Equal(itemId, Assert.Single(list.Items.Cast<HostedItemMetadata>()).Id);
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
     }
 
     [AvaloniaFact]

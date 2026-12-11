@@ -617,7 +617,12 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
                 _status = _pendingMutation.Approval.IsAllowed ? "Ready to apply this change."
                     : _pendingMutation.Approval.State == HomePermissionRequestState.PendingApproval
                         ? "Review this change in Home, then choose Apply." : _pendingMutation.Approval.Message;
-                if (command is not ("9to1.Files.CreateFolder" or "9to1.Files.CreateProject" or "9to1.Files.CreateTree" or "9to1.Files.CreateSmart" or "9to1.Files.CreateTimeline" or "9to1.Files.CreatePipeline" or "9to1.Files.CreateCatalogue" or "9to1.Files.CreateStash" or "9to1.Files.CreateMatrix" or "9to1.Files.CreateSheet" or "9to1.Files.Duplicate" or "9to1.Files.Purge") || _presentCreateFolderReview is null) return;
+                // Present the Home decision for every prepared mutation (create, rename,
+                // delete, restore, duplicate, purge): without this, Rename/Delete/Restore
+                // left a PendingApproval with no visible decision surface ("Review this
+                // change in Home" had nowhere to go). Null presenter (tests/dev) keeps the
+                // inline Apply panel flow unchanged.
+                if (_presentCreateFolderReview is null) return;
                 var originalMutation = _pendingMutation;
                 if (originalMutation.Approval.State == HomePermissionRequestState.PendingApproval)
                 {

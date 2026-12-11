@@ -86,6 +86,9 @@ internal sealed partial class PresentHavenScene
     public HavenButton ExportNotesToggleButton { get; private set; } = null!;
     public Select ExportFormatSelect { get; private set; } = null!;
     public HavenText ExportCompatibilityText { get; private set; } = null!;
+    // viii.2 narrow drawers: in-drawer close buttons, visible only in
+    // narrow layout (the toolbar toggles reopen from the same identity).
+    public HavenButton SlideRailCloseButton { get; private set; } = null!;
     private bool _chartSourceLive;
     private bool _exportIncludeNotes;
     public Container PlaybackOverlay { get; private set; } = null!;
@@ -300,7 +303,7 @@ internal sealed partial class PresentHavenScene
         SlidePane.Remove(SlideNavigator);
         // Spec s8.B.c.ii.1: the rail heading carries a plus button for a new
         // slide; the rail footer keeps its own New slide button after the rows.
-        var slidesHeadingRow = new Container { Name = "Present.SlideRail.Heading", Layout = HavenLayout.Grid, Columns = "1fr Auto", Rows = "Auto" };
+        var slidesHeadingRow = new Container { Name = "Present.SlideRail.Heading", Layout = HavenLayout.Grid, Columns = "1fr Auto Auto", Rows = "Auto" };
         var slidesHeading = SectionHeading("Slides");
         slidesHeading.SetValue(HavenProperties.FontSize, 13d);
         slidesHeading.SetValue(HavenProperties.FontWeight, 650);
@@ -314,6 +317,12 @@ internal sealed partial class PresentHavenScene
         newSlideAtTop.SetValue(HavenProperties.MinHeight, HavenLength.Px(32));
         newSlideAtTop.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
         slidesHeadingRow.Add(newSlideAtTop);
+        SlideRailCloseButton = ActionButton("Present.SlideRail.CloseDrawer", "Close", ButtonVariant.Ghost, () => SetSlideRailVisible(false));
+        SlideRailCloseButton.Accessibility.AccessibleName = "Close slide rail drawer";
+        SlideRailCloseButton.SetValue(HavenProperties.Column, 2);
+        SlideRailCloseButton.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
+        SlideRailCloseButton.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
+        slidesHeadingRow.Add(SlideRailCloseButton);
         SlideRail.Add(slidesHeadingRow);
         SlideNavigator.SetValue(HavenProperties.Row, 1);
         SlideNavigator.SetValue(HavenProperties.MinHeight, HavenLength.Px(0));
@@ -1807,9 +1816,11 @@ internal sealed partial class PresentHavenScene
 
                 SetSlideRailVisible(false);
                 SetInspectorVisible(false);
+                SlideRailCloseButton.SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
             }
             else
             {
+                SlideRailCloseButton.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
                 CanvasOverlay.Remove(SlideRail);
                 SlideRail.SetValue(HavenProperties.LayoutParticipation, HavenLayoutParticipation.Flow);
                 SlideRail.SetValue(HavenProperties.Column, 0);
