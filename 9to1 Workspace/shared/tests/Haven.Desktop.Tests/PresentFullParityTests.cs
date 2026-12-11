@@ -780,6 +780,42 @@ public sealed class PresentFullParityTests
         }
     }
 
+
+    [AvaloniaFact]
+    public async Task Narrow_window_moves_rail_and_inspector_to_stage_overlays_and_back()
+    {
+        var document = TwoSlideDeck();
+        using var page = new PresentPage(new Haven.Desktop.Events.HavenEventBus(),
+            new FakeExportRepository(document), new CapturingPresentExporter());
+        await page.InitializeAsync();
+        var window = new Window { Width = 1400, Height = 900, Content = page };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            Assert.Same(page.Route.WorkspaceHost, page.Route.SlideRail.Parent);
+
+            window.Width = 600;
+            window.UpdateLayout();
+            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(
+                () => window.UpdateLayout(), Avalonia.Threading.DispatcherPriority.Background);
+            Assert.Same(page.Route.CanvasOverlay, page.Route.SlideRail.Parent);
+            Assert.Same(page.Route.CanvasOverlay, page.Route.InspectorPane.Parent);
+
+            window.Width = 1400;
+            window.UpdateLayout();
+            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(
+                () => window.UpdateLayout(), Avalonia.Threading.DispatcherPriority.Background);
+            Assert.Same(page.Route.WorkspaceHost, page.Route.SlideRail.Parent);
+            Assert.Same(page.Route.WorkspaceHost, page.Route.InspectorPane.Parent);
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+        }
+    }
+
     private static void Invoke(HavenButton button)
     {
         var input = new HavenKeyInput(HavenKey.Enter, HavenKeyModifiers.None);

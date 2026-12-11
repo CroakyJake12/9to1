@@ -107,6 +107,8 @@ internal sealed partial class PresentHavenScene
     public Slider ZoomSlider { get; private set; } = null!;
     public Input ZoomPercentInput { get; private set; } = null!;
     private bool _slideRailVisible = true;
+    private bool _narrowLayout;
+    private bool _suppressViewState;
     private bool _inspectorVisible;
     private bool _notesVisible = true;
     private bool _suppressZoomSync;
@@ -1736,8 +1738,64 @@ internal sealed partial class PresentHavenScene
 
     public event Action<bool, bool, bool, double>? ViewStateChanged;
 
-    private void RaiseViewStateChanged() =>
-        ViewStateChanged?.Invoke(_slideRailVisible, _notesVisible, _inspectorVisible, SlideCanvas.ViewScale);
+    private void RaiseViewStateChanged()
+    {
+        if (!_suppressViewState)
+            ViewStateChanged?.Invoke(_slideRailVisible, _notesVisible, _inspectorVisible, SlideCanvas.ViewScale);
+    }
+
+    // s8.B.c.viii.2 narrow layout: below the threshold the rail and inspector
+    // become overlays over the stage (opened by their existing toggles)
+    // instead of fixed columns squeezing the slide. Returning wide restores
+    // the column layout and prior panel visibility.
+    internal void ApplyNarrowLayout(bool narrow)
+    {
+        if (_narrowLayout == narrow || WorkspaceHost is null || CanvasOverlay is null) return;
+        _narrowLayout = narrow;
+        _suppressViewState = true;
+        try
+        {
+            if (narrow)
+            {
+                WorkspaceHost.Remove(SlideRail);
+                SlideRail.SetValue(HavenProperties.LayoutParticipation, HavenLayoutParticipation.Overlay);
+                SlideRail.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.Start);
+                SlideRail.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Stretch);
+                SlideRail.SetValue(HavenProperties.Width, HavenLength.Px(216));
+                SlideRail.SetValue(HavenProperties.Height, HavenLength.Percent(100));
+                SlideRail.SetValue(HavenProperties.ZIndex, 250);
+                CanvasOverlay.Add(SlideRail);
+
+                WorkspaceHost.Remove(InspectorPane);
+                InspectorPane.SetValue(HavenProperties.LayoutParticipation, HavenLayoutParticipation.Overlay);
+                InspectorPane.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.End);
+                InspectorPane.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Stretch);
+                InspectorPane.SetValue(HavenProperties.Width, HavenLength.Px(270));
+                InspectorPane.SetValue(HavenProperties.Height, HavenLength.Percent(100));
+                InspectorPane.SetValue(HavenProperties.ZIndex, 250);
+                CanvasOverlay.Add(InspectorPane);
+
+                SetSlideRailVisible(false);
+                SetInspectorVisible(false);
+            }
+            else
+            {
+                CanvasOverlay.Remove(SlideRail);
+                SlideRail.SetValue(HavenProperties.LayoutParticipation, HavenLayoutParticipation.Flow);
+                SlideRail.SetValue(HavenProperties.Column, 0);
+                WorkspaceHost.Add(SlideRail);
+
+                CanvasOverlay.Remove(InspectorPane);
+                InspectorPane.SetValue(HavenProperties.LayoutParticipation, HavenLayoutParticipation.Flow);
+                InspectorPane.SetValue(HavenProperties.Column, 2);
+                WorkspaceHost.Add(InspectorPane);
+
+                SetSlideRailVisible(true);
+                ApplyWorkspaceColumns();
+            }
+        }
+        finally { _suppressViewState = false; }
+    }
 
     internal void SetSlideRailVisible(bool visible)
     {
@@ -1775,6 +1833,11 @@ internal sealed partial class PresentHavenScene
     private void ApplyWorkspaceColumns()
     {
         if (WorkspaceHost is null) return;
+        if (_narrowLayout)
+        {
+            WorkspaceHost.Columns = "0px 1fr 0px";
+            return;
+        }
         var rail = _slideRailVisible ? "216px" : "0px";
         var inspector = _inspectorVisible ? "270px" : "0px";
         WorkspaceHost.Columns = $"{rail} 1fr {inspector}";
