@@ -14,8 +14,8 @@ namespace Haven.Desktop.Tests;
 public sealed partial class GamesNativeAuthoringTests
 {
     [AvaloniaTheory]
-    [InlineData("2D · Node2D", "Node2D", "Sprite2D", "Top2D")]
-    [InlineData("3D · Node3D", "Node3D", "Node3D", "Perspective3D")]
+    [InlineData("2D · Scene", "Node2D", "Sprite2D", "Top2D")]
+    [InlineData("3D · Scene", "Node3D", "Node3D", "Perspective3D")]
     public async Task Empty_project_can_create_a_scene_add_a_child_save_and_restore_the_native_view(
         string template, string rootType, string childType, string expectedView)
     {
@@ -132,7 +132,7 @@ public sealed partial class GamesNativeAuthoringTests
     {
         using var rig = EmptySceneCreationRig(); await using var host = new Mounted(rig);
         await OpenEmptySceneProjectAsync(host, rig);
-        ConfigureSceneCreation(host, "working.tscn", "2D · Node2D");
+        ConfigureSceneCreation(host, "working.tscn", "2D · Scene");
         await ClickAuthoringControlAsync(host, "create-scene");
         var saved = File.ReadAllBytes(Path.Combine(rig.Project, "working.tscn"));
         var config = File.ReadAllBytes(Path.Combine(rig.Project, "project.godot"));
@@ -165,7 +165,7 @@ public sealed partial class GamesNativeAuthoringTests
         using var rig = EmptySceneCreationRig();
         await using var host = new Mounted(rig);
         await OpenEmptySceneProjectAsync(host, rig);
-        ConfigureSceneCreation(host, "picker.tscn", "2D · Node2D");
+        ConfigureSceneCreation(host, "picker.tscn", "2D · Scene");
         await ClickAuthoringControlAsync(host, "create-scene");
         await host.Act("hierarchy-add");
 
@@ -202,7 +202,7 @@ public sealed partial class GamesNativeAuthoringTests
     {
         using var rig = EmptySceneCreationRig(); await using var host = new Mounted(rig);
         await OpenEmptySceneProjectAsync(host, rig);
-        ConfigureSceneCreation(host, "working.tscn", "2D · Node2D");
+        ConfigureSceneCreation(host, "working.tscn", "2D · Scene");
         await ClickAuthoringControlAsync(host, "create-scene");
         await host.Act("development"); var source = host.Get<TextBox>("source"); await host.Act("2d");
         var saved = File.ReadAllBytes(Path.Combine(rig.Project, "working.tscn"));
@@ -496,7 +496,7 @@ public sealed partial class GamesNativeAuthoringTests
         host.Get<TextBox>("scene-create-path").Text = relative;
         host.Get<SelectingItemsControl>("scene-create-type").SelectedItem = Assert.Single(
             host.Get<SelectingItemsControl>("scene-create-type").Items.Cast<object>(),
-            item => item.ToString() == "2D · Node2D");
+            item => item.ToString() == "2D · Scene");
         host.Get<SelectingItemsControl>("scene-create-lighting").SelectedItem = "Lit";
         await host.Page.ActAsync("create-scene"); host.Refresh();
 

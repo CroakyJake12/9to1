@@ -32,8 +32,10 @@ internal sealed partial class GamesWorkspacePage
         "DirectionalLight3D" => "Directional Light", "OmniLight3D" => "Point Light", "SpotLight3D" => "Spot Light",
         "Marker3D" or "Marker2D" => "Marker", "SpringArm3D" => "Spring Arm Component",
         "Sprite2D" => "Sprite Component", "AudioStreamPlayer3D" or "AudioStreamPlayer2D" => "Audio Component",
-        "AnimationPlayer" => "Animation Component", "Control" => "Widget", "TextureRect" => "Image Widget",
-        "Label" => "Text Widget", "Button" => "Button Widget", "Panel" => "Panel Widget",
+        // UI types are presented by their CUI element contract, never by the
+        // internal engine storage type underneath them.
+        "AnimationPlayer" => "Animation Component", "Control" => "Canvas", "TextureRect" => "Image",
+        "Label" => "Text", "Button" => "Button", "Panel" => "Panel", "TextEdit" => "Text input",
         // Engine container node types are internal storage only; the authored
         // contract the user sees is the CUI Stack. Existing scene data keeps
         // its engine type untouched underneath this label.
@@ -1126,6 +1128,7 @@ internal sealed partial class GamesWorkspacePage
             case "add-component":
             {
                 var name = Input("component-name").Text?.Trim() ?? "";
+                if (name.Length == 0) throw new InvalidDataException("Enter a name for the new object.");
                 var type = Select("component-type").SelectedItem as string ?? throw new InvalidOperationException("Choose a registered node type.");
                 var parent = DemandEditableSceneNode();
                 var path = parent.NodePath == "." ? name : parent.NodePath + "/" + name;
