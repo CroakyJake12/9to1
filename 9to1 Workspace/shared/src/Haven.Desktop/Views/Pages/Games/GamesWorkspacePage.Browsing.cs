@@ -446,6 +446,17 @@ internal sealed partial class GamesWorkspacePage
         finally { _presentingContentsBrowser = false; }
     }
 
+    /// <summary>Nested-folder label for the Contents folder list: the folder's own
+    /// name indented by depth, never a flat slash-separated path. The complete
+    /// project path stays available as the item tooltip / details path.</summary>
+    internal static string ContentsFolderDisplayLabel(FileBrowserFolder folder)
+    {
+        ArgumentNullException.ThrowIfNull(folder);
+        if (folder.IsRoot) return "Project root";
+        var indent = folder.Depth > 1 ? new string(' ', (folder.Depth - 1) * 2) : "";
+        return indent + folder.Label;
+    }
+
     private static string ContentsKindKey(GodotProjectFile file)
     {
         if (IsGraphPath(file.RelativePath)) return "visual-script";

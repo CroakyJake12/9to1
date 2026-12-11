@@ -651,24 +651,12 @@ internal sealed partial class GamesWorkspacePage
 
     private string ContentsFolder() => _contentsBrowser?.Folder ?? "";
 
-    /// <summary>Indented own-name label for a nested Contents folder, mirroring
-    /// lane 04's Browsing.cs display helper without duplicating its name: the
-    /// full project path stays on the item tooltip (res://…). Flat
-    /// slash-separated paths are what the owner reported as unreadable.</summary>
-    private static string ContentsFolderOwnName(string path)
-    {
-        var slash = path.LastIndexOf('/');
-        var own = slash >= 0 ? path[(slash + 1)..] : path;
-        var depth = slash >= 0 ? path[..slash].Count(character => character == '/') + 1 : 0;
-        return depth == 0 ? own : new string(' ', depth * 2) + own;
-    }
-
     private void PresentContentsFolders()
     {
         if (_project is not null) SyncContentsBrowser(_project);
         var choices = new List<FolderChoice> { new(null, "All contents") };
         foreach (var folder in _contentsBrowser?.Folders() ?? [])
-            choices.Add(new(folder.Path, folder.IsRoot ? "Project root" : ContentsFolderOwnName(folder.Path)));
+            choices.Add(new(folder.Path, ContentsFolderDisplayLabel(folder)));
         _presentingContentsBrowser = true;
         try
         {

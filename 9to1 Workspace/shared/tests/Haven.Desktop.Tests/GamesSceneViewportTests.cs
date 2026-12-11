@@ -221,6 +221,36 @@ public sealed class GamesSceneViewportTests
     }
 
     [AvaloniaFact]
+    public void Keyboard_nudge_respects_enabled_move_snap_increment()
+    {
+        // Snapping is per-mode and saved (V3.1 §4): a keyboard nudge is a
+        // transformation, so an enabled Move increment quantises it instead
+        // of always stepping exactly one canvas/world unit.
+        var hud = Node("HUD/Label", Vector3.Zero) with { HudBounds = new Rect(20, 20, 60, 30) };
+        using (var host = new Mounted(hud))
+        {
+            host.Viewport.ViewKind = GamesSceneViewKind.Hud;
+            host.Viewport.SnapSettings.SetMoveEnabled(true);
+            Assert.True(host.Viewport.SnapSettings.TrySetMoveIncrement(2));
+            host.Viewport.SelectNode(hud.NodePath); host.Viewport.Focus();
+            GamesViewportTransformEventArgs? edit = null;
+            host.Viewport.TransformProposed += (_, e) => edit = e;
+            host.Key(Key.Right, RawInputModifiers.Shift);
+            Assert.Equal(new Rect(22, 20, 60, 30), edit!.HudBounds);
+        }
+
+        var world = Node("Root/B", new Vector3(2, 0, 0)) with { Is2D = true };
+        using var worldHost = new Mounted(world);
+        worldHost.Viewport.SnapSettings.SetMoveEnabled(true);
+        Assert.True(worldHost.Viewport.SnapSettings.TrySetMoveIncrement(2));
+        worldHost.Viewport.SelectNode(world.NodePath); worldHost.Viewport.Focus();
+        GamesViewportTransformEventArgs? worldEdit = null;
+        worldHost.Viewport.TransformProposed += (_, e) => worldEdit = e;
+        worldHost.Key(Key.Right, RawInputModifiers.Shift);
+        Assert.Equal("Root/B", worldEdit!.NodePath); Near(new Vector3(4, 0, 0), worldEdit.Position);
+    }
+
+    [AvaloniaFact]
     public void Hud_corner_drag_resizes_once_and_escape_cancels_without_changing_authored_bounds()
     {
         var original = new Rect(20, 20, 40, 30);
