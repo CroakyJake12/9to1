@@ -23,7 +23,7 @@
           <Container Type="Wrap" CellGap="4">
             <Button FontSize="13" FontWeight="Medium" CornerRadius="6" id="dev-explorer-toggle" action="dev.layout.toggle-explorer" content="Explorer" MinHeight="36" Padding="8 5" BorderWidth="0" Background="{Resource CuiTransparentBrush}" />
             <Text id="dev-project-title" Text="{Binding ProjectTitle}" MaxWidth="180" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="6 0" />
-            <Button FontSize="13" FontWeight="Medium" CornerRadius="6" id="dev-run-selected-target" action="dev.run-selected-target" content="Run target" MinHeight="36" Padding="9 5" Interactive="{Binding CanRunSelectedTarget}" />
+            <Button FontSize="13" FontWeight="Medium" CornerRadius="6" id="dev-run-selected-target" action="dev.run-selected-target" content="Run target" AccessibleName="Run selected target" MinHeight="36" Padding="9 5" Interactive="{Binding CanRunSelectedTarget}" />
             <Button FontSize="13" FontWeight="Medium" CornerRadius="6" id="dev-mission-stop" action="dev.mission-stop" content="Stop active run" Interactive="{Binding CanStopMission}" IsVisible="{Binding CanStopMission}" />
           </Container>
           <Container Type="Wrap" Column="{Binding LayoutHeaderModesColumn}" Row="{Binding LayoutHeaderModesRow}" CellGap="4"
@@ -290,7 +290,7 @@
             <Text Text="CUI visual editor" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
             <Text IsVisible="{Binding OperationLiveStaticVisual}" Text="{Binding CuiDraftPreviewBadge}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" AccessibleName="Preview revision state" />
           <Container Type="Horizontal Stack" IsVisible="{Binding OperationLiveStaticVisual}">
-              <Button id="dev-preview-cui-draft" action="dev.preview-cui-draft" content="Refresh preview" MinHeight="36" IsVisible="{Binding CuiDraftPreviewHasSource}" Interactive="{Binding CanPreviewCuiDraft}" />
+              <Button id="dev-preview-cui-draft" action="dev.preview-cui-draft" content="Refresh preview" AccessibleName="Refresh CUI preview from the current draft" MinHeight="36" IsVisible="{Binding CuiDraftPreviewHasSource}" Interactive="{Binding CanPreviewCuiDraft}" />
             </Container>
             <Text Text="{Binding OperationLiveSavedVisualNotice}" IsVisible="{Binding OperationLiveSavedVisual}" TextWrapping="Wrap" FontSize="13" VerticalAlignment="Center" />
             <Container Type="Horizontal Stack" CellGap="4" IsVisible="{Binding CuiDraftPreviewHasSource}">
@@ -306,6 +306,8 @@
             <Button id="dev-preview-toggle-details" Action="dev.preview.details" Content="Details" MinHeight="36" Selected="{Binding DraftPreviewShowDetails}" />
             <Text Text="{Binding CuiDraftPreviewPickHint}" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap"
                   Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding CuiDraftPreviewCanPick}" />
+            <Text Text="{Binding CuiLiveReloadStatus}" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap"
+                  Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding CuiDraftPreviewHasSource}" AccessibleName="Live Reload mode in the visual editor toolbar" />
           </Container>
           <Container id="dev-static-preview-details" Type="Vertical Stack" Row="1" CellGap="8" MaxHeight="145" VerticalScrolling="True"
                      IsVisible="{Binding DraftPreviewShowDetails}" Background="{Resource CuiPanelBrush}" Padding="12 8" CornerRadius="10">
@@ -390,6 +392,7 @@
                 </Container>
                 <Container id="dev-static-preview-properties" Type="Vertical Stack" Row="{Binding CuiDraftPreviewInspectorPropertiesRow}" MinHeight="0" VerticalScrolling="True" CellGap="8" IsVisible="{Binding CuiDraftPreviewShowProperties}">
                   <Text Text="{Binding CuiInspectorHeading}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
+                  <Text Text="{Binding CuiPropertyStatus}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" AccessibleName="CUI property inspection status" />
                   <Text IsVisible="{Binding CuiDraftPreviewCanDragCanvasItem}" Text="Drag the selection or use Move to place it precisely."
                         TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                   <Button id="dev-cui-position-start" Action="dev.begin-cui-canvas-position" Content="Move…" HorizontalAlignment="Left"

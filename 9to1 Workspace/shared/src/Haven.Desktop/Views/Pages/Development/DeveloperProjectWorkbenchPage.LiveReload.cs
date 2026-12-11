@@ -48,9 +48,9 @@ public sealed partial class DeveloperProjectWorkbenchPage
             return "Open a supported CUI source file to preview its draft.";
         if (_cuiLiveReload?.BuildingRevision is not null) return "Compiling the captured draft preview…";
         if (_cuiLiveReload?.AutomaticRetryBlocked == true)
-            return "Preview needs attention. Correct the draft or select Preview current draft to retry.";
+            return "Preview needs attention. Correct the draft or select Refresh preview to retry.";
         if (_cuiLiveReloadMode == DeveloperLiveReloadMode.Manual)
-            return "Manual preview. Select Preview current draft to update it.";
+            return "Manual preview. Select Refresh preview to update it.";
         return _cuiLiveReload?.PendingRevision is not null
             ? "Live Reload queued. The preview updates after editing pauses."
             : "Live Reload watching this draft.";

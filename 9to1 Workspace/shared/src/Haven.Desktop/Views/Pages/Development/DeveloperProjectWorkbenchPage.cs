@@ -735,10 +735,54 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
         }
     }
 
+    // P0 (owner 12:27, lane 06): entering Visual must present a populated inspector, not a
+    // blank rail. Layout dispatch remains the owner of panel/preview state; this wrapper only
+    // (a) shows the component rail when entering Visual where it fits, and (b) when nothing is
+    // selected yet, selects the first uniquely named outline element (the CUI root fallback),
+    // synchronising outline, source caret and Properties exactly as an explicit outline click
+    // does. An existing selection is never changed by a mode switch, and a draft whose elements
+    // have no unique authored id is left unselected (the Properties status text explains why).
+    private async ValueTask DispatchWorkbenchLayoutWithDefaultCuiSelectionAsync(string command, CancellationToken cancellationToken)
+    {
+        var entersVisual = command is "dev.layout.preview" or "dev.layout.preview-from-test" or
+            "dev.layout.split-visual" or "dev.preview.open-components-full";
+        if (entersVisual)
+        {
+            lock (_gate)
+            {
+                if (HasCuiDesignerSource() && !NeedsFullVisualForComponents)
+                    _draftPreviewShowComponents = true;
+            }
+        }
+        await DispatchWorkbenchLayout(command, cancellationToken);
+        if (!entersVisual) return;
+        string? key;
+        lock (_gate)
+        {
+            key = null;
+            if (!ShowsCuiVisualEditor || CurrentCuiPropertyInspection() is not null ||
+                CurrentCuiAnalysis() is not { } analysis)
+                return;
+            var authoredIds = analysis.Outline.Select(element => element.AuthoredId)
+                .Where(id => !string.IsNullOrEmpty(id)).GroupBy(id => id!, StringComparer.Ordinal)
+                .Where(group => group.Count() == 1).Select(group => group.Key).ToHashSet(StringComparer.Ordinal);
+            for (var index = 0; index < analysis.Outline.Count; index++)
+            {
+                if (analysis.Outline[index].AuthoredId is { } id && authoredIds.Contains(id))
+                {
+                    key = Key(analysis, "e", index);
+                    break;
+                }
+            }
+        }
+        if (key is not null && IsActionAvailable("dev.go-to-cui-element") == true)
+            await DispatchCuiSourceNavigationAsync("dev.go-to-cui-element", key, cancellationToken);
+    }
+
     public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
     {
         if (IsLargeSourceCommand(command)) return DispatchLargeSourceAsync(command, cancellationToken);
-        if (IsWorkbenchLayoutCommand(command)) return DispatchWorkbenchLayout(command, cancellationToken);
+        if (IsWorkbenchLayoutCommand(command)) return DispatchWorkbenchLayoutWithDefaultCuiSelectionAsync(command, cancellationToken);
         if (IsCuiLiveReloadCommand(command)) return DispatchCuiLiveReloadMode(command, cancellationToken);
         RevealWorkbenchCommand(command, cancellationToken);
         if (IsAutonomousCommand(command)) return DispatchAutonomousAsync(command, parameter, cancellationToken);

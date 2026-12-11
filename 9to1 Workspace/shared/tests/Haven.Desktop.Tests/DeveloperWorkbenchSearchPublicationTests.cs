@@ -1846,6 +1846,62 @@ public sealed partial class DeveloperTaskWorkspaceServiceTests
         }
     }
 
+    // P0 (owner 12:27, lane 06): entering Visual with no prior selection must present a
+    // populated, visible inspector (first uniquely named element, as explicit outline
+    // selection would), not a blank properties rail; Refresh preview and the property
+    // status must be visible controls at a laptop viewport.
+    [AvaloniaFact]
+    public async Task Entering_Visual_auto_selects_first_named_component_with_visible_populated_inspector()
+    {
+        Assert.SkipWhen(!OperatingSystem.IsLinux(), "The established optional Home/Files fixture requires Linux.");
+        var f = await Fixture.CreateAsync(); var reader = await ActualOptionalReaderFixture(); DeveloperProjectWorkbenchPage? page = null; Window? window = null;
+        try
+        {
+            const string saved = "<Cui><Page><Text id='label' text='Hello' /><Container id='box' Type='Vertical Stack'><Text id='child' text='Go' /></Container></Page></Cui>";
+            f.Tools.TextValue = saved;
+            page = await SearchPublicationPage(f, reader.Owner, new PreviewComponentReadiness());
+            await page.ActivateAsync(OriginalTestBodyToken);
+            window = new Window { Width = 1280, Height = 800, Content = page }; window.Show();
+            page.TrySetValue("SourcePath", "Main.cui"); await page.DispatchAsync("dev.open-source", null, OriginalTestBodyToken);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            // No analyze/select calls: entering Visual alone must populate the inspector.
+            await page.DispatchAsync("dev.layout.preview", null, OriginalTestBodyToken);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            Assert.True(page.TryGetValue("CuiInspectorHeading", out var heading));
+            Assert.Equal("Text #label", heading);
+            Assert.True(page.TryGetValue("CuiDraftPreviewShowProperties", out var showProperties));
+            Assert.True(Assert.IsType<bool>(showProperties));
+            Assert.True(page.TryGetValue("CuiEditableProperties", out var properties));
+            Assert.NotEmpty(Assert.IsAssignableFrom<System.Collections.IEnumerable>(properties).Cast<object>());
+            Assert.True(page.TryGetValue("CuiPropertyStatus", out var propertyStatus));
+            Assert.False(string.IsNullOrWhiteSpace(Assert.IsType<string>(propertyStatus)));
+            var propertiesPane = WorkbenchControl<Control>(page, "dev-static-preview-properties");
+            AssertWorkbenchControlInsideViewport(page, propertiesPane);
+            var statusText = Assert.Single(page.GetVisualDescendants().OfType<TextBlock>(),
+                value => AutomationProperties.GetName(value) == "CUI property inspection status");
+            Assert.True(statusText.IsEffectivelyVisible);
+            Assert.False(string.IsNullOrWhiteSpace(statusText.Text));
+            var refresh = WorkbenchControl<Button>(page, "dev-preview-cui-draft");
+            AssertWorkbenchControlInsideViewport(page, refresh);
+            Assert.True(refresh.IsEffectivelyEnabled);
+            var directory = Environment.GetEnvironmentVariable("HAVEN_VISUAL_CAPTURE_DIR") ?? Environment.GetEnvironmentVariable("CUI_EVIDENCE_DIRECTORY");
+            if (!string.IsNullOrWhiteSpace(directory))
+            {
+                Directory.CreateDirectory(directory); using var frame = window.CaptureRenderedFrame(); Assert.NotNull(frame);
+                frame.Save(Path.Combine(directory, "build-cui-inspector-auto-select-1280x800.png"));
+            }
+        }
+        finally
+        {
+            try { if (page is not null) await page.CloseAndDrainAsync(); }
+            finally
+            {
+                try { if (window is not null) { window.Content = null; window.Close(); } }
+                finally { try { await f.Dev.CloseAndDrainAsync(); } finally { await reader.Lifetime.DisposeAsync(); } }
+            }
+        }
+    }
+
     [AvaloniaFact]
     public async Task Cui_Text_move_remove_share_actual_compilation_preview_draft_undo_and_no_source_write()
     {
