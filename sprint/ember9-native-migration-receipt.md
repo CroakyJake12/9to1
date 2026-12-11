@@ -80,6 +80,30 @@ https://opencode.ai/auth, store the key via
 `IProviderSecretStore.SetAsync("opencode-go", "api-key", key)`, enable the provider —
 steps in `docs/development/opencode-go-provider.md`.
 
+## Owner bridge addendum (1348, same day)
+
+Live broker patch (`~/.local/state/9to1-sdk-lanes/broker-live/sdk_lane_broker.py`)
+reviewed and integrated into `eng/development/sdk_lane_broker.py`. Remaining diff vs
+live is formatting/comments only; semantics identical. Live fixes integrated:
+
+1. Memory unavailable fails **closed** (defer), never admits unmeasured.
+2. Transitional slot holders counted: admission probes real `lane-<n>.lock` flocks
+   (shell lanes hold slots without tickets) and a held legacy lock counts one active
+   lane — parity with C# `0a345ef32` (CroakyJake12, preserved above).
+3. Other waiting tickets reserved in memory only; owners publish their own flocked
+   admission (fixes stranded admission loop).
+
+All Ember 9 builds from this point routed through the live broker
+(`--priority 1 --timeout 5 --child-timeout 900 --floor-mib 8192`), no nested legacy
+flock/guarded wrapper. Evidence: Dev scheduler+runner tests **16/16** (incl. new
+`ShellBrokerAndNativeSchedulerExcludeSameTree`: shell-held tree defers native, other
+tree admits; native-held tree makes shell broker exit 75), Python broker tests **4/4**
+(`eng/development/tests/test_sdk_lane_broker.py`: fail-closed memory, transitional
+holder counted, in-memory reservation, cross-process same-tree 75), `NativeAgent.Host`
+build succeeded, Dev app-surface tests **8/8** — all via the live broker.
+Scheduler deployment and the four Qwen mission histories untouched; OpenCode inference
+unchanged (no key setup attempted, per owner decision). No public release.
+
 ## Deferred / not verified
 
 - Live entitled completion + disposable native cloud mission (needs key above).
