@@ -78,6 +78,7 @@
               <Button id="files-restore" content="Restore" action="9to1.Files.Restore" accessible-name="{Binding RestoreAccessibleName}" Interactive="{Binding CanRestore}" />
               <Button id="files-duplicate" content="Duplicate" action="9to1.Files.Duplicate" accessible-name="Duplicate the selected item in this folder" Interactive="{Binding CanDuplicate}" />
               <Button id="files-purge" content="Delete permanently" action="9to1.Files.Purge" accessible-name="Permanently delete the selected trashed item; this cannot be undone" Interactive="{Binding CanPurge}" />
+              <Button id="files-properties" content="Properties" action="9to1.Files.Properties" accessible-name="Show properties of the selected item" Interactive="{Binding CanShowDetails}" />
               <Button id="files-choose-move" content="Cut" action="9to1.Files.ChooseMove" accessible-name="Cut the selected item without moving it yet" Interactive="{Binding CanChooseMove}" />
               <Button id="files-move" content="Paste (move)" action="9to1.Files.Move" accessible-name="Review pasting the original cut item into this folder in Home" Interactive="{Binding CanMove}" />
               <Button id="files-cancel-move" content="Clear cut" action="9to1.Files.CancelMove" accessible-name="Clear the Files cut item" Interactive="{Binding CanCancelMove}" />

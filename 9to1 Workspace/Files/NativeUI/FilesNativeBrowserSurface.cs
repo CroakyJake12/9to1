@@ -424,6 +424,8 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         "9to1.Files.CancelMove" => Available && _pendingMutation is null && _moveSource is not null,
         "9to1.Files.TechnicalDetails" => Available && _page is { } detailsPage
             && _items.SelectedItem is HostedItemMetadata detailsRow && detailsPage.Items.Any(item => ReferenceEquals(item, detailsRow)),
+        "9to1.Files.Properties" => Available && _page is { } propertiesPage
+            && _items.SelectedItem is HostedItemMetadata propertiesRow && propertiesPage.Items.Any(item => ReferenceEquals(item, propertiesRow)),
         "9to1.Files.Apply" => Available && _pendingMutation is { HasObservedOutcome: false } pending
             && (pending.Approval.IsAllowed || pending.Approval.State == HomePermissionRequestState.PendingApproval),
         "9to1.Files.CancelReview" => Available && _pendingMutation is { HasObservedOutcome: false },
@@ -525,6 +527,8 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             { await PreviewOriginalTextAsync(originalPage!, originalSelection!, linked.Token); return; }
             if (command == "9to1.Files.TechnicalDetails")
             { _detailsVisible = true; _showTechnicalDetails = !_showTechnicalDetails; return; }
+            if (command == "9to1.Files.Properties")
+            { _detailsVisible = true; _showTechnicalDetails = true; return; }
             if (command == "9to1.Files.ChooseMove")
             {
                 SetCutSource(new(originalPage!, originalSelection!, DateTimeOffset.UtcNow + CutLifetime));
@@ -992,7 +996,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
     private static readonly string[][] RowContextMenuCommands = [["Open", "9to1.Files.Open"], ["Open in Stacks", "9to1.Files.OpenStacks"], ["Preview", "9to1.Files.Preview"],
         ["Rename", "9to1.Files.Rename"], ["Cut", "9to1.Files.ChooseMove"], ["Move to Trash", "9to1.Files.Delete"], ["Restore", "9to1.Files.Restore"],
         ["Duplicate", "9to1.Files.Duplicate"], ["Delete permanently", "9to1.Files.Purge"],
-        ["Manage access", "9to1.Files.Share.Get"], ["Technical details", "9to1.Files.TechnicalDetails"]];
+        ["Manage access", "9to1.Files.Share.Get"], ["Properties", "9to1.Files.Properties"], ["Technical details", "9to1.Files.TechnicalDetails"]];
     private ContextMenu BuildRowContextMenu(Control container)
     {
         var context = new ContextMenu
