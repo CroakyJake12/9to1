@@ -373,7 +373,7 @@ internal sealed partial class GamesWorkspacePage
         return "<Cui version=\"1\">\n" +
             "  <Page id=\"page\" accessible-name=\"Game HUD\">\n" +
             "    <Container id=\"content\" Type=\"Vertical Stack\" margin=\"16\" CellGap=\"12\">\n" +
-            "      <Text id=\"title\" text=\"" + escaped + "\" font-size=\"20\" font-weight=\"700\" />\n" +
+            "      <Text id=\"title\" text=\"" + escaped + "\" font-size=\"20\" font-weight=\"Bold\" />\n" +
             "      <Text id=\"hint\" text=\"Your game HUD. Edit this CUI document in the UI editor.\" font-size=\"12\" />\n" +
             "    </Container>\n" +
             "  </Page>\n" +

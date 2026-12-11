@@ -502,6 +502,11 @@ public sealed class GamesWorkspaceSprintTests
         Assert.Contains("<Cui version=\"1\">", hud);
         Assert.Equal(2, hud.Split("<Page ", StringSplitOptions.None).Length);
         Assert.Contains("Star Garden", hud);
+        // The shared UI editor's real static preview compiler must admit the
+        // starter HUD (named font weights, literal attributes, one Page).
+        var preview = HavenOS.Apps.Dev.DeveloperCuiDraftPreviewCompiler.Compile("Hud/main.cui", hud);
+        Assert.True(preview.Succeeded,
+            string.Join(Environment.NewLine, preview.Diagnostics.Select(d => d.Code + ": " + d.Message)));
         Assert.Contains("Created a game project", Control<TextBlock>(page, "status").Text);
         // Registration: the project is the open project and the one recent entry.
         await page.ActAsync("projects"); mount.Refresh();
