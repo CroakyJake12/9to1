@@ -829,7 +829,7 @@ public sealed class GamesWorkspaceSprintTests
         await page.ActAsync("contents-create-level"); mount.Refresh();
         Assert.True(page.IsSceneCreationOpen);
         var path = Control<TextBox>(page, "scene-create-path");
-        Assert.Equal("levels/new_scene.tscn", path.Text);
+        Assert.Equal("levels/new_scene", path.Text);
 
         // The Create scene action shares the panel's second row with lighting.
         // Hit-test it as a real pointer target rather than invoking the action.
@@ -1411,7 +1411,7 @@ public sealed class GamesWorkspaceSprintTests
         await page.ActAsync("contents"); mount.Refresh();
         await page.ActAsync("contents-new-scene"); mount.Refresh();
         Assert.True(Control<Button>(page, "create-scene").IsEffectivelyVisible);
-        Assert.Equal("art/New folder/new_scene.tscn", Control<TextBox>(page, "scene-create-path").Text);
+        Assert.Equal("art/New folder/new_scene", Control<TextBox>(page, "scene-create-path").Text);
     }
 
     [AvaloniaFact]

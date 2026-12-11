@@ -159,13 +159,13 @@ public sealed class GamesDialogPointerTests
         var location = host.Get<TextBlock>("scene-create-project");
         var path = host.Get<TextBox>("scene-create-path");
         Assert.Contains("materials", location.Text, StringComparison.Ordinal);
-        Assert.Equal("materials/new_scene.tscn", path.Text);
+        Assert.Equal("materials/new_scene", path.Text);
 
         // Browsing another folder while the dialog is open updates its location
         // and its own suggestion instead of leaving a stale captured folder.
         SelectFolder(host, "scenes");
         Assert.Contains("scenes", location.Text, StringComparison.Ordinal);
-        Assert.Equal("scenes/new_scene.tscn", path.Text);
+        Assert.Equal("scenes/new_scene", path.Text);
 
         // A path the owner typed is preserved when the folder changes; a bare
         // name is still created inside the folder the dialog now shows.
@@ -203,7 +203,7 @@ public sealed class GamesDialogPointerTests
         await SettleAsync(host);
         Assert.True(host.Page.IsSceneCreationOpen);
         Assert.Contains("scenes", host.Get<TextBlock>("scene-create-project").Text, StringComparison.Ordinal);
-        Assert.Equal("scenes/new_scene.tscn", host.Get<TextBox>("scene-create-path").Text);
+        Assert.Equal("scenes/new_scene", host.Get<TextBox>("scene-create-path").Text);
     }
 
     [AvaloniaFact]
@@ -377,6 +377,6 @@ public sealed class GamesDialogPointerTests
         host.Click(host.Get<Button>("contents-create-level"));
         await SettleAsync(host);
         Assert.True(host.Page.IsSceneCreationOpen);
-        Assert.Equal("materials/new_scene.tscn", host.Get<TextBox>("scene-create-path").Text);
+        Assert.Equal("materials/new_scene", host.Get<TextBox>("scene-create-path").Text);
     }
 }

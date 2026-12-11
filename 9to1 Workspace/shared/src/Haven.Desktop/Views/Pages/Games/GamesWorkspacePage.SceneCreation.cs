@@ -64,7 +64,7 @@ internal sealed partial class GamesWorkspacePage
         _sceneCreationOrigin = _activeView;
         _sceneCreationReturnFocus = _activeView == "assets" ? "contents-create-level" : "new-scene";
         _sceneCreationFolder = prefill ? _contentsFolder : null;
-        if (prefill) SuggestSceneCreationPath("new_scene.tscn");
+        if (prefill) SuggestSceneCreationPath("new_scene");
         else { _sceneCreationSuggestionFile = ""; _sceneCreationSuggestedPath = null; }
         Select("scene-create-type").SelectedIndex = 0;
         SceneCreateNotice("");

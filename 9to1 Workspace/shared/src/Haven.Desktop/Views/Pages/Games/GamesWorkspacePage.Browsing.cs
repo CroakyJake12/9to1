@@ -741,7 +741,7 @@ internal sealed partial class GamesWorkspacePage
                 if (!HasDirtySource && _project is not null)
                 {
                     OpenSceneCreationFromContents(
-                        action == "new-interface-from-contents" ? "new_interface.tscn" : "new_scene.tscn",
+                        action == "new-interface-from-contents" ? "new_interface" : "new_scene",
                         action == "new-interface-from-contents" ? 1 : 0,
                         returnFocus: "contents-add");
                     Label("status", "Choose the scene root and create it in the project. Games never leaves a placeholder scene.");
@@ -760,6 +760,9 @@ internal sealed partial class GamesWorkspacePage
                     var file = folder is { Length: > 0 } current
                         && relative.StartsWith(current + "/", StringComparison.Ordinal)
                         ? relative[(current.Length + 1)..] : relative;
+                    // Prefill with the bare level name; creation adds the
+                    // scene extension and the browsed folder itself.
+                    file = Path.GetFileNameWithoutExtension(file);
                     OpenSceneCreationFromContents(file, 0);
                     Label("status", "Choose the new level's dimensionality and lighting, then create it.");
                 }
