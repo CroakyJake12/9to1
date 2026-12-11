@@ -132,7 +132,10 @@ public sealed class OpenCodeGoDeveloperGateway : IDeveloperModelGateway, IDispos
             _advertised = new HashSet<string>(StringComparer.Ordinal);
             // Exact blocker, not a generic phase: admission must tell the operator
             // precisely how to configure the entitled route (and make no network call).
-            throw new InvalidOperationException(SetupBlockerMessage);
+            // IOException mirrors the socket gateway's unavailable-daemon failure
+            // type, so mission creation keeps its preferred-model fallback while
+            // the run loop surfaces this exact message instead of a phase label.
+            throw new IOException(SetupBlockerMessage);
         }
 
         using var bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

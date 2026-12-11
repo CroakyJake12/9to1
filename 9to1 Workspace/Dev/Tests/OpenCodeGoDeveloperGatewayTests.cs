@@ -20,7 +20,7 @@ public sealed class OpenCodeGoDeveloperGatewayTests
         var handler = new RecordingHandler(_ => new HttpResponseMessage(HttpStatusCode.OK));
         using var gateway = new OpenCodeGoDeveloperGateway(_ => Task.FromResult<string?>(null), handler);
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var error = await Assert.ThrowsAsync<IOException>(() =>
             gateway.GetStatusAsync(CancellationToken.None));
 
         Assert.Equal(OpenCodeGoDeveloperGateway.SetupBlockerMessage, error.Message);
@@ -81,7 +81,7 @@ public sealed class OpenCodeGoDeveloperGatewayTests
         var handler = new RecordingHandler(_ => new HttpResponseMessage(HttpStatusCode.OK));
         using var gateway = new OpenCodeGoDeveloperGateway(_ => Task.FromResult<string?>(key), handler);
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var error = await Assert.ThrowsAsync<IOException>(() =>
             gateway.GetStatusAsync(CancellationToken.None));
 
         Assert.Equal(OpenCodeGoDeveloperGateway.SetupBlockerMessage, error.Message);
