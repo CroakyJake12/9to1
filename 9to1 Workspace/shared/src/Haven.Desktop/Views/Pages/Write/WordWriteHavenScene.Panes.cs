@@ -380,6 +380,7 @@ internal sealed partial class WordWriteHavenScene
         BuildNewCommentSection(editor);
         BuildSourcesSection(editor);
         AddReadAloudControls(RightPaneBody);
+        BuildDocumentCheckSection(editor);
     }
 
     private bool _bulkConfirmAccept;
@@ -584,6 +585,25 @@ internal sealed partial class WordWriteHavenScene
             });
             row.Add(delete);
             RightPaneBody.Add(row);
+        }
+    }
+
+    private void BuildDocumentCheckSection(WriteDocumentEditor editor)
+    {
+        var issues = editor.DocumentCheckIssues();
+        RightPaneBody.Add(Caption($"Document check ({issues.Count} issue(s))"));
+        if (issues.Count == 0)
+        {
+            RightPaneBody.Add(Caption("No missing alternative text, ambiguous links or heading-order jumps found."));
+            return;
+        }
+        foreach (var issue in issues)
+        {
+            var reveal = Btn($"Write.ReviewPane.Check.{issue.BlockId:N}.{issue.Kind}", issue.Message);
+            reveal.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.Start);
+            var blockId = issue.BlockId;
+            reveal.Invoked += (_, _) => OwnOriginalCallback(() => RevealSuggestionRange(blockId, 0, 0));
+            RightPaneBody.Add(reveal);
         }
     }
 
@@ -1063,18 +1083,23 @@ internal sealed partial class WordWriteHavenScene
         var pageCount = editor.View == WriteDocumentView.Continuous ? logicalPages : Math.Max(laidPages, 1);
         RightPaneBody.Add(Caption($"Print uses the document's page setup ({editor.Document.PageSetup.WidthPoints:0} \u00D7 {editor.Document.PageSetup.HeightPoints:0} pt) even in Continuous view. Preview pages: {pageCount}."));
         var pageRow = new Container { Name = "Write.Print.Pages", Layout = HavenLayout.Wrap };
-        pageRow.SetValue(HavenProperties.Gap, HavenLength.Px(4));
+        pageRow.SetValue(HavenProperties.Gap, HavenLength.Px(6));
+        var previewPages = editor.Document.Sections.SelectMany(section => section.Pages).ToList();
         for (var pageNumber = 1; pageNumber <= Math.Min(pageCount, 24); pageNumber++)
         {
             var target = pageNumber;
-            var pageButton = Btn($"Write.Print.Page.{pageNumber}", pageNumber.ToString(System.Globalization.CultureInfo.InvariantCulture));
-            pageButton.Invoked += (_, _) => OwnOriginalCallback(() =>
+            var lineCount = Math.Min(12, System.Linq.Enumerable.ElementAtOrDefault(previewPages, target - 1)?.Blocks.Count ?? 0);
+            var thumbnail = new PrintThumbnailElement(pageNumber, lineCount)
             {
-                var pages = editor.Document.Sections.SelectMany(section => section.Pages).ToList();
-                var firstBlock = pages.ElementAtOrDefault(target - 1)?.Blocks.FirstOrDefault();
-                if (firstBlock is not null) RevealSectionBlock(firstBlock.Id);
-            });
-            pageRow.Add(pageButton);
+                Name = $"Write.Print.Page.{pageNumber}",
+                RevealRequested = () => OwnOriginalCallback(() =>
+                {
+                    var firstBlock = System.Linq.Enumerable.ElementAtOrDefault(previewPages, target - 1)?.Blocks.FirstOrDefault();
+                    if (firstBlock is not null) RevealSectionBlock(firstBlock.Id);
+                })
+            };
+            thumbnail.Accessibility.AccessibleName = $"Print preview page {pageNumber}";
+            pageRow.Add(thumbnail);
         }
         RightPaneBody.Add(pageRow);
         RightPaneBody.Add(Caption("Destination: system print host. On this platform the print service currently requires Windows; attempting to print reports the actual failure and keeps these settings."));
@@ -1140,4 +1165,53 @@ internal sealed partial class WordWriteHavenScene
 
     /// <summary>Raised when the Versions pane opens so the host can load repository versions.</summary>
     public event EventHandler? VersionsRequested;
+}
+
+/// <summary>
+/// Miniature print-preview page (s8.B.b.v.3): a drawn paper sheet whose line
+/// count reflects the page's block count. Clicking reveals that page.
+/// </summary>
+internal sealed class PrintThumbnailElement : HavenElement, IHavenDrawCommandSource, IHavenPointerInputTarget
+{
+    private readonly int _pageNumber;
+    private readonly int _lineCount;
+
+    public PrintThumbnailElement(int pageNumber, int lineCount)
+    {
+        _pageNumber = pageNumber;
+        _lineCount = Math.Clamp(lineCount, 0, 12);
+        SetValue(HavenProperties.Width, HavenLength.Px(54));
+        SetValue(HavenProperties.Height, HavenLength.Px(72));
+        Accessibility.Focusable = false;
+    }
+
+    public Action? RevealRequested { get; set; }
+
+    public bool PointerPressed(HavenPointerInput input) => true;
+
+    public bool PointerMoved(HavenPointerInput input) => true;
+
+    public bool PointerReleased(HavenPointerInput input)
+    {
+        RevealRequested?.Invoke();
+        return true;
+    }
+
+    public void Draw(HavenDrawingContext context, double opacity)
+    {
+        var rect = new HavenRect(Bounds.X + 1, Bounds.Y + 1, Math.Max(10, Bounds.Width - 2), Math.Max(10, Bounds.Height - 2));
+        context.Add(new HavenFillRoundedRectCommand(rect, new HavenSolidBrush(255, 255, 255, 255), 2, opacity));
+        context.Add(new HavenStrokeRoundedRectCommand(rect, new HavenPen(new HavenSolidBrush(160, 120, 130, 145), 1), 2, opacity));
+        var lineBrush = new HavenSolidBrush(255, 170, 178, 190);
+        var lineWidth = Math.Max(8, rect.Width - 16);
+        for (var index = 0; index < _lineCount; index++)
+        {
+            var line = new HavenRect(rect.X + 8, rect.Y + 10 + index * 5, lineWidth - (index % 3 == 2 ? 10 : 0), 2);
+            context.Add(new HavenFillRoundedRectCommand(line, lineBrush, 1, opacity));
+        }
+        var numberRect = new HavenRect(rect.X, rect.Bottom - 14, rect.Width, 12);
+        context.Add(new HavenTextCommand(numberRect,
+            new HavenTextLayout(_pageNumber.ToString(System.Globalization.CultureInfo.InvariantCulture), "Montserrat", 8d, 600, rect.Width, true),
+            new HavenSolidBrush(255, 90, 100, 112), opacity));
+    }
 }

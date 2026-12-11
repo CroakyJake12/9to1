@@ -187,6 +187,38 @@ public sealed class WriteV8RuntimeTests
     }
 
     [Fact]
+    public void Document_check_flags_missing_alt_ambiguous_links_and_heading_jumps()
+    {
+        var document = DocumentWithParagraph("Body");
+        var page = document.Sections[0].Pages[0];
+        page.Blocks.Add(new NotesBlock
+        {
+            Kind = NotesBlockKind.Image,
+            Order = 1,
+            Media = new NotesMediaData { OriginalName = "diagram.png", AltText = string.Empty }
+        });
+        page.Blocks.Add(new NotesBlock
+        {
+            Kind = NotesBlockKind.Paragraph,
+            Order = 2,
+            PlainText = "Click here",
+            Runs = [new NotesTextRun { Text = "Click here", Link = "https://example.invalid/x" }]
+        });
+        page.Blocks.Add(new NotesBlock
+        {
+            Kind = NotesBlockKind.Heading,
+            StyleId = "heading-2",
+            Order = 3,
+            Runs = [new NotesTextRun { Text = "Skipped level" }]
+        });
+        var editor = new WriteDocumentEditor(document);
+        var kinds = editor.DocumentCheckIssues().Select(issue => issue.Kind).ToArray();
+        Assert.Contains("AlternativeText", kinds);
+        Assert.Contains("LinkText", kinds);
+        Assert.Contains("HeadingOrder", kinds);
+    }
+
+    [Fact]
     public void Paragraph_constraints_persist_and_toggle_independently()
     {
         var document = DocumentWithParagraph("Body");

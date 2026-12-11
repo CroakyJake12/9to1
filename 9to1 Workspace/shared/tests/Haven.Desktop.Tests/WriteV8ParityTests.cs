@@ -906,6 +906,36 @@ public sealed class WriteV8ParityTests
         }
     }
 
+    [AvaloniaFact]
+    public void Print_pane_shows_thumbnails_and_document_check_lists_issues()
+    {
+        var document = TwoSectionDocument();
+        document.Sections[0].Pages[0].Blocks.Add(new NotesBlock
+        {
+            Kind = NotesBlockKind.Image,
+            Order = 99,
+            Media = new NotesMediaData { OriginalName = "photo.png", AltText = string.Empty }
+        });
+        var (scene, window, _) = Show(document);
+        try
+        {
+            scene.OpenRightPane(WriteRightPaneMode.Print);
+            window.UpdateLayout();
+            Assert.Contains(scene.RightPaneBody.DescendantsAndSelf().OfType<PrintThumbnailElement>(),
+                thumbnail => thumbnail.Name == "Write.Print.Page.1");
+            scene.OpenRightPane(WriteRightPaneMode.Review);
+            window.UpdateLayout();
+            Assert.Contains(scene.RightPaneBody.DescendantsAndSelf().OfType<HavenButton>(),
+                button => button.Content?.ToString()?.Contains("Missing alternative text", StringComparison.Ordinal) == true);
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+            scene.Dispose();
+        }
+    }
+
     private sealed class ParityNotesRepository : INotesRepository
     {
         private readonly List<NotesDocument> _documents = [];
