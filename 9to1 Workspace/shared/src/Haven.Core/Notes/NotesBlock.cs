@@ -221,6 +221,18 @@ public sealed class NotesParagraphFormat
     /// Gets or sets whether to insert a page break before.
     /// </summary>
     public bool PageBreakBefore { get; set; }
+    /// <summary>
+    /// Gets or sets whether the paragraph's lines are kept together on one page
+    /// where geometry permits (Specification V8 s8.B.b.ii.8). Persisted in
+    /// Continuous even when its effect is visible only in Pages, Book or print.
+    /// </summary>
+    public bool KeepLinesTogether { get; set; } = true;
+    /// <summary>
+    /// Gets or sets widow/orphan control for the paragraph (Specification V8
+    /// s8.B.b.ii.8). Persisted in Continuous even when its effect is visible
+    /// only in Pages, Book or print.
+    /// </summary>
+    public bool WidowOrphanControl { get; set; } = true;
 }
 
 /// <summary>

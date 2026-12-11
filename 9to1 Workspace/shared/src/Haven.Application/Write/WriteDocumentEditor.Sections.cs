@@ -218,6 +218,10 @@ public sealed partial class WriteDocumentEditor
     public IReadOnlyList<Guid> RecoverableSectionIds =>
         ReadDeletedSections().SelectMany(entry => entry.Sections.Select(section => section.Id)).ToArray();
 
+    /// <summary>Root section of each subtree currently held in recovery, in deletion order (for Restore offers).</summary>
+    public IReadOnlyList<NotesSection> RecoverableSections =>
+        ReadDeletedSections().Where(entry => entry.Sections.Count > 0).Select(entry => entry.Sections[0]).ToArray();
+
     /// <summary>
     /// Restores a deleted section subtree with its original identities at its
     /// original position (clamped to the current end). Returns false when the
