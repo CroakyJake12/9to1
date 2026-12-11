@@ -14,6 +14,7 @@ public sealed partial class BoardsBrowserCore
     internal void ConfigurePageInkCanvas(bool active)
     { if (_pageInkCanvasActive == active) return; _pageInkCanvasActive = active; Notify(); }
     private string _boardSearch = string.Empty;
+    private string _pageSearch = string.Empty;
     private readonly HashSet<Guid> _collapsedPages = [];
     public Guid? ActivePageId { get; private set; }
     private IEnumerable<NotesPage> VisiblePages => _document?.Sections.SelectMany(section =>
@@ -60,6 +61,7 @@ public sealed partial class BoardsBrowserCore
             "PageTitle" => ActivePage?.Title ?? string.Empty,
             "Breadcrumb" => HierarchyBreadcrumb(),
             "BoardSearch" => _boardSearch,
+            "PageSearch" => _pageSearch,
             "ShowBoardPicker" => _showPicker || _document is null,
             "ShowPageTree" => _document is not null && !_showPicker,
             "ShowTrash" => _showTrash,
@@ -104,7 +106,7 @@ public sealed partial class BoardsBrowserCore
             _ => null
         };
         return path is "WorkspaceColumns" or "EditorColumn" or "IsCompact" or "ShowSidebar" or "DrawerWidth" or "HasBoard" or "HasNoBoard" or "HasBoards" or "NoBoards" or "BoardTitle" or "PageTitle" or "Breadcrumb"
-            or "BoardSearch" or "ShowBoardPicker" or "ShowPageTree" or "ShowTrash" or "ShowDetails" or "CanChangeBoard"
+            or "BoardSearch" or "PageSearch" or "ShowBoardPicker" or "ShowPageTree" or "ShowTrash" or "ShowDetails" or "CanChangeBoard"
             or "CanEditPage" or "IsEditMode" or "LayoutUnlocked" or "EditModeLabel" or "PageRows" or "DeletedPages"
             or "HasDeletedPages" or "PagePosition" or "SelectionLabel" or "IsChecklistSelected" or "HasUnsupportedPageContent" or "ChecklistItems" or "CanMovePageUp" or "CanMovePageDown" or "CanIndentPage" or "CanOutdentPage" or "CanDeletePage"
             or "PageInkCanvas" or "SharedInkAvailable" or "SharedInkUnavailable" or "HasSharedDrawings" or "HasSelectedSharedDrawing" or "SharedDrawingRows"
@@ -114,6 +116,7 @@ public sealed partial class BoardsBrowserCore
     public bool TrySetValue(string path, object? value)
     {
         if (path == "BoardSearch" && value is string search) { _boardSearch = search; Notify(); return true; }
+        if (path == "PageSearch" && value is string pageSearch) { _pageSearch = pageSearch; Notify(); return true; }
         if (!CanChangeBoard) return false;
         if (path == "IsEditMode" && value is bool edit && ActivePageId is { } editId)
         {
@@ -194,6 +197,12 @@ public sealed partial class BoardsBrowserCore
                 item.Page.Id == ActivePageId, _document.Id, item.ParentPageId, item.VisibleParentPageId, item.Depth, item.HasChildren,
                 !_collapsedPages.Contains(item.Page.Id)));
             if (item.HasChildren && _collapsedPages.Contains(item.Page.Id)) hidden.Add(item.Page.Id);
+        }
+        // s8.B.a.i.4 Search pages filters the tree by page title.
+        if (!string.IsNullOrWhiteSpace(_pageSearch))
+        {
+            var query = _pageSearch.Trim();
+            rows = rows.Where(row => row.Title.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
         }
         return rows.ToArray();
     }

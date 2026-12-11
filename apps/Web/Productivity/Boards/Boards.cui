@@ -400,6 +400,7 @@
                       <If condition="{Binding ShowBoardExpert}">
                         <Text text="{Binding BoardExpertDetail}" text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" />
                       </If>
+                      <Input accessible-name="Search pages" Type="Text" Value="{Binding PageSearch, mode=TwoWay}" PlaceholderText="Search pages" />
                       <Text text="Pages" foreground="{Resource CuiTextSoftBrush}" margin="4,0,0,8" />
                       <Container id="boards-page-tree" Type="Vertical Stack" CellGap="2" accessible-name="Pages and subpages">
                         <Repeat Source="{Binding PageRows}" As="page" Key="{Binding page.Id}">

@@ -114,7 +114,7 @@ public sealed partial class BoardsBrowserCore : ICuiWritableBindingContext, ICui
         Attach(document, readOnly);
         IsDirty = !readOnly && (IsDirty || document.Recovery.HasUnsavedRecovery);
         if (IsDirty) ++_generation;
-        Status = readOnly ? "Read-only" : IsDirty ? "Recovered notebook; review and save" : "Saved";
+        Status = readOnly ? "Read-only" : IsDirty ? "Recovered notebook; review and save" : "Saved locally";
         return Success(id);
     }, token);
     public Task<HomeCoreOperationResult<Guid>> CreateAsync(string title = "Untitled board", CancellationToken token = default) => Operate(async ct =>
@@ -199,6 +199,8 @@ public sealed partial class BoardsBrowserCore : ICuiWritableBindingContext, ICui
         var candidate = Clone(_document); candidate.Version = DurableRevision;
         var intended = Clone(candidate); var generation = _generation;
         _writes.Reset();
+        Status = "Saving…";
+        Notify();
         try { await _boards.SaveAsync(candidate, "Saved Boards notebook", ct); }
         catch (Exception error) when (_unknown(error)) { _pending = new(intended, DurableRevision, generation); throw; }
         var receipt = _writes.Receipt ?? throw new InvalidDataException("The owner returned without a canonical save receipt.");
@@ -252,7 +254,8 @@ public sealed partial class BoardsBrowserCore : ICuiWritableBindingContext, ICui
         if (_document?.Id != receipt.DocumentId) throw new InvalidDataException("The canonical receipt identity differs from this notebook.");
         LastAcknowledgedSave = receipt; DurableRevision = receipt.Version;
         RememberBoard();
-        Status = IsDirty ? "Saved copy acknowledged; newer changes remain unsaved" : "Saved";
+        // s8.B.a.viii.1 save-state taxonomy: local canonical acknowledgement.
+        Status = IsDirty ? "Saved locally; newer changes remain unsaved" : "Saved locally";
         if (!receipt.VersionHistoryComplete) Status += "; version history needs attention";
         if (!string.IsNullOrWhiteSpace(receipt.PostCommitWarning)) Status += "; " + receipt.PostCommitWarning;
     }

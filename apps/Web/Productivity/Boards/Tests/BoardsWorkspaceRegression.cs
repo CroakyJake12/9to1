@@ -79,6 +79,7 @@ internal static class BoardsWorkspaceRegression
         await core.CloseAsync(); await core.DisposeAsync();
         var reopened = new BoardsBrowserCore(repository);
         Check((await reopened.OpenAsync(boardId)).Succeeded, "New session reopens real repository data");
+        Check(reopened.TryGetValue("Status", out var savedStatus) && savedStatus is string savedText && savedText == "Saved locally", "Save-state uses the saved-locally taxonomy");
         await reopened.SelectPageAsync(secondId);
         Check(!reopened.AllowRetainedRichInput, "View mode survives a new session");
         reopened.TryGetValue("LayoutUnlocked", out var unlocked);
@@ -92,7 +93,12 @@ internal static class BoardsWorkspaceRegression
         await reopened.DispatchAsync("ToggleBoardExpert", null);
         Check(reopened.TryGetValue("ShowBoardExpert", out var expertShown) && expertShown is true, "Board Expert panel toggles on");
         Check(reopened.TryGetValue("BoardExpertDetail", out var expertDetail) && expertDetail is string detailText && detailText.Contains("not connected", StringComparison.Ordinal), "Board Expert honestly states agent availability");
+        Check(reopened.TrySetValue("PageSearch", "Renamed"), "Search pages accepts a title filter");
+        Check(reopened.TryGetValue("PageRows", out var pageRowsObj) && pageRowsObj is BoardsPageRow[] searchedRows
+            && searchedRows.Length == 1 && searchedRows[0].Title == "Renamed page", "Search pages filters tree rows by title");
+        Check(reopened.TrySetValue("PageSearch", string.Empty), "Clearing page search restores the tree");
         await reopened.CloseAsync(); await reopened.DisposeAsync();
+
         var emptyScope = NotesDocument.Create();
         var other = NotesPage.CreateDefault(); other.Blocks.Clear(); emptyScope.Sections[0].Pages.Add(other);
         var scoped = new WriteDocumentEditor(emptyScope, other.Id);
