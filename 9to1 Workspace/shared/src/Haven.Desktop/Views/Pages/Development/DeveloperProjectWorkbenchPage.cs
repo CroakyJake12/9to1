@@ -771,11 +771,6 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                 if (analysis.Outline[index].AuthoredId is { } id && authoredIds.Contains(id))
                 {
                     key = Key(analysis, "e", index);
-                    // In a narrow designer the Properties pane replaces the outline; show it
-                    // immediately for the default selection so properties are not "missing".
-                    // The visible Tree/Properties switch remains the way back.
-                    if (CuiDesignerViewportWidth < CuiDesignerWideWidth)
-                        _draftPreviewInspectorProperties = true;
                     break;
                 }
             }
