@@ -57,6 +57,14 @@ internal sealed partial class WordWriteHavenScene
         }
 
         _editMode = mode;
+        // Keep the editor's own mode semantics (Mutate refuses outside Edit) in step
+        // with the visible segment; the surface gate above remains as defence in depth.
+        _editor?.SetMode(mode switch
+        {
+            WriteEditMode.Suggest => WriteEditingMode.Suggest,
+            WriteEditMode.View => WriteEditingMode.View,
+            _ => WriteEditingMode.Edit
+        });
         ApplySurfaceReadOnly();
         if (mode == WriteEditMode.Suggest)
             SetTab(WordWriteRibbonTab.Review);
@@ -136,13 +144,73 @@ internal sealed partial class WordWriteHavenScene
             && !name.StartsWith("Write.Review.AddSource", StringComparison.Ordinal);
     }
 
-    internal void SetDocumentLayout(NotesLayoutMode mode)
+    internal void SetDocumentView(WriteDocumentView view)
     {
-        if (_editor is null || _editor.Document.LayoutMode == mode)
+        if (_editor is null || _editor.View == view)
             return;
-        _editor.SetLayout(mode);
+        _editor.SetView(view);
         RebuildAll();
     }
+
+    private void CreateSectionFromPane()
+    {
+        if (_editor is null)
+            return;
+        var last = _editor.Document.Sections.LastOrDefault();
+        var created = _editor.CreateSection(
+            $"Section {_editor.Document.Sections.Count + 1}",
+            WriteSectionPlacement.After,
+            last?.Id);
+        if (created is null)
+        {
+            SetStatus(_editor.AllowsDirectEdit
+                ? "A section could not be created."
+                : "Sections can only be created in Edit mode.");
+            return;
+        }
+
+        RevealSectionBlock(created.Pages.SelectMany(page => page.Blocks).FirstOrDefault()?.Id);
+        RebuildAll();
+    }
+
+    /// <summary>Review-ribbon suggestion cards (s8.B.b.iv.1–iv.3) over the editor's recorded proposals.</summary>
+    private void AddSuggestionReviewControls()
+    {
+        var editor = _editor!;
+        var proposed = editor.Document.Suggestions
+            .Where(suggestion => suggestion.Status == WriteSuggestionStatus.Proposed)
+            .ToList();
+        RibbonContent.Add(Caption($"Suggestions {proposed.Count}"));
+        foreach (var suggestion in proposed)
+        {
+            var anchor = editor.AnchorStateOf(suggestion);
+            var label = suggestion.Format != WriteSuggestionFormat.None
+                ? $"{suggestion.Kind} · {suggestion.Author} — {suggestion.Format} {(suggestion.ProposedFormatEnabled ? "on" : "off")}"
+                : $"{suggestion.Kind} · {suggestion.Author} — \u201C{Truncate(suggestion.OriginalText)}\u201D \u2192 \u201C{Truncate(suggestion.ProposedText)}\u201D";
+            RibbonContent.Add(Caption(label));
+            if (anchor != WriteSuggestionAnchorState.Exact)
+                RibbonContent.Add(Caption("Anchor changed since this suggestion was made."));
+            var suggestionId = suggestion.Id;
+            var accept = Btn($"Write.Review.Suggestion.{suggestion.Id:N}.Accept", "\u2713 Accept", ButtonVariant.Primary);
+            accept.SetValue(HavenProperties.Enabled, anchor == WriteSuggestionAnchorState.Exact);
+            accept.Invoked += (_, _) => OwnOriginalCallback(() =>
+            {
+                if (_editor?.AcceptSuggestion(suggestionId) == true)
+                    RebuildAll();
+            });
+            RibbonContent.Add(accept);
+            var dismiss = Btn($"Write.Review.Suggestion.{suggestion.Id:N}.Dismiss", "Dismiss");
+            dismiss.Invoked += (_, _) => OwnOriginalCallback(() =>
+            {
+                if (_editor?.DismissSuggestion(suggestionId) == true)
+                    RebuildAll();
+            });
+            RibbonContent.Add(dismiss);
+        }
+    }
+
+    private static string Truncate(string text) =>
+        text.Length <= 48 ? text : text[..48] + "\u2026";
 
     internal void ToggleSections()
     {
@@ -233,9 +301,10 @@ internal sealed partial class WordWriteHavenScene
     {
         if (_editor is null)
             return;
-        var continuous = _editor.Document.LayoutMode == NotesLayoutMode.Continuous;
-        SectionsViewContinuousButton.Variant = continuous ? ButtonVariant.Primary : ButtonVariant.Ghost;
-        SectionsViewPagesButton.Variant = continuous ? ButtonVariant.Ghost : ButtonVariant.Primary;
+        var view = _editor.View;
+        SectionsViewContinuousButton.Variant = view == WriteDocumentView.Continuous ? ButtonVariant.Primary : ButtonVariant.Ghost;
+        SectionsViewPagesButton.Variant = view == WriteDocumentView.Pages ? ButtonVariant.Primary : ButtonVariant.Ghost;
+        SectionsViewBookButton.Variant = view == WriteDocumentView.Book ? ButtonVariant.Primary : ButtonVariant.Ghost;
         SectionsFooterCounts.Content =
             $"{_editor.Document.Sections.Count} sections · {_editor.Statistics.Words} words";
     }
@@ -258,7 +327,7 @@ internal sealed partial class WordWriteHavenScene
                 selectedId is { } id && value.Pages.Any(page => page.Blocks.Any(block => block.Id == id)))
             ?? _editor.Document.Sections.FirstOrDefault();
         var sectionTitle = string.IsNullOrWhiteSpace(section?.Title) ? "Section 1" : section!.Title;
-        PagePositionText.Content = _editor.Document.LayoutMode == NotesLayoutMode.Paginated
+        PagePositionText.Content = _editor.View is WriteDocumentView.Pages or WriteDocumentView.Book
             ? $"Page {currentPage + 1} of {Math.Max(1, pages.Count)}"
             : $"Continuous · {sectionTitle}";
     }
@@ -272,16 +341,17 @@ internal sealed partial class WordWriteHavenScene
     internal void OpenViewsMenu()
     {
         _openPopup?.Dismiss();
-        var continuous = _editor?.Document.LayoutMode == NotesLayoutMode.Continuous;
         var items = new List<PopupMenuItem>();
         if (_editor is not null)
         {
-            items.Add(new PopupMenuItem(
-                continuous ? "✓ Continuous" : "Continuous",
-                () => OwnOriginalCallback(() => SetDocumentLayout(NotesLayoutMode.Continuous))));
-            items.Add(new PopupMenuItem(
-                continuous ? "Pages" : "✓ Pages",
-                () => OwnOriginalCallback(() => SetDocumentLayout(NotesLayoutMode.Paginated))));
+            var view = _editor.View;
+            foreach (var candidate in new[] { WriteDocumentView.Continuous, WriteDocumentView.Pages, WriteDocumentView.Book })
+            {
+                var target = candidate;
+                items.Add(new PopupMenuItem(
+                    view == target ? "\u2713 " + target : target.ToString(),
+                    () => OwnOriginalCallback(() => SetDocumentView(target))));
+            }
         }
 
         items.Add(new PopupMenuItem(

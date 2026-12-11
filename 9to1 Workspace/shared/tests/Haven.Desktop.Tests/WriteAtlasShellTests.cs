@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Haven.Application;
 using Haven.Core;
 using Haven.Desktop.HavenUI.Backend;
 using Haven.Desktop.Views.Pages.Write;
@@ -232,6 +233,95 @@ public sealed class WriteAtlasShellTests
 
             scene.SetSaveState(null);
             Assert.Equal(HavenVisibility.Collapsed, scene.SaveStateText.GetValue(HavenProperties.Visibility));
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+            scene.Dispose();
+        }
+    }
+
+    [AvaloniaFact]
+    public void New_section_button_creates_in_edit_mode_and_refuses_in_view_mode()
+    {
+        var document = TwoSectionDocument();
+        var (scene, window, router) = Show(document);
+        try
+        {
+            var newButton = scene.SectionsNewButton;
+            Click(router, newButton);
+            window.UpdateLayout();
+            Assert.Equal(3, document.Sections.Count);
+
+            scene.SetEditMode(WriteEditMode.View);
+            Click(router, newButton);
+            window.UpdateLayout();
+            Assert.Equal(3, document.Sections.Count);
+            Assert.Contains("Edit mode", scene.StatusText.Content, StringComparison.Ordinal);
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+            scene.Dispose();
+        }
+    }
+
+    [AvaloniaFact]
+    public void Views_menu_book_item_selects_book_view_and_reports_pages()
+    {
+        var document = TwoSectionDocument();
+        var (scene, window, router) = Show(document);
+        try
+        {
+            scene.OpenViewsMenu();
+            window.UpdateLayout();
+            var popup = Assert.IsType<PopupMenu>(scene.Root.Children.Single(child => child.Name == "Write.Views.Menu"));
+            var bookItem = popup.Card.DescendantsAndSelf().OfType<HavenButton>()
+                .Single(button => button.Content?.ToString() == "Book");
+            Click(router, bookItem);
+            window.UpdateLayout();
+
+            Assert.Equal(NotesLayoutMode.Paginated, document.LayoutMode);
+            Assert.StartsWith("Page ", scene.PagePositionText.Content, StringComparison.Ordinal);
+            Assert.Equal(ButtonVariant.Primary, scene.SectionsViewBookButton.Variant);
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+            scene.Dispose();
+        }
+    }
+
+    [AvaloniaFact]
+    public void Review_suggestion_accept_applies_the_recorded_proposal()
+    {
+        var document = TwoSectionDocument();
+        var block = document.Sections[0].Pages[0].Blocks[0];
+        var proposer = new WriteDocumentEditor(document);
+        Assert.True(proposer.SetMode(WriteEditingMode.Suggest));
+        Assert.True(proposer.ProposeBlockText(block.Id, "Proposed words", "Jacob"));
+        var suggestion = Assert.Single(document.Suggestions);
+
+        var (scene, window, router) = Show(document);
+        try
+        {
+            scene.SetEditMode(WriteEditMode.Suggest);
+            window.UpdateLayout();
+            var accept = scene.RibbonContent.DescendantsAndSelf().OfType<HavenButton>()
+                .Single(button => button.Name == $"Write.Review.Suggestion.{suggestion.Id:N}.Accept");
+            // The suggestion cards sit at the end of the scrolling Review ribbon.
+            scene.RibbonContent.ScrollX = Math.Max(0, accept.Bounds.X - accept.Bounds.Width);
+            window.UpdateLayout();
+            Click(router, accept);
+            window.UpdateLayout();
+
+            Assert.Equal(WriteSuggestionStatus.Accepted, suggestion.Status);
+            var applied = document.Sections.SelectMany(section => section.Pages)
+                .SelectMany(page => page.Blocks).Single(value => value.Id == block.Id);
+            Assert.Equal("Proposed words", string.Concat(applied.Runs.Select(run => run.Text)));
         }
         finally
         {

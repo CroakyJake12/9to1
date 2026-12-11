@@ -123,6 +123,7 @@
                   <Button action="ToggleFind" Type="Menu Item" Content="Find and replace" />
                   <Button action="SetLayoutContinuous" Type="Menu Item" Content="Continuous view" Active="{Binding IsContinuousView}" />
                   <Button action="SetLayoutPaginated" Type="Menu Item" Content="Pages view" Active="{Binding IsPagesView}" />
+                  <Button action="SetViewBook" Type="Menu Item" Content="Book view" Active="{Binding IsBookView}" />
                 </Button>
                 <Button accessible-name="More contextual actions" Type="Menu Item" Content="…">
                   <Button action="Undo" Type="Menu Item" Content="Undo" Interactive="{Binding CanUndo}" />
@@ -214,6 +215,7 @@
                       <Container Type="Horizontal Stack" CellGap="5">
                         <Button content="Continuous view" action="SetLayoutContinuous" accessible-name="Continuous view" Active="{Binding IsContinuousView}" />
                         <Button content="Pages view" action="SetLayoutPaginated" accessible-name="Pages view" Active="{Binding IsPagesView}" />
+                        <Button content="Book view" action="SetViewBook" accessible-name="Book view" Active="{Binding IsBookView}" />
                       </Container>
                       <Text text="{Binding SectionsSummary}" accessible-name="Section and word count" text-wrapping="Wrap" />
                     </Container>
