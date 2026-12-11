@@ -85,12 +85,31 @@ def verify_payload(payload: bytes, signature_b64: str, public_key_pem: bytes) ->
     from cryptography.hazmat.primitives.asymmetric import padding
     from cryptography.exceptions import InvalidSignature
 
-    key = serialization.load_pem_public_key(public_key_pem)
     try:
-        key.verify(base64.b64decode(signature_b64), payload, padding.PKCS1v15(), hashes.SHA256())
+        key = serialization.load_pem_public_key(public_key_pem)
+        signature = base64.b64decode(signature_b64, validate=True)
+    except Exception:
+        return False
+    try:
+        key.verify(signature, payload, padding.PKCS1v15(), hashes.SHA256())
         return True
     except InvalidSignature:
         return False
+
+
+# Mirrors RollingReleaseManifestCodec intrinsic rules so the generator refuses
+# to sign a manifest the product codec would reject (provenance parity).
+import re
+
+_VERSION_RE = re.compile(r"^\d+\.\d+(\.\d+){0,2}(-[0-9A-Za-z.\-]+)?$")
+_REVISION_RE = re.compile(r"^[0-9A-Za-z][0-9A-Za-z.\-]{0,127}$")
+
+
+def validate_provenance(version: str, revision: str) -> None:
+    if not _VERSION_RE.match(version or ""):
+        raise SystemExit(f"--version '{version}' is not a supported semver-ish version")
+    if not _REVISION_RE.match(revision or ""):
+        raise SystemExit(f"--revision '{revision}' is not a supported revision identifier")
 
 
 def parse_build_label(label: str) -> int:
@@ -155,6 +174,7 @@ def cmd_package(args: argparse.Namespace) -> int:
         raise SystemExit(f"--platform must be one of {SUPPORTED_PLATFORMS}")
     if args.channel not in CHANNELS:
         raise SystemExit(f"--channel must be one of {CHANNELS}")
+    validate_provenance(args.version, args.revision)
     build = parse_build_label(args.build)
     app_dir = os.path.abspath(args.app_dir)
     if not os.path.isdir(app_dir):

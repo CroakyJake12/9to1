@@ -11,9 +11,17 @@ internal sealed record HostConfiguration(
     string MissionId,
     string SocketPath,
     DeveloperAutonomousMissionOptions Options,
-    DateTimeOffset CreatedAt)
+    DateTimeOffset CreatedAt,
+    string Provider = HostConfiguration.DulcheSocketProvider)
 {
     public const string CurrentSchema = "9to1.native-agent-host/v1";
+    /// <summary>Resident local Dulche daemon over its Unix socket (existing default).</summary>
+    public const string DulcheSocketProvider = "dulche-socket";
+    /// <summary>Managed OpenCode Go admission through the canonical credential store.</summary>
+    public const string OpenCodeGoProvider = "opencode-go";
+
+    /// <summary>True only for the explicitly configured managed cloud provider.</summary>
+    internal bool UsesOpenCodeGo => string.Equals(Provider, OpenCodeGoProvider, StringComparison.Ordinal);
 }
 
 internal sealed record HostControl(bool Enabled, long Generation, DateTimeOffset UpdatedAt,
@@ -85,7 +93,12 @@ internal static class HostFiles
             string.IsNullOrWhiteSpace(configuration.MissionId))
             throw new InvalidDataException("Unknown native agent configuration or missing mission identity.");
         ArgumentNullException.ThrowIfNull(configuration.Options);
-        DemandAbsolute(configuration.SocketPath, "socketPath");
+        if (configuration.Provider is not (HostConfiguration.DulcheSocketProvider or HostConfiguration.OpenCodeGoProvider))
+            throw new InvalidDataException("Unknown native agent provider '" + configuration.Provider + "'; select dulche-socket or opencode-go explicitly.");
+        if (!configuration.UsesOpenCodeGo)
+            DemandAbsolute(configuration.SocketPath, "socketPath");
+        else if (!string.IsNullOrEmpty(configuration.SocketPath))
+            DemandAbsolute(configuration.SocketPath, "socketPath");
         return configuration;
     }
 

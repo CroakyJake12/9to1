@@ -59,3 +59,22 @@ blocker (`OpenCodeGoModelProvider.SetupBlockerMessage`) and makes no network cal
   (`OPENCODE_API_KEY` unset, no `opencode-go` secret configured), so live completion
   and the disposable cloud mission remain **pending key setup** — see the migration
   receipt. Nothing was extracted from any client credential store.
+
+## Native mission-host admission (lane08, 2026-12-11)
+
+The autonomous mission engine admits the same route through
+`OpenCodeGoDeveloperGateway` (`IDeveloperModelGateway`): `NativeAgent.Host`
+accepts `--provider opencode-go` at `configure` (default remains
+`dulche-socket`, so existing configurations/sessions are unchanged and no
+route ever substitutes for the configured one). The key is resolved only
+from the canonical protected credential store by the host composition
+(`LinuxProviderSecretStore` gated like the desktop, or the Windows store);
+environment variables and OpenCode client configuration are never read.
+Without a stored key, status/completion surface the exact
+`SetupBlockerMessage` with no network call. In the desktop app the provider
+now has a built-in disabled configuration, so Settings → Provider
+connections shows OpenCode Go with that blocker until a key is stored
+through its secure field; Connect refuses non-Go endpoints (including the
+pay-per-use Zen base) before saving anything and never enables cloud
+fallback for this provider. Live entitled completion remains pending key
+setup in that UI.

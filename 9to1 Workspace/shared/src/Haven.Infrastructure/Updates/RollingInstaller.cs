@@ -518,7 +518,7 @@ public sealed class RollingInstaller(RollingInstallOptions options)
         return descriptor with { MainExecutable = main };
     }
 
-    private static string? FindMainExecutable(string installRoot, string versionId, string platformId)
+    internal static string? FindMainExecutable(string installRoot, string versionId, string platformId)
     {
         var dir = RollingInstallLayout.VersionDirectory(installRoot, versionId);
         var descriptorPath = Path.Combine(dir, RollingInstallLayout.PackageDescriptorFileName);
@@ -527,9 +527,14 @@ public sealed class RollingInstaller(RollingInstallOptions options)
         {
             var descriptor = JsonSerializer.Deserialize<UpdatePackageDescriptor>(File.ReadAllText(descriptorPath), JsonOptions);
             if (descriptor is null || !string.Equals(descriptor.Platform, platformId, StringComparison.Ordinal)) return null;
-            return Path.Combine(dir, descriptor.MainExecutable.Replace('/', Path.DirectorySeparatorChar));
+            // The on-disk descriptor of an installed version was validated at install time,
+            // but never launch from an unvalidated path: a tampered descriptor must not be
+            // able to point the probe/rollback launch outside its own version directory.
+            var main = SafeArchiveExtractor.ValidateEntryName(descriptor.MainExecutable);
+            if (main.EndsWith('/')) return null;
+            return Path.Combine(dir, main.Replace('/', Path.DirectorySeparatorChar));
         }
-        catch (JsonException) { return null; }
+        catch (Exception ex) when (ex is JsonException or InvalidDataException) { return null; }
     }
 
     private static string? TryLaunchPrevious(string installRoot, string previousVersionId)
@@ -541,10 +546,12 @@ public sealed class RollingInstaller(RollingInstallOptions options)
         {
             var descriptor = JsonSerializer.Deserialize<UpdatePackageDescriptor>(File.ReadAllText(descriptorPath), JsonOptions);
             if (descriptor is null) return null;
-            var main = Path.Combine(dir, descriptor.MainExecutable.Replace('/', Path.DirectorySeparatorChar));
+            var validated = SafeArchiveExtractor.ValidateEntryName(descriptor.MainExecutable);
+            if (validated.EndsWith('/')) return null;
+            var main = Path.Combine(dir, validated.Replace('/', Path.DirectorySeparatorChar));
             return File.Exists(main) ? LaunchDetached(main) : null;
         }
-        catch (JsonException) { return null; }
+        catch (Exception ex) when (ex is JsonException or InvalidDataException) { return null; }
     }
 
     private static string? LaunchDetached(string executable)

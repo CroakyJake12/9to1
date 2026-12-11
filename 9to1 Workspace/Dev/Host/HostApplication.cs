@@ -1,5 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using Haven.Application;
+using Haven.Infrastructure;
 using HavenOS.Apps.Dev.Autonomous;
 
 namespace HavenOS.Apps.Dev.Host;
@@ -9,7 +11,7 @@ internal static class HostApplication
 {
     internal const string Help = """
         9to1 native agent
-          configure --options FILE --config FILE --socket ABSOLUTE_SOCKET [--resume-mission ID] [--max-turns COUNT|none]
+          configure --options FILE --config FILE [--socket ABSOLUTE_SOCKET] [--provider dulche-socket|opencode-go] [--resume-mission ID] [--max-turns COUNT|none]
           status --config FILE [--config-sha256 SHA256]
           run --config FILE --max-seconds SECONDS [--config-sha256 SHA256]
           step --config FILE --max-seconds SECONDS [--config-sha256 SHA256]
@@ -22,9 +24,14 @@ internal static class HostApplication
 
         Configure binds one production Build mission to explicit repository, programme,
         model, integration and resource settings. It starts no inference. Run and step
-        execute that same durable mission through the real local Dulche socket, real
-        worktree tools, guarded builds/tests, review and local commits. There is no cloud
-        provider, fixture gateway or automatic Git push.
+        execute that same durable mission through the configured provider gateway, real
+        worktree tools, guarded builds/tests, review and local commits. There is no
+        fixture gateway or automatic Git push. The default provider is the real local
+        Dulche socket; --provider opencode-go explicitly admits the managed OpenCode Go
+        route (https://opencode.ai/zen/go/v1/) with its key read only from the canonical
+        protected credential store. No environment or OpenCode client secret is read and
+        no paid fallback is ever used; without a stored key the run stops with the exact
+        OpenCode Go setup blocker and makes no network call.
 
         Omitted or null maxTurnsPerTask means no cumulative task turn limit. An explicit
         positive limit remains available for bounded qualification. Idle-progress,
@@ -62,7 +69,7 @@ internal static class HostApplication
             var values = ParseArguments(arguments[1..]);
             var allowed = command switch
             {
-                "configure" => new[] { "config", "options", "socket", "resume-mission", "max-turns" },
+                "configure" => new[] { "config", "options", "socket", "provider", "resume-mission", "max-turns" },
                 "run" or "step" => new[] { "config", "max-seconds", "config-sha256" },
                 "status" or "stop" or "resume" => ["config", "config-sha256"],
                 "prepare-rework" or "prepare-continuation" => ["from-config", "from-config-sha256", "config", "max-turns"],
@@ -98,6 +105,7 @@ internal static class HostApplication
             {
                 var mission = HostFiles.LoadBoundMission(configuration);
                 Write(output, new { schema = "9to1.native-agent-host-status/v1", missionId = configuration.MissionId,
+                    provider = configuration.Provider,
                     maxTurnsPerTask = configuration.Options.MaxTurnsPerTask,
                     control = HostFiles.ReadControl(configurationPath), mission = Summarize(mission),
                     lastRun = HostFiles.ReadLastRun(configurationPath),
@@ -319,7 +327,8 @@ internal static class HostApplication
 
         // Rework loads the exact blocked mission under its own writer lease. Normal
         // initialization would normalize state and must not run before these checks.
-        using var gateway = new DulcheUnixSocketGateway(configuration.SocketPath);
+        var gateway = CreateGateway(configuration);
+        using var gatewayDisposal = gateway as IDisposable;
         await using var engine = new DeveloperAutonomousMissionEngine(configuration.Options, gateway);
         DeveloperBlockedTaskReworkReceipt reopened;
         try
@@ -375,7 +384,8 @@ internal static class HostApplication
 
         // The fresh core API validates the original failed state under its mission
         // lease. Never normalize or resume that state before validating its pins.
-        using var gateway = new DulcheUnixSocketGateway(configuration.SocketPath);
+        var gateway = CreateGateway(configuration);
+        using var gatewayDisposal = gateway as IDisposable;
         await using var engine = new DeveloperAutonomousMissionEngine(configuration.Options, gateway);
         DeveloperStoppedDelegationRecoveryReceipt recovery;
         try
@@ -414,6 +424,56 @@ internal static class HostApplication
         return 0;
     }
 
+    /// <summary>
+    /// Single admission point for mission gateways. The socket provider keeps every
+    /// existing configuration compatible; the managed Go provider is admitted only
+    /// when a configuration explicitly selects it. No route silently substitutes
+    /// for the other.
+    /// </summary>
+    internal static IDeveloperModelGateway CreateGateway(HostConfiguration configuration) =>
+        CreateGateway(configuration.Provider, configuration.SocketPath);
+
+    internal static IDeveloperModelGateway CreateGateway(string provider, string socketPath) =>
+        provider switch
+        {
+            HostConfiguration.OpenCodeGoProvider =>
+                new OpenCodeGoDeveloperGateway(CanonicalOpenCodeGoKeyResolver()),
+            HostConfiguration.DulcheSocketProvider => new DulcheUnixSocketGateway(socketPath),
+            _ => throw new ArgumentException("Unknown native agent provider '" + provider + "'; select dulche-socket or opencode-go explicitly.")
+        };
+
+    /// <summary>
+    /// Resolves the OpenCode Go key solely from the canonical protected credential
+    /// store (Linux custody owner gated exactly like the desktop composition, or
+    /// the Windows credential store). Environment variables and OpenCode client
+    /// configuration are never consulted.
+    /// </summary>
+    private static Func<CancellationToken, Task<string?>> CanonicalOpenCodeGoKeyResolver()
+    {
+        IProviderSecretStore? store = null;
+        string? unavailableReason = null;
+        if (OperatingSystem.IsLinux())
+        {
+            store = ProviderSecretStoreGate.AcquireOrUnavailable(
+                () => new LinuxProviderSecretStore(new AppPaths()),
+                "the private application root is not owned by this user with owner-only permissions. " +
+                "Existing insecure state is not adopted or rewritten; correct that folder's permissions, then restart.");
+            if (store is UnavailableProviderSecretStore unavailable) unavailableReason = unavailable.Reason;
+        }
+        else if (OperatingSystem.IsWindows())
+        {
+            store = new WindowsProviderSecretStore();
+        }
+        return async cancellationToken =>
+        {
+            if (unavailableReason is not null)
+                throw new InvalidOperationException("Local provider credentials are unavailable: " + unavailableReason);
+            if (store is null) return null;
+            return await store.GetAsync(OpenCodeGoDeveloperGateway.ProviderId,
+                OpenCodeGoDeveloperGateway.SecretName, cancellationToken).ConfigureAwait(false);
+        };
+    }
+
     private static async Task<int> ConfigureAsync(string path, Dictionary<string, string> values, TextWriter output, CancellationToken token)
     {
         var optionsPath = Require(values, "options");
@@ -422,14 +482,20 @@ internal static class HostApplication
         if (values.TryGetValue("max-turns", out var selectedTurns))
             options = options with { MaxTurnsPerTask = ParseMaxTurns(selectedTurns) };
         HostFiles.ValidateOptions(options);
-        var socket = Require(values, "socket");
-        HostFiles.DemandAbsolute(socket, "socket");
+        var provider = values.TryGetValue("provider", out var selectedProvider)
+            ? selectedProvider : HostConfiguration.DulcheSocketProvider;
+        if (provider is not (HostConfiguration.DulcheSocketProvider or HostConfiguration.OpenCodeGoProvider))
+            throw new ArgumentException("--provider must be dulche-socket or opencode-go.");
+        var socket = provider == HostConfiguration.OpenCodeGoProvider
+            ? values.GetValueOrDefault("socket") ?? ""
+            : Require(values, "socket");
+        if (!string.IsNullOrEmpty(socket)) HostFiles.DemandAbsolute(socket, "socket");
         values.TryGetValue("resume-mission", out var requestedMission);
         using var lease = HostLease.Acquire(path + ".run.lock");
         if (File.Exists(path))
         {
             var existing = HostFiles.ReadConfiguration(path);
-            if (existing.SocketPath != socket || JsonSerializer.Serialize(existing.Options, HostFiles.Json) != JsonSerializer.Serialize(options, HostFiles.Json)
+            if (existing.Provider != provider || existing.SocketPath != socket || JsonSerializer.Serialize(existing.Options, HostFiles.Json) != JsonSerializer.Serialize(options, HostFiles.Json)
                 || requestedMission is not null && existing.MissionId != requestedMission)
                 throw new InvalidDataException("The configuration already binds a different mission or options. Preserve it and select a new config path.");
             var existingMission = HostFiles.LoadBoundMission(existing);
@@ -444,13 +510,14 @@ internal static class HostApplication
             throw new InvalidDataException("Select the programme's exact root directory: " + catalog.RootDirectory);
         if (requestedMission is not null)
         {
-            var binding = new HostConfiguration(HostConfiguration.CurrentSchema, requestedMission, socket, options, DateTimeOffset.UtcNow);
+            var binding = new HostConfiguration(HostConfiguration.CurrentSchema, requestedMission, socket, options, DateTimeOffset.UtcNow, provider);
             _ = HostFiles.LoadBoundMission(binding);
         }
-        using var gateway = new DulcheUnixSocketGateway(socket);
+        var gateway = CreateGateway(provider, socket);
+        using var gatewayDisposal = gateway as IDisposable;
         await using var engine = new DeveloperAutonomousMissionEngine(options, gateway);
         var mission = await engine.InitializeOrResumeAsync(requestedMission, token, resumeExistingForRepository: false).ConfigureAwait(false);
-        var configuration = new HostConfiguration(HostConfiguration.CurrentSchema, mission.MissionId, socket, options, DateTimeOffset.UtcNow);
+        var configuration = new HostConfiguration(HostConfiguration.CurrentSchema, mission.MissionId, socket, options, DateTimeOffset.UtcNow, provider);
         HostFiles.DemandBinding(configuration, mission);
         // Publish the immutable invocation identity last. Scheduled runs require all
         // these files and never create a replacement mission on failed recovery.
@@ -523,7 +590,8 @@ internal static class HostApplication
                 mission.State == DeveloperAutonomousMissionState.Failed ? 13 : 11, false,
                 "This pause or failure was not an acknowledged resumable host boundary. Use resume after reviewing the exact saved mission.");
 
-        using var gateway = new DulcheUnixSocketGateway(configuration.SocketPath);
+        var gateway = CreateGateway(configuration);
+        using var gatewayDisposal = gateway as IDisposable;
         var engine = new DeveloperAutonomousMissionEngine(configuration.Options, gateway);
         Task? loop = null;
         var settlementAttempted = false;

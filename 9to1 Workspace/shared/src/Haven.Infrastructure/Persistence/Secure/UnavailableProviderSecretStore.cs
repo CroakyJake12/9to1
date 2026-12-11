@@ -31,9 +31,10 @@ public sealed class UnavailableProviderSecretStore(string reason) : IProviderSec
 /// otherwise the typed-unavailable store. Only a custody refusal (UnauthorizedAccess,
 /// alone or as the sole leaves of an AggregateException) is gated; every other failure
 /// propagates unchanged and is never swallowed.</summary>
-internal static class ProviderSecretStoreGate
+public static class ProviderSecretStoreGate
 {
-    internal static IProviderSecretStore AcquireOrUnavailable(Func<IProviderSecretStore> acquire, string unavailableReason)
+    /// <summary>Platform credential store when custody acquires, otherwise the typed-unavailable store.</summary>
+    public static IProviderSecretStore AcquireOrUnavailable(Func<IProviderSecretStore> acquire, string unavailableReason)
     {
         try { return acquire(); }
         catch (Exception error) when (error is UnauthorizedAccessException ||

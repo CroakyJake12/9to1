@@ -10,4 +10,7 @@
     <Compile Include="../Autonomous/*.cs" />
     <InternalsVisibleTo Include="NativeAgent.Host.Tests" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../shared/src/Haven.Infrastructure/Haven.Infrastructure.csproj" />
+  </ItemGroup>
 </Project>

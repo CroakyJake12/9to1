@@ -118,7 +118,9 @@ public sealed partial class ProviderConnectionsViewModel : ObservableObject
                 item.IsHealthy = false;
                 item.Status = item.IsConnected
                     ? "Configured. Use Test to verify the saved credentials and discover models."
-                    : "Not connected.";
+                    : provider.Id == OpenCodeGoModelProvider.ProviderId && !hasSecret
+                        ? OpenCodeGoModelProvider.SetupBlockerMessage
+                        : "Not connected.";
                 item.ModelSummary = "Models not checked yet";
                 refreshed.Add(item);
             }
@@ -158,6 +160,8 @@ public sealed partial class ProviderConnectionsViewModel : ObservableObject
             var localStrata = _providers.GetRequired(item.Id) is StrataLoopbackModelProvider;
             if (localStrata && !StrataLoopbackModelProvider.IsAllowedEndpoint(endpoint.ToString()))
                 throw new InvalidOperationException("Strata requires literal 127.0.0.1 or ::1 and a /v1 endpoint without credentials, query or fragment.");
+            if (item.Id == OpenCodeGoModelProvider.ProviderId && !IsAuthorisedOpenCodeGoEndpoint(endpoint))
+                throw new InvalidOperationException("OpenCode Go requires the authorised Go endpoint (https://opencode.ai/zen/go/v1/). Refusing other endpoints, including the pay-per-use Zen base, so no paid fallback can occur silently.");
             var storedSecret = localStrata ? null : await _secrets.GetAsync(item.Id, "api-key", CancellationToken.None);
             if (!localStrata && string.IsNullOrWhiteSpace(item.ApiKey) && string.IsNullOrWhiteSpace(storedSecret))
                 throw new InvalidOperationException("Enter an API key before connecting.");
@@ -176,7 +180,7 @@ public sealed partial class ProviderConnectionsViewModel : ObservableObject
                 endpoint.ToString(),
                 true,
                 localStrata,
-                !localStrata && (current?.AllowCloudFallback ?? false),
+                !localStrata && item.Id != OpenCodeGoModelProvider.ProviderId && (current?.AllowCloudFallback ?? false),
                 current?.Metadata ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
                 DateTimeOffset.UtcNow);
 
@@ -197,6 +201,16 @@ public sealed partial class ProviderConnectionsViewModel : ObservableObject
             item.IsBusy = false;
         }
     }
+
+    /// <summary>True only for the authorised OpenCode Go endpoint namespace (mirrors the provider refusal).</summary>
+    internal static bool IsAuthorisedOpenCodeGoEndpoint(Uri endpoint) =>
+        endpoint.Scheme == Uri.UriSchemeHttps
+        && string.Equals(endpoint.Host, "opencode.ai", StringComparison.OrdinalIgnoreCase)
+        && string.IsNullOrEmpty(endpoint.UserInfo)
+        && string.IsNullOrEmpty(endpoint.Query)
+        && string.IsNullOrEmpty(endpoint.Fragment)
+        && (endpoint.AbsolutePath.StartsWith("/zen/go/v1", StringComparison.Ordinal)
+            || endpoint.AbsolutePath.StartsWith("/inference/go/v1", StringComparison.Ordinal));
 
     /// <summary>
     /// Performs test asynchronously so I/O does not block the caller's thread.
@@ -274,7 +288,10 @@ public sealed partial class ProviderConnectionsViewModel : ObservableObject
             item.IsConnected = false;
             item.IsHealthy = false;
             item.ModelSummary = "Models not checked yet";
-            item.Status = localStrata ? "Strata connection disabled; existing local server and model were left running." : "Disconnected. The saved API key was removed from Windows Credential Manager.";
+            item.Status = localStrata ? "Strata connection disabled; existing local server and model were left running."
+                : OperatingSystem.IsWindows()
+                    ? "Disconnected. The saved API key was removed from Windows Credential Manager."
+                    : "Disconnected. The saved API key was removed from the canonical credential store.";
             Status = $"Disconnected {item.DisplayName}.";
         }
         catch (Exception ex)

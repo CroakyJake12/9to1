@@ -52,7 +52,10 @@ public sealed class OpenCodeGoModelProvider : OpenAiCompatibleModelProviderBase
     public override string Id => ProviderId;
     public override string DisplayName => "OpenCode Go";
     public override ModelProviderKind Kind => ModelProviderKind.OpenAICompatible;
-    protected override string DefaultEndpoint => "https://opencode.ai/zen/go/v1/";
+    protected override string DefaultEndpoint => DefaultEndpointForConfiguration;
+
+    /// <summary>The authorised Go endpoint used as the built-in configuration default.</summary>
+    public const string DefaultEndpointForConfiguration = "https://opencode.ai/zen/go/v1/";
 
     /// <summary>
     /// Refuses any endpoint outside the authorised Go namespace. In particular the

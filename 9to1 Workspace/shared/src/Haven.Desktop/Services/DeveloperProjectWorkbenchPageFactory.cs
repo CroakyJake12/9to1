@@ -5,6 +5,7 @@ using Haven.Core;
 using Haven.Desktop.Views.Pages.Development;
 using HavenOS.Apps.Dev;
 using HavenOS.Files.NativeHost;
+using HavenOS.Apps.Dev.Autonomous;
 using HavenOS.Home.Core;
 
 namespace Haven.Desktop.Services;
@@ -45,7 +46,7 @@ public sealed class DeveloperProjectWorkbenchPageFactory(
             editorSessionStore: services.GetService<FileDeveloperWorkspaceStore>(),
             editorSessionExecution: services.GetService<FilesDeveloperOriginalCurrentProjectExecutionBridge>(),
             taskRecoveryOwner: CreateTaskRecoveryOwner(actualTask),
-            autonomousModelGateway: services.GetService<DulcheLocalClient>()?.AsAutonomousGateway());
+            autonomousModelGateway: CreateAutonomousGateway(services));
     }
     /// <summary>Creates the SAME compiled-CUI workbench in manual (no-AI) mode for a resolved saved
     /// project. No Task/Run/context/model or generation is involved: the real saved project identity
@@ -76,7 +77,7 @@ public sealed class DeveloperProjectWorkbenchPageFactory(
             services.GetService<FilesDeveloperOriginalCurrentProjectExecutionBridge>(),
             services.GetService<IProviderSecretStore>(), services.GetService<IAppPaths>(),
             services.GetService<DeveloperManualProjectProcessOwner>(),
-            services.GetService<DulcheLocalClient>()?.AsAutonomousGateway());
+            CreateAutonomousGateway(services));
     }
 
     /// <summary>Creates a genuine presentation child bound to this exact Dev host, independent
@@ -103,7 +104,26 @@ public sealed class DeveloperProjectWorkbenchPageFactory(
             editorSessionStore: services.GetService<FileDeveloperWorkspaceStore>(),
             editorSessionExecution: services.GetService<FilesDeveloperOriginalCurrentProjectExecutionBridge>(),
             taskRecoveryOwner: CreateTaskRecoveryOwner(actualTask),
-            autonomousModelGateway: services.GetService<DulcheLocalClient>()?.AsAutonomousGateway());
+            autonomousModelGateway: CreateAutonomousGateway(services));
+    }
+
+    /// <summary>
+    /// Composes the resident local Dulche gateway with managed OpenCode Go admission.
+    /// Routing is explicit per selected model (see CompositeDeveloperGateway): local
+    /// models stay local, entitled Go models use the Go route with the key read only
+    /// from the canonical credential store, and a missing key surfaces the exact
+    /// setup blocker instead of any fallback.
+    /// </summary>
+    private static IDeveloperModelGateway? CreateAutonomousGateway(IServiceProvider services)
+    {
+        var local = services.GetService<DulcheLocalClient>()?.AsAutonomousGateway();
+        if (local is null) return null;
+        var secrets = services.GetService<IProviderSecretStore>();
+        var cloud = new OpenCodeGoDeveloperGateway(secrets is null
+            ? _ => Task.FromResult<string?>(null)
+            : cancellationToken => secrets.GetAsync(OpenCodeGoDeveloperGateway.ProviderId,
+                OpenCodeGoDeveloperGateway.SecretName, cancellationToken));
+        return new CompositeDeveloperGateway(local, cloud);
     }
 
     private DeveloperTaskDraftRecoveryOwner? CreateTaskRecoveryOwner(TaskExecutionSnapshot actualTask)

@@ -58,6 +58,45 @@ def read_elf_machine(path: Path) -> Optional[Tuple[int, str]]:
     return machine, ELF_MACHINE_NAMES.get(machine, f"ELF-{machine}")
 
 
+# RID directories whose native assets belong to a different target than linux-arm64/linux-x64.
+# NuGet runtime selection is per-RID, so assets under a foreign RID directory are never
+# loaded by the target app; pruning them cannot break the target runtime, while leaving
+# them makes a staged package fail the foreign-ELF gate (e.g. Whisper.net bundles
+# runtimes/linux-arm + linux-x64 + noavx assets into every publish).
+FOREIGN_RUNTIME_RIDS = {
+    "linux-arm64": {"linux-arm", "linux-x64", "linux-musl-x64", "linux-musl-arm64", "osx-x64", "osx-arm64", "win-x64", "win-arm64", "win-x86"},
+    "linux-x64": {"linux-arm", "linux-arm64", "linux-musl-x64", "linux-musl-arm64", "osx-x64", "osx-arm64", "win-x64", "win-arm64", "win-x86"},
+}
+
+
+def prune_foreign_runtimes(package_dir: Path, target_rid: str = "linux-arm64") -> List[str]:
+    """Remove ELF files under `runtimes/<foreign-rid>/` directories anywhere in the package.
+
+    Only files inside a `runtimes/<rid>` segment that does not belong to the target are
+    removed; target-RID assets and all non-runtime files are untouched. Returns the
+    package-relative paths removed (sorted).
+    """
+    if target_rid not in ELF_MACHINE_BY_RID:
+        raise ValueError(f"Unsupported target RID '{target_rid}'. Supported: {sorted(ELF_MACHINE_BY_RID)}")
+    foreign_rids = FOREIGN_RUNTIME_RIDS[target_rid]
+    removed: List[str] = []
+    for candidate in sorted(package_dir.rglob("*")):
+        if not candidate.is_file():
+            continue
+        parts = candidate.relative_to(package_dir).parts
+        if len(parts) < 3 or "runtimes" not in parts:
+            continue
+        idx = parts.index("runtimes")
+        # Layouts: runtimes/<rid>/... and runtimes/noavx/<rid>/...
+        if not any(segment in foreign_rids for segment in parts[idx + 1: idx + 3]):
+            continue
+        if read_elf_machine(candidate) is None:
+            continue
+        candidate.unlink()
+        removed.append(str(candidate.relative_to(package_dir)))
+    return sorted(removed)
+
+
 def _find_exact_filenames(root: Path, filename: str) -> List[Path]:
     return sorted(p for p in root.rglob(filename) if p.is_file())
 
@@ -88,7 +127,8 @@ def _check_elf_artifact(
     rel_paths = [str(p.relative_to(root)) for p in matches]
     machines = [read_elf_machine(p) for p in matches]
     valid = [m for m in machines if m is not None and m[0] == expected_machine]
-    if valid:
+    foreign = [m for m in machines if m is not None and m[0] != expected_machine]
+    if valid and not foreign:
         return ArtifactCheck(
             name=name,
             category=category,
@@ -328,7 +368,8 @@ def audit_package(package_dir: Path, target_rid: str = "linux-arm64") -> Dict[st
         and any(c.name == "home-root-launcher" and c.status != "ok" for c in checks)
         and any(c.name == "libcakeos_canvas_rnote_poc.so" and c.status != "ok" for c in checks)
     )
-    release_accepted = len(required_failures) == 0
+    foreign_elf_present = len(elf_summary["foreign"]) > 0
+    release_accepted = len(required_failures) == 0 and not foreign_elf_present
 
     return {
         "schema": "9to1.platform-package-inventory/v1",
@@ -340,13 +381,18 @@ def audit_package(package_dir: Path, target_rid: str = "linux-arm64") -> Dict[st
         "foreignElfCount": len(elf_summary["foreign"]),
         "foreignElfs": elf_summary["foreign"],
         "plainDesktopPublishDetected": plain_desktop_publish,
+        "foreignElfPresent": foreign_elf_present,
         "releaseAccepted": release_accepted,
         "verdict": "RELEASE_ACCEPTED"
         if release_accepted
         else (
             "REJECTED_PLAIN_DESKTOP_PUBLISH_MISSING_PLATFORM_AND_DONOR_ARTIFACTS"
             if plain_desktop_publish
-            else "REJECTED_MISSING_OR_WRONG_ARCH_ARTIFACTS"
+            else (
+                "REJECTED_FOREIGN_ARCHITECTURE_ELFS_PRESENT"
+                if foreign_elf_present
+                else "REJECTED_MISSING_OR_WRONG_ARCH_ARTIFACTS"
+            )
         ),
         "requiredFailureCount": len(required_failures),
         "checks": [asdict(c) for c in checks],
@@ -384,8 +430,14 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--rid", default="linux-arm64", choices=sorted(ELF_MACHINE_BY_RID), help="Target runtime identifier.")
     parser.add_argument("--format", default="markdown", choices=["json", "markdown"], help="Output format.")
     parser.add_argument("--require-accepted", action="store_true", help="Exit non-zero if releaseAccepted is false.")
+    parser.add_argument("--prune-foreign", action="store_true", help="Delete foreign-RID runtime ELFs (runtimes/<foreign-rid>/...) before auditing.")
     args = parser.parse_args(argv)
 
+    if args.prune_foreign:
+        removed = prune_foreign_runtimes(args.package_dir, args.rid)
+        print(f"Pruned {len(removed)} foreign-RID runtime ELF(s):", file=sys.stderr)
+        for rel in removed:
+            print(f"  {rel}", file=sys.stderr)
     report = audit_package(args.package_dir, args.rid)
     if args.format == "json":
         print(json.dumps(report, indent=2))

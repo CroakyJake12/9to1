@@ -87,5 +87,76 @@ class Arm64PackageInventoryTests(unittest.TestCase):
             self.assertEqual(report["foreignElfCount"], 0)
 
 
+    def test_mixed_arch_copies_of_required_artifact_are_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for core in [
+                "Haven",
+                "home-root-launcher",
+                "libSkiaSharp.so",
+                "libHarfBuzzSharp.so",
+                "libe_sqlite3.so",
+                "libonnxruntime.so",
+                "engines/godot/godot-arm64",
+            ]:
+                write_fake_elf(root / core, 183)
+            # Correct copy present, but a foreign copy of the same required
+            # artifact is also bundled: the check must not pass on "any match".
+            write_fake_elf(root / "libcakeos_canvas_rnote_poc.so", 183)
+            write_fake_elf(root / "vendor/libcakeos_canvas_rnote_poc.so", 62)
+
+            report = inv.audit_package(root, "linux-arm64")
+            self.assertFalse(report["releaseAccepted"])
+            self.assertTrue(report["foreignElfPresent"])
+            by_name = {c["name"]: c for c in report["checks"]}
+            self.assertEqual(by_name["libcakeos_canvas_rnote_poc.so"]["status"], "wrong_architecture")
+
+    def test_stray_foreign_elf_rejects_otherwise_complete_package(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for core in [
+                "Haven",
+                "home-root-launcher",
+                "libSkiaSharp.so",
+                "libHarfBuzzSharp.so",
+                "libe_sqlite3.so",
+                "libonnxruntime.so",
+                "libcakeos_canvas_rnote_poc.so",
+                "engines/godot/godot-arm64",
+            ]:
+                write_fake_elf(root / core, 183)
+            write_fake_elf(root / "tools/x86-helper", 62)
+
+            report = inv.audit_package(root, "linux-arm64")
+            self.assertFalse(report["releaseAccepted"])
+            self.assertEqual(report["verdict"], "REJECTED_FOREIGN_ARCHITECTURE_ELFS_PRESENT")
+            self.assertEqual(report["requiredFailureCount"], 0)
+            self.assertEqual(report["foreignElfCount"], 1)
+
+
+    def test_prune_foreign_runtimes_removes_only_foreign_rid_elves(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_fake_elf(root / "runtimes/linux-arm64/libtarget.so", 183)
+            write_fake_elf(root / "runtimes/linux-x64/libforeign.so", 62)
+            write_fake_elf(root / "runtimes/linux-arm/libforeign32.so", 40)
+            write_fake_elf(root / "tools/Haven.Updater/runtimes/noavx/linux-x64/libforeign.so", 62)
+            (root / "runtimes/linux-x64/README.txt").parent.mkdir(parents=True, exist_ok=True)
+            (root / "runtimes/linux-x64/README.txt").write_text("keep: not an ELF")
+
+            removed = inv.prune_foreign_runtimes(root, "linux-arm64")
+
+            self.assertEqual(
+                removed,
+                [
+                    "runtimes/linux-arm/libforeign32.so",
+                    "runtimes/linux-x64/libforeign.so",
+                    "tools/Haven.Updater/runtimes/noavx/linux-x64/libforeign.so",
+                ],
+            )
+            self.assertTrue((root / "runtimes/linux-arm64/libtarget.so").exists())
+            self.assertTrue((root / "runtimes/linux-x64/README.txt").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

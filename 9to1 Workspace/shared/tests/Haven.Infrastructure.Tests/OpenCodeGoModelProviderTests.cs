@@ -131,6 +131,48 @@ public sealed class OpenCodeGoModelProviderTests
         Assert.False(string.IsNullOrWhiteSpace(handler.SessionId));
     }
 
+    [Fact]
+    public async Task BuiltInConfigurationDefaultsIncludeDisabledOpenCodeGo()
+    {
+        using var paths = new TestPaths();
+        using var store = new ProviderConfigurationStore(paths);
+
+        var configuration = await store.GetAsync(OpenCodeGoModelProvider.ProviderId, CancellationToken.None);
+
+        Assert.NotNull(configuration);
+        Assert.Equal("https://opencode.ai/zen/go/v1/", configuration!.Endpoint);
+        Assert.False(configuration.IsEnabled);
+        Assert.False(configuration.IsLocal);
+        Assert.False(configuration.AllowCloudFallback);
+    }
+
+    private sealed class TestPaths : IAppPaths, IDisposable
+    {
+        public TestPaths()
+        {
+            DataDirectory = Path.Combine(Path.GetTempPath(),
+                "haven-opencode-go-defaults-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(DataDirectory);
+            DatabasePath = Path.Combine(DataDirectory, "test.db");
+            BrowserProfileDirectory = Path.Combine(DataDirectory, "browser");
+            AttachmentsDirectory = Path.Combine(DataDirectory, "attachments");
+            LogsDirectory = Path.Combine(DataDirectory, "logs");
+            LegacyStatePath = Path.Combine(DataDirectory, "legacy.json");
+        }
+
+        public string DataDirectory { get; }
+        public string DatabasePath { get; }
+        public string BrowserProfileDirectory { get; }
+        public string AttachmentsDirectory { get; }
+        public string LogsDirectory { get; }
+        public string LegacyStatePath { get; }
+
+        public void Dispose()
+        {
+            try { Directory.Delete(DataDirectory, recursive: true); } catch (IOException) { }
+        }
+    }
+
     private static HttpResponseMessage JsonResponse(string json) => new(HttpStatusCode.OK)
     {
         Content = new StringContent(json, Encoding.UTF8, "application/json")
