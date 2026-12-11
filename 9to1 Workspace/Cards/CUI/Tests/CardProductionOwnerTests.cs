@@ -1,0 +1,150 @@
+using System.Text.Json;
+using Xunit;
+
+namespace HavenOS.Apps.Cards.CUI.Tests;
+
+/// <summary>
+/// Production file-backed Cards owners: canonical store commit/replay/
+/// conflict, private review separation between principals, and the CUI
+/// workspace opening a real stored set through the production composition.
+/// </summary>
+public sealed class CardProductionOwnerTests : IDisposable
+{
+    private readonly string _directory = Path.Combine(Path.GetTempPath(), "cards-prod-" + Guid.NewGuid().ToString("N"));
+    private readonly CardTrustedCaller _caller = new("learner:one", "session:one");
+    private readonly CardTrustedCaller _other = new("learner:two", "session:two");
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_directory)) Directory.Delete(_directory, recursive: true);
+    }
+
+    private sealed class CallerSource(CardTrustedCaller caller) : ICardTrustedCallerSource
+    {
+        public ValueTask<CardTrustedCaller?> ResolveAsync(CancellationToken cancellationToken) =>
+            ValueTask.FromResult<CardTrustedCaller?>(caller);
+    }
+
+    private sealed class AllowAdmission : ICardMutationAdmission
+    {
+        public ValueTask<CardAdmissionDecision> CheckAsync(CardTrustedCaller caller,
+            CardMutation request, CardSet current, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(new CardAdmissionDecision(true, "Allowed"));
+    }
+
+    private sealed class UnlinkedTopics : ICardStudyTopicAuthority
+    {
+        public Task<CardStudyLinkDecision> CheckLinkAsync(CardTrustedCaller caller,
+            CardReviewRecord review, CancellationToken cancellationToken) =>
+            Task.FromResult(new CardStudyLinkDecision(CardStudyLinkStatus.Unlinked, null, "NoStudyLink"));
+    }
+
+    private sealed class ExplodingStudy : ICardStudyEvidenceOwner
+    {
+        public Task<CardStudyDeliveryReceipt> DeliverAsync(CardTrustedCaller caller,
+            CardReviewRecord savedReview, CardPrivateReviewReceipt savedReceipt,
+            string canonicalTopicId, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Study delivery must not run for an unlinked review.");
+    }
+
+    private static CardSide Side(string text) => new()
+    {
+        DocumentFormat = "9to1.home-productivity-bundle/1",
+        Document = JsonDocument.Parse("{}").RootElement.Clone(),
+        SearchText = text,
+    };
+
+    private async Task<CardSet> SeedSetAsync(CardFileCanonicalStore store)
+    {
+        var empty = CardSetOperations.Create("owner:alpha", "Law cards");
+        var set = CardSetOperations.AddCards(empty,
+            [(Side("Mens rea"), Side("Guilty mind")), (Side("Actus reus"), Side("Guilty act"))],
+            empty.Revision, CardInteractionMode.Edit);
+        return await store.CreateSetAsync(set);
+    }
+
+    [Fact]
+    public async Task Canonical_store_commits_replays_and_rejects_stale_revision()
+    {
+        var store = new CardFileCanonicalStore(_directory);
+        var set = await SeedSetAsync(store);
+        var gateway = new CardMutationGateway(store, new CallerSource(_caller), new AllowAdmission());
+
+        var rename = new CardMutation.Rename("op-rename-1", set.SetId, set.Revision,
+            CardInteractionMode.Edit, "Renamed law cards");
+        var outcome = await gateway.ExecuteAsync(rename);
+        Assert.True(outcome.Succeeded, outcome.Code);
+        Assert.Equal(set.Revision + 1, outcome.CommittedRevision);
+
+        // Fresh store instance over the same directory observes the commit.
+        var reopened = await new CardFileCanonicalStore(_directory)
+            .ReadForPrincipalAsync(_caller, set.SetId, default);
+        Assert.NotNull(reopened);
+        Assert.Equal("Renamed law cards", reopened!.Title);
+
+        // Exact replay is recognised by the retained receipt, not re-applied.
+        var replay = await gateway.ExecuteAsync(rename);
+        Assert.True(replay.Succeeded);
+        Assert.True(replay.Replayed);
+        Assert.Equal(set.Revision + 1, replay.CommittedRevision);
+
+        // Stale expected revision is refused by the gateway's revision check
+        // and writes nothing (no successor is ever committed).
+        var stale = new CardMutation.Rename("op-rename-2", set.SetId, set.Revision,
+            CardInteractionMode.Edit, "Stale title");
+        await Assert.ThrowsAsync<CardOperationException>(() => gateway.ExecuteAsync(stale));
+        var after = await store.ReadForPrincipalAsync(_caller, set.SetId, default);
+        Assert.Equal("Renamed law cards", after!.Title);
+    }
+
+    [Fact]
+    public async Task Private_reviews_persist_separately_per_principal()
+    {
+        var store = new CardFileCanonicalStore(_directory);
+        var set = await SeedSetAsync(store);
+        var reviews = new CardFilePrivateReviewStore(_directory);
+        var coordinator = new CardStudyReviewCoordinator(
+            new CallerSource(_caller), store, reviews, new UnlinkedTopics(), new ExplodingStudy());
+        var card = set.Cards[0];
+
+        var outcome = await coordinator.RateAsync(new CardReviewRequest(
+            "op-rate-1", set.SetId, card.CardId, CardReviewRating.Green, card.Revision));
+        Assert.True(outcome.ReviewSaved, outcome.ReviewCode);
+        Assert.Equal(CardStudyEvidenceState.Unlinked, outcome.StudyState);
+
+        // A fresh store instance still sees exactly this principal's review...
+        var mine = await new CardFilePrivateReviewStore(_directory)
+            .ReadReviewsAsync(_caller, set.SetId);
+        var record = Assert.Single(mine);
+        Assert.Equal(CardReviewRating.Green, record.Rating);
+        Assert.Equal(card.CardId, record.CardId);
+
+        // ...and another learner sees none of it (shared deck unchanged).
+        var theirs = await new CardFilePrivateReviewStore(_directory)
+            .ReadReviewsAsync(_other, set.SetId);
+        Assert.Empty(theirs);
+        var deck = await store.ReadForPrincipalAsync(_caller, set.SetId, default);
+        Assert.Equal(set.Revision, deck!.Revision);
+    }
+
+    [Fact]
+    public async Task Production_cui_opens_stored_set_and_navigates()
+    {
+        var store = new CardFileCanonicalStore(_directory);
+        var set = await SeedSetAsync(store);
+        var ui = CardProductionCui.Create(_directory, new CallerSource(_caller), new AllowAdmission(),
+            new UnlinkedTopics(), new ExplodingStudy(), () => set.SetId);
+        await ui.DispatchAsync("9to1.Cards.Open", null);
+        // The seeded set was created through operations that bump revision;
+        // the opened title is the stored canonical title.
+        Assert.Equal("Law cards", ui.SetTitle);
+        Assert.True(ui.CanNext);
+        await ui.DispatchAsync("9to1.Cards.Next", null);
+        Assert.Equal("2 / 2", ui.PositionLabel);
+        await ui.DispatchAsync("9to1.Cards.Flip", null);
+        Assert.Equal("Back", ui.SideLabel);
+        // No rich editor is supplied by this composition, so Edit stays
+        // honestly unavailable instead of flattening structured sides.
+        Assert.False(ui.CanEdit);
+    }
+}
