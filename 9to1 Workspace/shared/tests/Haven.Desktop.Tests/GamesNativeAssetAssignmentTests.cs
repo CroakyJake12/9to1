@@ -78,7 +78,7 @@ public sealed partial class GamesNativeAuthoringTests
         await host.Act("assign-asset");
         Assert.Equal(original, source.Text);
         Assert.False(host.Page.HasDirtySource);
-        Assert.Contains("Sprite2D", host.Get<TextBlock>("status").Text);
+        Assert.Contains("image entity", host.Get<TextBlock>("status").Text);
     }
 
     private static readonly byte[] DragPicture = Convert.FromBase64String(

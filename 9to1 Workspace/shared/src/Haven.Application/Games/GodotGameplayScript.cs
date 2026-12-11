@@ -15,7 +15,7 @@ public static class GodotGameplayScript
     public const string DefinitionExtension = ".gd";
 
     public const string UnsupportedLanguage =
-        "GDScript is not supported for Games gameplay. Games gameplay scripts are C#; this existing .gd file stays readable and editable.";
+        "This file is not a C# gameplay script. Games gameplay scripts are C#; this existing script file stays readable and editable.";
 
     /// <summary>The path the New script action creates when it receives a bare name.</summary>
     public static string DefaultPath(string typed) => typed.Trim() + Extension;

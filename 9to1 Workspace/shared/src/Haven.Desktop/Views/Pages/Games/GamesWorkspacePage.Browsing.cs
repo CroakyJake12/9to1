@@ -182,6 +182,8 @@ internal sealed partial class GamesWorkspacePage
             if (e.Key == Key.Escape)
             {
                 if (_pendingHudReview is not null) { CancelPreparedHudReview(); e.Handled = true; }
+                else if (IsPreview || _enginePreview) { await ActAsync("stop-preview"); e.Handled = true; }
+                else if (_treeFloating && !_treePinned) { _sceneTreePopup?.Dismiss(); OnSceneTreeDismissed(); e.Handled = true; }
                 else if (_showContentsCreate) { CloseContentsCreate(); e.Handled = true; }
                 else if (_showComponentDialog) { CloseComponentDialog(); e.Handled = true; }
                 else if (_showSceneCreation) { CloseSceneCreation(); Present(); e.Handled = true; }
@@ -204,7 +206,7 @@ internal sealed partial class GamesWorkspacePage
         Select("diagnostics").SelectionChanged += (_, _) => PresentBrowsing();
         Select("scene-nodes").SelectionChanged += (_, _) => PresentBrowsing();
         Label("diagnostic-summary", "Run or check the project to collect diagnostics.");
-        Label("scene-info", "Open a .tscn scene to inspect its scene hierarchy.");
+        Label("scene-info", "Open a scene to inspect its scene hierarchy.");
         if (_controls["contents-icon"] is Image contentsIcon)
             contentsIcon.Source = ResolveGamesAtlasIcon("icon:puzzle", contentsIcon);
         PresentBrowsing();
@@ -302,7 +304,7 @@ internal sealed partial class GamesWorkspacePage
         var relative = _contentsBrowser?.SelectedPath;
         if (relative is null) { Label("status", "Select a project file before copying its path."); return; }
         if (TopLevel.GetTopLevel(this)?.Clipboard is not { } clipboard) return;
-        var text = absolute ? _contentsBrowser!.Scope.FullPath(relative) : "res://" + relative;
+        var text = absolute ? _contentsBrowser!.Scope.FullPath(relative) : relative;
         await clipboard.SetTextAsync(text);
         Label("status", "Copied " + text + " to the clipboard.");
     }
@@ -334,11 +336,11 @@ internal sealed partial class GamesWorkspacePage
         var name = isFolder ? Path.GetFileName(selected) : Path.GetFileName(selected);
         Label("contents-detail-name", name.Length == 0 ? browser.Scope.ScopeLabel : name);
         Label("contents-detail-kind", isFolder ? "Folder" : ContentsKindLabel(file!));
-        Label("contents-detail-path", "res://" + selected);
+        Label("contents-detail-path", selected);
         var meta = isFolder
             ? "Project folder"
             : $"{file!.Bytes:N0} bytes · {(file.CanEdit ? "Editable source" : "Binary asset")}";
-        if (file is not null && IsGeneratedContentsFile(file)) meta = $"{file.Bytes:N0} bytes · Generated engine file";
+        if (file is not null && IsGeneratedContentsFile(file)) meta = $"{file.Bytes:N0} bytes · Generated file";
         if (item?.IsMainLevel == true) meta += " · Main level";
         Label("contents-detail-meta", meta);
         ContentsDetailIcon().Source = file is null
@@ -1414,7 +1416,7 @@ internal sealed partial class GamesWorkspacePage
         ClearAssetPreview(); _sceneRelative = null;
         Select("scene-nodes").ItemsSource = Array.Empty<NodeChoice>();
         Select("diagnostics").ItemsSource = Array.Empty<DiagnosticChoice>();
-        Label("scene-info", "Open a .tscn scene to inspect its scene hierarchy.");
+        Label("scene-info", "Open a scene to inspect its scene hierarchy.");
         Label("diagnostic-summary", "Run or check the project to collect diagnostics.");
         Input("output").Text = "";
         Input("new-path").Text = "";

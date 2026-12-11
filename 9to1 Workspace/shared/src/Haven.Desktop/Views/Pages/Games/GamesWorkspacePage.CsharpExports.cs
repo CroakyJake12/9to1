@@ -127,7 +127,7 @@ internal sealed partial class GamesWorkspacePage
         && current.Revision == expected.Revision && current.Node == expected.Node && current.Script == expected.Script;
 
     private const string NoSupportedCsharpExportMessage =
-        "No supported literal properties in this saved script. This editor supports explicitly qualified Godot exports with fixed On/Off, whole-number or text defaults.";
+        "No supported literal properties in this saved script. This editor supports explicitly qualified C# properties with fixed On/Off, whole-number or text defaults.";
 
     private void DemandCsharpExportTarget(CsharpExportTarget expected, CancellationToken token)
     {

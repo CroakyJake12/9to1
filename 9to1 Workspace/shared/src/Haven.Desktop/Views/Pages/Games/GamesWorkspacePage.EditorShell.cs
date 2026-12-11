@@ -340,7 +340,7 @@ internal sealed partial class GamesWorkspacePage
         var duplicate = new HavenMenuItem
         { Header = "Duplicate entity", Icon = GamesMenuIcon("duplicate", list) };
         duplicate.Click += async (_, _) => await ActAsync("duplicate-entity");
-        var copy = new HavenMenuItem { Header = "Copy node path", Icon = GamesMenuIcon("copy", list) };
+        var copy = new HavenMenuItem { Header = "Copy entity path", Icon = GamesMenuIcon("copy", list) };
         copy.Click += async (_, _) =>
         {
             var path = SelectedSceneNode()?.NodePath;
@@ -348,14 +348,14 @@ internal sealed partial class GamesWorkspacePage
             // A node path is project-relative identity, not a machine path. The
             // clipboard is a convenience only; a host without one stays honest.
             var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
-            if (clipboard is null) { Label("status", "This host has no clipboard for the node path."); return; }
+            if (clipboard is null) { Label("status", "This host has no clipboard for the entity path."); return; }
             try
             {
                 await clipboard.SetTextAsync(path);
                 Label("status", "Copied " + path + " to the clipboard.");
             }
             catch (Exception error) when (error is InvalidOperationException or NotSupportedException or ObjectDisposedException)
-            { Label("status", "The node path could not be copied: " + error.Message); }
+            { Label("status", "The entity path could not be copied: " + error.Message); }
         };
         var delete = new HavenMenuItem { Header = "Delete from scene", IsVisible = false };
         delete.Click += async (_, _) => await ActAsync("delete-scene-leaf");
@@ -712,7 +712,7 @@ internal sealed partial class GamesWorkspacePage
             };
             // The visible label is the indented folder name; the tooltip keeps
             // the complete project path so nesting never hides where it lives.
-            if (choice?.Path is { Length: > 0 } path) ToolTip.SetTip(text, "res://" + path);
+            if (choice?.Path is { Length: > 0 } path) ToolTip.SetTip(text, path);
             else if (label.Length > 0) ToolTip.SetTip(text, label);
             return text;
         })

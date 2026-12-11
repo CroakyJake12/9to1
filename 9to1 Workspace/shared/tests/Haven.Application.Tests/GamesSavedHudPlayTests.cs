@@ -52,6 +52,33 @@ public sealed class GamesSavedHudPlayTests
     }
 
     [Fact]
+    public void DraftUpdatedPreparedHudSha_updates_only_the_prepared_starter_digest()
+    {
+        var starter = Saved(asset: "Hud/Starter.cui", registration: "hud.dismiss");
+        var document = GodotSceneDocument.Parse(Root, "main.tscn", starter);
+        var updated = document.DraftUpdatedPreparedHudSha(new string('b', 64));
+        var declaration = GodotSceneDocument.Parse(Root, "main.tscn", updated).ReadCanonicalSavedHud();
+        Assert.Equal(new string('b', 64), declaration.AssetSha256);
+        Assert.Equal("Hud/Starter.cui", declaration.AssetPath);
+        Assert.Equal("hud.dismiss", declaration.CapabilityRegistration);
+        Assert.Equal(document.Nodes.Count, GodotSceneDocument.Parse(Root, "main.tscn", updated).Nodes.Count);
+        // Unchanged digest is a no-op draft.
+        Assert.Equal(starter, document.DraftUpdatedPreparedHudSha(new string('a', 64)));
+    }
+
+    [Fact]
+    public void DraftUpdatedPreparedHudSha_refuses_reviewed_installs_and_other_huds()
+    {
+        var installed = Saved(asset: "Hud/Starter.cui", registration: "hud.dismiss")
+            + "\nmetadata/9to1_hud_setup_operation = \"11111111111111111111111111111111\"\n";
+        Assert.Contains("reviewed install",
+            Assert.Throws<InvalidDataException>(() =>
+                GodotSceneDocument.Parse(Root, "main.tscn", installed).DraftUpdatedPreparedHudSha(new string('b', 64))).Message);
+        Assert.Throws<InvalidDataException>(() =>
+            GodotSceneDocument.Parse(Root, "main.tscn", Saved()).DraftUpdatedPreparedHudSha(new string('b', 64)));
+    }
+
+    [Fact]
     public void DoesNotAcceptUnqualifiedAssetRegistrationOrManifest()
     {
         foreach (var source in new[]

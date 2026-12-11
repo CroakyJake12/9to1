@@ -184,6 +184,24 @@ public sealed class GamesSceneViewportTests
     }
 
     [AvaloniaFact]
+    public void Right_press_during_transform_cancels_it_without_a_proposal()
+    {
+        using var host = new Mounted(Node("Box", Vector3.Zero) with
+        { Type = "Node3D", Primitive = GamesPrimitiveKind.Marker, MeshSize = null });
+        host.Viewport.Tool = GamesSceneTool.Move;
+        var proposed = new List<GamesViewportTransformEventArgs>();
+        host.Viewport.TransformProposed += (_, e) => proposed.Add(e);
+        var start = host.WindowPoint("Box"); var end = start + new Vector(40, 0);
+        host.Window.MouseMove(start); host.Window.MouseDown(start, MouseButton.Left); host.Window.MouseMove(end);
+        // Right press interrupts the uncommitted transform: it must be
+        // cancelled (no proposal on release) and pan from here instead.
+        host.Window.MouseDown(end, MouseButton.Right);
+        host.Window.MouseUp(end, MouseButton.Right);
+        host.Window.MouseUp(end, MouseButton.Left);
+        Assert.Empty(proposed);
+    }
+
+    [AvaloniaFact]
     public void Idle_viewport_escape_bubbles_and_active_drag_consumes_it()
     {
         using var host = new Mounted(Node("Box", Vector3.Zero));

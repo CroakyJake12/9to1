@@ -106,6 +106,7 @@ internal sealed class GamesSceneViewport : Control
     private GamesViewportNode? _dragNode;
     private int _resizeCorner;
     private GamesViewportTransformEventArgs? _proposal;
+    private string? _selectionBeforeDrag;
     private string? _interactionStatus;
 
     public GamesSceneViewport()
@@ -591,7 +592,7 @@ internal sealed class GamesSceneViewport : Control
             context.DrawLine(pen, new(origin.X, origin.Y - 6), new(origin.X, origin.Y + 6));
         }
         if (selected || labels)
-            DrawText(context, $"{node.Name} · {node.Type}" + (edges.Length == 0 ? " · origin" : ""),
+            DrawText(context, $"{node.Name} · {DisplayType(node.Type)}" + (edges.Length == 0 ? " · origin" : ""),
                 new(origin.X + 9, origin.Y - 19), brush, selected ? 12 : 11, Math.Max(0, DrawingArea.Right - origin.X - 12));
     }
 
@@ -616,7 +617,7 @@ internal sealed class GamesSceneViewport : Control
             using var nodeClip = context.PushClip(visible);
             using (context.PushOpacity(selected ? 0.18 : 0.06)) context.DrawRectangle(brush, null, rectangle);
             context.DrawRectangle(null, new Pen(brush, selected ? 2 : 1), rectangle);
-            var label = string.IsNullOrWhiteSpace(node.HudText) ? $"{node.Name} · {node.Type}" : node.HudText!;
+            var label = string.IsNullOrWhiteSpace(node.HudText) ? $"{node.Name} · {DisplayType(node.Type)}" : node.HudText!;
             DrawText(context, label, new(rectangle.X + 5, rectangle.Y + 4), brush,
                 Math.Clamp(16 * HudScale, 10, 24), Math.Max(0, rectangle.Width - 10));
             if (selected && node.CanTransform && ViewKind == GamesSceneViewKind.Hud)
@@ -624,6 +625,23 @@ internal sealed class GamesSceneViewport : Control
                     context.DrawRectangle(background, new Pen(accent, 1), new Rect(corner.X - 3, corner.Y - 3, 6, 6));
         }
     }
+
+    /// <summary>Presents an entity by its CUI/Scene contract, never by the raw
+    /// engine storage type underneath it. Unknown declared types fall back to
+    /// the generic Entity label rather than leaking an internal type name.</summary>
+    private static string DisplayType(string? type) => type switch
+    {
+        "Node3D" => "Entity (3D)", "Node2D" => "Entity (2D)", "CharacterBody3D" or "CharacterBody2D" => "Character",
+        "MeshInstance3D" => "Mesh Component", "Camera3D" or "Camera2D" => "Camera Component",
+        "StaticBody3D" or "StaticBody2D" => "Static Entity", "RigidBody3D" or "RigidBody2D" => "Physics Entity",
+        "CollisionShape3D" or "CollisionShape2D" => "Collision Component", "Area3D" or "Area2D" => "Trigger Volume",
+        "DirectionalLight3D" => "Directional Light", "OmniLight3D" => "Point Light", "SpotLight3D" => "Spot Light",
+        "Marker3D" or "Marker2D" => "Marker", "Sprite2D" => "Sprite Component",
+        "AnimationPlayer" => "Animation Component", "Control" => "Canvas", "TextureRect" => "Image",
+        "Label" => "Text", "Button" => "Button", "Panel" => "Panel", "TextEdit" => "Text input",
+        var container when container is not null && container.EndsWith("Container", StringComparison.Ordinal) => "Stack",
+        null => "Scene instance", _ => "Entity"
+    };
 
     private static IEnumerable<(Vector3 A, Vector3 B)> PrimitiveEdges(GamesViewportNode n)
     {
@@ -755,7 +773,13 @@ internal sealed class GamesSceneViewport : Control
         var properties = e.GetCurrentPoint(this).Properties;
         if (properties.IsMiddleButtonPressed || (Tool == GamesSceneTool.Pan && properties.IsLeftButtonPressed)) _drag = DragKind.Pan;
         else if (properties.IsRightButtonPressed)
+        {
+            // A right press during an uncommitted transform cancels it and
+            // restores the pre-press selection, then pans from here
+            // (Games V3.1 §5/D02): no proposal survives, no history entry.
+            if (_drag is DragKind.Transform or DragKind.ResizeHud) CancelTransformForPan(point);
             _drag = ViewKind == GamesSceneViewKind.Perspective3D ? DragKind.Orbit : DragKind.Pan;
+        }
         else if (properties.IsLeftButtonPressed)
         {
             var existing = _nodes.FirstOrDefault(n => n.NodePath == SelectedPath);
@@ -767,6 +791,7 @@ internal sealed class GamesSceneViewport : Control
                 if (hit >= 0)
                 { _resizeCorner = hit; _dragNode = existing; _drag = DragKind.ResizeHud; }
             }
+            _selectionBeforeDrag = SelectedPath;
             if (_drag != DragKind.ResizeHud) SelectNode(HitTestNode(point));
             var selected = _nodes.FirstOrDefault(n => n.NodePath == SelectedPath);
             if (_drag != DragKind.ResizeHud && Tool != GamesSceneTool.Select && selected is not null)
@@ -796,7 +821,16 @@ internal sealed class GamesSceneViewport : Control
     {
         base.OnPointerMoved(e);
         if (_drag == DragKind.None || _pointer != e.Pointer) return;
-        var point = e.GetPosition(this); var delta = point - _lastPointer; _lastPointer = point;
+        var point = e.GetPosition(this);
+        if (_drag is DragKind.Transform or DragKind.ResizeHud
+            && e.GetCurrentPoint(this).Properties.IsRightButtonPressed)
+        {
+            CancelTransformForPan(point);
+            _drag = ViewKind == GamesSceneViewKind.Perspective3D ? DragKind.Orbit : DragKind.Pan;
+            _dragStart = _lastPointer = point; _pointer = e.Pointer; e.Pointer.Capture(this);
+            e.Handled = true; InvalidateVisual(); RaiseViewChanged(); return;
+        }
+        var delta = point - _lastPointer; _lastPointer = point;
         if (_drag == DragKind.Pan) _pan += new Vector(delta.X * CameraSpeed, delta.Y * CameraSpeed);
         else if (_drag == DragKind.Orbit)
         { _yaw -= delta.X * CameraSpeed / 180; _pitch = Math.Clamp(_pitch + delta.Y * CameraSpeed / 180, -1.45, 1.45); }
@@ -831,10 +865,19 @@ internal sealed class GamesSceneViewport : Control
     }
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e) { base.OnPointerCaptureLost(e); CancelDrag(); }
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e) { CancelDrag(); base.OnDetachedFromVisualTree(e); }
+    private void CancelTransformForPan(Point point)
+    {
+        var restore = _selectionBeforeDrag;
+        CancelDrag();
+        _dragStart = _lastPointer = point;
+        if (restore != SelectedPath) SelectNode(restore);
+    }
+
     private void CancelDrag()
     {
         var pointer = _pointer;
         _pointer = null; _drag = DragKind.None; _dragNode = null; _proposal = null; _interactionStatus = null;
+        _selectionBeforeDrag = null;
         if (pointer?.Captured == this) pointer.Capture(null);
         InvalidateVisual();
     }
@@ -1043,7 +1086,14 @@ internal sealed class GamesSceneViewport : Control
     {
         base.OnKeyDown(e);
         if ((e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Meta)) != 0) return;
-        if (e.Key == Key.Escape && _drag != DragKind.None) { CancelDrag(); e.Handled = true; return; }
+        if (e.Key == Key.Escape && _drag != DragKind.None)
+        {
+            var inPreview = ShowHudOverlay;
+            CancelDrag();
+            // Escape precedence is preview > gesture > overlay: in preview the
+            // key bubbles to the page to exit preview after cancelling the drag.
+            e.Handled = !inPreview; return;
+        }
         if (_drag != DragKind.None) return;
         PrepareProjection();
         if (e.Key == Key.F) { FitToScene(SelectedPath is not null); e.Handled = true; return; }
@@ -1095,7 +1145,7 @@ internal sealed class GamesSceneViewport : Control
     {
         var selected = _nodes.FirstOrDefault(n => n.NodePath == SelectedPath);
         AutomationProperties.SetName(this, $"{ViewKind}{(_orthographic && ViewKind == GamesSceneViewKind.Perspective3D ? " orthographic" : "")} scene viewport, {_nodes.Count} declared nodes" +
-            (selected is null ? ", no selection" : $", selected {selected.Name}, {selected.Type}, {selected.NodePath}"));
+            (selected is null ? ", no selection" : $", selected {selected.Name}, {DisplayType(selected.Type)}, {selected.NodePath}"));
     }
     protected override AutomationPeer OnCreateAutomationPeer() => new ViewportAutomationPeer(this);
     private sealed class ViewportAutomationPeer(GamesSceneViewport owner) : ControlAutomationPeer(owner)

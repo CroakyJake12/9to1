@@ -418,7 +418,10 @@ internal sealed partial class GamesWorkspacePage
         {
             if (selection.NodeId is not null) _ = _sceneDocument!.GetNode(selection.NodeId);
             _selectedSceneNode = selection.NodeId;
-            PresentAuthoringSelection(); PresentAuthoringInspector();
+            _sceneViewport.SelectedPath = selection.NodeId;
+            if (selection.NodeId is null) ClearSceneSelection();
+            else { _selectionCleared = false; _selectionClearedScene = null; }
+            PresentAuthoring();
             await RememberSceneSelectionAsync();
             return;
         }

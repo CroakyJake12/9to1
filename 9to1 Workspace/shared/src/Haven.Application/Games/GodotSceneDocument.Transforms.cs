@@ -47,8 +47,8 @@ public sealed partial class GodotSceneDocument
         var matrix = Matrix4x4.Identity; var position = Vector3.Zero;
         Vector3? rotation = null, scale = null;
         var supported = !duplicate && kind != GodotSceneTransformKind.Unsupported;
-        string? notice = duplicate ? "Duplicate properties make this node ambiguous; its inspector is read-only."
-            : kind == GodotSceneTransformKind.Unsupported ? "This node's transform/type is not supported by the native inspector." : null;
+        string? notice = duplicate ? "Duplicate properties make this entity ambiguous; its inspector is read-only."
+            : kind == GodotSceneTransformKind.Unsupported ? "This entity's transform/type is not supported by the native inspector." : null;
         var topProperty = properties.FirstOrDefault(p => p.Name == "top_level");
         var topLevel = topProperty?.Boolean == true;
         if (topProperty is not null && topProperty.Kind != GodotSceneValueKind.Boolean) supported = false;
@@ -118,7 +118,7 @@ public sealed partial class GodotSceneDocument
             Properties = properties.AsReadOnly(), TransformKind = kind, LocalTransform = matrix, Position = position,
             RotationDegrees = rotation, Scale = scale, HasSupportedTransform = supported, TopLevel = topLevel,
             TransformNotice = notice, Control = control, Mesh = mesh, IsEditable = editable && !duplicate,
-            ReadOnlyReason = duplicate ? "Duplicate property names make this node ambiguous." : null
+            ReadOnlyReason = duplicate ? "Duplicate property names make this entity ambiguous." : null
         };
     }
 

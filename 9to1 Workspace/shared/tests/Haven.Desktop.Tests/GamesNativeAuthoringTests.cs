@@ -213,11 +213,11 @@ public sealed partial class GamesNativeAuthoringTests
         Assert.IsType<Image>(add.Icon);
         Assert.IsType<Image>(branch.Icon);
         Assert.IsType<Image>(Assert.Single(Items(menu), item => (item.Header as string) == "Open script or source").Icon);
-        Assert.IsType<Image>(Assert.Single(Items(menu), item => (item.Header as string) == "Copy node path").Icon);
+        Assert.IsType<Image>(Assert.Single(Items(menu), item => (item.Header as string) == "Copy entity path").Icon);
         // The empty-selection hint is not a command and stays without an icon.
         Assert.Null(Assert.Single(Items(menu), item => (item.Header as string) == "Select an object in the hierarchy").Icon);
         Assert.True(Assert.Single(Items(menu), item => (item.Header as string) == "Open script or source").IsEnabled);
-        Assert.True(Assert.Single(Items(menu), item => (item.Header as string) == "Copy node path").IsEnabled);
+        Assert.True(Assert.Single(Items(menu), item => (item.Header as string) == "Copy entity path").IsEnabled);
         Assert.False(Assert.Single(Items(menu), item => (item.Header as string) == "Select an object in the hierarchy").IsVisible,
             "A selected object still showed the empty-selection hint.");
         foreach (var item in Items(menu).Where(item => item.IsVisible))
@@ -365,12 +365,12 @@ public sealed partial class GamesNativeAuthoringTests
         Assert.Null(Offered("scale-z"));
         var angle = host.Get<TextBlock>("auto-241");
         Assert.Equal("Angle", angle.Text);
-        Assert.True(angle.IsEffectivelyVisible, "A Node2D must label its single rotation field as Angle.");
+        Assert.True(angle.IsEffectivelyVisible, "A 2D entity must label its single rotation field as Angle.");
         Assert.True(angle.Bounds.Width >= angle.DesiredSize.Width && angle.Bounds.Width >= 28,
             $"The Angle label only received {angle.Bounds.Width:0.#} px of the {angle.DesiredSize.Width:0.#} px its own text needs.");
         Assert.True(host.Get<NumericUpDown>("position-x").IsEffectivelyVisible);
         Assert.True(host.Get<NumericUpDown>("scale-y").IsEffectivelyVisible);
-        Assert.Equal("Node2D · Marker", ToolTip.GetTip(host.Get<TextBlock>("entity-role")) as string);
+        Assert.Equal("Entity (2D) · Marker", ToolTip.GetTip(host.Get<TextBlock>("entity-role")) as string);
         Assert.Equal(8m, host.Get<NumericUpDown>("position-x").Value);
         Assert.Equal(6m, host.Get<NumericUpDown>("position-y").Value);
         Assert.Equal(45m, Math.Round(host.Get<NumericUpDown>("rotation-z").Value ?? 0m, 3));

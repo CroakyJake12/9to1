@@ -867,7 +867,7 @@ public sealed class GamesWorkspaceSprintTests
         // The remembered file must not be replaced by the first project file in
         // the grid and details. The saved level is the selected Contents item.
         Assert.Equal("main.tscn", Control<TextBlock>(page, "contents-detail-name").Text);
-        Assert.Equal("res://main.tscn", Control<TextBlock>(page, "contents-detail-path").Text);
+        Assert.Equal("main.tscn", Control<TextBlock>(page, "contents-detail-path").Text);
     }
 
     [AvaloniaFact]

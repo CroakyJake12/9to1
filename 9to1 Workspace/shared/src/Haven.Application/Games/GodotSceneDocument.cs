@@ -139,7 +139,7 @@ public sealed partial class GodotSceneDocument
             throw new InvalidDataException("A fully qualified project identity is required.");
         if (string.IsNullOrWhiteSpace(sceneRelativePath) || GodotDiagnostics.SafeProjectRelativePath(sceneRelativePath) != sceneRelativePath
             || !sceneRelativePath.EndsWith(".tscn", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("Select a project-relative .tscn scene.");
+            throw new InvalidDataException("Select a project-relative scene.");
         if (sourceText.Length > MaximumSourceBytes || sourceText.Contains('\0') || Utf8.GetByteCount(sourceText) > MaximumSourceBytes)
             throw new InvalidDataException("The scene exceeds the bounded UTF-8 source limit or is not text.");
         var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(projectRoot));
