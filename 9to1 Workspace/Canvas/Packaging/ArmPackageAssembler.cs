@@ -36,7 +36,8 @@ public static class ArmPackageAssembler
     public static AssemblyResult Assemble(
         LayoutPlanResult plan,
         string sourceArtifactDir,
-        string targetRoot)
+        string targetRoot,
+        Func<string, ArtifactArchitecture>? architectureResolver = null)
     {
         if (!plan.Success)
         {
@@ -97,7 +98,7 @@ public static class ArmPackageAssembler
                 File.Copy(sourcePath, targetPath, overwrite: true);
             }
 
-            var validation = ArmPackageInventory.Validate(targetRoot);
+            var validation = ArmPackageInventory.Validate(targetRoot, architectureResolver);
             if (!validation.IsValid)
             {
                 CleanupPartial(targetRoot);
