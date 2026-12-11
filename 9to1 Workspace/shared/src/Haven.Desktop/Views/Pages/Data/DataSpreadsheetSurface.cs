@@ -90,6 +90,9 @@ internal sealed partial class DataSpreadsheetSurface : HavenElement, IHavenDrawC
         if (_editing)
         {
             if (input.Key == HavenKey.Enter) { CommitEditing(); MoveActive(input.Shift ? -1 : 1, 0, false); return true; } if (input.Key == HavenKey.Escape) { _editing = false; _editBuffer = string.Empty; Invalidate(); return true; } if (input.Key == HavenKey.Backspace) { if (_editBuffer.Length > 0) _editBuffer = _editBuffer[..^1]; Invalidate(); return true; }
+            // Tab commits the pending edit before moving (previously the buffer
+            // was silently discarded, losing typed cell values).
+            if (input.Key == HavenKey.Tab) { CommitEditing(); MoveActive(0, input.Shift ? -1 : 1, false); return true; }
         }
         if (input.PrimaryModifier && input.Key == HavenKey.A)
         {

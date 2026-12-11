@@ -41,6 +41,106 @@ public sealed class DataAtlasChromeTests
         Assert.Contains(page.SceneRoot.DescendantsAndSelf(), element => element.Name == "Data.Format.Left");
         Assert.Contains(page.SceneRoot.DescendantsAndSelf(), element => element.Name == "Data.Format.FontSize");
         Assert.Contains(page.SceneRoot.DescendantsAndSelf(), element => element.Name == "Data.Workbook.Share");
+
+        // Responsive toolbars wrap to visible lines instead of scrolling off-edge.
+        Assert.Equal(HavenLayout.Wrap, page.Route.WorkbookToolbar.Layout);
+        Assert.Equal(HavenLayout.Wrap, page.Route.MenuBar.Layout);
+    }
+
+    [AvaloniaFact]
+    public async Task Chart_panel_lives_in_the_right_workspace_host_not_the_editor_flow()
+    {
+        var workbook = CreateWorkbook();
+        using var page = CreatePage(workbook, out _);
+        await page.InitializeAsync(TestContext.Current.CancellationToken);
+        Grid(page).SelectRange(0, 0, 2, 0);
+        Activate(page, "Data.Chart.Create");
+        var card = Element<Container>(page, "Data.Chart.Editor");
+        Assert.Equal("Data.Chart.Host", card.Parent?.Name);
+        Assert.Equal(HavenVisibility.Visible, card.GetValue(HavenProperties.Visibility));
+    }
+
+    [AvaloniaFact]
+    public async Task Formula_editor_tab_completion_and_token_chips_select_referenced_ranges()
+    {
+        var workbook = CreateWorkbook();
+        using var page = CreatePage(workbook, out _);
+        await page.InitializeAsync(TestContext.Current.CancellationToken);
+        Grid(page).SelectCell(1, 1);
+        Activate(page, "Data.Toolbar.Functions");
+        var input = Field(page, "Data.FormulaEditor.Input");
+
+        input.Text = "=SU";
+        input.PlaceCaretAtEnd();
+        Assert.True(page.TryCompleteFunctionWithTab());
+        Assert.Equal("=SUM(", input.Text);
+
+        // Already-completed function name passes Tab through to focus movement.
+        Assert.False(page.TryCompleteFunctionWithTab());
+
+        input.Text = "=I";
+        input.PlaceCaretAtEnd();
+        Assert.True(page.TryCompleteFunctionWithTab());
+        Assert.Equal("=I", input.Text);
+        Assert.Contains("IFERROR", Element<HavenText>(page, "Data.FormulaEditor.Help").Content, StringComparison.Ordinal);
+
+        input.Text = "=SUM(A1:A2)+B3";
+        input.PlaceCaretAtEnd();
+        var chip0 = Command(page, "Data.FormulaEditor.Token.0");
+        var chip1 = Command(page, "Data.FormulaEditor.Token.1");
+        Assert.Contains("A1", chip0.Content?.ToString(), StringComparison.Ordinal);
+        Assert.Contains("B3", chip1.Content?.ToString(), StringComparison.Ordinal);
+        PressEnter(chip0);
+        var selection = Grid(page).Selection;
+        Assert.Equal(0, selection.StartRow);
+        Assert.Equal(1, selection.EndRow);
+        Assert.Equal(0, selection.StartColumn);
+        Assert.Equal(0, selection.EndColumn);
+    }
+
+    [AvaloniaFact]
+    public async Task Save_as_managed_copy_writes_destination_file_and_reimports()
+    {
+        var workbook = CreateWorkbook();
+        using var page = CreatePage(workbook, out var repository);
+        await page.InitializeAsync(TestContext.Current.CancellationToken);
+        var destination = Path.Combine(Path.GetTempPath(), $"data-saveas-{Guid.NewGuid():N}", "copy-test.9to1d");
+        try
+        {
+            Assert.True(await page.SaveAsManagedCopyAsync(destination, TestContext.Current.CancellationToken));
+            Assert.True(File.Exists(destination));
+            Assert.Contains("copy-test", await File.ReadAllTextAsync(destination, TestContext.Current.CancellationToken), StringComparison.Ordinal);
+            Assert.Equal(2, (await repository.ListAsync(TestContext.Current.CancellationToken)).Count);
+
+            Assert.True(await page.ImportFromPathAsync(destination, TestContext.Current.CancellationToken));
+            Assert.Equal("copy-test", page.Workbook!.Title);
+            Assert.Equal("2", page.Workbook.Sheets[0].GetCell(0, 0)?.Value);
+        }
+        finally
+        {
+            var directory = Path.GetDirectoryName(destination);
+            if (directory is not null && Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Ai_review_execution_is_refused_when_checkpoint_save_fails()
+    {
+        var workbook = CreateWorkbook();
+        using var page = CreatePage(workbook, out var repository);
+        await page.InitializeAsync(TestContext.Current.CancellationToken);
+        var sheet = workbook.Sheets[0];
+        page.Route.CellValueInput.Text = "99";
+        Assert.True(page.IsDirty);
+
+        Grid(page).SelectCell(2, 0);
+        Activate(page, "Data.Toolbar.ReviewAi");
+        Field(page, "Data.AiReview.ProposedValue").Text = "new";
+        Activate(page, "Data.AiReview.Approve");
+        repository.FailSaves = true;
+        Activate(page, "Data.AiReview.Execute");
+        await WaitUntilAsync(() => Element<HavenText>(page, "Data.AiReview.Status").Content.Contains("checkpoint", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal("old", sheet.GetCell(2, 0)?.Value);
     }
 
     [AvaloniaFact]
@@ -234,6 +334,7 @@ public sealed class DataAtlasChromeTests
         private readonly List<DataWorkbook> _workbooks = [.. workbooks];
         public int SaveCalls { get; private set; }
         public DataWorkbook? LastSaved { get; private set; }
+        public bool FailSaves { get; set; }
         public Task<IReadOnlyList<DataWorkbookSummary>> ListAsync(CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -246,6 +347,7 @@ public sealed class DataAtlasChromeTests
         public Task<DataSaveResult> SaveAsync(DataWorkbook workbook, string reason, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (FailSaves) throw new IOException("Synthetic save failure");
             SaveCalls++;
             workbook.Version++;
             LastSaved = workbook;

@@ -23,7 +23,7 @@ public sealed partial class DataPage
             formatToolbar.Add(RecoveredButton("Data.Format.Bold", "Bold", () => ApplySelectionFormat(DataCellFormatMetadata.FontWeight, "700", "Applied bold formatting.")));
             formatToolbar.Add(RecoveredButton("Data.Format.Italic", "Italic", () => ApplySelectionFormat(DataCellFormatMetadata.Italic, "true", "Applied italic formatting.")));
             formatToolbar.Add(RecoveredButton("Data.Format.Underline", "Underline", () => ApplySelectionFormat(DataCellFormatMetadata.Underline, "true", "Applied underline formatting.")));
-            formatToolbar.Add(RecoveredButton("Data.Format.Fill", "Fill", () => ApplySelectionFormat(DataCellFormatMetadata.Fill, "AccentSoft", "Applied cell fill.")));
+            formatToolbar.Add(RecoveredButton("Data.Format.Fill", "Fill", () => ApplySelectionFormat(DataCellFormatMetadata.Fill, "AccentSubtle", "Applied cell fill.")));
             formatToolbar.Add(RecoveredButton("Data.Format.Border", "Border", () => ApplySelectionFormat(DataCellFormatMetadata.Border, "Accent", "Applied cell border.")));
             formatToolbar.Add(RecoveredButton("Data.Format.Left", "Align left", () => ApplySelectionFormat(DataCellFormatMetadata.HorizontalAlignment, "left", "Left-aligned selected cells.")));
             formatToolbar.Add(RecoveredButton("Data.Format.Center", "Center", () => ApplySelectionFormat(DataCellFormatMetadata.HorizontalAlignment, "center", "Centered selected cells.")));
@@ -117,6 +117,6 @@ public sealed partial class DataPage
         var card = new Container { Name = name, Layout = HavenLayout.Vertical }; card.SetValue(HavenProperties.Background, "SurfaceRaised"); card.SetValue(HavenProperties.BorderColor, "Border"); card.SetValue(HavenProperties.BorderWidth, HavenLength.Px(1)); card.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(14))); card.SetValue(HavenProperties.Padding, HavenThickness.Parse("12px")); card.SetValue(HavenProperties.Gap, HavenLength.Px(8)); return card;
     }
 
-    private static Container RecoveredToolbar(string name) { var toolbar = new Container { Name = name, Layout = HavenLayout.Horizontal }; toolbar.SetValue(HavenProperties.Gap, HavenLength.Px(6)); toolbar.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll); return toolbar; }
+    private static Container RecoveredToolbar(string name) { var toolbar = new Container { Name = name, Layout = HavenLayout.Wrap }; toolbar.SetValue(HavenProperties.Gap, HavenLength.Px(6)); toolbar.SetValue(HavenProperties.Overflow, HavenOverflow.Clip); return toolbar; }
     private static Input RecoveredInput(string name, string accessibleName, string placeholder) { var input = new Input { Name = name, Placeholder = placeholder }; input.Accessibility.AccessibleName = accessibleName; input.SetValue(HavenProperties.MinHeight, HavenLength.Px(38)); return input; }
 }

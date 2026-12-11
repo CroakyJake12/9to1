@@ -53,6 +53,11 @@ internal sealed class DataSpreadsheetChromeController
         fx.SetValue(HavenProperties.Column, 1); fx.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
         fx.SetValue(HavenProperties.Foreground, "TextSecondary"); fx.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 10px")); fx.SetValue(HavenProperties.FontFamily, "Montserrat Italic"); fx.Accessibility.AccessibleName = "Formula";
         _route.CellValueInput.SetValue(HavenProperties.Column, 2); _route.CellFormulaInput.SetValue(HavenProperties.Column, 3);
+        // Percent(100) widths (from NewInput) size these inputs against the
+        // whole bar during grid measurement and push the active-cell label
+        // off the right edge; Auto lets the 1fr/2fr tracks own the sizing.
+        _route.CellValueInput.SetValue(HavenProperties.Width, HavenLength.Auto);
+        _route.CellFormulaInput.SetValue(HavenProperties.Width, HavenLength.Auto);
         _route.SelectedCellText.SetValue(HavenProperties.Column, 4); _route.SelectedCellText.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
         inputs.Add(_nameBox); inputs.Add(fx); inputs.Add(_route.CellValueInput); inputs.Add(_route.CellFormulaInput); inputs.Add(_route.SelectedCellText);
         _formulaBar.Add(inputs); _route.FormulaStatusText.SetValue(HavenProperties.Padding, HavenThickness.Parse("3px 12px")); _formulaBar.Add(_route.FormulaStatusText);
@@ -94,12 +99,27 @@ internal sealed class DataSpreadsheetChromeController
         return range.RowCount == 1 && range.ColumnCount == 1 ? start : $"{start}:{ColumnNameForChrome(range.EndColumn)}{(range.EndRow + 1).ToString(CultureInfo.InvariantCulture)}";
     }
 
+    private bool _refreshingSheetTabs;
+
     private void RefreshSheetTabs()
     {
+        // Add/Remove raise invalidation that can re-enter this refresh through
+        // the Explorer/GridHost invalidated handlers while a rebuild is in
+        // flight; re-adding the retained New-sheet button then threw
+        // "already has a parent" and crashed the host. Guard reentrancy and
+        // detach the retained buttons defensively before re-adding them.
+        if (_refreshingSheetTabs) return;
+        _refreshingSheetTabs = true;
+        try
+        {
         _sheetTabs.Children.ToList().ForEach(child => _sheetTabs.Remove(child)); var workbook = _workbook(); if (workbook is null) return; var selected = Math.Clamp(_selectedSheet(), 0, Math.Max(0, workbook.Sheets.Count - 1));
+        if (_newSheetButton.Parent is not null) _newSheetButton.Parent.Remove(_newSheetButton);
+        if (_selectionSummary.Parent is not null) _selectionSummary.Parent.Remove(_selectionSummary);
         _sheetTabs.Add(_newSheetButton);
         for (var index = 0; index < workbook.Sheets.Count; index++) { var captured = index; var sheet = workbook.Sheets[index]; var button = new HavenButton { Name = $"Data.Sheet.Tab.{sheet.Id:N}", Content = sheet.Name, Variant = index == selected ? ButtonVariant.Primary : ButtonVariant.Tertiary }; button.Accessibility.AccessibleName = $"Sheet {sheet.Name}"; button.SetValue(HavenProperties.MinHeight, HavenLength.Px(32)); button.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(8))); button.Invoked += (_, _) => SelectSheet(captured); _sheetTabs.Add(button); }
         _sheetTabs.Add(_selectionSummary); RefreshSelectionSummary();
+        }
+        finally { _refreshingSheetTabs = false; }
     }
 
     // s5.B.d.i.3: the strip summary is derived from the actual selected cells, never from a copy.

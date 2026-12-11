@@ -26,6 +26,7 @@ public sealed partial class DataPage
     private HavenText? _formulaEditorTarget;
     private Input? _formulaEditorInput;
     private HavenText? _formulaHelpText;
+    private Container? _formulaTokenRow;
     private bool _syncingFormulaEditor;
 
     private Container? _namedRangesCard;
@@ -108,6 +109,7 @@ public sealed partial class DataPage
         [
             new("New workbook", () => _ = RunBusyAsync(() => CreateWorkbookAsync(CancellationToken.None), "create a workbook")),
             new("Save workbook", () => _ = SaveAsync()),
+            new("Save As managed copy (.9to1d)…", () => _ = RunBusyAsync(PickSaveAsAsync, "save a managed workbook copy")),
             new("Import .xlsx…", () => _ = RunBusyAsync(PickImportAsync, "import an XLSX workbook")),
             new("Export .xlsx…", () => _ = RunBusyAsync(PickExportAsync, "export this workbook")),
         ]);
@@ -128,7 +130,7 @@ public sealed partial class DataPage
             new("Bold", () => ApplySelectionFormat(DataCellFormatMetadata.FontWeight, "700", "Applied bold formatting.")),
             new("Italic", () => ApplySelectionFormat(DataCellFormatMetadata.Italic, "true", "Applied italic formatting.")),
             new("Underline", () => ApplySelectionFormat(DataCellFormatMetadata.Underline, "true", "Applied underline formatting.")),
-            new("Cell fill", () => ApplySelectionFormat(DataCellFormatMetadata.Fill, "AccentSoft", "Applied cell fill.")),
+            new("Cell fill", () => ApplySelectionFormat(DataCellFormatMetadata.Fill, "AccentSubtle", "Applied cell fill.")),
             new("Align left", () => ApplySelectionFormat(DataCellFormatMetadata.HorizontalAlignment, "left", "Left-aligned selected cells.")),
             new("Align center", () => ApplySelectionFormat(DataCellFormatMetadata.HorizontalAlignment, "center", "Centered selected cells.")),
             new("Percentage", () => ApplySelectionFormat(DataCellFormatMetadata.NumberFormat, "percent", "Applied percentage number format.")),
@@ -236,33 +238,33 @@ public sealed partial class DataPage
     private void ScrollToFilter()
     {
         var toolbar = _route.Root.DescendantsAndSelf().OfType<Container>().FirstOrDefault(element => element.Name == "Data.Grid.Toolbar");
-        if (toolbar is not null) ScrollEditorTo(toolbar);
+        if (toolbar is not null) ScrollEditorToDeferred(toolbar);
         _route.SetStatus("Filter: type a value in the grid toolbar filter box for the active column, then Apply filter. Underlying cell data is unchanged.");
     }
 
     private void ScrollToSql()
     {
-        ScrollEditorTo(_route.SqlInput);
+        ScrollEditorToDeferred(_route.SqlInput);
         _route.SetStatus("SQL: sheets are exposed as read-only tables with columns A, B, C… and a _row column. Run a SELECT to preview; writes are refused.");
     }
 
     private void ScrollToNamedRanges()
     {
-        if (_namedRangesCard is not null) ScrollEditorTo(_namedRangesCard);
+        if (_namedRangesCard is not null) ScrollEditorToDeferred(_namedRangesCard);
     }
+
+    // Scroll after the next layout pass: a just-shown card still has collapsed
+    // bounds at synchronous call time, and scrolling on those stale bounds
+    // previously jumped to the very bottom (MaxScrollY fallback).
+    private void ScrollEditorToDeferred(HavenElement element) =>
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => ScrollEditorTo(element));
 
     private void ScrollEditorTo(HavenElement element)
     {
         var editor = _route.Editor;
-        if (element.Bounds.Height > 0 && editor.Bounds.Height > 0)
-        {
-            var contentY = element.Bounds.Y - editor.Bounds.Y + editor.ScrollY - 12;
-            editor.ScrollY = Math.Clamp(contentY, 0, editor.MaxScrollY);
-        }
-        else
-        {
-            editor.ScrollY = editor.MaxScrollY;
-        }
+        if (element.Bounds.Height <= 0 || editor.Bounds.Height <= 0) return;
+        var contentY = element.Bounds.Y - editor.Bounds.Y + editor.ScrollY - 12;
+        editor.ScrollY = Math.Clamp(contentY, 0, editor.MaxScrollY);
     }
 
     // ---- s5.B.d.ii formula-expression editor ---------------------------------
@@ -306,6 +308,12 @@ public sealed partial class DataPage
         _formulaHelpText = new HavenText("") { Name = "Data.FormulaEditor.Help", Level = TextLevel.Caption };
         _formulaHelpText.Accessibility.AccessibleName = "Function help for the active expression";
         _formulaEditorCard.Add(_formulaHelpText);
+
+        // Referenced ranges as coloured token chips (s5.B.d.ii.1): same palette
+        // cycle per token position; activating a chip selects that range.
+        _formulaTokenRow = RecoveredToolbar("Data.FormulaEditor.Tokens");
+        _formulaTokenRow.Accessibility.AccessibleName = "Referenced ranges in the active expression";
+        _formulaEditorCard.Add(_formulaTokenRow);
 
         InsertEditorChildAfter("Data.Grid.FormulaBar", _formulaEditorCard);
     }
@@ -361,7 +369,7 @@ public sealed partial class DataPage
     private void ShowFormulaEditorCard()
     {
         _formulaEditorCard?.SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
-        if (_formulaEditorCard is not null) ScrollEditorTo(_formulaEditorCard);
+        if (_formulaEditorCard is not null) ScrollEditorToDeferred(_formulaEditorCard);
     }
 
     private void HideFormulaEditor() => _formulaEditorCard?.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
@@ -388,11 +396,14 @@ public sealed partial class DataPage
         catch (Exception ex) { _route.SetStatus("Couldn’t insert the function: " + ex.Message); }
     }
 
+    private static readonly string[] FormulaTokenColours = ["Accent", "AccentSecondary", "Warning", "Danger", "TextSecondary"];
+
     private void RefreshFormulaHelp(string text)
     {
         if (_formulaHelpText is null) return;
         var function = DetectFunctionAtCaret(text);
         var tokens = CurrentSheet is null ? [] : DataFormulaReferenceUtility.ExtractReferenceTokens(text, CurrentSheet.Name);
+        RebuildFormulaTokenChips(tokens);
         var references = tokens.Count == 0 ? string.Empty : $"  References: {string.Join(", ", tokens.Select(token => token.Text))}.";
         if (function is null)
         {
@@ -403,6 +414,99 @@ public sealed partial class DataPage
             ? help
             : ($"arguments for {function}", $"Calculated by the workbook formula engine.{references}");
         _formulaHelpText.Content = $"{function.ToUpperInvariant()}  ·  Tab to complete — or use Insert {function.ToUpperInvariant()}\n{signature}\n{description}{references}";
+    }
+
+    private void RebuildFormulaTokenChips(IReadOnlyList<DataFormulaReferenceToken> tokens)
+    {
+        if (_formulaTokenRow is null) return;
+        _formulaTokenRow.Children.ToList().ForEach(child => _formulaTokenRow.Remove(child));
+        for (var i = 0; i < tokens.Count; i++)
+        {
+            var token = tokens[i];
+            var chip = AtlasButton($"Data.FormulaEditor.Token.{i}", token.Text, () => NavigateToToken(token));
+            chip.SetValue(HavenProperties.Foreground, FormulaTokenColours[i % FormulaTokenColours.Length]);
+            _formulaTokenRow.Add(chip);
+        }
+    }
+
+    private void NavigateToToken(DataFormulaReferenceToken token)
+    {
+        if (Workbook is null || CurrentSheet is null) return;
+        if (!string.IsNullOrWhiteSpace(token.SheetName) && !token.SheetName.Equals(CurrentSheet.Name, StringComparison.OrdinalIgnoreCase))
+        {
+            var index = Workbook.Sheets.FindIndex(sheet => sheet.Name.Equals(token.SheetName, StringComparison.OrdinalIgnoreCase));
+            if (index < 0)
+            {
+                _route.SetStatus($"Referenced sheet ‘{token.SheetName}’ is not in this workbook.");
+                return;
+            }
+            OnSheetSelected(index);
+        }
+        var surface = SpreadsheetSurface();
+        if (surface is null) return;
+        surface.SelectRange(token.Range.StartRow, token.Range.StartColumn, token.Range.EndRow, token.Range.EndColumn);
+        _route.SetStatus($"Selected referenced range {token.Text} from the active expression.");
+    }
+
+    /// <summary>
+    /// Tab completion for the expression editor (s5.B.d.ii.1). The Haven input
+    /// router moves focus on Tab before any Input handling, so DataPage
+    /// intercepts Tab in the Avalonia tunnel phase while the editor is open:
+    /// a completable function word at the caret is completed (and the key
+    /// handled); otherwise Tab keeps its normal focus behaviour.
+    /// </summary>
+    internal bool TryCompleteFunctionWithTab()
+    {
+        if (_cellEditSession?.IsEditing != true || _formulaEditorInput is null ||
+            _formulaEditorCard?.GetValue(HavenProperties.Visibility) != HavenVisibility.Visible)
+            return false;
+        var input = _formulaEditorInput;
+        var text = input.Text;
+        var caret = Math.Clamp(input.CaretIndex, 0, text.Length);
+        var start = caret;
+        while (start > 0 && (char.IsLetterOrDigit(text[start - 1]) || text[start - 1] is '.' or '_')) start--;
+        if (start == caret) return false;
+        var word = text[start..caret];
+        if (!char.IsLetter(word[0])) return false;
+        if (caret < text.Length && text[caret] == '(') return false;
+        var candidates = FunctionHelp.Keys
+            .Where(key => key.StartsWith(word, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(key => key.Length).ThenBy(key => key, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        if (candidates.Length == 0) return false;
+        string replacement;
+        if (candidates.Length == 1)
+        {
+            replacement = candidates[0].ToUpperInvariant() + "(";
+        }
+        else
+        {
+            var common = candidates[0];
+            foreach (var candidate in candidates.Skip(1))
+            {
+                var length = 0;
+                while (length < common.Length && length < candidate.Length &&
+                       char.ToUpperInvariant(common[length]) == char.ToUpperInvariant(candidate[length])) length++;
+                common = common[..length];
+            }
+            if (common.Length <= word.Length)
+            {
+                if (_formulaHelpText is not null)
+                    _formulaHelpText.Content = $"Tab to complete {word} — candidates: {string.Join(", ", candidates.Select(candidate => candidate.ToUpperInvariant()))}. Keep typing to narrow, or use an Insert button.";
+                _route.SetStatus($"Multiple functions start with ‘{word}’: {string.Join(", ", candidates.Select(candidate => candidate.ToUpperInvariant()))}. Keep typing to narrow the completion.");
+                return true;
+            }
+            replacement = common.ToUpperInvariant();
+        }
+        var updated = text[..start] + replacement + text[caret..];
+        _cellEditSession.UpdatePendingText(updated);
+        _syncingFormulaEditor = true;
+        try { input.Text = updated; }
+        finally { _syncingFormulaEditor = false; }
+        var newCaret = start + replacement.Length;
+        input.SetSelection(newCaret, newCaret);
+        RefreshFormulaHelp(updated);
+        return true;
     }
 
     private static string? DetectFunctionAtCaret(string text)
@@ -718,7 +822,7 @@ public sealed partial class DataPage
     private void ShowAiReviewCard()
     {
         _aiReviewCard?.SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
-        if (_aiReviewCard is not null) ScrollEditorTo(_aiReviewCard);
+        if (_aiReviewCard is not null) ScrollEditorToDeferred(_aiReviewCard);
     }
 
     private void HideAiReview() => _aiReviewCard?.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
@@ -753,7 +857,7 @@ public sealed partial class DataPage
         if (_aiReviewScope is not null)
             _aiReviewScope.Content = $"Scope checked — {_aiReview.ScopeSummary} Linked views refresh after execution.";
         if (_aiReviewRecovery is not null)
-            _aiReviewRecovery.Content = $"Recovery — {_aiReview.RecoverySummary}";
+            _aiReviewRecovery.Content = $"Recovery — {_aiReview.RecoverySummary} Before executing, Data writes a checkpoint revision when there are unsaved changes; execution is refused if that checkpoint cannot be written.";
         if (_aiReviewStatus is not null)
             _aiReviewStatus.Content = _aiReview.CanApprove
                 ? "Not executed — proposed change only."
@@ -786,9 +890,22 @@ public sealed partial class DataPage
         _route.SetStatus($"Approved the AI edit for {target.SheetName}!{target.Address}. It has not executed yet.");
     }
 
-    private void ExecuteAiReview()
+    private async void ExecuteAiReview()
     {
         if (_aiReview is not { Status: DataMutationReviewStatus.Approved } review || Workbook is null || CurrentSheet is null || _aiReviewTargetCell is not { } target) return;
+        // Backup gate for the local-workbook route (s5.B.d.iv.2): execution
+        // requires a recoverable checkpoint. Unsaved changes are saved first
+        // (the repository retains the previous revision); if that checkpoint
+        // cannot be written, execution is refused and nothing changes. The
+        // runtime-level live-database gate (DataMutationReview.CanApprove)
+        // remains the authority for any future live connection.
+        if (_dirty && !await SaveAsync("Checkpoint before AI edit execution"))
+        {
+            if (_aiReviewStatus is not null)
+                _aiReviewStatus.Content = "Execution blocked: the before-change checkpoint could not be saved, so the approved change was not applied. Retry after saving finishes.";
+            _route.SetStatus("AI edit execution blocked: checkpoint save failed. No data changed; the approved change remains unexecuted.");
+            return;
+        }
         CaptureSpreadsheetUndo();
         var ok = review.Execute(Workbook, _formulaEngine);
         _aiReviewExecuteButton?.SetValue(HavenProperties.Enabled, false);

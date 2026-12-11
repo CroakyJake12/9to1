@@ -7,7 +7,7 @@ namespace Haven.Desktop.Views.Pages.Data;
 
 internal sealed class DataChartSurface : HavenElement, IHavenDrawCommandSource
 {
-    private static readonly string[] Tokens = ["Accent", "Success", "Warning", "Danger", "TextSecondary"];
+    private static readonly string[] Tokens = ["Accent", "AccentSecondary", "Warning", "Danger", "TextSecondary"];
     private DataSheet _sheet;
     private DataChartDefinition _chart;
 

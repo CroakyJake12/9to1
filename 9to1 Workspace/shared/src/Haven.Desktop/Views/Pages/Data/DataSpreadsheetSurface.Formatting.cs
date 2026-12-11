@@ -9,8 +9,9 @@ internal sealed partial class DataSpreadsheetSurface
     private void DrawFormattedCell(HavenDrawingContext context, DataCell? cell, HavenRect rect, string rawValue, bool selected, bool active, double opacity)
     {
         var fill = CellMetadata(cell, DataCellFormatMetadata.Fill);
+        if (fill == "AccentSoft") fill = "AccentSubtle"; // token used by earlier builds; resolver only maps AccentSubtle
         if (!string.IsNullOrWhiteSpace(fill)) context.Add(new HavenFillRoundedRectCommand(rect, new HavenTokenBrush(fill), 0, opacity * .72));
-        if (selected) context.Add(new HavenFillRoundedRectCommand(rect, new HavenTokenBrush(active ? "Surface" : "AccentSoft"), 0, opacity));
+        if (selected) context.Add(new HavenFillRoundedRectCommand(rect, new HavenTokenBrush(active ? "Surface" : "AccentSubtle"), 0, opacity));
 
         var border = CellMetadata(cell, DataCellFormatMetadata.Border);
         if (active) border = "Accent";

@@ -65,12 +65,12 @@ internal sealed class DataHavenScene : IDisposable
         // Menu buttons are populated by DataPage (they dispatch real workbook
         // operations through PopupMenu); the strip itself lives here so its
         // row/visibility participates in the same landing-state handling.
-        MenuBar = new Container { Name = "Data.Workbook.MenuBar", Layout = HavenLayout.Horizontal };
+        MenuBar = new Container { Name = "Data.Workbook.MenuBar", Layout = HavenLayout.Wrap };
         MenuBar.SetValue(HavenProperties.Row, 1);
         MenuBar.SetValue(HavenProperties.Gap, HavenLength.Px(2));
         MenuBar.SetValue(HavenProperties.Padding, HavenThickness.Parse("2px 22px"));
         MenuBar.SetValue(HavenProperties.MinHeight, HavenLength.Px(36));
-        MenuBar.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll);
+        MenuBar.SetValue(HavenProperties.Overflow, HavenOverflow.Clip);
         MenuBar.Accessibility.AccessibleName = "Workbook menus";
         Root.Add(MenuBar);
 
@@ -87,10 +87,18 @@ internal sealed class DataHavenScene : IDisposable
         WorkbookToolbar.Add(SaveButton); WorkbookToolbar.Add(ImportButton); WorkbookToolbar.Add(ExportButton);
         Root.Add(WorkbookToolbar);
 
-        Workspace = new Container { Name = "Data.Workspace", Layout = HavenLayout.Grid, Columns = "1fr", Rows = "1fr" };
+        // Editor column + right chart-panel column (s5.B.d.iii.1: the Insert
+        // chart panel sits at the right while the workbook stays visible).
+        // The Auto column collapses when the chart card is hidden.
+        Workspace = new Container { Name = "Data.Workspace", Layout = HavenLayout.Grid, Columns = "1fr Auto", Rows = "1fr" };
         Workspace.SetValue(HavenProperties.Row, 3);
         Workspace.SetValue(HavenProperties.Gap, HavenLength.Px(0));
         Workspace.SetValue(HavenProperties.Overflow, HavenOverflow.Clip);
+        ChartHost = new Container { Name = "Data.Chart.Host", Layout = HavenLayout.Vertical };
+        ChartHost.SetValue(HavenProperties.Column, 1);
+        ChartHost.SetValue(HavenProperties.Row, 0);
+        ChartHost.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll);
+        Workspace.Add(ChartHost);
 
         Explorer = NewCard("Data.Explorer");
         // Atlas places the spreadsheet across the editor; keep the existing schema explorer below the sheet.
@@ -182,7 +190,7 @@ internal sealed class DataHavenScene : IDisposable
     public event Action<string>? WorkbookTitleChanged; public event Action<string>? SheetNameChanged; public event Action<string>? CellValueChanged; public event Action<string>? CellFormulaChanged;
     public event Action<string>? QueryNameChanged; public event Action<string>? SqlChanged; public event Action<string>? VisualSourceChanged; public event Action<string>? VisualColumnsChanged; public event Action<string>? VisualFilterChanged; public event Action<string>? VisualGroupChanged; public event Action<string>? VisualOrderChanged; public event Action<string>? VisualLimitChanged;
 
-    public Page Root { get; } public Container Header { get; } public Container MenuBar { get; } public Container WorkbookToolbar { get; } public Container Workspace { get; } public Container Explorer { get; } public Container Editor { get; }
+    public Page Root { get; } public Container Header { get; } public Container MenuBar { get; } public Container WorkbookToolbar { get; } public Container Workspace { get; } public Container ChartHost { get; } public Container Explorer { get; } public Container Editor { get; }
     public HavenButton ShareButton { get; }
     public Container Landing { get; } public HavenButton LandingNewWorkbookButton { get; } public HavenButton LandingImportButton { get; }
     public Input WorkbookTitleInput { get; } public HavenText PositionText { get; } public HavenText StatusText { get; } public HavenText SavingStateText { get; }
@@ -433,7 +441,10 @@ internal sealed class DataHavenScene : IDisposable
     private void Emit(Input input, ref string cache, Action<string>? callback) { if (_suppressChanges || input.Text == cache) return; cache = input.Text; callback?.Invoke(cache); }
 
     private static Container NewCard(string name) { var card = new Container { Name = name, Layout = HavenLayout.Vertical }; card.SetValue(HavenProperties.Background, "SurfaceRaised"); card.SetValue(HavenProperties.BorderColor, "Border"); card.SetValue(HavenProperties.BorderWidth, HavenLength.Px(1)); card.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(8))); card.SetValue(HavenProperties.Padding, HavenThickness.Parse("14px")); card.SetValue(HavenProperties.Gap, HavenLength.Px(8)); return card; }
-    private static Container NewToolbar(string name, int row) { var toolbar = new Container { Name = name, Layout = HavenLayout.Horizontal }; toolbar.SetValue(HavenProperties.Row, row); toolbar.SetValue(HavenProperties.Gap, HavenLength.Px(8)); toolbar.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll); return toolbar; }
+    // Wrap (not horizontal scroll) so excess toolbar groups wrap to a second
+    // visible line instead of being clipped off the right edge (s5.B.d.i.1
+    // responsive requirement; handbook principle 20).
+    private static Container NewToolbar(string name, int row) { var toolbar = new Container { Name = name, Layout = HavenLayout.Wrap }; toolbar.SetValue(HavenProperties.Row, row); toolbar.SetValue(HavenProperties.Gap, HavenLength.Px(8)); toolbar.SetValue(HavenProperties.Overflow, HavenOverflow.Clip); return toolbar; }
     private static HavenButton NewButton(string name, string label) { var button = new HavenButton { Name = name, Content = string.IsNullOrEmpty(label) ? " " : label, Variant = ButtonVariant.Tertiary }; button.Accessibility.AccessibleName = string.IsNullOrEmpty(label) ? name : label; button.SetValue(HavenProperties.MinHeight, HavenLength.Px(32)); return button; }
     private static Input NewInput(string name, string accessibleName, string placeholder) { var input = new Input { Name = name, Placeholder = placeholder }; input.Accessibility.AccessibleName = accessibleName; input.SetValue(HavenProperties.Width, HavenLength.Percent(100)); return input; }
     private static HavenText Caption(string text) { var label = new HavenText(text) { Level = TextLevel.Caption }; label.SetValue(HavenProperties.Foreground, "TextSecondary"); return label; }
