@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless.XUnit;
 using Avalonia.VisualTree;
 using CakeOS.Cui.Runtime;
@@ -82,6 +83,94 @@ public sealed class GamesWorkspaceTests
             await reopened.ActAsync("open-file");
             Assert.Contains("student-authored edit", reopened.GetVisualDescendants().OfType<TextBox>().Single(c => c.Name == "games-source").Text);
             Assert.Single(Directory.GetFiles(paths.DataDirectory, "workspace-*.json", SearchOption.AllDirectories));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [AvaloniaFact(SkipUnless = nameof(IsLinux), Skip = "Fake .NET engine shell fixture; Linux only.")]
+    public async Task Invalid_csharp_then_correction_then_play_builds_without_stale_scene_reload()
+    {
+        // NEA-readiness path (V8 parity P1): New Game project with C# attached ->
+        // Play with invalid C# must fail at build with a located diagnostic and
+        // never start the engine; after correction the ordinary Play must work
+        // from the corrected file without reloading/discarding the scene draft,
+        // and a saved Play must rebuild successfully.
+        var token = TestContext.Current.CancellationToken;
+        var dotnet = GamesCsharpBuildRunner.FindDotNet();
+        var tfm = dotnet is null ? null : GamesCsharpBuildRunner.FindTargetFramework(dotnet);
+        if (tfm is null) return; // No local SDK in this environment: nothing to build with.
+        var root = Path.Combine(Path.GetTempPath(), "9to1-games-csharp-recovery-" + Guid.NewGuid().ToString("N"));
+        var project = Path.Combine(root, "project"); Directory.CreateDirectory(project);
+        var engineDir = Path.Combine(root, "engine"); Directory.CreateDirectory(engineDir);
+        var engineLog = Path.Combine(root, "engine.log");
+        var fakeEngine = Path.Combine(engineDir, "godot");
+        File.WriteAllText(fakeEngine,
+            "#!/bin/sh\necho \"$@\" >> " + engineLog + "\nif [ \"$1\" = \"--version\" ]; then echo \"4.3.stable.mono\"; fi\nexit 0\n");
+        if (OperatingSystem.IsLinux()) File.SetUnixFileMode(fakeEngine, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var managedApi = Path.Combine(engineDir, "GodotSharp", "Api", "Debug");
+        Directory.CreateDirectory(managedApi);
+        File.WriteAllText(Path.Combine(managedApi, "GodotSharp.dll"), "");
+        const string sceneText = "[gd_scene format=3]\n\n[node name=\"World\" type=\"Node2D\"]\n";
+        File.WriteAllText(Path.Combine(project, "project.godot"),
+            "config_version=5\n[application]\nconfig/name=\"Recovery sample\"\nrun/main_scene=\"res://main.tscn\"\n");
+        File.WriteAllText(Path.Combine(project, "main.tscn"), sceneText);
+        File.WriteAllText(Path.Combine(project, "Player.cs"), "public class Player { public void Broken( { } }\n");
+        File.WriteAllText(Path.Combine(project, "Game.csproj"),
+            "<Project Sdk=\"Microsoft.NET.Sdk\">\n<PropertyGroup>\n<TargetFramework>" + tfm + "</TargetFramework>\n" +
+            "<ImplicitUsings>disable</ImplicitUsings><Nullable>disable</Nullable>\n</PropertyGroup>\n</Project>\n");
+        var paths = new Paths(Path.Combine(root, "prefs"));
+        var profileHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("test"))).ToLowerInvariant();
+        var prefsDir = Path.Combine(paths.DataDirectory, "Games"); Directory.CreateDirectory(prefsDir);
+        File.WriteAllText(Path.Combine(prefsDir, "workspace-" + profileHash + ".json"),
+            JsonSerializer.Serialize(new { Schema = 1, Executable = fakeEngine, SelectedRoot = project }));
+        try
+        {
+            using var page = new GamesWorkspacePage(paths, "test", _ => Task.CompletedTask, token);
+            using var mounted = new MountedPage(page);
+            TextBox Source() => page.GetVisualDescendants().OfType<TextBox>().Single(c => c.Name == "games-source");
+            TextBlock Status() => page.GetVisualDescendants().OfType<TextBlock>().Single(c => c.Name == "games-status");
+            TextBox Output() => page.GetVisualDescendants().OfType<TextBox>().Single(c => c.Name == "games-output");
+            await page.InitializeAsync(token);
+            await page.OpenProjectAsync(project, token);
+            var files = page.GetVisualDescendants().OfType<SelectingItemsControl>().Single(c => c.Name == "games-files");
+            files.SelectedItem = files.Items.Cast<object>().Single(item =>
+                item.ToString()!.EndsWith(" · main.tscn", StringComparison.Ordinal));
+            await page.ActAsync("open-file"); mounted.UpdateLayout();
+            Assert.Equal(sceneText, Source().Text);
+
+            // 1. Ordinary Play (run-engine) with invalid C#: build fails, located
+            //    diagnostic is presented, and the engine is never started.
+            await page.ActAsync("run-engine"); mounted.UpdateLayout();
+            Assert.Contains("C# build failed", Status().Text);
+            Assert.Contains("CS1026", Output().Text);
+            Assert.Contains("Player.cs", Output().Text);
+            Assert.False(File.Exists(engineLog), "Engine must not start against a failed C# build.");
+
+            // 2. Correct the C# on disk (as a Build-document fix would), return to
+            //    the development view (the source editor unmounts in preview), then
+            //    make a valid unsaved scene-draft edit.
+            File.WriteAllText(Path.Combine(project, "Player.cs"), "public class Player { public void Ready() { } }\n");
+            await page.ActAsync("stop-preview"); await page.ActAsync("development"); mounted.UpdateLayout();
+            Source().Text = sceneText.Replace("World", "WorldDraft");
+            Assert.True(page.HasDirtySource);
+
+            // 3. Ordinary Play (preview) after correction: opens the preview from
+            //    the current draft. Returning must show the same draft text: a
+            //    stale reload from disk would revert it to the saved scene.
+            await page.ActAsync("play"); mounted.UpdateLayout();
+            Assert.Contains("Scene preview opened paused", Status().Text);
+            await page.ActAsync("stop-preview"); await page.ActAsync("development"); mounted.UpdateLayout();
+            Assert.Equal(sceneText.Replace("World", "WorldDraft"), Source().Text);
+            Assert.True(page.HasDirtySource);
+
+            // 4. Save the draft, then Play again: the corrected C# rebuilds
+            //    successfully (no stale assembly / stale scene refusal).
+            await page.ActAsync("save");
+            Assert.False(page.HasDirtySource);
+            await page.ActAsync("run-engine"); mounted.UpdateLayout();
+            Assert.DoesNotContain("C# build failed", Status().Text);
+            Assert.Contains("Build succeeded", Output().Text);
+            Assert.Equal(sceneText.Replace("World", "WorldDraft"), File.ReadAllText(Path.Combine(project, "main.tscn")));
         }
         finally { Directory.Delete(root, true); }
     }

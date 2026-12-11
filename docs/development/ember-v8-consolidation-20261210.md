@@ -563,3 +563,21 @@ selection-revert fix since the Gemini base):
   in-task navigation entry from SpaceTaskWidgetPage; real dispatch wiring
   for stop/retry/open/download/export actions (no dispatcher supplied by
   host restore path; actions stay disabled rather than fake).
+
+## Games invalid-C# recovery regression (2026-12-11, worker1 V8 parity P1)
+
+New mounted test `GamesWorkspaceTests.Invalid_csharp_then_correction_then_play_builds_without_stale_scene_reload`
+(disposable project + fake .NET Godot engine fixture, Linux): Play with
+invalid C# fails at build with located CS1026 diagnostic and the engine is
+never started; after on-disk correction, ordinary Play (preview) opens from
+the current scene draft and returning shows the identical draft (no stale
+reload/discarding); save + Play again rebuilds successfully ("Build
+succeeded", no stale assembly refusal) and the saved scene matches the draft.
+Finding: product code already behaved correctly on this path
+(PrepareCsharpGameplayAsync rebuilds every Play; StartScenePreviewAsync
+derives the preview document from the current editor draft) — the gap was
+missing regression coverage, now locked. Guarded: new test PASS 1/1 (11s);
+GamesWorkspaceTests class PASS 14/14. NOT VERIFIED: real Godot .NET engine
+run in the embedded viewport on this host (fake fixture only proves the
+Games-side build/gating path; embedded-host launch in headless test ends
+after successful build presentation).
