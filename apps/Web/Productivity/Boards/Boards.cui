@@ -394,6 +394,7 @@
                       <Container Type="Wrap" CellGap="6">
                         <Button content="Save" action="Save" Interactive="{Binding CanSave}" />
                         <Button content="Save a copy" action="SaveAsCopy" Interactive="{Binding CanSaveAsCopy}" />
+                        <Button content="Save as…" action="SaveAs" Interactive="{Binding CanSaveAs}" />
                         <Button content="Version history" action="ToggleHistory" />
                       </Container>
                       <Button content="Board Expert" action="ToggleBoardExpert" horizontal-content-alignment="Left" />

@@ -170,7 +170,10 @@ public sealed partial class BoardsBrowserCore : ICuiWritableBindingContext, ICui
     /// <summary>s8.B.a.i.5 Save a copy: an independent new board at a new
     /// identity carrying the current (saved-first) content; the current
     /// board, its dirty state and selection are preserved.</summary>
-    public Task<HomeCoreOperationResult<Guid>> SaveAsCopyAsync(CancellationToken token = default) => Operate(async ct =>
+    public Task<HomeCoreOperationResult<Guid>> SaveAsCopyAsync(CancellationToken token = default) =>
+        Operate(SaveAsCopyCore, token);
+
+    private async Task<HomeCoreOperationResult<Guid>> SaveAsCopyCore(CancellationToken ct)
     {
         if (_presentationPending) return Failure<Guid>("PresentationNotAdmitted", "This prepared view is not active.");
         if (_pending is not null) return Failure<Guid>("CommitOutcomeUnknown", "Save may already be committed; inspect saved state before copying.");
@@ -187,7 +190,33 @@ public sealed partial class BoardsBrowserCore : ICuiWritableBindingContext, ICui
         copy.Version = receipt.Version;
         Status = $"Saved a copy · {copy.Title} · the current board is unchanged";
         return Success(copy.Id);
+    }
+    /// <summary>s8.B.a.i.5 Save as: writes an independent copy at a new
+    /// identity and switches the working board to it (the former board
+    /// remains saved under its own identity).</summary>
+    public Task<HomeCoreOperationResult<Guid>> SaveAsAsync(CancellationToken token = default) => Operate(async ct =>
+    {
+        var copy = await SaveAsCopyCore(token).ConfigureAwait(false);
+        if (!copy.Succeeded) return copy;
+        var loaded = await _boards.OpenNotebookAsync(copy.Value, ct);
+        if (loaded is null || loaded.Id != copy.Value)
+            return Failure<Guid>("NotFound", "The saved-as board could not be reopened.");
+        Attach(loaded, IsReadOnly);
+        Status = $"Saved as \u00b7 {loaded.Title}";
+        return Success(loaded.Id);
     }, token);
+
+    /// <summary>Host-timer seam: flushes pending edits when dirty. A clean
+    /// or unavailable board is a no-op success; an uncertain commit is
+    /// never retried automatically (Inspect first).</summary>
+    public Task<HomeCoreOperationResult<bool>> AutosaveAsync(CancellationToken token = default) => Operate(async ct =>
+    {
+        if (_presentationPending || _document is null || IsHistoryPreview) return Success(true);
+        if (_pending is not null) return Failure<bool>("CommitOutcomeUnknown", "Autosave skipped: inspect saved state before retrying.");
+        if (IsReadOnly || !IsDirty) return Success(true);
+        return await SaveCore(ct).ConfigureAwait(false);
+    }, token);
+
     private async Task<HomeCoreOperationResult<bool>> SaveCore(CancellationToken ct)
     {
         if (_presentationPending) return Failure<bool>("PresentationNotAdmitted", "This prepared view is not active.");
@@ -287,13 +316,13 @@ public sealed partial class BoardsBrowserCore : ICuiWritableBindingContext, ICui
             "Notebooks" => _notebooks.Where(summary => string.IsNullOrWhiteSpace(_boardSearch) || summary.Title.Contains(_boardSearch, StringComparison.OrdinalIgnoreCase)).Select(summary => new BoardsNotebookRow(summary)).ToArray(),
             "HasUnknownCommitOutcome" => HasUnknownCommitOutcome,
             "CanCreate" => IsActionAvailable("Create") == true, "CanOpen" => IsActionAvailable("Open") == true,
-            "CanSave" => IsActionAvailable("Save") == true, "CanSaveAsCopy" => IsActionAvailable("SaveAsCopy") == true, "CanClose" => IsActionAvailable("Close") == true,
+            "CanSave" => IsActionAvailable("Save") == true, "CanSaveAsCopy" => IsActionAvailable("SaveAsCopy") == true, "CanSaveAs" => IsActionAvailable("SaveAs") == true, "CanClose" => IsActionAvailable("Close") == true,
             "CanInspect" => IsActionAvailable("Inspect") == true,
             "CanBold" => IsActionAvailable("Bold") == true, "CanUndo" => IsActionAvailable("Undo") == true,
             "CanRedo" => IsActionAvailable("Redo") == true,
             _ => null
         };
-        return path is "Title" or "Status" or "Notebooks" or "HasUnknownCommitOutcome" or "CanCreate" or "CanOpen" or "CanSave" or "CanSaveAsCopy" or "CanClose" or "CanInspect" or "CanBold" or "CanUndo" or "CanRedo";
+        return path is "Title" or "Status" or "Notebooks" or "HasUnknownCommitOutcome" or "CanCreate" or "CanOpen" or "CanSave" or "CanSaveAsCopy" or "CanSaveAs" or "CanClose" or "CanInspect" or "CanBold" or "CanUndo" or "CanRedo";
     }
     public bool? IsActionAvailable(string command) => !_disposed && !_presentationPending && !IsBusy &&
         (_pending is null || command is "Inspect" or "Refresh") &&
@@ -301,6 +330,7 @@ public sealed partial class BoardsBrowserCore : ICuiWritableBindingContext, ICui
         {
             "Create" or "Open" or "Refresh" => true, "Save" => _document is not null && !IsReadOnly,
             "SaveAsCopy" => _document is not null && !IsHistoryPreview,
+            "SaveAs" => _document is not null && !IsHistoryPreview,
             "Close" => _document is not null, "Inspect" => _pending is not null,
             "Bold" => RichEditingPermitted, "Undo" => RichEditingPermitted && _richEditor?.CanUndo == true,
             "Redo" => RichEditingPermitted && _richEditor?.CanRedo == true,
@@ -324,6 +354,7 @@ public sealed partial class BoardsBrowserCore : ICuiWritableBindingContext, ICui
                 if ((await OpenAsync(row.Summary.Id, token: cancellationToken)).Succeeded) { _showPicker = false; Notify(); } break;
             case "Save": await SaveAsync(cancellationToken); break;
             case "SaveAsCopy": await SaveAsCopyAsync(cancellationToken); Notify(); break;
+            case "SaveAs": await SaveAsAsync(cancellationToken); Notify(); break;
             case "Bold": await BoldRichSelectionAsync(cancellationToken); break;
             case "Undo": await UndoRichTextAsync(cancellationToken); break;
             case "Redo": await RedoRichTextAsync(cancellationToken); break;

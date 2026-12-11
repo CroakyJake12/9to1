@@ -97,6 +97,13 @@ internal static class BoardsWorkspaceRegression
         Check(reopened.TryGetValue("PageRows", out var pageRowsObj) && pageRowsObj is BoardsPageRow[] searchedRows
             && searchedRows.Length == 1 && searchedRows[0].Title == "Renamed page", "Search pages filters tree rows by title");
         Check(reopened.TrySetValue("PageSearch", string.Empty), "Clearing page search restores the tree");
+        var beforeSaveAs = reopened.GetDocumentSnapshot()!.Id;
+        var savedAs = await reopened.SaveAsAsync();
+        Check(savedAs.Succeeded && savedAs.Value != beforeSaveAs && reopened.GetDocumentSnapshot()!.Id == savedAs.Value,
+            "Save as switches to the new independent board identity");
+        Check((await reopened.ListAsync()).Any(summary => summary.Id == beforeSaveAs), "Save as preserves the former board under its own identity");
+        var autosaved = await reopened.AutosaveAsync();
+        Check(autosaved.Succeeded && !reopened.IsDirty, "Autosave on a clean board is a no-op success");
         await reopened.CloseAsync(); await reopened.DisposeAsync();
 
         var emptyScope = NotesDocument.Create();
