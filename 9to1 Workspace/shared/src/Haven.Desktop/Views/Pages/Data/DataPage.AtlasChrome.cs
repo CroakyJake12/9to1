@@ -857,6 +857,8 @@ public sealed partial class DataPage
             target.SheetId, target.SheetName, target.Row, target.Column, target.Address,
             cell?.Value ?? string.Empty, cell?.Formula ?? string.Empty);
         _aiReviewProposeButton?.SetValue(HavenProperties.Enabled, false);
+        _route.SetStatus("Asking the Agent for a proposal…");
+        if (_aiReviewStatus is not null) _aiReviewStatus.Content = "Waiting for the Agent proposal…";
         try
         {
             var result = await _agentProposals.ProposeAsync(request, CancellationToken.None);

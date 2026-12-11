@@ -15,9 +15,29 @@ public sealed class DataAgentProposalSource(IProviderModelClient models) : IData
 {
     private readonly IProviderModelClient _models = models ?? throw new ArgumentNullException(nameof(models));
 
+    // Bounded so a hung provider enumeration/completion reports honestly
+    // instead of leaving the review card pending indefinitely.
+    private static readonly TimeSpan ProposalTimeout = TimeSpan.FromSeconds(90);
+
     public async Task<DataAgentProposalResult> ProposeAsync(DataAgentProposalRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(ProposalTimeout);
+        var token = timeout.Token;
+        try
+        {
+            return await ProposeCoreAsync(request, token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            return new DataAgentProposalResult(false, null,
+                $"Agent proposal timed out after {ProposalTimeout.TotalSeconds:0} seconds without a usable model response. Enter the proposed value directly.");
+        }
+    }
+
+    private async Task<DataAgentProposalResult> ProposeCoreAsync(DataAgentProposalRequest request, CancellationToken cancellationToken)
+    {
         IReadOnlyList<ModelDescriptor> available;
         try { available = await _models.GetModelsAsync(cancellationToken).ConfigureAwait(false); }
         catch (OperationCanceledException) { throw; }
