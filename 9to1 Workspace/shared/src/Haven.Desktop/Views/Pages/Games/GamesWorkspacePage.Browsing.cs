@@ -182,6 +182,7 @@ internal sealed partial class GamesWorkspacePage
             if (e.Key == Key.Escape)
             {
                 if (_pendingHudReview is not null) { CancelPreparedHudReview(); e.Handled = true; }
+                else if (_showNewProject) { CloseNewProjectDialog(); e.Handled = true; }
                 else if (_showContentsCreate) { CloseContentsCreate(); e.Handled = true; }
                 else if (_showComponentDialog) { CloseComponentDialog(); e.Handled = true; }
                 else if (_showSceneCreation) { CloseSceneCreation(); Present(); e.Handled = true; }
