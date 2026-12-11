@@ -553,12 +553,13 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             }
             if (command == "9to1.Files.ToggleFavourite")
             {
-                var favourite = !(_page!.FavouriteIds?.Contains(originalSelection!.Id.Value) ?? false);
-                await _browser.SetNativeFavouriteAsync(originalPage!, originalSelection!, _originalActor, favourite, linked.Token);
+                var selection = originalSelection!;
+                var favourite = !(_page!.FavouriteIds?.Contains(selection.Id.Value) ?? false);
+                await _browser.SetNativeFavouriteAsync(originalPage!, selection, _originalActor, favourite, linked.Token);
                 RequireRetainedPage();
                 completedMessage = favourite
-                    ? $"Added ‘{originalSelection.Name}’ to favourites."
-                    : $"Removed ‘{originalSelection.Name}’ from favourites.";
+                    ? $"Added ‘{selection.Name}’ to favourites."
+                    : $"Removed ‘{selection.Name}’ from favourites.";
             }
             if (command is "9to1.Files.CreateFolder" or "9to1.Files.Rename" or "9to1.Files.Delete" or "9to1.Files.Restore" or "9to1.Files.Duplicate" or "9to1.Files.Purge")
             {
