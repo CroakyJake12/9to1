@@ -429,7 +429,8 @@ internal sealed partial class UnifiedHomePage
         }
         Set(_newTabCustomise, "IsVisible", CanCustomiseNewTab && !IsNewTabCustomising);
         Set(_newTabCustomiseDone, "IsVisible", IsNewTabCustomising);
-        Set(_newTabCustomiseAddWidget, "IsVisible", IsNewTabCustomising && _newTabWidgetSources is not null);
+        // New Tab widgets are retired (s3.B.b.ii.4): the Add widget entry never shows.
+        Set(_newTabCustomiseAddWidget, "IsVisible", false);
         Set(_newTabClockBlock, "IsVisible", layout.ShowClock);
         Set(_newTabShortcutsBlock, "IsVisible", layout.ShowShortcuts);
         Set(_newTabHero, "Margin", layout.Preset == NewTabLayoutPreset.Focus ? new Thickness(0, 26, 0, 10) : default(Thickness));
