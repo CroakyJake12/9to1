@@ -94,6 +94,31 @@ public static class TasksSpaceStateMachine
         };
     }
 
+    public static TasksAgentJob ExpireApproval(TasksAgentJob job, Guid approvalId, string reason, DateTimeOffset now)
+    {
+        RequireState(job, TasksAgentJobState.WaitingForApproval, "expire approval for");
+        var approval = job.Approvals.FirstOrDefault(item => item.Id == approvalId)
+            ?? throw new KeyNotFoundException("Approval was not found on this job.");
+        if (approval.State != TasksApprovalState.Pending)
+            throw new InvalidOperationException("Only a pending approval can be expired.");
+        var validatedReason = RequiredText(reason, nameof(reason), 500);
+        var approvals = job.Approvals.Select(item => item.Id == approval.Id
+            ? item with
+            {
+                State = TasksApprovalState.Expired,
+                DecidedAt = now,
+                DecisionReason = validatedReason,
+            }
+            : item).ToArray();
+        return job with
+        {
+            State = TasksAgentJobState.Blocked,
+            ProgressLabel = "Blocked because approval expired",
+            Approvals = approvals,
+            UpdatedAt = now,
+        };
+    }
+
     public static TasksAgentJob Complete(
         TasksAgentJob job,
         IReadOnlyList<TasksJobOutput> finalOutputs,
