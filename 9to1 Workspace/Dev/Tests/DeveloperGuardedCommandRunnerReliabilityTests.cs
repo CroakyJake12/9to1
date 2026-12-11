@@ -7,6 +7,18 @@ namespace HavenOS.Apps.Dev.Tests;
 public sealed class DeveloperGuardedCommandRunnerReliabilityTests
 {
     [Fact]
+    public void Default_sdk_lock_wait_covers_multi_lane_contention_window()
+    {
+        // Construction must accept waits well beyond the old 120s cap (the
+        // external serial-lock convention is flock -w 1200) while still
+        // rejecting non-positive and over-long waits.
+        _ = new DeveloperGuardedCommandRunner(TimeSpan.FromSeconds(600));
+        _ = new DeveloperGuardedCommandRunner(TimeSpan.FromSeconds(1200));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new DeveloperGuardedCommandRunner(TimeSpan.Zero));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new DeveloperGuardedCommandRunner(TimeSpan.FromSeconds(1201)));
+    }
+
+    [Fact]
     public async Task Uses_shared_flock_and_cancellation_prevents_child_launch()
     {
         if (!OperatingSystem.IsLinux()) return;
