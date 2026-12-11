@@ -1,0 +1,83 @@
+# TEMPLATE — install as .github/workflows/rolling-release.yml ONLY in the
+# Owner-approved PRIVATE repository. Never install or run this in the public
+# CroakyJake12/9to1 repository (verified PUBLIC 2026-12-11): the first job
+# step refuses to run unless the repository is PRIVATE.
+#
+# Manual-only (workflow_dispatch). Publishes signed rolling assets to the
+# rolling-{channel} prerelease tag in THIS private repo. The signing key is a
+# repository secret (UPDATE_SIGNING_KEY_PEM); the public key is pinned in the
+# app build (update-signing-public.pem / HAVEN_UPDATE_SIGNING_PUBLIC_KEY_PATH).
+name: rolling-release
+
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: "Rolling channel wire name"
+        required: true
+        default: "rolling-preview"
+        type: choice
+        options: [stable, preview, development, rolling-preview]
+      version:
+        description: "Product version, e.g. 1.2.0"
+        required: true
+      build:
+        description: "Build label ending in the build number, e.g. 20261211.3"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Refuse public repositories
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          visibility="$(gh repo view "${{ github.repository }}" --json visibility --jq .visibility)"
+          echo "repository visibility: $visibility"
+          if [ "$visibility" != "PRIVATE" ]; then
+            echo "::error::Rolling releases must only publish from a PRIVATE repository (got $visibility). Refusing."
+            exit 1
+          fi
+
+  publish:
+    needs: guard
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        platform: [linux-arm64, linux-x64, win-arm64, win-x64]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require signing secret
+        run: |
+          if [ -z "${{ secrets.UPDATE_SIGNING_KEY_PEM }}" ]; then
+            echo "::error::UPDATE_SIGNING_KEY_PEM secret is not set on this private repository."
+            exit 1
+          fi
+      - name: Generate signed rolling assets for ${{ matrix.platform }}
+        env:
+          SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY_PEM }}
+        run: |
+          printf '%s\n' "$SIGNING_KEY" > /tmp/signing.pem
+          python3 eng/release-delivery/rolling_release.py package \
+            --app-dir "dist/${{ matrix.platform }}" \
+            --out-dir "out/${{ matrix.platform }}" \
+            --version "${{ inputs.version }}" \
+            --build "${{ inputs.build }}" \
+            --revision "${{ github.sha }}" \
+            --channel "${{ inputs.channel }}" \
+            --platform "${{ matrix.platform }}" \
+            --key /tmp/signing.pem
+          rm -f /tmp/signing.pem
+      - name: Upload to the rolling prerelease (private repo only)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="rolling-${{ inputs.channel }}"
+          gh release create "$tag" --prerelease --title "Rolling ${{ inputs.channel }}" \
+            --notes "Rolling ${{ inputs.channel }} ${{ inputs.version }}. Signed per-platform assets; private repository only." \
+            2>/dev/null || true
+          gh release upload "$tag" out/${{ matrix.platform }}/* --clobber
