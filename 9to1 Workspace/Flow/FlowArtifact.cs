@@ -49,6 +49,67 @@ public sealed class FlowArtifact
             new(1, [paragraph], [], [], empty, JsonSerializer.SerializeToElement(new { text = string.Empty })));
     }
 
+
+    /// <summary>Inserts a new owned paragraph after the named object (or at
+    /// the end when the anchor is missing). Pure transform: the session
+    /// owner decides whether this becomes a reviewed commit or draft.</summary>
+    public FlowArtifact WithInsertedParagraph(Guid? afterObjectId, string text)
+    {
+        var paragraph = HomeNotesSharedObjects.Project(new NotesBlock
+        {
+            Id = Guid.NewGuid(), Kind = NotesBlockKind.Paragraph, StyleId = string.Empty,
+            PlainText = text ?? string.Empty,
+            Runs = [new NotesTextRun { Id = Guid.NewGuid(), Text = text ?? string.Empty }]
+        });
+        var objects = Content.Objects.ToList();
+        var index = afterObjectId is { } anchor ? objects.FindIndex(item => item.ObjectId == anchor) : -1;
+        objects.Insert(index >= 0 ? index + 1 : objects.Count, paragraph);
+        return WithObjects(objects);
+    }
+
+    public FlowArtifact WithMovedObject(Guid objectId, int destinationIndex)
+    {
+        var objects = Content.Objects.ToList();
+        var from = objects.FindIndex(item => item.ObjectId == objectId);
+        if (from < 0) throw new ArgumentException("Select an existing Flow object.", nameof(objectId));
+        var to = Math.Clamp(destinationIndex, 0, objects.Count - 1);
+        if (from == to) return this;
+        var moved = objects[from];
+        objects.RemoveAt(from);
+        objects.Insert(to, moved);
+        return WithObjects(objects);
+    }
+
+    /// <summary>Duplicates an owned object with a new object identity (and,
+    /// for paragraphs, new run identities) right after the original.</summary>
+    public FlowArtifact WithDuplicatedObject(Guid objectId)
+    {
+        var objects = Content.Objects.ToList();
+        var index = objects.FindIndex(item => item.ObjectId == objectId);
+        if (index < 0) throw new ArgumentException("Select an existing Flow object.", nameof(objectId));
+        var source = objects[index];
+        HomeProductivityObject duplicate;
+        if (source.ObjectType == "text.paragraph" && source.SchemaVersion == 2)
+        {
+            var block = HomeNotesSharedObjects.Read(source);
+            var copy = JsonSerializer.Deserialize<NotesBlock>(JsonSerializer.Serialize(block))
+                ?? throw new InvalidDataException("The Flow paragraph could not be duplicated.");
+            copy.Id = Guid.NewGuid();
+            foreach (var run in copy.Runs) run.Id = Guid.NewGuid();
+            duplicate = HomeNotesSharedObjects.Project(copy);
+        }
+        else
+        {
+            duplicate = source with { ObjectId = Guid.NewGuid() };
+        }
+        objects.Insert(index + 1, duplicate);
+        return WithObjects(objects);
+    }
+
+    private FlowArtifact WithObjects(IReadOnlyList<HomeProductivityObject> objects) =>
+        new(ArtifactId, Guid.NewGuid(), Title,
+            Content with { Objects = Array.AsReadOnly(objects.ToArray()) }, Extensions);
+
     private static HomeProductivityObjectBundle Snapshot(HomeProductivityObjectBundle source)
     {
         if (source.Objects is null || source.Styles is null || source.AssetReferences is null)

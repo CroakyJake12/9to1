@@ -77,6 +77,12 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
     public bool CanSave => !_busy && _session is not null && _session.Editor is not null;
     public bool CanCreate => !_busy && _session is not null && _session.FileId is null;
     public bool CanReconcile => !_busy && _lastIntent is not null;
+    public string NewBlockText { get; private set; } = string.Empty;
+    public bool CanInsertBlock => !_busy && _session is not null;
+    public bool CanMoveBlock => !_busy && _session is not null && SelectedOutlineIndex >= 0;
+    public bool CanMoveBlockUp => CanMoveBlock && SelectedOutlineIndex > 0;
+    public bool CanMoveBlockDown => CanMoveBlock && SelectedOutlineIndex < Outline.Count - 1;
+    public bool CanDuplicateBlock => CanMoveBlock;
     public bool HasSession => _session is not null;
     public HomeProductivityCuiNotesRunSession? ActiveRunSession => _session?.Editor;
     public IReadOnlyList<FlowOutlineEntry> Outline => _session is null ? [] : OutlineOf(_session.Artifact);
@@ -132,6 +138,11 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
             "CanCreate" => CanCreate,
             "CanReconcile" => CanReconcile,
             "HasSession" => HasSession,
+            "NewBlockText" => NewBlockText,
+            "CanInsertBlock" => CanInsertBlock,
+            "CanMoveBlockUp" => CanMoveBlockUp,
+            "CanMoveBlockDown" => CanMoveBlockDown,
+            "CanDuplicateBlock" => CanDuplicateBlock,
             "OutlineLabels" => OutlineLabels,
             "SelectedOutlineIndex" => SelectedOutlineIndex,
             _ => null
@@ -142,6 +153,12 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
     public bool TrySetValue(string path, object? value)
     {
         if (_busy) return false;
+        if (path == "NewBlockText" && value is string blockText)
+        {
+            NewBlockText = blockText;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+            return true;
+        }
         if (path == "SelectedOutlineIndex" && value is int index
             && index >= 0 && index < Outline.Count)
         {
@@ -161,6 +178,10 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
             && Outline[SelectedOutlineIndex].IsTextParagraphV2,
         "9to1.Flow.Save" => CanSave || CanCreate,
         "9to1.Flow.Reconcile" => CanReconcile,
+        "9to1.Flow.InsertParagraph" => CanInsertBlock,
+        "9to1.Flow.MoveBlockUp" => CanMoveBlockUp,
+        "9to1.Flow.MoveBlockDown" => CanMoveBlockDown,
+        "9to1.Flow.DuplicateBlock" => CanDuplicateBlock,
         _ => false
     };
 
@@ -205,6 +226,34 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
                     case "9to1.Flow.Reconcile":
                         await ReconcileAsync(cancellationToken).ConfigureAwait(false);
                         break;
+                    case "9to1.Flow.InsertParagraph":
+                    {
+                        var afterId = SelectedOutlineIndex >= 0 && SelectedOutlineIndex < Outline.Count
+                            ? Outline[SelectedOutlineIndex].ObjectId : (Guid?)null;
+                        var intent = await _session!.InsertParagraphAfterAsync(afterId, NewBlockText, cancellationToken).ConfigureAwait(false);
+                        if (intent is null) _status = "Paragraph inserted in the draft. Create/Save commits it.";
+                        else await FinishIntentAsync(intent, "Paragraph inserted.", cancellationToken).ConfigureAwait(false);
+                        break;
+                    }
+                    case "9to1.Flow.MoveBlockUp":
+                    case "9to1.Flow.MoveBlockDown":
+                    {
+                        var entry = Outline[SelectedOutlineIndex];
+                        var destination = SelectedOutlineIndex + (command.EndsWith("Up", StringComparison.Ordinal) ? -1 : 1);
+                        var intent = await _session!.MoveObjectAsync(entry.ObjectId, destination, cancellationToken).ConfigureAwait(false);
+                        SelectedOutlineIndex = Math.Clamp(destination, 0, Math.Max(0, Outline.Count - 1));
+                        if (intent is null) _status = "Block moved in the draft. Create/Save commits it.";
+                        else await FinishIntentAsync(intent, "Block moved.", cancellationToken).ConfigureAwait(false);
+                        break;
+                    }
+                    case "9to1.Flow.DuplicateBlock":
+                    {
+                        var entry = Outline[SelectedOutlineIndex];
+                        var intent = await _session!.DuplicateObjectAsync(entry.ObjectId, cancellationToken).ConfigureAwait(false);
+                        if (intent is null) _status = "Block duplicated in the draft. Create/Save commits it.";
+                        else await FinishIntentAsync(intent, "Block duplicated.", cancellationToken).ConfigureAwait(false);
+                        break;
+                    }
                 }
             }
             catch (Exception error) when (error is not OperationCanceledException)
@@ -248,11 +297,17 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
         var intent = session.FileId is null
             ? await session.PrepareCreateAsync(cancellationToken).ConfigureAwait(false)
             : await session.PrepareSaveAsync(cancellationToken).ConfigureAwait(false);
+        await FinishIntentAsync(intent,
+            intent.IsCreate ? "Flow created in Files." : "Flow saved in Files.", cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task FinishIntentAsync(FlowHomeFileIntent intent, string committedStatus, CancellationToken cancellationToken)
+    {
         _lastIntent = intent;
-        await session.ReviewAsync(intent, cancellationToken).ConfigureAwait(false);
-        var result = await session.FinishAsync(intent, cancellationToken).ConfigureAwait(false);
+        await _session!.ReviewAsync(intent, cancellationToken).ConfigureAwait(false);
+        var result = await _session.FinishAsync(intent, cancellationToken).ConfigureAwait(false);
         _status = result.Outcome == FlowOriginalOperationOutcome.Committed
-            ? (intent.IsCreate ? "Flow created in Files." : "Flow saved in Files.")
+            ? committedStatus
             : $"Flow {(intent.IsCreate ? "create" : "save")} needs reconciliation: {result.Code}. Use Check result.";
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
     }

@@ -13,6 +13,11 @@
         <Text text="Flow outline" accessible-name="Flow outline heading" />
         <Input Type="Select" id="flow-outline" ItemsSource="{Binding OutlineLabels}" SelectedIndex="{Binding SelectedOutlineIndex, mode=TwoWay, type=int}" accessible-name="Choose a Flow paragraph" Interactive="{Binding HasSession}" />
         <Button id="flow-select" action="9to1.Flow.SelectOutline" content="Edit paragraph" accessible-name="Edit the selected paragraph in the shared editor" />
+        <Input Type="Text" id="flow-new-block" text="{Binding NewBlockText, Mode=TwoWay}" accessible-name="New paragraph text" PlaceholderText="New paragraph text" Interactive="{Binding CanInsertBlock}" />
+        <Button id="flow-insert" action="9to1.Flow.InsertParagraph" content="Insert paragraph after selected" accessible-name="Insert a paragraph after the selected block" Interactive="{Binding CanInsertBlock}" />
+        <Button id="flow-move-up" action="9to1.Flow.MoveBlockUp" content="Move block up" accessible-name="Move the selected block earlier" Interactive="{Binding CanMoveBlockUp}" />
+        <Button id="flow-move-down" action="9to1.Flow.MoveBlockDown" content="Move block down" accessible-name="Move the selected block later" Interactive="{Binding CanMoveBlockDown}" />
+        <Button id="flow-duplicate" action="9to1.Flow.DuplicateBlock" content="Duplicate block" accessible-name="Duplicate the selected block" Interactive="{Binding CanDuplicateBlock}" />
       </Container>
       <Container Type="Vertical Stack" Column="1" CellGap="8" VerticalScrolling="True" accessible-name="Flow document">
         <Text text="{Binding Status}" text-wrapping="Wrap" accessible-name="Flow status" />

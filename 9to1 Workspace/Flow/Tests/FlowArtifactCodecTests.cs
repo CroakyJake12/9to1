@@ -411,6 +411,37 @@ public sealed class FlowArtifactCodecTests
         Assert.Equal(originalHash, SHA256.HashData(bytes));
     }
 
+
+    [Fact]
+    public void Artifact_block_transforms_insert_move_and_duplicate_preserve_identity_and_roundtrip()
+    {
+        var blank = FlowArtifact.CreateBlank("Blocks");
+        var firstId = blank.Content.Objects[0].ObjectId;
+        var inserted = blank.WithInsertedParagraph(firstId, "Inserted para");
+        Assert.Equal(2, inserted.Content.Objects.Count);
+        Assert.Equal(firstId, inserted.Content.Objects[0].ObjectId);
+        Assert.Equal("Inserted para", HomeNotesSharedObjects.Read(inserted.Content.Objects[1]).PlainText);
+        Assert.NotEqual(blank.RevisionId, inserted.RevisionId);
+
+        var moved = inserted.WithMovedObject(inserted.Content.Objects[1].ObjectId, 0);
+        Assert.Equal("Inserted para", HomeNotesSharedObjects.Read(moved.Content.Objects[0]).PlainText);
+        Assert.Equal(inserted.Content.Objects[1].ObjectId, moved.Content.Objects[0].ObjectId);
+
+        var duplicated = moved.WithDuplicatedObject(moved.Content.Objects[0].ObjectId);
+        Assert.Equal(3, duplicated.Content.Objects.Count);
+        var originalRun = Assert.Single(HomeNotesSharedObjects.Read(duplicated.Content.Objects[0]).Runs);
+        var copyRun = Assert.Single(HomeNotesSharedObjects.Read(duplicated.Content.Objects[1]).Runs);
+        Assert.NotEqual(originalRun.Id, copyRun.Id);
+        Assert.Equal("Inserted para", copyRun.Text);
+        Assert.NotEqual(duplicated.Content.Objects[0].ObjectId, duplicated.Content.Objects[1].ObjectId);
+
+        // Transformed artifacts still round-trip through the strict codec.
+        var bytes = FlowArtifactCodec.Serialize(duplicated, FixtureBudget);
+        var restored = FlowArtifactCodec.Deserialize(bytes, FixtureBudget);
+        Assert.Equal(3, restored.Content.Objects.Count);
+        Assert.Equal("Inserted para", HomeNotesSharedObjects.Read(restored.Content.Objects[1]).PlainText);
+    }
+
     private static FlowArtifact RichFlow()
     {
         var block = new NotesBlock

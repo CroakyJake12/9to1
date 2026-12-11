@@ -344,6 +344,55 @@ public sealed class FlowOriginalFileSession : IAsyncDisposable
         });
     }
 
+
+    /// <summary>s8.B.e.ii.6 owned-block composition through the same reviewed
+    /// pipeline: on a saved Flow these prepare a block intent (EditAction
+    /// null, proposed artifact is the transformed composition) for
+    /// Review+Finish; on an unsaved draft with no active run they apply
+    /// locally and return null. No operation is committed here.</summary>
+    public Task<FlowHomeFileIntent?> InsertParagraphAfterAsync(Guid? afterObjectId, string text, CancellationToken token = default) =>
+        PrepareBlockTransformAsync(artifact => artifact.WithInsertedParagraph(afterObjectId, text), token);
+
+    public Task<FlowHomeFileIntent?> MoveObjectAsync(Guid objectId, int destinationIndex, CancellationToken token = default) =>
+        PrepareBlockTransformAsync(artifact => artifact.WithMovedObject(objectId, destinationIndex), token);
+
+    public Task<FlowHomeFileIntent?> DuplicateObjectAsync(Guid objectId, CancellationToken token = default) =>
+        PrepareBlockTransformAsync(artifact => artifact.WithDuplicatedObject(objectId), token);
+
+    private Task<FlowHomeFileIntent?> PrepareBlockTransformAsync(
+        Func<FlowArtifact, FlowArtifact> transform, CancellationToken token)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        DemandAlive();
+        return Start(async originals =>
+        {
+            token.ThrowIfCancellationRequested(); DemandAlive();
+            await _factory.RequireCurrentAsync(_workspace!, originals, OriginalScope(originals), () => Alive, token);
+            if (_pending is not null) throw new InvalidOperationException("Resolve the current reviewed Flow operation before changing composition.");
+            var proposed = transform(Artifact);
+            if (proposed.RevisionId == Artifact.RevisionId) return null;
+            if (_file is null)
+            {
+                // Unsaved local draft: apply locally only with no active run
+                // whose proposal is bound to the previous artifact revision.
+                if (_editor is not null) throw new InvalidOperationException("Finish or cancel the current paragraph edit before changing composition.");
+                if (_creation is null || _workspace is null || _binding is null)
+                    throw new InvalidOperationException("This session no longer has that original unsaved Flow draft.");
+                _artifact = proposed;
+                return null;
+            }
+            if (_read is null || _workspace is null || _binding is null)
+                throw new InvalidOperationException("The original selected Flow source changed; its draft is retained.");
+            await _factory.RequireReadAsync(_workspace, _read, originals, token);
+            var write = await originals.CaptureOriginalAcquisitionAsync(() => _factory.Resolver.CaptureOriginalFlowWriteAsync(_read, token), _ => { });
+            var originalArtifact = Artifact;
+            var intent = new FlowHomeFileIntent(this, _workspace, _binding, write, _file.Metadata.Id,
+                proposed, _budget, _file, originalArtifact, editContext: null, editAction: null);
+            DemandAlive(); _pending = new(intent); _intents.Add(intent, _pending);
+            return intent;
+        });
+    }
+
     public Task<HomePermissionAuthorization> ReviewAsync(FlowHomeFileIntent intent, CancellationToken token = default) => Start(async originals =>
     {
         var pending = DemandIntent(intent); DemandAlive();
