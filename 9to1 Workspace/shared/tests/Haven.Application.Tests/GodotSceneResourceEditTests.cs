@@ -273,7 +273,7 @@ public sealed class GodotSceneResourceEditTests
         Assert.Equal("using Godot;\n\npublic partial class _class : Node\n{\n}\n",
             GodotGameplayScript.Template("scripts/class.cs"));
         Assert.True(GodotGameplayScript.IsDefinition("scripts/legacy.gd"));
-        Assert.Contains("not supported for Games gameplay", GodotGameplayScript.UnsupportedLanguage);
+        Assert.Contains("not a C# gameplay script", GodotGameplayScript.UnsupportedLanguage);
     }
 
     [Fact]

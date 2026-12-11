@@ -133,9 +133,9 @@ internal static class GamesNativeGameplayAttachmentProbe
             Require(!page.HasDirtySource && context.SourceEditor.Text == originalScene
                 && ((SelectingItemsControl)context.Control("scene-picker")).SelectedItem?.ToString() == context.ScenePath,
                 "Open selected scene changed source or left another scene selected.");
-            await context.ChooseAsync("authoring-nodes", "World · Node2D");
-            Require(context.Label("entity-name") == "World" && SelectedType() == "Node2D · .",
-                "Native hierarchy selection did not target the declared script-free Node2D root.");
+            await context.ChooseAsync("authoring-nodes", "World · Entity (2D)");
+            Require(context.Label("entity-name") == "World" && SelectedType() == "Entity (2D)",
+                "Native hierarchy selection did not target the declared script-free entity root.");
 
             await context.ClickButtonAsync("graph-attach-prepare", () => page.HasDirtySource
                 && context.Label("graph-attachment-status")?.Contains("Unsaved attachment draft", StringComparison.Ordinal) == true, true);
