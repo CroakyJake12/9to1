@@ -178,23 +178,14 @@ internal sealed partial class GamesWorkspacePage
             { e.Handled = true; await ActAsync(e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? "history-redo" : "history-undo"); return; }
             if (control && e.Key == Key.Y && !editingText)
             { e.Handled = true; await ActAsync("history-redo"); return; }
-            if (e.Key == Key.F5)
-            { e.Handled = true; await ActAsync(e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? "stop-preview" : "preview-toggle"); return; }
-            if (e.Key == Key.F6) { e.Handled = true; await ActAsync("preview-restart"); return; }
-            if (control && e.KeyModifiers.HasFlag(KeyModifiers.Shift) && e.Key == Key.M)
-            { e.Handled = true; await ActAsync("viewport-maximise"); return; }
-            if (e.Key == Key.Escape)
+            if (e.Key is Key.F5 or Key.F6 or Key.Escape)
             {
-                if (_pendingHudReview is not null) { CancelPreparedHudReview(); e.Handled = true; }
-                else if (IsPreview || _enginePreview) { await ActAsync("stop-preview"); e.Handled = true; }
-                else if (_treeFloating && !_treePinned) { _sceneTreePopup?.Dismiss(); OnSceneTreeDismissed(); e.Handled = true; }
-                else if (_showContentsCreate) { CloseContentsCreate(); e.Handled = true; }
-                else if (_showComponentDialog) { CloseComponentDialog(); e.Handled = true; }
-                else if (_showSceneCreation) { CloseSceneCreation(); Present(); e.Handled = true; }
-                else if (_maximisedViewport) { await ActAsync("viewport-maximise"); e.Handled = true; }
-                else if (_assetDrag is not null) { CancelAssetDrag(); e.Handled = true; }
+                if (await HandleEditorShortcutAsync(e.Key, e.KeyModifiers.HasFlag(KeyModifiers.Shift)))
+                    e.Handled = true;
                 return;
             }
+            if (control && e.KeyModifiers.HasFlag(KeyModifiers.Shift) && e.Key == Key.M)
+            { e.Handled = true; await ActAsync("viewport-maximise"); return; }
             // HUD authoring can give keyboard focus to the embedded native child.
             // Its toolbar does not advertise these Avalonia world-tool shortcuts.
             if (!editingText && IsAuthoring && !IsPreview && _activeView != "ui" && e.KeyModifiers == KeyModifiers.None)
@@ -215,6 +206,26 @@ internal sealed partial class GamesWorkspacePage
             contentsIcon.Source = ResolveGamesAtlasIcon("icon:puzzle", contentsIcon);
         PresentBrowsing();
         PresentContentsBrowser();
+    }
+
+    /// <summary>F5/F6/Escape handling shared by the Avalonia KeyDown path and
+    /// the embedded host's grabbed-key path (the native game child owns X
+    /// focus then, so no KeyDown reaches this page). Returns true when the
+    /// shortcut was handled.</summary>
+    private async Task<bool> HandleEditorShortcutAsync(Key key, bool shift)
+    {
+        if (key == Key.F5) { await ActAsync(shift ? "stop-preview" : "preview-toggle"); return true; }
+        if (key == Key.F6) { await ActAsync("preview-restart"); return true; }
+        if (key != Key.Escape) return false;
+        if (_pendingHudReview is not null) { CancelPreparedHudReview(); return true; }
+        if (IsPreview || _enginePreview) { await ActAsync("stop-preview"); return true; }
+        if (_treeFloating && !_treePinned) { _sceneTreePopup?.Dismiss(); OnSceneTreeDismissed(); return true; }
+        if (_showContentsCreate) { CloseContentsCreate(); return true; }
+        if (_showComponentDialog) { CloseComponentDialog(); return true; }
+        if (_showSceneCreation) { CloseSceneCreation(); Present(); return true; }
+        if (_maximisedViewport) { await ActAsync("viewport-maximise"); return true; }
+        if (_assetDrag is not null) { CancelAssetDrag(); return true; }
+        return false;
     }
 
     private void SetContentsQuery(string query)

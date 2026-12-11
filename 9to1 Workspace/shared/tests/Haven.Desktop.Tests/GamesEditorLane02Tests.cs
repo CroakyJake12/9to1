@@ -62,6 +62,31 @@ public sealed partial class GamesNativeAuthoringTests
     }
 
     [AvaloniaFact]
+    public async Task Grabbed_editor_shortcut_handler_toggles_preview_and_escape_exits()
+    {
+        // The embedded engine child owns X focus during a run, so F5/F6/Escape
+        // arrive via the host's grabbed-key forwarding (EditorKeyRequested),
+        // which calls the same handler as the Avalonia KeyDown path.
+        using var rig = new Rig();
+        await using var host = new Mounted(rig, 1180);
+        await host.Open(rig);
+        var handler = typeof(GamesWorkspacePage).GetMethod("HandleEditorShortcutAsync",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(handler);
+        async Task<bool> Shortcut(Key key) =>
+            await (Task<bool>)handler!.Invoke(host.Page, [key, false])!;
+
+        Assert.True(await Shortcut(Key.F5));
+        host.Refresh();
+        Assert.Equal("preview", host.Field("_activeView") as string);
+        Assert.True(await Shortcut(Key.Escape));
+        host.Refresh();
+        Assert.Equal("3d", host.Field("_activeView") as string);
+        // Q/W/E/R tool keys are not editor shortcuts for this handler.
+        Assert.False(await Shortcut(Key.W));
+    }
+
+    [AvaloniaFact]
     public async Task Invalid_snap_increment_restores_last_valid_text()
     {
         using var rig = new Rig();

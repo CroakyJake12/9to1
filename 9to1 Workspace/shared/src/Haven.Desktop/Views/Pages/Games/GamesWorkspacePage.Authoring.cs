@@ -825,6 +825,10 @@ internal sealed partial class GamesWorkspacePage
         };
         _embeddedHost.StopRequested += (_, _) =>
         { _ownedRunCancellation?.Cancel(); _runner.Stop(); _authoringCancellation?.Cancel(); _authoringRunner?.Stop(); };
+        // While the native game child owns X focus, F5/F6/Escape never reach
+        // this page as Avalonia keys; the host's passive X grab forwards them.
+        _embeddedHost.EditorKeyRequested += async (_, shortcut) =>
+        { await HandleEditorShortcutAsync(shortcut.Key, shortcut.Shift); };
         _runner.StateChanged += OnEngineStateChanged;
         _sceneViewport.HudCanvasSize = new Size(1152, 648);
         PresentAuthoring();
