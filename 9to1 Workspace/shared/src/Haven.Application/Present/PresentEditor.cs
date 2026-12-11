@@ -331,15 +331,55 @@ public sealed partial class PresentEditor
         {
             var sourceIndex = Document.Slides.IndexOf(source);
             duplicate = CloneSlide(source);
-            duplicate.Title = string.IsNullOrWhiteSpace(source.Title)
-                ? "Slide copy"
-                : source.Title + " copy";
+            duplicate.Title = DuplicateTitle(source);
             Document.Slides.Insert(sourceIndex + 1, duplicate);
             SetSelectedSlide(duplicate.Id);
             _selectedElementIds.Clear();
         });
         return duplicate!;
     }
+
+    /// <summary>
+    /// Duplicates slides by stable identity as one undoable operation
+    /// (s8.B.c.i.5, slide-rail Duplicate). Each copy is inserted immediately
+    /// after its source, generalising <see cref="DuplicateSlide"/>; every copy
+    /// receives new slide, notes, element and animation identities. Unknown
+    /// ids are ignored. The copies become the selection (first copy primary),
+    /// matching single-slide duplication. Returns the new slide ids in
+    /// document order, or an empty list when no valid slide was supplied.
+    /// </summary>
+    public IReadOnlyList<Guid> DuplicateSlides(IEnumerable<Guid> slideIds)
+    {
+        ArgumentNullException.ThrowIfNull(slideIds);
+        var requestedIds = slideIds.Distinct().ToHashSet();
+        if (requestedIds.Count == 0) return [];
+        var sources = Document.Slides.Where(slide => requestedIds.Contains(slide.Id)).ToArray();
+        if (sources.Length == 0) return [];
+        DemandLegacySharedObjectCloneSupported(sources.SelectMany(slide => slide.Elements));
+        var copyIds = new HashSet<Guid>();
+        Mutate(() =>
+        {
+            // Last source first, so insertion after earlier sources keeps indices valid.
+            for (var index = sources.Length - 1; index >= 0; index--)
+            {
+                var source = sources[index];
+                var copy = CloneSlide(source);
+                copy.Title = DuplicateTitle(source);
+                copyIds.Add(copy.Id);
+                Document.Slides.Insert(Document.Slides.IndexOf(source) + 1, copy);
+            }
+            var orderedCopies = Document.Slides.Where(slide => copyIds.Contains(slide.Id)).ToArray();
+            _selectedSlideId = orderedCopies[0].Id;
+            _selectedSlideIds.Clear();
+            _selectedSlideIds.AddRange(orderedCopies.Select(slide => slide.Id));
+            _selectedElementIds.Clear();
+            Document.LastSelectedSlideId = _selectedSlideId;
+        });
+        return Document.Slides.Where(slide => copyIds.Contains(slide.Id)).Select(slide => slide.Id).ToArray();
+    }
+
+    private static string DuplicateTitle(PresentSlide source) =>
+        string.IsNullOrWhiteSpace(source.Title) ? "Slide copy" : source.Title + " copy";
 
     public bool DeleteSlide(Guid slideId) => DeleteSlides([slideId]);
 

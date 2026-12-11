@@ -334,6 +334,46 @@ public sealed class PresentProductionTests : IDisposable
     }
 
     [Fact]
+    public void DuplicateSlides_inserts_fresh_identity_copies_after_each_source_as_one_undo_step()
+    {
+        // s8.B.c.i.5: Edit Duplicate with slide-rail focus applies to slides.
+        var document = PresentDocument.Create("Multi duplicate");
+        var editor = new PresentEditor(document);
+        var b = editor.AddSlide(document.Slides[0].Id);
+        var c = editor.AddSlide(b.Id);
+        var d = editor.AddSlide(c.Id);
+        var a = document.Slides[0];
+        editor.SetSlideTitle(b.Id, "Beta");
+        var shape = editor.AddShape(b.Id);
+        var sourceElementIds = document.Slides.SelectMany(slide => slide.Elements)
+            .Select(element => element.Id).ToHashSet();
+
+        var newIds = editor.DuplicateSlides([d.Id, b.Id]);
+
+        Assert.Equal(2, newIds.Count);
+        var copyB = editor.Document.Slides.Single(slide => slide.Id == newIds[0]);
+        var copyD = editor.Document.Slides.Single(slide => slide.Id == newIds[1]);
+        Assert.Equal(
+            [a.Id, b.Id, copyB.Id, c.Id, d.Id, copyD.Id],
+            editor.Document.Slides.Select(slide => slide.Id).ToArray());
+        Assert.Equal("Beta copy", copyB.Title);
+        Assert.Equal([copyB.Id, copyD.Id], editor.SelectedSlideIds);
+        Assert.Equal(copyB.Id, editor.Selection.SlideId);
+        var copyElementIds = editor.Document.Slides
+            .Where(slide => newIds.Contains(slide.Id))
+            .SelectMany(slide => slide.Elements).Select(element => element.Id).ToArray();
+        Assert.Empty(sourceElementIds.Intersect(copyElementIds));
+        Assert.Contains(copyB.Elements, element => element.Kind == PresentElementKind.Shape);
+        Assert.Empty(editor.DuplicateSlides([Guid.NewGuid()]));
+
+        Assert.True(editor.Undo());
+        Assert.Equal(
+            [a.Id, b.Id, c.Id, d.Id],
+            editor.Document.Slides.Select(slide => slide.Id).ToArray());
+        Assert.Equal([shape.Id], editor.Selection.ElementIds);
+    }
+
+    [Fact]
     public void DeleteSlides_preserves_surviving_selection_and_is_one_undo_step()
     {
         var document = PresentDocument.Create("Multi delete");
