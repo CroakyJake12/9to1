@@ -118,7 +118,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
                 "Cannot preview the current draft because it has not produced a valid preview; the last valid preview is retained");
         return new(DeveloperReloadState.Watching, path, 0, 0,
             _cuiLiveReloadMode == DeveloperLiveReloadMode.Manual
-                ? "manual preview; select Preview current draft to mount it."
+                ? "manual preview; select Refresh preview to mount it."
                 : coordinator.BuildingRevision is not null
                     ? "compiling the captured draft preview."
                     : "automatic preview is watching this draft.");
