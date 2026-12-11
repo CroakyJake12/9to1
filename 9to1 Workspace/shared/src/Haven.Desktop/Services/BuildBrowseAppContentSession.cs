@@ -11,6 +11,7 @@ using Haven.Desktop.Views.Pages.Development;
 using HavenOS.Apps.Browse;
 using HavenOS.Apps.Dev;
 using HavenOS.Apps.Spaces.Development;
+using NineToOne.Cui.AI;
 
 namespace Haven.Desktop.Services;
 
@@ -49,6 +50,8 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
     private Func<string, DeveloperProjectTemplateMaterialization, CancellationToken, Task<DeveloperProjectReference>>? _templateEntryAgent;
     private Func<DeveloperProjectReference, DeveloperProjectTemplateMaterialization, Task>? _templateOpenAgent;
     private Func<Control, string, bool, CancellationToken, Task<string?>>? _prepareProjectDestination;
+    private IAppAiCoordinatorFactory? _aiBarFactory;
+    private readonly List<FloatingAiBarState> _aiBarStates = [];
     private Func<CancellationToken, Task<string?>>? _defaultDestinationParent;
     private Func<DeveloperProjectReference, CancellationToken, Task>? _stacksPublisher;
     private DeveloperProjectCatalog? _templateCatalog;
@@ -142,6 +145,29 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
             _prepareProjectDestination = prepareProjectDestination;
             _defaultDestinationParent = defaultDestinationParent;
         }
+    }
+
+    /// <summary>Attaches the shared Home/Dulche AI-bar factory when the composition
+    /// provides one. Absent factory means no bar is bound (the workbench's autonomous
+    /// mission panel remains the agent path); the bar is never faked locally.</summary>
+    internal void AttachSharedAiBarFactory(IAppAiCoordinatorFactory? factory)
+    {
+        lock (_gate) _aiBarFactory = factory;
+    }
+
+    private void BindSharedAiBarIfAvailable(DeveloperProjectWorkbenchPage page)
+    {
+        IAppAiCoordinatorFactory? factory;
+        lock (_gate) factory = _aiBarFactory;
+        if (factory is null) return;
+        var state = factory.Create(
+            new DeveloperAppAiContext(page.CaptureSharedAiContext),
+            new DeveloperAppAiActions(
+                page.ExecuteSharedAiOpenFileAsync,
+                page.SharedAiInspectJson,
+                page.ExecuteSharedAiRefreshPreviewAsync));
+        lock (_gate) _aiBarStates.Add(state);
+        page.BindSharedAiBar(state);
     }
 
     internal void AttachGitEnrollment(HomeDeveloperGitEnrollmentReview owner, Func<string, CancellationToken, Task<bool>> present)
@@ -379,6 +405,7 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
         }
         else if (documentPath is not null)
             throw new InvalidOperationException("This Build host cannot open a Haven source tab.");
+        BindSharedAiBarIfAvailable(page);
         await page.ActivateAsync(token);
         if (documentPath is not null)
         {
@@ -595,6 +622,7 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
         if (documentPath is null && _gitEnrollment is { } enrollment)
             await page.BindOriginalGitEnrollmentAsync(enrollment.Owner, enrollment.Present,
                 next => PublishOriginalGitEnrollmentAddress(page, resolved.Reference, next), token);
+        BindSharedAiBarIfAvailable(page);
         await page.ActivateAsync(token);
         DemandCurrentProjectOpen(openGeneration, token);
         if (documentPath is not null)
@@ -772,6 +800,12 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
         // re-scan for workbenches acquired during settlement (final acquisition fence).
         await Join(OriginalInitialization);
         await DrainWorkbenchesAsync(failures);
+        // Shared-bar states are session-owned and disposed only after every workbench
+        // host that used them has drained.
+        FloatingAiBarState[] aiBarStates;
+        lock (_gate) aiBarStates = _aiBarStates.ToArray();
+        foreach (var aiState in aiBarStates)
+            try { aiState.Dispose(); } catch (Exception error) { if (!failures.Any(cause => ReferenceEquals(cause, error))) failures.Add(error); }
         try { var close = Borrowed.CloseAndDrainAsync(); await Join(close); }
         catch (Exception error) { failures.Add(error); }
         try { _lifetime.Dispose(); } catch (Exception error) { failures.Add(error); }

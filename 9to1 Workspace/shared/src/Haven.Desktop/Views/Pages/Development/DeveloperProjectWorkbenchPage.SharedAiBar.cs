@@ -1,0 +1,239 @@
+using System.Text.Json;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Threading;
+using CakeOS.Cui;
+using CakeOS.Cui.Language;
+using CakeOS.Cui.Runtime;
+using Haven.Desktop.Services;
+using NineToOne.Cui.AI;
+
+namespace Haven.Desktop.Views.Pages.Development;
+
+/// <summary>
+/// BUI-11/BUI-12: hosts the single shared CUI floating AI bar scene
+/// (<see cref="FloatingAiBarScene"/>) in this workbench. The session owns the
+/// <see cref="FloatingAiBarState"/> (one conversation/composer/model across placements);
+/// this page owns only its scene host and overlay placement. Floating is the initial
+/// placement; Sidebar docks it at the right; Hidden removes the overlay without ending
+/// the session or losing the composer draft. When no shared factory is composed the
+/// page binds nothing and the existing autonomous mission panel remains the agent path.
+/// </summary>
+public sealed partial class DeveloperProjectWorkbenchPage
+{
+    private FloatingAiBarState? _aiBarState;
+    private DeveloperSharedAiBarBinding? _aiBarBridge;
+    private CuiSceneHost? _aiBarHost;
+    private CuiDocument? _aiBarDocument;
+    private Border? _aiBarOverlay;
+    private Grid? _aiBarWrapper;
+    private Task? _aiBarClose;
+    private string _aiBarPlacement = "floating";
+
+    internal bool HasSharedAiBar { get { lock (_gate) return _aiBarState is not null; } }
+
+    internal void BindSharedAiBar(FloatingAiBarState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        Dispatcher.UIThread.VerifyAccess();
+        lock (_gate)
+        {
+            _work.DemandAdmission();
+            if (_active || _aiBarState is not null)
+                throw new InvalidOperationException("Bind the shared AI bar once, before workbench activation.");
+            _aiBarState = state;
+            _aiBarBridge = new DeveloperSharedAiBarBinding(state);
+            _aiBarBridge.Attach();
+            _aiBarHost = new CuiSceneHost(DeveloperBuildCuiControls.Create());
+            var parser = new CuiRichParser();
+            _aiBarDocument = parser.Parse(FloatingAiBarScene.ReadSource(), "FloatingAiBar.cui");
+            if (parser.Diagnostics.Diagnostics.Any(item => item.Severity == CuiDiagnosticSeverity.Error))
+                throw new InvalidDataException("The shared floating AI bar document is invalid: " + string.Join("; ",
+                    parser.Diagnostics.Diagnostics.Where(item => item.Severity == CuiDiagnosticSeverity.Error)
+                        .Select(item => item.Code + " " + item.Message)));
+            _aiBarOverlay = new Border { Child = _aiBarHost, CornerRadius = new CornerRadius(12), ClipToBounds = true };
+            AutomationProperties.SetAutomationId(_aiBarOverlay, "dev-shared-ai-bar-overlay");
+            AutomationProperties.SetName(_aiBarOverlay, "Shared AI assistant");
+            _aiBarWrapper = new Grid { Children = { _host, _aiBarOverlay } };
+            AutomationProperties.SetAutomationId(_aiBarWrapper, "dev-workbench-with-ai-bar");
+            Content = _aiBarWrapper;
+            ApplyAiBarPlacementLocked();
+        }
+    }
+
+    private void ApplyAiBarPlacementLocked()
+    {
+        if (_aiBarOverlay is null) return;
+        switch (_aiBarPlacement)
+        {
+            case "sidebar":
+                _aiBarOverlay.IsVisible = true;
+                _aiBarOverlay.HorizontalAlignment = HorizontalAlignment.Right;
+                _aiBarOverlay.VerticalAlignment = VerticalAlignment.Stretch;
+                _aiBarOverlay.Width = 315;
+                _aiBarOverlay.MinWidth = 0;
+                _aiBarOverlay.MaxWidth = double.PositiveInfinity;
+                _aiBarOverlay.Height = double.NaN;
+                _aiBarOverlay.MaxHeight = double.PositiveInfinity;
+                _aiBarOverlay.Margin = new Thickness(0);
+                break;
+            case "hidden":
+                _aiBarOverlay.IsVisible = false;
+                break;
+            default: // floating (initial default, BUI-12)
+                _aiBarOverlay.IsVisible = true;
+                _aiBarOverlay.HorizontalAlignment = HorizontalAlignment.Center;
+                _aiBarOverlay.VerticalAlignment = VerticalAlignment.Bottom;
+                _aiBarOverlay.Width = double.NaN;
+                _aiBarOverlay.MinWidth = 420;
+                _aiBarOverlay.MaxWidth = 680;
+                _aiBarOverlay.Height = double.NaN;
+                _aiBarOverlay.MaxHeight = 460;
+                _aiBarOverlay.Margin = new Thickness(12);
+                break;
+        }
+    }
+
+    private ValueTask DispatchAiBarPlacementAsync(string command, CancellationToken token)
+    {
+        var placement = command switch
+        {
+            "dev.ai-bar.floating" => "floating",
+            "dev.ai-bar.sidebar" => "sidebar",
+            "dev.ai-bar.hidden" => "hidden",
+            _ => throw new InvalidOperationException("Unknown shared AI bar placement action.")
+        };
+        long generation; lock (_gate) generation = _generation;
+        _work.RunSynchronous(original =>
+        {
+            original.BindPublicationGuard(() => IsCurrent(generation));
+            original.DemandPublication();
+            token.ThrowIfCancellationRequested();
+            lock (_gate)
+            {
+                if (_aiBarState is null) throw new InvalidOperationException("The shared AI bar is not composed in this host.");
+                _aiBarPlacement = placement;
+                ApplyAiBarPlacementLocked();
+            }
+            NotifyOriginal(original);
+        });
+        return ValueTask.CompletedTask;
+    }
+
+    private bool TryGetSharedAiBarValue(string path, out object? value)
+    {
+        lock (_gate)
+        {
+            value = path switch
+            {
+                "AiBarAvailable" => _aiBarState is not null,
+                "AiBarFloatingSelected" => _aiBarPlacement == "floating",
+                "AiBarSidebarSelected" => _aiBarPlacement == "sidebar",
+                "AiBarHiddenSelected" => _aiBarPlacement == "hidden",
+                _ => null
+            };
+        }
+        return value is not null;
+    }
+
+    /// <summary>Fresh BUI-13 context snapshot for the shared bar: exact project, open
+    /// file, selected CUI element and current diagnostics. No secrets, no other apps.</summary>
+    internal AppAiContextSnapshot CaptureSharedAiContext()
+    {
+        lock (_gate)
+        {
+            var file = CurrentSourceTab()?.Path;
+            var inspection = CurrentCuiPropertyInspection();
+            var selection = inspection is null ? null
+                : new AppAiSelection("cui-element", inspection.AuthoredId,
+                    JsonSerializer.SerializeToElement(new { element = inspection.AuthoredId, file = inspection.RelativePath }));
+            var diagnostics = CurrentBuildProblems()?.Report.Diagnostics.Count ?? 0;
+            var summary = _project.Project.Name + (file is null ? "" : " · " + file)
+                + (inspection is null ? "" : " · " + inspection.AuthoredId);
+            return new AppAiContextSnapshot(
+                AppId: "dev",
+                SurfaceId: "build-workbench",
+                DocumentId: file,
+                Summary: summary,
+                Selection: selection,
+                SemanticState: new Dictionary<string, JsonElement>
+                {
+                    ["project"] = JsonSerializer.SerializeToElement(_project.Project.Name),
+                    ["file"] = JsonSerializer.SerializeToElement(file),
+                    ["diagnostics"] = JsonSerializer.SerializeToElement(diagnostics),
+                    ["unsaved"] = JsonSerializer.SerializeToElement(_editor is { IsDirty: true } ||
+                        (_manual && !StringComparer.Ordinal.Equals(_manualDraftText, _manualDraftBaseline)))
+                },
+                Sensitivity: AppAiDataSensitivity.UserContent,
+                CapturedAt: DateTimeOffset.UtcNow);
+        }
+    }
+
+    internal JsonElement SharedAiInspectJson()
+    {
+        lock (_gate)
+        {
+            var problems = CurrentBuildProblems()?.Report.Diagnostics.Select(diagnostic => new Dictionary<string, object?>
+            {
+                ["file"] = diagnostic.RelativePath,
+                ["line"] = (long)diagnostic.Range.Start.Line + 1,
+                ["column"] = (long)diagnostic.Range.Start.Character + 1,
+                ["severity"] = diagnostic.Severity.ToString(),
+                ["code"] = diagnostic.Code,
+                ["message"] = diagnostic.Message
+            }).ToArray() ?? [];
+            return JsonSerializer.SerializeToElement(new Dictionary<string, object?>
+            {
+                ["project"] = _project.Project.Name,
+                ["file"] = CurrentSourceTab()?.Path,
+                ["selectedElement"] = CurrentCuiPropertyInspection()?.AuthoredId,
+                ["problems"] = problems
+            });
+        }
+    }
+
+    internal async Task<AppAiActionResult> ExecuteSharedAiOpenFileAsync(string path, CancellationToken token)
+    {
+        string validated;
+        try { validated = BuildBrowseAppContentAddress.ValidateDocumentPath(path); }
+        catch (FormatException error) { return AppAiActionResult.Rejected(error.Message, "invalid-path"); }
+        var result = await Dispatcher.UIThread.InvokeAsync(async () =>
+        {
+            token.ThrowIfCancellationRequested();
+            if (!TrySetValue("SourcePath", validated))
+                return AppAiActionResult.Rejected("The source path could not be prepared.", "source-path-unavailable", canRetry: true);
+            await DispatchAsync("dev.open-source", null, token).ConfigureAwait(false);
+            return AppAiActionResult.Success("Opened " + validated + " in Build.");
+        }).ConfigureAwait(false);
+        return result;
+    }
+
+    internal async Task<AppAiActionResult> ExecuteSharedAiRefreshPreviewAsync(CancellationToken token)
+    {
+        var available = await Dispatcher.UIThread.InvokeAsync(() => IsActionAvailable("dev.preview-cui-draft") == true).GetTask().ConfigureAwait(false);
+        if (!available)
+            return AppAiActionResult.Rejected("No renderable CUI draft is open. Open a supported .cui source first.", "preview-unavailable");
+        await Dispatcher.UIThread.InvokeAsync(() => DispatchAsync("dev.preview-cui-draft", null, token).AsTask()).ConfigureAwait(false);
+        return AppAiActionResult.Success("CUI draft preview refreshed from the current draft.");
+    }
+
+    private async Task ShowSharedAiBarAsync(DesktopOriginalWorkLifetime.Original original, long generation, CancellationToken token)
+    {
+        if (_aiBarHost is null || _aiBarBridge is null || _aiBarDocument is null) return;
+        Task? show = null;
+        var dispatcher = Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            original.DemandPublication();
+            show = InvokeOriginalSource(() => _aiBarHost!.ShowAsync(new("dev.shared-ai-bar", "Build assistant", "Dev",
+                _aiBarDocument, _aiBarBridge, _aiBarBridge, _readiness) { ThemePreference = _interfaceTheme, IsPublicationCurrent = () => IsCurrent(generation) }, token));
+        }).GetTask();
+        try { await original.AwaitAsync(dispatcher).ConfigureAwait(false); }
+        catch (Exception error) { original.Capture(dispatcher, error); }
+        if (show is not null)
+            try { await original.AwaitAsync(show).ConfigureAwait(false); }
+            catch (Exception error) { original.Capture(show, error); }
+        else original.Retain(new InvalidOperationException("The shared AI bar host Show was not acquired."));
+    }
+}

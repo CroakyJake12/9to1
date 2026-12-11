@@ -14,6 +14,7 @@ using HavenOS.Files.NativeHost;
 using HavenOS.Home.Core;
 using HavenOS.Home.NativeUI;
 using Microsoft.Extensions.DependencyInjection;
+using NineToOne.Cui.AI;
 
 namespace Haven.Desktop.Services;
 
@@ -213,10 +214,23 @@ internal sealed partial class BuildBrowseAppContentFactory : IBrowseAppContentFa
                     PrepareProjectDestinationAsync(filesRoute, owner, target, create, ct),
                     DispatcherPriority.Normal, ct).GetTask().Unwrap(),
                 // Specification s5.B.a.ii.1: the destination begins at Projects inside
-                // the configured Files workspace, so first use needs only a name.
-                async ct => (await files.GetConfigurationAsync(ct)) is { } configuration
-                    ? Path.Combine(configuration.RootDirectory, "Projects")
-                    : null);
+                // the configured Files workspace, so first use needs only a name. On a
+                // clean profile the predicted default root is seeded WITHOUT creating
+                // anything at landing-open time; Check and create provisions that exact
+                // root through the Files preflight below before any folder effect.
+                async ct =>
+                {
+                    if (await files.GetConfigurationAsync(ct) is { } existing)
+                        return Path.Combine(existing.RootDirectory, "Projects");
+                    var observation = await filesRoute.ObserveOriginalWorkspaceRootAsync(ct);
+                    return observation.State == FilesWorkspaceRootState.NotRegistered
+                        ? Path.Combine(observation.DefaultRoot, "Projects")
+                        : null;
+                });
+            // BUI-11: the shared floating AI bar factory comes from the same Home/Dulche
+            // composition. When lane08/Home have not registered it, the session binds no
+            // bar (honestly absent) instead of fabricating a Build-local composer.
+            session.AttachSharedAiBarFactory(_services.GetService<IAppAiCoordinatorFactory>());
             return session;
 
             Task<bool> ObserveOriginalGitEnrollmentDecisionAsync(string requestId, CancellationToken token)
@@ -264,6 +278,15 @@ internal sealed partial class BuildBrowseAppContentFactory : IBrowseAppContentFa
         Dispatcher.UIThread.VerifyAccess();
         var configured = await route.ReadOriginalSetupConfigurationAsync(token);
         token.ThrowIfCancellationRequested();
+        if (configured is null && create)
+        {
+            // Clean profile: provision the default Files workspace like Files
+            // first-open before asking for a folder. A typed destination outside
+            // the provisioned root is then refused by containment below, with
+            // the picker retained only when provisioning itself is refused.
+            if (await route.OpenOrProvisionOriginalDefaultWorkspaceAsync(token) is null)
+                configured = await route.ReadOriginalSetupConfigurationAsync(token);
+        }
         if (configured is null)
         {
             if (!create)
