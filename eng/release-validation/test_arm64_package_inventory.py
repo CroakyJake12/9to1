@@ -134,5 +134,29 @@ class Arm64PackageInventoryTests(unittest.TestCase):
             self.assertEqual(report["foreignElfCount"], 1)
 
 
+    def test_prune_foreign_runtimes_removes_only_foreign_rid_elves(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_fake_elf(root / "runtimes/linux-arm64/libtarget.so", 183)
+            write_fake_elf(root / "runtimes/linux-x64/libforeign.so", 62)
+            write_fake_elf(root / "runtimes/linux-arm/libforeign32.so", 40)
+            write_fake_elf(root / "tools/Haven.Updater/runtimes/noavx/linux-x64/libforeign.so", 62)
+            (root / "runtimes/linux-x64/README.txt").parent.mkdir(parents=True, exist_ok=True)
+            (root / "runtimes/linux-x64/README.txt").write_text("keep: not an ELF")
+
+            removed = inv.prune_foreign_runtimes(root, "linux-arm64")
+
+            self.assertEqual(
+                removed,
+                [
+                    "runtimes/linux-arm/libforeign32.so",
+                    "runtimes/linux-x64/libforeign.so",
+                    "tools/Haven.Updater/runtimes/noavx/linux-x64/libforeign.so",
+                ],
+            )
+            self.assertTrue((root / "runtimes/linux-arm64/libtarget.so").exists())
+            self.assertTrue((root / "runtimes/linux-x64/README.txt").exists())
+
+
 if __name__ == "__main__":
     unittest.main()
