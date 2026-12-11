@@ -54,20 +54,20 @@ var checks = await headless.Dispatch(async () =>
     {
         // Adapter fixture only: the original editor/model/history and real retained
         // scene are used. This is not a replacement Boards document or application.
-        var document = NotesDocument.Create("Semantic selection fixture");
-        document.Version = 17;
-        var block = First(document);
+        var semanticDocument = NotesDocument.Create("Semantic selection fixture");
+        semanticDocument.Version = 17;
+        var block = First(semanticDocument);
         block.PlainText = "AAbbccDD";
         block.Runs = [new() { Text = "AA" }, new() { Text = "bb", Bold = true },
             new() { Text = "cc", Italic = true }, new() { Text = "DD", Underline = true }];
         var blockId = block.Id;
-        var page = document.Sections.SelectMany(section => section.Pages).Single(value => value.Blocks.Contains(block));
+        var page = semanticDocument.Sections.SelectMany(section => section.Pages).Single(value => value.Blocks.Contains(block));
         var pageId = page.Id;
         var nextBlock = new NotesBlock { Kind = NotesBlockKind.Paragraph, Order = block.Order + 1,
             PlainText = "tail", Runs = [new() { Text = "tail", Underline = true }] };
         page.Blocks.Add(nextBlock);
         var nextBlockId = nextBlock.Id;
-        var editor = new WriteDocumentEditor(document, pageId);
+        var editor = new WriteDocumentEditor(semanticDocument, pageId);
         using var semanticHost = new WriteRetainedSceneControl(() => true);
         semanticHost.SetEditor(editor);
         semanticHost.SetInputAllowed(true);
@@ -75,7 +75,7 @@ var checks = await headless.Dispatch(async () =>
         var grid = new Grid { RowDefinitions = new RowDefinitions("*,Auto") };
         grid.Children.Add(semanticHost); Grid.SetRow(fixtureButton, 1); grid.Children.Add(fixtureButton);
         var semanticWindow = new Window { Width = 1000, Height = 760, Content = grid };
-        NotesBlock Current() => document.Sections.SelectMany(section => section.Pages)
+        NotesBlock Current() => semanticDocument.Sections.SelectMany(section => section.Pages)
             .SelectMany(page => page.Blocks).Single(value => value.Id == blockId);
         int[] Marks() => Current().Runs.SelectMany(run => Enumerable.Repeat(
             (run.Bold ? 1 : 0) | (run.Italic ? 2 : 0) | (run.Underline ? 4 : 0) | (run.StrikeThrough ? 8 : 0), run.Text.Length)).ToArray();
@@ -90,7 +90,7 @@ var checks = await headless.Dispatch(async () =>
             var retainedNode = retainedScene.Root;
             editor.SelectBlock(blockId, caretIndex: 6, selectionStart: 2, selectionEnd: 6);
             var selected = semanticHost.CaptureSemanticSelection();
-            Check(selected.ContractVersion == 1 && selected.ArtifactId == document.Id && selected.Revision == 17 &&
+            Check(selected.ContractVersion == 1 && selected.ArtifactId == semanticDocument.Id && selected.Revision == 17 &&
                 selected.PageScopeId == pageId && selected.AnchorPageId == pageId && selected.CaretPageId == pageId &&
                 selected.SelectedBlockId == blockId && selected.Anchor == new WriteDocumentPosition(blockId, 2) &&
                 selected.Caret == new WriteDocumentPosition(blockId, 6) && selected.RangeKind == WriteSemanticRangeKind.Block,
@@ -134,7 +134,7 @@ var checks = await headless.Dispatch(async () =>
                 "cross-block semantic context retains both stable block endpoints and common selected marks");
             Check(semanticHost.ToggleSemanticCharacter(acrossBlocks, WriteCharacterFormat.Underline).Succeeded &&
                 Marks().SequenceEqual(new[] { 0, 0, 1, 1, 2, 2, 4, 0 }) &&
-                document.Sections.SelectMany(section => section.Pages).SelectMany(value => value.Blocks).Single(value => value.Id == nextBlockId)
+                semanticDocument.Sections.SelectMany(section => section.Pages).SelectMany(value => value.Blocks).Single(value => value.Id == nextBlockId)
                     .Runs.SelectMany(run => Enumerable.Repeat(run.Underline, run.Text.Length)).SequenceEqual(new[] { false, false, true, true }),
                 "cross-block typed mark operation preserves unselected characters at both boundaries");
             Check(editor.Undo() && Runs() == originalRuns, "shared undo restores cross-block formatting without replacing editor ownership");
@@ -144,10 +144,10 @@ var checks = await headless.Dispatch(async () =>
                 Runs() == originalRuns, "programmatic selection changes without mutation notifications still reject stale range actions");
 
             var beforeRevision = semanticHost.CaptureSemanticSelection();
-            document.Version++;
+            semanticDocument.Version++;
             Check(semanticHost.ToggleSemanticCharacter(beforeRevision, WriteCharacterFormat.Bold).Code == WriteSemanticActionCode.RevisionConflict &&
                 Runs() == originalRuns, "changed owning persisted revision rejects a captured action without touching content");
-            document.Version = 17; // Restore only this deliberately injected fixture revision.
+            semanticDocument.Version = 17; // Restore only this deliberately injected fixture revision.
             var beforeOwner = semanticHost.CaptureSemanticSelection();
             semanticHost.SetEditor(new WriteDocumentEditor(NotesDocument.Create("Other owner")));
             semanticHost.SetEditor(editor);
