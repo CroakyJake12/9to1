@@ -911,7 +911,7 @@ public sealed class GamesWorkspaceSprintTests
         Assert.Equal("notes/hello.gd", path.Text);
         Assert.False(File.Exists(Path.Combine(rig.Project, "notes", "hello.gd")));
         var notice = Control<TextBlock>(page, "contents-create-notice");
-        Assert.Contains("not supported for Games gameplay", notice.Text);
+        Assert.Contains("not a C# gameplay script", notice.Text);
         Assert.True(path.IsFocused, "A refused create must keep keyboard focus in the name field.");
     }
 
@@ -946,7 +946,7 @@ public sealed class GamesWorkspaceSprintTests
         await page.ActAsync("create-scene"); mount.Refresh();
         Assert.True(page.IsSceneCreationOpen);
         Assert.Equal("meadow.txt", path.Text);
-        Assert.Contains("must end in .tscn", Control<TextBlock>(page, "scene-create-notice").Text);
+        Assert.Contains("Enter a level name, or a scene path", Control<TextBlock>(page, "scene-create-notice").Text);
         Assert.False(File.Exists(Path.Combine(rig.Project, "meadow.txt")));
     }
 
