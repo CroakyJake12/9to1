@@ -693,11 +693,22 @@ def parse_done_line(line):
         return {"raw": line}
 
 
-def parse_bdone_line(line):
+def parse_bdone_line(line, prompt_ms=None):
+    """Parse a BDONE line. Its ms field is the TOTAL window since batch
+    admission began (native sm70_batch emit_bdone times from the admit t0,
+    i.e. prefill + decode), never a decode-only window like solo DONE.
+    Decode-only accounting needs the admission DONE prompt_ms, which the
+    supervisor captures; only then is a corrected decode_ms reported."""
     f = line.split()  # BDONE <slot> <generated> <finish> <ms> 0 0 <bt_count>
     try:
-        return {"slot": int(f[1]), "generated": int(f[2]), "finish": f[3],
-                "decode_ms": float(f[4]), "bt_count": int(f[7]) if len(f) > 7 else None}
+        out = {"slot": int(f[1]), "generated": int(f[2]), "finish": f[3],
+               "total_ms": float(f[4]), "bt_count": int(f[7]) if len(f) > 7 else None}
+        if prompt_ms is not None:
+            out["prompt_ms"] = float(prompt_ms)
+            out["decode_ms"] = round(out["total_ms"] - float(prompt_ms), 3)
+            out["decode_tok_s"] = (round(out["generated"] / (out["decode_ms"] / 1000.0), 3)
+                                   if out["decode_ms"] > 0 else None)
+        return out
     except (ValueError, IndexError):
         return {"raw": line}
 
@@ -841,6 +852,7 @@ class ServeProcess:
     def _collect(self, q, *, on_token, cancel_event=None, timeout=3600, on_badm=None, batch=False):
         """Collect lines for one request; on_token(kind, payload) per token."""
         tokens, logprobs, done, err = [], [], None, None
+        admission_prompt_ms = None
         deadline = time.time() + timeout
         while time.time() < deadline:
             if cancel_event is not None and cancel_event.is_set():
@@ -887,13 +899,15 @@ class ServeProcess:
                     on_token("logprobs", entry)
             elif line.startswith("DONE "):
                 # In batch mode an admission DONE (1-token prefill accounting)
-                # precedes BADM and is not this request's completion.
+                # precedes BADM and is not this request's completion, but its
+                # prompt_ms is the prefill share of the BDONE total window.
                 if batch:
+                    admission_prompt_ms = parse_done_line(line).get("prompt_ms")
                     continue
                 done = parse_done_line(line)
                 break
             elif line.startswith("BDONE "):
-                done = parse_bdone_line(line)
+                done = parse_bdone_line(line, prompt_ms=admission_prompt_ms)
                 break
             elif line.startswith("ERR"):
                 err = line[3:].strip()
@@ -945,8 +959,13 @@ class Supervisor:
         self.serve = serve or ServeProcess(config, log=self.log)
         self.tokenizer = tokenizer
         self.slots = int(config.get("max_running", DEFAULT_MAX_RUNNING))
-        self._slot_pool = queue.Queue()
-        for s in range(self.slots):
+        # LIFO reuse: sequential requests stay on the same slot (slot 0 first),
+        # so an identical seeded request reproduces the same stream and warm
+        # expert state. The native BGEN sampler mixes the slot into its seed,
+        # so FIFO rotation would silently alternately change seeded output.
+        # Concurrent requests still draw distinct slots from the pool.
+        self._slot_pool = queue.LifoQueue()
+        for s in reversed(range(self.slots)):
             self._slot_pool.put(s)
         self._solo_lock = threading.Lock()
         self.last_generation = None

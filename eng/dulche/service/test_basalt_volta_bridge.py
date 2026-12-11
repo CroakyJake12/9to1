@@ -358,6 +358,12 @@ class FakeGuestTests(unittest.TestCase):
         for slot in (0, 1):
             self.assertEqual(results[slot]["tokens"], [11751, 13, 561, 6511])
             self.assertEqual(results[slot]["done"]["generated"], 4)
+            # BDONE ms is the total admission window (prefill + decode);
+            # fake guest admission DONE carries prompt_ms=10.0 of the 90.0 total.
+            self.assertEqual(results[slot]["done"]["prompt_ms"], 10.0)
+            self.assertEqual(results[slot]["done"]["total_ms"], 90.0)
+            self.assertEqual(results[slot]["done"]["decode_ms"], 80.0)
+            self.assertEqual(results[slot]["done"]["decode_tok_s"], 50.0)
 
     def test_stop_cancels_solo_generation(self):
         serve = self._serve(1)
@@ -381,6 +387,27 @@ class FakeGuestTests(unittest.TestCase):
             out = sup.generate(prompt_ids=[760, 6511], max_new=4, params={})
             self.assertEqual(out["tokens"][0], 11751)
             self.assertIsNotNone(out["done"])
+
+    def test_supervisor_sequential_requests_reuse_same_slot(self):
+        serve = self._serve(2)
+        sup = Supervisor({"ssh_key": "/k", "expert_cache_mib": 6144, "max_running": 2},
+                         serve=serve)
+        first = sup.generate(prompt_ids=[760, 6511], max_new=4, params={"seed": 1234})
+        second = sup.generate(prompt_ids=[760, 6511], max_new=4, params={"seed": 1234})
+        self.assertEqual(first["slot"], 0)
+        self.assertEqual(second["slot"], 0)
+        self.assertEqual(first["tokens"], second["tokens"])
+
+
+class BdoneAccountingTests(unittest.TestCase):
+    def test_bdone_ms_is_total_window_not_decode(self):
+        bare = bridge.parse_bdone_line("BDONE 1 41 stop 7458.1 0 0 40")
+        self.assertEqual(bare["total_ms"], 7458.1)
+        self.assertNotIn("decode_ms", bare)
+        corrected = bridge.parse_bdone_line("BDONE 1 41 stop 7458.1 0 0 40", prompt_ms=3055.6)
+        self.assertEqual(corrected["prompt_ms"], 3055.6)
+        self.assertEqual(corrected["decode_ms"], 4402.5)
+        self.assertEqual(corrected["decode_tok_s"], 9.313)
 
 
 class _StubSupervisor:
