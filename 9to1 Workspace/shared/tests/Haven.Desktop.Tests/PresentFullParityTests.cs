@@ -732,6 +732,54 @@ public sealed class PresentFullParityTests
         }
     }
 
+
+    [AvaloniaFact]
+    public async Task Presenter_live_ink_saves_strokes_to_slide_as_editable_shapes()
+    {
+        var document = TwoSlideDeck();
+        var exporter = new CapturingPresentExporter();
+        using var page = new PresentPage(new Haven.Desktop.Events.HavenEventBus(),
+            new FakeExportRepository(document), exporter);
+        await page.InitializeAsync();
+        var window = new Window { Width = 1400, Height = 900, Content = page };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            Invoke(page.Route.PresentButton);
+            window.UpdateLayout();
+            Assert.Equal(HavenVisibility.Visible,
+                page.Route.PresenterHost.GetValue(HavenProperties.Visibility));
+            Invoke(page.Route.PresenterInkButton);
+            Assert.True(page.Route.PresenterInkActive);
+            var canvas = page.Route.PresenterCanvas;
+            var paper = canvas.PaperBounds;
+            Assert.True(paper.Width >= 1 && paper.Height >= .5, $"Paper {paper.Width}x{paper.Height}");
+            HavenPointerInput Point(double fx, double fy) =>
+                new(new HavenPoint(paper.X + paper.Width * fx, paper.Y + paper.Height * fy),
+                    new HavenPoint(paper.X + paper.Width * fx, paper.Y + paper.Height * fy), HavenPointerKind.Mouse);
+            Assert.True(canvas.PointerPressed(Point(.35, .4)));
+            Assert.True(canvas.PointerMoved(Point(.5, .5)));
+            Assert.True(canvas.PointerMoved(Point(.65, .45)));
+            Assert.True(canvas.PointerReleased(Point(.65, .45)));
+            var slideId = document.Slides[0].Id;
+            Assert.Single(canvas.SessionInkFor(slideId));
+            var before = document.Slides[0].Elements.Count(element => element.Kind == PresentElementKind.Shape);
+            var saveInk = Assert.Single(page.SceneRoot.DescendantsAndSelf().OfType<HavenButton>(),
+                button => button.Name == "Present.Playback.SaveInk");
+            Invoke(saveInk);
+            var shapes = document.Slides[0].Elements.Where(element => element.Kind == PresentElementKind.Shape).ToArray();
+            Assert.Equal(before + 1, shapes.Length);
+            Assert.NotNull(shapes[^1].VectorShape);
+            Assert.Empty(canvas.SessionInkFor(slideId));
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+        }
+    }
+
     private static void Invoke(HavenButton button)
     {
         var input = new HavenKeyInput(HavenKey.Enter, HavenKeyModifiers.None);

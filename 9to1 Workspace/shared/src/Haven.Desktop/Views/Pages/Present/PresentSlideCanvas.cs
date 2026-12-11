@@ -79,6 +79,93 @@ internal sealed partial class PresentSlideCanvas : HavenElement, IHavenDrawComma
     private Guid? _connectorFromId;
     public Guid? ConnectorSourceId => _connectorFromId;
 
+    // s8.B.c.vi.4 presenter transient modes (private surface only): Pointer
+    // shows a temporary dot; Live ink captures session strokes per slide.
+    public enum PresenterToolMode { None, Pointer, Ink }
+    private PresenterToolMode _presenterMode;
+    private HavenPoint? _presenterPointerFraction;
+    private readonly Dictionary<Guid, List<List<HavenPoint>>> _sessionInk = [];
+    private List<HavenPoint>? _currentInkStroke;
+    public PresenterToolMode CurrentPresenterMode => _presenterMode;
+    public IReadOnlyList<IReadOnlyList<HavenPoint>> SessionInkFor(Guid slideId) =>
+        _sessionInk.TryGetValue(slideId, out var strokes)
+            ? strokes.Select(stroke => (IReadOnlyList<HavenPoint>)stroke.ToArray()).ToArray()
+            : [];
+
+    public void SetPresenterToolMode(PresenterToolMode mode)
+    {
+        _presenterMode = mode;
+        if (mode != PresenterToolMode.Pointer) _presenterPointerFraction = null;
+        _currentInkStroke = null;
+        InvalidateInteraction();
+    }
+
+    public void ClearSessionInk(Guid? slideId)
+    {
+        if (slideId is { } id) _sessionInk.Remove(id);
+        else _sessionInk.Clear();
+        _currentInkStroke = null;
+        InvalidateInteraction();
+    }
+
+    private HavenPoint ToSlideFraction(HavenPoint local)
+    {
+        var paper = SlideRectLocal();
+        return new HavenPoint(
+            Math.Clamp((local.X - paper.X) / Math.Max(1, paper.Width), 0, 1),
+            Math.Clamp((local.Y - paper.Y) / Math.Max(1, paper.Height), 0, 1));
+    }
+
+    private bool HandlePresenterPointerPressed(HavenPointerInput input)
+    {
+        if (_presenterMode == PresenterToolMode.None || _slide is null) return false;
+        var fraction = ToSlideFraction(input.LocalPosition);
+        if (_presenterMode == PresenterToolMode.Pointer)
+        {
+            _presenterPointerFraction = fraction;
+            InvalidateInteraction();
+            return true;
+        }
+        _currentInkStroke = [fraction];
+        InvalidateInteraction();
+        return true;
+    }
+
+    private bool HandlePresenterPointerMoved(HavenPointerInput input)
+    {
+        if (_presenterMode == PresenterToolMode.None || _slide is null) return false;
+        var fraction = ToSlideFraction(input.LocalPosition);
+        if (_presenterMode == PresenterToolMode.Pointer)
+        {
+            _presenterPointerFraction = fraction;
+            InvalidateInteraction();
+            return true;
+        }
+        if (_currentInkStroke is not null
+            && (fraction.X - _currentInkStroke[^1].X) * (fraction.X - _currentInkStroke[^1].X)
+            + (fraction.Y - _currentInkStroke[^1].Y) * (fraction.Y - _currentInkStroke[^1].Y) > .000001)
+        {
+            _currentInkStroke.Add(fraction);
+            InvalidateInteraction();
+        }
+        return true;
+    }
+
+    private bool HandlePresenterPointerReleased()
+    {
+        if (_presenterMode != PresenterToolMode.Ink || _slide is null) return _presenterMode == PresenterToolMode.Pointer;
+        if (_currentInkStroke is { Count: > 0 } stroke)
+        {
+            if (stroke.Count == 1) stroke.Add(stroke[0]);
+            if (!_sessionInk.TryGetValue(_slide.Id, out var strokes))
+                _sessionInk[_slide.Id] = strokes = [];
+            strokes.Add(stroke);
+        }
+        _currentInkStroke = null;
+        InvalidateInteraction();
+        return true;
+    }
+
     public void BeginConnectorFrom(Guid sourceElementId)
     {
         _connectorFromId = sourceElementId;
@@ -145,6 +232,7 @@ internal sealed partial class PresentSlideCanvas : HavenElement, IHavenDrawComma
                 OverflowBadgeClicked?.Invoke(badge.Key);
                 return true;
             }
+        if (HandlePresenterPointerPressed(input)) return true;
         if (TryBeginInsertion(input)) return true;
 
         if (HitVectorHandle(input.LocalPosition) is { } vectorHandle)
@@ -225,6 +313,7 @@ internal sealed partial class PresentSlideCanvas : HavenElement, IHavenDrawComma
 
     public bool PointerMoved(HavenPointerInput input)
     {
+        if (HandlePresenterPointerMoved(input)) return true;
         if (MoveInsertion(input)) return true;
         if (MoveTextPointer(input)) return true;
         if (_dragVectorHandle is null && _dragElementId is null && _activeTransformHandle == PresentTransformHandle.None && !_marqueeSelecting) return false;
@@ -237,6 +326,7 @@ internal sealed partial class PresentSlideCanvas : HavenElement, IHavenDrawComma
 
     public bool PointerReleased(HavenPointerInput input)
     {
+        if (HandlePresenterPointerReleased()) return true;
         if (ReleaseInsertion(input)) return true;
         if (ReleaseTextPointer()) return true;
         if (!HasDirectGesture) return false;
@@ -294,6 +384,28 @@ internal sealed partial class PresentSlideCanvas : HavenElement, IHavenDrawComma
         return true;
     }
 
+    private void DrawPresenterOverlays(HavenDrawingContext context, double opacity)
+    {
+        if (_presenterMode == PresenterToolMode.None) return;
+        var paper = SlideRectAbsolute();
+        var pen = new HavenPen(new HavenTokenBrush("Accent"), 2.5);
+        IEnumerable<List<HavenPoint>> strokes = _slide is not null && _sessionInk.TryGetValue(_slide.Id, out var saved)
+            ? saved : [];
+        if (_currentInkStroke is not null) strokes = strokes.Concat([_currentInkStroke]);
+        foreach (var stroke in strokes)
+            for (var index = 1; index < stroke.Count; index++)
+                context.Add(new HavenLineCommand(
+                    new HavenPoint(paper.X + stroke[index - 1].X * paper.Width, paper.Y + stroke[index - 1].Y * paper.Height),
+                    new HavenPoint(paper.X + stroke[index].X * paper.Width, paper.Y + stroke[index].Y * paper.Height),
+                    pen, opacity));
+        if (_presenterMode == PresenterToolMode.Pointer && _presenterPointerFraction is { } pointer)
+        {
+            var center = new HavenPoint(paper.X + pointer.X * paper.Width, paper.Y + pointer.Y * paper.Height);
+            context.Add(new HavenFillRoundedRectCommand(new HavenRect(center.X - 6, center.Y - 6, 12, 12),
+                new HavenTokenBrush("Accent"), 6, opacity));
+        }
+    }
+
     public void Draw(HavenDrawingContext context, double opacity)
     {
         _overflowBadges.Clear();
@@ -313,6 +425,7 @@ internal sealed partial class PresentSlideCanvas : HavenElement, IHavenDrawComma
             DrawDirectSelection(context, element, ElementRect(element, slideRect, _gestureActivated && _dragElementId is not null && IsSelectedForTransform(element)), opacity, showHandles);
         DrawMarquee(context, opacity);
         DrawInsertion(context, opacity);
+        DrawPresenterOverlays(context, opacity);
     }
 
     internal void DrawPreview(HavenDrawingContext context, PresentDocument document, PresentSlide slide, HavenRect target, double opacity)

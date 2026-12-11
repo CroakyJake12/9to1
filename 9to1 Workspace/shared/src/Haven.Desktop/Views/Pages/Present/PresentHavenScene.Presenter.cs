@@ -19,6 +19,8 @@ internal sealed partial class PresentHavenScene
     public event EventHandler? PlaybackPauseRequested;
     // s8.B.c.vi.3: the slide-counter chooser requests a stable slide identity.
     public event Action<Guid>? PlaybackGoToRequested;
+    public event EventHandler? PresenterClearInkRequested;
+    public event EventHandler? PresenterSaveInkRequested;
 
     public Container PresenterHost { get; private set; } = null!;
     public PresentSlideCanvas PresenterCanvas { get; private set; } = null!;
@@ -105,6 +107,14 @@ internal sealed partial class PresentHavenScene
         controls.Add(PresenterPointerButton);
         controls.Add(PresenterInkButton);
         controls.Add(PresenterPauseButton);
+        var clearInk = NewButton("Present.Playback.ClearInk", "Clear ink");
+        clearInk.Accessibility.AccessibleName = "Clear live ink on the current slide";
+        clearInk.Invoked += (_, _) => PresenterClearInkRequested?.Invoke(this, EventArgs.Empty);
+        controls.Add(clearInk);
+        var saveInk = NewButton("Present.Playback.SaveInk", "Save ink to slide");
+        saveInk.Accessibility.AccessibleName = "Save live ink strokes on this slide as editable objects";
+        saveInk.Invoked += (_, _) => PresenterSaveInkRequested?.Invoke(this, EventArgs.Empty);
+        controls.Add(saveInk);
         left.Add(controls);
         PresenterHost.Add(left);
 
@@ -160,6 +170,11 @@ internal sealed partial class PresentHavenScene
     {
         _presenterPointerActive = pointer && !ink;
         _presenterInkActive = ink && !_presenterPointerActive;
+        PresenterCanvas.SetPresenterToolMode(_presenterPointerActive
+            ? PresentSlideCanvas.PresenterToolMode.Pointer
+            : _presenterInkActive ? PresentSlideCanvas.PresenterToolMode.Ink : PresentSlideCanvas.PresenterToolMode.None);
+        PresenterCanvas.SetValue(HavenProperties.PointerEvents,
+            _presenterPointerActive || _presenterInkActive ? HavenPointerEvents.Auto : HavenPointerEvents.None);
         PresenterPointerButton.SetState(HavenElementState.Selected, _presenterPointerActive);
         PresenterInkButton.SetState(HavenElementState.Selected, _presenterInkActive);
         PresenterPointerButton.Accessibility.AccessibleName = _presenterPointerActive ? "Presenter pointer on" : "Presenter pointer";
