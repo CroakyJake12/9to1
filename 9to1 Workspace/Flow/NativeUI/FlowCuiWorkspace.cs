@@ -1,0 +1,268 @@
+using System.ComponentModel;
+using CakeOS.Cui;
+using CakeOS.Cui.Language;
+using CakeOS.Cui.Runtime;
+using HavenOS.Files;
+using HavenOS.Home.Core;
+using HavenOS.Home.NativeUI;
+
+namespace HavenOS.Apps.Flow;
+
+/// <summary>
+/// Host seam for the Flow workspace: the Haven host supplies the original
+/// Home/Files factory (or an equivalent current Files selection) and the
+/// presentation lifetime. The workspace owns no storage or permission
+/// authority of its own; every create/save goes through the session's
+/// reviewed Home pipeline (Prepare → Review → Finish / Reconcile).
+/// </summary>
+public interface IFlowCuiHost
+{
+    Task<FlowOriginalFileSession> CreateBlankAsync(string title, CancellationToken cancellationToken);
+    Task<FlowOriginalFileSession?> OpenSelectedAsync(CancellationToken cancellationToken);
+}
+
+/// <summary>Production host adapter over the original Flow factory. The
+/// Files selection (exact file identity, current metadata revision and
+/// store) is supplied by the host's current Files workspace, never guessed
+/// from a path or display name.</summary>
+public sealed class FlowOriginalCuiHost(
+    FlowOriginalFileFactory factory,
+    FlowArtifactByteBudget budget,
+    Func<CancellationToken, Task<(HostedItemId FileId, FilesRevisionId Revision, Guid StoreId)?>> selection,
+    CancellationToken presentationLifetime,
+    Action<Action> originalSource) : IFlowCuiHost
+{
+    public async Task<FlowOriginalFileSession> CreateBlankAsync(string title, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+        return await factory.CreateDraftAsync(FlowArtifact.CreateBlank(title), budget,
+            presentationLifetime, originalSource, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<FlowOriginalFileSession?> OpenSelectedAsync(CancellationToken cancellationToken)
+    {
+        if (await selection(cancellationToken).ConfigureAwait(false) is not { } current) return null;
+        return await factory.OpenAsync(current.FileId, current.Revision, current.StoreId, budget,
+            presentationLifetime, originalSource, cancellationToken).ConfigureAwait(false);
+    }
+}
+
+public sealed record FlowOutlineEntry(Guid ObjectId, string Label, string Kind, bool IsTextParagraphV2);
+
+/// <summary>
+/// s8.B.e Flow workspace: header/New/Open, outline of the session's owned
+/// objects, paragraph-run selection into the shared Notes editor session,
+/// and the reviewed Create/Save/Reconcile pipeline. Insert/reorder of
+/// owned blocks is not exposed because the session owner has no such
+/// operation yet — the outline honestly lists what exists instead of
+/// simulating composition edits.
+/// </summary>
+public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingContext,
+    ICuiActionDispatcher, ICuiActionAvailability, INotifyPropertyChanged
+{
+    private readonly SemaphoreSlim _operations = new(1, 1);
+    private FlowOriginalFileSession? _session;
+    private FlowHomeFileIntent? _lastIntent;
+    private bool _busy;
+    private string _status = "Create a Flow or open one from Files";
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public string Title => _session?.Artifact.Title ?? "Flow";
+    public string Status => _status;
+    public string SaveStateLabel => _session is null ? "No Flow open"
+        : _session.FileId is null ? "Unsaved draft" : "Saved in Files";
+    public bool CanNew => !_busy;
+    public bool CanOpen => !_busy;
+    public bool CanSave => !_busy && _session is not null && _session.Editor is not null;
+    public bool CanCreate => !_busy && _session is not null && _session.FileId is null;
+    public bool CanReconcile => !_busy && _lastIntent is not null;
+    public bool HasSession => _session is not null;
+    public HomeProductivityCuiNotesRunSession? ActiveRunSession => _session?.Editor;
+    public IReadOnlyList<FlowOutlineEntry> Outline => _session is null ? [] : OutlineOf(_session.Artifact);
+    public IReadOnlyList<string> OutlineLabels => Outline.Select(entry => entry.Label).ToArray();
+    public int SelectedOutlineIndex { get; private set; } = -1;
+
+    public static CuiDocument LoadDocument()
+    {
+        const string name = "HavenOS.Apps.Flow.UI.FlowWorkspace.cui";
+        using var source = typeof(FlowCuiWorkspace).Assembly.GetManifestResourceStream(name)
+            ?? throw new InvalidDataException("Canonical Flow CUI source is missing.");
+        using var reader = new StreamReader(source);
+        var parser = new CuiRichParser();
+        var document = parser.Parse(reader.ReadToEnd(), name);
+        if (parser.Diagnostics.Diagnostics.Any(d => d.Severity == CuiDiagnosticSeverity.Error))
+            throw new InvalidDataException("Invalid Flow CUI: " +
+                string.Join("; ", parser.Diagnostics.Diagnostics));
+        return document;
+    }
+
+    private static IReadOnlyList<FlowOutlineEntry> OutlineOf(FlowArtifact artifact)
+    {
+        var entries = new List<FlowOutlineEntry>();
+        foreach (var item in artifact.Content.Objects)
+        {
+            var isParagraph = item.ObjectType == "text.paragraph" && item.SchemaVersion == 2;
+            var label = item.ObjectType;
+            if (isParagraph)
+            {
+                try
+                {
+                    var block = HomeNotesSharedObjects.Read(item);
+                    var text = block.PlainText.Replace('\r', ' ').Replace('\n', ' ').Trim();
+                    label = text.Length == 0 ? "Paragraph (empty)" : text.Length <= 48 ? text : text[..45] + "…";
+                }
+                catch (Exception) { label = "Paragraph"; }
+            }
+            entries.Add(new FlowOutlineEntry(item.ObjectId, label, item.ObjectType, isParagraph));
+        }
+        return entries;
+    }
+
+    public bool TryGetValue(string path, out object? value)
+    {
+        value = path switch
+        {
+            "Title" => Title,
+            "Status" => Status,
+            "SaveStateLabel" => SaveStateLabel,
+            "CanNew" => CanNew,
+            "CanOpen" => CanOpen,
+            "CanSave" => CanSave,
+            "CanCreate" => CanCreate,
+            "CanReconcile" => CanReconcile,
+            "HasSession" => HasSession,
+            "OutlineLabels" => OutlineLabels,
+            "SelectedOutlineIndex" => SelectedOutlineIndex,
+            _ => null
+        };
+        return value is not null;
+    }
+
+    public bool TrySetValue(string path, object? value)
+    {
+        if (_busy) return false;
+        if (path == "SelectedOutlineIndex" && value is int index
+            && index >= 0 && index < Outline.Count)
+        {
+            SelectedOutlineIndex = index;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+            return true;
+        }
+        return false;
+    }
+
+    public bool? IsActionAvailable(string action) => !_busy && action switch
+    {
+        "9to1.Flow.New" => CanNew,
+        "9to1.Flow.Open" => CanOpen,
+        "9to1.Flow.SelectOutline" => _session is not null
+            && SelectedOutlineIndex >= 0 && SelectedOutlineIndex < Outline.Count
+            && Outline[SelectedOutlineIndex].IsTextParagraphV2,
+        "9to1.Flow.Save" => CanSave || CanCreate,
+        "9to1.Flow.Reconcile" => CanReconcile,
+        _ => false
+    };
+
+    public async ValueTask DispatchAsync(string command, object? parameter,
+        CancellationToken cancellationToken = default)
+    {
+        if (parameter is not null || IsActionAvailable(command) != true)
+            throw new InvalidOperationException("The requested Flow action is unavailable.");
+        await _operations.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            _busy = true;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+            try
+            {
+                switch (command)
+                {
+                    case "9to1.Flow.New":
+                        await ReplaceSessionAsync(
+                            await host.CreateBlankAsync("Untitled Flow", cancellationToken).ConfigureAwait(false),
+                            cancellationToken).ConfigureAwait(false);
+                        _status = "New Flow draft created. Select its paragraph, edit, then Create to save in Files.";
+                        break;
+                    case "9to1.Flow.Open":
+                    {
+                        var opened = await host.OpenSelectedAsync(cancellationToken).ConfigureAwait(false);
+                        if (opened is null)
+                        {
+                            _status = "No Flow is selected in Files. Select a .9to1flow file, then Open.";
+                            break;
+                        }
+                        await ReplaceSessionAsync(opened, cancellationToken).ConfigureAwait(false);
+                        _status = $"Opened {_session!.Artifact.Title}.";
+                        break;
+                    }
+                    case "9to1.Flow.SelectOutline":
+                        await SelectOutlineAsync(cancellationToken).ConfigureAwait(false);
+                        break;
+                    case "9to1.Flow.Save":
+                        await SaveAsync(cancellationToken).ConfigureAwait(false);
+                        break;
+                    case "9to1.Flow.Reconcile":
+                        await ReconcileAsync(cancellationToken).ConfigureAwait(false);
+                        break;
+                }
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                _status = "Flow action could not complete: " + error.Message;
+            }
+        }
+        finally
+        {
+            _busy = false;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+            _operations.Release();
+        }
+    }
+
+    private async Task ReplaceSessionAsync(FlowOriginalFileSession session, CancellationToken cancellationToken)
+    {
+        var previous = _session;
+        _session = session;
+        _lastIntent = null;
+        SelectedOutlineIndex = Outline.Count > 0 ? 0 : -1;
+        if (previous is not null && !ReferenceEquals(previous, session))
+            await previous.DisposeAsync().ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+    }
+
+    private async Task SelectOutlineAsync(CancellationToken cancellationToken)
+    {
+        var session = _session!;
+        var entry = Outline[SelectedOutlineIndex];
+        var paragraph = session.Artifact.Content.Objects.Single(item => item.ObjectId == entry.ObjectId);
+        var run = HomeNotesSharedObjects.Read(paragraph).Runs.FirstOrDefault()
+            ?? throw new InvalidOperationException("The selected paragraph has no editable run.");
+        await session.SelectRunAsync(entry.ObjectId, run.Id, cancellationToken).ConfigureAwait(false);
+        _status = "Editing paragraph in the shared editor. Save commits through Home review.";
+    }
+
+    private async Task SaveAsync(CancellationToken cancellationToken)
+    {
+        var session = _session!;
+        var intent = session.FileId is null
+            ? await session.PrepareCreateAsync(cancellationToken).ConfigureAwait(false)
+            : await session.PrepareSaveAsync(cancellationToken).ConfigureAwait(false);
+        _lastIntent = intent;
+        await session.ReviewAsync(intent, cancellationToken).ConfigureAwait(false);
+        var result = await session.FinishAsync(intent, cancellationToken).ConfigureAwait(false);
+        _status = result.Outcome == FlowOriginalOperationOutcome.Committed
+            ? (intent.IsCreate ? "Flow created in Files." : "Flow saved in Files.")
+            : $"Flow {(intent.IsCreate ? "create" : "save")} needs reconciliation: {result.Code}. Use Check result.";
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+    }
+
+    private async Task ReconcileAsync(CancellationToken cancellationToken)
+    {
+        var result = await _session!.ReconcileAsync(_lastIntent!, cancellationToken).ConfigureAwait(false);
+        _status = result.Outcome == FlowOriginalOperationOutcome.Committed
+            ? "Flow result confirmed in Files."
+            : $"Flow result still unresolved: {result.Code}.";
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+    }
+}

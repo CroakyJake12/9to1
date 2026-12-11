@@ -1,0 +1,24 @@
+<Cui id="9to1.Flow" version="1">
+  <Container Type="Grid" RowSizes="Auto 1fr Auto" accessible-name="9to1 Flow">
+    <Container Type="Wrap" Orientation="Horizontal" CellGap="8">
+      <Text text="{Binding Title}" accessible-name="Current Flow document" />
+      <Text text="{Binding SaveStateLabel}" accessible-name="Flow saving state" />
+      <Button id="flow-new" action="9to1.Flow.New" content="New Flow" accessible-name="Create a new Flow draft" Interactive="{Binding CanNew}" />
+      <Button id="flow-open" action="9to1.Flow.Open" content="Open from Files" accessible-name="Open the Flow selected in Files" Interactive="{Binding CanOpen}" />
+      <Button id="flow-save" action="9to1.Flow.Save" content="Save" accessible-name="Save this Flow through Home review" Interactive="{Binding CanSave}" />
+      <Button id="flow-reconcile" action="9to1.Flow.Reconcile" content="Check result" accessible-name="Reconcile an uncertain Flow save result" Interactive="{Binding CanReconcile}" />
+    </Container>
+    <Container Type="Grid" Row="1" ColumnSizes="256 1fr" accessible-name="Flow outline and document">
+      <Container Type="Vertical Stack" Column="0" CellGap="8" accessible-name="Flow outline">
+        <Text text="Flow outline" accessible-name="Flow outline heading" />
+        <Input Type="Select" id="flow-outline" ItemsSource="{Binding OutlineLabels}" SelectedIndex="{Binding SelectedOutlineIndex, mode=TwoWay, type=int}" accessible-name="Choose a Flow paragraph" Interactive="{Binding HasSession}" />
+        <Button id="flow-select" action="9to1.Flow.SelectOutline" content="Edit paragraph" accessible-name="Edit the selected paragraph in the shared editor" />
+      </Container>
+      <Container Type="Vertical Stack" Column="1" CellGap="8" VerticalScrolling="True" accessible-name="Flow document">
+        <Text text="{Binding Status}" text-wrapping="Wrap" accessible-name="Flow status" />
+        <Text text="Select a paragraph in the outline to edit it with the shared editor. Saving commits the reviewed revision to Files; use Check result if a save acknowledgement is uncertain." text-wrapping="Wrap" accessible-name="Flow editing guidance" />
+      </Container>
+    </Container>
+    <Text Row="2" text="{Binding Status}" accessible-name="Flow status line" />
+  </Container>
+</Cui>
