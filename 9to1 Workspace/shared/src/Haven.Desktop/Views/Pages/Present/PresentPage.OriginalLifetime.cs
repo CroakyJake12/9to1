@@ -25,6 +25,8 @@ public sealed partial class PresentPage : IDesktopOriginalRetirementParticipant,
     }
     internal Task? LatestOriginalAction => _latestOriginalPresentAction;
     internal Task? OriginalClose => _originalPresentWork.OriginalClose;
+    internal bool CanRetireFailedBrowseInitialization(Task? originalInitialization, Task actualClose) =>
+        _originalPresentWork.CanRetireAfterFailedInitialization(originalInitialization, actualClose);
 
     // The caller's persistence cancellation remains authoritative. Retiring the
     // view seals admission, then joins accepted writes with controls/services alive.

@@ -29,7 +29,13 @@ internal sealed class PresentBrowseAppContentSession : IBrowseNativeAppContentSe
     private object? _preparedFence;
     private AuthenticatedResourceActor? _actor;
     private CuiSceneAvailability? _homeObservation;
-    private volatile bool _published, _closing, _closed;
+    private volatile bool _published, _everPublished, _closing, _closed;
+    private bool _unpublishedPageDrained;
+    private readonly List<Exception> _retiredStartupDiagnostics = [];
+    internal IReadOnlyList<Exception> RetiredStartupDiagnostics
+    { get { lock (_gate) return _retiredStartupDiagnostics.ToArray(); } }
+    private void RetainStartupDiagnostic(Exception error)
+    { lock (_gate) if (!_retiredStartupDiagnostics.Any(old => ReferenceEquals(old, error))) _retiredStartupDiagnostics.Add(error); }
 
     internal PresentBrowseAppContentSession(BrowseAppContentRequest request, IServiceProvider provider,
         HomeNativeWindowsComposition home, CancellationToken appLifetime, CancellationToken hostLifetime,
@@ -182,7 +188,7 @@ internal sealed class PresentBrowseAppContentSession : IBrowseNativeAppContentSe
                 original.PublishOriginalDocumentTab(() =>
                 {
                     _published = true;
-                    try { StateChanged?.Invoke(this, EventArgs.Empty); }
+                    try { StateChanged?.Invoke(this, EventArgs.Empty); _everPublished = true; }
                     catch { _published = false; throw; }
                 });
                 return true;
@@ -252,20 +258,35 @@ internal sealed class PresentBrowseAppContentSession : IBrowseNativeAppContentSe
     {
         await start.ConfigureAwait(false);
         var originals = Ledger();
+        var wasPublished = _everPublished || _published;
+        var startupDiagnostics = new List<Exception>();
         await originals.RunToOriginalSettlementAsync(async () =>
         {
+            if (_initialization is { IsCompleted: false })
+            {
+                _closing = true; _published = false;
+                var cancellation = originals.Invoke(_lifetime.CancelAsync);
+                await originals.AwaitAsync(cancellation).ConfigureAwait(false);
+                var retirement = originals.Invoke(() => Dispatcher.UIThread.InvokeAsync(() => _page?.RequestRetirement()).GetTask());
+                await originals.AwaitAsync(retirement).ConfigureAwait(false);
+            }
             Task[] pending;
             lock (_gate) pending = new[] { _initialization }.OfType<Task>().Concat(_preparations).Distinct().ToArray();
             foreach (var actual in pending)
                 try { await originals.AwaitAsync(actual).ConfigureAwait(false); }
-                catch (Exception error) { originals.Capture(actual, error); }
+                catch (Exception error) { startupDiagnostics.Add(actual.Exception ?? error); }
             _closeDispatch = originals.Invoke(() => Dispatcher.UIThread.InvokeAsync<Task>(() => CloseOnUiAsync()).GetTask());
             _closeWork = await originals.AwaitAsync(_closeDispatch).ConfigureAwait(false);
             await originals.AwaitAsync(_closeWork).ConfigureAwait(false);
             Task[] observations; lock (_gate) observations = _homeObservations.ToArray();
             foreach (var actual in observations)
                 try { await originals.AwaitAsync(actual).ConfigureAwait(false); }
-                catch (Exception error) { originals.Capture(actual, error); }
+                catch (Exception error) { startupDiagnostics.Add(actual.Exception ?? error); }
+            foreach (var diagnostic in startupDiagnostics)
+            {
+                if (!wasPublished && _unpublishedPageDrained) RetainStartupDiagnostic(diagnostic);
+                else originals.Retain(diagnostic);
+            }
             if (originals.OriginalErrors.Count == 0)
             { _closed = true; _lifetime.Cancel(); _lifetime.Dispose(); StateChanged = null; }
         }).ConfigureAwait(false);
@@ -279,6 +300,7 @@ internal sealed class PresentBrowseAppContentSession : IBrowseNativeAppContentSe
         {
             if (_page is { } page)
             {
+                var wasPublished = _everPublished || _published;
                 Task? returned = null, reported = null;
                 try
                 {
@@ -312,10 +334,19 @@ internal sealed class PresentBrowseAppContentSession : IBrowseNativeAppContentSe
                 _actualPageClose = returned ?? reported;
                 if (_actualPageClose is not null) { _closing = true; _published = false; }
                 foreach (var actual in new[] { returned, reported }.OfType<Task>().Distinct())
+                {
                     try { await originals.AwaitAsync(actual); }
-                    catch (Exception failure) { originals.Capture(actual, failure); }
+                    catch (Exception failure)
+                    {
+                        if (!wasPublished && page.CanRetireFailedBrowseInitialization(_actualPageInitialization, actual))
+                            RetainStartupDiagnostic(actual.Exception ?? failure);
+                        else originals.Capture(actual, failure);
+                    }
+                }
+                _unpublishedPageDrained = !wasPublished && _actualPageClose is not null &&
+                    (_actualPageClose.IsCompletedSuccessfully || page.CanRetireFailedBrowseInitialization(_actualPageInitialization, _actualPageClose));
             }
-            else { _closing = true; _published = false; }
+            else { _closing = true; _published = false; _unpublishedPageDrained = true; }
             // Never dispose the shared Home, repository, event bus or provider.
         });
     }

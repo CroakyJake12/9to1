@@ -157,8 +157,6 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         {
             await RefreshDocumentsAsync(cancellationToken);
             if (!CanPublishOriginal) return;
-            await RefreshAiModelsAsync(cancellationToken);
-            if (!CanPublishOriginal) return;
             if (_initialDocumentId is { } initialDocumentId)
             {
                 if (!await OpenDocumentByIdAsync(initialDocumentId, cancellationToken, saveBeforeSwitch: false))
@@ -171,6 +169,18 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
 
             Publish(_autosaveTimer.Start);
             Publish(() => _bus.Fire("Write.Opened"));
+
+            // Refresh AI models on the UI owner with a bounded timeout so local Write opens immediately offline.
+            RunOriginalEvent(async () =>
+            {
+                using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                cts.CancelAfter(TimeSpan.FromMilliseconds(1500));
+                try { await RefreshAiModelsAsync(cts.Token); }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    Publish(() => _route.SetAiModels([]));
+                }
+            });
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
