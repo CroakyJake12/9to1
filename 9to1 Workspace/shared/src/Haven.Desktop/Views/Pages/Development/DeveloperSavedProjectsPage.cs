@@ -364,8 +364,12 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
         {
             try
             {
-                resolvedDefaultParent = await original.AwaitAsync(InvokeOriginalSource(
-                    () => _defaultDestinationParentProvider(token))).ConfigureAwait(false);
+                // Plain await, NOT original.AwaitAsync: a faulted borrowed read must
+                // become an honest absent default, never a retained lifetime fault
+                // that fails the whole landing activation. The task is still awaited
+                // to settlement before anything publishes.
+                resolvedDefaultParent = await InvokeOriginalSource(
+                    () => _defaultDestinationParentProvider(token)).ConfigureAwait(false);
             }
             catch (OperationCanceledException) { throw; }
             catch { if (_work.IsRetiring) throw; resolvedDefaultParent = null; } // Honest absence: the hint tells the user to choose a location.

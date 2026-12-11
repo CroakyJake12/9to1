@@ -80,13 +80,13 @@ public sealed class DeveloperSharedAiBarTests
         Assert.True(bridge.TrySetValue("Prompt", "Summarise the build"));
         Assert.True(bridge.IsActionAvailable("Submit"));
 
-        await bridge.DispatchAsync("Expand", null);
+        await bridge.DispatchAsync("Expand", null, TestContext.Current.CancellationToken);
         Assert.True(bridge.TryGetValue("IsExpanded", out var expanded));
         Assert.True(Assert.IsType<bool>(expanded));
         Assert.True(bridge.TryGetValue("ContextLabel", out var contextLabel));
         Assert.Contains("Probe project", Assert.IsType<string>(contextLabel));
 
-        await bridge.DispatchAsync("Submit", null);
+        await bridge.DispatchAsync("Submit", null, TestContext.Current.CancellationToken);
         Assert.True(bridge.TryGetValue("Response", out var response));
         Assert.Equal("Build answer", Assert.IsType<string>(response));
         Assert.NotNull(dulche.LastPrompt);
@@ -95,7 +95,7 @@ public sealed class DeveloperSharedAiBarTests
         Assert.Contains("Probe project", dulche.LastPrompt.Context.Summary);
 
         // Collapsing retains the same state instance and composer draft (BUI-12/13).
-        await bridge.DispatchAsync("Collapse", null);
+        await bridge.DispatchAsync("Collapse", null, TestContext.Current.CancellationToken);
         Assert.Equal("Summarise the build", state.Prompt);
         Assert.True(bridge.TryGetValue("IsCollapsed", out var collapsedAgain));
         Assert.True(Assert.IsType<bool>(collapsedAgain));
@@ -115,16 +115,16 @@ public sealed class DeveloperSharedAiBarTests
         Assert.DoesNotContain(actions.Actions, action => action.IsMutation);
 
         var opened = await actions.ExecuteAsync(new(
-            "dev", "build.openFile", Json("""{"path":"UI/Main.cui"}"""), null, "corr-1"));
+            "dev", "build.openFile", Json("""{"path":"UI/Main.cui"}"""), null, "corr-1"), TestContext.Current.CancellationToken);
         Assert.True(opened.Succeeded);
         Assert.Equal("UI/Main.cui", openedPath);
 
         var invalid = await actions.ExecuteAsync(new(
-            "dev", "build.openFile", Json("{}"), null, "corr-2"));
+            "dev", "build.openFile", Json("{}"), null, "corr-2"), TestContext.Current.CancellationToken);
         Assert.False(invalid.Succeeded);
 
         var inspected = await actions.ExecuteAsync(new(
-            "dev", "build.inspect", Json("{}"), null, "corr-3"));
+            "dev", "build.inspect", Json("{}"), null, "corr-3"), TestContext.Current.CancellationToken);
         Assert.True(inspected.Succeeded);
         Assert.Equal("Probe project", inspected.Value!.Value.GetProperty("project").GetString());
     }
@@ -137,7 +137,7 @@ public sealed class DeveloperSharedAiBarTests
         using var bridgeScope = bridge;
 
         Assert.False(bridge.IsActionAvailable("NoSuchAction"));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => bridge.DispatchAsync("Submit", null).AsTask());
-        await Assert.ThrowsAsync<InvalidOperationException>(() => bridge.DispatchAsync("NoSuchAction", null).AsTask());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => bridge.DispatchAsync("Submit", null, TestContext.Current.CancellationToken).AsTask());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => bridge.DispatchAsync("NoSuchAction", null, TestContext.Current.CancellationToken).AsTask());
     }
 }

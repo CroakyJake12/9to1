@@ -218,15 +218,19 @@ internal sealed partial class BuildBrowseAppContentFactory : IBrowseAppContentFa
                 // clean profile the predicted default root is seeded WITHOUT creating
                 // anything at landing-open time; Check and create provisions that exact
                 // root through the Files preflight below before any folder effect.
-                async ct =>
-                {
-                    if (await files.GetConfigurationAsync(ct) is { } existing)
-                        return Path.Combine(existing.RootDirectory, "Projects");
-                    var observation = await filesRoute.ObserveOriginalWorkspaceRootAsync(ct);
-                    return observation.State == FilesWorkspaceRootState.NotRegistered
-                        ? Path.Combine(observation.DefaultRoot, "Projects")
-                        : null;
-                });
+                // The Files setup route demands UI-thread access (RunOriginalSetupAsync
+                // verifies it); the landing refresh resolves this provider off-thread,
+                // so marshal exactly like the destination-preparation delegate above.
+                ct => Dispatcher.UIThread.InvokeAsync<Task<string?>>(
+                    async () =>
+                    {
+                        if (await files.GetConfigurationAsync(ct) is { } existing)
+                            return Path.Combine(existing.RootDirectory, "Projects");
+                        var observation = await filesRoute.ObserveOriginalWorkspaceRootAsync(ct);
+                        return observation.State == FilesWorkspaceRootState.NotRegistered
+                            ? Path.Combine(observation.DefaultRoot, "Projects")
+                            : null;
+                    }, DispatcherPriority.Normal, ct).GetTask().Unwrap());
             // BUI-11: the shared floating AI bar factory comes from the same Home/Dulche
             // composition. When lane08/Home have not registered it, the session binds no
             // bar (honestly absent) instead of fabricating a Build-local composer.
