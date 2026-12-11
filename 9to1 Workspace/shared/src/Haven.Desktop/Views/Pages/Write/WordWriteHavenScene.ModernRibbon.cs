@@ -131,10 +131,11 @@ internal sealed partial class WordWriteHavenScene
             button.Invoked += (_, _) => OwnOriginalCallback(() => { editor.SetOrientation(orientation); }); RibbonContent.Add(button);
         }
         var numbers = new Toggle { Name = "Write.Layout.PageNumbers", IsChecked = editor.Document.PageSetup.ShowPageNumbers }; numbers.Accessibility.AccessibleName = "Show page numbers"; numbers.CheckedChanged += (_, _) => OwnOriginalCallback(() => { if (!_suppress) editor.SetPageNumbers(numbers.IsChecked); }); RibbonContent.Add(numbers);
-        foreach (var mode in new[] { NotesLayoutMode.Paginated, NotesLayoutMode.Continuous })
+        foreach (var view in new[] { WriteDocumentView.Continuous, WriteDocumentView.Pages, WriteDocumentView.Book })
         {
-            var button = Btn("Write.Layout.Mode." + mode, mode.ToString(), editor.Document.LayoutMode == mode ? ButtonVariant.Primary : ButtonVariant.Tertiary);
-            button.Invoked += (_, _) => OwnOriginalCallback(() => { editor.SetLayout(mode); }); RibbonContent.Add(button);
+            var label = view == WriteDocumentView.Pages ? "Paginated" : view.ToString();
+            var button = Btn("Write.Layout.Mode." + view, label, editor.View == view ? ButtonVariant.Primary : ButtonVariant.Tertiary);
+            button.Invoked += (_, _) => OwnOriginalCallback(() => SetDocumentView(view)); RibbonContent.Add(button);
         }
         var zoomOut = Btn("Write.Zoom.Out", "−"); zoomOut.Accessibility.AccessibleName = "Zoom out"; zoomOut.Invoked += (_, _) => OwnOriginalCallback(() => { DocumentSurface.SetZoom(DocumentSurface.Zoom - .1); }); RibbonContent.Add(zoomOut);
         RibbonContent.Add(Caption($"{Math.Round(DocumentSurface.Zoom * 100)}%"));

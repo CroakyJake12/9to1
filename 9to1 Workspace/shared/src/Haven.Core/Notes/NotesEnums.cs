@@ -73,3 +73,17 @@ public enum NotesCommentState { Open = 0, Resolved = 1, Reopened = 2 }
 /// Supported notes conflict states.
 /// </summary>
 public enum NotesConflictState { None = 0, LocalAhead = 1, RemoteAhead = 2, Diverged = 3, Resolved = 4 }
+/// <summary>
+/// Kinds of user suggestions recorded in Write Suggest mode
+/// (Specification V8 s8.B.b.iv.2).
+/// </summary>
+public enum WriteSuggestionKind { Insertion = 0, Deletion = 1, Replacement = 2, Formatting = 3 }
+/// <summary>
+/// Character formatting a formatting suggestion proposes (Specification V8
+/// s8.B.b.iv.2). None marks an ordinary text suggestion.
+/// </summary>
+public enum WriteSuggestionFormat { None = 0, Bold = 1, Italic = 2, Underline = 3, StrikeThrough = 4 }
+/// <summary>
+/// Review states of a user suggestion (Specification V8 s8.B.b.iv.3).
+/// </summary>
+public enum WriteSuggestionStatus { Proposed = 0, Accepted = 1, Dismissed = 2 }

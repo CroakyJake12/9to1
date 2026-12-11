@@ -60,6 +60,11 @@ public sealed class WriteBrowserSession : ICuiWritableBindingContext, ICuiAction
     private bool _compact;
     private bool _showFind;
     private bool _showStart = true;
+    // Document-level read-only (set at open) stays separate from the Edit/Suggest/View
+    // mode (s8.B.b.i.5): IsReadOnly is the effective gate every command checks, so a
+    // non-Edit mode implies read-only without losing the document's own flag.
+    private bool _documentReadOnly;
+    private string _editMode = "Edit";
     public void RefreshSelection() => Notify();
     public void SetViewportWidth(double width)
     {
@@ -495,6 +500,13 @@ public sealed class WriteBrowserSession : ICuiWritableBindingContext, ICuiAction
         return true;
     }, cancellationToken);
 
+    public Task<HomeCoreOperationResult<bool>> SetViewAsync(WriteDocumentView view,
+        CancellationToken cancellationToken = default) => EditAsync(editor =>
+    {
+        if (!Enum.IsDefined(view)) throw new ArgumentException("Unsupported document view.", nameof(view));
+        return editor.SetView(view);
+    }, cancellationToken);
+
     public Task<HomeCoreOperationResult<bool>> UndoAsync(CancellationToken cancellationToken = default) =>
         EditAsync(editor => editor.Undo(), cancellationToken);
     public Task<HomeCoreOperationResult<bool>> RedoAsync(CancellationToken cancellationToken = default) =>
@@ -719,7 +731,9 @@ public sealed class WriteBrowserSession : ICuiWritableBindingContext, ICuiAction
         _editor = new WriteDocumentEditor(document);
         _editor.Changed += OnChanged;
         _durableVersion = document.Version;
+        _documentReadOnly = readOnly;
         IsReadOnly = readOnly;
+        _editMode = "Edit";
         _showStart = false;
     }
 
@@ -737,7 +751,9 @@ public sealed class WriteBrowserSession : ICuiWritableBindingContext, ICuiAction
         _editor = null;
         _document = null;
         IsDirty = false;
+        _documentReadOnly = false;
         IsReadOnly = false;
+        _editMode = "Edit";
         _durableVersion = 0;
         _showStart = true;
     }
@@ -867,13 +883,23 @@ public sealed class WriteBrowserSession : ICuiWritableBindingContext, ICuiAction
             "EmptyDocument" => _document is null,
             "Outline" => _editor?.Blocks().Where(block => block.Kind == NotesBlockKind.Heading).Select(block => new WriteOutlineRow(block.Id, string.Concat(block.Runs.Select(run => run.Text)))).ToArray() ?? [],
             "EditorStatus" => _editor is null ? "Open or create a document" : $"{_editor.Statistics.Words} words · {_document!.Sections.Sum(section => section.Pages.Count)} pages · {Status}",
+            "EditMode" => _editMode,
+            "IsEditMode" => _editMode == "Edit",
+            "IsSuggestMode" => _editMode == "Suggest",
+            "IsViewMode" => _editMode == "View",
+            "IsContinuousView" => _editor?.View == WriteDocumentView.Continuous,
+            "IsPagesView" => _editor?.View == WriteDocumentView.Pages,
+            "IsBookView" => _editor?.View == WriteDocumentView.Book,
+            "PagePosition" => PagePosition,
+            "SectionsSummary" => _document is null ? string.Empty : $"{_document.Sections.Count} sections · {_editor?.Statistics.Words ?? 0} words",
             "FontSizeLabel" => (_editor?.ActiveRun?.FontSize ?? 16).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture),
             _ => null
         };
         return path is "ShowInspector" or "ShowEditingArea" or "InspectorColumns" or "DocumentTitle" or "SaveStatus" or "DocumentId" or "DocumentRevision" or "WordCount"
             or "HasDocument" or "IsReadOnly" or "IsDirty" or "IsBusy" or "CanCreate" or "CanSave" or "CanFormat" or "FontFamily" or "FontSize" or "TextColor" or "TextHighlight" or "Link" or "CanEditPage" or "PageMargins" or "ShowPageNumbers" or "PageSizeLabel" or "PageLayoutMode" or "CanAlign" or "CanInsert" or "CanMoveBlocks" or "CanDeleteBlock" or "ParagraphAlignment" or "CanUndo" or "CanRedo" or "CanClose" or "CanInsertImage" or "CanEditMedia" or "MediaAlt" or "MediaCaption" or "MediaWrapping" or "MediaWidth" or "MediaHeight" or "MediaRotation" or "MediaCropLeft" or "MediaCropTop" or "MediaCropRight" or "MediaCropBottom" or "CanInsertEquation" or "CanEditEquation" or "EquationSource" or "EquationAlternative" or "CanEditCellBackground" or "CellBackground" or "CanSplitRun" or "CanMergeRun" or "CanMergeCell" or "CanSplitCell" or "CanApplyStyle" or "Styles" or "SelectedStyle" or "LineSpacing" or "LeftIndent" or "FirstLineIndent" or "SpaceAfter" or "TableRows" or "TableColumns" or "CanEditList" or "SelectedListItems" or "CanEditTable" or "SelectedTableRows" or "ShowStart" or "ShowWorkspace" or "CanResume" or "ResumeLabel" or "StartStatus" or "NoSavedDocuments" or "CanBold"
             or "Documents" or "CanBrowseDocuments" or "CanRefreshDocuments" or "CanInspectSavedState" or "HasUnknownCommitOutcome"
-            or "CanImportPackage" or "CanExportPackage" or "PackageCleanupWarning" or "FindText" or "ReplaceText" or "FindMatchCount" or "FindStatus" or "ReplaceStatus" or "CanFind" or "CanReplace" or "ShowFiles" or "ShowOutline" or "Outline" or "EditorStatus" or "FontSizeLabel" or "ShowSidebar" or "WorkspaceColumns" or "SidebarColumnSpan" or "ShowFind" or "ReplacementText" or "IsTextContext" or "IsTableContext" or "IsImageContext" or "CanFormatText" or "CanEditTable" or "CurrentStyle" or "BoldState" or "ItalicState" or "UnderlineState" or "Sections" or "EmptyDocument" or "CanRemoveTableRow" or "CanRemoveTableColumn" or "CanMergeCell" or "CanSplitCell";
+            or "CanImportPackage" or "CanExportPackage" or "PackageCleanupWarning" or "FindText" or "ReplaceText" or "FindMatchCount" or "FindStatus" or "ReplaceStatus" or "CanFind" or "CanReplace" or "ShowFiles" or "ShowOutline" or "Outline" or "EditorStatus" or "FontSizeLabel" or "ShowSidebar" or "WorkspaceColumns" or "SidebarColumnSpan" or "ShowFind" or "ReplacementText" or "IsTextContext" or "IsTableContext" or "IsImageContext" or "CanFormatText" or "CanEditTable" or "CurrentStyle" or "BoldState" or "ItalicState" or "UnderlineState" or "Sections" or "EmptyDocument" or "CanRemoveTableRow" or "CanRemoveTableColumn" or "CanMergeCell" or "CanSplitCell"
+            or "EditMode" or "IsEditMode" or "IsSuggestMode" or "IsViewMode" or "IsContinuousView" or "IsPagesView" or "IsBookView" or "PagePosition" or "SectionsSummary";
     }
 
     /// <summary>
@@ -1267,12 +1293,13 @@ public sealed class WriteBrowserSession : ICuiWritableBindingContext, ICuiAction
             "SetListBulleted", "SetListNumbered", "SetListChecklist",
             "AddTableRow", "AddTableColumn", "RemoveTableRow", "RemoveTableColumn",
             "SetPageA4", "SetPageLetter", "SetPagePortrait", "SetPageLandscape",
-            "SetLayoutPaginated", "SetLayoutContinuous",
+            "SetLayoutPaginated", "SetLayoutContinuous", "SetViewBook",
             "FindNext", "FindPrevious", "ReplaceAll",
             "MoveBlockUp", "MoveBlockDown", "DeleteBlock",
             "SplitRun", "MergeRun", "MergeCellRight", "SplitCell", "ApplyStyle",
             "InsertImage", "InsertEquation",
             "ReturnToStart", "ResumeDocument", "ToggleInspector", "ToggleFiles", "ToggleSidebar", "ToggleFind",
+            "SetModeEdit", "SetModeSuggest", "SetModeView",
             "StyleNormal", "StyleHeading1", "StyleHeading2", "StyleQuote", "RotateImage",
             "SelectSection", "SelectOutline", "LargerText", "SmallerText", "InsertList", "MergeCell"
         };
@@ -1285,7 +1312,7 @@ public sealed class WriteBrowserSession : ICuiWritableBindingContext, ICuiAction
         "CreateDocument" => true,
         "SaveDocument" or "BoldSelection" or "ItalicSelection" or "UnderlineSelection" or "StrikeSelection"
             or "SetPageA4" or "SetPageLetter" or "SetPagePortrait" or "SetPageLandscape"
-            or "SetLayoutPaginated" or "SetLayoutContinuous"
+            or "SetLayoutPaginated" or "SetLayoutContinuous" or "SetViewBook"
             or "AlignLeft" or "AlignCenter" or "AlignRight" or "AlignJustify"
             or "InsertParagraph" or "InsertHeading" or "InsertQuote" or "InsertCode"
             or "InsertBullets" or "InsertNumbering" or "InsertChecklist"
@@ -1334,6 +1361,7 @@ public sealed class WriteBrowserSession : ICuiWritableBindingContext, ICuiAction
         "ImportPackage" => _packageBroker is not null,
         "ExportPackage" => _packageBroker is not null && _document is not null,
         "ToggleInspector" or "ToggleFiles" => true,
+        "SetModeEdit" or "SetModeSuggest" or "SetModeView" => _editor is not null,
         "SelectOutline" => _editor is not null,
         "SelectSection" => _editor is not null,
         _ => false
@@ -1352,6 +1380,9 @@ public sealed class WriteBrowserSession : ICuiWritableBindingContext, ICuiAction
             case "ToggleFiles": _showFiles = !_showFiles; _showSidebar = true; Notify(); break;
             case "ToggleSidebar": _showSidebar = !_showSidebar; Notify(); break;
             case "ToggleFind": _showFind = !_showFind; Notify(); break;
+            case "SetModeEdit": SetEditMode("Edit"); break;
+            case "SetModeSuggest": SetEditMode("Suggest"); break;
+            case "SetModeView": SetEditMode("View"); break;
             case "StyleNormal": await EditAsync(editor => { editor.ApplyStyle("normal"); return true; }, cancellationToken); break;
             case "StyleHeading1": await EditAsync(editor => { editor.ApplyStyle("heading-1"); return true; }, cancellationToken); break;
             case "StyleHeading2": await EditAsync(editor => { editor.ApplyStyle("heading-2"); return true; }, cancellationToken); break;
@@ -1412,6 +1443,7 @@ public sealed class WriteBrowserSession : ICuiWritableBindingContext, ICuiAction
             case "SetPageLandscape": await SetOrientationAsync("Landscape", cancellationToken); break;
             case "SetLayoutPaginated": await SetLayoutModeAsync(NotesLayoutMode.Paginated, cancellationToken); break;
             case "SetLayoutContinuous": await SetLayoutModeAsync(NotesLayoutMode.Continuous, cancellationToken); break;
+            case "SetViewBook": await SetViewAsync(WriteDocumentView.Book, cancellationToken); break;
             case "FindNext": await FindAsync(forward: true, cancellationToken); break;
             case "FindPrevious": await FindAsync(forward: false, cancellationToken); break;
             case "ReplaceAll": await ReplaceAllAsync(cancellationToken); break;
@@ -1436,6 +1468,54 @@ public sealed class WriteBrowserSession : ICuiWritableBindingContext, ICuiAction
                     throw new InvalidOperationException(
                         "Dispatchable Write command '" + command + "' is missing a dispatch case.");
                 Failure<bool>("UnsupportedFeature", "This document action is unavailable."); Notify(); break;
+        }
+    }
+
+    /// <summary>
+    /// Edit/Suggest/View mode (s8.B.b.i.5). Non-Edit modes gate every authored edit
+    /// through the effective IsReadOnly flag, so typing in Suggest can never silently
+    /// apply until the runtime records proposals; the status line says so plainly.
+    /// </summary>
+    private void SetEditMode(string mode)
+    {
+        if (_editor is null || _editMode == mode)
+            return;
+        _editMode = mode;
+        _editor.SetMode(mode switch
+        {
+            "Suggest" => WriteEditingMode.Suggest,
+            "View" => WriteEditingMode.View,
+            _ => WriteEditingMode.Edit
+        });
+        IsReadOnly = _documentReadOnly || mode != "Edit";
+        Status = mode switch
+        {
+            "Suggest" => "Suggest mode: direct editing is paused.",
+            "View" => "View mode: reading only.",
+            _ => IsDirty ? "Unsaved changes" : "No unsaved changes"
+        };
+        Notify();
+    }
+
+    private string PagePosition
+    {
+        get
+        {
+            if (_document is null || _editor is null)
+                return string.Empty;
+            var selectedId = _editor.SelectedBlockId;
+            var pages = _document.Sections.SelectMany(section => section.Pages).ToList();
+            var currentPage = pages.FindIndex(page =>
+                selectedId is { } id && page.Blocks.Any(block => block.Id == id));
+            if (currentPage < 0)
+                currentPage = 0;
+            var section = _document.Sections.FirstOrDefault(value =>
+                    selectedId is { } id && value.Pages.Any(page => page.Blocks.Any(block => block.Id == id)))
+                ?? _document.Sections.FirstOrDefault();
+            var sectionTitle = string.IsNullOrWhiteSpace(section?.Title) ? "Section 1" : section!.Title;
+            return _document.LayoutMode == NotesLayoutMode.Paginated
+                ? $"Page {currentPage + 1} of {Math.Max(1, pages.Count)}"
+                : $"Continuous · {sectionTitle}";
         }
     }
 

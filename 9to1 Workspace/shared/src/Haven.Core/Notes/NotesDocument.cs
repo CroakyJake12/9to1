@@ -70,6 +70,12 @@ public sealed class NotesDocument
     /// </summary>
     public List<NotesComment> Comments { get; set; } = [];
     /// <summary>
+    /// Gets or sets user suggestions recorded in Suggest mode (Specification V8
+    /// s8.B.b.i.5 and s8.B.b.iv). Suggestions are separate records attached to
+    /// stable block anchors; they never change document content until accepted.
+    /// </summary>
+    public List<WriteSuggestion> Suggestions { get; set; } = [];
+    /// <summary>
     /// Gets or sets the revisions.
     /// </summary>
     public List<NotesRevision> Revisions { get; set; } = [];
@@ -180,6 +186,12 @@ public sealed class NotesSection
     /// Gets or sets whether the section starts on a new page.
     /// </summary>
     public bool StartOnNewPage { get; set; }
+    /// <summary>
+    /// Gets or sets the stable identity of the parent authored section, or
+    /// null for a top-level section (Specification V8 s8.B.b.ii.1-ii.3).
+    /// Section identity never changes on rename, move or reorder.
+    /// </summary>
+    public Guid? ParentId { get; set; }
     /// <summary>
     /// Gets or sets the pages.
     /// </summary>

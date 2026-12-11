@@ -35,6 +35,49 @@ public sealed partial class WriteDocumentEditor
 
     public event EventHandler? Changed;
     public NotesDocument Document { get; }
+
+    /// <summary>
+    /// Current editing mode (Specification V8 s8.B.b.i.5). Defaults to Edit so
+    /// existing hosts keep their behaviour until they opt in.
+    /// </summary>
+    public WriteEditingMode Mode { get; private set; } = WriteEditingMode.Edit;
+
+    /// <summary>True only in Edit mode, where authorised changes apply directly.</summary>
+    public bool AllowsDirectEdit => Mode == WriteEditingMode.Edit;
+
+    /// <summary>
+    /// Changes the editing mode, retaining the document, caret, selection,
+    /// pending suggestions and comments (s8.B.b.i.5). Mode is session state,
+    /// not document content, so it adds no undo entry and does not dirty the
+    /// document.
+    /// </summary>
+    public bool SetMode(WriteEditingMode mode)
+    {
+        if (!Enum.IsDefined(mode) || Mode == mode) return false;
+        Mode = mode;
+        return true;
+    }
+
+    /// <summary>
+    /// Current document view (s8.B.b.ii.4), derived from the persisted layout
+    /// so a view chosen in any host is restored on open.
+    /// </summary>
+    public WriteDocumentView View => WriteDocumentViewMapping.GetView(Document);
+
+    /// <summary>
+    /// Selects Continuous, Pages or Book. Preserves the document, current
+    /// section, caret or range, comments and review state because it changes
+    /// presentation state only, and it never creates another document. The
+    /// view is persisted with the document so reopening restores it
+    /// (s8.B.b.i.2). Not an undoable content edit.
+    /// </summary>
+    public bool SetView(WriteDocumentView view)
+    {
+        if (!Enum.IsDefined(view) || View == view) return false;
+        WriteDocumentViewMapping.Apply(Document, view);
+        Changed?.Invoke(this, EventArgs.Empty);
+        return true;
+    }
     /// <summary>Optional presentation scope. The canonical document and save identity remain unchanged.</summary>
     public Guid? PageScopeId { get; }
     public Guid? SelectedBlockId { get; private set; }
@@ -88,6 +131,14 @@ public sealed partial class WriteDocumentEditor
     public void ReplaceSelectedText(string text, int caretIndex)
     {
         if (SelectedBlock is not { } block || block.Kind is not (NotesBlockKind.Paragraph or NotesBlockKind.Heading or NotesBlockKind.Quote or NotesBlockKind.Code)) return;
+        if (Mode == WriteEditingMode.View) return;
+        if (Mode == WriteEditingMode.Suggest)
+        {
+            var nextText = text ?? string.Empty;
+            var current = EditableText(block);
+            if (current != nextText) ProposeBlockTextCore(block, nextText);
+            return;
+        }
         var next = text ?? string.Empty;
         if (EditableText(block) == next) { CaretIndex = Math.Max(0, caretIndex); ActiveRunIndex = RunIndexAtCaret(block, CaretIndex); return; }
         Mutate(() => ReplaceTextPreservingRuns(block, next), "Edited text");
@@ -104,6 +155,8 @@ public sealed partial class WriteDocumentEditor
 
     public void ToggleCharacter(WriteCharacterFormat format)
     {
+        if (Mode == WriteEditingMode.View) return;
+        if (Mode == WriteEditingMode.Suggest) { ProposeToggleCharacter(format); return; }
         if (HasDocumentSelection)
         {
             var current = SelectedRuns().ToArray();
@@ -137,6 +190,7 @@ public sealed partial class WriteDocumentEditor
 
     public void ToggleSelectionCharacter(WriteCharacterFormat format)
     {
+        if (Mode == WriteEditingMode.Suggest) { ProposeToggleCharacter(format); return; }
         if (HasDocumentSelection || !HasSelection) { ToggleCharacter(format); return; }
         if (SelectedBlock is not { } block || !TryActiveRun(out var run)) return;
         // Decide from the whole range before splitting, so mixed marks enable
@@ -508,8 +562,8 @@ public sealed partial class WriteDocumentEditor
 
     public void AddCitation(string title, string authors, string url) { if (string.IsNullOrWhiteSpace(title) && string.IsNullOrWhiteSpace(url)) return; Mutate(() => Document.Citations.Add(new NotesCitation { Key = "ref" + (Document.Citations.Count + 1), Title = title?.Trim() ?? string.Empty, Authors = authors?.Trim() ?? string.Empty, Url = url?.Trim() ?? string.Empty, AccessedAt = DateTimeOffset.UtcNow }), "Added citation"); }
 
-    public bool Undo() { if (_undo.Count == 0) return false; _redo.Add(Clone(Document)); var restored = _undo[^1]; _undo.RemoveAt(_undo.Count - 1); Restore(restored); Changed?.Invoke(this, EventArgs.Empty); return true; }
-    public bool Redo() { if (_redo.Count == 0) return false; _undo.Add(Clone(Document)); var restored = _redo[^1]; _redo.RemoveAt(_redo.Count - 1); Restore(restored); Changed?.Invoke(this, EventArgs.Empty); return true; }
+    public bool Undo() { if (Mode == WriteEditingMode.View || _undo.Count == 0) return false; _redo.Add(Clone(Document)); var restored = _undo[^1]; _undo.RemoveAt(_undo.Count - 1); Restore(restored); Changed?.Invoke(this, EventArgs.Empty); return true; }
+    public bool Redo() { if (Mode == WriteEditingMode.View || _redo.Count == 0) return false; _undo.Add(Clone(Document)); var restored = _redo[^1]; _redo.RemoveAt(_redo.Count - 1); Restore(restored); Changed?.Invoke(this, EventArgs.Empty); return true; }
 
     private IReadOnlyList<NotesTextRun> SelectedFormattingRuns(NotesBlock block, bool splitBoundaries = true)
     {
@@ -550,7 +604,14 @@ public sealed partial class WriteDocumentEditor
     }
     private void SetParagraph(Action<NotesParagraphFormat> apply, string reason) { if (SelectedBlock is not { } block) return; Mutate(() => apply(block.Paragraph), reason); }
     private bool TryActiveRun(out NotesTextRun run) { run = null!; if (SelectedBlock is not { } block) return false; EnsureRuns(block); ActiveRunIndex = Math.Clamp(ActiveRunIndex, 0, block.Runs.Count - 1); run = block.Runs[ActiveRunIndex]; return true; }
-    private void Mutate(Action action, string reason) { _undo.Add(Clone(Document)); if (_undo.Count > HistoryLimit) _undo.RemoveAt(0); _redo.Clear(); action(); Document.UpdatedAt = DateTimeOffset.UtcNow; Changed?.Invoke(this, EventArgs.Empty); }
+    private void Mutate(Action action, string reason)
+    {
+        // View blocks every authored edit and Suggest never applies directly;
+        // suggestions are recorded through the review-owned MutateCore path.
+        if (!AllowsDirectEdit) return;
+        MutateCore(action, reason);
+    }
+    private void MutateCore(Action action, string reason) { _undo.Add(Clone(Document)); if (_undo.Count > HistoryLimit) _undo.RemoveAt(0); _redo.Clear(); action(); Document.UpdatedAt = DateTimeOffset.UtcNow; Changed?.Invoke(this, EventArgs.Empty); }
     private NotesPage PageForSelection() => SelectedBlock is { } block ? PageFor(block) :
         Document.Sections.SelectMany(section => section.Pages).First(page => PageScopeId is null || page.Id == PageScopeId);
     private NotesPage PageFor(NotesBlock block) => Document.Sections.SelectMany(section => section.Pages).First(page => page.Blocks.Contains(block));
@@ -576,7 +637,7 @@ public sealed partial class WriteDocumentEditor
 
 
     private static NotesDocument Clone(NotesDocument document) => JsonSerializer.Deserialize<NotesDocument>(JsonSerializer.Serialize(document, JsonOptions), JsonOptions) ?? throw new InvalidDataException("Write document state could not be cloned.");
-    private void Restore(NotesDocument source) { if (source.Id != Document.Id) throw new InvalidOperationException("Write history belongs to a different document."); /* Content undo retains the current acknowledged repository version. */ Document.SchemaVersion = source.SchemaVersion; Document.Id = source.Id; Document.Title = source.Title; Document.Language = source.Language; Document.CreatedAt = source.CreatedAt; Document.UpdatedAt = source.UpdatedAt; Document.LayoutMode = source.LayoutMode; Document.PageSetup = source.PageSetup; Document.Sections = source.Sections; Document.Styles = source.Styles; Document.Fields = source.Fields; Document.Bookmarks = source.Bookmarks; Document.Citations = source.Citations; Document.Comments = source.Comments; Document.Revisions = source.Revisions; Document.AiChanges = source.AiChanges; Document.FlashcardReviews = source.FlashcardReviews; Document.Collaboration = source.Collaboration; /* Recovery is repository custody, not undoable content. */ Document.Metadata = source.Metadata; if (SelectedBlockId is { } selected && Blocks().All(block => block.Id != selected)) SelectedBlockId = Blocks().FirstOrDefault()?.Id; }
+    private void Restore(NotesDocument source) { if (source.Id != Document.Id) throw new InvalidOperationException("Write history belongs to a different document."); /* Content undo retains the current acknowledged repository version. */ Document.SchemaVersion = source.SchemaVersion; Document.Id = source.Id; Document.Title = source.Title; Document.Language = source.Language; Document.CreatedAt = source.CreatedAt; Document.UpdatedAt = source.UpdatedAt; Document.LayoutMode = source.LayoutMode; Document.PageSetup = source.PageSetup; Document.Sections = source.Sections; Document.Styles = source.Styles; Document.Fields = source.Fields; Document.Bookmarks = source.Bookmarks; Document.Citations = source.Citations; Document.Comments = source.Comments; Document.Revisions = source.Revisions; Document.AiChanges = source.AiChanges; Document.FlashcardReviews = source.FlashcardReviews; Document.Collaboration = source.Collaboration; Document.Suggestions = source.Suggestions; /* Recovery is repository custody, not undoable content. */ Document.Metadata = source.Metadata; if (SelectedBlockId is { } selected && Blocks().All(block => block.Id != selected)) SelectedBlockId = Blocks().FirstOrDefault()?.Id; }
     private void ApplyOrientation(string orientation) { var landscape = orientation.Equals("Landscape", StringComparison.OrdinalIgnoreCase); Document.PageSetup.Orientation = landscape ? "Landscape" : "Portrait"; var shortSide = Math.Min(Document.PageSetup.WidthPoints, Document.PageSetup.HeightPoints); var longSide = Math.Max(Document.PageSetup.WidthPoints, Document.PageSetup.HeightPoints); Document.PageSetup.WidthPoints = landscape ? longSide : shortSide; Document.PageSetup.HeightPoints = landscape ? shortSide : longSide; }
     private static string NormaliseColour(string value, string fallback) { if (string.IsNullOrWhiteSpace(value)) return fallback; var text = value.Trim(); return text.StartsWith('#') && (text.Length == 7 || text.Length == 9) ? text.ToUpperInvariant() : fallback; }
     private static double Finite(double value, double fallback) => double.IsNaN(value) || double.IsInfinity(value) ? fallback : value;

@@ -52,7 +52,7 @@
         </Container>
         <Container id="write-workspace" Active="{Binding ShowWorkspace}" background="{Resource CuiBackgroundBrush}" Type="Grid" RowSizes="Auto Auto Auto 1fr Auto">
           <Container padding="16,10" background="{Resource CuiPanelBrush}" Type="Overlay">
-            <Container Type="Grid" ColumnSizes="Auto Auto 1fr Auto">
+            <Container Type="Grid" ColumnSizes="Auto Auto 1fr Auto Auto">
               <Button Content="Home" Action="ShellHome" Margin="0,0,8,0" />
               <Container Column="1" margin="0,0,12,0" vertical-alignment="Center" Type="Menu">
                 <Button accessible-name="Document file menu" Type="Menu Item" Content="Write">
@@ -66,7 +66,11 @@
                 </Button>
               </Container>
               <Input accessible-name="Document title" max-width="500" horizontal-alignment="Left" Type="Text" Column="2" Value="{Binding DocumentTitle, mode=TwoWay}" Interactive="{Binding CanSave}" />
-              <Container Type="Horizontal Stack" Column="3" CellGap="6">
+              <Text text="{Binding EditorStatus}" accessible-name="Document save status" Column="3" vertical-alignment="Center" text-wrapping="Wrap" Margin="8,0" />
+              <Container Type="Horizontal Stack" Column="4" CellGap="6">
+                <Button content="Edit" action="SetModeEdit" accessible-name="Edit mode" Active="{Binding IsEditMode}" />
+                <Button content="Suggest" action="SetModeSuggest" accessible-name="Suggest mode" Active="{Binding IsSuggestMode}" />
+                <Button content="View" action="SetModeView" accessible-name="View mode" Active="{Binding IsViewMode}" />
                 <AppAccentMenu ID="write-app-accent" />
                 <Button action="SaveDocument" content="Save" margin="12,0,0,0" Interactive="{Binding CanSave}" />
               </Container>
@@ -117,6 +121,9 @@
                 <Button accessible-name="View and visibility" Type="Menu Item" Content="View">
                   <Button action="ToggleSidebar" Type="Menu Item" Content="Show / hide Sections" />
                   <Button action="ToggleFind" Type="Menu Item" Content="Find and replace" />
+                  <Button action="SetLayoutContinuous" Type="Menu Item" Content="Continuous view" Active="{Binding IsContinuousView}" />
+                  <Button action="SetLayoutPaginated" Type="Menu Item" Content="Pages view" Active="{Binding IsPagesView}" />
+                  <Button action="SetViewBook" Type="Menu Item" Content="Book view" Active="{Binding IsBookView}" />
                 </Button>
                 <Button accessible-name="More contextual actions" Type="Menu Item" Content="…">
                   <Button action="Undo" Type="Menu Item" Content="Undo" Interactive="{Binding CanUndo}" />
@@ -154,6 +161,7 @@
           <Container background="{Resource CuiPanelBrush}" padding="18,8" Type="Overlay" Row="4">
             <Container Type="Vertical Stack">
               <Text text="{Binding EditorStatus}" accessible-name="Document save status" text-wrapping="Wrap" />
+              <Text text="{Binding PagePosition}" accessible-name="Current page or section" text-wrapping="Wrap" />
               <Text text="{Binding PackageCleanupWarning}" text-wrapping="Wrap" />
               <Container Type="Overlay" Active="{Binding HasUnknownCommitOutcome}">
                 <Button content="Inspect saved state" action="InspectSavedState" Interactive="{Binding CanInspectSavedState}" />
@@ -171,13 +179,16 @@
               </Container>
               <Container Type="Overlay" Active="{Binding ShowSidebar}" ColumnSpan="{Binding SidebarColumnSpan}">
                 <Container width="220" horizontal-alignment="Left" background="{Resource CuiPanelBrush}" padding="16" Type="Overlay">
-                  <Container Type="Overlay" VerticalScrolling="True" HorizontalScrolling="False">
+                  <Container Type="Grid" RowSizes="Auto 1fr Auto">
                     <Container Type="Vertical Stack" CellGap="8">
                       <Container Type="Grid" ColumnSizes="1fr Auto">
                         <Text text="Sections" font-weight="SemiBold" vertical-alignment="Center" />
                         <Button content="×" accessible-name="Close Sections" action="ToggleSidebar" Column="1" />
                       </Container>
                       <Button content="Documents / Sections" action="ToggleFiles" margin="0,0,0,10" />
+                    </Container>
+                    <Container Type="Overlay" Row="1" VerticalScrolling="True" HorizontalScrolling="False">
+                    <Container Type="Vertical Stack" CellGap="8">
                       <Container Type="Overlay" Active="{Binding ShowOutline}">
                         <Container Type="Vertical Stack" CellGap="6">
                           <Repeat Source="{Binding Sections}" As="section" Key="{Binding section.Id}">
@@ -198,6 +209,15 @@
                           </Repeat>
                         </Container>
                       </Container>
+                    </Container>
+                    </Container>
+                    <Container Type="Vertical Stack" Row="2" CellGap="6" Margin="0,10,0,0">
+                      <Container Type="Horizontal Stack" CellGap="5">
+                        <Button content="Continuous view" action="SetLayoutContinuous" accessible-name="Continuous view" Active="{Binding IsContinuousView}" />
+                        <Button content="Pages view" action="SetLayoutPaginated" accessible-name="Pages view" Active="{Binding IsPagesView}" />
+                        <Button content="Book view" action="SetViewBook" accessible-name="Book view" Active="{Binding IsBookView}" />
+                      </Container>
+                      <Text text="{Binding SectionsSummary}" accessible-name="Section and word count" text-wrapping="Wrap" />
                     </Container>
                   </Container>
                 </Container>

@@ -15,7 +15,7 @@ public sealed partial class WritePage
         Dispatcher.UIThread.VerifyAccess();
         if (_embeddedReadOnly == readOnly) return;
         _embeddedReadOnly = readOnly;
-        _route.DocumentSurface.SetReadOnly(readOnly);
+        _route.SetHostReadOnly(readOnly);
         _route.NewButton.SetValue(HavenProperties.Enabled, false);
         _route.ImportButton.SetValue(HavenProperties.Enabled, false);
         _route.ExportButton.SetValue(HavenProperties.Enabled, false);

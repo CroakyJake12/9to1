@@ -254,6 +254,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
                 UpdatePosition();
                 Publish(() => _route.SetStatus(_dirty ? "Newer changes remain unsaved. Save them before closing."
                     : $"Saved locally at {result.SavedAt.LocalDateTime:t} · v{result.Version}"));
+                Publish(() => _route.SetSaveState(_dirty ? "Unsaved changes" : "Saved locally"));
             }
             Publish(() => _bus.Fire("Write.Saved"));
             return Document is { } remaining && remaining.Id == document.Id && !_dirty
@@ -1117,6 +1118,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         ++_editGeneration;
         _dirty = true;
         Publish(() => _route.SetStatus("Unsaved changes · autosave is on"));
+        Publish(() => _route.SetSaveState("Unsaved changes"));
     }
 
 
@@ -1204,6 +1206,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         _documentIndex = IndexOfDocument(document.Id);
         _dirty = false;
         Publish(() => _route.SetDocument(document, _documentIndex, _documents.Count));
+        Publish(() => _route.SetSaveState("Saved locally"));
         Publish(() => _route.SetStatus("Created a new local Write document."));
         Publish(() => _bus.Fire("Write.Document.Created"));
     }
@@ -1240,6 +1243,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         _documentIndex = index;
         _dirty = false;
         Publish(() => _route.SetDocument(loaded, index, _documents.Count));
+        Publish(() => _route.SetSaveState(loaded.Recovery.HasUnsavedRecovery ? "Recovered draft" : "Saved locally"));
         Publish(() => _route.SetStatus(
             loaded.Recovery.HasUnsavedRecovery
                 ? "Recovered the last valid local version. Review it, then save to confirm recovery."

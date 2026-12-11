@@ -319,6 +319,60 @@ public sealed class NotesAiChange
 }
 
 /// <summary>
+/// A user suggestion recorded in Suggest mode (Specification V8 s8.B.b.i.5,
+/// s8.B.b.iv.2-iv.4). Suggestions are separate records anchored to a stable
+/// block identity and character range; the document text stays unchanged
+/// until a suggestion is explicitly accepted in the review flow.
+/// </summary>
+public sealed class WriteSuggestion
+{
+    /// <summary>Gets or sets the stable suggestion identity.</summary>
+    public Guid Id { get; set; } = Guid.NewGuid();
+    /// <summary>Gets or sets the anchored block identity.</summary>
+    public Guid BlockId { get; set; }
+    /// <summary>Gets or sets the inclusive start offset of the anchored range.</summary>
+    public int StartOffset { get; set; }
+    /// <summary>Gets or sets the exclusive end offset of the anchored range.</summary>
+    public int EndOffset { get; set; }
+    /// <summary>
+    /// Gets or sets the block in which the range ends, for proposals spanning
+    /// multiple blocks. Null (or equal to <see cref="BlockId"/>) means the
+    /// range ends in <see cref="BlockId"/> at <see cref="EndOffset"/>.
+    /// </summary>
+    public Guid? EndBlockId { get; set; }
+    /// <summary>
+    /// Gets or sets the character formatting proposed by a formatting
+    /// suggestion, or None for a text suggestion.
+    /// </summary>
+    public WriteSuggestionFormat Format { get; set; }
+    /// <summary>
+    /// Gets or sets the formatting value captured across the anchored range
+    /// when the range was uniform; null when the range was mixed.
+    /// </summary>
+    public bool? OriginalFormatEnabled { get; set; }
+    /// <summary>
+    /// Gets or sets the proposed formatting value for a formatting suggestion.
+    /// </summary>
+    public bool ProposedFormatEnabled { get; set; }
+    /// <summary>Gets or sets the exact text currently at the anchored range.</summary>
+    public string OriginalText { get; set; } = string.Empty;
+    /// <summary>Gets or sets the proposed replacement text (empty for a deletion).</summary>
+    public string ProposedText { get; set; } = string.Empty;
+    /// <summary>Gets or sets whether this proposal inserts, deletes or replaces text.</summary>
+    public WriteSuggestionKind Kind { get; set; }
+    /// <summary>Gets or sets the suggesting author.</summary>
+    public string Author { get; set; } = string.Empty;
+    /// <summary>Gets or sets the review status.</summary>
+    public WriteSuggestionStatus Status { get; set; } = WriteSuggestionStatus.Proposed;
+    /// <summary>Gets or sets the creation timestamp.</summary>
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+    /// <summary>Gets or sets the review timestamp, when decided.</summary>
+    public DateTimeOffset? ReviewedAt { get; set; }
+    /// <summary>Gets or sets the reviewer, when decided.</summary>
+    public string ReviewedBy { get; set; } = string.Empty;
+}
+
+/// <summary>
 /// Request for an AI proposal.
 /// </summary>
 public sealed record NotesAiProposalRequest(
