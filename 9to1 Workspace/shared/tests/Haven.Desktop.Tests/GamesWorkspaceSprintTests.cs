@@ -627,6 +627,47 @@ public sealed class GamesWorkspaceSprintTests
     }
 
     [AvaloniaFact]
+    public async Task Creation_registers_the_project_in_Files_through_the_build_handoff_and_reports_the_outcome()
+    {
+        var token = TestContext.Current.CancellationToken;
+        // Registered: the handoff returns an address for the starter script.
+        using (var rig = new Rig())
+        {
+            string? seenRoot = null, seenScript = null;
+            using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token,
+                resolveBuildScript: (root, script, _) =>
+                {
+                    seenRoot = root; seenScript = script;
+                    return Task.FromResult(new Haven.Desktop.Services.GamesBuildScriptHandoff.OpenDecision(
+                        Haven.Core.AppContentAddress.Parse("9to1://dev")));
+                });
+            using var mount = new Mount(page);
+            await page.InitializeAsync(token); mount.Refresh();
+            var created = await page.CreateNamedProjectAsync("Registered Garden", rig.Root, "2d", token);
+            mount.Refresh();
+            Assert.Equal(created.Root, seenRoot);
+            Assert.Equal("scripts/Main.cs", seenScript);
+            Assert.Contains("Registered in Files.", Control<TextBlock>(page, "status").Text, StringComparison.Ordinal);
+        }
+        // Declined: no Files claim is made; the declined notice reaches the status.
+        using (var rig = new Rig())
+        {
+            using var page = new GamesWorkspacePage(rig.Paths, "test", _ => Task.CompletedTask, token,
+                resolveBuildScript: (_, _, _) => Task.FromResult(
+                    new Haven.Desktop.Services.GamesBuildScriptHandoff.OpenDecision(null,
+                        Haven.Desktop.Services.GamesBuildScriptHandoff.DeclinedApproval.Setup)));
+            using var mount = new Mount(page);
+            await page.InitializeAsync(token); mount.Refresh();
+            await page.CreateNamedProjectAsync("Declined Garden", rig.Root, "2d", token);
+            mount.Refresh();
+            var status = Control<TextBlock>(page, "status").Text ?? "";
+            Assert.Contains("Build registration declined.", status, StringComparison.Ordinal);
+            Assert.DoesNotContain("Registered in Files.", status, StringComparison.Ordinal);
+            Assert.Contains("listed in Games.", status, StringComparison.Ordinal);
+        }
+    }
+
+    [AvaloniaFact]
     public async Task Saving_an_existing_engine_project_as_a_9to1_project_adds_only_the_manifest()
     {
         var token = TestContext.Current.CancellationToken;

@@ -30,6 +30,7 @@ internal sealed partial class GamesWorkspacePage
 
     private bool _showNewProject;
     private string? _newProjectParent;
+    private string _filesRegistrationNote = "";
     private string? _managedProjectsParentCache;
     internal bool IsNewProjectOpen => _showNewProject;
 
@@ -188,7 +189,8 @@ internal sealed partial class GamesWorkspacePage
         _signalListingChange?.Invoke(created.Root);
         Present();
         Label("status", "Created a game project with its main scene, a starter C# script and a starter CUI HUD in " + created.Root +
-            ". It is listed in Games and in Files. Start from Contents to add or import content.");
+            ". It is listed in Games." + _filesRegistrationNote +
+            " Start from Contents to add or import content.");
     }
 
     /// <summary>The one New Game flow: a name and a parent destination. Games
@@ -315,9 +317,42 @@ internal sealed partial class GamesWorkspacePage
         token.ThrowIfCancellationRequested();
         await RefreshFilesAsync(token);
         _signalListingChange?.Invoke(root);
+        var filesNote = await RegisterCreatedProjectInFilesAsync(root, token);
+        _filesRegistrationNote = filesNote;
         Label("status", "Created a game project with its main scene, a starter C# script and a starter CUI HUD. " +
-            "Start from Contents to add or import content." + runtimeNote + csharpNote);
+            "It is listed in Games." + filesNote +
+            " Start from Contents to add or import content." + runtimeNote + csharpNote);
         return Project();
+    }
+
+    /// <summary>Best-effort Files registration of the just-created project through
+    /// the same Build registration the script handoff uses. Creation has already
+    /// succeeded and the project is listed in Games either way; the returned note
+    /// states the actual Files outcome and never claims a registration that did
+    /// not happen. Declining the approvals keeps the declined journal semantics
+    /// of the registration owner.</summary>
+    private async Task<string> RegisterCreatedProjectInFilesAsync(string root, CancellationToken token)
+    {
+        if (_resolveBuildScript is null) return "";
+        try
+        {
+            var decision = await _resolveBuildScript(root, NewProjectScript, token);
+            if (decision.Address is not null) return " Registered in Files.";
+            if (decision.FilesNotInitialized)
+                return " " + Haven.Desktop.Services.GamesBuildScriptHandoff.FilesSetupNotice;
+            if (decision.Declined != Haven.Desktop.Services.GamesBuildScriptHandoff.DeclinedApproval.None)
+                return " " + Haven.Desktop.Services.GamesBuildScriptHandoff.DeclineNotice(decision.Declined)
+                    + " Open its script in Build to register its files in Files.";
+            return "";
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            return " Files registration was cancelled; open its script in Build to register its files in Files.";
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            return " Files registration could not complete: " + error.Message;
+        }
     }
 
     private static bool RollbackNewProject(string root, List<(string Relative, string Sha256)> files,
