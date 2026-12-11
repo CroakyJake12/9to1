@@ -222,7 +222,7 @@ internal sealed partial class WordWriteHavenScene
                 {
                     Name = $"Write.Sections.Grip.{section.Id:N}"
                 };
-                grip.Accessibility.AccessibleName = $"Drag to reorder section {title}";
+                grip.Accessibility.AccessibleName = $"Drag to reorder section {title}; hold Alt while dragging to nest inside a section";
                 rowHost.Add(grip);
             }
             row.SetValue(HavenProperties.Width, HavenLength.Px(172));
@@ -292,7 +292,7 @@ internal sealed partial class WordWriteHavenScene
         ShowPopup(anchor, items, $"Write.Sections.HeadingActions.{blockId:N}", "Heading actions");
     }
 
-    private (NotesSection Target, WriteSectionPlacement Placement)? DragTargetAt(Guid draggedId, HavenPoint rootPoint)
+    private (NotesSection Target, WriteSectionPlacement Placement)? DragTargetAt(Guid draggedId, HavenPoint rootPoint, bool inside = false)
     {
         if (_editor is null) return null;
         foreach (var section in _editor.Document.Sections)
@@ -301,6 +301,12 @@ internal sealed partial class WordWriteHavenScene
             if (!_sectionRowElements.TryGetValue(section.Id, out var row)) continue;
             var bounds = row.Bounds;
             if (bounds.Width <= 0) continue;
+            if (inside)
+            {
+                if (rootPoint.Y >= bounds.Y && rootPoint.Y <= bounds.Bottom)
+                    return (section, WriteSectionPlacement.Inside);
+                continue;
+            }
             var padding = bounds.Height; // Generous before/after bands around the row.
             if (rootPoint.Y >= bounds.Y - padding && rootPoint.Y < bounds.Y + bounds.Height / 2)
                 return (section, WriteSectionPlacement.Before);
@@ -310,27 +316,29 @@ internal sealed partial class WordWriteHavenScene
         return null;
     }
 
-    private void OnSectionDragMoved(Guid sectionId, HavenPoint rootPoint)
+    private void OnSectionDragMoved(Guid sectionId, HavenPoint rootPoint, bool inside)
     {
         if (_editor is null) return;
         var dragged = _editor.Document.Sections.FirstOrDefault(section => section.Id == sectionId);
         if (dragged is null) return;
-        var target = DragTargetAt(sectionId, rootPoint);
+        var target = DragTargetAt(sectionId, rootPoint, inside);
         var message = target is { } hit
             ? $"Move '{dragged.Title}' {hit.Placement.ToString().ToLowerInvariant()} '{hit.Target.Title}'"
-            : $"Move '{dragged.Title}': release over a section to drop, or outside the list to cancel";
+            : inside
+                ? $"Move '{dragged.Title}' inside a section: release over a section row, or outside the list to cancel"
+                : $"Move '{dragged.Title}': release over a section to drop (hold Alt to nest inside), or outside the list to cancel";
         if (message == _dragStatus) return;
         _dragStatus = message;
         SetStatus(message);
     }
 
-    private void OnSectionDragEnded(Guid sectionId, HavenPoint rootPoint)
+    private void OnSectionDragEnded(Guid sectionId, HavenPoint rootPoint, bool inside)
     {
         _dragStatus = null;
         if (_editor is null) return;
         var dragged = _editor.Document.Sections.FirstOrDefault(section => section.Id == sectionId);
         if (dragged is null) return;
-        var target = DragTargetAt(sectionId, rootPoint);
+        var target = DragTargetAt(sectionId, rootPoint, inside);
         if (target is not { } hit)
         {
             SetStatus($"Move cancelled: '{dragged.Title}' stays where it was.");
@@ -496,10 +504,10 @@ internal sealed partial class WordWriteHavenScene
 /// </summary>
 internal sealed class SectionGripElement : HavenElement, IHavenPointerInputTarget, IHavenDrawCommandSource
 {
-    private readonly Action<Guid, HavenPoint> _moved;
-    private readonly Action<Guid, HavenPoint> _ended;
+    private readonly Action<Guid, HavenPoint, bool> _moved;
+    private readonly Action<Guid, HavenPoint, bool> _ended;
 
-    public SectionGripElement(Guid sectionId, Action<Guid, HavenPoint> moved, Action<Guid, HavenPoint> ended)
+    public SectionGripElement(Guid sectionId, Action<Guid, HavenPoint, bool> moved, Action<Guid, HavenPoint, bool> ended)
     {
         SectionId = sectionId;
         _moved = moved;
@@ -515,19 +523,19 @@ internal sealed class SectionGripElement : HavenElement, IHavenPointerInputTarge
 
     public bool PointerMoved(HavenPointerInput input)
     {
-        _moved(SectionId, input.Position);
+        _moved(SectionId, input.Position, input.Modifiers.HasFlag(HavenKeyModifiers.Alt));
         return true;
     }
 
     public bool PointerReleased(HavenPointerInput input)
     {
-        _ended(SectionId, input.Position);
+        _ended(SectionId, input.Position, input.Modifiers.HasFlag(HavenKeyModifiers.Alt));
         return true;
     }
 
     public bool PointerCancelled(HavenPointerInput input)
     {
-        _ended(SectionId, input.Position);
+        _ended(SectionId, input.Position, input.Modifiers.HasFlag(HavenKeyModifiers.Alt));
         return true;
     }
 

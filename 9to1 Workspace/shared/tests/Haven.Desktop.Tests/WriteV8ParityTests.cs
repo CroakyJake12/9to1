@@ -874,6 +874,38 @@ public sealed class WriteV8ParityTests
         }
     }
 
+    [AvaloniaFact]
+    public void Section_grip_alt_drag_nests_inside_target_section()
+    {
+        var document = TwoSectionDocument();
+        var (scene, window, router) = Show(document);
+        try
+        {
+            var sources = document.Sections[1];
+            var research = document.Sections[0];
+            var grip = scene.SectionsRows.DescendantsAndSelf().OfType<SectionGripElement>()
+                .Single(candidate => candidate.SectionId == sources.Id);
+            var targetRow = scene.SectionsRows.DescendantsAndSelf().OfType<HavenButton>()
+                .Single(button => button.Name == $"Write.Sections.Section.{research.Id:N}");
+            window.UpdateLayout();
+            var start = new HavenPoint(grip.Bounds.X + grip.Bounds.Width / 2, grip.Bounds.Y + grip.Bounds.Height / 2);
+            var insidePoint = new HavenPoint(targetRow.Bounds.X + 20, targetRow.Bounds.Y + targetRow.Bounds.Height / 2);
+            router.PointerPressed(start);
+            router.PointerMoved(insidePoint, HavenPointerKind.Mouse, new HavenInputModifiers(Alt: true));
+            window.UpdateLayout();
+            Assert.Contains("inside 'Research notes'", scene.StatusText.Content?.ToString() ?? string.Empty, StringComparison.Ordinal);
+            Assert.True(router.PointerReleased(insidePoint, new HavenInputModifiers(Alt: true)));
+            window.UpdateLayout();
+            Assert.Equal(research.Id, sources.ParentId);
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+            scene.Dispose();
+        }
+    }
+
     private sealed class ParityNotesRepository : INotesRepository
     {
         private readonly List<NotesDocument> _documents = [];

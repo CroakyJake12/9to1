@@ -373,6 +373,16 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
     {
         if (_editor is null || _workspaceForeground is not null) return;
         var brush = new HavenSolidBrush(255, 90, 100, 112);
+        // Last rendered page per section hosts that section's endnotes (s8.B.b.iii.8).
+        var lastPageBySection = new Dictionary<Guid, int>();
+        for (var index = 0; index < _pages.Count; index++)
+        {
+            var candidatePage = _pages[index];
+            var candidateLayout = _layouts.FirstOrDefault(layout => layout.Rect.Y < candidatePage.Bottom && layout.Rect.Bottom > candidatePage.Y && layout.Rect.X < candidatePage.Right && layout.Rect.Right > candidatePage.X);
+            var candidateSection = candidateLayout is null ? null : _editor.Document.Sections.FirstOrDefault(candidate =>
+                candidate.Pages.Any(pg => pg.Blocks.Any(block => block.Id == candidateLayout.Block.Id)));
+            if (candidateSection is not null) lastPageBySection[candidateSection.Id] = index;
+        }
         for (var pageIndex = 0; pageIndex < _pages.Count; pageIndex++)
         {
             var page = _pages[pageIndex];
@@ -399,6 +409,20 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
                 var rect = new HavenRect(absolute.X + marginLeft, absolute.Bottom - marginBottom / 2 - 16 * _zoom, textWidth, 16 * _zoom);
                 context.Add(new HavenTextCommand(rect,
                     new HavenTextLayout(section.Footer, "Montserrat", 10 * _zoom, 500, textWidth), brush, opacity));
+            }
+            if (lastPageBySection.TryGetValue(section.Id, out var lastPage) && lastPage == pageIndex)
+            {
+                var sectionEndnotes = _editor.EndnotesInDocumentOrder().Where(note =>
+                    section.Pages.Any(pg => pg.Blocks.Any(block => block.Id == note.BlockId))).ToList();
+                var endnoteY = absolute.Bottom - marginBottom - (sectionEndnotes.Count + 1) * 18 * _zoom;
+                foreach (var note in sectionEndnotes)
+                {
+                    var marker = _editor.FootnoteMarker(note);
+                    var rect = new HavenRect(absolute.X + marginLeft, endnoteY, textWidth, 16 * _zoom);
+                    context.Add(new HavenTextCommand(rect,
+                        new HavenTextLayout($"{marker}. {note.Text}", "Montserrat", 9 * _zoom, 400, textWidth), brush, opacity));
+                    endnoteY += 18 * _zoom;
+                }
             }
             if (setup.ShowPageNumbers)
             {
