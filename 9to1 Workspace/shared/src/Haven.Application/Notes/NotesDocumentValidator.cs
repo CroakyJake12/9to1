@@ -58,6 +58,8 @@ public sealed partial class NotesDocumentValidator : INotesDocumentValidator
         ValidatePageSetup(document.PageSetup);
 
         var identifiers = new HashSet<Guid>();
+        var blockTextLengths = new Dictionary<Guid, int>();
+        var blockOrder = new Dictionary<Guid, int>();
         AddId(document.Id, "id");
         foreach (var section in document.Sections)
         {
@@ -83,6 +85,10 @@ public sealed partial class NotesDocumentValidator : INotesDocumentValidator
                     AddId(block.Id, $"blocks[{block.Id}].id");
                     if (!blockOrders.Add(block.Order))
                         Error($"blocks[{block.Id}].order", "Block order must be unique within its page.");
+                    blockTextLengths[block.Id] = block.Runs.Count > 0
+                        ? block.Runs.Sum(run => run.Text.Length)
+                        : block.PlainText.Length;
+                    blockOrder[block.Id] = blockOrder.Count;
                     ValidateBlock(block, page.Id);
                 }
 
@@ -91,6 +97,31 @@ public sealed partial class NotesDocumentValidator : INotesDocumentValidator
                     AddId(canvasObject.Id, $"canvasObjects[{canvasObject.Id}].id");
                     ValidateCanvasObject(canvasObject, page.Id);
                 }
+            }
+        }
+
+        var sectionById = document.Sections
+            .GroupBy(section => section.Id)
+            .ToDictionary(group => group.Key, group => group.First());
+        foreach (var section in document.Sections)
+        {
+            if (section.ParentId is not { } parentId) continue;
+            if (parentId == section.Id || !sectionById.ContainsKey(parentId))
+            {
+                Error($"sections[{section.Id}].parentId", "A section parent must be another section in this document.");
+                continue;
+            }
+            var chain = new HashSet<Guid> { section.Id };
+            var current = section;
+            while (current.ParentId is { } ancestorId)
+            {
+                if (!chain.Add(ancestorId))
+                {
+                    Error($"sections[{section.Id}].parentId", "Section parenting must not form a cycle.");
+                    break;
+                }
+                if (!sectionById.TryGetValue(ancestorId, out var ancestor)) break;
+                current = ancestor;
             }
         }
 
@@ -128,6 +159,60 @@ public sealed partial class NotesDocumentValidator : INotesDocumentValidator
                 Error($"aiChanges[{change.Id}].userConsentRecorded", "Applied AI changes require explicit user consent.");
             if (change.BlockId is { } blockId && !identifiers.Contains(blockId))
                 Error($"aiChanges[{change.Id}].blockId", "AI change target does not exist.");
+        }
+
+        foreach (var suggestion in document.Suggestions)
+        {
+            var path = $"suggestions[{suggestion.Id}]";
+            AddId(suggestion.Id, path + ".id");
+            if (!Enum.IsDefined(suggestion.Kind)) Error(path + ".kind", "Unknown suggestion kind.");
+            if (!Enum.IsDefined(suggestion.Status)) Error(path + ".status", "Unknown suggestion status.");
+            if (!Enum.IsDefined(suggestion.Format)) Error(path + ".format", "Unknown suggestion format.");
+            if (suggestion.Status != WriteSuggestionStatus.Proposed && suggestion.ReviewedAt is null)
+                Error(path + ".reviewedAt", "Decided suggestions require a recorded review time.");
+            var isFormatting = suggestion.Kind == WriteSuggestionKind.Formatting;
+            if (isFormatting && suggestion.Format == WriteSuggestionFormat.None)
+                Error(path + ".format", "Formatting suggestions require a formatting property.");
+            if (!isFormatting && suggestion.Format != WriteSuggestionFormat.None)
+                Error(path + ".format", "Text suggestions must not carry a formatting property.");
+            if (suggestion.StartOffset < 0 || suggestion.EndOffset < 0)
+                Error(path + ".range", "Suggestion offsets cannot be negative.");
+            var multiBlock = suggestion.EndBlockId is { } endId && endId != suggestion.BlockId;
+            if (!multiBlock && suggestion.EndOffset < suggestion.StartOffset)
+                Error(path + ".range", "Single-block suggestion ranges must end at or after their start.");
+            if (isFormatting && multiBlock)
+                Error(path + ".range", "Formatting suggestions are anchored to one block.");
+            if (!blockTextLengths.TryGetValue(suggestion.BlockId, out var startLength))
+            {
+                // A deleted anchor block leaves an unresolved but recoverable
+                // suggestion (s8.B.b.iv.5); warn, never block the save.
+                issues.Add(new NotesValidationIssue(path + ".blockId",
+                    "Suggestion anchor block no longer exists; the suggestion is unresolved and recoverable.", false));
+                continue;
+            }
+            if (suggestion.StartOffset > startLength)
+                Error(path + ".range", "Suggestion start is outside its anchor block.");
+            if (!multiBlock)
+            {
+                if (suggestion.EndOffset > startLength)
+                    Error(path + ".range", "Suggestion end is outside its anchor block.");
+                else if (suggestion.OriginalText.Length != suggestion.EndOffset - suggestion.StartOffset)
+                    Error(path + ".originalText", "Single-block suggestion text must match its anchored range length.");
+            }
+            else if (blockTextLengths.TryGetValue(suggestion.EndBlockId!.Value, out var endLength))
+            {
+                if (suggestion.EndOffset > endLength)
+                    Error(path + ".range", "Suggestion end is outside its end block.");
+                if (blockOrder.TryGetValue(suggestion.BlockId, out var startOrder)
+                    && blockOrder.TryGetValue(suggestion.EndBlockId.Value, out var endOrder)
+                    && endOrder < startOrder)
+                    Error(path + ".range", "Multi-block suggestion must end at or after its start block.");
+            }
+            else
+            {
+                issues.Add(new NotesValidationIssue(path + ".endBlockId",
+                    "Suggestion end block no longer exists; the suggestion is unresolved and recoverable.", false));
+            }
         }
 
         foreach (var bookmark in document.Bookmarks)
