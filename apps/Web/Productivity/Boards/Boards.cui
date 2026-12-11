@@ -405,7 +405,7 @@
                       <Text text="Pages" foreground="{Resource CuiTextSoftBrush}" margin="4,0,0,8" />
                       <Container id="boards-page-tree" Type="Vertical Stack" CellGap="2" accessible-name="Pages and subpages">
                         <Repeat Source="{Binding PageRows}" As="page" Key="{Binding page.Id}">
-                          <Container Type="Grid" ColumnSizes="24 1fr" margin="{Binding page.Indent}">
+                          <Container Type="Grid" ColumnSizes="24 1fr Auto" margin="{Binding page.Indent}">
                             <If condition="{Binding page.HasChildren}">
                               <Button action="TogglePageChildren" accessible-name="{Binding page.DisclosureName}" width="24" padding="4" vertical-content-alignment="Center">
                                 <Image Source="{Binding page.DisclosureIcon}" Width="12" Height="12" />
@@ -422,6 +422,10 @@
                                 </Else>
                               </Container>
                             </Button>
+                            <Container Type="Horizontal Stack" Column="2" CellGap="2">
+                              <Button action="DuplicatePage" accessible-name="Duplicate this page" content="Duplicate" padding="4" />
+                              <Button action="CopyPageLink" accessible-name="Copy link to this page" content="Link" padding="4" />
+                            </Container>
                           </Container>
                         </Repeat>
                       </Container>
@@ -439,6 +443,8 @@
                           <Button action="MovePageUp" Type="Menu Item" Content="Move up among siblings" Interactive="{Binding CanMovePageUp}" />
                           <Button action="MovePageDown" Type="Menu Item" Content="Move down among siblings" Interactive="{Binding CanMovePageDown}" />
                           <Button action="DeletePage" Type="Menu Item" Content="Move page to Trash" Interactive="{Binding CanDeletePage}" />
+                          <Button action="DuplicatePage" Type="Menu Item" Content="Duplicate page" />
+                          <Button action="CopyPageLink" Type="Menu Item" Content="Copy page link" />
                           <Button action="AddSection" Type="Menu Item" Content="New section" />
                         </Button>
                       </Container>

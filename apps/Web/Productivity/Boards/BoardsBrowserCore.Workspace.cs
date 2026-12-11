@@ -1,3 +1,4 @@
+using System.Text.Json;
 using CakeOS.Cui;
 using CakeOS.Cui.Runtime;
 using Haven.Application;
@@ -174,6 +175,39 @@ public sealed partial class BoardsBrowserCore
         Edit((owner, document) => owner.RenamePage(document, pageId, LimitTitle(title)), token);
     public Task<HomeCoreOperationResult<bool>> DeletePageAsync(Guid pageId, CancellationToken token = default) =>
         Edit((owner, document) => owner.DeletePage(document, pageId), token);
+    /// <summary>s8.B.a.ii.6 single-page duplicate: reminted page/block/canvas
+    /// identities inserted after the original in its section (subtree pages
+    /// are not copied; duplicate each page explicitly).</summary>
+    public Task<HomeCoreOperationResult<Guid>> DuplicatePageAsync(Guid pageId, CancellationToken token = default) =>
+        Edit((owner, document) =>
+        {
+            var section = document.Sections.FirstOrDefault(candidate => candidate.Pages.Any(page => page.Id == pageId))
+                ?? throw new InvalidOperationException("The page is not in this board.");
+            var index = section.Pages.FindIndex(page => page.Id == pageId);
+            var original = section.Pages[index];
+            var copy = JsonSerializer.Deserialize<NotesPage>(JsonSerializer.Serialize(original, Json), Json)
+                ?? throw new InvalidDataException("The page could not be copied.");
+            copy.Id = Guid.NewGuid();
+            copy.Title = string.IsNullOrWhiteSpace(original.Title) ? "Untitled copy" : original.Title.Trim() + " copy";
+            foreach (var block in copy.Blocks)
+            {
+                block.Id = Guid.NewGuid();
+                foreach (var run in block.Runs) run.Id = Guid.NewGuid();
+                if (block.List is not null)
+                    foreach (var item in block.List.Items) item.Id = Guid.NewGuid();
+                if (block.Table is not null)
+                    foreach (var row in block.Table.Rows)
+                    {
+                        row.Id = Guid.NewGuid();
+                        foreach (var cell in row.Cells) cell.Id = Guid.NewGuid();
+                    }
+            }
+            foreach (var canvasObject in copy.CanvasObjects) canvasObject.Id = Guid.NewGuid();
+            section.Pages.Insert(index + 1, copy);
+            for (var order = 0; order < section.Pages.Count; order++) section.Pages[order].Order = order;
+            return copy.Id;
+        }, token);
+
     public Task<HomeCoreOperationResult<bool>> RestorePageAsync(Guid pageId, CancellationToken token = default) =>
         Edit((owner, document) => owner.RestorePage(document, pageId), token);
     public Task<HomeCoreOperationResult<bool>> MovePageAsync(Guid pageId, Guid sectionId, int index, CancellationToken token = default) =>
@@ -258,6 +292,8 @@ public sealed partial class BoardsBrowserCore
         "ToggleBoardPicker" or "ToggleDetails" or "ToggleSidebar" or "ToggleBoardExpert" => true,
         "SelectPage" or "ToggleTrash" or "TogglePageBranch" => _document is not null,
         "AddPage" or "AddSection" or "AddChildPage" => CanChangeBoard && RichEditingPermitted,
+        "DuplicatePage" => CanChangeBoard && RichEditingPermitted,
+        "CopyPageLink" => _document is not null,
         "DeletePage" => CanChangeBoard && RichEditingPermitted && ActiveSection?.Pages.Count(page => !BoardsWorkspaceService.IsPageDeleted(_document!, page.Id)) > 1,
         "RestorePage" => CanChangeBoard,
         "MovePageUp" => CanMovePage(-1), "MovePageDown" => CanMovePage(1),
@@ -303,6 +339,13 @@ public sealed partial class BoardsBrowserCore
             case "RestorePage" when parameter is BoardsPageRow row:
                 if ((await RestorePageAsync(row.Id, token)).Value) { await SelectPageAsync(row.Id, token); _showTrash = false; Notify(); } return true;
             case "DeletePage" when ActivePageId is { } pageId: await DeletePageAsync(pageId, token); return true;
+            case "DuplicatePage" when parameter is BoardsPageRow row && row.BoardId == DocumentId:
+                await DuplicatePageAsync(row.Id, token); return true;
+            case "DuplicatePage" when ActivePageId is { } duplicateId:
+                await DuplicatePageAsync(duplicateId, token); return true;
+            case "CopyPageLink" when ActivePageId is { } linkPageId && _document is not null:
+                Status = $"Page link: boards://{_document.Id:N}/{linkPageId:N}";
+                Notify(); return true;
             case "AddPage" when ActiveSection is { } section:
                 var added = await AddPageAsync(section.Id, token: token);
                 if (added.Succeeded) await SelectPageAsync(added.Value, token); return true;

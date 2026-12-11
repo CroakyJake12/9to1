@@ -97,6 +97,14 @@ internal static class BoardsWorkspaceRegression
         Check(reopened.TryGetValue("PageRows", out var pageRowsObj) && pageRowsObj is BoardsPageRow[] searchedRows
             && searchedRows.Length == 1 && searchedRows[0].Title == "Renamed page", "Search pages filters tree rows by title");
         Check(reopened.TrySetValue("PageSearch", string.Empty), "Clearing page search restores the tree");
+        var duplicatedPage = await reopened.DuplicatePageAsync(secondId);
+        Check(duplicatedPage.Succeeded && duplicatedPage.Value != secondId, "Duplicate page creates a new page identity");
+        var copiedPage = reopened.GetDocumentSnapshot()!.Sections.SelectMany(section => section.Pages)
+            .Single(page => page.Id == duplicatedPage.Value);
+        Check(copiedPage.Title.Contains("copy", StringComparison.OrdinalIgnoreCase), "Duplicated page is titled as a copy");
+        Check(copiedPage.Blocks.All(block => !Page(reopened, secondId).Contains(block.Id.ToString())), "Duplicated page blocks have fresh identities");
+        await reopened.DispatchAsync("CopyPageLink", null);
+        Check(reopened.Status.StartsWith("Page link: boards://", StringComparison.Ordinal), "Copy page link reports the stable board/page link");
         var beforeSaveAs = reopened.GetDocumentSnapshot()!.Id;
         var savedAs = await reopened.SaveAsAsync();
         Check(savedAs.Succeeded && savedAs.Value != beforeSaveAs && reopened.GetDocumentSnapshot()!.Id == savedAs.Value,
