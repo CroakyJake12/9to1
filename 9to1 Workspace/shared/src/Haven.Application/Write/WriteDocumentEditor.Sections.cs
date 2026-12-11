@@ -218,6 +218,10 @@ public sealed partial class WriteDocumentEditor
     public IReadOnlyList<Guid> RecoverableSectionIds =>
         ReadDeletedSections().SelectMany(entry => entry.Sections.Select(section => section.Id)).ToArray();
 
+    /// <summary>Root section of each subtree currently held in recovery, in deletion order (for Restore offers).</summary>
+    public IReadOnlyList<NotesSection> RecoverableSections =>
+        ReadDeletedSections().Where(entry => entry.Sections.Count > 0).Select(entry => entry.Sections[0]).ToArray();
+
     /// <summary>
     /// Restores a deleted section subtree with its original identities at its
     /// original position (clamped to the current end). Returns false when the
@@ -237,6 +241,26 @@ public sealed partial class WriteDocumentEditor
             for (var index = 0; index < entry.Sections.Count; index++)
                 Document.Sections.Insert(insertAt + index, entry.Sections[index]);
         }, "Restored section");
+        return true;
+    }
+
+    /// <summary>Section containing the current selection (or the first section), for header/footer and scope UI.</summary>
+    public NotesSection? SelectedSection =>
+        Document.Sections.FirstOrDefault(section => SelectedBlockId is { } selected
+            && section.Pages.Any(page => page.Blocks.Any(block => block.Id == selected)))
+        ?? Document.Sections.FirstOrDefault();
+
+    /// <summary>Sets the selected section's header or footer text as one undoable edit (s8.B.b.ii.9).</summary>
+    public bool SetSectionHeaderFooter(bool header, string? text)
+    {
+        var section = SelectedSection;
+        if (section is null) return false;
+        var next = text ?? string.Empty;
+        if (header ? section.Header == next : section.Footer == next) return false;
+        Mutate(() =>
+        {
+            if (header) section.Header = next; else section.Footer = next;
+        }, header ? "Changed section header" : "Changed section footer");
         return true;
     }
 

@@ -9,27 +9,18 @@ public sealed partial class WritePage
     private bool? _embeddedReadOnly;
 
     /// <summary>Applies the embedded view mode to the real Write scene. Document selection,
-    /// scrolling and copy remain available; editing surfaces and authored controls are disabled.</summary>
+    /// scrolling and copy remain available; editing surfaces and authored controls are disabled.
+    /// File-level actions (New/Open/Import/Export/Previous/Next) live in the document file
+    /// menu, so embedded read-only disables every authored control in the scene.</summary>
     internal void SetEmbeddedReadOnly(bool readOnly)
     {
         Dispatcher.UIThread.VerifyAccess();
         if (_embeddedReadOnly == readOnly) return;
         _embeddedReadOnly = readOnly;
         _route.SetHostReadOnly(readOnly);
-        _route.NewButton.SetValue(HavenProperties.Enabled, false);
-        _route.ImportButton.SetValue(HavenProperties.Enabled, false);
-        _route.ExportButton.SetValue(HavenProperties.Enabled, false);
-        _route.PreviousButton.SetValue(HavenProperties.Enabled, false);
-        _route.NextButton.SetValue(HavenProperties.Enabled, false);
         foreach (var element in Descendants(_route.Root))
             if (element is Button or Input or Select or Toggle)
-            {
-                var enabled = !readOnly;
-                if (element is Button button && (button == _route.NewButton || button == _route.ImportButton ||
-                    button == _route.ExportButton || button == _route.PreviousButton || button == _route.NextButton))
-                    enabled = false;
-                element.SetValue(HavenProperties.Enabled, enabled);
-            }
+                element.SetValue(HavenProperties.Enabled, !readOnly);
     }
 
     private static IEnumerable<HavenElement> Descendants(HavenElement element) =>

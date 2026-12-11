@@ -5,6 +5,14 @@ using Haven.UI.Components;
 
 namespace Haven.Desktop.Views.Pages.Write;
 
+/// <summary>
+/// Single-row Atlas toolbar (Specification V8 s8.B.b.iii.1): Insert and Pen at
+/// the left, then Style, Font, Size, emphasis, text colour, highlight,
+/// alignment, lists, spacing, Link and More (right, with Views at the far
+/// right in its own cell). The former Home/Insert/Layout/Review ribbon tabs
+/// are removed; their workflows continue in the Insert catalogue, the right
+/// Properties/Review/Layout panes, and the Find &amp; replace form.
+/// </summary>
 internal sealed partial class WordWriteHavenScene
 {
     private static readonly string[] CommonFonts = ["Montserrat", "Arial", "Calibri", "Cambria", "Georgia", "Times New Roman", "Cascadia Mono"];
@@ -51,20 +59,21 @@ internal sealed partial class WordWriteHavenScene
         RibbonContent.Add(Format("Write.Home.Underline", "U", run?.Underline == true, WriteCharacterFormat.Underline));
         RibbonContent.Add(Format("Write.Home.Strike", "S", run?.StrikeThrough == true, WriteCharacterFormat.StrikeThrough));
 
-        foreach (var colour in new[] { ("Black", "#FF1C222A"), ("Blue", "#FF246BCE"), ("Red", "#FFD64545"), ("Green", "#FF238B57") })
-        {
-            var button = Btn("Write.Home.TextColour." + colour.Item1, colour.Item1);
-            button.Accessibility.Description = "Set selected text colour to " + colour.Item1;
-            button.Invoked += (_, _) => OwnOriginalCallback(() => { editor.SetForeground(colour.Item2); });
-            RibbonContent.Add(button);
-        }
-        foreach (var colour in new[] { ("No highlight", "#00000000"), ("Yellow", "#FFFFE66D"), ("Mint", "#FFBCEFD0"), ("Pink", "#FFFFC8DD") })
-        {
-            var button = Btn("Write.Home.Highlight." + colour.Item1.Replace(" ", string.Empty), colour.Item1);
-            button.Accessibility.Description = "Set selected text highlight to " + colour.Item1;
-            button.Invoked += (_, _) => OwnOriginalCallback(() => { editor.SetBackground(colour.Item2); });
-            RibbonContent.Add(button);
-        }
+        var textColour = Btn("Write.Home.TextColourMenu", "Text colour");
+        textColour.Accessibility.Description = "Choose a text colour for the selected text";
+        textColour.Invoked += (_, _) => OwnOriginalCallback(() => OpenColourMenu(
+            textColour, "Text colour",
+            [("Black", "#FF1C222A"), ("Blue", "#FF246BCE"), ("Red", "#FFD64545"), ("Green", "#FF238B57")],
+            value => editor.SetForeground(value)));
+        RibbonContent.Add(textColour);
+
+        var highlight = Btn("Write.Home.HighlightMenu", "Highlight");
+        highlight.Accessibility.Description = "Choose a highlight colour for the selected text";
+        highlight.Invoked += (_, _) => OwnOriginalCallback(() => OpenColourMenu(
+            highlight, "Highlight",
+            [("No highlight", "#00000000"), ("Yellow", "#FFFFE66D"), ("Mint", "#FFBCEFD0"), ("Pink", "#FFFFC8DD")],
+            value => editor.SetBackground(value)));
+        RibbonContent.Add(highlight);
 
         foreach (var alignment in new[] { NotesTextAlignment.Left, NotesTextAlignment.Center, NotesTextAlignment.Right, NotesTextAlignment.Justify })
         {
@@ -72,6 +81,16 @@ internal sealed partial class WordWriteHavenScene
             button.Invoked += (_, _) => OwnOriginalCallback(() => { editor.SetAlignment(alignment); });
             RibbonContent.Add(button);
         }
+
+        var lists = Btn("Write.Home.ListsMenu", "Lists");
+        lists.Accessibility.Description = "Insert a bulleted, numbered or checklist list";
+        lists.Invoked += (_, _) => OwnOriginalCallback(() => OpenListsMenu(lists));
+        RibbonContent.Add(lists);
+
+        var link = Field("Write.Home.Link", "Link for selected text", "Paste link…");
+        link.SetValue(HavenProperties.Width, HavenLength.Px(150));
+        link.Invalidated += (_, _) => OwnOriginalCallback(() => { if (!_suppress && link.Text.Length > 0) editor.SetLink(link.Text); });
+        RibbonContent.Add(link);
 
         var spacingValues = new[] { "1.0", "1.15", "1.5", "2.0" };
         var spacing = Choice("Write.Home.LineSpacing", "Line spacing", spacingValues, 0);
@@ -82,64 +101,53 @@ internal sealed partial class WordWriteHavenScene
         AddContextualAuthoringControls(block);
     }
 
-    private void InsertModern()
+    private void OpenColourMenu(HavenElement anchor, string title, (string Label, string Value)[] colours, Action<string> apply)
     {
-        AddInsert("Paragraph", NotesBlockKind.Paragraph);
-        AddInsert("Heading 1", NotesBlockKind.Heading, style: "heading-1");
-        AddInsert("Heading 2", NotesBlockKind.Heading, style: "heading-2");
-        AddInsert("Quote", NotesBlockKind.Quote);
-        AddInsert("Bullets", NotesBlockKind.List, NotesListKind.Bulleted);
-        AddInsert("Numbering", NotesBlockKind.List, NotesListKind.Numbered);
-        AddInsert("Checklist", NotesBlockKind.List, NotesListKind.Checklist);
-        AddTableButton(2, 2); AddTableButton(3, 3); AddTableButton(4, 4);
-        var image = Btn("Write.Insert.Image", "Image"); image.Invoked += (_, _) => OwnOriginalCallback(() => { ImageRequested?.Invoke(this, EventArgs.Empty); }); RibbonContent.Add(image);
-        var shape = Btn("Write.Insert.CustomShape", "Shape"); shape.Invoked += (_, _) => OwnOriginalCallback(() => { _editor?.InsertCustomShape(DocumentVectorShapes.CreateEditableStarter()); DocumentSurface.InvalidateDocument(); }); RibbonContent.Add(shape);
-        AddSharedInkInsertion();
-        AddInsert("Equation", NotesBlockKind.Equation);
-        AddInsert("Divider", NotesBlockKind.Divider);
-        var link = Field("Write.Insert.Link", "Link for selected text", "Paste link…");
-        link.SetValue(HavenProperties.Width, HavenLength.Px(180));
-        link.Invalidated += (_, _) => OwnOriginalCallback(() => { if (!_suppress && _editor?.HasDocumentSelection == true) _editor.SetLink(link.Text); });
-        RibbonContent.Add(link);
+        DismissPopup();
+        var items = colours.Select(colour => new PopupMenuItem(colour.Label, () => OwnOriginalCallback(() => apply(colour.Value)))).ToList();
+        ShowPopup(anchor, items, "Write.Toolbar.ColourMenu", title);
     }
 
-    private void AddTableButton(int rows, int columns)
+    private void OpenListsMenu(HavenElement anchor)
     {
-        var button = Btn($"Write.Insert.Table{rows}x{columns}", $"Table {rows}×{columns}");
-        button.Invoked += (_, _) =>
-        OwnOriginalCallback(() => {
-            if (_editor is null) return;
-            var block = _editor.InsertBlock(NotesBlockKind.Table);
-            _editor.SelectBlock(block.Id);
-            while (block.Table!.Rows.Count > rows) _editor.RemoveTableRow();
-            while (block.Table.Rows.Count < rows) _editor.AddTableRow();
-            while (block.Table.Rows[0].Cells.Count > columns) _editor.RemoveTableColumn();
-            while (block.Table.Rows[0].Cells.Count < columns) _editor.AddTableColumn();
-            DocumentSurface.InvalidateDocument();
-        });
-        RibbonContent.Add(button);
+        DismissPopup();
+        var items = new[]
+        {
+            new PopupMenuItem("Bulleted list", () => OwnOriginalCallback(() => InsertListBlock(NotesListKind.Bulleted))),
+            new PopupMenuItem("Numbered list", () => OwnOriginalCallback(() => InsertListBlock(NotesListKind.Numbered))),
+            new PopupMenuItem("Checklist", () => OwnOriginalCallback(() => InsertListBlock(NotesListKind.Checklist)))
+        };
+        ShowPopup(anchor, items, "Write.Toolbar.ListsMenu", "Lists");
     }
 
-    private void LayoutModern()
+    private void InsertListBlock(NotesListKind kind)
     {
-        var editor = _editor!;
-        var a4 = Btn("Write.Layout.A4", "A4"); a4.Invoked += (_, _) => OwnOriginalCallback(() => { editor.SetPagePreset("A4"); }); RibbonContent.Add(a4);
-        var letter = Btn("Write.Layout.Letter", "Letter"); letter.Invoked += (_, _) => OwnOriginalCallback(() => { editor.SetPagePreset("Letter"); }); RibbonContent.Add(letter);
-        foreach (var orientation in new[] { "Portrait", "Landscape" })
-        {
-            var button = Btn("Write.Layout." + orientation, orientation, editor.Document.PageSetup.Orientation.Equals(orientation, StringComparison.OrdinalIgnoreCase) ? ButtonVariant.Primary : ButtonVariant.Tertiary);
-            button.Invoked += (_, _) => OwnOriginalCallback(() => { editor.SetOrientation(orientation); }); RibbonContent.Add(button);
-        }
-        var numbers = new Toggle { Name = "Write.Layout.PageNumbers", IsChecked = editor.Document.PageSetup.ShowPageNumbers }; numbers.Accessibility.AccessibleName = "Show page numbers"; numbers.CheckedChanged += (_, _) => OwnOriginalCallback(() => { if (!_suppress) editor.SetPageNumbers(numbers.IsChecked); }); RibbonContent.Add(numbers);
-        foreach (var view in new[] { WriteDocumentView.Continuous, WriteDocumentView.Pages, WriteDocumentView.Book })
-        {
-            var label = view == WriteDocumentView.Pages ? "Paginated" : view.ToString();
-            var button = Btn("Write.Layout.Mode." + view, label, editor.View == view ? ButtonVariant.Primary : ButtonVariant.Tertiary);
-            button.Invoked += (_, _) => OwnOriginalCallback(() => SetDocumentView(view)); RibbonContent.Add(button);
-        }
-        var zoomOut = Btn("Write.Zoom.Out", "−"); zoomOut.Accessibility.AccessibleName = "Zoom out"; zoomOut.Invoked += (_, _) => OwnOriginalCallback(() => { DocumentSurface.SetZoom(DocumentSurface.Zoom - .1); }); RibbonContent.Add(zoomOut);
-        RibbonContent.Add(Caption($"{Math.Round(DocumentSurface.Zoom * 100)}%"));
-        var zoomIn = Btn("Write.Zoom.In", "+"); zoomIn.Accessibility.AccessibleName = "Zoom in"; zoomIn.Invoked += (_, _) => OwnOriginalCallback(() => { DocumentSurface.SetZoom(DocumentSurface.Zoom + .1); }); RibbonContent.Add(zoomIn);
-        var fit = Btn("Write.Zoom.Fit", "100%"); fit.Invoked += (_, _) => OwnOriginalCallback(() => { DocumentSurface.SetZoom(1); }); RibbonContent.Add(fit);
+        if (_editor is null) return;
+        _editor.InsertBlock(NotesBlockKind.List, kind);
+        RebuildAll();
     }
+
+    /// <summary>More menu at the toolbar's right (s8.B.b.iii.1): secondary workflows that continue in panes/forms.</summary>
+    internal void OpenMoreMenu()
+    {
+        if (_editor is null) return;
+        DismissPopup();
+        var items = new List<PopupMenuItem>
+        {
+            new("Document layout…", () => OwnOriginalCallback(() => OpenRightPane(WriteRightPaneMode.Layout))),
+            new("Find & replace…", () => OwnOriginalCallback(OpenFindForm)),
+            new("Review proposals…", () => OwnOriginalCallback(() => OpenRightPane(WriteRightPaneMode.Review))),
+            new("Collaborate…", () => OwnOriginalCallback(() => OpenRightPane(WriteRightPaneMode.Collaborate))),
+            new("Print preview…", () => OwnOriginalCallback(() => OpenRightPane(WriteRightPaneMode.Print))),
+            new("Read aloud", () => OwnOriginalCallback(() => ReadAloudRequested?.Invoke(this, EventArgs.Empty))),
+            new(_sectionsVisible ? "\u2713 Sections pane" : "Sections pane", () => OwnOriginalCallback(ToggleSections)),
+            new("Keyboard shortcuts", () => OwnOriginalCallback(OpenShortcutsForm))
+        };
+        ShowPopup(MoreButton, items, "Write.Toolbar.MoreMenu", "More commands");
+    }
+
+    private string _insertFilter = string.Empty;
+
+    private bool InsertMatches(string label) =>
+        _insertFilter.Length == 0 || label.Contains(_insertFilter, StringComparison.OrdinalIgnoreCase);
 }

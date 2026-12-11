@@ -168,11 +168,39 @@ public sealed partial class NotesImportExportService(
     public async Task PrintAsync(NotesDocument document, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(document);
-        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Printing 9to1 Notes currently requires the Windows desktop host.");
         var directory = Path.Combine(Path.GetTempPath(), "Haven", "Print");
         Directory.CreateDirectory(directory);
         var path = Path.Combine(directory, "haven-notes-" + document.Id.ToString("N") + ".pdf");
         await SimpleNotesPdfWriter.WriteAsync(document, path, cancellationToken).ConfigureAwait(false);
+        if (!OperatingSystem.IsWindows())
+        {
+            // Off Windows there is no shell print verb: hand the generated PDF to
+            // the platform viewer (xdg-open/open) so the user prints from there.
+            // Failure to open a viewer is reported with the PDF path, never hidden.
+            var opener = OperatingSystem.IsMacOS() ? "open" : "xdg-open";
+            try
+            {
+                using var viewer = Process.Start(new ProcessStartInfo
+                {
+                    FileName = opener,
+                    ArgumentList = { path },
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                }) ?? throw new InvalidOperationException("No PDF viewer could be started.");
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or FileNotFoundException)
+            {
+                throw new InvalidOperationException($"Print-ready PDF created at {path}, but no PDF viewer ('{opener}') could be opened on this system. Open the PDF from that location to print.", ex);
+            }
+            await diagnostics.WriteAsync(
+                ReliabilitySeverity.Information,
+                "notes",
+                "print-requested",
+                "A print-ready Notes PDF was opened in the platform PDF viewer.",
+                new Dictionary<string, string> { ["documentId"] = document.Id.ToString("D") },
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+            return;
+        }
         try
         {
             using var process = Process.Start(new ProcessStartInfo

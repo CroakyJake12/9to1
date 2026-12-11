@@ -98,6 +98,30 @@ public sealed class FileWriteDraftJournal : IWriteDraftJournal
         return document;
     }
 
+    public async Task<IReadOnlyList<NotesDocument>> ListAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!Directory.Exists(_draftsDirectory)) return [];
+        var documents = new List<NotesDocument>();
+        foreach (var path in Directory.EnumerateFiles(_draftsDirectory, "*.draft.json"))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var fileName = Path.GetFileNameWithoutExtension(Path.GetFileNameWithoutExtension(path));
+            if (!Guid.TryParse(fileName, out var documentId)) continue;
+            try
+            {
+                var document = await LoadAsync(documentId, cancellationToken).ConfigureAwait(false);
+                if (document is not null) documents.Add(document);
+            }
+            catch (InvalidDataException)
+            {
+                // A damaged entry is preserved on disk (never silently dropped)
+                // but cannot be offered as a recoverable draft.
+            }
+        }
+        return documents;
+    }
+
     public Task ClearAsync(Guid documentId, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();

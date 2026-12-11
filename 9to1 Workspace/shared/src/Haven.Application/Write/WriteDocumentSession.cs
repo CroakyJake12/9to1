@@ -14,6 +14,8 @@ public interface IWriteDraftJournal
     Task WriteAsync(NotesDocument document, CancellationToken cancellationToken = default);
     Task<NotesDocument?> LoadAsync(Guid documentId, CancellationToken cancellationToken = default);
     Task ClearAsync(Guid documentId, CancellationToken cancellationToken = default);
+    /// <summary>Lists every retained recoverable draft (Specification V8 s8.B.b.v.5: after interruption the recoverable draft is offered beside the last durable revision).</summary>
+    Task<IReadOnlyList<NotesDocument>> ListAsync(CancellationToken cancellationToken = default);
 }
 
 /// <summary>Outcome of a canonical save attempt through <see cref="WriteDocumentSession"/>.</summary>
@@ -159,16 +161,26 @@ public sealed class WriteDocumentSession
     /// Session custody, not a content edit: no undo entry and no dirty flag.
     /// Canonical saves capture automatically so a reopened file restores it.
     /// </summary>
-    public WriteReadingAnchor CaptureReadingAnchor()
+    public WriteReadingAnchor CaptureReadingAnchor() => CaptureReadingAnchor(Editor, Document);
+
+    /// <summary>
+    /// Captures an editor's caret/selection into the document metadata. Shared
+    /// with the hosted Write surface, whose editor is its own instance over the
+    /// same document, so saved documents restore their reading anchor on open
+    /// (s8.B.b.i.2) through the repository as well as through packages.
+    /// </summary>
+    public static WriteReadingAnchor CaptureReadingAnchor(WriteDocumentEditor editor, NotesDocument document)
     {
-        var caret = Editor.DocumentCaret;
-        var anchor = Editor.DocumentAnchor;
+        ArgumentNullException.ThrowIfNull(editor);
+        ArgumentNullException.ThrowIfNull(document);
+        var caret = editor.DocumentCaret;
+        var anchor = editor.DocumentAnchor;
         var record = new WriteReadingAnchor(
             caret.BlockId, caret.Offset,
             anchor is { } value ? value.BlockId : null,
             anchor is { } offset ? offset.Offset : null);
-        Document.Metadata ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        Document.Metadata[ReadingAnchorMetadataKey] = JsonSerializer.Serialize(record, JsonOptions);
+        document.Metadata ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        document.Metadata[ReadingAnchorMetadataKey] = JsonSerializer.Serialize(record, JsonOptions);
         return record;
     }
 
@@ -191,22 +203,34 @@ public sealed class WriteDocumentSession
     /// anchored block no longer exists. A stale selection anchor degrades to
     /// a plain caret at the surviving caret block.
     /// </summary>
-    public bool RestoreReadingAnchor()
+    public bool RestoreReadingAnchor() => RestoreReadingAnchor(Editor, Document);
+
+    /// <summary>Restores the stored caret/range into the given editor when its blocks survive; see <see cref="RestoreReadingAnchor()"/>.</summary>
+    public static bool RestoreReadingAnchor(WriteDocumentEditor editor, NotesDocument document)
     {
-        var stored = StoredReadingAnchor;
+        ArgumentNullException.ThrowIfNull(editor);
+        ArgumentNullException.ThrowIfNull(document);
+        WriteReadingAnchor? stored = null;
+        if (document.Metadata is not null
+            && document.Metadata.TryGetValue(ReadingAnchorMetadataKey, out var json)
+            && !string.IsNullOrWhiteSpace(json))
+        {
+            try { stored = JsonSerializer.Deserialize<WriteReadingAnchor>(json, JsonOptions); }
+            catch (JsonException) { stored = null; }
+        }
         if (stored is null || stored.BlockId == Guid.Empty) return false;
-        var textBlocks = Editor.TextBlocks();
+        var textBlocks = editor.TextBlocks();
         if (!textBlocks.Any(block => block.Id == stored.BlockId)) return false;
         if (stored.SelectionAnchorBlockId is { } anchorBlockId && anchorBlockId != stored.BlockId
             && stored.SelectionAnchorOffset is { } anchorOffset
             && textBlocks.Any(block => block.Id == anchorBlockId))
         {
-            Editor.SetDocumentCaret(anchorBlockId, anchorOffset);
-            Editor.SetDocumentCaret(stored.BlockId, stored.Offset, extendSelection: true);
+            editor.SetDocumentCaret(anchorBlockId, anchorOffset);
+            editor.SetDocumentCaret(stored.BlockId, stored.Offset, extendSelection: true);
         }
         else
         {
-            Editor.SetDocumentCaret(stored.BlockId, stored.Offset);
+            editor.SetDocumentCaret(stored.BlockId, stored.Offset);
         }
         return true;
     }
@@ -294,6 +318,14 @@ public sealed class WriteDocumentSession
         return new WriteDocumentSession(copy, _packageStore, _journal, result.Value, hasCanonicalSave: true);
     }
 
+    /// <summary>
+    /// Deep-clones a document with fresh document/section/page/block/run/cell
+    /// identities and remapped comment, bookmark, AI-change and suggestion
+    /// anchors (s8.B.b.i.4, Save a copy). Shared with the hosted Write surface
+    /// so its Save a copy produces the same independent document.
+    /// </summary>
+    public static NotesDocument CloneIndependentCopy(NotesDocument source) => CloneIndependent(source);
+
     private static NotesDocument CloneIndependent(NotesDocument source)
     {
         var copy = JsonSerializer.Deserialize<NotesDocument>(
@@ -339,6 +371,8 @@ public sealed class WriteDocumentSession
             if (blockIdMap.TryGetValue(bookmark.BlockId, out var mappedBookmark)) bookmark.BlockId = mappedBookmark;
         foreach (var change in copy.AiChanges)
             if (change.BlockId is { } blockId && blockIdMap.TryGetValue(blockId, out var mappedChange)) change.BlockId = mappedChange;
+        foreach (var footnote in copy.Footnotes)
+            if (blockIdMap.TryGetValue(footnote.BlockId, out var mappedFootnote)) footnote.BlockId = mappedFootnote;
         foreach (var suggestion in copy.Suggestions)
         {
             if (blockIdMap.TryGetValue(suggestion.BlockId, out var mappedSuggestion)) suggestion.BlockId = mappedSuggestion;

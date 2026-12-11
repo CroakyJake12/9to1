@@ -39,6 +39,9 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<VerifiedNotesRepository>();
         services.AddSingleton<MigratingNotesRepository>();
         services.AddSingleton<INotesRepository>(provider => provider.GetRequiredService<MigratingNotesRepository>());
+        services.AddSingleton<IWriteNativeDocumentPackageStore, WriteNativeDocumentPackageStore>();
+        services.AddSingleton<IWriteDraftJournal>(provider => FileWriteDraftJournal.UnderDataDirectory(provider.GetRequiredService<IAppPaths>().DataDirectory));
+        services.AddSingleton<IWriteSpellChecker>(provider => new HunspellSpellChecker(Path.Combine(provider.GetRequiredService<IAppPaths>().DataDirectory, "Write", "user-dictionary.txt")));
         services.AddSingleton<NotesImportExportService>();
         services.AddSingleton<MigratingNotesImportExportService>();
         services.AddSingleton<INotesImportExportService>(provider => provider.GetRequiredService<MigratingNotesImportExportService>());

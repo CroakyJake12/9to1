@@ -72,7 +72,7 @@ public sealed class WriteAtlasShellTests
             Assert.Contains(sectionButtons, button => button.Content?.ToString() == "Sources");
             var headingButton = scene.SectionsRows.DescendantsAndSelf().OfType<HavenButton>()
                 .Single(button => button.Name?.StartsWith("Write.Sections.Heading.", StringComparison.Ordinal) == true);
-            Assert.Equal("Learning that lasts", headingButton.Content?.ToString());
+            Assert.Equal("H1 Learning that lasts", headingButton.Content?.ToString());
             Assert.StartsWith("2 sections · ", scene.SectionsFooterCounts.Content, StringComparison.Ordinal);
             Assert.Equal("Continuous · Research notes", scene.PagePositionText.Content);
 
@@ -135,7 +135,10 @@ public sealed class WriteAtlasShellTests
 
             Assert.Equal(WriteEditMode.Suggest, scene.EditMode);
             Assert.Contains("Suggest mode", scene.StatusText.Content, StringComparison.Ordinal);
-            var aiPropose = scene.RibbonContent.DescendantsAndSelf().OfType<HavenButton>()
+            // Suggest reveals the right Review pane (s8.B.b.iv.1) with the AI
+            // proposal workflow available and enabled there.
+            Assert.Equal(WriteRightPaneMode.Review, scene.RightPaneMode);
+            var aiPropose = scene.RightPaneBody.DescendantsAndSelf().OfType<HavenButton>()
                 .Single(button => button.Name == "Write.Review.AiPropose");
             Assert.True(aiPropose.GetValue(HavenProperties.Enabled));
         }
@@ -203,7 +206,7 @@ public sealed class WriteAtlasShellTests
             Assert.True(scene.DocumentSurface.Bounds.Width > 700);
             Assert.True(scene.DocumentSurface.Bounds.Right <= scene.Root.Bounds.Right + .01);
             Assert.True(scene.ModeViewButton.Bounds.Right <= scene.Header.Bounds.Right + .01);
-            Assert.True(scene.ViewsButton.Bounds.Right <= scene.RibbonTabs.Bounds.Right + .01);
+            Assert.True(scene.ViewsButton.Bounds.Right <= scene.Ribbon.Bounds.Right + .01);
             Assert.True(scene.PagePositionText.Bounds.Right <= scene.StatusBar.Bounds.Right + .01);
             Assert.True(scene.ReviewButton.Bounds.Right <= scene.StatusBar.Bounds.Right + .01);
 
@@ -243,22 +246,39 @@ public sealed class WriteAtlasShellTests
     }
 
     [AvaloniaFact]
-    public void New_section_button_creates_in_edit_mode_and_refuses_in_view_mode()
+    public void New_section_form_creates_named_section_in_edit_mode_and_refuses_in_view_mode()
     {
+        // s8.B.b.ii.2: New section opens a Name + Destination form anchored in
+        // the Sections pane; only confirming it creates the section.
         var document = TwoSectionDocument();
         var (scene, window, router) = Show(document);
         try
         {
-            var newButton = scene.SectionsNewButton;
-            Click(router, newButton);
+            Click(router, scene.SectionsNewButton);
+            window.UpdateLayout();
+            Assert.Equal(2, document.Sections.Count);
+            var name = scene.SectionFormHost.DescendantsAndSelf().OfType<Input>()
+                .Single(input => input.Name == "Write.Sections.Form.Name");
+            name.Text = "Methods";
+            var create = scene.SectionFormHost.DescendantsAndSelf().OfType<HavenButton>()
+                .Single(button => button.Name == "Write.Sections.Form.Create");
+            Click(router, create);
             window.UpdateLayout();
             Assert.Equal(3, document.Sections.Count);
+            Assert.Contains(document.Sections, section => section.Title == "Methods");
 
             scene.SetEditMode(WriteEditMode.View);
-            Click(router, newButton);
+            Click(router, scene.SectionsNewButton);
+            window.UpdateLayout();
+            var viewName = scene.SectionFormHost.DescendantsAndSelf().OfType<Input>()
+                .Single(input => input.Name == "Write.Sections.Form.Name");
+            viewName.Text = "Should not appear";
+            var viewCreate = scene.SectionFormHost.DescendantsAndSelf().OfType<HavenButton>()
+                .Single(button => button.Name == "Write.Sections.Form.Create");
+            Click(router, viewCreate);
             window.UpdateLayout();
             Assert.Equal(3, document.Sections.Count);
-            Assert.Contains("Edit mode", scene.StatusText.Content, StringComparison.Ordinal);
+            Assert.Contains("Edit mode", scene.SectionFormHost.DescendantsAndSelf().OfType<Haven.UI.Components.Text>().Select(text => text.Content?.ToString() ?? string.Empty).FirstOrDefault(text => text.Contains("Edit mode", StringComparison.Ordinal)) ?? scene.StatusText.Content, StringComparison.Ordinal);
         }
         finally
         {
@@ -310,11 +330,9 @@ public sealed class WriteAtlasShellTests
         {
             scene.SetEditMode(WriteEditMode.Suggest);
             window.UpdateLayout();
-            var accept = scene.RibbonContent.DescendantsAndSelf().OfType<HavenButton>()
-                .Single(button => button.Name == $"Write.Review.Suggestion.{suggestion.Id:N}.Accept");
-            // The suggestion cards sit at the end of the scrolling Review ribbon.
-            scene.RibbonContent.ScrollX = Math.Max(0, accept.Bounds.X - accept.Bounds.Width);
-            window.UpdateLayout();
+            Assert.Equal(WriteRightPaneMode.Review, scene.RightPaneMode);
+            var accept = scene.RightPaneBody.DescendantsAndSelf().OfType<HavenButton>()
+                .Single(button => button.Name == $"Write.ReviewPane.Suggestion.{suggestion.Id:N}.Accept");
             Click(router, accept);
             window.UpdateLayout();
 

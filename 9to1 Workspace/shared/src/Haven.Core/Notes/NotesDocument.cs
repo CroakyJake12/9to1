@@ -66,6 +66,12 @@ public sealed class NotesDocument
     /// </summary>
     public List<NotesCitation> Citations { get; set; } = [];
     /// <summary>
+    /// Footnotes anchored to document positions (Specification V8 s8.B.b.iii.8).
+    /// Markers renumber by document order; note identity survives renumbering,
+    /// section movement and undo.
+    /// </summary>
+    public List<NotesFootnote> Footnotes { get; set; } = [];
+    /// <summary>
     /// Gets or sets the comments.
     /// </summary>
     public List<NotesComment> Comments { get; set; } = [];
@@ -159,6 +165,27 @@ public sealed class NotesPageSetup
     /// Gets or sets whether page numbers are shown.
     /// </summary>
     public bool ShowPageNumbers { get; set; } = true;
+    /// <summary>Page-number format: Decimal, LowerRoman, UpperRoman, LowerAlpha or UpperAlpha (s8.B.b.ii.9).</summary>
+    public string PageNumberFormat { get; set; } = "Decimal";
+    /// <summary>Number shown on the first page of the scope this setup applies to.</summary>
+    public int PageNumberStart { get; set; } = 1;
+}
+
+/// <summary>
+/// One footnote anchored at a stable block offset (Specification V8 s8.B.b.iii.8).
+/// </summary>
+public sealed class NotesFootnote
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    /// <summary>Anchor block identity.</summary>
+    public Guid BlockId { get; set; }
+    /// <summary>Anchor offset within the block text.</summary>
+    public int Offset { get; set; }
+    /// <summary>Note text (rich content is represented as plain text runs in v1 rendering).</summary>
+    public string Text { get; set; } = string.Empty;
+    /// <summary>True for an endnote (numbered in its own sequence and rendered at the section/document end); false for a footnote (s8.B.b.iii.8).</summary>
+    public bool IsEndnote { get; set; }
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 }
 
 /// <summary>
@@ -186,6 +213,11 @@ public sealed class NotesSection
     /// Gets or sets whether the section starts on a new page.
     /// </summary>
     public bool StartOnNewPage { get; set; }
+    /// <summary>
+    /// Per-section page setup (Specification V8 s8.B.b.ii.7 scope selector);
+    /// null means this section inherits the document page setup.
+    /// </summary>
+    public NotesPageSetup? PageSetup { get; set; }
     /// <summary>
     /// Gets or sets the stable identity of the parent authored section, or
     /// null for a top-level section (Specification V8 s8.B.b.ii.1-ii.3).

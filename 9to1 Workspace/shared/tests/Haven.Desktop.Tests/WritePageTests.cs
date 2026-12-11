@@ -15,7 +15,10 @@ public sealed class WritePageTests
     [AvaloniaFact]
     public void Write_scene_uses_haven_inputs_and_preserves_rich_blocks()
     {
-        using var scene = new WriteHavenScene();
+        // The legacy block-input scene is deleted; the real WordWriteHavenScene
+        // renders the same rich blocks through the retained document surface
+        // while table/canvas blocks stay in the canonical document model.
+        using var scene = new WordWriteHavenScene();
         var document = NotesDocument.Create("Coursework");
         var page = document.Sections[0].Pages[0];
         var paragraph = NotesBlock.CreateParagraph("Draft paragraph");
@@ -29,17 +32,13 @@ public sealed class WritePageTests
         scene.SetDocument(document, 0, 1);
 
         Assert.Equal("Coursework", scene.TitleInput.Text);
-        Assert.Single(scene.BlockInputs);
-        Assert.True(scene.BlockInputs.ContainsKey(paragraph.Id));
-        Assert.Contains(
-            scene.Root.DescendantsAndSelf(),
-            element => element.Name == $"Write.Block.{table.Id:N}.Preserved");
-        Assert.Contains(
-            scene.Root.DescendantsAndSelf(),
-            element => element.Name == $"Write.Block.{canvas.Id:N}.Preserved");
+        Assert.Same(document, scene.Document);
+        Assert.Contains(scene.DocumentSurface, scene.Root.DescendantsAndSelf());
         Assert.DoesNotContain(scene.Root.DescendantsAndSelf(), element => element is Video or Web);
         Assert.Equal(HavenAccessibleRole.Input, scene.TitleInput.Accessibility.Role);
-        Assert.Equal(HavenAccessibleRole.Input, scene.BlockInputs[paragraph.Id].Accessibility.Role);
+        Assert.Equal(HavenAccessibleRole.Input, scene.DocumentSurface.Accessibility.Role);
+        Assert.Same(table, document.Sections[0].Pages[0].Blocks[1]);
+        Assert.Same(canvas, document.Sections[0].Pages[0].Blocks[2]);
     }
 
     [AvaloniaFact]
@@ -69,7 +68,6 @@ public sealed class WritePageTests
             Assert.Same(writePage.SceneRoot, writePage.SceneHost.Root);
             Assert.Single(writePage.SceneHost.Children);
             Assert.Equal(document.Id, writePage.Document?.Id);
-            Assert.Empty(writePage.Route.BlockInputs);
             Assert.Contains(writePage.Route.DocumentSurface, writePage.SceneRoot.DescendantsAndSelf());
             Assert.Equal(HavenAccessibleRole.Input, writePage.Route.DocumentSurface.Accessibility.Role);
             Assert.True(writePage.Route.DocumentSurface.Accessibility.Focusable);

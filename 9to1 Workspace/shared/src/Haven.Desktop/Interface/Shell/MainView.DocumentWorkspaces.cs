@@ -1,4 +1,5 @@
-﻿using Avalonia.Controls;
+﻿using System.IO;
+using Avalonia.Controls;
 using Haven.Application;
 using Haven.Core;
 using Haven.Desktop.Services;
@@ -36,7 +37,11 @@ public sealed partial class MainView
                 services.GetRequiredService<INotesImportExportService>(), services.GetService<INotesAttachmentStore>(),
                 ai: services.GetService<INotesAiService>(), aiModels: services.GetService<IOllamaClient>(),
                 readAloud: services.GetRequiredService<NotesReadAloudController>(),
-                captureOriginalOwner: page => captureOriginalOwner?.Invoke(page)),
+                nativePackageStore: services.GetService<IWriteNativeDocumentPackageStore>(),
+                captureOriginalOwner: page => captureOriginalOwner?.Invoke(page),
+                draftJournal: services.GetService<IWriteDraftJournal>(),
+                spellChecker: services.GetService<IWriteSpellChecker>(),
+                templatesDirectory: services.GetService<IAppPaths>() is { } paths ? Path.Combine(paths.DataDirectory, "Write", "Templates") : null),
             "canvas" => new global::Haven.Desktop.Views.Pages.Canvas.CanvasPage(_bus, services.GetRequiredService<INotesRepository>(),
                 services.GetRequiredService<INotesImportExportService>(), services.GetRequiredService<UserPreferencesService>()),
             "present" => new PresentPage(_bus, services.GetRequiredService<IPresentRepository>(),

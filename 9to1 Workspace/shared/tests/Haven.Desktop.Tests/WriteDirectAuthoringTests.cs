@@ -206,7 +206,6 @@ public sealed class WriteDirectAuthoringTests
             window.UpdateLayout();
 
             Assert.True(scene.DocumentSurface.LaidOutPageCount >= 30, $"Expected at least 30 retained pages, got {scene.DocumentSurface.LaidOutPageCount}.");
-            Assert.Empty(scene.BlockInputs);
             // The document actions pill (Library/Save) shares the host with the
             // retained surface; the surface must remain the final child.
             Assert.Contains(scene.DocumentSurface, scene.DocumentHost.Children);

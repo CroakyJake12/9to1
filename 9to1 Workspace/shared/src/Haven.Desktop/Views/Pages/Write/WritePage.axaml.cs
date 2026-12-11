@@ -40,6 +40,11 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
     private bool _busy;
     private bool _dirty;
     private bool _disposed;
+    private readonly IWriteDraftJournal? _draftJournal;
+    private readonly string? _templatesDirectory;
+    private bool _hasCanonicalSave;
+    private string? _canonicalFilePath;
+    private long _journalledGeneration = -1;
 
     public WritePage(
         HavenEventBus bus,
@@ -51,8 +56,11 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         IOllamaClient? aiModels = null,
         NotesReadAloudController? readAloud = null,
         IWriteNativeDocumentPackageStore? nativePackageStore = null,
-        Action<WritePage>? captureOriginalOwner = null)
-        : this(null, bus, repository, formats, attachments, initialDocumentId, ai, aiModels, readAloud, nativePackageStore, captureOriginalOwner) { }
+        Action<WritePage>? captureOriginalOwner = null,
+        IWriteDraftJournal? draftJournal = null,
+        IWriteSpellChecker? spellChecker = null,
+        string? templatesDirectory = null)
+        : this(null, bus, repository, formats, attachments, initialDocumentId, ai, aiModels, readAloud, nativePackageStore, captureOriginalOwner, draftJournal, spellChecker, templatesDirectory) { }
 
     /// <summary>The existing live Home engine is borrowed; this page never creates a second registry.</summary>
     public WritePage(
@@ -66,8 +74,13 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         IOllamaClient? aiModels = null,
         NotesReadAloudController? readAloud = null,
         IWriteNativeDocumentPackageStore? nativePackageStore = null,
-        Action<WritePage>? captureOriginalOwner = null)
+        Action<WritePage>? captureOriginalOwner = null,
+        IWriteDraftJournal? draftJournal = null,
+        IWriteSpellChecker? spellChecker = null,
+        string? templatesDirectory = null)
     {
+        _templatesDirectory = templatesDirectory;
+        _draftJournal = draftJournal;
         _bus = bus ?? throw new ArgumentNullException(nameof(bus));
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _formats = formats ?? throw new ArgumentNullException(nameof(formats));
@@ -88,6 +101,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         _work.DemandAdmission();
         InitializeComponent();
         _route = new WordWriteHavenScene(OwnOriginalSceneCallback, ScheduleOriginalStats);
+        _route.SetSpellChecker(spellChecker);
         Scene = new HavenSceneControl(new HavenDesktopImageResolver(), _sharedInkControls) { Name = "Scene" };
         Content = Scene;
         InitializeSharedInkMount();
@@ -101,6 +115,18 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         _route.ImportRequested += OnImportRequested;
         _route.ExportRequested += OnExportRequested;
         _route.SaveRequested += OnSaveRequested;
+        _route.FirstSaveRequested += OnFirstSaveRequested;
+        _route.SaveCopyRequested += OnSaveCopyRequested;
+        _route.RenameDocumentRequested += OnRenameDocumentRequested;
+        _route.DestinationFileRequested += OnDestinationFileRequested;
+        _route.PrintRequested += OnPrintRequested;
+        _route.VersionsRequested += OnVersionsRequested;
+        _route.VersionRestoreRequested += OnVersionRestoreRequested;
+        _route.ClipboardTextRequested += OnClipboardTextRequested;
+        _route.RecoverDraftRequested += OnRecoverDraftRequested;
+        _route.DiscardDraftRequested += OnDiscardDraftRequested;
+        _route.SaveTemplateRequested += OnSaveTemplateRequested;
+        _route.TemplateRequested += OnTemplateRequested;
         _route.PreviousRequested += OnPreviousRequested;
         _route.NextRequested += OnNextRequested;
         _route.DocumentChanged += OnWordDocumentChanged;
@@ -137,6 +163,8 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
 
     public NotesDocument? Document { get; private set; }
     public bool IsDirty => _dirty;
+    /// <summary>True while the open document has never completed a canonical save (s8.B.b.i.2).</summary>
+    internal bool IsUnsavedDraft => Document is not null && !_hasCanonicalSave;
 
     internal WordWriteHavenScene Route => _route;
     internal HavenSceneControl SceneHost => Scene;
@@ -167,6 +195,8 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
                 ShowLibrary();
             }
 
+            await RefreshRecoverableDraftsAsync(cancellationToken);
+            if (!CanPublishOriginal) return;
             Publish(_autosaveTimer.Start);
             Publish(() => _bus.Fire("Write.Opened"));
 
@@ -217,7 +247,16 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
     private async Task<bool> SaveCoreAsync(string reason, CancellationToken cancellationToken)
     {
         if (_disposed) return false;
-        if (Document is null || (!_dirty && !Document.Recovery.HasUnsavedRecovery))
+        if (Document is null) return false;
+        if (!_hasCanonicalSave)
+        {
+            // First save has no destination yet (s8.B.b.i.2/i.4): ask for Name and
+            // Destination. Cancelling retains the recoverable draft unchanged.
+            Publish(() => _route.ShowFirstSaveForm());
+            Publish(() => _route.SetStatus("Choose a name and destination to save this draft."));
+            return false;
+        }
+        if (!_dirty && !Document.Recovery.HasUnsavedRecovery)
             return true;
 
         if (Interlocked.Exchange(ref _saveRunning, 1) != 0)
@@ -232,9 +271,40 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
                 Publish(() => _route.SetTitleFromModel(document.Title));
             }
 
+            Publish(() => _route.CaptureReadingAnchor());
+            var generation = _editGeneration;
+            if (_canonicalFilePath is { } filePath)
+            {
+                var fileSnapshot = JsonSerializer.Deserialize<NotesDocument>(
+                    JsonSerializer.Serialize(document, DocumentJson), DocumentJson)
+                    ?? throw new InvalidDataException("The Write document could not be snapshotted.");
+                if (_nativePackageStore is null)
+                {
+                    Publish(() => _route.SetStatus("Couldn't save this document: the native package service is not registered. Your draft is retained in recovery."));
+                    return false;
+                }
+                var packageResult = await ObserveOriginalAsync(() => _nativePackageStore.SaveAsync(fileSnapshot, filePath, cancellationToken));
+                if (!packageResult.IsSuccess)
+                {
+                    Publish(() => _route.SetStatus($"Couldn't save this document ({packageResult.Error?.Code}): {packageResult.Error?.Message} Your changes remain unsaved."));
+                    return false;
+                }
+                if (Document is { } currentFile && currentFile.Id == document.Id)
+                {
+                    _dirty = generation != _editGeneration;
+                    await ClearJournalAsync(document.Id, cancellationToken);
+                }
+                if (Document?.Id == document.Id)
+                {
+                    Publish(() => _route.SetStatus(_dirty ? "Newer changes remain unsaved. Save them before closing." : $"Saved to {filePath}"));
+                    Publish(() => _route.SetSaveState(_dirty ? "Unsaved changes" : "Saved locally"));
+                }
+                Publish(() => _bus.Fire("Write.Saved"));
+                return Document is { } remainingFile && remainingFile.Id == document.Id && !_dirty;
+            }
+
             // The repository owns this submitted snapshot. Later retained edits
             // keep their own content and remain dirty against the acknowledged revision.
-            var generation = _editGeneration;
             var snapshot = JsonSerializer.Deserialize<NotesDocument>(
                 JsonSerializer.Serialize(document, DocumentJson), DocumentJson)
                 ?? throw new InvalidDataException("The Write document could not be snapshotted.");
@@ -247,6 +317,9 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
                 _dirty = generation != _editGeneration;
             }
 
+            _hasCanonicalSave = true;
+            if (Document is { } savedCurrent && savedCurrent.Id == document.Id && !_dirty)
+                await ClearJournalAsync(document.Id, cancellationToken);
             if (CanPublishOriginal) await RefreshDocumentsAsync(cancellationToken);
             if (Document?.Id == document.Id)
             {
@@ -273,6 +346,476 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         finally
         {
             Interlocked.Exchange(ref _saveRunning, 0);
+        }
+    }
+
+    /// <summary>
+    /// Preserves the current document before a switch: canonical documents save
+    /// to their destination; unsaved drafts are journalled to recovery and are
+    /// never reported as saved (s8.B.b.i.2, s8.B.b.v.5).
+    /// </summary>
+    private Task<bool> PreserveCurrentAsync(string reason, CancellationToken cancellationToken = default) =>
+        RunOriginalAsync(() => PreserveCurrentCoreAsync(reason, cancellationToken));
+
+    private async Task<bool> PreserveCurrentCoreAsync(string reason, CancellationToken cancellationToken)
+    {
+        if (Document is null) return true;
+        if (!_dirty && !Document.Recovery.HasUnsavedRecovery) return true;
+        if (_hasCanonicalSave) return await SaveCoreAsync(reason, cancellationToken);
+        return await JournalCurrentAsync(cancellationToken);
+    }
+
+    private async Task<bool> JournalCurrentAsync(CancellationToken cancellationToken)
+    {
+        if (Document is null) return true;
+        if (_draftJournal is null)
+        {
+            Publish(() => _route.SetStatus("This draft can't be kept in recovery because no recovery journal is registered. Save it first."));
+            return false;
+        }
+        try
+        {
+            var generation = _editGeneration;
+            var snapshot = JsonSerializer.Deserialize<NotesDocument>(
+                JsonSerializer.Serialize(Document, DocumentJson), DocumentJson)
+                ?? throw new InvalidDataException("The Write draft could not be snapshotted.");
+            Publish(() => _route.CaptureReadingAnchor());
+            // Capture writes into the live document; re-snapshot includes it.
+            snapshot = JsonSerializer.Deserialize<NotesDocument>(
+                JsonSerializer.Serialize(Document, DocumentJson), DocumentJson) ?? snapshot;
+            await ObserveOriginalAsync(() => _draftJournal.WriteAsync(snapshot, cancellationToken));
+            if (Document?.Id == snapshot.Id && generation == _editGeneration)
+            {
+                _journalledGeneration = generation;
+                Publish(() => _route.SetSaveState("Unsaved draft (recovery copy kept)"));
+            }
+            return Document?.Id == snapshot.Id;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _work.Executing?.Retain(ex);
+            Publish(() => _route.SetStatus("Couldn't keep this draft in recovery: " + ex.Message));
+            return false;
+        }
+    }
+
+    private async Task ClearJournalAsync(Guid documentId, CancellationToken cancellationToken)
+    {
+        if (_draftJournal is null) return;
+        try
+        {
+            await ObserveOriginalAsync(() => _draftJournal.ClearAsync(documentId, cancellationToken));
+            _journalledGeneration = -1;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Saved successfully; a stale recovery copy is retained rather than dropped.
+        }
+    }
+
+    private void OnFirstSaveRequested(string name, string? filePath) => RunOriginalEvent(() => OnFirstSaveRequestedCoreAsync(name, filePath));
+
+    private async Task OnFirstSaveRequestedCoreAsync(string name, string? filePath) =>
+        await RunBusyAsync(() => ConfirmFirstSaveAsync(name, filePath, CancellationToken.None), "save this document");
+
+    private async Task ConfirmFirstSaveAsync(string name, string? filePath, CancellationToken cancellationToken)
+    {
+        if (Document is null || _disposed) return;
+        if (filePath is not null && _nativePackageStore is null)
+        {
+            Publish(() => _route.SetStatus("Saving to a .9to1w file is unavailable because the package service is not registered. Your draft is retained."));
+            return;
+        }
+        Document.Title = name.Trim();
+        Publish(() => _route.SetTitleFromModel(Document.Title));
+        var previousPath = _canonicalFilePath;
+        var wasCanonical = _hasCanonicalSave;
+        _canonicalFilePath = filePath;
+        _hasCanonicalSave = true;
+        _dirty = true;
+        var reason = wasCanonical ? "Save as" : "First canonical save";
+        bool ok;
+        try
+        {
+            ok = await SaveCoreAsync(reason, cancellationToken);
+        }
+        catch
+        {
+            ok = false;
+        }
+        if (!ok)
+        {
+            _hasCanonicalSave = wasCanonical;
+            _canonicalFilePath = previousPath;
+            Publish(() => _route.SetSaveState("Unsaved draft"));
+            Publish(() => _route.SetStatus("The save did not complete. Your draft is retained in recovery; try Save again."));
+        }
+    }
+
+    private void OnSaveCopyRequested(string name, string? filePath) => RunOriginalEvent(() => OnSaveCopyRequestedCoreAsync(name, filePath));
+
+    private async Task OnSaveCopyRequestedCoreAsync(string name, string? filePath) =>
+        await RunBusyAsync(() => SaveCopyAsync(name, filePath, CancellationToken.None), "save a copy");
+
+    private async Task SaveCopyAsync(string name, string? filePath, CancellationToken cancellationToken)
+    {
+        if (Document is null || _disposed) return;
+        // A copy captures the current content even if the source is a dirty draft:
+        // journal the source first so switching context cannot lose it.
+        if (_dirty && !_hasCanonicalSave && !await JournalCurrentAsync(cancellationToken)) return;
+        if (!CanPublishOriginal) return;
+        var copy = WriteDocumentSession.CloneIndependentCopy(Document);
+        copy.Title = name.Trim();
+        copy.Recovery = new NotesRecoveryState();
+        try
+        {
+            if (filePath is not null)
+            {
+                if (_nativePackageStore is null)
+                {
+                    Publish(() => _route.SetStatus("Save a copy to a .9to1w file is unavailable because the package service is not registered."));
+                    return;
+                }
+                var result = await ObserveOriginalAsync(() => _nativePackageStore.SaveAsync(copy, filePath, cancellationToken));
+                if (!result.IsSuccess)
+                {
+                    Publish(() => _route.SetStatus($"Couldn't save the copy ({result.Error?.Code}): {result.Error?.Message}"));
+                    return;
+                }
+                Publish(() => _route.SetStatus($"Saved an independent copy to {result.Value}. This document is unchanged."));
+            }
+            else
+            {
+                var result = await ObserveOriginalAsync(() => _repository.SaveAsync(copy, "Saved a copy of " + Document.Title, cancellationToken));
+                copy.Version = result.Version;
+                await RefreshDocumentsAsync(cancellationToken);
+                Publish(() => _route.SetStatus($"Saved an independent copy '{copy.Title}' v{result.Version} to the library. This document is unchanged."));
+            }
+            Publish(() => _bus.Fire("Write.Document.CopySaved"));
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _work.Executing?.Retain(ex);
+            Publish(() => _route.SetStatus("Couldn't save a copy: " + ex.Message));
+        }
+    }
+
+    private void OnRenameDocumentRequested(string name) => RunOriginalEvent(() => { OnRenameDocumentRequestedCore(name); return Task.CompletedTask; });
+
+    private void OnRenameDocumentRequestedCore(string name)
+    {
+        if (Document is null) return;
+        // The scene already applied the rename through its editor (one undoable
+        // edit); DocumentChanged marked the document dirty. Keep the model and
+        // header in step for hosts reading Document directly.
+        if (Document.Title != name) Document.Title = name;
+        Publish(() => _route.SetTitleFromModel(name));
+        Publish(() => _route.SetStatus($"Renamed document to '{name}'."));
+    }
+
+    private void OnDestinationFileRequested(object? sender, EventArgs e) => RunOriginalEvent(() => OnDestinationFileRequestedCoreAsync());
+
+    private async Task OnDestinationFileRequestedCoreAsync()
+    {
+        var top = TopLevel.GetTopLevel(this);
+        if (top?.StorageProvider is null)
+        {
+            Publish(() => _route.SetStatus("Choosing a file destination isn't available from this platform surface."));
+            return;
+        }
+        var suggested = SanitizeFileName(Document?.Title ?? "Untitled document") + WriteNativeDocumentPackageMetadata.Extension;
+        var file = await ObserveOriginalAsync(() => top.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Save Write document",
+            SuggestedFileName = suggested,
+            DefaultExtension = WriteNativeDocumentPackageMetadata.Extension.TrimStart('.'),
+            ShowOverwritePrompt = true
+        }));
+        if (!CanPublishOriginal) return;
+        var localPath = file?.TryGetLocalPath();
+        if (!string.IsNullOrWhiteSpace(localPath))
+            Publish(() => _route.SetDestinationPath(localPath));
+        else if (file is not null)
+            Publish(() => _route.SetStatus("That destination has no local path. Choose a local .9to1w file."));
+    }
+
+    private void OnPrintRequested(object? sender, EventArgs e) => RunOriginalEvent(() => OnPrintRequestedCoreAsync());
+
+    private async Task OnPrintRequestedCoreAsync() =>
+        await RunBusyAsync(PrintCurrentAsync, "print this document");
+
+    private async Task PrintCurrentAsync()
+    {
+        if (Document is null) return;
+        if (_dirty && !await PreserveCurrentAsync("Save before printing")) return;
+        if (!CanPublishOriginal) return;
+        try
+        {
+            var snapshot = JsonSerializer.Deserialize<NotesDocument>(
+                JsonSerializer.Serialize(Document, DocumentJson), DocumentJson)
+                ?? throw new InvalidDataException("The Write document could not be snapshotted for printing.");
+            await ObserveOriginalAsync(() => _formats.PrintAsync(snapshot, CancellationToken.None));
+            Publish(() => _route.SetStatus("Sent to print using the document's page setup."));
+        }
+        catch (Exception ex)
+        {
+            _work.Executing?.Retain(ex);
+            Publish(() => _route.SetStatus("Print failed; your document and settings are unchanged: " + ex.Message));
+        }
+    }
+
+    private void OnVersionsRequested(object? sender, EventArgs e) => RunOriginalEvent(() => OnVersionsRequestedCoreAsync());
+
+    private async Task OnVersionsRequestedCoreAsync() =>
+        await RunBusyAsync(LoadVersionsAsync, "load version history");
+
+    private async Task LoadVersionsAsync()
+    {
+        if (Document is null) return;
+        if (!_hasCanonicalSave || _canonicalFilePath is not null)
+        {
+            Publish(() => _route.SetVersions([]));
+            Publish(() => _route.SetStatus("Version history is kept for documents saved in the document library. Save this document to the library first."));
+            return;
+        }
+        try
+        {
+            var versions = await ObserveOriginalAsync(() => _repository.GetVersionsAsync(Document.Id, CancellationToken.None));
+            if (!CanPublishOriginal) return;
+            Publish(() => _route.SetVersions(versions));
+        }
+        catch (Exception ex)
+        {
+            _work.Executing?.Retain(ex);
+            Publish(() => _route.SetStatus("Couldn't load version history: " + ex.Message));
+        }
+    }
+
+    private void OnVersionRestoreRequested(string versionId) => RunOriginalEvent(() => OnVersionRestoreRequestedCoreAsync(versionId));
+
+    private async Task OnVersionRestoreRequestedCoreAsync(string versionId) =>
+        await RunBusyAsync(() => RestoreVersionAsync(versionId, CancellationToken.None), "restore this version");
+
+    private async Task RestoreVersionAsync(string versionId, CancellationToken cancellationToken)
+    {
+        if (Document is null) return;
+        var documentId = Document.Id;
+        try
+        {
+            var snapshot = await ObserveOriginalAsync(() => _repository.LoadVersionAsync(documentId, versionId, cancellationToken));
+            if (!CanPublishOriginal || Document?.Id != documentId) return;
+            if (snapshot is null)
+            {
+                Publish(() => _route.SetStatus("That version no longer exists."));
+                return;
+            }
+            bool restored = false;
+            Publish(() => restored = _route.RestoreFromSnapshot(snapshot));
+            if (!restored)
+            {
+                Publish(() => _route.SetStatus("Restore needs Edit mode. Switch to Edit and try again; nothing was changed."));
+                return;
+            }
+            if (await SaveCoreAsync("Restored document revision", cancellationToken))
+                Publish(() => _route.SetStatus("Restored version saved as a new revision; later history is retained."));
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _work.Executing?.Retain(ex);
+            Publish(() => _route.SetStatus("Couldn't restore that version: " + ex.Message));
+        }
+    }
+
+    private void OnClipboardTextRequested(string text) => RunOriginalEvent(() => OnClipboardTextRequestedCoreAsync(text));
+
+    private async Task OnClipboardTextRequestedCoreAsync(string text)
+    {
+        var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+        if (clipboard is null)
+        {
+            Publish(() => _route.SetStatus("Copying isn't available from this platform surface."));
+            return;
+        }
+        await ObserveOriginalAsync(() => clipboard.SetTextAsync(text));
+    }
+
+    private void OnRecoverDraftRequested(Guid documentId) => RunOriginalEvent(() => OnRecoverDraftRequestedCoreAsync(documentId));
+
+    private async Task OnRecoverDraftRequestedCoreAsync(Guid documentId) =>
+        await RunBusyAsync(() => RecoverDraftAsync(documentId, CancellationToken.None), "recover this draft");
+
+    private async Task RecoverDraftAsync(Guid documentId, CancellationToken cancellationToken)
+    {
+        await StopReadAloudForContextChangeAsync();
+        if (!CanPublishOriginal) return;
+        if (Document is not null && _dirty && !await PreserveCurrentAsync("Autosave before recovering a draft", cancellationToken)) return;
+        if (_draftJournal is null)
+        {
+            Publish(() => _route.SetStatus("Recovery is unavailable because no recovery journal is registered."));
+            return;
+        }
+        var recovered = await ObserveOriginalAsync(() => _draftJournal.LoadAsync(documentId, cancellationToken));
+        if (!CanPublishOriginal) return;
+        if (recovered is null)
+        {
+            Publish(() => _route.SetStatus("That recovered draft no longer exists."));
+            await RefreshRecoverableDraftsAsync(cancellationToken);
+            return;
+        }
+        Document = recovered;
+        _documentIndex = 0;
+        _hasCanonicalSave = false;
+        _canonicalFilePath = null;
+        _dirty = true;
+        _journalledGeneration = _editGeneration;
+        Publish(() => _route.SetDocument(recovered, 0, 0));
+        Publish(() => _route.RestoreReadingAnchor());
+        Publish(() => _route.SetSaveState("Unsaved draft (recovery copy kept)"));
+        Publish(() => _route.SetStatus($"Recovered draft '{recovered.Title}'. Review it, then Save to choose its name and destination."));
+        Publish(() => _bus.Fire("Write.Document.Recovered"));
+        await RefreshRecoverableDraftsAsync(cancellationToken);
+    }
+
+    private void OnDiscardDraftRequested(Guid documentId) => RunOriginalEvent(() => OnDiscardDraftRequestedCoreAsync(documentId));
+
+    private async Task OnDiscardDraftRequestedCoreAsync(Guid documentId) =>
+        await RunBusyAsync(async () =>
+        {
+            if (_draftJournal is null) return;
+            await ObserveOriginalAsync(() => _draftJournal.ClearAsync(documentId, CancellationToken.None));
+            if (!CanPublishOriginal) return;
+            Publish(() => _route.SetStatus("Discarded that recovered draft."));
+            await RefreshRecoverableDraftsAsync(CancellationToken.None);
+        }, "discard this draft");
+
+    private void RefreshTemplates()
+    {
+        if (_templatesDirectory is null || !Directory.Exists(_templatesDirectory))
+        {
+            Publish(() => _route.SetTemplates([]));
+            return;
+        }
+        try
+        {
+            var templates = Directory.EnumerateFiles(_templatesDirectory, "*" + WriteNativeDocumentPackageMetadata.Extension)
+                .Select(path => (Name: Path.GetFileNameWithoutExtension(path), Path: path))
+                .OrderBy(template => template.Name, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            Publish(() => _route.SetTemplates(templates));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Publish(() => _route.SetTemplates([]));
+        }
+    }
+
+    private void OnSaveTemplateRequested(object? sender, EventArgs e) => RunOriginalEvent(() => OnSaveTemplateRequestedCoreAsync());
+
+    private async Task OnSaveTemplateRequestedCoreAsync() =>
+        await RunBusyAsync(SaveAsTemplateAsync, "save this document as a template");
+
+    private async Task SaveAsTemplateAsync()
+    {
+        if (Document is null || _disposed) return;
+        if (_nativePackageStore is null || _templatesDirectory is null)
+        {
+            Publish(() => _route.SetStatus("Saving templates is unavailable because the template folder or package service is not registered."));
+            return;
+        }
+        try
+        {
+            Directory.CreateDirectory(_templatesDirectory);
+            var snapshot = JsonSerializer.Deserialize<NotesDocument>(
+                JsonSerializer.Serialize(Document, DocumentJson), DocumentJson)
+                ?? throw new InvalidDataException("The Write document could not be snapshotted as a template.");
+            var destination = Path.Combine(_templatesDirectory, SanitizeFileName(snapshot.Title) + WriteNativeDocumentPackageMetadata.Extension);
+            var result = await ObserveOriginalAsync(() => _nativePackageStore.SaveAsync(snapshot, destination, CancellationToken.None));
+            if (!result.IsSuccess)
+            {
+                Publish(() => _route.SetStatus($"Couldn't save the template ({result.Error?.Code}): {result.Error?.Message}"));
+                return;
+            }
+            Publish(() => _route.SetStatus($"Saved template '{snapshot.Title}'. Start it from the Templates section in the library."));
+            RefreshTemplates();
+        }
+        catch (Exception ex)
+        {
+            _work.Executing?.Retain(ex);
+            Publish(() => _route.SetStatus("Couldn't save the template: " + ex.Message));
+        }
+    }
+
+    private void OnTemplateRequested(string path) => RunOriginalEvent(() => OnTemplateRequestedCoreAsync(path));
+
+    private async Task OnTemplateRequestedCoreAsync(string path) =>
+        await RunBusyAsync(() => OpenTemplateAsync(path, CancellationToken.None), "start a document from this template");
+
+    private async Task OpenTemplateAsync(string path, CancellationToken cancellationToken)
+    {
+        await StopReadAloudForContextChangeAsync();
+        if (!CanPublishOriginal) return;
+        if (_nativePackageStore is null)
+        {
+            Publish(() => _route.SetStatus("Templates are unavailable because the package service is not registered."));
+            return;
+        }
+        if (Document is not null && _dirty && !await PreserveCurrentAsync("Autosave before starting from template", cancellationToken)) return;
+        if (!CanPublishOriginal) return;
+        var package = await ObserveOriginalAsync(() => _nativePackageStore.OpenAsync(path, cancellationToken));
+        if (!package.IsSuccess || package.Value is null)
+        {
+            Publish(() => _route.SetStatus($"Couldn't open that template ({package.Error?.Code}): {package.Error?.Message} The template file is unchanged."));
+            return;
+        }
+        if (!CanPublishOriginal) return;
+        // A template starts a NEW unsaved draft with fresh identities; the template file is never the canonical destination.
+        var draft = WriteDocumentSession.CloneIndependentCopy(package.Value);
+        Document = draft;
+        _documentIndex = 0;
+        _hasCanonicalSave = false;
+        _canonicalFilePath = null;
+        _dirty = false;
+        _journalledGeneration = -1;
+        Publish(() => _route.SetDocument(draft, 0, 0));
+        Publish(() => _route.SetSaveState("Unsaved draft"));
+        Publish(() => _route.SetStatus($"Started new draft from template '{draft.Title}'. Choose Save to pick its name and destination."));
+        Publish(() => _bus.Fire("Write.Document.Created"));
+    }
+
+    private async Task RefreshRecoverableDraftsAsync(CancellationToken cancellationToken)
+    {
+        if (_draftJournal is null || !CanPublishOriginal) return;
+        try
+        {
+            var drafts = await ObserveOriginalAsync(() => _draftJournal.ListAsync(cancellationToken));
+            if (!CanPublishOriginal) return;
+            var libraryIds = _documents.Select(document => document.Id).ToHashSet();
+            var offered = drafts
+                .Where(draft => !libraryIds.Contains(draft.Id) && draft.Id != Document?.Id)
+                .Select(draft => (draft.Id, draft.Title))
+                .ToArray();
+            Publish(() => _route.SetRecoverableDrafts(offered));
+            RefreshTemplates();
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _work.Executing?.Retain(ex);
         }
     }
 
@@ -303,12 +846,25 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
             await StopReadAloudForContextChangeAsync();
             if (!CanPublishOriginal) return false;
             if (_readAloudStopUnacknowledged || _readAloud?.IsActive == true) return false;
-            if (!await SaveAsync(reason, cancellationToken)) return false;
+            if (!await PreserveCurrentAsync(reason, cancellationToken)) return false;
             // A title/text edit also schedules an owned statistics update. Await its actual
             // completion before reporting that close is prepared; otherwise the caller's
             // immediate close fence still sees pending work after a successful save.
             var pendingStats = _pendingStatsAction;
             await ObserveOriginalAsync(() => pendingStats.WaitAsync(cancellationToken));
+            if (!_hasCanonicalSave && Document is not null)
+            {
+                // An unsaved draft may close only when its current content is
+                // acknowledged by the recovery journal (s8.B.b.v.5); it is
+                // offered for recovery beside the last durable revision.
+                if (_journalledGeneration != _editGeneration)
+                {
+                    Publish(() => _route.SetStatus("This draft has newer changes that are not yet in recovery. Save or wait for recovery autosave before closing."));
+                    return false;
+                }
+                Publish(() => _route.SetStatus("Unsaved draft kept in recovery; it will be offered for recovery when Write reopens."));
+                return true;
+            }
             if (_dirty || Document?.Recovery.HasUnsavedRecovery == true)
             {
                 Publish(() => _route.SetStatus("Newer changes remain unsaved. Save them before closing."));
@@ -343,7 +899,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         if (_readAloud is not null && _readAloud.IsActive)
             await StopReadAloudForContextChangeAsync();
         if (_dirty && Document is not null)
-            await SaveAsync("Autosave on leaving Write");
+            await PreserveCurrentAsync("Autosave on leaving Write");
     }
 
     private void OnAutosaveTick(object? sender, EventArgs e) => RunOriginalEvent(() => OnAutosaveTickCoreAsync(sender, e));
@@ -352,6 +908,13 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
     {
         if (_disposed || !_dirty || _busy || Document is null)
             return;
+
+        if (!_hasCanonicalSave)
+        {
+            if (_journalledGeneration != _editGeneration)
+                await JournalCurrentAsync(CancellationToken.None);
+            return;
+        }
 
         await SaveAsync("Autosave");
     }
@@ -392,14 +955,14 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
 
     private async Task OnAiApplyRequestedCoreAsync(object? sender, EventArgs e)
     {
-        if (await SaveAsync("Applied reviewed AI proposal")) { Publish(() => _route.SetStatus("Reviewed AI proposal applied and saved.")); Publish(() => _bus.Fire("Write.Ai.Applied")); }
+        if (await PreserveCurrentAsync("Applied reviewed AI proposal")) { Publish(() => _route.SetStatus(_hasCanonicalSave ? "Reviewed AI proposal applied and saved." : "Reviewed AI proposal applied. The draft is kept in recovery until first save.")); Publish(() => _bus.Fire("Write.Ai.Applied")); }
     }
 
     private void OnAiRejectRequested(object? sender, EventArgs e) => RunOriginalEvent(() => OnAiRejectRequestedCoreAsync(sender, e));
 
     private async Task OnAiRejectRequestedCoreAsync(object? sender, EventArgs e)
     {
-        if (await SaveAsync("Rejected AI proposal")) { Publish(() => _route.SetStatus("AI proposal rejected. Document content was unchanged.")); Publish(() => _bus.Fire("Write.Ai.Rejected")); }
+        if (await PreserveCurrentAsync("Rejected AI proposal")) { Publish(() => _route.SetStatus("AI proposal rejected. Document content was unchanged.")); Publish(() => _bus.Fire("Write.Ai.Rejected")); }
     }
 
     private void OnReadAloudRequested(object? sender, EventArgs e) => RunOriginalEvent(() => OnReadAloudRequestedCoreAsync(sender, e));
@@ -609,7 +1172,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         bool IsOriginalEditor() => ReferenceEquals(Document, document)
             && Document?.Id == documentId && _editGeneration == generation;
         if (document is not null && (_dirty || document.Recovery.HasUnsavedRecovery)
-            && !await SaveAsync("Autosave before import", cancellationToken))
+            && !await PreserveCurrentAsync("Autosave before import", cancellationToken))
         {
             return false;
         }
@@ -693,6 +1256,8 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
                 return false;
             }
             Document = imported;
+            _hasCanonicalSave = true;
+            _canonicalFilePath = null;
             _documentIndex = IndexOfDocument(imported.Id);
             _dirty = false;
             Publish(() => _route.SetDocument(imported, _documentIndex, _documents.Count));
@@ -729,7 +1294,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         var documentId = document.Id;
         var generation = _editGeneration;
         if ((_dirty || document.Recovery.HasUnsavedRecovery)
-            && !await SaveAsync("Save before export", cancellationToken))
+            && !await PreserveCurrentAsync("Save before export", cancellationToken))
             return false;
         if (!CanPublishOriginal) return false;
         if (!ReferenceEquals(Document, document) || Document?.Id != documentId || generation != _editGeneration)
@@ -966,47 +1531,6 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         MarkDirty();
     }
 
-    private void OnBlockTextChanged(WriteBlockTextChangedEventArgs e)
-    {
-        if (Document is null)
-            return;
-
-        var block = Document.Sections
-            .SelectMany(section => section.Pages)
-            .SelectMany(page => page.Blocks)
-            .FirstOrDefault(candidate => candidate.Id == e.BlockId);
-        if (block is null)
-            return;
-
-        if (!e.IsList)
-        {
-            if (EditableText(block) == e.Text)
-                return;
-
-            ReplaceTextPreservingRuns(block, e.Text);
-        }
-        else if (block.List is not null)
-        {
-            var lines = e.Text
-                .Replace("\r\n", "\n", StringComparison.Ordinal)
-                .Replace('\r', '\n')
-                .Split('\n');
-
-            for (var index = 0; index < lines.Length; index++)
-            {
-                if (index < block.List.Items.Count)
-                    block.List.Items[index].Text = lines[index];
-                else
-                    block.List.Items.Add(new NotesListItem { Text = lines[index], Level = 0 });
-            }
-
-            while (block.List.Items.Count > lines.Length)
-                block.List.Items.RemoveAt(block.List.Items.Count - 1);
-        }
-
-        MarkDirty();
-    }
-
     private static string EditableText(NotesBlock block) =>
         block.Runs.Count > 0
             ? string.Concat(block.Runs.Select(run => run.Text))
@@ -1117,8 +1641,16 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         Document.UpdatedAt = DateTimeOffset.UtcNow;
         ++_editGeneration;
         _dirty = true;
-        Publish(() => _route.SetStatus("Unsaved changes · autosave is on"));
-        Publish(() => _route.SetSaveState("Unsaved changes"));
+        if (_hasCanonicalSave)
+        {
+            Publish(() => _route.SetStatus("Unsaved changes · autosave is on"));
+            Publish(() => _route.SetSaveState("Unsaved changes"));
+        }
+        else
+        {
+            Publish(() => _route.SetStatus("Unsaved draft · recovery autosave is on"));
+            Publish(() => _route.SetSaveState("Unsaved draft"));
+        }
     }
 
 
@@ -1135,15 +1667,16 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
     {
         await StopReadAloudForContextChangeAsync();
         if (!CanPublishOriginal) return;
-        if (saveBeforeSwitch && Document is not null && _dirty && !await SaveAsync("Autosave before opening document library", cancellationToken)) return;
+        if (saveBeforeSwitch && Document is not null && _dirty && !await PreserveCurrentAsync("Autosave before opening document library", cancellationToken)) return;
         await RefreshDocumentsAsync(cancellationToken);
         ShowLibrary();
+        await RefreshRecoverableDraftsAsync(cancellationToken);
     }
 
     private void ShowLibrary()
     {
         if (!CanPublishOriginal) return;
-        Document = null; _dirty = false; _documentIndex = 0;
+        Document = null; _dirty = false; _documentIndex = 0; _hasCanonicalSave = false; _canonicalFilePath = null;
         Publish(() => _route.SetLibrary(_documents));
         Publish(() => _route.SetStatus(_documents.Count == 0 ? "No local documents yet. Create one or import a supported file." : "Choose a local document to open."));
         Publish(() => _bus.Fire("Write.Library.Opened"));
@@ -1191,23 +1724,25 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         await StopReadAloudForContextChangeAsync();
         if (!CanPublishOriginal) return;
         if (Document is not null && _dirty
-            && !await SaveAsync("Autosave before creating document", cancellationToken))
+            && !await PreserveCurrentAsync("Autosave before creating document", cancellationToken))
         {
             return;
         }
 
+        // Blank draft (s8.B.b.i.2): nothing is canonically saved at creation. The
+        // document opens in Continuous view as an unsaved draft kept only in the
+        // recovery journal until the first Save establishes a destination.
         var document = NotesDocument.Create("Untitled document");
-        var result = await ObserveOriginalAsync(() => _repository.SaveAsync(document, "Write document created", cancellationToken));
-        document.Version = result.Version;
-
-        await RefreshDocumentsAsync(cancellationToken);
-        if (!CanPublishOriginal) return;
+        WriteDocumentViewMapping.Apply(document, WriteDocumentView.Continuous);
         Document = document;
-        _documentIndex = IndexOfDocument(document.Id);
+        _documentIndex = 0;
+        _hasCanonicalSave = false;
+        _canonicalFilePath = null;
         _dirty = false;
-        Publish(() => _route.SetDocument(document, _documentIndex, _documents.Count));
-        Publish(() => _route.SetSaveState("Saved locally"));
-        Publish(() => _route.SetStatus("Created a new local Write document."));
+        _journalledGeneration = -1;
+        Publish(() => _route.SetDocument(document, 0, 0));
+        Publish(() => _route.SetSaveState("Unsaved draft"));
+        Publish(() => _route.SetStatus("New untitled draft. Choose Save to pick its name and destination; until then it is kept only in recovery."));
         Publish(() => _bus.Fire("Write.Document.Created"));
     }
 
@@ -1224,7 +1759,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         if (saveBeforeSwitch
             && Document is not null
             && _dirty
-            && !await SaveAsync("Autosave before switching document", cancellationToken))
+            && !await PreserveCurrentAsync("Autosave before switching document", cancellationToken))
         {
             return;
         }
@@ -1242,7 +1777,10 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         Document = loaded;
         _documentIndex = index;
         _dirty = false;
+        _hasCanonicalSave = true;
+        _canonicalFilePath = null;
         Publish(() => _route.SetDocument(loaded, index, _documents.Count));
+        Publish(() => _route.RestoreReadingAnchor());
         Publish(() => _route.SetSaveState(loaded.Recovery.HasUnsavedRecovery ? "Recovered draft" : "Saved locally"));
         Publish(() => _route.SetStatus(
             loaded.Recovery.HasUnsavedRecovery
@@ -1331,6 +1869,18 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         _route.ImportRequested -= OnImportRequested;
         _route.ExportRequested -= OnExportRequested;
         _route.SaveRequested -= OnSaveRequested;
+        _route.FirstSaveRequested -= OnFirstSaveRequested;
+        _route.SaveCopyRequested -= OnSaveCopyRequested;
+        _route.RenameDocumentRequested -= OnRenameDocumentRequested;
+        _route.DestinationFileRequested -= OnDestinationFileRequested;
+        _route.PrintRequested -= OnPrintRequested;
+        _route.VersionsRequested -= OnVersionsRequested;
+        _route.VersionRestoreRequested -= OnVersionRestoreRequested;
+        _route.ClipboardTextRequested -= OnClipboardTextRequested;
+        _route.RecoverDraftRequested -= OnRecoverDraftRequested;
+        _route.DiscardDraftRequested -= OnDiscardDraftRequested;
+        _route.SaveTemplateRequested -= OnSaveTemplateRequested;
+        _route.TemplateRequested -= OnTemplateRequested;
         _route.PreviousRequested -= OnPreviousRequested;
         _route.NextRequested -= OnNextRequested;
         _route.DocumentChanged -= OnWordDocumentChanged;
@@ -1347,6 +1897,5 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
             _readAloud.IsReadingChanged -= OnReadAloudIsReadingChanged;
         }
         _route.TitleChanged -= OnTitleChanged;
-        _route.BlockTextChanged -= OnBlockTextChanged;
     }
 }
