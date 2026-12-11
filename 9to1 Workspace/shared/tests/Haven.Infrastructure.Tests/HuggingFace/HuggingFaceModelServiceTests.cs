@@ -208,6 +208,68 @@ public sealed class HuggingFaceModelServiceTests
     }
 
     [Fact]
+    public void Create_admits_UnavailableProviderSecretStore()
+    {
+        using var fixture = new Fixture();
+        var paths = new TestPaths(fixture.Root);
+        var store = new UnavailableProviderSecretStore("test");
+        using var service = HuggingFaceModelService.Create(store, paths);
+        Assert.NotNull(service);
+    }
+
+    [Fact]
+    public async Task UnavailableProviderSecretStore_token_operations_throw_SecureStorageUnavailable()
+    {
+        using var fixture = new Fixture();
+        var paths = new TestPaths(fixture.Root);
+        var store = new UnavailableProviderSecretStore("test");
+        using var service = HuggingFaceModelService.Create(store, paths);
+
+        var saveError = await Assert.ThrowsAsync<HuggingFaceModelException>(() => service.SaveTokenAsync("profile-a", Token, CancellationToken.None));
+        Assert.Equal(HuggingFaceModelError.SecureStorageUnavailable, saveError.Code);
+
+        var hasError = await Assert.ThrowsAsync<HuggingFaceModelException>(() => service.HasTokenAsync("profile-a", CancellationToken.None));
+        Assert.Equal(HuggingFaceModelError.SecureStorageUnavailable, hasError.Code);
+
+        var removeError = await Assert.ThrowsAsync<HuggingFaceModelException>(() => service.RemoveTokenAsync("profile-a", CancellationToken.None));
+        Assert.Equal(HuggingFaceModelError.SecureStorageUnavailable, removeError.Code);
+
+        Assert.Empty(Directory.GetFiles(fixture.Root, "*", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public async Task UnavailableProviderSecretStore_public_SearchAsync_works()
+    {
+        using var fixture = new Fixture();
+        var paths = new TestPaths(fixture.Root);
+        var store = new UnavailableProviderSecretStore("test");
+        using var service = new HuggingFaceModelService(fixture.Http, store, paths, fixture.Importer);
+        fixture.Handler.Respond = (request, _) =>
+        {
+            Assert.Null(request.Headers.Authorization);
+            return Reply("[{\"id\":\"owner/model\",\"downloads\":12,\"likes\":3,\"gated\":\"auto\"}]");
+        };
+        var result = await service.SearchAsync("profile-a", "test", CancellationToken.None);
+        Assert.Equal(new HuggingFaceModelSummary("owner/model", 12, 3, true), Assert.Single(result));
+    }
+
+    [Fact]
+    public async Task UnavailableProviderSecretStore_unauthenticated_DetailsAsync_works()
+    {
+        using var fixture = new Fixture();
+        var paths = new TestPaths(fixture.Root);
+        var store = new UnavailableProviderSecretStore("test");
+        using var service = new HuggingFaceModelService(fixture.Http, store, paths, fixture.Importer);
+        fixture.Handler.Respond = (request, _) =>
+        {
+            Assert.Null(request.Headers.Authorization);
+            return Reply(Metadata());
+        };
+        var result = await service.GetDetailsAsync("profile-a", "owner/model", CancellationToken.None);
+        Assert.Equal(Details.RepositoryId, result.RepositoryId);
+    }
+
+    [Fact]
     public async Task Actual_Linux_secure_store_keeps_HF_tokens_encrypted_across_reopen()
     {
         if (!OperatingSystem.IsLinux()) return;

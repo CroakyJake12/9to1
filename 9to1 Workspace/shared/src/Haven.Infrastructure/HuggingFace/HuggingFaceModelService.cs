@@ -27,7 +27,7 @@ public sealed partial class HuggingFaceModelService : IHuggingFaceModelService, 
     /// <summary>Production entry point. Reuses only the maintained protected platform stores.</summary>
     public static HuggingFaceModelService Create(IProviderSecretStore secrets, IAppPaths paths)
     {
-        if (secrets is not (LinuxProviderSecretStore or WindowsProviderSecretStore))
+        if (secrets is not (LinuxProviderSecretStore or WindowsProviderSecretStore or UnavailableProviderSecretStore))
             throw Error(HuggingFaceModelError.SecureStorageUnavailable);
         var handler = new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false, AutomaticDecompression = DecompressionMethods.None };
         var http = new HttpClient(handler) { Timeout = TimeSpan.FromMinutes(30), MaxResponseContentBufferSize = MaximumMetadataBytes };
@@ -72,7 +72,9 @@ public sealed partial class HuggingFaceModelService : IHuggingFaceModelService, 
 
     private async Task<HuggingFaceModelDetails> DetailsAsync(string profileId, string repositoryId, string? commit, CancellationToken ct)
     {
-        var token = await ReadTokenAsync(profileId, ct);
+        var token = _secrets is UnavailableProviderSecretStore
+            ? null
+            : await ReadTokenAsync(profileId, ct);
         var route = "https://huggingface.co/api/models/" + RepoRoute(repositoryId) +
             (commit is null ? "" : "/revision/" + commit) + "?blobs=true";
         using var json = await MetadataAsync(new Uri(route), token, ct);
@@ -122,7 +124,9 @@ public sealed partial class HuggingFaceModelService : IHuggingFaceModelService, 
             try
             {
                 var target = Path.Combine(staging, "download.gguf");
-                var token = await ReadTokenAsync(profileId, cancellationToken);
+                var token = _secrets is UnavailableProviderSecretStore
+                    ? null
+                    : await ReadTokenAsync(profileId, cancellationToken);
                 var uri = new Uri("https://huggingface.co/" + RepoRoute(pinned.RepositoryId) + "/resolve/" + pinned.CommitSha + "/" +
                     string.Join('/', selected.Path.Split('/').Select(Uri.EscapeDataString)));
                 using (var response = await SendAsync(uri, token, cancellationToken))
@@ -207,11 +211,17 @@ public sealed partial class HuggingFaceModelService : IHuggingFaceModelService, 
             throw Error(HuggingFaceModelError.IntegrityFailure);
     }
 
-    public async Task<bool> HasTokenAsync(string profileId, CancellationToken cancellationToken) =>
-        !string.IsNullOrEmpty(await ReadTokenAsync(profileId, cancellationToken));
+    public async Task<bool> HasTokenAsync(string profileId, CancellationToken cancellationToken)
+    {
+        if (_secrets is UnavailableProviderSecretStore)
+            throw Error(HuggingFaceModelError.SecureStorageUnavailable);
+        return !string.IsNullOrEmpty(await ReadTokenAsync(profileId, cancellationToken));
+    }
 
     public async Task SaveTokenAsync(string profileId, string token, CancellationToken cancellationToken)
     {
+        if (_secrets is UnavailableProviderSecretStore)
+            throw Error(HuggingFaceModelError.SecureStorageUnavailable);
         var identity = Profile(profileId);
         if (token is null || token.Length is < 8 or > 512 || !token.StartsWith("hf_", StringComparison.Ordinal) ||
             token.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '_')) throw Error(HuggingFaceModelError.InvalidRequest);
@@ -222,6 +232,8 @@ public sealed partial class HuggingFaceModelService : IHuggingFaceModelService, 
 
     public async Task RemoveTokenAsync(string profileId, CancellationToken cancellationToken)
     {
+        if (_secrets is UnavailableProviderSecretStore)
+            throw Error(HuggingFaceModelError.SecureStorageUnavailable);
         var identity = Profile(profileId);
         try { await _secrets.DeleteAsync(identity, "access-token", cancellationToken); }
         catch (OperationCanceledException) { throw; }
