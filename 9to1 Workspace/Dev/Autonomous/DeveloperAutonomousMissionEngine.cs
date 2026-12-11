@@ -1615,7 +1615,9 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
         RecordEvent("verification_finished",
             report.BuildSucceeded && report.TestsSucceeded
                 ? $"Verification PASSED ({report.TestsPassed} passed, {report.DurationSeconds:0.0}s)."
-                : $"Verification FAILED (build exit {report.BuildExitCode}, test exit {report.TestExitCode}, {report.Diagnostics.Count} diagnostics).",
+                : IsTransientVerificationFailure(report) && report.CombinedOutput.Contains("[SDK SCHEDULER] Deferred", StringComparison.OrdinalIgnoreCase)
+                    ? "Verification DEFERRED (SDK lane admission); no build/test process was started and verification will be retried."
+                    : $"Verification FAILED (build exit {report.BuildExitCode}, test exit {report.TestExitCode}, {report.Diagnostics.Count} diagnostics).",
             task.TaskId);
 
         return report;
@@ -1706,7 +1708,11 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
         report.BuildExitCode == 124 || report.TestExitCode == 124
         || report.CombinedOutput.Contains("[MEM GUARD]", StringComparison.OrdinalIgnoreCase)
         || report.CombinedOutput.Contains("[DISK GUARD]", StringComparison.OrdinalIgnoreCase)
-        || report.CombinedOutput.Contains("[TIME GUARD]", StringComparison.OrdinalIgnoreCase);
+        || report.CombinedOutput.Contains("[TIME GUARD]", StringComparison.OrdinalIgnoreCase)
+        // SDK lane admission deferral (slots full / memory headroom / same-tree
+        // operation): no build or test process started, so this is retryable
+        // scheduling state, never a verification failure of the change itself.
+        || report.CombinedOutput.Contains("[SDK SCHEDULER] Deferred", StringComparison.OrdinalIgnoreCase);
 
     private async Task<DeveloperReviewReceipt> RunSupervisorReviewAsync(
         DeveloperMissionTask task,

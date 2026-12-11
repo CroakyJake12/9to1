@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -8,17 +7,24 @@ namespace HavenOS.Apps.Dev.Autonomous;
 /// <summary>
 /// Guarded build and test runner for autonomous 9to1 Build missions.
 /// Executes ONLY fixed, non-shell parameterized dotnet build/test invocations, respects the
-/// shared serial SDK lock file, enforces live Linux MemAvailable floor safeguards so resident
-/// local models are never OOM-killed, streams output live, and extracts MSBuild diagnostics + test counts.
-/// The serial SDK lock is held only for the build/test operation itself and is released when
-/// <see cref="VerifyAsync"/> returns, including on failure and cancellation. It is never held
-/// across an application preview lifetime (preview custody belongs to the per-profile runtime
-/// lock), and its descriptor is close-on-exec so a build child can never inherit it and extend
-/// the lock past the operation that genuinely needs it.
+/// shared cross-process SDK lane scheduler (bounded slots, per-worktree exclusivity, live
+/// MemAvailable admission; see <see cref="DeveloperSdkLaneScheduler"/>), enforces live Linux
+/// MemAvailable floor safeguards so resident local models are never OOM-killed, streams output
+/// live, and extracts MSBuild diagnostics + test counts. Lane admission deferral returns a
+/// transient 124 receipt without starting any process. The lane lease is held only for the
+/// build/test operation itself and is released when <see cref="VerifyAsync"/> returns,
+/// including on failure and cancellation. It is never held across an application preview
+/// lifetime (preview custody belongs to the per-profile runtime lock), and its descriptors
+/// are close-on-exec so a build child can never inherit them past the operation.
 /// </summary>
 public sealed class DeveloperGuardedCommandRunner
 {
     private readonly TimeSpan _sdkLockWaitTimeout;
+    internal static bool IsCustomSdkLockPath(string? configured, string standardLegacyLock) =>
+        !string.IsNullOrWhiteSpace(configured) &&
+        !string.Equals(Path.GetFullPath(configured), Path.GetFullPath(standardLegacyLock), StringComparison.Ordinal);
+
+    private readonly DeveloperSdkLaneScheduler? _laneScheduler;
 
     // The serial SDK lock is shared by every lane on this machine (Ember
     // Games/Build lanes use flock -w 1200 externally). Under multi-lane
@@ -29,11 +35,12 @@ public sealed class DeveloperGuardedCommandRunner
     // remains cancellation-responsive and no build starts without the lock.
     public DeveloperGuardedCommandRunner() : this(TimeSpan.FromSeconds(600)) { }
 
-    public DeveloperGuardedCommandRunner(TimeSpan sdkLockWaitTimeout)
+    public DeveloperGuardedCommandRunner(TimeSpan sdkLockWaitTimeout, DeveloperSdkLaneScheduler? laneScheduler = null)
     {
         if (sdkLockWaitTimeout <= TimeSpan.Zero || sdkLockWaitTimeout > TimeSpan.FromSeconds(1200))
             throw new ArgumentOutOfRangeException(nameof(sdkLockWaitTimeout), "SDK lock wait must be positive and no longer than 1200 seconds.");
         _sdkLockWaitTimeout = sdkLockWaitTimeout;
+        _laneScheduler = laneScheduler;
     }
 
     private static readonly Regex MsBuildDiagnosticRegex = new(
@@ -118,18 +125,30 @@ public sealed class DeveloperGuardedCommandRunner
         }
         void EmitTest(string line) { lock (outputGate) testOutput.AppendLine(line); Emit(line); }
 
-        var sdkLockPath = string.IsNullOrWhiteSpace(options.SdkLockPath)
-            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "state", "9to1-sdk.lock")
-            : options.SdkLockPath;
+        var standardLegacyLock = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "state", "9to1-sdk.lock");
+        // Existing native mission configurations explicitly pin the old canonical lock.
+        // It is a transition guard, not a custom shared tree lock.
+        var customLockPath = IsCustomSdkLockPath(options.SdkLockPath, standardLegacyLock) ? options.SdkLockPath : null;
+        var laneScheduler = _laneScheduler ?? new DeveloperSdkLaneScheduler(new DeveloperSdkLaneSchedulerOptions
+        {
+            MaxSlots = options.SdkLaneMaxSlots,
+            GuardMiB = options.SdkLaneGuardMiB,
+            ReservePerSlotMiB = options.SdkLaneReservePerSlotMiB,
+            StateDirectory = options.SdkLaneStateDirectory,
+            LegacyLockPath = customLockPath is null ? standardLegacyLock : null,
+            TreeLockPathOverride = customLockPath,
+        });
         IAsyncDisposable acquiredLock;
         try
         {
-            acquiredLock = await AcquireSdkLockAsync(sdkLockPath, Emit, _sdkLockWaitTimeout, cancellationToken).ConfigureAwait(false);
+            acquiredLock = await laneScheduler.AcquireAsync(
+                worktreeRoot, options.SdkLanePriority, _sdkLockWaitTimeout, Emit, cancellationToken).ConfigureAwait(false);
         }
-        catch (SdkLockTimeoutException ex)
+        catch (DeveloperSdkLaneDeferredException ex)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            Emit($"[SDK LOCK] {ex.Message} No build or test process was started; verification may be retried.");
+            Emit($"[SDK SCHEDULER] Deferred: {ex.Message}");
+            Emit($"[SDK LOCK] Timed out waiting for SDK lane admission. No build or test process was started; verification may be retried.");
             sw.Stop();
             return new DeveloperBuildVerificationReport(
                 BuildSucceeded: false,
@@ -514,118 +533,4 @@ public sealed class DeveloperGuardedCommandRunner
         catch { return false; }
     }
 
-    private static async Task<IAsyncDisposable> AcquireSdkLockAsync(
-        string? lockPath,
-        Action<string> emit,
-        TimeSpan waitTimeout,
-        CancellationToken cancellationToken)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(lockPath);
-
-        var full = Path.GetFullPath(lockPath);
-        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
-        var deadline = Stopwatch.GetTimestamp() + (long)(waitTimeout.TotalSeconds * Stopwatch.Frequency);
-        var announced = false;
-        IOException? lastContention = null;
-        while (true)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (Stopwatch.GetTimestamp() >= deadline)
-                throw LockTimeout();
-
-            FileStream? stream = null;
-            try
-            {
-                // Existing development scripts use POSIX flock(LOCK_EX). FileShare.None does not
-                // reliably interoperate with that advisory lock on Linux, so acquire the same flock.
-                stream = new FileStream(full, FileMode.OpenOrCreate, FileAccess.ReadWrite,
-                    OperatingSystem.IsLinux() ? FileShare.ReadWrite : FileShare.None);
-                if (!OperatingSystem.IsLinux())
-                {
-                    var handle = new FileLockHandle(stream, flockHeld: false);
-                    stream = null; // Ownership transfers to the returned lease.
-                    return handle;
-                }
-                var fd = checked((int)stream.SafeFileHandle.DangerousGetHandle());
-                if (Flock(fd, LockExclusive | LockNonBlocking) == 0)
-                {
-                    // Explicit close-on-exec: .NET file handles are normally non-inheritable on
-                    // Unix, but the serial lock must provably never pass into a build/test child
-                    // (or any future long-lived descendant) and outlive this operation. Best
-                    // effort only; the flock itself remains correct within this process either way.
-                    try { _ = Fcntl(fd, FdSetFd, FdCloexec); } catch { }
-                    var handle = new FileLockHandle(stream, flockHeld: true);
-                    stream = null;
-                    return handle;
-                }
-
-                var errno = Marshal.GetLastPInvokeError();
-                if (errno is not (11 or 35 or 4))
-                    throw new InvalidOperationException($"Could not acquire SDK flock (errno {errno}).");
-            }
-            catch (IOException ex) when (IsSdkLockContention(ex))
-            {
-                // FileStream can report sharing contention before the explicit flock. Normalize
-                // exhaustion even when this final open fails at the deadline; other IO errors escape.
-                lastContention = ex;
-            }
-            finally
-            {
-                stream?.Dispose();
-            }
-
-            cancellationToken.ThrowIfCancellationRequested();
-            if (!announced)
-            {
-                emit($"[SDK LOCK] Waiting for serial SDK lock {full} (bounded to {waitTimeout.TotalSeconds:0.###}s)...");
-                announced = true;
-            }
-            var remaining = TimeSpan.FromSeconds((deadline - Stopwatch.GetTimestamp()) / (double)Stopwatch.Frequency);
-            if (remaining <= TimeSpan.Zero)
-                throw LockTimeout();
-            await Task.Delay(remaining < TimeSpan.FromMilliseconds(250) ? remaining : TimeSpan.FromMilliseconds(250), cancellationToken).ConfigureAwait(false);
-        }
-
-        SdkLockTimeoutException LockTimeout() => new(
-            $"Timed out waiting for serial SDK lock {full} after {waitTimeout.TotalSeconds:0.###}s.", lastContention);
-    }
-
-    private static bool IsSdkLockContention(IOException exception)
-    {
-        // Windows sharing/lock HRESULTs may also be used by a managed IO layer on Unix.
-        if (unchecked((uint)exception.HResult) is 0x80070020u or 0x80070021u) return true;
-        var nativeError = exception.HResult & 0xffff;
-        return OperatingSystem.IsWindows() ? nativeError is 32 or 33
-            : OperatingSystem.IsLinux() ? nativeError == 11
-            : (OperatingSystem.IsMacOS() || OperatingSystem.IsFreeBSD()) && nativeError == 35;
-    }
-
-    private sealed class SdkLockTimeoutException(string message, IOException? lastContention)
-        : TimeoutException(message, lastContention) { }
-
-    private const int LockExclusive = 2;
-    private const int LockNonBlocking = 4;
-    private const int LockUnlock = 8;
-    private const int FdSetFd = 2;
-    private const int FdCloexec = 1;
-
-    [DllImport("libc", EntryPoint = "flock", SetLastError = true)]
-    private static extern int Flock(int fileDescriptor, int operation);
-
-    [DllImport("libc", EntryPoint = "fcntl", SetLastError = true)]
-    private static extern int Fcntl(int fileDescriptor, int command, int argument);
-
-    private sealed class FileLockHandle(FileStream stream, bool flockHeld) : IAsyncDisposable
-    {
-        public ValueTask DisposeAsync()
-        {
-            if (flockHeld)
-            {
-                try { Flock(checked((int)stream.SafeFileHandle.DangerousGetHandle()), LockUnlock); }
-                catch { }
-            }
-            stream.Dispose();
-            return ValueTask.CompletedTask;
-        }
-    }
 }

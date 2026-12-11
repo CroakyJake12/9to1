@@ -392,6 +392,9 @@ public static class ServiceCollectionExtensions
             provider.GetRequiredService<IProviderConfigurationStore>()));
         services.AddSingleton<IModelProvider, OpenAiModelProvider>();
         services.AddSingleton<IModelProvider, OpenRouterModelProvider>();
+        services.AddSingleton<IModelProvider, OpenCodeGoModelProvider>();
+        services.AddHttpClient("Haven.ModelProvider." + OpenCodeGoModelProvider.ProviderId)
+            .AddHttpMessageHandler(() => new OpenCodeGoSessionHeaderHandler());
         services.AddSingleton<IModelProvider, CustomOpenAiCompatibleModelProvider>();
         services.AddHttpClient("Haven.ModelProvider." + StrataLoopbackModelProvider.ProviderId)
             .ConfigurePrimaryHttpMessageHandler(StrataLoopbackModelProvider.CreateTransportHandler);

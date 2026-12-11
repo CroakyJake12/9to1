@@ -260,6 +260,14 @@ public sealed record DeveloperAutonomousMissionOptions
     public int MemoryFloorMiB { get; init; } = 1100;
     public long DiskFloorGiB { get; init; } = 10;
     public string? SdkLockPath { get; init; }
+    // Native SDK lane scheduler (owner superseding order): up to 8 concurrent
+    // isolated lanes, one per worktree, memory-adaptive admission. Defaults keep
+    // an 8 GiB resident guard plus 4 GiB measured headroom per admitted lane.
+    public int SdkLaneMaxSlots { get; init; } = 8;
+    public DeveloperSdkLanePriority SdkLanePriority { get; init; } = DeveloperSdkLanePriority.Normal;
+    public string? SdkLaneStateDirectory { get; init; }
+    public long SdkLaneGuardMiB { get; init; } = 8192;
+    public long SdkLaneReservePerSlotMiB { get; init; } = 4096;
     public string? GuardedBuildScriptPath { get; init; }
     public string DotNetExecutable { get; init; } = "dotnet";
     public string? DefaultBuildProject { get; init; }
