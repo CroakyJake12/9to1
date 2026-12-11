@@ -113,3 +113,103 @@ public static class CardProductionCui
         return new CardCuiWorkspace(source, gateway, richEditor, reviews, preferences, creator, deletion);
     }
 }
+
+public sealed record CardSetSummary(Guid SetId, string Title, int CardCount, long Revision);
+
+/// <summary>Decks collection seam (s8.B.f.ii): host storage lists, creates,
+/// duplicates and trashes whole sets. Card-level editing stays with the
+/// per-set CardCuiWorkspace composition.</summary>
+public interface ICardCuiSetCatalogue
+{
+    Task<IReadOnlyList<CardSetSummary>> ListAsync(CancellationToken cancellationToken);
+    Task<CardSet> CreateSetAsync(string name, string ownerScope, CancellationToken cancellationToken);
+    Task<CardSet> DuplicateSetAsync(Guid setId, string? name, CancellationToken cancellationToken);
+    Task<bool> MoveSetToTrashAsync(Guid setId, CancellationToken cancellationToken);
+    Task<IReadOnlyList<CardSetSummary>> ListTrashAsync(CancellationToken cancellationToken);
+    Task<bool> RestoreSetAsync(Guid setId, CancellationToken cancellationToken);
+}
+
+/// <summary>File-backed catalogue over the same directory as
+/// CardFileCanonicalStore: sets/*.json are the canonical sets, trash/*.json
+/// the recoverable set trash (original SetID retained on restore).</summary>
+public sealed class CardFileSetCatalogue(string directory) : ICardCuiSetCatalogue
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private readonly CardFileCanonicalStore _store = new(directory);
+
+    private string SetsDirectory => Path.Combine(directory, "sets");
+    private string TrashDirectory => Path.Combine(directory, "trash");
+    private string SetPath(Guid setId) => Path.Combine(SetsDirectory, $"{setId:N}.json");
+    private string TrashPath(Guid setId) => Path.Combine(TrashDirectory, $"{setId:N}.json");
+
+    public async Task<IReadOnlyList<CardSetSummary>> ListAsync(CancellationToken cancellationToken) =>
+        await ListInAsync(SetsDirectory, cancellationToken).ConfigureAwait(false);
+
+    public async Task<IReadOnlyList<CardSetSummary>> ListTrashAsync(CancellationToken cancellationToken) =>
+        await ListInAsync(TrashDirectory, cancellationToken).ConfigureAwait(false);
+
+    private static async Task<IReadOnlyList<CardSetSummary>> ListInAsync(string folder, CancellationToken cancellationToken)
+    {
+        if (!Directory.Exists(folder)) return [];
+        var summaries = new List<CardSetSummary>();
+        foreach (var path in Directory.EnumerateFiles(folder, "*.json").OrderBy(path => path, StringComparer.Ordinal))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var set = JsonSerializer.Deserialize<CardSet>(
+                await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false), Json);
+            if (set is not null)
+                summaries.Add(new CardSetSummary(set.SetId, set.Title, set.Cards.Count, set.Revision));
+        }
+        return summaries.OrderBy(summary => summary.Title, StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+
+    public async Task<CardSet> CreateSetAsync(string name, string ownerScope, CancellationToken cancellationToken)
+    {
+        var set = CardSetOperations.Create(ownerScope, name);
+        return await _store.CreateSetAsync(set, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Independent copies only: new SetID/ArtifactID and reminted
+    /// CardIDs, no personal review data (reviews live in the private store).</summary>
+    public async Task<CardSet> DuplicateSetAsync(Guid setId, string? name, CancellationToken cancellationToken)
+    {
+        var source = JsonSerializer.Deserialize<CardSet>(
+            await File.ReadAllTextAsync(SetPath(setId), cancellationToken).ConfigureAwait(false), Json)
+            ?? throw new CardOperationException(CardFailureCode.CardNotFound, "The set to duplicate was not found.");
+        var idMap = source.Cards.ToDictionary(card => card.CardId, _ => Guid.NewGuid());
+        var copy = source with
+        {
+            SetId = Guid.NewGuid(),
+            ArtifactId = Guid.NewGuid(),
+            Title = string.IsNullOrWhiteSpace(name) ? source.Title + " copy" : name.Trim(),
+            Revision = 1,
+            Cards = source.Cards.Select(card => card with
+            {
+                CardId = idMap[card.CardId],
+                Front = card.Front with { },
+                Back = card.Back with { }
+            }).ToArray()
+        };
+        return await _store.CreateSetAsync(copy, cancellationToken).ConfigureAwait(false);
+    }
+
+    public Task<bool> MoveSetToTrashAsync(Guid setId, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var source = SetPath(setId);
+        if (!File.Exists(source)) return Task.FromResult(false);
+        Directory.CreateDirectory(TrashDirectory);
+        File.Move(source, TrashPath(setId), overwrite: false);
+        return Task.FromResult(true);
+    }
+
+    public Task<bool> RestoreSetAsync(Guid setId, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var source = TrashPath(setId);
+        if (!File.Exists(source) || File.Exists(SetPath(setId))) return Task.FromResult(false);
+        Directory.CreateDirectory(SetsDirectory);
+        File.Move(source, SetPath(setId), overwrite: false);
+        return Task.FromResult(true);
+    }
+}

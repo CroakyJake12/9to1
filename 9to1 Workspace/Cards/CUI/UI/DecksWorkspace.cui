@@ -1,0 +1,26 @@
+<Cui id="9to1.Decks" version="1">
+  <Container Type="Grid" RowSizes="Auto 1fr Auto" accessible-name="9to1 Decks collection">
+    <Container Type="Wrap" Orientation="Horizontal" CellGap="8">
+      <Text text="Your study sets" accessible-name="Decks collection heading" />
+      <Button id="decks-refresh" action="9to1.Decks.Refresh" content="Refresh" accessible-name="Refresh your sets" />
+    </Container>
+    <Container Type="Grid" Row="1" ColumnSizes="1fr 320" accessible-name="Decks sets and trash">
+      <Container Type="Vertical Stack" Column="0" CellGap="8" accessible-name="Your sets">
+        <Input Type="Select" id="decks-sets" ItemsSource="{Binding SetLabels}" SelectedIndex="{Binding SelectedSetIndex, mode=TwoWay, type=int}" accessible-name="Choose a set" Interactive="{Binding CanOpenSet}" />
+        <Container Type="Wrap" Orientation="Horizontal" CellGap="8">
+          <Button id="decks-open" action="9to1.Decks.OpenSet" content="Open set" accessible-name="Open the selected set for review" Interactive="{Binding CanOpenSet}" />
+          <Button id="decks-duplicate" action="9to1.Decks.DuplicateSet" content="Duplicate set" accessible-name="Duplicate the selected set with independent cards" Interactive="{Binding CanDuplicateSet}" />
+          <Button id="decks-trash" action="9to1.Decks.TrashSet" content="Move to trash" accessible-name="Move the selected set to trash" Interactive="{Binding CanTrashSet}" />
+        </Container>
+        <Input Type="Text" id="decks-new-name" text="{Binding NewSetName, Mode=TwoWay}" accessible-name="New set name" PlaceholderText="New set name" />
+        <Button id="decks-create" action="9to1.Decks.CreateSet" content="Create set" accessible-name="Create a new set with this name" Interactive="{Binding CanCreate}" />
+      </Container>
+      <Container Type="Vertical Stack" Column="1" CellGap="8" accessible-name="Set trash">
+        <Text text="Trash" accessible-name="Set trash heading" />
+        <Input Type="Select" id="decks-trash-sets" ItemsSource="{Binding TrashLabels}" SelectedIndex="{Binding SelectedTrashIndex, mode=TwoWay, type=int}" accessible-name="Choose a trashed set" Interactive="{Binding CanRestoreSet}" />
+        <Button id="decks-restore" action="9to1.Decks.RestoreSet" content="Restore set" accessible-name="Restore the selected trashed set with its identity" Interactive="{Binding CanRestoreSet}" />
+      </Container>
+    </Container>
+    <Text Row="2" text="{Binding Status}" accessible-name="Decks status" />
+  </Container>
+</Cui>

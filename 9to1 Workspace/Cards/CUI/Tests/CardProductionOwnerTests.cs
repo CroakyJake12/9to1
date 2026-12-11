@@ -127,6 +127,51 @@ public sealed class CardProductionOwnerTests : IDisposable
         Assert.Equal(set.Revision, deck!.Revision);
     }
 
+
+    [Fact]
+    public async Task Decks_catalogue_create_duplicate_trash_restore_roundtrip()
+    {
+        var catalogue = new CardFileSetCatalogue(_directory);
+        var empty = CardSetOperations.Create("owner:alpha", "Geography");
+        var seeded = await new CardFileCanonicalStore(_directory).CreateSetAsync(
+            CardSetOperations.AddCards(empty,
+                [(Side("Capital of France?"), Side("Paris"))], empty.Revision, CardInteractionMode.Edit));
+        Assert.Equal(1, (await catalogue.ListAsync(default)).Single().CardCount);
+
+        var copy = await catalogue.DuplicateSetAsync(seeded.SetId, null, default);
+        Assert.NotEqual(seeded.SetId, copy.SetId);
+        Assert.NotEqual(seeded.Cards[0].CardId, copy.Cards[0].CardId);
+        Assert.Equal("Geography copy", copy.Title);
+        Assert.Equal(2, (await catalogue.ListAsync(default)).Count);
+
+        Assert.True(await catalogue.MoveSetToTrashAsync(copy.SetId, default));
+        Assert.Single(await catalogue.ListAsync(default));
+        Assert.Equal(copy.SetId, (await catalogue.ListTrashAsync(default)).Single().SetId);
+        Assert.True(await catalogue.RestoreSetAsync(copy.SetId, default));
+        Assert.Equal(2, (await catalogue.ListAsync(default)).Count);
+        Assert.Equal(copy.SetId, (await catalogue.ListAsync(default)).Single(s => s.Title == "Geography copy").SetId);
+    }
+
+    [Fact]
+    public async Task Decks_workspace_creates_lists_and_opens_sets()
+    {
+        Assert.NotNull(DecksCuiWorkspace.LoadDocument());
+        var catalogue = new CardFileSetCatalogue(_directory);
+        var ui = new DecksCuiWorkspace(catalogue, () => Task.FromResult("owner:alpha"));
+        Guid opened = Guid.Empty;
+        ui.SetOpenRequested += setId => opened = setId;
+        await ui.DispatchAsync("9to1.Decks.Refresh", null);
+        Assert.Contains("No sets yet", ui.Status, StringComparison.Ordinal);
+        Assert.True(ui.TrySetValue("NewSetName", "History"));
+        Assert.True(ui.CanCreate);
+        await ui.DispatchAsync("9to1.Decks.CreateSet", null);
+        Assert.NotEqual(Guid.Empty, opened);
+        Assert.Single(ui.SetLabels);
+        Assert.False(ui.CanCreate);
+        // Fresh catalogue instance over same directory sees the created set.
+        Assert.Single(await new CardFileSetCatalogue(_directory).ListAsync(default));
+    }
+
     [Fact]
     public async Task Production_cui_opens_stored_set_and_navigates()
     {
