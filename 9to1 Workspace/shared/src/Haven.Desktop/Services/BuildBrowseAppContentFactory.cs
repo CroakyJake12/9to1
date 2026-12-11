@@ -13,7 +13,9 @@ using HavenOS.Apps.Spaces.Tasks;
 using HavenOS.Files.NativeHost;
 using HavenOS.Home.Core;
 using HavenOS.Home.NativeUI;
+using HavenOS.Home.PermissionsTrustNotifications;
 using Microsoft.Extensions.DependencyInjection;
+using NineToOne.Cui.AI;
 
 namespace Haven.Desktop.Services;
 
@@ -211,7 +213,57 @@ internal sealed partial class BuildBrowseAppContentFactory : IBrowseAppContentFa
                 session.OpenExistingManualTemplateProjectAsync,
                 (owner, target, create, ct) => Dispatcher.UIThread.InvokeAsync<Task<string?>>(() =>
                     PrepareProjectDestinationAsync(filesRoute, owner, target, create, ct),
-                    DispatcherPriority.Normal, ct).GetTask().Unwrap());
+                    DispatcherPriority.Normal, ct).GetTask().Unwrap(),
+                // Specification s5.B.a.ii.1: the destination begins at Projects inside
+                // the configured Files workspace, so first use needs only a name. On a
+                // clean profile the predicted default root is seeded WITHOUT creating
+                // anything at landing-open time; Check and create provisions that exact
+                // root through the Files preflight below before any folder effect.
+                // The Files setup route demands UI-thread access (RunOriginalSetupAsync
+                // verifies it); the landing refresh resolves this provider off-thread,
+                // so marshal exactly like the destination-preparation delegate above.
+                ct => Dispatcher.UIThread.InvokeAsync<Task<string?>>(
+                    async () =>
+                    {
+                        if (await files.GetConfigurationAsync(ct) is { } existing)
+                            return Path.Combine(existing.RootDirectory, "Projects");
+                        var observation = await filesRoute.ObserveOriginalWorkspaceRootAsync(ct);
+                        return observation.State == FilesWorkspaceRootState.NotRegistered
+                            ? Path.Combine(observation.DefaultRoot, "Projects")
+                            : null;
+                    }, DispatcherPriority.Normal, ct).GetTask().Unwrap());
+            // BUI-11: the shared floating AI bar factory comes from the same Home/Dulche
+            // composition. A pre-registered factory wins; otherwise construct the
+            // canonical HomeAppAiServices lazily per session from the SAME same-process
+            // Home objects (current authenticated actor captured at first bind, the
+            // session's own lifetime). Any missing piece leaves the bar honestly
+            // absent instead of fabricating a Build-local composer. Lane08 contract:
+            // per-actor caller capture at first use per session; durable approval
+            // decisions still go through HomePermissionTrustService as that caller.
+            session.AttachSharedAiBarFactoryProvider(async ct =>
+            {
+                try
+                {
+                    if (_services.GetService<IAppAiCoordinatorFactory>() is { } registered) return registered;
+                    var providers = _services.GetService<IModelProviderRegistry>();
+                    var graph = _services.GetService<IExecutionEventRepository>();
+                    var modes = _services.GetService<IModeRegistry>();
+                    var extensions = _services.GetService<IExtensionRepository>();
+                    if (providers is null || graph is null || modes is null || extensions is null) return null;
+                    var actor = await _home.Profiles.GetCurrentAsync(ct).ConfigureAwait(false);
+                    if (actor is null) return null;
+                    var caller = new HomePermissionCallerIdentity(
+                        actor.ActorId, actor.ActorId, actor.ProfileId, actor.AuthenticationRevision, true).Validate();
+                    var routes = new HomePersonalModelRoutes(
+                        _home.Profiles, new HomeVersionedModelRouteRepository(_home.StateStore), _home.Resources);
+                    return new HomeAppAiServices(providers, _home.StateStore, caller, graph,
+                        new HomeInvocationCatalogue(modes, extensions),
+                        personalRoutes: routes,
+                        modelSelectionSource: _services.GetService<HomeModelSelectionSource>());
+                }
+                catch (OperationCanceledException) { throw; }
+                catch { return null; }
+            });
             return session;
 
             Task<bool> ObserveOriginalGitEnrollmentDecisionAsync(string requestId, CancellationToken token)
@@ -259,6 +311,15 @@ internal sealed partial class BuildBrowseAppContentFactory : IBrowseAppContentFa
         Dispatcher.UIThread.VerifyAccess();
         var configured = await route.ReadOriginalSetupConfigurationAsync(token);
         token.ThrowIfCancellationRequested();
+        if (configured is null && create)
+        {
+            // Clean profile: provision the default Files workspace like Files
+            // first-open before asking for a folder. A typed destination outside
+            // the provisioned root is then refused by containment below, with
+            // the picker retained only when provisioning itself is refused.
+            if (await route.OpenOrProvisionOriginalDefaultWorkspaceAsync(token) is null)
+                configured = await route.ReadOriginalSetupConfigurationAsync(token);
+        }
         if (configured is null)
         {
             if (!create)
@@ -310,10 +371,18 @@ internal sealed partial class BuildBrowseAppContentFactory : IBrowseAppContentFa
                 return "Choose a project destination outside the internal Files metadata directory.";
             // Only existing, direct parents may be used before the original
             // registration owner independently opens the kernel-bound project.
+            // The single exception is the app-created default Projects parent: a
+            // missing folder directly inside the Files root, created by the same
+            // explicit Check and create action after this containment check.
             var parent = create ? Path.GetDirectoryName(canonicalTarget) : canonicalTarget;
-            if (parent is null || !Directory.Exists(parent))
+            var parentMissing = parent is not null && !Directory.Exists(parent);
+            if (parent is null || !parentMissing && !Directory.Exists(parent))
                 return "Choose an existing local " + (create ? "parent folder." : "project folder.");
-            for (string? path = parent; path is not null; path = Path.GetDirectoryName(path))
+            if (parentMissing &&
+                !string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetDirectoryName(parent) ?? "")),
+                    canonicalRoot, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+                return "Choose an existing local parent folder.";
+            for (string? path = parentMissing ? canonicalRoot : parent; path is not null; path = Path.GetDirectoryName(path))
                 if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
                     return "Choose a direct Files workspace folder rather than a symbolic link or redirected directory.";
             if (create)

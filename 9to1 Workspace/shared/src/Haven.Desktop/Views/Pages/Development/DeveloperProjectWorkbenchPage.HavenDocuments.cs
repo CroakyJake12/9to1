@@ -13,8 +13,8 @@ public sealed partial class DeveloperProjectWorkbenchPage
         Func<string, CancellationToken, Task>? presentRead)
     {
         Dispatcher.UIThread.VerifyAccess();
-        if (!_manual || _active || _queueHavenSourceDocument is not null)
-            throw new InvalidOperationException("Bind the Haven source route once before the manual workbench activates.");
+        if (_active || _queueHavenSourceDocument is not null)
+            throw new InvalidOperationException("Bind the Haven source route once before the workbench activates.");
         _queueHavenSourceDocument = queue ?? throw new ArgumentNullException(nameof(queue));
         _havenSourceDocumentPath = relativePath;
         _presentOriginalProjectRead = presentRead;

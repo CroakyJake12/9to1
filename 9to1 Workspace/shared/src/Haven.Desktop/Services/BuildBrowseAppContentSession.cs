@@ -11,6 +11,7 @@ using Haven.Desktop.Views.Pages.Development;
 using HavenOS.Apps.Browse;
 using HavenOS.Apps.Dev;
 using HavenOS.Apps.Spaces.Development;
+using NineToOne.Cui.AI;
 
 namespace Haven.Desktop.Services;
 
@@ -49,6 +50,11 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
     private Func<string, DeveloperProjectTemplateMaterialization, CancellationToken, Task<DeveloperProjectReference>>? _templateEntryAgent;
     private Func<DeveloperProjectReference, DeveloperProjectTemplateMaterialization, Task>? _templateOpenAgent;
     private Func<Control, string, bool, CancellationToken, Task<string?>>? _prepareProjectDestination;
+    private IAppAiCoordinatorFactory? _aiBarFactory;
+    private Func<CancellationToken, Task<IAppAiCoordinatorFactory?>>? _aiBarFactoryProvider;
+    private Task<IAppAiCoordinatorFactory?>? _aiBarFactoryResolution;
+    private readonly List<FloatingAiBarState> _aiBarStates = [];
+    private Func<CancellationToken, Task<string?>>? _defaultDestinationParent;
     private Func<DeveloperProjectReference, CancellationToken, Task>? _stacksPublisher;
     private DeveloperProjectCatalog? _templateCatalog;
     private DeveloperProjectTemplateMaterializer? _templateMaterializer;
@@ -129,7 +135,8 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
         DeveloperProjectTemplateMaterializer materializer,
         Func<string, DeveloperProjectTemplateMaterialization, CancellationToken, Task<DeveloperProjectReference>> register,
         Func<DeveloperProjectReference, DeveloperProjectTemplateMaterialization, Task> open,
-        Func<Control, string, bool, CancellationToken, Task<string?>>? prepareProjectDestination = null)
+        Func<Control, string, bool, CancellationToken, Task<string?>>? prepareProjectDestination = null,
+        Func<CancellationToken, Task<string?>>? defaultDestinationParent = null)
     {
         ArgumentNullException.ThrowIfNull(catalog); ArgumentNullException.ThrowIfNull(materializer);
         ArgumentNullException.ThrowIfNull(register); ArgumentNullException.ThrowIfNull(open);
@@ -138,7 +145,57 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
             _templateCatalog = catalog; _templateMaterializer = materializer;
             _templateEntryAgent = register; _templateOpenAgent = open;
             _prepareProjectDestination = prepareProjectDestination;
+            _defaultDestinationParent = defaultDestinationParent;
         }
+    }
+
+    /// <summary>Attaches the shared Home/Dulche AI-bar factory when the composition
+    /// provides one. Absent factory means no bar is bound (the workbench's autonomous
+    /// mission panel remains the agent path); the bar is never faked locally.</summary>
+    internal void AttachSharedAiBarFactory(IAppAiCoordinatorFactory? factory)
+    {
+        lock (_gate) _aiBarFactory = factory;
+    }
+
+    internal void AttachSharedAiBarFactoryProvider(Func<CancellationToken, Task<IAppAiCoordinatorFactory?>>? provider)
+    {
+        lock (_gate) _aiBarFactoryProvider = provider;
+    }
+
+    private async Task BindSharedAiBarIfAvailableAsync(DeveloperProjectWorkbenchPage page, CancellationToken token)
+    {
+        IAppAiCoordinatorFactory? factory;
+        lock (_gate) factory = _aiBarFactory;
+        if (factory is null)
+        {
+            lock (_gate) _aiBarFactoryResolution ??= _aiBarFactoryProvider?.Invoke(token);
+            Task<IAppAiCoordinatorFactory?>? resolution;
+            lock (_gate) resolution = _aiBarFactoryResolution;
+            if (resolution is not null)
+            {
+                try { factory = await resolution.ConfigureAwait(false); }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+                catch { factory = null; } // Composition piece unavailable: bar stays honestly absent.
+            }
+            if (factory is not null) lock (_gate) _aiBarFactory = factory;
+        }
+        if (factory is null) return;
+        try
+        {
+            var state = factory.Create(
+                new DeveloperAppAiContext(page.CaptureSharedAiContext),
+                new DeveloperAppAiActions(
+                    page.ExecuteSharedAiOpenFileAsync,
+                    page.SharedAiInspectJson,
+                    page.ExecuteSharedAiRefreshPreviewAsync));
+            lock (_gate) _aiBarStates.Add(state);
+            // BindSharedAiBar verifies UI-thread access; the factory resolution above
+            // may continue off-thread, so marshal the bind itself. Any fault here
+            // leaves the bar honestly absent rather than failing project open.
+            await Dispatcher.UIThread.InvokeAsync(() => page.BindSharedAiBar(state)).GetTask().ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch { /* Shared bar unavailable in this session; workbench remains fully usable. */ }
     }
 
     internal void AttachGitEnrollment(HomeDeveloperGitEnrollmentReview owner, Func<string, CancellationToken, Task<bool>> present)
@@ -281,7 +338,8 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
                 _token, _token,
                 actual => { if (retained is not null && !ReferenceEquals(retained, actual)) throw new InvalidOperationException("The Build landing factory acquired multiple different partial pages."); retained = actual; _landing = actual; },
                 ManualEntryAgent, _templateCatalog, _templateMaterializer,
-                _templateEntryAgent, _templateOpenAgent, _prepareProjectDestination);
+                _templateEntryAgent, _templateOpenAgent, _prepareProjectDestination,
+                _defaultDestinationParent);
             if (!ReferenceEquals(retained, landing))
                 throw new InvalidOperationException("The SAME Build landing page was not retained before publication.");
             landing.RouteTimingId = _routeTimingId;
@@ -327,7 +385,7 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
             throw new UnauthorizedAccessException("The requested Task/Run/context does not match the current canonical Task.");
         await Borrowed.RevalidateOriginalAppContentAsync(_request.ProfileId, token);
 
-        await AcquireWorkbenchAsync(resolved, snapshot, openGeneration, token);
+        await AcquireWorkbenchAsync(resolved, snapshot, openGeneration, token, _location.DocumentPath);
     }
 
     /// <summary>Acquires the real compiled-CUI workbench for the exact resolved canonical project and
@@ -335,9 +393,11 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
     /// as an owner and drained at close; the published live page is set only after successful
     /// activation and the visible swap, so a failed activation keeps the prior usable landing.</summary>
     private async Task<DeveloperProjectWorkbenchPage> AcquireWorkbenchAsync(DeveloperResolvedProject resolved,
-        TaskExecutionSnapshot snapshot, long openGeneration, CancellationToken token)
+        TaskExecutionSnapshot snapshot, long openGeneration, CancellationToken token, string? documentPath = null)
     {
-        var address = BuildBrowseAppContentAddress.For(resolved.Reference, snapshot.TaskId, snapshot.ExecutionId, snapshot.ContextId);
+        var address = documentPath is null
+            ? BuildBrowseAppContentAddress.For(resolved.Reference, snapshot.TaskId, snapshot.ExecutionId, snapshot.ContextId)
+            : BuildBrowseAppContentAddress.ForTaskDocument(resolved.Reference, snapshot.TaskId, snapshot.ExecutionId, snapshot.ContextId, documentPath);
         DemandCurrentProjectOpen(openGeneration, token);
         var readiness = Borrowed.BorrowOriginalHomeReadiness();
         DeveloperProjectWorkbenchPage? retained = null;
@@ -356,7 +416,32 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
 #if HAVEN_OPERATION_LIVE
         page.BindOperationLiveOutcome();
 #endif
+        // BUI-01: Haven owns the only document tab strip on this route too. Opening
+        // another source queues a new Haven tab for the exact Task document; this
+        // page instance opens only its bound document in place.
+        if (_queueNavigation is not null)
+        {
+            page.BindHavenSourceDocuments(documentPath, (project, relativePath, settlement) =>
+            {
+                Dispatcher.UIThread.VerifyAccess();
+                DemandAlive();
+                if (!ReferenceEquals(_page, page) || !IsPublicationCurrent) return false;
+                Borrowed.CheckOriginalAppContentProfile(_request.ProfileId);
+                return _queueNavigation(new BrowseNavigationIntent(_request.TabId,
+                    BuildBrowseAppContentAddress.ForTaskDocument(project, snapshot.TaskId, snapshot.ExecutionId, snapshot.ContextId, relativePath), OpenInNewTab: true), settlement);
+            }, null);
+        }
+        else if (documentPath is not null)
+            throw new InvalidOperationException("This Build host cannot open a Haven source tab.");
+        await BindSharedAiBarIfAvailableAsync(page, token).ConfigureAwait(false);
         await page.ActivateAsync(token);
+        if (documentPath is not null)
+        {
+            if (!page.TrySetValue("SourcePath", documentPath))
+                throw new InvalidOperationException("The source tab could not prepare its exact file.");
+            await page.DispatchAsync("dev.open-source", null, token);
+            DemandCurrentProjectOpen(openGeneration, token);
+        }
         await RevalidateProjectOpenAsync(resolved.Reference, openGeneration, token);
         PublishWorkbench(page, address, openGeneration, token);
         return page;
@@ -565,6 +650,7 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
         if (documentPath is null && _gitEnrollment is { } enrollment)
             await page.BindOriginalGitEnrollmentAsync(enrollment.Owner, enrollment.Present,
                 next => PublishOriginalGitEnrollmentAddress(page, resolved.Reference, next), token);
+        await BindSharedAiBarIfAvailableAsync(page, token).ConfigureAwait(false);
         await page.ActivateAsync(token);
         DemandCurrentProjectOpen(openGeneration, token);
         if (documentPath is not null)
@@ -742,6 +828,12 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
         // re-scan for workbenches acquired during settlement (final acquisition fence).
         await Join(OriginalInitialization);
         await DrainWorkbenchesAsync(failures);
+        // Shared-bar states are session-owned and disposed only after every workbench
+        // host that used them has drained.
+        FloatingAiBarState[] aiBarStates;
+        lock (_gate) aiBarStates = _aiBarStates.ToArray();
+        foreach (var aiState in aiBarStates)
+            try { aiState.Dispose(); } catch (Exception error) { if (!failures.Any(cause => ReferenceEquals(cause, error))) failures.Add(error); }
         try { var close = Borrowed.CloseAndDrainAsync(); await Join(close); }
         catch (Exception error) { failures.Add(error); }
         try { _lifetime.Dispose(); } catch (Exception error) { failures.Add(error); }

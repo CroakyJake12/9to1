@@ -37,8 +37,12 @@ public sealed class DeveloperTestOutcomeTests
 
         Assert.Equal(1, summary.PassedCount);
         Assert.Equal(0, summary.FailedCount);
-        // The run is not a clean pass: it is incomplete because of the unavailable test.
-        Assert.Equal(DeveloperTestRunState.Incomplete, summary.Overall);
+        Assert.Equal(1, summary.UnavailableCount);
+        Assert.Equal(1, summary.CancelledCount);
+        // The run is not a clean pass. Documented Overall precedence is
+        // Failed > Cancelled > Incomplete, so the cancelled receipt wins
+        // over the unavailable one (see CancellationTakesPrecedenceOverIncomplete).
+        Assert.Equal(DeveloperTestRunState.Cancelled, summary.Overall);
     }
 
     [Fact]

@@ -78,7 +78,7 @@
     <Compile Include="NativeThemeCreatorTests.cs" />
     <Compile Include="NativeInterfaceScalePreferenceTests.cs" />
     <Compile Include="NativeThemeToolbarTests.cs" />
-    <Compile Include="DeveloperSavedProjectsNavigationTests.cs;TaskRunEndPassTests.cs;TaskRunOriginalRunControlTests.cs" />
+    <Compile Include="DeveloperSavedProjectsNavigationTests.cs;DeveloperSharedAiBarTests.cs;TaskRunEndPassTests.cs;TaskRunOriginalRunControlTests.cs" />
     <Compile Include="BuildProjectStartPreferencesTests.cs;DeveloperSavedSetupDraftTests.cs;BuildStartSessionPreferencesTests.cs" />
     <Compile Include="ChatActivityDisclosureTests.cs;ChatProgressTextTests.cs" />
     <Compile Include="DeveloperManualRecoveryConflictTests.cs" />

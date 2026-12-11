@@ -10,9 +10,10 @@ public sealed class DeveloperCompletionCurrencyTests
 {
     private static readonly Guid Doc = Guid.NewGuid();
 
-    // Buffer: "var t = Task.Titl;" — the completion replaces the trailing "Titl" span with "Title".
+    // Buffer: "var t = Task.Titl;" — "Titl" starts at index 13 and the completion
+    // replaces that trailing span with "Title", keeping the semicolon.
     private const string Original = "var t = Task.Titl;";
-    private static DeveloperCompletionProposal TitlToTitle(long version) => new(Doc, version, 15, 4, "Titl", "Title", "Title");
+    private static DeveloperCompletionProposal TitlToTitle(long version) => new(Doc, version, 13, 4, "Titl", "Title", "Title");
 
     [Fact]
     public void CompletionAgainstUnchangedTextApplies()
@@ -30,8 +31,8 @@ public sealed class DeveloperCompletionCurrencyTests
     public void EditedIdentifierRefusesStaleWithoutOverwriting()
     {
         var proposal = TitlToTitle(1);
-        // The user edited the identifier before the result arrived: span now reads "Titl2".
-        var edited = new DeveloperCompletionBuffer(Doc, 1, "var t = Task.Titl2;");
+        // The user edited inside the identifier before the result arrived: span now reads "Titx".
+        var edited = new DeveloperCompletionBuffer(Doc, 1, "var t = Task.Titx;");
 
         Assert.Equal(DeveloperCompletionCurrency.Stale, DeveloperCompletionCurrencyService.Evaluate(proposal, edited));
         var result = DeveloperCompletionCurrencyService.Apply(proposal, edited);

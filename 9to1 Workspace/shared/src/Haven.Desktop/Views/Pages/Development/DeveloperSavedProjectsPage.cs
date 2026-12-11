@@ -40,6 +40,12 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
     // A normal, explicit Files workspace setup/preflight on the same native route.
     // A non-null message is a recoverable user-input refusal, not a failed creation.
     private readonly Func<Control, string, bool, CancellationToken, Task<string?>>? _prepareProjectDestination;
+    // Optional Files-workspace default parent (the workspace root's Projects folder).
+    // Seeded once so a clean profile needs only a name: Check and create derives and
+    // creates the child (and the default parent) without manual folder setup.
+    private readonly Func<CancellationToken, Task<string?>>? _defaultDestinationParentProvider;
+    private string? _resolvedDefaultParent;
+    private bool _defaultParentResolved, _defaultParentSeeded;
     private DeveloperProjectTemplateOption[] _templateOptions = [];
     private string _templateQuery = "";
     private string[] _templateProviderChoices = ["All providers"];
@@ -109,7 +115,8 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
         DeveloperProjectTemplateMaterializer? templateMaterializer = null,
         Func<string, DeveloperProjectTemplateMaterialization, CancellationToken, Task<DeveloperProjectReference>>? registerTemplateProject = null,
         Func<DeveloperProjectReference, DeveloperProjectTemplateMaterialization, Task>? openTemplateProject = null,
-        Func<Control, string, bool, CancellationToken, Task<string?>>? prepareProjectDestination = null)
+        Func<Control, string, bool, CancellationToken, Task<string?>>? prepareProjectDestination = null,
+        Func<CancellationToken, Task<string?>>? defaultDestinationParent = null)
     {
         ArgumentNullException.ThrowIfNull(originalCatalog); ArgumentNullException.ThrowIfNull(originalSpaces);
         ArgumentNullException.ThrowIfNull(originalHomeReadiness); ArgumentNullException.ThrowIfNull(demandOriginalHomeJoin);
@@ -129,6 +136,7 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
         _templateCatalog = templateCatalog; _templateMaterializer = templateMaterializer;
         _registerTemplateProject = registerTemplateProject; _openTemplateProject = openTemplateProject;
         _prepareProjectDestination = prepareProjectDestination;
+        _defaultDestinationParentProvider = defaultDestinationParent;
         _connectionLifetime = originalConnectionLifetime; _windowLifetime = originalWindowLifetime;
         _work = new(StopOriginalPresentationAsync, DetachOriginalPresentationAsync);
         retainActualPartial(this); // Original shell captures this SAME page before any host/document/publication.
@@ -350,6 +358,28 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
         var preferences = await ReadStartPreferencesAsync(original, token).ConfigureAwait(false);
         phase = BuildRouteTiming.Log.Mark(trace, "catalog-preferences", phase);
         if (!IsCurrentRead(sequence)) return;
+        string? resolvedDefaultParent = null;
+        lock (_gate) { if (_defaultParentResolved) resolvedDefaultParent = _resolvedDefaultParent; }
+        if (!_defaultParentResolved && _defaultDestinationParentProvider is not null)
+        {
+            try
+            {
+                // Plain await, NOT original.AwaitAsync: a faulted borrowed read must
+                // become an honest absent default, never a retained lifetime fault
+                // that fails the whole landing activation. The task is still awaited
+                // to settlement before anything publishes.
+                resolvedDefaultParent = await InvokeOriginalSource(
+                    () => _defaultDestinationParentProvider(token)).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) { throw; }
+            catch { if (_work.IsRetiring) throw; resolvedDefaultParent = null; } // Honest absence: the hint tells the user to choose a location.
+            if (!IsCurrentRead(sequence)) return;
+            lock (_gate)
+            {
+                _defaultParentResolved = true;
+                _resolvedDefaultParent = string.IsNullOrWhiteSpace(resolvedDefaultParent) ? null : resolvedDefaultParent;
+            }
+        }
         var after = await ObserveOriginalHomeAsync(original, token).ConfigureAwait(false);
         phase = BuildRouteTiming.Log.Mark(trace, "catalog-home-after", phase);
         if (!IsCurrentRead(sequence)) return;
@@ -358,12 +388,16 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
             if (after.State != CuiSceneAvailabilityState.Ready) { _status = after.Message; _manualRows = []; _manualMetadataAvailable = false; _templateOptions = []; _templateCatalogAvailable = false; return; }
             _page = page; _manualRows = manualRows; _metadataAvailable = true; _manualMetadataAvailable = manualAvailable;
             PublishStartPreferencesLocked(preferences);
+            SeedDefaultDestinationParentLocked();
+            var preselectedStarter = PreselectDefaultStarterLocked(templates);
             RebuildTemplateFacetsLocked(templates);
             _templateOptions = templates; _templateCatalogAvailable = templateAvailable; _manualCatalogStatus = manualCoverage;
             if (!templates.Any(IsSelectedTemplate) && _editingSetupDraftId is null) ClearTemplateSelectionLocked("Template catalogue refreshed. Select and review a current provider template.");
             else _templateReview = null;
             _templateReviewStatus = templateAvailable
-                ? "Select a provider template and review its exact files before creating a project."
+                ? preselectedStarter
+                    ? "Empty workspace starter selected. Check and create reviews its exact files and creates the project in one action."
+                    : "Select a provider template and review its exact files before creating a project."
                 : "The project-template provider catalogue is unavailable. Refresh before creating from a template.";
             _status = manualRows.Length > 0
                 ? "Choose an existing task, or choose a saved project root and repository to open manually. Each open checks the current saved reference again."
@@ -1042,6 +1076,46 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
         name == name.Trim() && name is not ("." or "..") && !name.EndsWith('.') && !name.EndsWith(' ') &&
         name.All(character => !char.IsControl(character) && character is not ('/' or '\\' or ':' or '<' or '>' or '"' or '|' or '?' or '*' or '\0'));
 
+    /// <summary>Seeds the Files-workspace default parent (Projects) once, on first publish,
+    /// so a clean profile needs only a project name. An explicitly cleared or resumed
+    /// draft destination is never overwritten.</summary>
+    private void SeedDefaultDestinationParentLocked()
+    {
+        if (_defaultParentSeeded) return;
+        _defaultParentSeeded = true;
+        if (_editingSetupDraftId is not null || _templateDestinationParent.Length > 0 ||
+            _resolvedDefaultParent is not { Length: > 0 } parent)
+            return;
+        _templateDestinationParent = parent;
+        DeriveTemplateFolderLocked();
+    }
+
+    /// <summary>Preselects the Empty-workspace starter (Atlas default radio) when the
+    /// catalogue offers a creatable one and the user has made no choice. Any other
+    /// template still requires an explicit selection.</summary>
+    private bool PreselectDefaultStarterLocked(IReadOnlyList<DeveloperProjectTemplateOption> templates)
+    {
+        if (_editingSetupDraftId is not null || _selectedTemplateId.Length > 0) return false;
+        var blank = templates.FirstOrDefault(option => option.CanCreate &&
+            StringComparer.Ordinal.Equals(option.Template.ProviderId, "9to1.starters") &&
+            StringComparer.Ordinal.Equals(option.Template.TemplateId, "blank"));
+        if (blank is null) return false;
+        _selectedTemplateProviderId = blank.Template.ProviderId;
+        _selectedTemplateId = blank.Template.TemplateId;
+        return true;
+    }
+
+    private bool IsResolvedDefaultParent(string parent)
+    {
+        if (_resolvedDefaultParent is not { Length: > 0 } fallback) return false;
+        try
+        {
+            return string.Equals(Path.GetFullPath(parent), Path.GetFullPath(fallback),
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+        }
+        catch { return false; }
+    }
+
     /// <summary>Recomputes the canonical final child folder from the entered name and chosen
     /// parent. A changed identity invalidates the current file review exactly like the legacy
     /// folder editor did; nothing is created on disk until Check and create runs.</summary>
@@ -1078,7 +1152,10 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
             if (!string.Equals(Path.GetFullPath(full), Path.GetFullPath(Path.Combine(enteredParent, _templateProjectName)),
                 OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
                 return (false, "The project name and destination no longer match the reviewed target. Review the current setup again.");
-            if (!Directory.Exists(parent)) return (false, "The destination location does not exist. Choose an existing folder.");
+            if (!Directory.Exists(parent) && !IsResolvedDefaultParent(parent))
+                return (false, "The destination location does not exist. Choose an existing folder.");
+            // The Files-workspace default parent (Projects) is created by Check and
+            // create itself when missing; the Files preflight revalidates containment.
             if (File.Exists(full))
                 return (false, "That location already contains a file called \u201c" + _templateProjectName + "\u201d. Choose another name or destination.");
             if (Directory.Exists(full) && Directory.EnumerateFileSystemEntries(full).Any())

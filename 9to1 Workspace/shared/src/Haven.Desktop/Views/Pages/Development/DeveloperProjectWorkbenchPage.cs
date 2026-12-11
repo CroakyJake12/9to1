@@ -224,6 +224,8 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             _work.DemandAdmission();
             Content = _host;
             _work.DemandAdmission();
+            AddHandler(KeyDownEvent, OnWorkbenchKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
+            _work.DemandAdmission();
             return true;
         });
     }
@@ -298,6 +300,8 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             AutomationProperties.SetName(this, "Development project source and commands");
             _work.DemandAdmission();
             Content = _host;
+            _work.DemandAdmission();
+            AddHandler(KeyDownEvent, OnWorkbenchKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
             _work.DemandAdmission();
             return true;
         });
@@ -395,6 +399,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                 try { await original.AwaitAsync(show).ConfigureAwait(false); }
                 catch (Exception error) { original.Capture(show, error); }
             else original.Retain(new InvalidOperationException("The original Dev host Show was not acquired."));
+            await ShowSharedAiBarAsync(original, generation, scope.Token).ConfigureAwait(false);
             original.ThrowRetained();
         });
     }
@@ -411,6 +416,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
             // Preserve source/outcome evidence in its actual owner; a withdrawn binding cannot disclose it.
             if (!_active || _work.IsRetiring) { value = null; return false; }
             if (TryGetWorkbenchLayoutValue(path, out value)) return true;
+            if (TryGetSharedAiBarValue(path, out value)) return true;
             if (TryGetOperationLiveTestTargetValue(path, out value)) return true;
             if (TryGetManualRecoveryConflictValue(path, out value)) return true;
             if (TryGetSavedSourceConflictValue(path, out value)) return true;
@@ -615,6 +621,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
         {
             if (!_active || _work.IsRetiring) return false;
             if (IsCuiLiveReloadCommand(command)) return true;
+            if (command is "dev.ai-bar.floating" or "dev.ai-bar.sidebar" or "dev.ai-bar.hidden") return _aiBarState is not null;
             if (command == "dev.layout.split-visual") return HasCuiDesignerSource();
             if (command == "dev.preview.open-components-full")
                 return NeedsFullVisualForComponents && HasCuiDesignerSource();
@@ -781,6 +788,8 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
 
     public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
     {
+        if (command is "dev.ai-bar.floating" or "dev.ai-bar.sidebar" or "dev.ai-bar.hidden")
+            return DispatchAiBarPlacementAsync(command, cancellationToken);
         if (IsLargeSourceCommand(command)) return DispatchLargeSourceAsync(command, cancellationToken);
         if (IsWorkbenchLayoutCommand(command)) return DispatchWorkbenchLayoutWithDefaultCuiSelectionAsync(command, cancellationToken);
         if (IsCuiLiveReloadCommand(command)) return DispatchCuiLiveReloadMode(command, cancellationToken);
@@ -928,7 +937,7 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
                 return DispatchProjectFolderAsync(projectFolder, command, generation);
             if (command is "dev.close-source-tab" or "dev.toggle-source-tab-pin")
                 return DispatchTabPresentationAsync(command, requestedTab, generation);
-            if (_manual && command == "dev.open-source" && _queueHavenSourceDocument is not null &&
+            if (command == "dev.open-source" && _queueHavenSourceDocument is not null &&
                 !StringComparer.Ordinal.Equals(_havenSourceDocumentPath, path))
                 return DispatchHavenSourceDocumentAsync(path, generation, cancellationToken);
             if (_manual)
@@ -1895,9 +1904,14 @@ public sealed partial class DeveloperProjectWorkbenchPage : UserControl, IActiva
         if (_hostClose is not null)
             try { await _hostClose.ConfigureAwait(false); }
             catch (Exception error) { foreach (var cause in _hostClose.Exception?.InnerExceptions ?? new[] { error }.AsEnumerable()) if (!errors.Any(value => ReferenceEquals(value, cause))) errors.Add(cause); }
+        try { _aiBarBridge?.Dispose(); _aiBarBridge = null; } catch (Exception error) { errors.Add(error); }
+        try { _aiBarClose ??= _aiBarHost?.CloseOriginalAsync(); } catch (Exception error) { errors.Add(error); }
+        if (_aiBarClose is not null)
+            try { await _aiBarClose.ConfigureAwait(false); }
+            catch (Exception error) { foreach (var cause in _aiBarClose.Exception?.InnerExceptions ?? new[] { error }.AsEnumerable()) if (!errors.Any(value => ReferenceEquals(value, cause))) errors.Add(cause); }
         if (errors.Count != 0) throw new AggregateException("Dev presentation originals did not drain cleanly.", errors);
         _detachOriginalDispatcher = InvokeOriginalSource(() => Dispatcher.UIThread.InvokeAsync(() =>
-            InvokeOriginalSource(() => { if (ReferenceEquals(Content, _host)) Content = null; return true; })).GetTask());
+            InvokeOriginalSource(() => { if (ReferenceEquals(Content, _host) || ReferenceEquals(Content, _aiBarWrapper)) Content = null; return true; })).GetTask());
         try { await _detachOriginalDispatcher.ConfigureAwait(false); }
         catch when (_detachOriginalDispatcher.IsFaulted) { throw _detachOriginalDispatcher.Exception!; }
     }

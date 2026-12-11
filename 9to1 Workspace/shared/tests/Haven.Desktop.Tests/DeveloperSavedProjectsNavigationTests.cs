@@ -481,6 +481,56 @@ public sealed partial class CanonicalCompatibleTaskContextCompositionTests
         finally { await page.CloseAndDrainAsync(); }
     });
 
+    // Clean-profile journey (Specification s5.B.a.ii.1): the destination begins at
+    // the Files workspace Projects folder and the Empty workspace starter is the
+    // selected radio choice, so entering only a name and choosing Check and create
+    // derives, creates and opens the child with no manual folder setup.
+    [AvaloniaFact]
+    public Task Clean_profile_name_only_check_and_create_uses_default_projects_parent_and_starter() => Run(async rig =>
+    {
+        var token = TestContext.Current.CancellationToken;
+        var landing = BuildLanding(rig); var store = new NavigationMetadataStore([]);
+        var provider = new NavigationTemplateProvider("9to1.starters", new("blank", "Empty workspace", "folder",
+            ["CUI"], [], [], ["Build"], [], "9to1.starters", true));
+        using var connection = CancellationTokenSource.CreateLinkedTokenSource(token);
+        using var windowLifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var reference = new DeveloperProjectReference(Guid.NewGuid(), 1, Guid.NewGuid(), 1, Guid.NewGuid());
+        var defaultParent = Path.Combine(rig.Root, "Projects");
+        Assert.False(Directory.Exists(defaultParent), "The Projects parent must start absent on a clean profile.");
+        var createCalls = 0; var openCalls = 0; string? registeredPath = null;
+        var page = new DeveloperSavedProjectsPage(landing.Catalog, landing.Spaces, ReadyReadiness.Instance, () => { },
+            _ => Task.CompletedTask, (_, _) => Task.CompletedTask,
+            store, _ => Task.CompletedTask, connection.Token, windowLifetime.Token, _ => { },
+            templateCatalog: new([provider]), templateMaterializer: new([provider]),
+            registerTemplateProject: (path, _, _) =>
+            {
+                createCalls++; registeredPath = path;
+                Assert.True(Directory.Exists(path), "Check and create must materialise the named child inside the default parent.");
+                return Task.FromResult(reference);
+            },
+            openTemplateProject: (_, _) => { openCalls++; return Task.CompletedTask; },
+            defaultDestinationParent: _ => Task.FromResult<string?>(defaultParent));
+        var window = new Window { Width = 1440, Height = 900, Content = page };
+        try
+        {
+            window.Show(); await page.ActivateAsync(token); StartLayout(window);
+            await PressStartButtonAsync(page, window, "dev-heading-new", "StartIsNew", token);
+            Assert.True(page.TryGetValue("TemplateDestinationParent", out var seededParent));
+            Assert.Equal(defaultParent, Assert.IsType<string>(seededParent));
+            Assert.True(page.TryGetValue("SelectedTemplate", out var selected));
+            Assert.Contains("Empty workspace", Assert.IsType<string>(selected));
+            Assert.True(page.TrySetValue("TemplateProjectName", "Clean profile project"));
+            Assert.True(page.TryGetValue("ManualFolderPath", out var derived));
+            Assert.Equal(Path.Combine(defaultParent, "Clean profile project"), derived);
+            Assert.True(page.TryGetValue("CanCheckAndCreate", out var armed));
+            Assert.True(Assert.IsType<bool>(armed));
+            await page.DispatchAsync("dev.templates.check-and-create", null, token);
+            Assert.Equal(1, createCalls); Assert.Equal(1, openCalls);
+            Assert.Equal(Path.Combine(defaultParent, "Clean profile project"), registeredPath);
+        }
+        finally { await page.CloseAndDrainAsync(); }
+    });
+
     // Component regression: exercise the real landing action and its filesystem
     // effects, with a controlled setup/presentation callback. Native first-use
     // picker, Home approval and workbench acceptance remain separate live gates.

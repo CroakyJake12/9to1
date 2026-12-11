@@ -79,7 +79,9 @@ public sealed partial class CanonicalCompatibleTaskContextCompositionTests
                 Assert.Equal((Guid.Empty, Guid.Empty, Guid.Empty), page.OriginalReadinessContext);
                 Assert.Null(page.OriginalDeveloperObservation); Assert.Null(page.OriginalSourcePass);
                 Assert.True(page.TryGetValue("ProjectSummary", out var summary));
-                Assert.Contains(reference.ProjectId.ToString("D"), Assert.IsType<string>(summary));
+                // The repository-bound fixture project reports its Git binding
+                // (the summary surface is the Git status, not an identity dump).
+                Assert.Equal("Git connected", Assert.IsType<string>(summary));
                 Assert.True(session.IsPublicationCurrent);
             }
             finally { await session.CloseAndDrainAsync(); }
@@ -244,6 +246,27 @@ public sealed partial class CanonicalCompatibleTaskContextCompositionTests
         }, includeOriginalManualOwners: true);
     }
 
+    [Fact]
+    public void Build_task_document_address_round_trips_the_exact_document_and_repository()
+    {
+        var reference = new DeveloperProjectReference(Guid.NewGuid(), 3, Guid.NewGuid(), 2, Guid.NewGuid(), "repository:α");
+        var taskId = Guid.NewGuid(); var executionId = Guid.NewGuid(); var contextId = Guid.NewGuid();
+        var address = BuildBrowseAppContentAddress.ForTaskDocument(reference, taskId, executionId, contextId, "UI/Main.cui");
+        var parsed = BuildBrowseAppContentAddress.Parse(address);
+        Assert.Equal(reference, parsed.ProjectReference);
+        Assert.Equal(taskId, parsed.TaskId);
+        Assert.Equal(executionId, parsed.ExecutionId);
+        Assert.Equal(contextId, parsed.ContextId);
+        Assert.Equal("UI/Main.cui", parsed.DocumentPath);
+        Assert.False(parsed.IsManualProject);
+        // The plain Task address remains document-free and distinct.
+        var plain = BuildBrowseAppContentAddress.Parse(BuildBrowseAppContentAddress.For(reference, taskId, executionId, contextId));
+        Assert.Null(plain.DocumentPath);
+        Assert.NotEqual(address, BuildBrowseAppContentAddress.For(reference, taskId, executionId, contextId));
+        Assert.Throws<FormatException>(() => BuildBrowseAppContentAddress.ForTaskDocument(reference, taskId, executionId, contextId, "../outside.cui"));
+        Assert.Throws<FormatException>(() => BuildBrowseAppContentAddress.ForTaskDocument(reference, Guid.Empty, executionId, contextId, "UI/Main.cui"));
+    }
+
     [AvaloniaTheory]
     [InlineData("revision")]
     [InlineData("root")]
@@ -311,7 +334,10 @@ public sealed partial class CanonicalCompatibleTaskContextCompositionTests
     {
         Dispatcher.UIThread.VerifyAccess();
         var method = typeof(BuildBrowseAppContentSession).GetMethod("OpenExistingManualProjectCoreAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        return (Task)method.Invoke(session, [reference, token, null])!;
+        // The core now also takes the template materialization, document path and
+        // restored-explorer state (all absent for a plain manual open); reflection
+        // invocation must supply every parameter explicitly.
+        return (Task)method.Invoke(session, [reference, token, null, null, false])!;
     }
 
     private static async Task WaitForAddressGateAsync(Task entered, Task original, CancellationToken token)
