@@ -249,6 +249,29 @@ public sealed class GamesSceneViewportTests
     }
 
     [AvaloniaFact]
+    public void Move_gizmo_handle_keeps_selection_for_a_point_node()
+    {
+        // A marker node has no mesh bounds, so its gizmo handles sit outside
+        // the hit-test bounds: pressing a handle must not clear the
+        // selection before the gizmo drag starts.
+        using var host = new Mounted(Node("Mark", Vector3.Zero) with
+        { Is2D = true, Primitive = GamesPrimitiveKind.Marker, MeshSize = null });
+        host.Viewport.Tool = GamesSceneTool.Move;
+        host.Viewport.SelectNode("Mark");
+        var proposed = new List<GamesViewportTransformEventArgs>();
+        host.Viewport.TransformProposed += (_, e) => proposed.Add(e);
+        var origin = host.WindowPoint("Mark");
+        var handle = origin + new Vector(44, 0);
+        host.Window.MouseMove(handle); host.Window.MouseDown(handle, MouseButton.Left);
+        Assert.Equal("Mark", host.Viewport.SelectedPath);
+        host.Window.MouseMove(handle + new Vector(40, 0));
+        host.Window.MouseUp(handle + new Vector(40, 0), MouseButton.Left);
+        var edit = Assert.Single(proposed);
+        Assert.True(edit.Position.X > 0.05f, $"X handle should move +X, got {edit.Position}");
+        Assert.Equal(0f, edit.Position.Y, 3);
+    }
+
+    [AvaloniaFact]
     public void Rotate_ring_quarter_turn_rotates_the_2d_entity()
     {
         using var host = new Mounted(Node("Box", Vector3.Zero) with { Is2D = true });

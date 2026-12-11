@@ -452,6 +452,12 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
         private readonly Process _process;
         private readonly nint _host;
         private nint _display, _pidAtom, _child;
+        private bool _editorKeysGrabbed;
+        // Keep the delegate rooted for the connection's lifetime; Xlib calls
+        // it for asynchronous errors (e.g. another client already grabbed a
+        // shortcut), which must not kill the host process.
+        private readonly XErrorHandler _errorHandler = (_, _) => 0;
+        private delegate int XErrorHandler(nint display, nint errorEvent);
         public bool IsAttached => _child != 0 && _display != 0;
         public bool IsProcessAlive
         {
@@ -472,6 +478,7 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
                 DemandProcess();
                 _display = XOpenDisplay(0);
                 if (_display == 0) throw new InvalidOperationException("The native X11 connection could not be opened.");
+                XSetErrorHandler(_errorHandler);
                 _pidAtom = XInternAtom(_display, "_NET_WM_PID", false);
                 if (_pidAtom == 0) throw new InvalidOperationException("The native process identity property is unavailable.");
             }
@@ -510,6 +517,7 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
                     if (Parent(window) != _host || Pid(window) != _identity.ProcessId)
                         throw new InvalidOperationException("The owned game window did not attach to the requested native viewport.");
                     _child = window;
+                    GrabEditorKeys();
                     Resize(width, height);
                     return true;
                 }
@@ -531,6 +539,38 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
             if (XGetGeometry(_display, _child, out _, out _, out _, out var actualWidth, out var actualHeight, out _, out _) == 0
                 || actualWidth != (uint)width || actualHeight != (uint)height)
                 throw new InvalidOperationException("The embedded game did not resize with its native viewport.");
+        }
+
+        /// <summary>Passively grab the editor shortcuts (F5 play/pause, F6
+        /// restart, Escape exit preview) on the host window so they reach
+        /// the Games page even while the embedded game child holds keyboard
+        /// focus. The grab is scoped to this attachment's lifetime; gameplay
+        /// keys are untouched. Grab failures (another client owns the key)
+        /// are swallowed via the connection error handler.</summary>
+        private void GrabEditorKeys()
+        {
+            if (_editorKeysGrabbed || _display == 0 || _host == 0) return;
+            foreach (var keysym in new nint[] { 0xFFC2, 0xFFC3, 0xFF1B })
+            {
+                var keycode = XKeysymToKeycode(_display, keysym);
+                if (keycode == 0) continue;
+                XGrabKey(_display, keycode, 32768 /* AnyModifier */, _host, true, 0, 0);
+            }
+            XSync(_display, false);
+            _editorKeysGrabbed = true;
+        }
+
+        private void UngrabEditorKeys()
+        {
+            if (!_editorKeysGrabbed || _display == 0) return;
+            foreach (var keysym in new nint[] { 0xFFC2, 0xFFC3, 0xFF1B })
+            {
+                var keycode = XKeysymToKeycode(_display, keysym);
+                if (keycode == 0) continue;
+                XUngrabKey(_display, keycode, 32768 /* AnyModifier */, _host);
+            }
+            XSync(_display, false);
+            _editorKeysGrabbed = false;
         }
 
         internal void Focus()
@@ -583,6 +623,8 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
         }
         public void Dispose()
         {
+            try { UngrabEditorKeys(); }
+            catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException) { }
             if (_display != 0) { XCloseDisplay(_display); _display = 0; }
             _child = 0;
             _process.Dispose();
@@ -605,6 +647,11 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
         [DllImport("libX11.so.6")] private static extern int XSetInputFocus(nint display, nint window, int revertTo, nint time);
         [DllImport("libX11.so.6")] private static extern int XSync(nint display, bool discard);
         [DllImport("libX11.so.6")] private static extern int XFlush(nint display);
+        [DllImport("libX11.so.6")] private static extern nint XSetErrorHandler(XErrorHandler handler);
+        [DllImport("libX11.so.6")] private static extern int XKeysymToKeycode(nint display, nint keysym);
+        [DllImport("libX11.so.6")] private static extern int XGrabKey(nint display, int keycode, uint modifiers, nint grabWindow,
+            bool ownerEvents, int pointerMode, int keyboardMode);
+        [DllImport("libX11.so.6")] private static extern int XUngrabKey(nint display, int keycode, uint modifiers, nint grabWindow);
         [DllImport("libX11.so.6")] private static extern int XFree(nint data);
     }
 }

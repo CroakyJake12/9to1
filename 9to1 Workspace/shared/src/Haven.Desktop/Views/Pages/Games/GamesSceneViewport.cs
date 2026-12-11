@@ -872,7 +872,17 @@ internal sealed class GamesSceneViewport : Control
                 { _resizeCorner = hit; _dragNode = existing; _drag = DragKind.ResizeHud; }
             }
             _selectionBeforeDrag = SelectedPath;
-            if (_drag != DragKind.ResizeHud) SelectNode(HitTestNode(point));
+            // Gizmo handles sit outside the node bounds: test them against
+            // the pre-press selection first, or the re-selection below would
+            // clear the selection (empty-space click) before the gizmo drag
+            // could start.
+            var preSelected = _nodes.FirstOrDefault(candidate => candidate.NodePath == SelectedPath);
+            var gizmoHit = _drag != DragKind.ResizeHud && preSelected is not null
+                && preSelected.CanTransform && Tool is GamesSceneTool.Move or GamesSceneTool.Rotate or GamesSceneTool.Scale
+                && !(Tool is GamesSceneTool.Rotate or GamesSceneTool.Scale
+                    && (preSelected.HudBounds is not null || !preSelected.CanRotateScale))
+                && TryHitGizmo(point, preSelected);
+            if (_drag != DragKind.ResizeHud && !gizmoHit) SelectNode(HitTestNode(point));
             var selected = _nodes.FirstOrDefault(n => n.NodePath == SelectedPath);
             if (_drag != DragKind.ResizeHud && Tool != GamesSceneTool.Select && selected is not null)
             {
@@ -886,7 +896,7 @@ internal sealed class GamesSceneViewport : Control
                     // Gizmo handles win over the drag-on-body gesture
                     // (Games V3.1 §5): axis/ring/handle hits start a gizmo
                     // drag, everything else keeps the body gesture.
-                    TryHitGizmo(point, selected);
+                    if (!gizmoHit) TryHitGizmo(point, selected);
                     _dragNode = selected;
                     _drag = DragKind.Transform;
                     _dragMoveConstraint = CanConstrainMove(selected.NodePath) ? MoveConstraint : MoveSpace.View;
