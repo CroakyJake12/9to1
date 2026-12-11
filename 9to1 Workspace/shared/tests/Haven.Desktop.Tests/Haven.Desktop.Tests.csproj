@@ -73,7 +73,7 @@
     <Compile Include="TaskObservationAuthorizationTests.cs" />
     <Compile Include="UserPreferencesServiceTaskScopeTests.cs" />
     <Compile Include="HavenUiAppearanceTests.cs;HavenStartupExperiencePolicyTests.cs" />
-    <Compile Include="StrataLoopbackProviderSettingsTests.cs" />
+    <Compile Include="StrataLoopbackProviderSettingsTests.cs;OpenCodeGoProviderSettingsTests.cs" />
     <Compile Include="HomeLibraryDestinationTests.cs;DeveloperManualDraftRecoveryTests.cs;DeveloperTaskDraftRecoveryContractTests.cs" />
     <Compile Include="NativeThemeCreatorTests.cs" />
     <Compile Include="NativeInterfaceScalePreferenceTests.cs" />

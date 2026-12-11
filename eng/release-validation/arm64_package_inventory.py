@@ -88,7 +88,8 @@ def _check_elf_artifact(
     rel_paths = [str(p.relative_to(root)) for p in matches]
     machines = [read_elf_machine(p) for p in matches]
     valid = [m for m in machines if m is not None and m[0] == expected_machine]
-    if valid:
+    foreign = [m for m in machines if m is not None and m[0] != expected_machine]
+    if valid and not foreign:
         return ArtifactCheck(
             name=name,
             category=category,
@@ -328,7 +329,8 @@ def audit_package(package_dir: Path, target_rid: str = "linux-arm64") -> Dict[st
         and any(c.name == "home-root-launcher" and c.status != "ok" for c in checks)
         and any(c.name == "libcakeos_canvas_rnote_poc.so" and c.status != "ok" for c in checks)
     )
-    release_accepted = len(required_failures) == 0
+    foreign_elf_present = len(elf_summary["foreign"]) > 0
+    release_accepted = len(required_failures) == 0 and not foreign_elf_present
 
     return {
         "schema": "9to1.platform-package-inventory/v1",
@@ -340,13 +342,18 @@ def audit_package(package_dir: Path, target_rid: str = "linux-arm64") -> Dict[st
         "foreignElfCount": len(elf_summary["foreign"]),
         "foreignElfs": elf_summary["foreign"],
         "plainDesktopPublishDetected": plain_desktop_publish,
+        "foreignElfPresent": foreign_elf_present,
         "releaseAccepted": release_accepted,
         "verdict": "RELEASE_ACCEPTED"
         if release_accepted
         else (
             "REJECTED_PLAIN_DESKTOP_PUBLISH_MISSING_PLATFORM_AND_DONOR_ARTIFACTS"
             if plain_desktop_publish
-            else "REJECTED_MISSING_OR_WRONG_ARCH_ARTIFACTS"
+            else (
+                "REJECTED_FOREIGN_ARCHITECTURE_ELFS_PRESENT"
+                if foreign_elf_present
+                else "REJECTED_MISSING_OR_WRONG_ARCH_ARTIFACTS"
+            )
         ),
         "requiredFailureCount": len(required_failures),
         "checks": [asdict(c) for c in checks],

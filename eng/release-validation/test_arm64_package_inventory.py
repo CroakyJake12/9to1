@@ -87,5 +87,52 @@ class Arm64PackageInventoryTests(unittest.TestCase):
             self.assertEqual(report["foreignElfCount"], 0)
 
 
+    def test_mixed_arch_copies_of_required_artifact_are_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for core in [
+                "Haven",
+                "home-root-launcher",
+                "libSkiaSharp.so",
+                "libHarfBuzzSharp.so",
+                "libe_sqlite3.so",
+                "libonnxruntime.so",
+                "engines/godot/godot-arm64",
+            ]:
+                write_fake_elf(root / core, 183)
+            # Correct copy present, but a foreign copy of the same required
+            # artifact is also bundled: the check must not pass on "any match".
+            write_fake_elf(root / "libcakeos_canvas_rnote_poc.so", 183)
+            write_fake_elf(root / "vendor/libcakeos_canvas_rnote_poc.so", 62)
+
+            report = inv.audit_package(root, "linux-arm64")
+            self.assertFalse(report["releaseAccepted"])
+            self.assertTrue(report["foreignElfPresent"])
+            by_name = {c["name"]: c for c in report["checks"]}
+            self.assertEqual(by_name["libcakeos_canvas_rnote_poc.so"]["status"], "wrong_architecture")
+
+    def test_stray_foreign_elf_rejects_otherwise_complete_package(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for core in [
+                "Haven",
+                "home-root-launcher",
+                "libSkiaSharp.so",
+                "libHarfBuzzSharp.so",
+                "libe_sqlite3.so",
+                "libonnxruntime.so",
+                "libcakeos_canvas_rnote_poc.so",
+                "engines/godot/godot-arm64",
+            ]:
+                write_fake_elf(root / core, 183)
+            write_fake_elf(root / "tools/x86-helper", 62)
+
+            report = inv.audit_package(root, "linux-arm64")
+            self.assertFalse(report["releaseAccepted"])
+            self.assertEqual(report["verdict"], "REJECTED_FOREIGN_ARCHITECTURE_ELFS_PRESENT")
+            self.assertEqual(report["requiredFailureCount"], 0)
+            self.assertEqual(report["foreignElfCount"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()
