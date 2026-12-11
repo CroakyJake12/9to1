@@ -1096,6 +1096,7 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
         }
 
         var repairMessages = new List<DeveloperChatMessage>();
+        var completionBudget = WorkerCompletionTokens;
         DeveloperCompletionResult completion;
         for (var attempt = 1; ; attempt++)
         {
@@ -1106,13 +1107,29 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
                     new DeveloperCompletionRequest(
                         ModelId: workerModelId,
                         Messages: messages.Concat(repairMessages).ToArray(),
-                        MaxTokens: WorkerCompletionTokens,
+                        MaxTokens: completionBudget,
                         Temperature: 0.1,
                         EnableReasoning: current.EnableReasoning,
                         RequireJsonObject: !current.EnableReasoning,
                         Objective: $"9to1 Build {task.TaskId} turn {task.TurnCount + 1}"),
                     cancellationToken).ConfigureAwait(false);
                 break;
+            }
+            catch (Exception ex) when (attempt < 3 && IsLengthFailure(ex))
+            {
+                // Truncated worker reply: partial output is retained unapplied in
+                // its model-output-incomplete receipt. Retry bounded with a
+                // shorter-reply nudge and a doubled budget that still fits the
+                // measured context window, instead of failing the whole mission.
+                var headroom = GetContextBudget(worker) - promptTokens;
+                completionBudget = Math.Min(
+                    Math.Max(completionBudget, Math.Min(completionBudget * 2, 32_768)),
+                    Math.Max(completionBudget, headroom));
+                repairMessages.Add(new DeveloperChatMessage("user",
+                    "Your previous reply was truncated at the output limit and was NOT applied. Return ONE complete JSON object, much shorter: split large content across turns (create_file with at most ~150 lines, then edit_file to extend). Do not repeat the truncated payload."));
+                RecordEvent("model_length_retry",
+                    $"Attempt {attempt} truncated ({ex.Message}); retrying with shorter-reply nudge and completion budget {completionBudget}.",
+                    task.TaskId, workerModelId);
             }
             catch (Exception ex) when (attempt < 3 && IsStructuredOutputFailure(ex))
             {
@@ -2013,6 +2030,21 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
     {
         if (mission.ActiveTask?.NoProgressReview is { CompletedAt: null })
             throw new InvalidOperationException("The retained no-progress advisory is pending or interrupted. Inspect it before restarting; no review or worker effect will be replayed automatically.");
+    }
+
+    private static bool IsLengthFailure(Exception ex)
+    {
+        // StreamModelAsync rejects any non-stop finish reason with this exact
+        // message and retains the partial output unapplied. A worker reply cut
+        // off at the completion budget ('length') is recoverable in-turn: the
+        // partial JSON was never dispatched, so a bounded retry with a shorter
+        // reply (and a larger, context-fitting budget) cannot apply stale effects.
+        for (var e = ex; e is not null; e = e.InnerException)
+        {
+            if (e.Message.Contains("ended with 'length'", StringComparison.Ordinal))
+                return true;
+        }
+        return false;
     }
 
     private static bool IsStructuredOutputFailure(Exception ex)
