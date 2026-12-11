@@ -38,7 +38,7 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
         - {"op":"create_file","path":"relative/NewFile.cs","content":"full file content"}
         - {"op":"git_diff"}
         - {"op":"run_build","project":"relative/App.csproj"}
-        - {"op":"run_tests","project":"relative/App.csproj","test_project":"relative/App.Tests.csproj","filter":""}
+        - {"op":"run_tests","project":"relative/App.csproj","test_project":"relative/App.Tests.csproj","test_filter":"focused test filter","filter":"alias of test_filter"}
         - {"op":"programme_list","module":"Q21"}
         - {"op":"programme_read","id":"IX-BUILD-001"}
         - {"op":"delegate","objective":"concise question or review request for the supervisor agent"}
@@ -46,6 +46,7 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
         - {"op":"compact","reason":"milestone boundary"}
         - {"op":"complete_task","summary":"concrete summary of verified changes and tests","build_project":"...","test_project":"...","test_filter":""}
         - {"op":"defer_task","reason":"exact source-grounded blocker"}
+        Test filter field: use "test_filter" on run_tests and complete_task; "filter" is accepted as an alias on both operations. Prefer "test_filter".
         Optional field on any operation: "memory":{"finding":"grounded fact","next":"next step","references":["file or record ID"]}
         Rules:
         1. Inspect actual source files before editing; never guess file contents or repeat identical read operations.
@@ -1277,7 +1278,7 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
                     var testProj = op == "run_tests"
                         ? action["test_project"]?.ToString() ?? task.TestProject ?? buildProj
                         : null;
-                    var filter = action["filter"]?.ToString() ?? task.TestFilter;
+                    var filter = action["filter"]?.ToString() ?? action["test_filter"]?.ToString() ?? task.TestFilter;
                     var report = await RunVerificationForTaskAsync(task, buildProj, testProj, filter, cancellationToken,
                         allowBuildOnly: op == "run_build").ConfigureAwait(false);
                     receipt = FormatVerificationReceipt(report);
@@ -1318,11 +1319,15 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
                 }
                 case "recall":
                 {
+                    var transcript = _store.ReadTranscript(current.MissionId);
+                    var recalledRecall = false;
                     if (action["index"] is not null)
                     {
                         var idx = TryGetInt(action["index"], 0);
                         var off = TryGetInt(action["offset"], 0);
                         var len = TryGetInt(action["length"], 4000);
+                        recalledRecall = idx >= 0 && idx < transcript.Count
+                            && string.Equals(transcript[idx].Operation, "recall", StringComparison.Ordinal);
                         receipt = _context.RecallByIndex(current.MissionId, idx, off, len);
                     }
                     else
@@ -1330,8 +1335,36 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
                         var q = action["query"]?.ToString() ?? throw new ArgumentException("recall requires 'index' or 'query'.");
                         var off = TryGetInt(action["offset"], 0);
                         receipt = _context.RecallByQuery(current.MissionId, q, off);
+                        // Query hits include user receipts (operation null); bound only
+                        // when a hit was itself a recall and no non-recall assistant
+                        // turn was among the hits.
+                        if (JsonNode.Parse(receipt) is JsonObject recallJson
+                            && recallJson["matches"] is JsonArray matches && matches.Count > 0)
+                        {
+                            // Exclude this turn's own assistant message: it always
+                            // matches its own query and must not self-classify.
+                            var matchObjs = matches.OfType<JsonObject>()
+                                .Where(m => !(int.TryParse(m["index"]?.ToString(), out var mi) && mi == assistantMsg.Index))
+                                .ToArray();
+                            recalledRecall = matchObjs.Any(m => string.Equals(m["operation"]?.ToString(), "recall", StringComparison.Ordinal))
+                                && !matchObjs.Any(m => string.Equals(m["role"]?.ToString(), "assistant", StringComparison.Ordinal)
+                                    && !string.Equals(m["operation"]?.ToString(), "recall", StringComparison.Ordinal));
+                        }
                     }
-                    freshRead = true;
+                    // mission6 loop: recalling earlier recall receipts must not reset
+                    // IdleTurns forever. At most 2 consecutive recall turns (including
+                    // this one) count as fresh evidence; a recall of a recall never does.
+                    var consecutiveRecalls = 0;
+                    for (var i = transcript.Count - 1; i >= 0; i--)
+                    {
+                        if (!string.Equals(transcript[i].Role, "assistant", StringComparison.Ordinal)) continue;
+                        if (string.Equals(transcript[i].Operation, "recall", StringComparison.Ordinal)) consecutiveRecalls++;
+                        else break;
+                    }
+                    const int maxFreshConsecutiveRecalls = 2;
+                    freshRead = !recalledRecall && consecutiveRecalls <= maxFreshConsecutiveRecalls;
+                    if (!freshRead)
+                        receipt += "\n\n[Recall bound: recalling earlier recall receipts, or more than 2 consecutive recall turns, does not count as fresh progress and cannot reset the idle limit. Make a concrete edit/test action now, or call complete_task/defer_task.]";
                     break;
                 }
                 case "compact":
@@ -1354,7 +1387,7 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
                     var summary = action["summary"]?.ToString() ?? "Completed implementation and tests.";
                     var buildProj = action["build_project"]?.ToString() ?? task.BuildProject;
                     var testProj = action["test_project"]?.ToString() ?? task.TestProject;
-                    var filter = action["test_filter"]?.ToString() ?? task.TestFilter;
+                    var filter = action["test_filter"]?.ToString() ?? action["filter"]?.ToString() ?? task.TestFilter;
                     var (completed, feedback, progressed) = await HandleCompleteTaskAsync(task, workerModelId, summary, buildProj, testProj, filter, cancellationToken).ConfigureAwait(false);
                     if (completed)
                         return true;
@@ -1984,10 +2017,19 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
 
     private static bool IsStructuredOutputFailure(Exception ex)
     {
-        var text = ex.Message;
-        return text.Contains("structured_output_failed", StringComparison.OrdinalIgnoreCase)
-            || text.Contains("Bad Gateway", StringComparison.OrdinalIgnoreCase)
-            || (ex is System.Net.Http.HttpRequestException && text.Contains("502", StringComparison.Ordinal));
+        // Walk wrappers: a 502 can surface directly from the gateway's HTTP
+        // rejection or wrapped inside a transport IOException.
+        for (var e = ex; e is not null; e = e.InnerException)
+        {
+            if (e is HttpRequestException { StatusCode: HttpStatusCode.BadGateway })
+                return true;
+            var text = e.Message;
+            if (text.Contains("structured_output_failed", StringComparison.OrdinalIgnoreCase)
+                || text.Contains("Bad Gateway", StringComparison.OrdinalIgnoreCase)
+                || (e is HttpRequestException && text.Contains("502", StringComparison.Ordinal)))
+                return true;
+        }
+        return false;
     }
 
     private async Task<DeveloperCompletionResult> StreamModelAsync(
@@ -2152,10 +2194,14 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
         }
     }
 
+    // A BadGateway here is the gateway's explicit HTTP rejection (DemandSuccessAsync
+    // throws before any run ID or chunk exists), so no owned run needs stopping and
+    // the structured-output retry may redispatch. Ambiguous no-status failures stay
+    // unconfirmed and fail closed.
     private static bool WasCompletionRequestRejected(Exception error) =>
         error is HttpRequestException { StatusCode: HttpStatusCode.BadRequest or HttpStatusCode.Unauthorized
             or HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.RequestEntityTooLarge
-            or HttpStatusCode.UnprocessableEntity or HttpStatusCode.TooManyRequests };
+            or HttpStatusCode.UnprocessableEntity or HttpStatusCode.TooManyRequests or HttpStatusCode.BadGateway };
 
     private async Task ConfirmOwnedRunStopAsync(string runId, CancellationToken cancellationToken)
     {

@@ -462,6 +462,135 @@ public sealed class DeveloperMissionReliabilityTests
             Path.Combine(engine.CurrentMission!.ActiveTask!.WorktreePath!, "tests", "Acceptance.cs")));
     }
 
+    [Fact]
+    public async Task Structured_output_failure_recovers_on_retry_and_emits_event()
+    {
+        using var fixture = await MissionFixture.CreateAsync();
+        var gateway = new ScriptedGateway();
+        gateway.Responses.Enqueue((_, _, _, _) => Task.FromException<DeveloperCompletionResult>(
+            new HttpRequestException("Dulche returned 502: structured_output_failed", null, HttpStatusCode.BadGateway)));
+        gateway.Reply("""{"op":"git_diff"}""");
+        await using var engine = new DeveloperAutonomousMissionEngine(fixture.Options, gateway, fixture.Store);
+        var mission = await engine.InitializeOrResumeAsync();
+        await engine.RunSingleStepAsync(); // Admit.
+
+        await engine.RunSingleStepAsync();
+
+        Assert.Equal(2, gateway.Requests.Count);
+        Assert.Single(fixture.Store.ReadEvents(mission.MissionId), e => e.Kind == "structured_output_retry");
+        Assert.Equal(1, engine.CurrentMission!.ActiveTask!.TurnCount);
+        Assert.False(engine.CurrentMission.CompletionStopUnconfirmed);
+    }
+
+    [Fact]
+    public async Task Structured_output_failure_exhausts_after_three_attempts_cleanly()
+    {
+        using var fixture = await MissionFixture.CreateAsync();
+        var gateway = new ScriptedGateway();
+        for (var i = 0; i < 3; i++)
+        {
+            gateway.Responses.Enqueue((_, _, _, _) => Task.FromException<DeveloperCompletionResult>(
+                new HttpRequestException("Dulche returned 502: structured_output_failed", null, HttpStatusCode.BadGateway)));
+        }
+        await using var engine = new DeveloperAutonomousMissionEngine(fixture.Options, gateway, fixture.Store);
+        var mission = await engine.InitializeOrResumeAsync();
+        await engine.RunSingleStepAsync(); // Admit.
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => engine.RunSingleStepAsync());
+
+        Assert.Equal(3, gateway.Requests.Count);
+        Assert.Equal(2, fixture.Store.ReadEvents(mission.MissionId).Count(e => e.Kind == "structured_output_retry"));
+        Assert.Equal(0, engine.CurrentMission!.ActiveTask!.TurnCount);
+        Assert.False(engine.CurrentMission.CompletionStopUnconfirmed);
+
+        // Clean exhaustion leaves the mission dispatchable again.
+        gateway.Reply("""{"op":"git_diff"}""");
+        await engine.RunSingleStepAsync();
+        Assert.Equal(1, engine.CurrentMission.ActiveTask!.TurnCount);
+    }
+
+    [Fact]
+    public async Task Run_tests_honours_test_filter_and_filter_alias()
+    {
+        using var fixture = await MissionFixture.CreateAsync();
+        var gateway = new ScriptedGateway();
+        // Clean worktree: verification fails closed on the empty-diff guard before
+        // any nested build, but the report still records the resolved filter.
+        gateway.Reply("""{"op":"run_tests","project":"src/App.csproj","test_project":"tests/Acceptance.csproj","test_filter":"FocusedAcceptance"}""");
+        gateway.Reply("""{"op":"run_tests","project":"src/App.csproj","test_project":"tests/Acceptance.csproj","filter":"AliasAcceptance"}""");
+        await using var engine = new DeveloperAutonomousMissionEngine(fixture.Options, gateway, fixture.Store);
+        await engine.InitializeOrResumeAsync();
+        await engine.RunSingleStepAsync(); // Admit.
+
+        await engine.RunSingleStepAsync();
+        Assert.Equal("FocusedAcceptance", engine.CurrentMission!.ActiveTask!.Verification?.TestFilter);
+
+        await engine.RunSingleStepAsync();
+        Assert.Equal("AliasAcceptance", engine.CurrentMission.ActiveTask!.Verification?.TestFilter);
+    }
+
+    [Fact]
+    public async Task Complete_task_honours_filter_alias_for_reusable_verification()
+    {
+        using var fixture = await MissionFixture.CreateAsync();
+        var gateway = new ScriptedGateway();
+        gateway.Reply("""{"op":"complete_task","summary":"Verified change","build_project":"src/App.csproj","test_project":"tests/Acceptance.csproj","filter":"Focused"}""");
+        gateway.Responses.Enqueue((request, _, _, _) =>
+        {
+            var payload = JsonNode.Parse(request.Messages[^1].Content)!.AsObject();
+            var answer = $$"""{"approve":true,"sha256":"{{payload["binding_digest"]}}","reason":"Checked patch."}""";
+            return Task.FromResult(Completion(request, answer));
+        });
+        var seeded = await fixture.SeedVerifiedTaskAsync(gateway);
+        // Task-level filter is absent; only the action's "filter" alias can match
+        // the seeded verification's filter, so reuse must not re-run verification.
+        fixture.Store.SaveMission(seeded with { ActiveTask = seeded.ActiveTask! with { TestFilter = null } });
+
+        await using var engine = new DeveloperAutonomousMissionEngine(fixture.Options, gateway, fixture.Store);
+        await engine.InitializeOrResumeAsync(seeded.MissionId);
+        using var cancellation = new CancellationTokenSource();
+        var attempted = false;
+        engine.EventRecorded += recorded =>
+        {
+            if (recorded.Kind != "verification_started")
+                return;
+            attempted = true;
+            cancellation.Cancel();
+            cancellation.Token.ThrowIfCancellationRequested();
+        };
+
+        await engine.RunSingleStepAsync(cancellation.Token);
+
+        Assert.False(attempted);
+        Assert.True(engine.CurrentMission!.ActiveTask?.Review?.Approved is true);
+        Assert.Contains(gateway.Requests, request => request.ModelId == "reviewer");
+    }
+
+    [Fact]
+    public async Task Repeated_recall_turns_do_not_reset_idle_turns_indefinitely()
+    {
+        using var fixture = await MissionFixture.CreateAsync();
+        var gateway = new ScriptedGateway();
+        gateway.Reply("""{"op":"recall","query":"MISSION INITIALIZED"}""");
+        gateway.Reply("""{"op":"recall","query":"recall"}""");
+        gateway.Reply("""{"op":"recall","query":"MISSION"}""");
+        await using var engine = new DeveloperAutonomousMissionEngine(fixture.Options, gateway, fixture.Store);
+        var mission = await engine.InitializeOrResumeAsync();
+        await engine.RunSingleStepAsync(); // Admit.
+
+        await engine.RunSingleStepAsync(); // First recall of a non-recall message: fresh.
+        Assert.Equal(0, engine.CurrentMission!.ActiveTask!.IdleTurns);
+
+        await engine.RunSingleStepAsync(); // Recalling a recall receipt: not fresh.
+        Assert.Equal(1, engine.CurrentMission.ActiveTask.IdleTurns);
+
+        await engine.RunSingleStepAsync(); // Third consecutive recall: capped, with nudge.
+        Assert.Equal(2, engine.CurrentMission.ActiveTask.IdleTurns);
+        Assert.Equal(3, engine.CurrentMission.ActiveTask.TurnCount);
+        var lastReceipt = fixture.Store.ReadTranscript(mission.MissionId).Last(m => m.Role == "user").Content;
+        Assert.Contains("Recall bound", lastReceipt);
+    }
+
     private static DeveloperCompletionResult Completion(DeveloperCompletionRequest request, string answer) =>
         new("finished", request.ModelId, answer, "", "stop", 0, 0, null, TimeSpan.Zero);
 
