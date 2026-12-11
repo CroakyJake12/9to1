@@ -10,6 +10,7 @@ public static class FilesServiceActionCatalog
 		Read("List", "location, optional parent, query and page token", "paged item metadata"),
 		Read("Get", "item ID", "item metadata"),
 		Mutate("CreateFolder", "parent ID and name", "folder metadata", "folder"),
+		Mutate("CreateProject", "parent ID and name", "folder metadata", "project folder"),
 		Mutate("CreateArtifact", "parent ID, artifact type and config", "canonical artifact reference", "artifact"),
 		Mutate("Rename", "item ID, name and expected revision", "operation and item result", "item"),
 		Mutate("Move", "item ID, destination folder and expected revision", "operation and item result", "item"),

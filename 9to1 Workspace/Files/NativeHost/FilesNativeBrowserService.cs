@@ -11,7 +11,8 @@ public sealed record FilesNativeBrowserCursor(Guid StoreID, string StoreRevision
 public sealed record FilesNativeBrowserPage(Guid StoreID, string StoreRevision, Guid? ParentID,
     IReadOnlyList<HostedItemMetadata> Items, FilesNativeBrowserCursor? Next, bool IsTrash = false,
     string FolderTitle = "Files", string PageKind = "Folder",
-    IReadOnlyList<Guid>? FavouriteIds = null);
+    IReadOnlyList<Guid>? FavouriteIds = null, FilesOrganisation? Organisation = null,
+    IReadOnlyDictionary<string, string>? ItemSections = null);
 
 /// <summary>Canonical metadata navigation bound to the actor captured at the original host click.
 /// Cursor revisions pin the real Files state, rather than inferring stability from names or timestamps.</summary>
@@ -127,6 +128,29 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
         else page = await workspace.Provider.ListAsync(parentID is { } id ? new HostedItemId(id) : null,
             // A typed search scopes to this folder and below; an empty query is the folder listing itself.
             new FilesSearchQuery(search, Limit: 100, Recursive: search.Length > 0), cursor?.Offset, token).ConfigureAwait(false);
+        FilesOrganisation? organisation = null;
+        IReadOnlyDictionary<string, string>? itemSections = null;
+        if (!isTrash && !isRecent && !isFavourites && parentID is { } orgParentId)
+        {
+            organisation = await OrganisationStoreFor(workspace)
+                .GetByFolderAsync(orgParentId.ToString("D"), token).ConfigureAwait(false);
+            if (organisation is not null && search.Length == 0)
+            {
+                var sectionRank = organisation.Sections.OrderBy(section => section.Order)
+                    .Select((section, index) => (section.Id, index)).ToDictionary(pair => pair.Id, pair => pair.index);
+                var entryByItem = organisation.Entries.ToDictionary(entry => entry.ItemId, entry => entry);
+                var ordered = page.Items
+                    .OrderBy(item => entryByItem.TryGetValue(item.Id.Value.ToString("D"), out var entry)
+                        && sectionRank.TryGetValue(entry.SectionId, out var rank) ? rank : sectionRank.Count)
+                    .ThenBy(item => entryByItem.TryGetValue(item.Id.Value.ToString("D"), out var entry) ? entry.Order : int.MaxValue)
+                    .ThenBy(item => item.Name, StringComparer.OrdinalIgnoreCase)
+                    .ToArray();
+                page = new(ordered, page.NextPageToken);
+                itemSections = ordered.ToDictionary(
+                    item => item.Id.Value.ToString("D"),
+                    item => organisation.SectionNameForItem(item.Id.Value.ToString("D")));
+            }
+        }
         foreach (var item in page.Items)
             await RequireMetadataAsync(item, originalActor, workspace.Configuration.StoreId, token, isTrash).ConfigureAwait(false);
         var after = await workspace.Provider.GetStoreEvidenceAsync(workspace.Configuration.StoreId, token).ConfigureAwait(false);
@@ -137,7 +161,7 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
             .Select(id => id.Value).ToArray();
         var issued = new FilesNativeBrowserPage(before.StoreId, before.Revision, parentID, Array.AsReadOnly(page.Items.ToArray()),
             page.NextPageToken is { } next ? new(before.StoreId, before.Revision, parentID, search, next, originalActor, isTrash) : null, isTrash, folderTitle,
-            isRecent ? "Recent" : isFavourites ? "Favourites" : "Folder", favouriteIds);
+            isRecent ? "Recent" : isFavourites ? "Favourites" : "Folder", favouriteIds, organisation, itemSections);
         _originalPages.Add(issued, new(workspace, originalActor));
         return issued;
     }
@@ -145,6 +169,10 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
     private static FilesFolderPresentationStore PresentationStoreFor(NativeFilesWorkspace workspace) =>
         new(Path.Combine(workspace.Configuration.RootDirectory,
             LocalWorkspaceFolders.MetadataFolderName, "presentations.json"));
+
+    private static FilesOrganisationStore OrganisationStoreFor(NativeFilesWorkspace workspace) =>
+        new(Path.Combine(workspace.Configuration.RootDirectory,
+            LocalWorkspaceFolders.MetadataFolderName, "organisations.json"));
 
     // Bounded breadth-first walk of live items across every folder. Recent/Favourites are
     // personal projections over the same canonical identities; they never copy items.

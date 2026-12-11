@@ -100,6 +100,7 @@
                 <Container id="files-name-editor-controls" Type="Wrap" CellGap="8">
                   <Input id="files-name-input" AccessibleName="Folder or item name" PlaceholderText="Folder or item name" Type="Text" IsEnabled="{Binding CanEditItemName}" />
                   <Button id="files-create-folder" content="Create folder" action="9to1.Files.CreateFolder" accessible-name="{Binding CreateAccessibleName}" Interactive="{Binding CanCreateFolder}" />
+                  <Button id="files-create-project" content="Create project" action="9to1.Files.CreateProject" accessible-name="Review creating a project in Home" Interactive="{Binding CanCreateProject}" />
                   <Button id="files-rename" content="Rename" action="9to1.Files.Rename" accessible-name="{Binding RenameAccessibleName}" Interactive="{Binding CanRename}" />
                   <Button id="files-cancel-name" Content="Discard name" Action="9to1.Files.Name.Cancel" Interactive="{Binding CanCancelName}" />
                 </Container>

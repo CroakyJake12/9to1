@@ -128,6 +128,7 @@ public sealed partial class FilesNativeBrowserService
         public string Description => OriginalOperation.Operation switch
         {
             "CreateFolder" => $"New folder: {Name}",
+            "CreateProject" => $"New project: {Name}",
             "Delete" => $"Move to Trash: {Name}. Contents remain recoverable.",
             "Restore" => $"Restore to original folder: {Name}",
             "Move" => $"Move ‘{Name}’ to ‘{DestinationName}’",
@@ -167,8 +168,8 @@ public sealed partial class FilesNativeBrowserService
         await start.ConfigureAwait(false);
         ArgumentNullException.ThrowIfNull(lifetime);
         var broker = _mutationBroker ?? throw new NotSupportedException("Home-reviewed Files editing is not configured.");
-        if (operation is not ("CreateFolder" or "Rename" or "Delete" or "Restore" or "Copy" or "Purge") || string.IsNullOrWhiteSpace(name)
-            || operation is "CreateFolder" or "Rename" && (name.Length > 255 || name is "." or ".."
+        if (operation is not ("CreateFolder" or "CreateProject" or "Rename" or "Delete" or "Restore" or "Copy" or "Purge") || string.IsNullOrWhiteSpace(name)
+            || operation is "CreateFolder" or "CreateProject" or "Rename" && (name.Length > 255 || name is "." or ".."
                 || name.Any(character => char.IsControl(character) || "/\\<>:\"|?*".Contains(character)))
             || string.IsNullOrWhiteSpace(sessionId) || sessionId.Length > 256)
             throw new ArgumentException("Choose a supported operation and a single bounded file name.");
@@ -180,7 +181,7 @@ public sealed partial class FilesNativeBrowserService
         var workspace = original.Workspace;
         HostedItemMetadata scopeItem;
         var parents = new List<FilesItemRevisionPrecondition>();
-        if (operation == "CreateFolder")
+        if (operation is "CreateFolder" or "CreateProject")
         {
             if (row is not null || page.ParentID is not { } parentId)
                 throw new InvalidOperationException("Open a folder before creating a child folder.");
@@ -220,11 +221,11 @@ public sealed partial class FilesNativeBrowserService
         // Copy keeps both items: uniquify the displayed name against this page now; the
         // provider transaction repeats the policy for any race after review.
         var effectiveName = operation == "Copy" ? UniqueCopyName(page, scopeItem.Name) : name;
-        var itemId = operation == "CreateFolder" ? HostedItemId.New() : scopeItem.Id;
+        var itemId = operation is "CreateFolder" or "CreateProject" ? HostedItemId.New() : scopeItem.Id;
         var intent = new FilesOperation(new(Guid.NewGuid()), actor.ActorId, itemId, scopeItem.ParentId,
-            operation == "CreateFolder" ? scopeItem.Id
+            operation is "CreateFolder" or "CreateProject" ? scopeItem.Id
                 : operation == "Copy" ? new HostedItemId(page.ParentID!.Value) : null, operation,
-            operation != "CreateFolder" ? scopeItem.CurrentRevisionId : null, null, FilesOperationState.Pending, now, now, null, null);
+            operation is not ("CreateFolder" or "CreateProject") ? scopeItem.CurrentRevisionId : null, null, FilesOperationState.Pending, now, now, null, null);
         var scopeItems = new List<HostedItemMetadata> { scopeItem };
         if (operation == "Copy" && page.ParentID is { } copyDestId)
         {
@@ -242,6 +243,7 @@ public sealed partial class FilesNativeBrowserService
         var description = operation switch
         {
             "CreateFolder" => $"Create folder ‘{name}’ in ‘{scopeItem.Name}’.",
+            "CreateProject" => $"Create project ‘{name}’ in ‘{scopeItem.Name}’.",
             "Delete" => $"Move ‘{scopeItem.Name}’ to Trash. Its contents are retained for recovery; no files are permanently removed.",
             "Restore" => $"Restore ‘{scopeItem.Name}’ to its original parent folder.",
             "Copy" => $"Duplicate ‘{scopeItem.Name}’ as ‘{effectiveName}’ in this folder. The copy is a separate item; the original is unchanged.",
@@ -311,6 +313,15 @@ public sealed partial class FilesNativeBrowserService
                 // Only the actual provider Task return can populate this once-only ACK.
                 // Capture BEFORE fence disposal and Home terminal audit can fault.
                 _issuedNativeMutations.GetValue(original, _ => throw new UnauthorizedAccessException()).Capture(result);
+                if (result is { IsSuccess: true, Value.State: FilesOperationState.Committed }
+                    && original.OriginalOperation.Operation == "CreateProject")
+                {
+                    // The backing folder committed above; registering the organisation record
+                    // is metadata-only and never re-runs the folder effect.
+                    var organisation = FilesOrganisation.CreateProject(original.Name,
+                        original.OriginalOperation.ItemId.Value.ToString("D"));
+                    await OrganisationStoreFor(original.Workspace).AddAsync(organisation, token).ConfigureAwait(false);
+                }
             }
             catch when (actual.IsFaulted) { throw actual.Exception!; }
         }
