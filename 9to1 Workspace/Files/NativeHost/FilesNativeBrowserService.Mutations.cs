@@ -131,6 +131,8 @@ public sealed partial class FilesNativeBrowserService
             "Delete" => $"Move to Trash: {Name}. Contents remain recoverable.",
             "Restore" => $"Restore to original folder: {Name}",
             "Move" => $"Move ‘{Name}’ to ‘{DestinationName}’",
+            "Copy" => $"Duplicate as: {Name}",
+            "Purge" => $"Delete permanently: {Name}",
             "Share.Revoke" or "Share.Grant" => Issuer.DescribeNativeShareMutation(this),
             _ => $"Rename to: {Name}"
         };

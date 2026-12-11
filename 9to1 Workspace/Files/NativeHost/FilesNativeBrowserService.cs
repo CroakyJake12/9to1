@@ -10,7 +10,8 @@ public sealed record FilesNativeBrowserCursor(Guid StoreID, string StoreRevision
 
 public sealed record FilesNativeBrowserPage(Guid StoreID, string StoreRevision, Guid? ParentID,
     IReadOnlyList<HostedItemMetadata> Items, FilesNativeBrowserCursor? Next, bool IsTrash = false,
-    string FolderTitle = "Files");
+    string FolderTitle = "Files", string PageKind = "Folder",
+    IReadOnlyList<Guid>? FavouriteIds = null);
 
 /// <summary>Canonical metadata navigation bound to the actor captured at the original host click.
 /// Cursor revisions pin the real Files state, rather than inferring stability from names or timestamps.</summary>
@@ -18,6 +19,11 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
     IAuthenticatedResourceActorSource actors, ResourceAuthorizationService resources,
     ICompatibilityPackageContentSource packages)
 {
+    /// <summary>Synthetic navigation identities for the personal Recent/Favourites places.
+    /// They are never item identities; ListAsync branches on them before folder validation.</summary>
+    public static readonly Guid RecentFolderId = Guid.Parse("f17e5a01-0000-4000-8000-000000000001");
+    public static readonly Guid FavouritesFolderId = Guid.Parse("f17e5a01-0000-4000-8000-000000000002");
+
     private sealed record OriginalPage(NativeFilesWorkspace Workspace, AuthenticatedResourceActor Actor);
     private readonly ConditionalWeakTable<FilesNativeBrowserPage, OriginalPage> _originalPages = new();
     private readonly FilesOriginalChildFolderReadSource? _originalFolders;
@@ -83,8 +89,10 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
         if (cursor is not null && (cursor.OriginalActor != originalActor || cursor.StoreID != before.StoreId ||
             cursor.StoreRevision != before.Revision || cursor.ParentID != parentID || cursor.Search != search || cursor.IsTrash != isTrash))
             throw new InvalidOperationException("This Files page changed. Refresh before continuing.");
-        var folderTitle = isTrash ? "Trash" : "Files";
-        if (parentID is { } parent)
+        var isRecent = parentID == RecentFolderId;
+        var isFavourites = parentID == FavouritesFolderId;
+        var folderTitle = isTrash ? "Trash" : isRecent ? "Recent" : isFavourites ? "Favourites" : "Files";
+        if (parentID is { } parent && !isRecent && !isFavourites)
         {
             var result = await workspace.Provider.GetAsync(new(parent), token).ConfigureAwait(false);
             if (!result.IsSuccess || result.Value!.Kind != HostedItemKind.Folder)
@@ -99,6 +107,23 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
                 search, cursor?.Offset, 100, token).ConfigureAwait(false);
             page = new(trash.Items.Select(entry => entry.Metadata).ToArray(), trash.NextPageToken);
         }
+        else if (isRecent || isFavourites)
+        {
+            var all = await TraverseAllItemsAsync(workspace, token).ConfigureAwait(false);
+            IEnumerable<HostedItemMetadata> scoped = all;
+            if (search.Length > 0)
+                scoped = scoped.Where(item => item.Name.Contains(search, StringComparison.OrdinalIgnoreCase));
+            if (isRecent)
+                scoped = scoped.OrderByDescending(item => item.ModifiedAt).ThenBy(item => item.Name, StringComparer.OrdinalIgnoreCase);
+            else
+            {
+                var favourites = (await PresentationStoreFor(workspace).ListFavouriteIdsAsync(token).ConfigureAwait(false))
+                    .Select(id => id.Value).ToHashSet();
+                scoped = scoped.Where(item => favourites.Contains(item.Id.Value))
+                    .OrderBy(item => item.Name, StringComparer.OrdinalIgnoreCase);
+            }
+            page = new(scoped.Take(100).ToArray(), null);
+        }
         else page = await workspace.Provider.ListAsync(parentID is { } id ? new HostedItemId(id) : null,
             // A typed search scopes to this folder and below; an empty query is the folder listing itself.
             new FilesSearchQuery(search, Limit: 100, Recursive: search.Length > 0), cursor?.Offset, token).ConfigureAwait(false);
@@ -108,10 +133,58 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
         if (before.StoreId != workspace.Configuration.StoreId || after != before ||
             !ReferenceEquals((await RequireWorkspaceAsync(originalActor, expectedStoreId, token).ConfigureAwait(false)).Provider, workspace.Provider))
             throw new InvalidOperationException("Files changed during navigation. Refresh this folder.");
+        var favouriteIds = (await PresentationStoreFor(workspace).ListFavouriteIdsAsync(token).ConfigureAwait(false))
+            .Select(id => id.Value).ToArray();
         var issued = new FilesNativeBrowserPage(before.StoreId, before.Revision, parentID, Array.AsReadOnly(page.Items.ToArray()),
-            page.NextPageToken is { } next ? new(before.StoreId, before.Revision, parentID, search, next, originalActor, isTrash) : null, isTrash, folderTitle);
+            page.NextPageToken is { } next ? new(before.StoreId, before.Revision, parentID, search, next, originalActor, isTrash) : null, isTrash, folderTitle,
+            isRecent ? "Recent" : isFavourites ? "Favourites" : "Folder", favouriteIds);
         _originalPages.Add(issued, new(workspace, originalActor));
         return issued;
+    }
+
+    private static FilesFolderPresentationStore PresentationStoreFor(NativeFilesWorkspace workspace) =>
+        new(Path.Combine(workspace.Configuration.RootDirectory,
+            LocalWorkspaceFolders.MetadataFolderName, "presentations.json"));
+
+    // Bounded breadth-first walk of live items across every folder. Recent/Favourites are
+    // personal projections over the same canonical identities; they never copy items.
+    private static async Task<IReadOnlyList<HostedItemMetadata>> TraverseAllItemsAsync(
+        NativeFilesWorkspace workspace, CancellationToken token)
+    {
+        var all = new List<HostedItemMetadata>();
+        var seenFolders = new HashSet<Guid>();
+        var frontier = new Queue<HostedItemId?>();
+        frontier.Enqueue(null);
+        while (frontier.TryDequeue(out var parentId))
+        {
+            string? pageToken = null;
+            do
+            {
+                var page = await workspace.Provider.ListAsync(parentId, null, pageToken, token).ConfigureAwait(false);
+                foreach (var item in page.Items)
+                {
+                    all.Add(item);
+                    if (all.Count > 2000) return all;
+                    if (item.Kind == HostedItemKind.Folder && seenFolders.Add(item.Id.Value))
+                        frontier.Enqueue(item.Id);
+                }
+                pageToken = page.NextPageToken;
+            } while (pageToken is not null);
+        }
+        return all;
+    }
+
+    /// <summary>Personal favourite toggle for an item displayed on the SAME issued page.
+    /// Presentation-only state: no canonical revision, share or Home-review effect.</summary>
+    public async Task SetNativeFavouriteAsync(FilesNativeBrowserPage page, HostedItemMetadata row,
+        AuthenticatedResourceActor actor, bool favourite, CancellationToken token = default)
+    {
+        ArgumentNullException.ThrowIfNull(page); ArgumentNullException.ThrowIfNull(row); ArgumentNullException.ThrowIfNull(actor);
+        if (page.IsTrash || !_originalPages.TryGetValue(page, out var original) || original.Actor != actor
+            || !page.Items.Any(item => ReferenceEquals(item, row)))
+            throw new UnauthorizedAccessException("Retain the SAME original displayed Files page, actor and selection.");
+        await RevalidateAsync(page, actor, token).ConfigureAwait(false);
+        await PresentationStoreFor(original.Workspace).SetFavouriteAsync(row.Id, favourite, token).ConfigureAwait(false);
     }
 
     /// <summary>Retain the SAME privately issued page's Home/configuration observation.

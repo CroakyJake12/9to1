@@ -18,6 +18,8 @@
             <Text id="files-brand-name" Text="Files" IsVisible="{Binding WideSidebar}" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
           </Container>
           <Button id="files-home" Content="{Binding DeviceLabel}" Action="9to1.Files.Home" Interactive="{Binding CanNavigate}" AccessibleName="Go to Files root" HorizontalContentAlignment="{Binding SidebarButtonAlignment}" Padding="{Binding SidebarButtonPadding}" MinHeight="36" Chromeless="True" AccentRole="Primary" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" BorderWidth="0" Selected="{Binding DeviceSelected}" />
+          <Button id="files-recent" Content="Recent" Action="9to1.Files.Recent" Interactive="{Binding CanNavigate}" AccessibleName="Recently changed files and folders" HorizontalContentAlignment="{Binding SidebarButtonAlignment}" Padding="{Binding SidebarButtonPadding}" MinHeight="36" Chromeless="True" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" BorderWidth="0" Selected="{Binding RecentSelected}" />
+          <Button id="files-favourites" Content="Favourites" Action="9to1.Files.Favourites" Interactive="{Binding CanNavigate}" AccessibleName="Favourite files and folders" HorizontalContentAlignment="{Binding SidebarButtonAlignment}" Padding="{Binding SidebarButtonPadding}" MinHeight="36" Chromeless="True" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" BorderWidth="0" Selected="{Binding FavouritesSelected}" />
           <Button id="files-trash" Content="{Binding TrashLabel}" Action="9to1.Files.Trash" Interactive="{Binding CanNavigate}" AccessibleName="Browse recoverable deleted items" HorizontalContentAlignment="{Binding SidebarButtonAlignment}" Padding="{Binding SidebarButtonPadding}" MinHeight="36" Chromeless="True" AccentRole="Primary" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" BorderWidth="0" Selected="{Binding TrashSelected}" />
           <Button id="files-drive" Content="{Binding DriveLabel}" Action="9to1.Files.Drive.Connect" Interactive="{Binding CanDriveConnect}" AccessibleName="Connect or open Google Drive" HorizontalContentAlignment="{Binding SidebarButtonAlignment}" Padding="{Binding SidebarButtonPadding}" MinHeight="36" Chromeless="True" AccentRole="Primary" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" BorderWidth="0" Selected="{Binding DriveSelected}" />
           <Container id="files-providers" Type="Menu" HorizontalAlignment="Stretch">
@@ -66,6 +68,8 @@
           <Container id="files-command-bar" Row="2" Type="Wrap" MinHeight="49" Padding="22 8" CellGap="8" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
             <Button id="files-compact-locations" Content="Locations" Type="Menu Item" IsVisible="{Binding CompactLayout}" AccessibleName="Files locations">
               <Button id="files-compact-home" Content="Files" Action="9to1.Files.Home" Interactive="{Binding CanNavigate}" />
+              <Button id="files-compact-recent" Content="Recent" Action="9to1.Files.Recent" Interactive="{Binding CanNavigate}" />
+              <Button id="files-compact-favourites" Content="Favourites" Action="9to1.Files.Favourites" Interactive="{Binding CanNavigate}" />
               <Button id="files-compact-trash" Content="Trash" Action="9to1.Files.Trash" Interactive="{Binding CanNavigate}" />
               <Button id="files-compact-drive" Content="Google Drive" Action="9to1.Files.Drive.Connect" Interactive="{Binding CanDriveConnect}" />
             </Button>
@@ -79,6 +83,7 @@
               <Button id="files-duplicate" content="Duplicate" action="9to1.Files.Duplicate" accessible-name="Duplicate the selected item in this folder" Interactive="{Binding CanDuplicate}" />
               <Button id="files-purge" content="Delete permanently" action="9to1.Files.Purge" accessible-name="Permanently delete the selected trashed item; this cannot be undone" Interactive="{Binding CanPurge}" />
               <Button id="files-properties" content="Properties" action="9to1.Files.Properties" accessible-name="Show properties of the selected item" Interactive="{Binding CanShowDetails}" />
+              <Button id="files-favourite" content="{Binding FavouriteLabel}" action="9to1.Files.ToggleFavourite" accessible-name="Add or remove the selected item from favourites" Interactive="{Binding CanFavourite}" />
               <Button id="files-choose-move" content="Cut" action="9to1.Files.ChooseMove" accessible-name="Cut the selected item without moving it yet" Interactive="{Binding CanChooseMove}" />
               <Button id="files-move" content="Paste (move)" action="9to1.Files.Move" accessible-name="Review pasting the original cut item into this folder in Home" Interactive="{Binding CanMove}" />
               <Button id="files-cancel-move" content="Clear cut" action="9to1.Files.CancelMove" accessible-name="Clear the Files cut item" Interactive="{Binding CanCancelMove}" />
