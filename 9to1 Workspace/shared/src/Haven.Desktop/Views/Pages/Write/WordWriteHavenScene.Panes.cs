@@ -373,10 +373,11 @@ internal sealed partial class WordWriteHavenScene
             var refresh = Btn($"Write.ReviewPane.Suggestion.{suggestion.Id:N}.Refresh", "Refresh change");
             refresh.Invoked += (_, _) => OwnOriginalCallback(() =>
             {
-                SetStatus(editor.TryRefreshSuggestionAnchor(suggestion.Id)
+                var refreshed = editor.TryRefreshSuggestionAnchor(suggestion.Id);
+                RebuildAll();
+                SetStatus(refreshed
                     ? "Suggestion anchor refreshed. It can now be accepted."
                     : "Could not refresh this anchor: the original text was not found exactly once. Select the original text and choose Reattach to selection.");
-                RebuildAll();
             });
             card.Add(refresh);
             var reattach = Btn($"Write.ReviewPane.Suggestion.{suggestion.Id:N}.Reattach", "Reattach to selection");
@@ -394,10 +395,11 @@ internal sealed partial class WordWriteHavenScene
                 var expected = block is null ? string.Empty
                     : block.Runs.Count > 0 ? string.Concat(block.Runs.Select(run => run.Text)) : block.PlainText;
                 expected = expected.Length >= end ? expected[start..end] : string.Empty;
-                SetStatus(editor.ReattachSuggestion(suggestion.Id, caret.BlockId, start, end, expected)
+                var reattached = editor.ReattachSuggestion(suggestion.Id, caret.BlockId, start, end, expected);
+                RebuildAll();
+                SetStatus(reattached
                     ? "Suggestion reattached to your selection."
                     : "That selection does not match the suggestion's original text, so it was not reattached.");
-                RebuildAll();
             });
             card.Add(reattach);
         }
@@ -408,8 +410,8 @@ internal sealed partial class WordWriteHavenScene
         {
             if (editor.AcceptSuggestion(suggestion.Id))
             {
-                SetStatus("Suggestion accepted.");
                 RebuildAll();
+                SetStatus("Suggestion accepted.");
             }
             else SetStatus("That suggestion could not be accepted. Refresh or reattach its anchor first.");
         });
@@ -419,8 +421,8 @@ internal sealed partial class WordWriteHavenScene
         {
             if (editor.DismissSuggestion(suggestion.Id))
             {
-                SetStatus("Suggestion dismissed. The original is unchanged.");
                 RebuildAll();
+                SetStatus("Suggestion dismissed. The original is unchanged.");
             }
         });
         actions.Add(dismiss);

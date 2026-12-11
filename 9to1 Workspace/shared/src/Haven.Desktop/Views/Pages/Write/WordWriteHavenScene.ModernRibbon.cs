@@ -73,6 +73,11 @@ internal sealed partial class WordWriteHavenScene
             RibbonContent.Add(button);
         }
 
+        var link = Field("Write.Home.Link", "Link for selected text", "Paste link…");
+        link.SetValue(HavenProperties.Width, HavenLength.Px(150));
+        link.Invalidated += (_, _) => OwnOriginalCallback(() => { if (!_suppress && link.Text.Length > 0) editor.SetLink(link.Text); });
+        RibbonContent.Add(link);
+
         var spacingValues = new[] { "1.0", "1.15", "1.5", "2.0" };
         var spacing = Choice("Write.Home.LineSpacing", "Line spacing", spacingValues, 0);
         spacing.SelectionChanged += (_, _) => OwnOriginalCallback(() => { if (double.TryParse(spacing.SelectedItem, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var value)) editor.SetLineSpacing(value); });

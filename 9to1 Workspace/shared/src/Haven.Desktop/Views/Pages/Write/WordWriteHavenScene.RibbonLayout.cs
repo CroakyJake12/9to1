@@ -18,7 +18,7 @@ internal sealed partial class WordWriteHavenScene
             {
                 Group("Font", "Write.Home.Style", "Write.Home.Font", "Write.Home.Size"),
                 Group("Formatting", "Write.Home.Bold", "Write.Home.Italic", "Write.Home.Underline", "Write.Home.Strike", "Write.Home.TextColour", "Write.Home.Highlight"),
-                Group("Paragraph", "Write.Align.", "Write.Home.LineSpacing", "Write.Home.Outdent", "Write.Home.Indent"),
+                Group("Paragraph", "Write.Align.", "Write.Home.LineSpacing", "Write.Home.Outdent", "Write.Home.Indent", "Write.Home.Link"),
                 Group("Selection", "Write.Table.", "Write.Media.", "Write.Shape.")
             },
             WordWriteRibbonTab.Insert => new[]

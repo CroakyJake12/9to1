@@ -431,6 +431,83 @@ public sealed class WriteV8ParityTests
         }
     }
 
+    [AvaloniaFact]
+    public void Stale_suggestion_card_refresh_reattaches_to_surviving_text()
+    {
+        var document = TwoSectionDocument();
+        var paragraph = document.Sections[1].Pages[0].Blocks[0];
+        paragraph.Runs = [new NotesTextRun { Text = "Source paragraph" }];
+        paragraph.PlainText = "Source paragraph";
+        var (scene, window, router) = Show(document);
+        try
+        {
+            scene.SetEditMode(WriteEditMode.Suggest);
+            window.UpdateLayout();
+            scene.DocumentSurface.SetCaretForTest(paragraph.Id, 0);
+            router.Focus(scene.DocumentSurface);
+            for (var index = 0; index < 6; index++)
+            {
+                Assert.True(router.KeyDown(HavenKey.Right, new HavenInputModifiers(Shift: true)));
+            }
+            Assert.True(router.TextInput("Origin"));
+            window.UpdateLayout();
+            var suggestion = Assert.Single(document.Suggestions);
+            Assert.Equal("Source", suggestion.OriginalText);
+
+            // Intervening edit prepends a character, staling the anchor offsets.
+            paragraph.Runs[0].Text = "XSource paragraph";
+            paragraph.PlainText = "XSource paragraph";
+
+            scene.OpenRightPane(WriteRightPaneMode.Review);
+            window.UpdateLayout();
+            Assert.Contains(scene.RightPaneBody.DescendantsAndSelf().OfType<Haven.UI.Components.Text>().Select(text => text.Content?.ToString()),
+                text => text?.Contains("Anchor changed", StringComparison.Ordinal) == true);
+            Click(router, Button(scene.RightPaneBody, $"Write.ReviewPane.Suggestion.{suggestion.Id:N}.Refresh"));
+            window.UpdateLayout();
+
+            Assert.Contains("refreshed", scene.StatusText.Content?.ToString() ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+            var accept = Button(scene.RightPaneBody, $"Write.ReviewPane.Suggestion.{suggestion.Id:N}.Accept");
+            Assert.True(accept.GetValue(HavenProperties.Enabled));
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+            scene.Dispose();
+        }
+    }
+
+    [AvaloniaFact]
+    public void Go_to_page_reveals_the_requested_page_and_validates_bounds()
+    {
+        var document = TwoSectionDocument();
+        var (scene, window, router) = Show(document);
+        try
+        {
+            scene.SetDocumentView(WriteDocumentView.Pages);
+            window.UpdateLayout();
+            Click(router, scene.GoToPageButton);
+            window.UpdateLayout();
+            var number = scene.Root.DescendantsAndSelf().OfType<HavenInput>()
+                .Single(input => input.Name == "Write.Form.GoToPageNumber");
+            number.Text = "99";
+            Click(router, Button(scene.Root, "Write.Form.Confirm"));
+            window.UpdateLayout();
+            Assert.True(scene.FormIsOpen); // Invalid page retained with an explanation.
+            number.Text = "2";
+            Click(router, Button(scene.Root, "Write.Form.Confirm"));
+            window.UpdateLayout();
+            Assert.False(scene.FormIsOpen);
+            Assert.Equal(document.Sections[1].Pages[0].Blocks[0].Id, scene.SelectedBlockId);
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+            scene.Dispose();
+        }
+    }
+
     private sealed class ParityNotesRepository : INotesRepository
     {
         private readonly List<NotesDocument> _documents = [];
