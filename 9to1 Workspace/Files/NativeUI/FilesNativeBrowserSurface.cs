@@ -152,6 +152,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         };
         _sort.SelectionChanged += (_, _) =>
         {
+            if (!_suppressSortTouch) _sortTouched = true;
             if (!Available || _page is null || _sort.SelectedIndex is < 0 or > 5) return;
             RunOriginalNativeMutation(() =>
             {
@@ -819,12 +820,33 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         { _history.Clear(); _history.Add((null, "Files", false)); _historyIndex = 0; }
         Changed();
     }
+    private bool _sortTouched;
+    private bool _suppressSortTouch;
+
     private void ApplyDisplayedNameSort()
     {
         RequireOriginalAlive(CancellationToken.None);
         if (_page is null) return;
         // Reorder retained metadata objects, never replace canonical identities or fetch a new page.
         var selected = _items.SelectedItem as HostedItemMetadata;
+        // Recent is a recency projection: until the user explicitly picks a sort, keep
+        // genuine newest-first order (the service already applied it) instead of the
+        // folder-list name default flattening it away.
+        if (!_sortTouched && _page.PageKind == "Recent")
+        {
+            _suppressSortTouch = true;
+            try { if (_sort.SelectedIndex != 2) _sort.SelectedIndex = 2; }
+            finally { _suppressSortTouch = false; }
+            _items.ItemsSource = _page.Items.OrderByDescending(item => item.ModifiedAt)
+                .ThenBy(item => item.Name, StringComparer.Ordinal)
+                .ThenBy(item => item.Id.Value).ToArray();
+            RetireUnrepresentedDetailsRows();
+            RequireOriginalAlive(CancellationToken.None);
+            _items.SelectedItem = selected is not null && _page.Items.Any(item => ReferenceEquals(item, selected))
+                ? selected : null;
+            RequireOriginalAlive(CancellationToken.None);
+            return;
+        }
         // Folders first for every key; identity is never changed by presentation order.
         var ordered = _sort.SelectedIndex switch
         {

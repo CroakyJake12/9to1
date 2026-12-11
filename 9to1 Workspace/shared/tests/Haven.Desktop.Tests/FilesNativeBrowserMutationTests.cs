@@ -482,6 +482,27 @@ public sealed partial class FilesNativeBrowserMutationTests
     }
 
     [Fact]
+    public async Task Recent_and_favourites_places_project_canonical_items()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        var folder = await CreateReviewedFolder(h, h.Parent.Value, "Pinned review folder", token);
+        var recent = await h.Browser.ListAsync(h.Workspace.Actor, FilesNativeBrowserService.RecentFolderId, token: token);
+        Assert.Equal("Recent", recent.PageKind);
+        Assert.Contains(recent.Items, item => item.Id == folder);
+        var favouritesBefore = await h.Browser.ListAsync(h.Workspace.Actor, FilesNativeBrowserService.FavouritesFolderId, token: token);
+        Assert.DoesNotContain(favouritesBefore.Items, item => item.Id == folder);
+        var row = recent.Items.Single(item => item.Id == folder);
+        await h.Browser.SetNativeFavouriteAsync(recent, row, h.Workspace.Actor, true, token);
+        var favourites = await h.Browser.ListAsync(h.Workspace.Actor, FilesNativeBrowserService.FavouritesFolderId, token: token);
+        Assert.Equal("Favourites", favourites.PageKind);
+        Assert.Equal(folder, Assert.Single(favourites.Items).Id);
+        await h.Browser.SetNativeFavouriteAsync(favourites, favourites.Items[0], h.Workspace.Actor, false, token);
+        Assert.Empty((await h.Browser.ListAsync(h.Workspace.Actor, FilesNativeBrowserService.FavouritesFolderId, token: token)).Items);
+        Assert.True((await h.Workspace.Provider.GetAsync(folder, token)).IsSuccess);
+    }
+
+    [Fact]
     public async Task Move_requires_original_pages_and_Home_review_then_preserves_identity_and_subtree_once()
     {
         var token = TestContext.Current.CancellationToken;
