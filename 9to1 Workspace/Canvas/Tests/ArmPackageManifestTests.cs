@@ -134,6 +134,113 @@ public class ArmPackageManifestTests : IDisposable
         Assert.Contains("\"sha256\":", json);
     }
 
+    [Fact]
+    public void Emit_AssembledPackage_DoubleEmission_ByteIdenticalDeterminism()
+    {
+        // Arrange: assemble a temp package via the assembler
+        var sourceDir = Path.Combine(Path.GetTempPath(), $"arm-manifest-det-src-{Guid.NewGuid()}");
+        var targetDir = Path.Combine(Path.GetTempPath(), $"arm-manifest-det-tgt-{Guid.NewGuid()}");
+        Directory.CreateDirectory(sourceDir);
+        try
+        {
+            CreateRequiredArtifacts(sourceDir);
+            var plan = ArmPackageLayoutPlanner.Plan();
+            var assemblyResult = ArmPackageAssembler.Assemble(plan, sourceDir, targetDir);
+            Assert.True(assemblyResult.Success);
+
+            // Act: emit manifest twice from the same assembled root
+            var first = ArmPackageManifest.Emit(targetDir);
+            var second = ArmPackageManifest.Emit(targetDir);
+
+            // Assert: both succeed and produce byte-identical JSON
+            Assert.True(first.Success);
+            Assert.True(second.Success);
+            Assert.NotNull(first.ManifestJson);
+            Assert.NotNull(second.ManifestJson);
+            Assert.Equal(first.ManifestJson, second.ManifestJson);
+        }
+        finally
+        {
+            if (Directory.Exists(sourceDir))
+                Directory.Delete(sourceDir, true);
+            if (Directory.Exists(targetDir))
+                Directory.Delete(targetDir, true);
+        }
+    }
+
+    [Fact]
+    public void Emit_AssembledPackage_SingleByteTamper_DetectsSha256ChangeForExactlyOneEntry()
+    {
+        // Arrange: assemble a temp package via the assembler
+        var sourceDir = Path.Combine(Path.GetTempPath(), $"arm-manifest-tamper-src-{Guid.NewGuid()}");
+        var targetDir = Path.Combine(Path.GetTempPath(), $"arm-manifest-tamper-tgt-{Guid.NewGuid()}");
+        Directory.CreateDirectory(sourceDir);
+        try
+        {
+            CreateRequiredArtifacts(sourceDir);
+            var plan = ArmPackageLayoutPlanner.Plan();
+            var assemblyResult = ArmPackageAssembler.Assemble(plan, sourceDir, targetDir);
+            Assert.True(assemblyResult.Success);
+
+            // Emit baseline manifest
+            var baseline = ArmPackageManifest.Emit(targetDir);
+            Assert.True(baseline.Success);
+            Assert.NotNull(baseline.ManifestJson);
+
+            // Tamper: flip one byte in one assembled file
+            var tamperedFile = Path.Combine(targetDir, "HavenOS.Apps.Canvas.dll");
+            var bytes = File.ReadAllBytes(tamperedFile);
+            bytes[0] ^= 0xFF;
+            File.WriteAllBytes(tamperedFile, bytes);
+
+            // Act: re-emit manifest after tamper
+            var afterTamper = ArmPackageManifest.Emit(targetDir);
+
+            // Assert: emission still succeeds (file exists, just different content)
+            Assert.True(afterTamper.Success);
+            Assert.NotNull(afterTamper.ManifestJson);
+
+            // Parse both manifests and compare SHA-256 per entry
+            var baselineDoc = System.Text.Json.JsonDocument.Parse(baseline.ManifestJson!);
+            var tamperedDoc = System.Text.Json.JsonDocument.Parse(afterTamper.ManifestJson!);
+
+            var baselineArtifacts = baselineDoc.RootElement.GetProperty("artifacts");
+            var tamperedArtifacts = tamperedDoc.RootElement.GetProperty("artifacts");
+
+            Assert.Equal(baselineArtifacts.GetArrayLength(), tamperedArtifacts.GetArrayLength());
+
+            int changedCount = 0;
+            string? changedPath = null;
+
+            for (int i = 0; i < baselineArtifacts.GetArrayLength(); i++)
+            {
+                var bEntry = baselineArtifacts[i];
+                var tEntry = tamperedArtifacts[i];
+
+                var bPath = bEntry.GetProperty("path").GetString();
+                var bHash = bEntry.GetProperty("sha256").GetString();
+                var tHash = tEntry.GetProperty("sha256").GetString();
+
+                if (bHash != tHash)
+                {
+                    changedCount++;
+                    changedPath = bPath;
+                }
+            }
+
+            // Assert: exactly one entry changed, and it's the tampered file
+            Assert.Equal(1, changedCount);
+            Assert.Equal("HavenOS.Apps.Canvas.dll", changedPath);
+        }
+        finally
+        {
+            if (Directory.Exists(sourceDir))
+                Directory.Delete(sourceDir, true);
+            if (Directory.Exists(targetDir))
+                Directory.Delete(targetDir, true);
+        }
+    }
+
     private static void CreateRequiredArtifacts(
         string root,
         bool skipEngine = false,
