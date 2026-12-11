@@ -122,6 +122,53 @@ public sealed partial class PresentEditor
         return true;
     }
 
+    /// <summary>Records the Data source binding (iii.5) without fetching:
+    /// the Data owner supplies rows through SetChartData/ApplyChartSourceData.
+    /// Empty workbook id clears the link back to local chart data.</summary>
+    public bool SetChartSource(Guid slideId, Guid elementId, string? workbookId, string? title,
+        string? sheet, string? range, PresentChartRevisionPolicy policy, long? sourceRevision)
+    {
+        var element = RequireStructuredElement(slideId, elementId, PresentElementKind.Chart);
+        var chart = element.ReadChart();
+        var nextWorkbook = (workbookId ?? string.Empty).Trim();
+        var nextTitle = (title ?? string.Empty).Trim();
+        var nextSheet = (sheet ?? string.Empty).Trim();
+        var nextRange = (range ?? string.Empty).Trim();
+        if (chart.SourceWorkbookId == nextWorkbook && chart.SourceTitle == nextTitle
+            && chart.SourceSheet == nextSheet && chart.SourceRange == nextRange
+            && chart.RevisionPolicy == policy && chart.SourceRevision == sourceRevision) return false;
+        Mutate(() =>
+        {
+            chart.SourceWorkbookId = nextWorkbook;
+            chart.SourceTitle = nextTitle;
+            chart.SourceSheet = nextSheet;
+            chart.SourceRange = nextRange;
+            chart.RevisionPolicy = policy;
+            chart.SourceRevision = sourceRevision;
+            element.WriteChart(chart);
+        });
+        return true;
+    }
+
+    /// <summary>Applies rows fetched by the Data owner for the recorded
+    /// source, advancing the pinned revision only on an acknowledged read.</summary>
+    public bool ApplyChartSourceData(Guid slideId, Guid elementId,
+        IEnumerable<string> categories, IEnumerable<PresentChartSeries> series, long sourceRevision)
+    {
+        var element = RequireStructuredElement(slideId, elementId, PresentElementKind.Chart);
+        var chart = element.ReadChart();
+        if (!chart.HasDataSource) return false;
+        Mutate(() =>
+        {
+            chart.Categories = categories.Select(value => value ?? string.Empty).ToList();
+            chart.Series = series.Select(CloneSeries).ToList();
+            chart.Normalize();
+            chart.SourceRevision = sourceRevision;
+            element.WriteChart(chart);
+        });
+        return true;
+    }
+
     public bool SetChartStyle(Guid slideId, Guid elementId, string? style, bool? showLegend = null)
     {
         var element = RequireStructuredElement(slideId, elementId, PresentElementKind.Chart);

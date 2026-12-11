@@ -506,6 +506,98 @@ public sealed class PresentFullParityTests
         Assert.True(restored.Variants.Single(variant => variant.Id == branch.Id).Archived);
     }
 
+
+    [Fact]
+    public void Chart_data_source_link_and_pinned_refresh_are_undoable()
+    {
+        var document = TwoSlideDeck();
+        var editor = new PresentEditor(document);
+        var chart = editor.AddChart(editor.SelectedSlide.Id);
+        editor.SelectElements([chart.Id]);
+        Assert.True(editor.SetChartSource(chartSlideId(editor, chart), chart.Id,
+            "workbook-1", "Workbook", "Sheet1", "A1:B3", PresentChartRevisionPolicy.Live, 7));
+        var linked = chart.ReadChart();
+        Assert.True(linked.HasDataSource);
+        Assert.Equal(PresentChartRevisionPolicy.Live, linked.RevisionPolicy);
+        Assert.Equal(7, linked.SourceRevision);
+        Assert.True(editor.ApplyChartSourceData(chartSlideId(editor, chart), chart.Id,
+            ["Q1", "Q2"], [new PresentChartSeries { Name = "Sales", Values = [10, 20] }], 8));
+        var refreshed = editor.SelectedSlide.Elements.Single(element => element.Id == chart.Id).ReadChart();
+        Assert.Equal(8, refreshed.SourceRevision);
+        Assert.Equal("Q2", refreshed.Categories[1]);
+        Assert.True(editor.Undo());
+        Assert.Equal(7, editor.SelectedSlide.Elements.Single(element => element.Id == chart.Id).ReadChart().SourceRevision);
+
+        static Guid chartSlideId(PresentEditor editor, PresentElement chart) =>
+            editor.Document.Slides.Single(slide => slide.Elements.Any(element => element.Id == chart.Id)).Id;
+    }
+
+
+    private sealed class FakeExportRepository(params PresentDocument[] documents) : IPresentRepository
+    {
+        private readonly List<PresentDocument> _documents = [.. documents];
+        public Task<IReadOnlyList<PresentDocumentSummary>> ListAsync(CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<PresentDocumentSummary>>(
+                _documents.Select(value => new PresentDocumentSummary(value.Id, value.Title, value.UpdatedAt, value.Version, value.Slides.Count, false)).ToArray());
+        public Task<PresentDocument?> LoadAsync(Guid documentId, CancellationToken cancellationToken) =>
+            Task.FromResult(_documents.FirstOrDefault(value => value.Id == documentId));
+        public Task<PresentSaveResult> SaveAsync(PresentDocument document, string reason, CancellationToken cancellationToken)
+        {
+            var index = _documents.FindIndex(value => value.Id == document.Id);
+            if (index < 0) _documents.Add(document); else _documents[index] = document;
+            document.Version++;
+            return Task.FromResult(new PresentSaveResult(document.Id, document.Version, DateTimeOffset.UtcNow, "current.json", "previous.json"));
+        }
+        public Task DeleteAsync(Guid documentId, CancellationToken cancellationToken)
+        {
+            _documents.RemoveAll(value => value.Id == documentId);
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class CapturingPresentExporter : IPresentExportService
+    {
+        public PresentDocument? LastExported { get; private set; }
+        public IReadOnlyList<string> ExportExtensions { get; } = [".9to1p"];
+        public Task<string> ExportAsync(PresentDocument document, string destinationPath, CancellationToken cancellationToken)
+        {
+            LastExported = document;
+            return Task.FromResult(destinationPath);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Export_scope_and_notes_policy_apply_to_snapshot_only()
+    {
+        var document = TwoSlideDeck();
+        var exporter = new CapturingPresentExporter();
+        using var page = new PresentPage(new Haven.Desktop.Events.HavenEventBus(),
+            new FakeExportRepository(document), exporter);
+        await page.InitializeAsync();
+        var window = new Window { Width = 1400, Height = 900, Content = page };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            var firstSlideId = document.Slides[0].Id;
+            Assert.True(await page.ExportToPathAsync(
+                Path.Combine(Path.GetTempPath(), "present-scope-" + Guid.NewGuid().ToString("N") + ".9to1p"),
+                default, [firstSlideId], includeNotes: false));
+            Assert.NotNull(exporter.LastExported);
+            Assert.Single(exporter.LastExported!.Slides);
+            Assert.Equal(firstSlideId, exporter.LastExported.Slides[0].Id);
+            Assert.Equal(string.Empty, exporter.LastExported.Slides[0].SpeakerNotes);
+            // The live document is untouched: both slides and notes remain.
+            Assert.Equal(2, page.Document!.Slides.Count);
+            Assert.Equal("Explain the evidence slowly", page.Document.Slides[0].SpeakerNotes);
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+        }
+    }
+
     private static void Invoke(HavenButton button)
     {
         var input = new HavenKeyInput(HavenKey.Enter, HavenKeyModifiers.None);

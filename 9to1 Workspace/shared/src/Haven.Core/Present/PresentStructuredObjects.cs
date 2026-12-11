@@ -119,8 +119,23 @@ public sealed class PresentChartSeries
     }
 }
 
+/// <summary>Source revision policy for a Data-linked chart (iii.5).
+/// Pinned is the default so older/local charts never claim to follow Data.</summary>
+public enum PresentChartRevisionPolicy
+{
+    Pinned = 0,
+    Live = 1
+}
+
 public sealed class PresentChart
 {
+    public string SourceWorkbookId { get; set; } = string.Empty;
+    public string SourceTitle { get; set; } = string.Empty;
+    public string SourceSheet { get; set; } = string.Empty;
+    public string SourceRange { get; set; } = string.Empty;
+    public PresentChartRevisionPolicy RevisionPolicy { get; set; } = PresentChartRevisionPolicy.Pinned;
+    public long? SourceRevision { get; set; }
+    public bool HasDataSource => !string.IsNullOrWhiteSpace(SourceWorkbookId);
     public PresentChartType Type { get; set; } = PresentChartType.Column;
     public string Title { get; set; } = string.Empty;
     public List<string> Categories { get; set; } = ["A", "B", "C"];
@@ -134,6 +149,10 @@ public sealed class PresentChart
     public void Normalize()
     {
         Title ??= string.Empty;
+        SourceWorkbookId ??= string.Empty;
+        SourceTitle ??= string.Empty;
+        SourceSheet ??= string.Empty;
+        SourceRange ??= string.Empty;
         Style = string.IsNullOrWhiteSpace(Style) ? "Haven" : Style.Trim();
         Categories ??= [];
         if (Categories.Count == 0) Categories.Add("A");

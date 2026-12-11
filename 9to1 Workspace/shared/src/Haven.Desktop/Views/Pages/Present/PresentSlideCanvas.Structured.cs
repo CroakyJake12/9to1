@@ -58,6 +58,12 @@ internal sealed partial class PresentSlideCanvas
         var titleHeight = string.IsNullOrWhiteSpace(chart.Title) ? 0 : 34 * unit;
         if (titleHeight > 0)
             StructuredText(context, chart.Title, new(rect.X + padding, rect.Y + padding, rect.Width - padding * 2, titleHeight), 24 * unit, 700, opacity);
+        if (chart.HasDataSource)
+        {
+            var badge = chart.RevisionPolicy == PresentChartRevisionPolicy.Live ? "Live" : "Pinned";
+            var label = string.IsNullOrWhiteSpace(chart.SourceTitle) ? badge : $"{badge} · {chart.SourceTitle}";
+            StructuredText(context, label, new(rect.Right - 190 * unit - padding, rect.Y + padding, 190 * unit, 24 * unit), 15 * unit, 600, opacity);
+        }
         var content = new HavenRect(rect.X + padding, rect.Y + padding + titleHeight, Math.Max(.01, rect.Width - padding * 2), Math.Max(.01, rect.Height - padding * 2 - titleHeight));
         var radial = chart.Type is PresentChartType.Pie or PresentChartType.Doughnut;
         var legendNames = radial ? chart.Categories : chart.Series.Select(series => series.Name).ToList();

@@ -39,6 +39,8 @@ internal sealed partial class PresentHavenScene
     public event Action<string>? TableDataRequested;
     public event Action<PresentChartType>? ChartTypeRequested;
     public event Action<string>? ChartDataRequested;
+    public event Action<string, string, string, string, bool, long?>? ChartSourceRequested;
+    public event Action<string, int, int, bool>? ExportWithScopeRequested;
     public event EventHandler? DistributeHorizontalRequested;
     public event EventHandler? DistributeVerticalRequested;
     public event EventHandler? AiEditRequested;
@@ -69,6 +71,17 @@ internal sealed partial class PresentHavenScene
     public Input TableColumnsInput { get; private set; } = null!;
     public Input TableDataInput { get; private set; } = null!;
     public Input ChartDataInput { get; private set; } = null!;
+    public Input ChartSourceWorkbookInput { get; private set; } = null!;
+    public Input ChartSourceSheetInput { get; private set; } = null!;
+    public Input ChartSourceRangeInput { get; private set; } = null!;
+    public Input ChartSourceRevisionInput { get; private set; } = null!;
+    public Container ExportPanel { get; private set; } = null!;
+    public Select ExportScopeSelect { get; private set; } = null!;
+    public Input ExportFromInput { get; private set; } = null!;
+    public Input ExportToInput { get; private set; } = null!;
+    public HavenButton ExportNotesToggleButton { get; private set; } = null!;
+    private bool _chartSourceLive;
+    private bool _exportIncludeNotes;
     public Container PlaybackOverlay { get; private set; } = null!;
     public PresentSlideCanvas PlaybackCanvas { get; private set; } = null!;
     public HavenText PlaybackNotes { get; private set; } = null!;
@@ -464,12 +477,50 @@ internal sealed partial class PresentHavenScene
         ChartDataInput.SetValue(HavenProperties.MinHeight, HavenLength.Px(110));
         StructuredEditor.Add(ChartDataInput);
         StructuredEditor.Add(ActionButton("Present.Chart.ApplyData", "Apply chart data", ButtonVariant.Tertiary, () => ChartDataRequested?.Invoke(ChartDataInput.Text)));
+        ChartSourceWorkbookInput = new Input { Name = "Present.Chart.SourceWorkbook", Placeholder = "Data workbook ID" };
+        ChartSourceWorkbookInput.Accessibility.AccessibleName = "Chart Data source workbook identity";
+        StructuredEditor.Add(ChartSourceWorkbookInput);
+        ChartSourceSheetInput = new Input { Name = "Present.Chart.SourceSheet", Placeholder = "Sheet or table" };
+        ChartSourceSheetInput.Accessibility.AccessibleName = "Chart Data source sheet or table";
+        StructuredEditor.Add(ChartSourceSheetInput);
+        ChartSourceRangeInput = new Input { Name = "Present.Chart.SourceRange", Placeholder = "Range, e.g. A1:B5" };
+        ChartSourceRangeInput.Accessibility.AccessibleName = "Chart Data source range";
+        StructuredEditor.Add(ChartSourceRangeInput);
+        ChartSourceRevisionInput = new Input { Name = "Present.Chart.SourceRevision", Placeholder = "Pinned revision (optional)" };
+        ChartSourceRevisionInput.Accessibility.AccessibleName = "Chart pinned source revision";
+        StructuredEditor.Add(ChartSourceRevisionInput);
+        var chartPolicyRow = new Container { Name = "Present.Chart.SourcePolicy", Layout = HavenLayout.Wrap };
+        chartPolicyRow.SetValue(HavenProperties.Gap, HavenLength.Px(4));
+        var pinnedButton = ActionButton("Present.Chart.SourcePinned", "Pinned", ButtonVariant.Ghost, () =>
+        {
+            _chartSourceLive = false;
+        });
+        var liveButton = ActionButton("Present.Chart.SourceLive", "Live", ButtonVariant.Ghost, () =>
+        {
+            _chartSourceLive = true;
+        });
+        pinnedButton.SetState(HavenElementState.Selected, true);
+        pinnedButton.Invoked += (_, _) => { pinnedButton.SetState(HavenElementState.Selected, true); liveButton.SetState(HavenElementState.Selected, false); };
+        liveButton.Invoked += (_, _) => { liveButton.SetState(HavenElementState.Selected, true); pinnedButton.SetState(HavenElementState.Selected, false); };
+        chartPolicyRow.Add(pinnedButton);
+        chartPolicyRow.Add(liveButton);
+        StructuredEditor.Add(chartPolicyRow);
+        StructuredEditor.Add(ActionButton("Present.Chart.ApplySource", "Apply Data source", ButtonVariant.Tertiary, () =>
+        {
+            long? revision = long.TryParse((ChartSourceRevisionInput.Text ?? string.Empty).Trim(), out var parsed) ? parsed : null;
+            ChartSourceRequested?.Invoke(ChartSourceWorkbookInput.Text ?? string.Empty,
+                ChartSourceWorkbookInput.Text ?? string.Empty,
+                ChartSourceSheetInput.Text ?? string.Empty,
+                ChartSourceRangeInput.Text ?? string.Empty,
+                _chartSourceLive, revision);
+        }));
         CanvasOverlay.Add(StructuredEditor);
 
         BuildStatisticsPanel();
         BuildHelpAndVersionsPanels();
         BuildActionsPanel();
         BuildVariantsPanel();
+        BuildExportPanel();
 
         // The presenter host was built into the legacy EditorHost, which the
         // Atlas workspace collapses; a Visible child of a Collapsed parent
@@ -782,6 +833,14 @@ internal sealed partial class PresentHavenScene
             var series = chart.Series.FirstOrDefault();
             TableDataInput.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
             ChartDataInput.Text = string.Join("\n", chart.Categories.Select((category, index) => $"{category}, {(series is not null && index < series.Values.Count ? series.Values[index] : 0):0.###}"));
+            if (ChartSourceWorkbookInput is not null)
+            {
+                ChartSourceWorkbookInput.Text = chart.SourceWorkbookId;
+                ChartSourceSheetInput.Text = chart.SourceSheet;
+                ChartSourceRangeInput.Text = chart.SourceRange;
+                ChartSourceRevisionInput.Text = chart.SourceRevision?.ToString() ?? string.Empty;
+                _chartSourceLive = chart.RevisionPolicy == PresentChartRevisionPolicy.Live;
+            }
             ChartDataInput.SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
         }
         else
@@ -903,7 +962,7 @@ internal sealed partial class PresentHavenScene
         new PopupMenuItem("Open / import PowerPoint", () => ImportRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Save", () => SaveRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Save a copy", () => SaveCopyRequested?.Invoke(this, EventArgs.Empty)),
-        new PopupMenuItem("Export PowerPoint", () => ExportRequested?.Invoke(this, EventArgs.Empty)),
+        new PopupMenuItem("Export…", () => SetExportPanelVisible(true)),
         new PopupMenuItem("Print — unavailable: no print service connected to Present", () => { }, false, "", false),
         new PopupMenuItem("Version history", () => VersionHistoryRequested?.Invoke(this, EventArgs.Empty)),
         new PopupMenuItem("Document tools", () => ShowDocumentToolsMenu(anchor)),
@@ -1290,6 +1349,62 @@ internal sealed partial class PresentHavenScene
         ActionsPreviewText = new HavenText("No preview run yet.") { Name = "Present.Actions.PreviewLog", Level = TextLevel.Caption };
         ActionsPanel.Add(ActionsPreviewText);
         CanvasOverlay.Add(ActionsPanel);
+    }
+
+
+    // s8.B.c.viii.1 export scope: All / Selected / validated range, notes off
+    // by default. The panel commits nothing until Export is activated;
+    // the page then opens the format picker for the scoped snapshot.
+    private void BuildExportPanel()
+    {
+        ExportPanel = OverlayPanel("Present.ExportPanel", 230);
+        var heading = new Container { Name = "Present.Export.Header", Layout = HavenLayout.Grid, Columns = "1fr Auto", Rows = "Auto" };
+        var title = new HavenText("Export presentation") { Level = TextLevel.H4 };
+        title.SetValue(HavenProperties.FontSize, 15d);
+        title.SetValue(HavenProperties.FontWeight, 650);
+        heading.Add(title);
+        var close = ActionButton("Present.Export.Close", "X", ButtonVariant.Ghost, () => SetExportPanelVisible(false));
+        close.Accessibility.AccessibleName = "Close Export";
+        close.SetValue(HavenProperties.Column, 1);
+        heading.Add(close);
+        ExportPanel.Add(heading);
+        ExportScopeSelect = new Select { Name = "Present.Export.Scope", Items = new[] { "All slides", "Selected slide", "Range" } };
+        ExportScopeSelect.Accessibility.AccessibleName = "Export slide scope";
+        ExportScopeSelect.SelectedIndex = 0;
+        ExportPanel.Add(ExportScopeSelect);
+        ExportFromInput = new Input { Name = "Present.Export.From", Placeholder = "From slide (1-based)" };
+        ExportFromInput.Accessibility.AccessibleName = "Export range from slide number";
+        ExportPanel.Add(ExportFromInput);
+        ExportToInput = new Input { Name = "Present.Export.To", Placeholder = "To slide (1-based)" };
+        ExportToInput.Accessibility.AccessibleName = "Export range to slide number";
+        ExportPanel.Add(ExportToInput);
+        ExportNotesToggleButton = ActionButton("Present.Export.IncludeNotes", "Include speaker notes: Off", ButtonVariant.Ghost, () =>
+        {
+            _exportIncludeNotes = !_exportIncludeNotes;
+            ExportNotesToggleButton.Content = $"Include speaker notes: {(_exportIncludeNotes ? "On" : "Off")}";
+            ExportNotesToggleButton.SetState(HavenElementState.Selected, _exportIncludeNotes);
+        });
+        ExportPanel.Add(ExportNotesToggleButton);
+        ExportPanel.Add(ActionButton("Present.Export.Run", "Export…", ButtonVariant.Primary, () =>
+        {
+            var scope = ExportScopeSelect.SelectedIndex switch { 1 => "Selected", 2 => "Range", _ => "All" };
+            var from = int.TryParse(ExportFromInput.Text?.Trim(), out var parsedFrom) ? parsedFrom : 1;
+            var to = int.TryParse(ExportToInput.Text?.Trim(), out var parsedTo) ? parsedTo : int.MaxValue;
+            SetExportPanelVisible(false);
+            ExportWithScopeRequested?.Invoke(scope, from, to, _exportIncludeNotes);
+        }));
+        CanvasOverlay.Add(ExportPanel);
+    }
+
+    public void SetExportPanelVisible(bool visible)
+    {
+        if (ExportPanel is null) return;
+        if (visible && StatisticsDocument is { } document)
+        {
+            ExportFromInput.Text = (StatisticsSlideIndex + 1).ToString();
+            ExportToInput.Text = document.Slides.Count.ToString();
+        }
+        ExportPanel.SetValue(HavenProperties.Visibility, visible ? HavenVisibility.Visible : HavenVisibility.Collapsed);
     }
 
     private void ShowActionCatalogue()

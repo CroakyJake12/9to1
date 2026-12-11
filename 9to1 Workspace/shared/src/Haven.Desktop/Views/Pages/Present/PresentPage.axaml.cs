@@ -30,6 +30,9 @@ public sealed partial class PresentPage : UserControl, IDisposable
     private Exception? _originalInitializationFailure;
     private bool _busy;
     private bool _dirtyFlag;
+    // s8.B.c.viii.1 export scope state (set by the Export panel; notes off default).
+    private IReadOnlyList<Guid>? _exportSlideIds;
+    private bool _exportIncludeNotes;
 
     /// <summary>
     /// Single dirty transition point. Every assignment routes the header save-state pill
@@ -386,7 +389,8 @@ public sealed partial class PresentPage : UserControl, IDisposable
         PublishOriginalPresentSource(() => _route.SetStatus(loaded.Recovery.RecoveredFromBackup ? loaded.Recovery.Message : "Saved locally · autosave is on")); PublishOriginalPresentSource(() => _bus.Fire("Present.Document.Opened"));
     }
 
-    internal Task<bool> ExportToPathAsync(string destinationPath, CancellationToken cancellationToken = default) => RunOriginalPresentAsync(async () =>
+    internal Task<bool> ExportToPathAsync(string destinationPath, CancellationToken cancellationToken = default,
+        IReadOnlyCollection<Guid>? slideIds = null, bool includeNotes = true) => RunOriginalPresentAsync(async () =>
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(destinationPath);
         if (Document is not { } document) return false;
@@ -408,6 +412,21 @@ public sealed partial class PresentPage : UserControl, IDisposable
             var snapshot = JsonSerializer.Deserialize<PresentDocument>(
                 JsonSerializer.Serialize(document, DocumentJson), DocumentJson)
                 ?? throw new InvalidDataException("The presentation could not be snapshotted for export.");
+            // viii.1 scope/notes apply to the detached snapshot only; the
+            // native document and its notes are never modified by exporting.
+            if (slideIds is not null)
+            {
+                snapshot.Slides.RemoveAll(slide => !slideIds.Contains(slide.Id));
+                if (snapshot.Slides.Count == 0)
+                {
+                    if (IsOriginalEditor()) PublishOriginalPresentSource(() =>
+                        _route.SetStatus("Export scope contains no slides; nothing was exported."));
+                    return false;
+                }
+                snapshot.Normalize();
+            }
+            if (!includeNotes)
+                foreach (var slide in snapshot.Slides) slide.SpeakerNotes = string.Empty;
             string path;
             PresentCompatibilityReport? report = null;
             if (_exporter is IPresentReportExportService reportExporter)
@@ -510,13 +529,13 @@ public sealed partial class PresentPage : UserControl, IDisposable
         try
         {
             var localPath = AcquireOriginalPresentSource(file.TryGetLocalPath);
-            if (!string.IsNullOrWhiteSpace(localPath)) return await ExportToPathAsync(localPath);
+            if (!string.IsNullOrWhiteSpace(localPath)) return await ExportToPathAsync(localPath, default, _exportSlideIds, _exportIncludeNotes);
             var temporaryExtension = Path.GetExtension(file.Name);
             if (!temporaryExtension.Equals(".pptx", StringComparison.OrdinalIgnoreCase) &&
                 !temporaryExtension.Equals(".9to1p", StringComparison.OrdinalIgnoreCase))
                 temporaryExtension = ".9to1p";
             temporary = Path.Combine(Path.GetTempPath(), $"haven-present-export-{Guid.NewGuid():N}{temporaryExtension}");
-            if (!await ExportToPathAsync(temporary)) return false;
+            if (!await ExportToPathAsync(temporary, default, _exportSlideIds, _exportIncludeNotes)) return false;
             await UseOriginalPresentStreamAsync(() => File.OpenRead(temporary), source =>
                 UseOriginalPresentStreamAsync(() => file.OpenWriteAsync(), async destination =>
                 {
