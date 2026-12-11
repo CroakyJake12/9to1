@@ -369,6 +369,12 @@ public sealed class FlowOriginalFileSession : IAsyncDisposable
         IReadOnlyList<HomeProductivityObject> freshObjects, CancellationToken token = default) =>
         PrepareBlockTransformAsync(artifact => artifact.WithReplacedObjects(freshObjects), token);
 
+    public Task<FlowHomeFileIntent?> SetCaptionAsync(Guid objectId, string? caption, CancellationToken token = default) =>
+        PrepareBlockTransformAsync(artifact => artifact.WithCaption(objectId, caption), token);
+
+    public Task<FlowHomeFileIntent?> ChangeSourceAsync(Guid objectId, HomeProductivityObject freshObject, CancellationToken token = default) =>
+        PrepareBlockTransformAsync(artifact => artifact.WithSourceReplacement(objectId, freshObject), token);
+
     public Task<FlowHomeFileIntent?> SetPlacementLayoutAsync(Guid objectId, string widthMode,
         double? customWidth, double spaceBefore, double spaceAfter, CancellationToken token = default) =>
         PrepareBlockTransformAsync(artifact => artifact.WithPlacement(objectId,

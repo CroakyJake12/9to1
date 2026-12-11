@@ -106,6 +106,9 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
     public string PlacementCustomWidthText { get; private set; } = string.Empty;
     public bool CanFind => !_busy && _session is not null && !string.IsNullOrWhiteSpace(FindText);
     public bool CanApplyPlacementLayout => CanTogglePlacement;
+    public string CaptionText { get; private set; } = string.Empty;
+    public bool CanSetCaption => CanMoveBlock;
+    public bool CanChangeSource => CanTogglePlacement;
     public bool CanRefreshPlacements => !_busy && _session is not null
         && Outline.Any(entry => entry.ObjectId is { } id && _session.Artifact.PlacementPolicy(id) is not null);
     public bool HasSession => _session is not null;
@@ -145,6 +148,8 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
                 }
                 catch (Exception) { label = "Paragraph"; }
             }
+            var caption = artifact.CaptionOf(item.ObjectId);
+            if (!string.IsNullOrWhiteSpace(caption)) label += $" \u00b7 {caption}";
             entries.Add(new FlowOutlineEntry(item.ObjectId, label, item.ObjectType, isParagraph));
         }
         return entries;
@@ -176,6 +181,7 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
             "PlacementSpaceBeforeText" => PlacementSpaceBeforeText,
             "PlacementSpaceAfterText" => PlacementSpaceAfterText,
             "PlacementCustomWidthText" => PlacementCustomWidthText,
+            "CaptionText" => CaptionText, "CanSetCaption" => CanSetCaption, "CanChangeSource" => CanChangeSource,
             "CanApplyPlacementLayout" => CanApplyPlacementLayout, "CanRefreshPlacements" => CanRefreshPlacements,
             "OutlineLabels" => OutlineLabels,
             "SelectedOutlineIndex" => SelectedOutlineIndex,
@@ -190,6 +196,12 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
         if (path == "NewBlockText" && value is string blockText)
         {
             NewBlockText = blockText;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+            return true;
+        }
+        if (path == "CaptionText" && value is string captionText)
+        {
+            CaptionText = captionText;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
             return true;
         }
@@ -251,6 +263,8 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
         "9to1.Flow.Find" => CanFind,
         "9to1.Flow.ApplyPlacementLayout" => CanApplyPlacementLayout,
         "9to1.Flow.RefreshPlacements" => CanRefreshPlacements,
+        "9to1.Flow.SetCaption" => CanSetCaption,
+        "9to1.Flow.ChangeSource" => CanChangeSource,
         _ => false
     };
 
@@ -354,6 +368,28 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
                     case "9to1.Flow.RefreshPlacements":
                         await RefreshPlacementsAsync(cancellationToken).ConfigureAwait(false);
                         break;
+                    case "9to1.Flow.SetCaption":
+                    {
+                        var entry = Outline[SelectedOutlineIndex];
+                        var intent = await _session!.SetCaptionAsync(entry.ObjectId, CaptionText, cancellationToken).ConfigureAwait(false);
+                        if (intent is null) _status = "Caption updated in the draft.";
+                        else await FinishIntentAsync(intent, "Caption updated.", cancellationToken).ConfigureAwait(false);
+                        break;
+                    }
+                    case "9to1.Flow.ChangeSource":
+                    {
+                        var entry = Outline[SelectedOutlineIndex];
+                        var fresh = await host.AcquireSourcePlacementAsync(cancellationToken).ConfigureAwait(false);
+                        if (fresh is null)
+                        {
+                            _status = "No authorised replacement source is selected in this host.";
+                            break;
+                        }
+                        var intent = await _session!.ChangeSourceAsync(entry.ObjectId, fresh, cancellationToken).ConfigureAwait(false);
+                        if (intent is null) _status = "Source changed in the draft; placement policy preserved.";
+                        else await FinishIntentAsync(intent, "Source changed; placement policy preserved.", cancellationToken).ConfigureAwait(false);
+                        break;
+                    }
                     case "9to1.Flow.DuplicateBlock":
                     {
                         var entry = Outline[SelectedOutlineIndex];
@@ -474,6 +510,7 @@ public sealed class FlowCuiWorkspace(IFlowCuiHost host) : ICuiWritableBindingCon
             ?? throw new InvalidOperationException("The selected paragraph has no editable run.");
         await session.SelectRunAsync(entry.ObjectId, run.Id, cancellationToken).ConfigureAwait(false);
         _status = "Editing paragraph in the shared editor. Save commits through Home review.";
+        CaptionText = session.Artifact.CaptionOf(entry.ObjectId) ?? string.Empty;
     }
 
     private async Task SaveAsync(CancellationToken cancellationToken)

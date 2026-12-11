@@ -168,6 +168,58 @@ public sealed class FlowArtifact
         return WithObjects(objects);
     }
 
+    /// <summary>e.ii.5 Flow-owned caption text stored on the placement's own
+    /// extensions; source-derived references inside captions stay citations,
+    /// never an editable copy of the original.</summary>
+    public FlowArtifact WithCaption(Guid objectId, string? caption)
+    {
+        var objects = Content.Objects.ToList();
+        var index = objects.FindIndex(item => item.ObjectId == objectId);
+        if (index < 0) throw new ArgumentException("Select an existing Flow object.", nameof(objectId));
+        var extensions = new Dictionary<string, JsonElement>(
+            objects[index].Extensions ?? new Dictionary<string, JsonElement>(), StringComparer.Ordinal);
+        if (string.IsNullOrWhiteSpace(caption)) extensions.Remove("flow.caption");
+        else extensions["flow.caption"] = JsonSerializer.SerializeToElement(caption.Trim());
+        objects[index] = objects[index] with
+        {
+            Extensions = new ReadOnlyDictionary<string, JsonElement>(extensions)
+        };
+        return WithObjects(objects);
+    }
+
+    public string? CaptionOf(Guid objectId)
+    {
+        var item = Content.Objects.FirstOrDefault(candidate => candidate.ObjectId == objectId);
+        return item?.Extensions is not null
+            && item.Extensions.TryGetValue("flow.caption", out var caption)
+            && caption.ValueKind == JsonValueKind.String
+            ? caption.GetString() : null;
+    }
+
+    /// <summary>e.iii.5 change-source: swaps the placement's source object at
+    /// the same position, preserving its placement policy stamp.</summary>
+    public FlowArtifact WithSourceReplacement(Guid objectId, HomeProductivityObject freshObject)
+    {
+        ArgumentNullException.ThrowIfNull(freshObject);
+        var objects = Content.Objects.ToList();
+        var index = objects.FindIndex(item => item.ObjectId == objectId);
+        if (index < 0) throw new ArgumentException("Select an existing Flow object.", nameof(objectId));
+        var current = objects[index];
+        var replacement = SnapshotObject(freshObject);
+        if (current.Extensions is not null
+            && current.Extensions.TryGetValue("flow.placement", out var placement))
+        {
+            var extensions = new Dictionary<string, JsonElement>(
+                replacement.Extensions ?? new Dictionary<string, JsonElement>(), StringComparer.Ordinal)
+            {
+                ["flow.placement"] = placement
+            };
+            replacement = replacement with { Extensions = new ReadOnlyDictionary<string, JsonElement>(extensions) };
+        }
+        objects[index] = replacement;
+        return WithObjects(objects);
+    }
+
     public string? PlacementPolicy(Guid objectId)
     {
         var item = Content.Objects.FirstOrDefault(candidate => candidate.ObjectId == objectId);

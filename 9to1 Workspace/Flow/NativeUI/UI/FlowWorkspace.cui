@@ -30,6 +30,9 @@
         <Input Type="Text" id="flow-placement-after" text="{Binding PlacementSpaceAfterText, Mode=TwoWay}" accessible-name="Placement space after" PlaceholderText="Space after" Interactive="{Binding CanApplyPlacementLayout}" />
         <Button id="flow-placement-apply" action="9to1.Flow.ApplyPlacementLayout" content="Apply placement layout" accessible-name="Apply width and spacing to the selected placement" Interactive="{Binding CanApplyPlacementLayout}" />
         <Button id="flow-placement-refresh" action="9to1.Flow.RefreshPlacements" content="Refresh placements" accessible-name="Refresh placed source sections from their canonical owners" Interactive="{Binding CanRefreshPlacements}" />
+        <Input Type="Text" id="flow-caption" text="{Binding CaptionText, Mode=TwoWay}" accessible-name="Placement caption" PlaceholderText="Caption for selected block" Interactive="{Binding CanSetCaption}" />
+        <Button id="flow-set-caption" action="9to1.Flow.SetCaption" content="Set caption" accessible-name="Set the caption of the selected block" Interactive="{Binding CanSetCaption}" />
+        <Button id="flow-change-source" action="9to1.Flow.ChangeSource" content="Change source" accessible-name="Replace the selected placement with the authorised source selected in this host" Interactive="{Binding CanChangeSource}" />
       </Container>
       <Container Type="Vertical Stack" Column="1" CellGap="8" VerticalScrolling="True" accessible-name="Flow document">
         <Text text="{Binding Status}" text-wrapping="Wrap" accessible-name="Flow status" />

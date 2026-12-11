@@ -485,6 +485,31 @@ public sealed class FlowArtifactCodecTests
         Assert.Equal("New source", HomeNotesSharedObjects.Read(refreshed.Content.Objects[1]).PlainText);
     }
 
+
+    [Fact]
+    public void Artifact_caption_and_source_replacement_preserve_placement_policy()
+    {
+        var blank = FlowArtifact.CreateBlank("Captions");
+        var source = HomeNotesSharedObjects.Project(new NotesBlock
+        {
+            Kind = NotesBlockKind.Paragraph, StyleId = string.Empty, PlainText = "Original source",
+            Runs = [new NotesTextRun { Text = "Original source" }]
+        });
+        var placed = blank.WithInsertedObject(source, blank.Content.Objects[0].ObjectId)
+            .WithPlacement(source.ObjectId, live: true)
+            .WithCaption(source.ObjectId, "Figure 1: original");
+        Assert.Equal("Figure 1: original", placed.CaptionOf(source.ObjectId));
+        var fresh = HomeNotesSharedObjects.Project(new NotesBlock
+        {
+            Kind = NotesBlockKind.Paragraph, StyleId = string.Empty, PlainText = "Replacement source",
+            Runs = [new NotesTextRun { Text = "Replacement source" }]
+        });
+        var changed = placed.WithSourceReplacement(source.ObjectId, fresh);
+        Assert.Equal("Live", changed.PlacementPolicy(fresh.ObjectId));
+        Assert.Equal("Replacement source", HomeNotesSharedObjects.Read(changed.Content.Objects[1]).PlainText);
+        Assert.Equal(placed.Content.Objects[0].ObjectId, changed.Content.Objects[0].ObjectId);
+    }
+
     private static FlowArtifact RichFlow()
     {
         var block = new NotesBlock
