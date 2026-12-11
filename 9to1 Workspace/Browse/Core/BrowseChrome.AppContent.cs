@@ -60,6 +60,13 @@ public sealed partial class BrowseChrome
             var sourceLeaves = StartupFailureLeaves(graph);
             if (sourceLeaves.Count != 0 && sourceLeaves.All(originalLeaves.Contains)) return true;
         }
+        foreach (var (settledSource, settledFailure, settledAdmission) in _settledEngineStartups)
+        {
+            if (ReferenceEquals(source, settledSource)) return true;
+            if (!IsOwnedByAdmissionChain(settledAdmission, source)) continue;
+            var sourceLeaves = StartupFailureLeaves(graph);
+            if (sourceLeaves.Count != 0 && sourceLeaves.All(leaf => ReferenceEquals(leaf, settledFailure))) return true;
+        }
         return false;
     }
 

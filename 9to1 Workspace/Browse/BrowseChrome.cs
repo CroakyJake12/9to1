@@ -370,6 +370,8 @@ public sealed partial class BrowseChrome : IAsyncDisposable
                 tab.Status = "Engine switch failed and the previous renderer could not be restored.";
                 throw new AggregateException(tab.Status, switchFailure, recoveryFailure);
             }
+            if (startup is not null && switchFailure is not ChromiumPreHandshakeUnavailable)
+                TrySettleRestoredEngineStartup(startup, switchFailure);
             if (startup is not null && switchFailure is ChromiumPreHandshakeUnavailable drained &&
                 TrySettleRestoredChromiumStartup(startup, drained))
             {

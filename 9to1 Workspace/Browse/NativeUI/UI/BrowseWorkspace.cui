@@ -151,8 +151,11 @@
                 </Container>
               </Container>
             </Button>
-            <Button id="HavenNotificationsButton" action="9to1.Haven.OpenNotifications" IsVisible="{Binding Browse.HeaderExtrasVisible}" accessible-name="Notifications" Tooltip="Open notifications" Interactive="{Binding Haven.NotificationsAvailable}" Height="34" MinHeight="34" Width="34" MinWidth="34" Padding="8" HorizontalAlignment="Center" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="17">
-              <Image Source="avares://Haven/Assets/haven-notifications.svg" Width="18" Height="18" />
+            <Button id="HavenNotificationsButton" action="9to1.Haven.OpenNotifications" IsVisible="{Binding Browse.HeaderExtrasVisible}" accessible-name="{Binding Haven.NotificationsAccessibleName}" Tooltip="Open notifications" Interactive="{Binding Haven.NotificationsAvailable}" Height="34" MinHeight="34" Width="34" MinWidth="34" Padding="8" HorizontalAlignment="Center" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="17">
+              <Container Type="Grid" ColumnSizes="1fr" Width="18" Height="18">
+                <Image Source="avares://Haven/Assets/haven-notifications.svg" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                <Text id="HavenNotificationBadge" Text="{Binding Haven.NotificationBadge}" IsVisible="{Binding Haven.NotificationsUnreadVisible}" FontSize="9" FontWeight="800" Foreground="{Resource CuiAccentPrimaryForegroundBrush}" Background="{Resource CuiAccentPrimaryBrush}" CornerRadius="7" Padding="3 0" MinWidth="14" HorizontalAlignment="Right" VerticalAlignment="Top" TextAlignment="Center" />
+              </Container>
             </Button>
           </Container>
           <Button id="BrowseBookmarkButton" action="9to1.Browse.Bookmark" Column="6" IsVisible="{Binding Browse.HeaderExtrasVisible}" AccessibleName="{Binding BookmarkLabel}" Tooltip="{Binding BookmarkLabel}" Text="{Binding BookmarkGlyph}" Selected="{Binding IsBookmarked}" Interactive="{Binding Can.Bookmark}" Height="30" MinHeight="30" Width="28" MinWidth="28" Padding="4" FontSize="18" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="15" />

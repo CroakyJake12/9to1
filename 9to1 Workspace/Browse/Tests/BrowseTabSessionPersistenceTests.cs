@@ -134,11 +134,17 @@ public sealed partial class BrowseNativeOwnershipTests
     [Fact]
     public async Task Canonical_session_save_failure_remains_in_original_retirement_evidence()
     {
-        var session = new TabSessionFixture(null);
+        // Selecting the already-selected tab is a deliberate no-op (nothing to persist);
+        // the save-failure evidence is therefore exercised through a real selection change.
+        var first = Guid.NewGuid(); var second = Guid.NewGuid();
+        var session = new TabSessionFixture(new([
+            new(first, "First", "https://first.example/", BrowserTabPrivacy.Standard, "", DateTimeOffset.UtcNow),
+            new(second, "Second", "https://second.example/", BrowserTabPrivacy.Standard, "", DateTimeOffset.UtcNow)
+        ], first));
         var chrome = await BrowseChrome.CreateAsync(new PreservedPaths(), tabSessionPersistence: session);
         RetainedFailedOwners.Add(chrome);
         var failure = new IOException("Canonical session write failed"); var actual = Task.FromException(failure); session.NextSave = actual;
-        Assert.Same(failure, await Assert.ThrowsAsync<IOException>(() => chrome.SelectTabAsync(chrome.State.SelectedTabId)));
+        Assert.Same(failure, await Assert.ThrowsAsync<IOException>(() => chrome.SelectTabAsync(second)));
         Assert.Contains(actual, chrome.OriginalNativeSources);
         var close = await Assert.ThrowsAsync<AggregateException>(() => chrome.DisposeAsync().AsTask());
         Assert.Contains(failure, close.Flatten().InnerExceptions);

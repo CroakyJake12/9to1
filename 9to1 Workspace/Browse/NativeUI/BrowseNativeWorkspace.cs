@@ -235,6 +235,11 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "Haven.HostMarkVisible" => IsEmbeddedHost,
             "Haven.ModelAvailable" => _hostContext?.ModelSupported == true,
             "Haven.NotificationsAvailable" => _hostContext?.NotificationsSupported == true,
+            "Haven.NotificationsUnreadVisible" => (_hostContext?.NotificationsUnreadCount ?? 0) > 0,
+            "Haven.NotificationBadge" => _hostContext?.NotificationsUnreadCount is { } unread
+                ? unread > 99 ? "99+" : unread.ToString(System.Globalization.CultureInfo.InvariantCulture) : "",
+            "Haven.NotificationsAccessibleName" => _hostContext?.NotificationsUnreadCount is { } unreadCount && unreadCount > 0
+                ? $"Notifications, {unreadCount} unread" : "Notifications",
             "Haven.ProfileAvailable" => _hostContext?.ProfileSupported == true,
             "Haven.ModelName" => model?.Name ?? string.Empty,
             "Haven.ModelDisplayName" => string.IsNullOrWhiteSpace(model?.Name) ? "Choose model" : model.Name,
