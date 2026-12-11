@@ -484,12 +484,65 @@ public static class ServiceCollectionExtensions
             provider.GetRequiredService<DirectUpdateOptions>(),
             provider.GetRequiredService<IHttpClientFactory>().CreateClient(HavenDirectUpdateProvider.HttpClientName)));
         services.AddSingleton<StoreUpdateProvider>();
+        // Rolling lane (optional, configured by environment — see docs/development/rolling-updates.md):
+        // HAVEN_UPDATE_GITHUB_REPO=owner/private-repo plus a pinned signing public key
+        // (HAVEN_UPDATE_SIGNING_PUBLIC_KEY_PATH) selects the signed GitHub provider for direct installs.
+        // The GitHub token is read at request time from the credential store (IProviderSecretStore,
+        // provider "github-updates", secret "rolling-token") and is never persisted by the update code.
+        services.AddSingleton<GitHubRollingOptions>(provider => new GitHubRollingOptions
+        {
+            DataDirectory = provider.GetRequiredService<IAppPaths>().DataDirectory,
+            Repository = NonBlankEnvironmentVariable("HAVEN_UPDATE_GITHUB_REPO"),
+            SigningPublicKeyPem = LoadPinnedSigningPublicKey(),
+            AccessTokenProvider = async cancellationToken =>
+            {
+                var secrets = provider.GetService<IProviderSecretStore>();
+                if (secrets is null) return null;
+                try { return await secrets.GetAsync("github-updates", "rolling-token", cancellationToken).ConfigureAwait(false); }
+                catch (PlatformNotSupportedException) { return null; }
+            },
+            CurrentBuildProvider = () =>
+            {
+                var (version, build, _) = RollingUpdateProbe.CurrentBuildInfo();
+                return (version, build);
+            },
+        });
+        services.AddHttpClient(GitHubRollingUpdateProvider.HttpClientName, client =>
+        {
+            client.Timeout = TimeSpan.FromMinutes(5);
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("Haven-Rolling-Updates/1.0");
+        });
+        services.AddSingleton<GitHubRollingUpdateProvider>(provider => new GitHubRollingUpdateProvider(
+            provider.GetRequiredService<GitHubRollingOptions>(),
+            provider.GetRequiredService<IHttpClientFactory>().CreateClient(GitHubRollingUpdateProvider.HttpClientName)));
         services.AddSingleton<IReadOnlyDictionary<InstallationSource, IUpdateProvider>>(provider => new Dictionary<InstallationSource, IUpdateProvider>
         {
             [InstallationSource.MicrosoftStore] = provider.GetRequiredService<StoreUpdateProvider>(),
-            [InstallationSource.DirectInstall] = provider.GetRequiredService<HavenDirectUpdateProvider>(),
+            [InstallationSource.DirectInstall] = provider.GetRequiredService<GitHubRollingOptions>().IsConfigured
+                ? provider.GetRequiredService<GitHubRollingUpdateProvider>()
+                : provider.GetRequiredService<HavenDirectUpdateProvider>(),
         });
-        services.AddSingleton<UpdateOrchestrator>();
+        services.AddSingleton<IRollingUpdateLauncher>(provider =>
+        {
+            var entryPath = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "Haven");
+            var baseDirectory = Path.GetDirectoryName(Path.GetFullPath(entryPath)) ?? AppContext.BaseDirectory;
+            var installRoot = RollingPlatform.ResolveInstallRoot(entryPath, NonBlankEnvironmentVariable("HAVEN_INSTALL_ROOT"));
+            var updaterPath = RollingUpdateLauncher.FindUpdaterExecutable(baseDirectory)
+                ?? Path.Combine(baseDirectory, OperatingSystem.IsWindows() ? "Haven.Updater.exe" : "Haven.Updater");
+            var bundledKey = Path.Combine(installRoot, "tools", "update-signing-public.pem");
+            return new RollingUpdateLauncher(new RollingUpdateLaunchOptions(
+                DataDirectory: provider.GetRequiredService<IAppPaths>().DataDirectory,
+                UpdaterExecutablePath: updaterPath,
+                InstallRoot: installRoot,
+                SigningPublicKeyPath: NonBlankEnvironmentVariable("HAVEN_UPDATE_SIGNING_PUBLIC_KEY_PATH")
+                    ?? (File.Exists(bundledKey) ? bundledKey : null)));
+        });
+        services.AddSingleton<UpdateOrchestrator>(provider => new UpdateOrchestrator(
+            provider.GetRequiredService<Func<InstallationInfo>>(),
+            provider.GetRequiredService<IReadOnlyDictionary<InstallationSource, IUpdateProvider>>(),
+            provider.GetRequiredService<IUpdatePreferenceStore>(),
+            provider.GetRequiredService<Func<string>>(),
+            provider.GetService<IRollingUpdateLauncher>()));
         services.AddSingleton<IUpdateService>(provider => provider.GetRequiredService<UpdateOrchestrator>());
         services.AddHttpClient(OpenStreetMapService.HttpClientName, client =>
         {
@@ -515,6 +568,26 @@ public static class ServiceCollectionExtensions
     {
         var version = Assembly.GetEntryAssembly()?.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
         return string.IsNullOrWhiteSpace(version) ? "0.0.0" : version!;
+    }
+
+    private static string? NonBlankEnvironmentVariable(string name)
+    {
+        var value = Environment.GetEnvironmentVariable(name)?.Trim();
+        return string.IsNullOrWhiteSpace(value) ? null : value;
+    }
+
+    /// <summary>
+    /// Loads the pinned rolling-manifest signing public key from <c>HAVEN_UPDATE_SIGNING_PUBLIC_KEY_PATH</c>
+    /// (preferred) or <c>HAVEN_UPDATE_SIGNING_PUBLIC_KEY_PEM</c> (with literal <c>\n</c> escapes expanded).
+    /// Returns <c>null</c> when neither is set — the rolling lane then stays unconfigured and fail-closed.
+    /// Public keys are configuration, not secrets, but private key material must never be placed in either variable.
+    /// </summary>
+    private static string? LoadPinnedSigningPublicKey()
+    {
+        var path = NonBlankEnvironmentVariable("HAVEN_UPDATE_SIGNING_PUBLIC_KEY_PATH");
+        if (path is not null && File.Exists(path)) return File.ReadAllText(path);
+        var pem = NonBlankEnvironmentVariable("HAVEN_UPDATE_SIGNING_PUBLIC_KEY_PEM");
+        return pem?.Replace("\\n", "\n", StringComparison.Ordinal);
     }
 }
 
