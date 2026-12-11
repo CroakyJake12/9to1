@@ -90,6 +90,47 @@ public sealed partial class GamesNativeAuthoringTests
     private static readonly byte[] DragPicture = Convert.FromBase64String(
         "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEklEQVR4nGP4z8DwHwyBNBgAAEnICff5q7YNAAAAAElFTkSuQmCC");
 
+    [AvaloniaFact]
+    public async Task Dragging_a_texture_places_the_new_entity_at_the_snapped_drop_point_with_one_undo()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var rig = new Rig();
+        File.WriteAllBytes(Path.Combine(rig.Project, "picture.png"), DragPicture);
+        File.WriteAllText(rig.Scene, "[gd_scene format=3]\n\n[node name=\"Main\" type=\"Node2D\"]\n\n[node name=\"Player\" type=\"CharacterBody2D\" parent=\".\"]\nposition = Vector2(10, 20)\n");
+        await using var host = new Mounted(rig);
+        await host.Open(rig);
+        await host.Act("2d");
+        await host.Select("Main");
+        await host.Act("source-pane");
+        var original = host.Get<TextBox>("source").Text;
+        await host.Act("2d");
+        await host.Select("Main");
+        host.Viewport.SnapSettings.SetMoveEnabled(true);
+        Assert.True(host.Viewport.SnapSettings.TrySetMoveIncrement(10));
+
+        var origin = host.Viewport.TranslatePoint(new Point(), host.Window)!.Value;
+        var centre = Centre(host, host.Viewport);
+        var dropWindow = new Point(centre.X + 60, centre.Y + 30);
+        var local = new Point(dropWindow.X - origin.X, dropWindow.Y - origin.Y);
+        Assert.True(host.Viewport.TryScreenToWorld(local, true, out var rawWorld));
+        var expectedX = (float)GamesSnapSettings.Quantize(rawWorld.X, 10);
+        var expectedY = (float)GamesSnapSettings.Quantize(rawWorld.Y, 10);
+
+        Drag(host, Centre(host, TileItem(host, "picture.png")), dropWindow);
+        await host.SettleAsync(token);
+        await host.Act("source-pane");
+        var source = host.Get<TextBox>("source").Text;
+        var document = GodotSceneDocument.Parse(rig.Project, "level.tscn", source ?? "");
+        var placed = document.GetNode("picture");
+        Assert.Equal("Sprite2D", placed.Type);
+        Assert.Equal(expectedX, placed.Position.X, 0.01f);
+        Assert.Equal(expectedY, placed.Position.Y, 0.01f);
+        var undo = (System.Collections.IList)host.Field("_undo")!;
+        Assert.Single(undo);
+        // The placement preview clears when the drag ends.
+        Assert.Null(host.Viewport.AssetPlacementPoint);
+    }
+
     private static Rig DragRig()
     {
         var rig = new Rig();

@@ -154,6 +154,23 @@ internal sealed class GamesSceneViewport : Control
         }
     }
 
+    private Point? _assetPlacementPoint;
+
+    /// <summary>Viewport-space point of an in-flight asset drag placement
+    /// preview (Games V3.1 §9), or null when no drag is over the viewport.</summary>
+    public Point? AssetPlacementPoint
+    {
+        get => _assetPlacementPoint;
+        set
+        {
+            if (_assetPlacementPoint == value) return;
+            _assetPlacementPoint = value;
+            InvalidateVisual();
+        }
+    }
+
+    public string? AssetPlacementLabel { get; set; }
+
     public GamesSceneViewKind ViewKind
     {
         get => _viewKind;
@@ -377,6 +394,48 @@ internal sealed class GamesSceneViewport : Control
         return Project(node.WorldPosition, node.Is2D, out point, out _);
     }
 
+    /// <summary>Inverse of the projection used for node placement: the world
+    /// point on the editing plane (2D: X/Y at Z=0; 3D: ground plane Y=0)
+    /// under a viewport-space pointer point. False in the HUD view, where
+    /// placement is canvas-space instead of scene-space.</summary>
+    internal bool TryScreenToWorld(Point screen, bool twoDimensional, out Vector3 world)
+    {
+        PrepareProjection();
+        world = default;
+        if (ViewKind == GamesSceneViewKind.Hud || !DrawingArea.Contains(screen)
+            || !double.IsFinite(screen.X) || !double.IsFinite(screen.Y)) return false;
+        var area = DrawingArea;
+        if (ViewKind != GamesSceneViewKind.Perspective3D)
+        {
+            var dx = (screen.X - area.Center.X - _pan.X) / Math.Max(1e-10, _pixelsPerUnit);
+            var dy = (screen.Y - area.Center.Y - _pan.Y) / Math.Max(1e-10, _pixelsPerUnit);
+            world = twoDimensional
+                ? new Vector3((float)(_target.X + dx), (float)(_target.Y + dy), 0)
+                : new Vector3((float)(_target.X + dx), 0, (float)(_target.Z + dy));
+            return Finite(world);
+        }
+        if (!Matrix4x4.Invert(_viewProjection, out var inverse)) return false;
+        var ndcX = (screen.X - area.Center.X - _pan.X) / Math.Max(1, area.Width / 2);
+        var ndcY = -(screen.Y - area.Center.Y - _pan.Y) / Math.Max(1, area.Height / 2);
+        var nearPoint = Vector4.Transform(new Vector4((float)ndcX, (float)ndcY, -1, 1), inverse);
+        var farPoint = Vector4.Transform(new Vector4((float)ndcX, (float)ndcY, 1, 1), inverse);
+        if (Math.Abs(nearPoint.W) < 1e-9 || Math.Abs(farPoint.W) < 1e-9) return false;
+        var from = new Vector3(nearPoint.X, nearPoint.Y, nearPoint.Z) / nearPoint.W;
+        var to = new Vector3(farPoint.X, farPoint.Y, farPoint.Z) / farPoint.W;
+        var direction = to - from;
+        if (!Finite(direction) || Math.Abs(direction.Y) < 1e-9) return false;
+        var t = -from.Y / direction.Y;
+        if (!double.IsFinite(t) || t < 0) return false;
+        world = from + direction * (float)t;
+        return Finite(world);
+    }
+
+    internal bool TryWorldToScreen(Vector3 world, bool twoDimensional, out Point point)
+    {
+        PrepareProjection();
+        return Project(world, twoDimensional, out point, out _) && DrawingArea.Contains(point);
+    }
+
     internal bool TryGetHudScreenBounds(string nodePath, out Rect bounds)
     {
         PrepareProjection();
@@ -482,6 +541,17 @@ internal sealed class GamesSceneViewport : Control
                 foreach (var entry in scene) DrawNode(context, entry.Node, ink, accent, scene.Length <= 40);
             }
             if (ViewKind == GamesSceneViewKind.Hud || ShowHudOverlay) DrawHud(context, ink, accent, background);
+            if (AssetPlacementPoint is { } placement && area.Contains(placement))
+            {
+                var previewRect = new Rect(placement.X - 28, placement.Y - 20, 56, 40);
+                var previewPen = new Pen(accent, 1.5)
+                { DashStyle = new DashStyle(new double[] { 6, 4 }, 0) };
+                context.DrawRectangle(null, previewPen, previewRect);
+                context.DrawEllipse(accent, null, placement, 3, 3);
+                if (!string.IsNullOrWhiteSpace(AssetPlacementLabel))
+                    DrawText(context, AssetPlacementLabel, new(previewRect.X, previewRect.Bottom + 4), accent, 11,
+                        Math.Max(0, area.Right - previewRect.X));
+            }
             var relevant = ViewKind == GamesSceneViewKind.Hud ? _nodes.Count(n => n.HudBounds is not null) : SceneNodes().Count();
             if (relevant == 0)
                 DrawText(context, ViewKind == GamesSceneViewKind.Hud ? "No resolved UI bounds in this scene." :

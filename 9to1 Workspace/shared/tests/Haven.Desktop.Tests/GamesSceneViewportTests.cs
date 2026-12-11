@@ -162,6 +162,26 @@ public sealed class GamesSceneViewportTests
     }
 
     [AvaloniaFact]
+    public void Screen_to_world_round_trips_in_top_and_perspective_views()
+    {
+        using (var host = new Mounted(Node("World/Box", new(2, 3, 0)) with { Is2D = true }))
+        {
+            Assert.True(host.Viewport.TryGetNodeScreenPoint("World/Box", out var screen));
+            Assert.True(host.Viewport.TryScreenToWorld(screen, true, out var world));
+            Near(new(2, 3, 0), world);
+        }
+        using (var host = new Mounted(Node("Box", new(1, 0, 2))))
+        {
+            host.Viewport.ViewKind = GamesSceneViewKind.Perspective3D;
+            host.Viewport.FitToScene();
+            Assert.True(host.Viewport.TryGetNodeScreenPoint("Box", out var screen));
+            Assert.True(host.Viewport.TryScreenToWorld(screen, false, out var world));
+            // Inverse-projection float error is sub-millimetre at this scale.
+            Assert.InRange((new Vector3(1, 0, 2) - world).Length(), 0, 0.001f);
+        }
+    }
+
+    [AvaloniaFact]
     public void Pointer_transform_proposes_once_on_release_and_escape_discards_the_preview()
     {
         using var host = new Mounted(Node("Box", Vector3.Zero) with

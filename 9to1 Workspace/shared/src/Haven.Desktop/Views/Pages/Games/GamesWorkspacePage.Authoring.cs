@@ -68,7 +68,7 @@ internal sealed partial class GamesWorkspacePage
     private sealed record AssetTile(string RelativePath, string Name, string Kind, string Folder, IImage? Preview, string Detail)
     { public override string ToString() => Name; }
     private sealed record AssetDrag(AssetTile Tile, string ProjectRoot, string SceneRelativePath, string SourceSha, long Revision, IPointer Pointer, Point Start, Control Host);
-    private sealed record AssetDrop(AssetTile Tile, string ProjectRoot, string SourceSha, long Revision);
+    private sealed record AssetDrop(AssetTile Tile, string ProjectRoot, string SourceSha, long Revision, Point? ViewportPoint = null, System.Numerics.Vector3? WorldPosition = null);
     private readonly List<AssetTile> _assetTiles = [];
     private readonly List<Bitmap> _assetTileBitmaps = [];
     private AssetDrag? _assetDrag;
@@ -760,6 +760,9 @@ internal sealed partial class GamesWorkspacePage
         };
         tiles.AddHandler(PointerPressedEvent, (_, args) => BeginAssetDrag(args), Avalonia.Interactivity.RoutingStrategies.Tunnel);
         tiles.AddHandler(PointerReleasedEvent, (_, args) => EndAssetDrag(args), Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        // Placement preview follows the captured pointer at page level so it
+        // tracks across the viewport (and its native engine overlay) too.
+        this.AddHandler(PointerMovedEvent, (_, args) => UpdateAssetDragPreview(args), Avalonia.Interactivity.RoutingStrategies.Tunnel);
         // Losing the capture ends the drag, so the engine surface must get its
         // pointer input region back even when no release reached this page.
         tiles.PointerCaptureLost += (_, _) => CancelAssetDrag();
