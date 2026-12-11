@@ -339,9 +339,33 @@ public sealed class ScopedFileBrowser
 		{
 			new("", Scope.ScopeLabel, 0, IsRoot: true)
 		};
-		foreach (var folder in _directories.OrderBy(path => path, StringComparer.OrdinalIgnoreCase))
+		foreach (var folder in _directories.OrderBy(path => path, FolderPathComparer.Instance))
 			result.Add(new(folder, Label(folder), folder.Count(character => character == '/') + 1, IsRoot: false));
 		return result;
+	}
+
+	/// <summary>Hierarchical folder order: depth-first, segment by segment, so a
+	/// parent always precedes its children and siblings stay together. A plain
+	/// string sort would place "a-b" before "a/b" and break the nesting.</summary>
+	private sealed class FolderPathComparer : IComparer<string>
+	{
+		public static readonly FolderPathComparer Instance = new();
+
+		public int Compare(string? x, string? y)
+		{
+			if (ReferenceEquals(x, y)) return 0;
+			if (x is null) return -1;
+			if (y is null) return 1;
+			var xSegments = x.Split('/');
+			var ySegments = y.Split('/');
+			var shared = Math.Min(xSegments.Length, ySegments.Length);
+			for (var index = 0; index < shared; index++)
+			{
+				var compared = string.Compare(xSegments[index], ySegments[index], StringComparison.OrdinalIgnoreCase);
+				if (compared != 0) return compared;
+			}
+			return xSegments.Length.CompareTo(ySegments.Length);
+		}
 	}
 
 	public IReadOnlyList<FileBrowserBreadcrumb> Breadcrumbs()

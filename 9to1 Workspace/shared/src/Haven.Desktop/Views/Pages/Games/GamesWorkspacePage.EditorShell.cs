@@ -655,7 +655,7 @@ internal sealed partial class GamesWorkspacePage
         if (_project is not null) SyncContentsBrowser(_project);
         var choices = new List<FolderChoice> { new(null, "All contents") };
         foreach (var folder in _contentsBrowser?.Folders() ?? [])
-            choices.Add(new(folder.Path, folder.IsRoot ? "Project root" : folder.Path.Replace("/", " / ", StringComparison.Ordinal)));
+            choices.Add(new(folder.Path, ContentsFolderDisplayLabel(folder)));
         _presentingContentsBrowser = true;
         try
         {
@@ -709,7 +709,10 @@ internal sealed partial class GamesWorkspacePage
                 FontSize = 12,
                 TextTrimming = TextTrimming.CharacterEllipsis
             };
-            if (label.Length > 0) ToolTip.SetTip(text, label);
+            // The visible label is the indented folder name; the tooltip keeps
+            // the complete project path so nesting never hides where it lives.
+            if (choice?.Path is { Length: > 0 } path) ToolTip.SetTip(text, "res://" + path);
+            else if (label.Length > 0) ToolTip.SetTip(text, label);
             return text;
         })
     };
@@ -725,7 +728,7 @@ internal sealed partial class GamesWorkspacePage
             {
                 FontFamily = EditorInterfaceFont(this),
                 Text = tile?.Name ?? "", FontSize = 11, MaxWidth = 84, TextAlignment = TextAlignment.Center,
-                TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center
+                TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Center
             };
             var kind = new TextBlock
             {
