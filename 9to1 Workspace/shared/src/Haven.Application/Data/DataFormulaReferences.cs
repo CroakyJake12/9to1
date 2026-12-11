@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using Haven.Core;
 
 namespace Haven.Application;
 
@@ -11,6 +12,8 @@ public sealed record DataFormulaReference(string? SheetName, int Row, int Column
     public string ToA1() => (AbsoluteColumn ? "$" : string.Empty) + DataFormulaReferenceUtility.ColumnName(Column) + (AbsoluteRow ? "$" : string.Empty) + (Row + 1).ToString(CultureInfo.InvariantCulture);
 }
 public sealed record DataFormulaRangeReference(DataFormulaReference Start, DataFormulaReference End);
+/// <summary>One cell or range reference occurring in a formula, for expression-editor token highlighting (s5.B.d.ii.1).</summary>
+public sealed record DataFormulaReferenceToken(string Text, string? SheetName, DataCellRange Range, bool IsRange);
 public abstract record DataFormulaExpression;
 public sealed record DataFormulaLiteralExpression(object? Value) : DataFormulaExpression;
 public sealed record DataFormulaReferenceExpression(DataFormulaReference Reference) : DataFormulaExpression;
@@ -62,6 +65,54 @@ public static partial class DataFormulaReferenceUtility
         }
         return builder.ToString();
     }
+    /// <summary>
+    /// Collects the cell and range references in a formula using the same parser
+    /// as calculation, so editor highlighting cannot drift from evaluation.
+    /// Unparseable expressions yield no tokens rather than guessed ranges.
+    /// </summary>
+    public static IReadOnlyList<DataFormulaReferenceToken> ExtractReferenceTokens(string? formula, string? currentSheetName = null)
+    {
+        if (string.IsNullOrWhiteSpace(formula)) return [];
+        DataFormulaExpression expression;
+        try { expression = DataFormulaParser.Parse(formula); }
+        catch (DataFormulaParseException) { return []; }
+        var tokens = new List<DataFormulaReferenceToken>();
+        Collect(expression);
+        return tokens;
+
+        void Collect(DataFormulaExpression node)
+        {
+            switch (node)
+            {
+                case DataFormulaReferenceExpression reference:
+                    tokens.Add(new DataFormulaReferenceToken(
+                        ReferenceText(reference.Reference),
+                        reference.Reference.SheetName ?? currentSheetName,
+                        new DataCellRange { StartRow = reference.Reference.Row, StartColumn = reference.Reference.Column, EndRow = reference.Reference.Row, EndColumn = reference.Reference.Column },
+                        false));
+                    break;
+                case DataFormulaRangeExpression range:
+                    var start = range.Range.Start; var finish = range.Range.End;
+                    tokens.Add(new DataFormulaReferenceToken(
+                        ReferenceText(start) + ":" + ReferenceText(finish),
+                        start.SheetName ?? finish.SheetName ?? currentSheetName,
+                        new DataCellRange
+                        {
+                            StartRow = Math.Min(start.Row, finish.Row), StartColumn = Math.Min(start.Column, finish.Column),
+                            EndRow = Math.Max(start.Row, finish.Row), EndColumn = Math.Max(start.Column, finish.Column)
+                        },
+                        true));
+                    break;
+                case DataFormulaUnaryExpression unary: Collect(unary.Operand); break;
+                case DataFormulaBinaryExpression binary: Collect(binary.Left); Collect(binary.Right); break;
+                case DataFormulaFunctionExpression function: foreach (var argument in function.Arguments) Collect(argument); break;
+            }
+        }
+
+        static string ReferenceText(DataFormulaReference reference) =>
+            (reference.SheetName is null ? string.Empty : reference.SheetName + "!") + reference.ToA1();
+    }
+
     public static string RenameSheetReferences(string formula, string oldSheetName, string newSheetName)
     {
         if (string.IsNullOrWhiteSpace(formula) || oldSheetName.Equals(newSheetName, StringComparison.OrdinalIgnoreCase)) return formula ?? string.Empty;
