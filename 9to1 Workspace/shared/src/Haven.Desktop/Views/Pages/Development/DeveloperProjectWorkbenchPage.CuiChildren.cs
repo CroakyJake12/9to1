@@ -14,7 +14,11 @@ public sealed partial class DeveloperProjectWorkbenchPage
     private bool AddingText => _draftPreviewChildKind == CuiChildFormKind.Text;
     private string _cuiTextChildStatus = "Select a Page or layout Container in the CUI outline.";
     private bool CanConfigureCuiTextChild() => CurrentCuiPropertyInspection() is { UnavailableReason: null, CanAddTextChild: true };
-    private bool CanConfigureCuiLayoutChild() => IsCurrentCuiPreviewMounted() &&
+    // No mounted-preview gate: DeveloperCuiPropertyEditor re-inspects the exact
+    // source and compiles the static preview subset before publishing any
+    // Stack/Canvas splice, so requiring a mounted preview here only hid the
+    // "+ Add Stack/Canvas" controls until a successful Refresh (P0 visibility).
+    private bool CanConfigureCuiLayoutChild() =>
         CurrentCuiPropertyInspection() is { UnavailableReason: null, CanAddStaticLayoutChild: true };
     private bool ShowsCuiChildForm => _draftPreviewShowTextTools &&
         (AddingText ? CanConfigureCuiTextChild() : CanConfigureCuiLayoutChild());
