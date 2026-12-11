@@ -14,6 +14,7 @@ using Avalonia.VisualTree;
 using Haven.Application.Games;
 using Haven.Desktop.HavenUI.Components;
 using Haven.Desktop.Services;
+using Haven.Infrastructure.Games;
 using CakeOS.Cui;
 using CakeOS.Cui.Runtime;
 
@@ -40,7 +41,7 @@ internal sealed partial class GamesWorkspacePage
         // contract the user sees is the CUI Stack. Existing scene data keeps
         // its engine type untouched underneath this label.
         var container when container is not null && container.EndsWith("Container", StringComparison.Ordinal) => "Stack",
-        null => "Scene instance", _ => type
+        null => "Scene instance", _ => "Entity"
     };
     private sealed record AuthoringNodeChoice(GodotSceneDocumentNode Node, int Depth, bool HasChildren, bool Collapsed)
     {
@@ -67,7 +68,7 @@ internal sealed partial class GamesWorkspacePage
     private sealed record AssetTile(string RelativePath, string Name, string Kind, string Folder, IImage? Preview, string Detail)
     { public override string ToString() => Name; }
     private sealed record AssetDrag(AssetTile Tile, string ProjectRoot, string SceneRelativePath, string SourceSha, long Revision, IPointer Pointer, Point Start, Control Host);
-    private sealed record AssetDrop(AssetTile Tile, string ProjectRoot, string SourceSha, long Revision);
+    private sealed record AssetDrop(AssetTile Tile, string ProjectRoot, string SourceSha, long Revision, Point? ViewportPoint = null, System.Numerics.Vector3? WorldPosition = null);
     private readonly List<AssetTile> _assetTiles = [];
     private readonly List<Bitmap> _assetTileBitmaps = [];
     private AssetDrag? _assetDrag;
@@ -93,7 +94,8 @@ internal sealed partial class GamesWorkspacePage
     private bool ShowEditorDetails => _showDetails && !_maximisedViewport
         && (_detailsExplicit || !UseViewportFirst);
     private bool _maximisedViewport;
-    private bool _treePinned, _treeFloating;
+    private bool _treePinned, _treeFloating, _treeFloatTransient;
+    private bool _restartAfterEngine;
     private string _treeSide = "left";
     private GamesSceneTreePopup? _sceneTreePopup;
     private bool _preMaximiseOutliner = true, _preMaximiseDetails = true, _preMaximiseDrawer = true;
@@ -117,6 +119,21 @@ internal sealed partial class GamesWorkspacePage
     private readonly Dictionary<string, string> _componentTypesByView = new(StringComparer.Ordinal);
     private GodotSceneDocument? _sceneDocument;
     private string? _selectedSceneNode;
+    // An explicit empty-space click clears the selection (Games V3.1 §5/§7):
+    // the inspector closes and the entity toolbar hides instead of the root
+    // being resurrected by the normal open-scene default below. The flag is
+    // scoped to the scene it was cleared in and resets on scene change.
+    private bool _selectionCleared;
+    private string? _selectionClearedScene;
+    private bool SelectionClearedForCurrentScene => _selectionCleared && _sceneDocument is not null
+        && _selectionClearedScene == _sceneDocument!.ProjectRoot + "\0" + _sceneDocument.SceneRelativePath;
+    private void ClearSceneSelection()
+    {
+        _selectionCleared = true;
+        _selectionClearedScene = _sceneDocument is null ? null
+            : _sceneDocument.ProjectRoot + "\0" + _sceneDocument.SceneRelativePath;
+        _showDetails = false; _detailsExplicit = false;
+    }
     private bool _presentingAuthoring;
     private GamesSceneViewKind _lastSceneView = GamesSceneViewKind.Perspective3D;
     private GodotSceneDocument? _previewDocument;
@@ -140,7 +157,7 @@ internal sealed partial class GamesWorkspacePage
      "source-pane", "toggle-outliner", "toggle-details", "selected-properties", "toggle-output", "viewport-maximise",
      "projection-perspective", "projection-orthographic", "apply-level-lighting", "setup-level-runtime", "mark-level", "snap-toggle",
      "entity-properties", "entity-copy", "entity-delete", "entity-overflow", "camera-settings", "strip-folder",
-     "camera-attach-apply", "camera-detach", "camera-reset"];
+     "camera-attach-apply", "camera-detach", "camera-reset", "update-saved-hud"];
 
     private string _snapStatus = "";
     private GamesSceneTool _snapShownTool;
@@ -407,9 +424,10 @@ internal sealed partial class GamesWorkspacePage
             else
             {
                 button.DataContext = null;
-                button.Content = "";
+                button.Content = (slot + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
                 button.IsEnabled = false;
                 ToolTip.SetTip(button, null);
+                AutomationProperties.SetName(button, $"Empty asset shortcut {slot + 1}");
             }
         }
     }
@@ -431,6 +449,20 @@ internal sealed partial class GamesWorkspacePage
             };
             _snapStatus = accepted ? "" :
                 $"Enter a positive finite number for the {tool.ToString().ToLowerInvariant()} increment.";
+            if (!accepted)
+            {
+                // Rejection retains the last valid value visibly, not only in
+                // the stored configuration (Games V3.1 §4).
+                var retained = tool switch
+                {
+                    GamesSceneTool.Move => snap.MoveIncrement,
+                    GamesSceneTool.Rotate => snap.RotateIncrement,
+                    GamesSceneTool.Scale => snap.ScaleIncrement,
+                    _ => double.NaN
+                };
+                if (double.IsFinite(retained))
+                    text.Text = retained.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+            }
             if (accepted) PersistLayoutPreference();
             Label("snap-status", _snapStatus);
         PresentEntityToolbar();
@@ -440,7 +472,7 @@ internal sealed partial class GamesWorkspacePage
 
     private void MountAuthoringControls()
     {
-        foreach (var key in "scene-heading scene-state level-badge level-class hierarchy-title viewport-mode viewport-space viewport-footer scene-support entity-name entity-type entity-role preview-info hud-layout-notice level-runtime-state attachment-script-note attachment-current-script".Split(' ')) Mount(key, new TextBlock());
+        foreach (var key in "scene-heading scene-state level-badge level-class hierarchy-title viewport-mode viewport-space viewport-footer scene-support entity-name entity-type entity-role preview-info hud-layout-notice level-runtime-state attachment-script-note attachment-current-script saved-hud-state".Split(' ')) Mount(key, new TextBlock());
         foreach (var key in "hud-text component-value component-name component-query".Split(' ')) Mount(key, new TextBox());
         foreach (var key in "scene-picker hud-anchor component-property component-category level-lighting attachment-script move-space".Split(' ')) Mount(key, new ComboBox());
         Mount("component-type", new ListBox());
@@ -713,6 +745,10 @@ internal sealed partial class GamesWorkspacePage
         ((Button)_controls["scene-tree-pin"]).Click += (_, _) =>
         {
             _treePinned = !_treePinned;
+            // Unpinning makes the panel transient; it does not close it
+            // (Games V3.1 §8/D04). It stays floating until an outside click,
+            // Escape, or the tree-button closes it.
+            if (!_treePinned) { _treeFloatTransient = true; _treeExplicit = true; }
             PersistLayoutPreference();
             PresentAuthoring();
         };        var tiles = Select("asset-tiles");
@@ -724,6 +760,9 @@ internal sealed partial class GamesWorkspacePage
         };
         tiles.AddHandler(PointerPressedEvent, (_, args) => BeginAssetDrag(args), Avalonia.Interactivity.RoutingStrategies.Tunnel);
         tiles.AddHandler(PointerReleasedEvent, (_, args) => EndAssetDrag(args), Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        // Placement preview follows the captured pointer at page level so it
+        // tracks across the viewport (and its native engine overlay) too.
+        this.AddHandler(PointerMovedEvent, (_, args) => UpdateAssetDragPreview(args), Avalonia.Interactivity.RoutingStrategies.Tunnel);
         // Losing the capture ends the drag, so the engine surface must get its
         // pointer input region back even when no release reached this page.
         tiles.PointerCaptureLost += (_, _) => CancelAssetDrag();
@@ -748,6 +787,7 @@ internal sealed partial class GamesWorkspacePage
             if (_presentingAuthoring || IsPreview) return;
             if (Select("authoring-nodes").SelectedItem is AuthoringNodeChoice selected)
             {
+                _selectionCleared = false; _selectionClearedScene = null;
                 _selectedSceneNode = selected.Node.NodePath;
                 // This is presentation of the hierarchy's selection, not a second gesture.
                 _sceneViewport.SelectedPath = _selectedSceneNode;
@@ -767,7 +807,12 @@ internal sealed partial class GamesWorkspacePage
         {
             if (_presentingAuthoring || IsPreview) return;
             _selectedSceneNode = e.NodePath;
-            PresentAuthoringSelection(); PresentAuthoringInspector();
+            _sceneViewport.SelectedPath = e.NodePath;
+            if (e.NodePath is null) ClearSceneSelection();
+            else { _selectionCleared = false; _selectionClearedScene = null; }
+            // Full present so the Details binding follows a cleared selection
+            // (inspector closes) instead of only rebinding its contents.
+            PresentAuthoring();
             await RememberSceneSelectionAsync();
             QueueEngineAuthoringUpdate();
         };
@@ -780,6 +825,10 @@ internal sealed partial class GamesWorkspacePage
         };
         _embeddedHost.StopRequested += (_, _) =>
         { _ownedRunCancellation?.Cancel(); _runner.Stop(); _authoringCancellation?.Cancel(); _authoringRunner?.Stop(); };
+        // While the native game child owns X focus, F5/F6/Escape never reach
+        // this page as Avalonia keys; the host's passive X grab forwards them.
+        _embeddedHost.EditorKeyRequested += async (_, shortcut) =>
+        { await HandleEditorShortcutAsync(shortcut.Key, shortcut.Shift); };
         _runner.StateChanged += OnEngineStateChanged;
         _sceneViewport.HudCanvasSize = new Size(1152, 648);
         PresentAuthoring();
@@ -897,7 +946,7 @@ internal sealed partial class GamesWorkspacePage
         }
         SetWorkspaceView(view);
         _lastSceneView = view == "ui" ? GamesSceneViewKind.Hud : view == "2d" ? GamesSceneViewKind.Top2D : GamesSceneViewKind.Perspective3D;
-        if (view == "ui" && _sceneDocument?.Nodes.FirstOrDefault(x => x.NodePath == _selectedSceneNode)?.Control is null)
+        if (view == "ui" && !SelectionClearedForCurrentScene && _sceneDocument?.Nodes.FirstOrDefault(x => x.NodePath == _selectedSceneNode)?.Control is null)
             _selectedSceneNode = _sceneDocument?.Nodes.FirstOrDefault(x => x.Control is not null)?.NodePath;
         PresentAuthoring(); _sceneViewport.FitToScene();
         await RememberSceneSelectionAsync();
@@ -1044,11 +1093,50 @@ internal sealed partial class GamesWorkspacePage
             case "entity-properties":
                 _showDetails = true; _detailsExplicit = true; _maximisedViewport = false; break;
             case "entity-copy":
-                await ActAsync("duplicate-entity"); break;
+            {
+                // Copy places the declared entity (with its children) on the
+                // clipboard; it must not mutate the scene. Duplicate in the
+                // overflow menu is the command that creates a second object.
+                var selected = SelectedSceneNode()
+                    ?? throw new InvalidOperationException("Select an entity before copying it.");
+                var text = _sceneDocument!.CopyNodeText(selected.NodePath);
+                var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+                if (clipboard is null)
+                {
+                    Label("status", "This host has no clipboard for copying the selected entity.");
+                    break;
+                }
+                await clipboard.SetTextAsync(text);
+                Label("status", "Copied entity " + selected.Name + " and its children to the clipboard. The scene was not changed.");
+                break;
+            }
             case "entity-delete":
                 await ActAsync("delete-scene-leaf"); break;
             case "entity-overflow":
                 ShowEntityOverflowMenu(); break;
+            case "update-saved-hud":
+            {
+                if (!IsSceneSource || IsPreview || _sceneDocument is null || HasDirtySource)
+                    throw new InvalidOperationException("Open a saved scene before updating its HUD reference.");
+                var declaration = _sceneDocument.ReadCanonicalSavedHud();
+                var hudRevision = _sourceRevision; var hudSource = _source; var hudRoot = Project().Root;
+                var hudAsset = await _workspace.ReadAsync(hudRoot, declaration.AssetPath, token);
+                token.ThrowIfCancellationRequested();
+                if (_disposed || _retiring || _sourceRevision != hudRevision || !ReferenceEquals(_source, hudSource)
+                    || HasDirtySource || IsPreview)
+                    throw new InvalidOperationException("The scene changed while checking the saved HUD. No changes were made.");
+                if (string.Equals(hudAsset.Sha256, declaration.AssetSha256, StringComparison.Ordinal))
+                {
+                    Label("status", "The saved HUD reference is already up to date with " + declaration.AssetPath + ".");
+                    break;
+                }
+                PushUndo(Input("source").Text ?? "");
+                Input("source").Text = _sceneDocument.DraftUpdatedPreparedHudSha(hudAsset.Sha256);
+                UpdateAuthoringDocument();
+                PresentAuthoring(); PresentSource(); Present();
+                Label("status", "Updated the saved HUD reference in the scene draft to the current HUD file. Use Save scene before Play.");
+                break;
+            }
             case "camera-settings":
                 ToggleCameraSettingsPanel(); break;
             case "camera-attach-apply":
@@ -1177,6 +1265,7 @@ internal sealed partial class GamesWorkspacePage
     private GodotSceneDocumentNode? EnsureSceneSelection()
     {
         if (_sceneDocument is null || IsPreview || !IsSceneSource) return SelectedSceneNode();
+        if (SelectionClearedForCurrentScene && SelectedSceneNode() is null) return null;
         var nodes = _sceneDocument.Nodes;
         if (nodes.Count == 0) { _selectedSceneNode = null; return null; }
         var selected = SelectedSceneNode();
@@ -1199,7 +1288,9 @@ internal sealed partial class GamesWorkspacePage
         if (IsPreview || !IsSceneSource || _sceneDocument is not { IsEditable: true })
             throw new InvalidOperationException("Open this object's scene for authoring before changing its properties.");
         var selected = EnsureSceneSelection()
-            ?? throw new InvalidOperationException("Open a scene with objects before editing. The current document was not changed.");
+            ?? throw new InvalidOperationException(SelectionClearedForCurrentScene
+                ? "Select an entity in the scene before editing it. The current document was not changed."
+                : "Open a scene with objects before editing. The current document was not changed.");
         if (!selected.IsEditable) throw new InvalidOperationException(selected.ReadOnlyReason ?? "This object is read-only.");
         return selected;
     }
@@ -1234,7 +1325,7 @@ internal sealed partial class GamesWorkspacePage
         }
         else if (extension is ".png" or ".jpg" or ".jpeg" or ".webp" && node.Type is "Sprite2D" or "TextureRect")
             _ = await FileOperations().ReadAssetPreviewAsync(project.Root, relative, token);
-        else throw new InvalidOperationException("Choose a C# script, or choose an image for a Sprite2D or TextureRect.");
+        else throw new InvalidOperationException("Choose a C# script, or choose an image for an image entity.");
         DemandUnchangedSource(revision);
         if (_project?.Root != project.Root || _sceneDocument?.SceneRelativePath != doc.SceneRelativePath
             || _selectedSceneNode != node.NodePath || _sceneDocument.SourceSha256 != doc.SourceSha256
@@ -1648,7 +1739,7 @@ internal sealed partial class GamesWorkspacePage
         try
         {
             var identity = _sceneDocument is null ? null : _sceneDocument.ProjectRoot + "\0" + _sceneDocument.SceneRelativePath;
-            if (identity != _sceneGraphIdentity) { _collapsedSceneNodes.Clear(); _sceneGraphIdentity = identity; }
+            if (identity != _sceneGraphIdentity) { _collapsedSceneNodes.Clear(); _sceneGraphIdentity = identity; _selectionCleared = false; _selectionClearedScene = null; }
             // The tree must show the selection it claims: resolve the root
             // default before rows are built, so a scene opened with no (or an
             // invisible) selection still presents its root as selected.
@@ -1743,7 +1834,7 @@ internal sealed partial class GamesWorkspacePage
         _bindings.Set("Games.SelectedPropertiesAction", IsAuthoring && !IsPreview && selected is not null);
         PresentTransformAxes(selected);
         Label("entity-name", selected?.Name ?? (_activeView == "ui" ? "No HUD element selected" : "Select an object"));
-        var entityDetail = selected is null ? "" : (selected.Type ?? "Linked scene instance")
+        var entityDetail = selected is null ? "" : (selected.Type is null ? "Linked scene instance" : SceneGraphType(selected.Type))
             + (selected.NodePath is "." or "" ? "" : " · " + selected.NodePath);
         Label("entity-type", entityDetail);
         ToolTip.SetTip(_controls["entity-role"], selected is null ? null : entityDetail);
@@ -1982,6 +2073,28 @@ internal sealed partial class GamesWorkspacePage
         ToolTip.SetTip(_controls["preview-toggle"], _enginePreview && _runner.IsRunning
             ? (_runner.IsPaused ? "Resume the embedded game" : "Pause the embedded game")
             : "Play the saved scene in the embedded engine");
+        if (_controls.TryGetValue("preview-toggle", out var toggleControl) && toggleControl is Button toggleButton
+            && toggleButton.Content is Image toggleIcon)
+        {
+            var runningUnpaused = _enginePreview && _runner.IsRunning && !_runner.IsPaused;
+            toggleIcon.Source = ResolveGamesAtlasIcon(runningUnpaused ? "icon:pause" : "icon:play", toggleIcon);
+        }
+        var savedHudUpdate = false;
+        if (IsSceneSource && _sceneDocument is not null && !IsPreview)
+        {
+            try
+            {
+                var declaration = _sceneDocument.ReadCanonicalSavedHud();
+                savedHudUpdate = declaration.SetupOperationId is null
+                    && declaration.AssetPath == GamesPreparedStarterHudDraft.Asset;
+            }
+            catch (InvalidDataException) { savedHudUpdate = false; }
+        }
+        _bindings.Set("Games.CanUpdateSavedHud", savedHudUpdate);
+        Label("saved-hud-state", savedHudUpdate
+            ? "This scene plays the prepared starter HUD. If you edited its interface file, update the reference and Save scene before Play."
+            : "");
+        Enabled("update-saved-hud", ready && savedHudUpdate && IsSceneSource && !HasDirtySource && !IsPreview);
         Enabled("history-undo", ready && IsSceneSource && _undo.Count > 0 && !IsPreview);
         Enabled("history-redo", ready && IsSceneSource && _redo.Count > 0 && !IsPreview);
         Enabled("set-main-level", ready && IsSceneSource && !HasDirtySource && !IsPreview && !isMainLevel);
@@ -2007,6 +2120,7 @@ internal sealed partial class GamesWorkspacePage
             : string.Join(" ", notices.Concat(string.IsNullOrEmpty(_authoringNotice) ? [] : new[] { _authoringNotice }));
         Label("scene-support", supportText);
         _bindings.Set("Games.SceneSupportTip", supportText);
+        PresentContentsStrip();
         PresentSceneTree();
     }
 
@@ -2018,7 +2132,7 @@ internal sealed partial class GamesWorkspacePage
     private void PresentSceneTree()
     {
         var floating = IsAuthoring && ShowEditorTree && _sceneTreePopup is not null
-            && (_enginePreview || _authoringVisible
+            && (_enginePreview || _authoringVisible || _treeFloatTransient
                 || _treePinned && WantsEngineAuthoring && HasNativeAuthoringPlatform);
         _bindings.Set("Games.SceneTreeFloating", floating);
         _bindings.Set("Games.SceneTreeLauncherColumn", _treeSide == "right" ? 2 : 0);
@@ -2040,6 +2154,7 @@ internal sealed partial class GamesWorkspacePage
     /// requested (leaving the scene, hiding the pane) never rewrites the launcher state.</summary>
     private void OnSceneTreeDismissed()
     {
+        _treeFloatTransient = false;
         if (!_showOutliner) return;
         _showOutliner = false;
         _treeExplicit = true;
@@ -2197,7 +2312,7 @@ internal sealed partial class GamesWorkspacePage
         await RefreshFilesAsync(token);
         PresentFiles(); PresentContentsFolders(); PresentAuthoring();
         Label("status", result.ScriptCreated || result.ProjectUpdated
-            ? "Installed the scene runtime. Level.Load(\"res://levels/name.tscn\") is available in play and export."
+            ? "Installed the scene runtime. Level transitions are available in play and export."
             : "The level runtime is already installed and up to date.");
     }
 

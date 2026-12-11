@@ -99,7 +99,7 @@ internal sealed partial class GamesWorkspacePage
         {
             if (_presentingSettings) return;
             var option = choice.SelectedItem as SettingsOption;
-            Label("settings-value-hint", option is null ? "" : "Saves " + option.Literal + " to project.godot.");
+            Label("settings-value-hint", option is null ? "" : "Saves this value to the engine settings.");
         };
     }
 
@@ -288,7 +288,7 @@ internal sealed partial class GamesWorkspacePage
         if (row is null)
         {
             Label("settings-key-title", "Select a saved setting");
-            Label("settings-key-help", "Settings saved by the game engine appear here. Games edits the real project.godot value and keeps every other setting, comment and engine format intact.");
+            Label("settings-key-help", "Settings saved by the game engine appear here. Games edits the real engine value and keeps every other setting, comment and engine format intact.");
             Label("settings-value-hint", "");
             text.Text = ""; choice.ItemsSource = Array.Empty<SettingsOption>();
             return;
@@ -325,7 +325,7 @@ internal sealed partial class GamesWorkspacePage
             {
                 SettingsEditorKind.Name => "Saves as a quoted project name. The 9to1 manifest identity is unchanged.",
                 SettingsEditorKind.Integer => "Saves as a whole number of pixels.",
-                _ => "Saves this exact engine literal. The rest of project.godot is preserved."
+                _ => "Saves this exact engine value. Every other setting is preserved."
             });
             return;
         }
@@ -376,7 +376,7 @@ internal sealed partial class GamesWorkspacePage
     private static string DescribeSetting(GamesProjectSetting setting)
     {
         if (setting.IsInputAction)
-            return "Input action saved in project.godot with its deadzone and events. The literal below is the "
+            return "Input action saved in the engine settings with its deadzone and events. The value below is the "
                 + "engine format for this action; keep it balanced when changing an event.";
         return setting.Key switch
         {
@@ -391,18 +391,18 @@ internal sealed partial class GamesWorkspacePage
                 "Editor plugins enabled for this project, saved as engine plugin paths.",
             var key when key.EndsWith("/physics_engine", StringComparison.Ordinal) =>
                 "Physics engine used by this project. The game engine validates the choice when it opens the project.",
-            _ => "Saved engine setting read from project.godot. Only the selected value is replaced."
+            _ => "Saved engine setting. Only the selected value is replaced."
         };
     }
 
     private static SettingsOption[] PhysicsOptions(string key)
     {
         if (key.StartsWith("2d/", StringComparison.Ordinal))
-            return [new("Default", "\"DEFAULT\""), new("Godot Physics 2D", "\"GodotPhysics2D\"")];
+            return [new("Default", "\"DEFAULT\""), new("Physics 2D", "\"GodotPhysics2D\"")];
         return
         [
             new("Default", "\"DEFAULT\""),
-            new("Godot Physics", "\"GodotPhysics3D\""),
+            new("Physics (3D)", "\"GodotPhysics3D\""),
             new("Jolt Physics", "\"Jolt Physics\"")
         ];
     }
@@ -458,7 +458,7 @@ internal sealed partial class GamesWorkspacePage
             var restored = _settingsRows.FirstOrDefault(row =>
                 string.Equals(row.Identity, identity, StringComparison.Ordinal));
             if (restored is not null) SelectSettingsRow(restored);
-            Label("settings-status", "Saved " + setting.Key + " in project.godot. Other settings, comments and the engine format were preserved.");
+            Label("settings-status", "Saved " + setting.Key + " in the engine settings. Other settings, comments and the engine format were preserved.");
         }
         // The chosen value is invalid or the saved file changed on disk. Report the
         // exact reason beside the editor and retain the draft field; do not publish.

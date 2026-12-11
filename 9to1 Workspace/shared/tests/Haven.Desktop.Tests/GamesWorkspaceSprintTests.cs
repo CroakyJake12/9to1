@@ -829,7 +829,7 @@ public sealed class GamesWorkspaceSprintTests
         await page.ActAsync("contents-create-level"); mount.Refresh();
         Assert.True(page.IsSceneCreationOpen);
         var path = Control<TextBox>(page, "scene-create-path");
-        Assert.Equal("levels/new_scene.tscn", path.Text);
+        Assert.Equal("levels/new_scene", path.Text);
 
         // The Create scene action shares the panel's second row with lighting.
         // Hit-test it as a real pointer target rather than invoking the action.
@@ -867,7 +867,7 @@ public sealed class GamesWorkspaceSprintTests
         // The remembered file must not be replaced by the first project file in
         // the grid and details. The saved level is the selected Contents item.
         Assert.Equal("main.tscn", Control<TextBlock>(page, "contents-detail-name").Text);
-        Assert.Equal("res://main.tscn", Control<TextBlock>(page, "contents-detail-path").Text);
+        Assert.Equal("main.tscn", Control<TextBlock>(page, "contents-detail-path").Text);
     }
 
     [AvaloniaFact]
@@ -911,7 +911,7 @@ public sealed class GamesWorkspaceSprintTests
         Assert.Equal("notes/hello.gd", path.Text);
         Assert.False(File.Exists(Path.Combine(rig.Project, "notes", "hello.gd")));
         var notice = Control<TextBlock>(page, "contents-create-notice");
-        Assert.Contains("not supported for Games gameplay", notice.Text);
+        Assert.Contains("not a C# gameplay script", notice.Text);
         Assert.True(path.IsFocused, "A refused create must keep keyboard focus in the name field.");
     }
 
@@ -946,7 +946,7 @@ public sealed class GamesWorkspaceSprintTests
         await page.ActAsync("create-scene"); mount.Refresh();
         Assert.True(page.IsSceneCreationOpen);
         Assert.Equal("meadow.txt", path.Text);
-        Assert.Contains("must end in .tscn", Control<TextBlock>(page, "scene-create-notice").Text);
+        Assert.Contains("Enter a level name, or a scene path", Control<TextBlock>(page, "scene-create-notice").Text);
         Assert.False(File.Exists(Path.Combine(rig.Project, "meadow.txt")));
     }
 
@@ -1411,7 +1411,7 @@ public sealed class GamesWorkspaceSprintTests
         await page.ActAsync("contents"); mount.Refresh();
         await page.ActAsync("contents-new-scene"); mount.Refresh();
         Assert.True(Control<Button>(page, "create-scene").IsEffectivelyVisible);
-        Assert.Equal("art/New folder/new_scene.tscn", Control<TextBox>(page, "scene-create-path").Text);
+        Assert.Equal("art/New folder/new_scene", Control<TextBox>(page, "scene-create-path").Text);
     }
 
     [AvaloniaFact]
@@ -1456,7 +1456,7 @@ public sealed class GamesWorkspaceSprintTests
             .FirstOrDefault(text => text?.Text is { } value && value.Contains("9to1_level_runtime", StringComparison.Ordinal));
         Assert.NotNull(label);
         Assert.Equal(TextTrimming.CharacterEllipsis, label.TextTrimming);
-        Assert.Equal(label.Text, ToolTip.GetTip(label));
+        Assert.Equal("addons/9to1_level_runtime", ToolTip.GetTip(label) as string);
     }
 
     [AvaloniaFact]
@@ -1468,7 +1468,7 @@ public sealed class GamesWorkspaceSprintTests
         using var mount = new Mount(page, height: 700);
         await page.InitializeAsync(token); await page.OpenProjectAsync(rig.Project, token);
         await page.ActAsync("contents"); mount.Refresh();
-        ChooseFile(page, "main.tscn"); mount.Refresh();
+        ChooseFile(page, "main.tscn"); mount.Refresh(); mount.Refresh();
 
         var files = Control<SelectingItemsControl>(page, "files");
         var details = Control<Control>(page, "contents-details");
@@ -1476,7 +1476,7 @@ public sealed class GamesWorkspaceSprintTests
         // The thumbnail grid keeps a real working area at a short window instead of
         // being pushed below the fold by the selected-file context, and its own
         // footer stays reachable.
-        Assert.True(files.Bounds.Height >= 240, "The thumbnail grid must keep a real working height.");
+        Assert.True(files.Bounds.Height >= 240, $"The thumbnail grid must keep a real working height (files={files.Bounds.Height:0.#} page={page.Bounds.Height:0.#} detailsTop={details.Bounds.Top:0.#} detailsH={details.Bounds.Height:0.#}).");
         var open = Control<Button>(page, "open-file");
         Assert.True(open.IsEffectivelyVisible, "The grid's own action must stay visible.");
         var openOrigin = open.TranslatePoint(default, page);

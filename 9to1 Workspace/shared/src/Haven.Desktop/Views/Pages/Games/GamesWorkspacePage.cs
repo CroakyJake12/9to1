@@ -286,8 +286,11 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         if ((action is "stop-preview" or "preview-restart") && _ownedRunCancellation is not null)
         {
             _leavePreviewAfterEngine = action == "stop-preview";
+            _restartAfterEngine = action == "preview-restart";
             _ownedRunCancellation.Cancel(); _runner.Stop();
-            Label("status", "Stopping the engine and waiting for its actual exit.");
+            Label("status", action == "preview-restart"
+                ? "Restarting the game from its saved scene; waiting for the engine to exit first."
+                : "Stopping the engine and waiting for its actual exit.");
             return Task.CompletedTask;
         }
         if (action == "stop")
@@ -296,6 +299,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             // finished. Returning to the editable view keeps the hierarchy and
             // inspector usable instead of leaving them inert in the preview.
             _leavePreviewAfterEngine = IsPreview;
+            _restartAfterEngine = false;
             _ownedRunCancellation?.Cancel(); _runner.Stop();
             Label("status", "Stopping the game run; waiting for its actual exit.");
             // Without an owned run there is no completing action to do the
@@ -388,6 +392,13 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                     _showOutliner = !ShowEditorTree;
                     _treeExplicit = true;
                     _maximisedViewport = false;
+                    if (!_showOutliner)
+                    {
+                        // An explicit close clears the pin (Games V3.1 §8/D04);
+                        // the next open starts transient, never pinned-stale.
+                        _treePinned = false; _treeFloatTransient = false;
+                        PersistLayoutPreference();
+                    }
                     break;
                 case "toggle-details": case "selected-properties":
                     _showDetails = !ShowEditorDetails;
@@ -445,7 +456,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 case "viewport-maximise":
                 case "snap-toggle": case "entity-properties": case "entity-copy": case "entity-delete": case "entity-overflow":
                 case "camera-settings": case "strip-folder":
-                case "camera-attach-apply": case "camera-detach": case "camera-reset":
+                case "camera-attach-apply": case "camera-detach": case "camera-reset": case "update-saved-hud":
                     await ActAuthoringAsync(action, token); break;
                 case "apply-engine-proposal": await ApplyEngineProposalAsync(); break;
                 case "apply-style": ApplyUiStyle(); break;
@@ -694,6 +705,17 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                         _enginePreview = false; _receivingRunOutput = false; _ownedRunCancellation = null;
                         if (_leavePreviewAfterEngine) ReturnToAuthoringAfterRun();
                         else if (IsPreview) ResetScenePreview();
+                        if (_restartAfterEngine)
+                        {
+                            // Restart means a fresh engine run from the saved
+                            // scene, not merely stopping into the paused draft.
+                            _restartAfterEngine = false; _leavePreviewAfterEngine = false;
+                            Avalonia.Threading.Dispatcher.UIThread.Post(async () =>
+                            {
+                                try { await ActAsync("run-engine"); }
+                                catch (Exception error) { if (!_disposed) Label("status", error.Message); }
+                            });
+                        }
                     }
                     break;
                 }
@@ -708,8 +730,8 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                     var manifestProject = Project();
                     var manifest = await manifestWriter.CreateManifestAsync(manifestProject.Root, manifestProject.Name, token);
                     await RefreshFilesAsync(token);
-                    Label("status", "Saved " + manifest.RelativePath + " beside project.godot. " +
-                        "Open either file to reach the same project; project.godot was not modified.");
+                    Label("status", "Saved " + manifest.RelativePath + " for this game project. " +
+                        "Open either project file to reach the same project; the engine settings were not modified.");
                     break;
                 case "prepare-help":
                     var prepare = _prepareHelp ?? throw new InvalidOperationException("Saved AI help is unavailable for this profile.");
@@ -1294,7 +1316,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         // as a whole.
         var pageHeight = Bounds.Height > 0 ? Bounds.Height : 900;
         _bindings.Set("Games.ContentsSecondaryHeight",
-            Math.Clamp((int)pageHeight - 490, 0, 220).ToString(System.Globalization.CultureInfo.InvariantCulture));
+            Math.Clamp((int)pageHeight - 520, 0, 220).ToString(System.Globalization.CultureInfo.InvariantCulture));
         // Match Atlas container breakpoints against the actual app width, not the display.
         var width = Bounds.Width > 0 ? Bounds.Width : 1440;
         var stackedProject = width <= 760;

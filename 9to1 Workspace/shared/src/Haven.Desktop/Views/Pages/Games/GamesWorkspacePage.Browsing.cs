@@ -62,6 +62,10 @@ internal sealed partial class GamesWorkspacePage
     // Contents preview so closing either one never clears the other's pixels.
     private Bitmap? _pictureBitmap;
     private GodotProjectFile? _assetFile;
+    // Contents-list selection, tracked separately from _assetFile (the
+    // in-place asset preview): selecting a file reveals the assignment
+    // panel without claiming a source/preview document is open.
+    private GodotProjectFile? _contentsSelectedFile;
     private string? _sceneRelative;
     private long _runGeneration;
     private bool _receivingRunOutput;
@@ -174,21 +178,14 @@ internal sealed partial class GamesWorkspacePage
             { e.Handled = true; await ActAsync(e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? "history-redo" : "history-undo"); return; }
             if (control && e.Key == Key.Y && !editingText)
             { e.Handled = true; await ActAsync("history-redo"); return; }
-            if (e.Key == Key.F5)
-            { e.Handled = true; await ActAsync(e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? "stop-preview" : "preview-toggle"); return; }
-            if (e.Key == Key.F6) { e.Handled = true; await ActAsync("preview-restart"); return; }
-            if (control && e.KeyModifiers.HasFlag(KeyModifiers.Shift) && e.Key == Key.M)
-            { e.Handled = true; await ActAsync("viewport-maximise"); return; }
-            if (e.Key == Key.Escape)
+            if (e.Key is Key.F5 or Key.F6 or Key.Escape)
             {
-                if (_pendingHudReview is not null) { CancelPreparedHudReview(); e.Handled = true; }
-                else if (_showContentsCreate) { CloseContentsCreate(); e.Handled = true; }
-                else if (_showComponentDialog) { CloseComponentDialog(); e.Handled = true; }
-                else if (_showSceneCreation) { CloseSceneCreation(); Present(); e.Handled = true; }
-                else if (_maximisedViewport) { await ActAsync("viewport-maximise"); e.Handled = true; }
-                else if (_assetDrag is not null) { CancelAssetDrag(); e.Handled = true; }
+                if (await HandleEditorShortcutAsync(e.Key, e.KeyModifiers.HasFlag(KeyModifiers.Shift)))
+                    e.Handled = true;
                 return;
             }
+            if (control && e.KeyModifiers.HasFlag(KeyModifiers.Shift) && e.Key == Key.M)
+            { e.Handled = true; await ActAsync("viewport-maximise"); return; }
             // HUD authoring can give keyboard focus to the embedded native child.
             // Its toolbar does not advertise these Avalonia world-tool shortcuts.
             if (!editingText && IsAuthoring && !IsPreview && _activeView != "ui" && e.KeyModifiers == KeyModifiers.None)
@@ -204,11 +201,31 @@ internal sealed partial class GamesWorkspacePage
         Select("diagnostics").SelectionChanged += (_, _) => PresentBrowsing();
         Select("scene-nodes").SelectionChanged += (_, _) => PresentBrowsing();
         Label("diagnostic-summary", "Run or check the project to collect diagnostics.");
-        Label("scene-info", "Open a .tscn scene to inspect its scene hierarchy.");
+        Label("scene-info", "Open a scene to inspect its scene hierarchy.");
         if (_controls["contents-icon"] is Image contentsIcon)
             contentsIcon.Source = ResolveGamesAtlasIcon("icon:puzzle", contentsIcon);
         PresentBrowsing();
         PresentContentsBrowser();
+    }
+
+    /// <summary>F5/F6/Escape handling shared by the Avalonia KeyDown path and
+    /// the embedded host's grabbed-key path (the native game child owns X
+    /// focus then, so no KeyDown reaches this page). Returns true when the
+    /// shortcut was handled.</summary>
+    private async Task<bool> HandleEditorShortcutAsync(Key key, bool shift)
+    {
+        if (key == Key.F5) { await ActAsync(shift ? "stop-preview" : "preview-toggle"); return true; }
+        if (key == Key.F6) { await ActAsync("preview-restart"); return true; }
+        if (key != Key.Escape) return false;
+        if (_pendingHudReview is not null) { CancelPreparedHudReview(); return true; }
+        if (IsPreview || _enginePreview) { await ActAsync("stop-preview"); return true; }
+        if (_treeFloating && !_treePinned) { _sceneTreePopup?.Dismiss(); OnSceneTreeDismissed(); return true; }
+        if (_showContentsCreate) { CloseContentsCreate(); return true; }
+        if (_showComponentDialog) { CloseComponentDialog(); return true; }
+        if (_showSceneCreation) { CloseSceneCreation(); Present(); return true; }
+        if (_maximisedViewport) { await ActAsync("viewport-maximise"); return true; }
+        if (_assetDrag is not null) { CancelAssetDrag(); return true; }
+        return false;
     }
 
     private void SetContentsQuery(string query)
@@ -256,6 +273,11 @@ internal sealed partial class GamesWorkspacePage
         if (string.Equals(_contentsBrowser?.SelectedPath, relative, StringComparison.Ordinal)) return;
         try { _contentsBrowser?.Select(relative); }
         catch (InvalidDataException) { return; }
+        // Selecting a file in Contents is what reveals the assignment panel:
+        // track the selection immediately, not only after opening the file.
+        _contentsSelectedFile = _project?.Files.FirstOrDefault(file =>
+            string.Equals(file.RelativePath, relative, StringComparison.Ordinal));
+        _bindings.Set("Games.HasAsset", _assetFile is not null || _contentsSelectedFile is not null);
         if (_presentingContentsBrowser) return;
         _presentingContentsBrowser = true;
         try
@@ -302,7 +324,7 @@ internal sealed partial class GamesWorkspacePage
         var relative = _contentsBrowser?.SelectedPath;
         if (relative is null) { Label("status", "Select a project file before copying its path."); return; }
         if (TopLevel.GetTopLevel(this)?.Clipboard is not { } clipboard) return;
-        var text = absolute ? _contentsBrowser!.Scope.FullPath(relative) : "res://" + relative;
+        var text = absolute ? _contentsBrowser!.Scope.FullPath(relative) : relative;
         await clipboard.SetTextAsync(text);
         Label("status", "Copied " + text + " to the clipboard.");
     }
@@ -334,11 +356,11 @@ internal sealed partial class GamesWorkspacePage
         var name = isFolder ? Path.GetFileName(selected) : Path.GetFileName(selected);
         Label("contents-detail-name", name.Length == 0 ? browser.Scope.ScopeLabel : name);
         Label("contents-detail-kind", isFolder ? "Folder" : ContentsKindLabel(file!));
-        Label("contents-detail-path", "res://" + selected);
+        Label("contents-detail-path", selected);
         var meta = isFolder
             ? "Project folder"
             : $"{file!.Bytes:N0} bytes · {(file.CanEdit ? "Editable source" : "Binary asset")}";
-        if (file is not null && IsGeneratedContentsFile(file)) meta = $"{file.Bytes:N0} bytes · Generated engine file";
+        if (file is not null && IsGeneratedContentsFile(file)) meta = $"{file.Bytes:N0} bytes · Generated file";
         if (item?.IsMainLevel == true) meta += " · Main level";
         Label("contents-detail-meta", meta);
         ContentsDetailIcon().Source = file is null
@@ -733,7 +755,7 @@ internal sealed partial class GamesWorkspacePage
                 if (!HasDirtySource && _project is not null)
                 {
                     OpenSceneCreationFromContents(
-                        action == "new-interface-from-contents" ? "new_interface.tscn" : "new_scene.tscn",
+                        action == "new-interface-from-contents" ? "new_interface" : "new_scene",
                         action == "new-interface-from-contents" ? 1 : 0,
                         returnFocus: "contents-add");
                     Label("status", "Choose the scene root and create it in the project. Games never leaves a placeholder scene.");
@@ -752,6 +774,9 @@ internal sealed partial class GamesWorkspacePage
                     var file = folder is { Length: > 0 } current
                         && relative.StartsWith(current + "/", StringComparison.Ordinal)
                         ? relative[(current.Length + 1)..] : relative;
+                    // Prefill with the bare level name; creation adds the
+                    // scene extension and the browsed folder itself.
+                    file = Path.GetFileNameWithoutExtension(file);
                     OpenSceneCreationFromContents(file, 0);
                     Label("status", "Choose the new level's dimensionality and lighting, then create it.");
                 }
@@ -1376,7 +1401,7 @@ internal sealed partial class GamesWorkspacePage
         Enabled("clear-search", ready);
         Enabled("file-sort", ready);
         Enabled("prepare-help", ready && _source is not null && _prepareHelp is not null && _navigate is not null);
-        _bindings.Set("Games.HasAsset", _assetFile is not null);
+        _bindings.Set("Games.HasAsset", _assetFile is not null || _contentsSelectedFile is not null);
         _bindings.Set("Games.HasSource", _assetFile is null);
         _bindings.Set("Games.HasScene", _sceneRelative is not null);
     }
@@ -1411,10 +1436,10 @@ internal sealed partial class GamesWorkspacePage
 
     private void ResetBrowsing()
     {
-        ClearAssetPreview(); _sceneRelative = null;
+        ClearAssetPreview(); _contentsSelectedFile = null; _sceneRelative = null;
         Select("scene-nodes").ItemsSource = Array.Empty<NodeChoice>();
         Select("diagnostics").ItemsSource = Array.Empty<DiagnosticChoice>();
-        Label("scene-info", "Open a .tscn scene to inspect its scene hierarchy.");
+        Label("scene-info", "Open a scene to inspect its scene hierarchy.");
         Label("diagnostic-summary", "Run or check the project to collect diagnostics.");
         Input("output").Text = "";
         Input("new-path").Text = "";

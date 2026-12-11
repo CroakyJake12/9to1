@@ -5,7 +5,7 @@ using Haven.Desktop.Views.Pages.Games;
 namespace Haven.Desktop.Tests;
 
 /// <summary>Lane 03 (Games shell/Atlas): the authored CUI markup carries the
-/// CUI-first palette, a visible inspector type line and no blank strip slots,
+/// CUI-first palette, a visible inspector type line and the contents strip,
 /// and the shell presents a populated inspector plus a root-default parent
 /// for the Add dialog. Markup is read from the embedded resource the page
 /// actually loads, so a stale source file cannot pass.</summary>
@@ -47,11 +47,16 @@ public sealed class GamesShellMarkupV8Tests
     }
 
     [Fact]
-    public void No_blank_strip_slots_and_assignment_panel_is_contextual()
+    public void Contents_strip_has_folder_and_three_slots_and_assignment_panel_is_contextual()
     {
         var cui = EmbeddedCui();
-        Assert.DoesNotContain("games-strip-slot", cui);
-        Assert.DoesNotContain("games-contents-strip", cui);
+        // Games V3.1 §9: the contents strip has exactly four slots (folder +
+        // three asset shortcuts). Empty slots show their number, not a blank.
+        Assert.Contains("id=\"games-contents-strip\"", cui);
+        Assert.Contains("id=\"games-strip-folder\"", cui);
+        Assert.Contains("id=\"games-strip-slot-0\"", cui);
+        Assert.Contains("id=\"games-strip-slot-1\"", cui);
+        Assert.Contains("id=\"games-strip-slot-2\"", cui);
         // The assignment picker is not a permanently painted duplicate of the
         // Contents file list: its panel only appears with a selected asset.
         Assert.Contains("IsVisible=\"{Binding Games.HasAsset}\" id=\"games-auto-385\"", cui);

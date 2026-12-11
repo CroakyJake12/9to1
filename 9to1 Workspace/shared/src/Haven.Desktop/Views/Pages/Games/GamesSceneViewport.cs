@@ -106,6 +106,16 @@ internal sealed class GamesSceneViewport : Control
     private GamesViewportNode? _dragNode;
     private int _resizeCorner;
     private GamesViewportTransformEventArgs? _proposal;
+    private enum GizmoKind { None, MoveAxis, MoveFree, Rotate, ScaleAxis, ScaleUniform, ScaleHandle }
+    private GizmoKind _gizmo;
+    private Vector3 _gizmoAxis;
+    private int _gizmoHandle;
+    private double _gizmoSign = 1;
+    private double _gizmoStartAngle;
+    private double _gizmoAngleDegrees;
+    private Rect _gizmoBounds;
+    private Vector3 _gizmoOrigScale;
+    private string? _selectionBeforeDrag;
     private string? _interactionStatus;
 
     public GamesSceneViewport()
@@ -152,6 +162,23 @@ internal sealed class GamesSceneViewport : Control
             RaiseViewChanged();
         }
     }
+
+    private Point? _assetPlacementPoint;
+
+    /// <summary>Viewport-space point of an in-flight asset drag placement
+    /// preview (Games V3.1 §9), or null when no drag is over the viewport.</summary>
+    public Point? AssetPlacementPoint
+    {
+        get => _assetPlacementPoint;
+        set
+        {
+            if (_assetPlacementPoint == value) return;
+            _assetPlacementPoint = value;
+            InvalidateVisual();
+        }
+    }
+
+    public string? AssetPlacementLabel { get; set; }
 
     public GamesSceneViewKind ViewKind
     {
@@ -376,6 +403,48 @@ internal sealed class GamesSceneViewport : Control
         return Project(node.WorldPosition, node.Is2D, out point, out _);
     }
 
+    /// <summary>Inverse of the projection used for node placement: the world
+    /// point on the editing plane (2D: X/Y at Z=0; 3D: ground plane Y=0)
+    /// under a viewport-space pointer point. False in the HUD view, where
+    /// placement is canvas-space instead of scene-space.</summary>
+    internal bool TryScreenToWorld(Point screen, bool twoDimensional, out Vector3 world)
+    {
+        PrepareProjection();
+        world = default;
+        if (ViewKind == GamesSceneViewKind.Hud || !DrawingArea.Contains(screen)
+            || !double.IsFinite(screen.X) || !double.IsFinite(screen.Y)) return false;
+        var area = DrawingArea;
+        if (ViewKind != GamesSceneViewKind.Perspective3D)
+        {
+            var dx = (screen.X - area.Center.X - _pan.X) / Math.Max(1e-10, _pixelsPerUnit);
+            var dy = (screen.Y - area.Center.Y - _pan.Y) / Math.Max(1e-10, _pixelsPerUnit);
+            world = twoDimensional
+                ? new Vector3((float)(_target.X + dx), (float)(_target.Y + dy), 0)
+                : new Vector3((float)(_target.X + dx), 0, (float)(_target.Z + dy));
+            return Finite(world);
+        }
+        if (!Matrix4x4.Invert(_viewProjection, out var inverse)) return false;
+        var ndcX = (screen.X - area.Center.X - _pan.X) / Math.Max(1, area.Width / 2);
+        var ndcY = -(screen.Y - area.Center.Y - _pan.Y) / Math.Max(1, area.Height / 2);
+        var nearPoint = Vector4.Transform(new Vector4((float)ndcX, (float)ndcY, -1, 1), inverse);
+        var farPoint = Vector4.Transform(new Vector4((float)ndcX, (float)ndcY, 1, 1), inverse);
+        if (Math.Abs(nearPoint.W) < 1e-9 || Math.Abs(farPoint.W) < 1e-9) return false;
+        var from = new Vector3(nearPoint.X, nearPoint.Y, nearPoint.Z) / nearPoint.W;
+        var to = new Vector3(farPoint.X, farPoint.Y, farPoint.Z) / farPoint.W;
+        var direction = to - from;
+        if (!Finite(direction) || Math.Abs(direction.Y) < 1e-9) return false;
+        var t = -from.Y / direction.Y;
+        if (!double.IsFinite(t) || t < 0) return false;
+        world = from + direction * (float)t;
+        return Finite(world);
+    }
+
+    internal bool TryWorldToScreen(Vector3 world, bool twoDimensional, out Point point)
+    {
+        PrepareProjection();
+        return Project(world, twoDimensional, out point, out _) && DrawingArea.Contains(point);
+    }
+
     internal bool TryGetHudScreenBounds(string nodePath, out Rect bounds)
     {
         PrepareProjection();
@@ -481,6 +550,18 @@ internal sealed class GamesSceneViewport : Control
                 foreach (var entry in scene) DrawNode(context, entry.Node, ink, accent, scene.Length <= 40);
             }
             if (ViewKind == GamesSceneViewKind.Hud || ShowHudOverlay) DrawHud(context, ink, accent, background);
+            if (AssetPlacementPoint is { } placement && area.Contains(placement))
+            {
+                var previewRect = new Rect(placement.X - 28, placement.Y - 20, 56, 40);
+                var previewPen = new Pen(accent, 1.5)
+                { DashStyle = new DashStyle(new double[] { 6, 4 }, 0) };
+                context.DrawRectangle(null, previewPen, previewRect);
+                context.DrawEllipse(accent, null, placement, 3, 3);
+                if (!string.IsNullOrWhiteSpace(AssetPlacementLabel))
+                    DrawText(context, AssetPlacementLabel, new(previewRect.X, previewRect.Bottom + 4), accent, 11,
+                        Math.Max(0, area.Right - previewRect.X));
+            }
+            DrawGizmos(context, ink, accent);
             var relevant = ViewKind == GamesSceneViewKind.Hud ? _nodes.Count(n => n.HudBounds is not null) : SceneNodes().Count();
             if (relevant == 0)
                 DrawText(context, ViewKind == GamesSceneViewKind.Hud ? "No resolved UI bounds in this scene." :
@@ -591,7 +672,7 @@ internal sealed class GamesSceneViewport : Control
             context.DrawLine(pen, new(origin.X, origin.Y - 6), new(origin.X, origin.Y + 6));
         }
         if (selected || labels)
-            DrawText(context, $"{node.Name} · {node.Type}" + (edges.Length == 0 ? " · origin" : ""),
+            DrawText(context, $"{node.Name} · {DisplayType(node.Type)}" + (edges.Length == 0 ? " · origin" : ""),
                 new(origin.X + 9, origin.Y - 19), brush, selected ? 12 : 11, Math.Max(0, DrawingArea.Right - origin.X - 12));
     }
 
@@ -616,7 +697,7 @@ internal sealed class GamesSceneViewport : Control
             using var nodeClip = context.PushClip(visible);
             using (context.PushOpacity(selected ? 0.18 : 0.06)) context.DrawRectangle(brush, null, rectangle);
             context.DrawRectangle(null, new Pen(brush, selected ? 2 : 1), rectangle);
-            var label = string.IsNullOrWhiteSpace(node.HudText) ? $"{node.Name} · {node.Type}" : node.HudText!;
+            var label = string.IsNullOrWhiteSpace(node.HudText) ? $"{node.Name} · {DisplayType(node.Type)}" : node.HudText!;
             DrawText(context, label, new(rectangle.X + 5, rectangle.Y + 4), brush,
                 Math.Clamp(16 * HudScale, 10, 24), Math.Max(0, rectangle.Width - 10));
             if (selected && node.CanTransform && ViewKind == GamesSceneViewKind.Hud)
@@ -624,6 +705,23 @@ internal sealed class GamesSceneViewport : Control
                     context.DrawRectangle(background, new Pen(accent, 1), new Rect(corner.X - 3, corner.Y - 3, 6, 6));
         }
     }
+
+    /// <summary>Presents an entity by its CUI/Scene contract, never by the raw
+    /// engine storage type underneath it. Unknown declared types fall back to
+    /// the generic Entity label rather than leaking an internal type name.</summary>
+    private static string DisplayType(string? type) => type switch
+    {
+        "Node3D" => "Entity (3D)", "Node2D" => "Entity (2D)", "CharacterBody3D" or "CharacterBody2D" => "Character",
+        "MeshInstance3D" => "Mesh Component", "Camera3D" or "Camera2D" => "Camera Component",
+        "StaticBody3D" or "StaticBody2D" => "Static Entity", "RigidBody3D" or "RigidBody2D" => "Physics Entity",
+        "CollisionShape3D" or "CollisionShape2D" => "Collision Component", "Area3D" or "Area2D" => "Trigger Volume",
+        "DirectionalLight3D" => "Directional Light", "OmniLight3D" => "Point Light", "SpotLight3D" => "Spot Light",
+        "Marker3D" or "Marker2D" => "Marker", "Sprite2D" => "Sprite Component",
+        "AnimationPlayer" => "Animation Component", "Control" => "Canvas", "TextureRect" => "Image",
+        "Label" => "Text", "Button" => "Button", "Panel" => "Panel", "TextEdit" => "Text input",
+        var container when container is not null && container.EndsWith("Container", StringComparison.Ordinal) => "Stack",
+        null => "Scene instance", _ => "Entity"
+    };
 
     private static IEnumerable<(Vector3 A, Vector3 B)> PrimitiveEdges(GamesViewportNode n)
     {
@@ -755,7 +853,13 @@ internal sealed class GamesSceneViewport : Control
         var properties = e.GetCurrentPoint(this).Properties;
         if (properties.IsMiddleButtonPressed || (Tool == GamesSceneTool.Pan && properties.IsLeftButtonPressed)) _drag = DragKind.Pan;
         else if (properties.IsRightButtonPressed)
+        {
+            // A right press during an uncommitted transform cancels it and
+            // restores the pre-press selection, then pans from here
+            // (Games V3.1 §5/D02): no proposal survives, no history entry.
+            if (_drag is DragKind.Transform or DragKind.ResizeHud) CancelTransformForPan(point);
             _drag = ViewKind == GamesSceneViewKind.Perspective3D ? DragKind.Orbit : DragKind.Pan;
+        }
         else if (properties.IsLeftButtonPressed)
         {
             var existing = _nodes.FirstOrDefault(n => n.NodePath == SelectedPath);
@@ -767,7 +871,18 @@ internal sealed class GamesSceneViewport : Control
                 if (hit >= 0)
                 { _resizeCorner = hit; _dragNode = existing; _drag = DragKind.ResizeHud; }
             }
-            if (_drag != DragKind.ResizeHud) SelectNode(HitTestNode(point));
+            _selectionBeforeDrag = SelectedPath;
+            // Gizmo handles sit outside the node bounds: test them against
+            // the pre-press selection first, or the re-selection below would
+            // clear the selection (empty-space click) before the gizmo drag
+            // could start.
+            var preSelected = _nodes.FirstOrDefault(candidate => candidate.NodePath == SelectedPath);
+            var gizmoHit = _drag != DragKind.ResizeHud && preSelected is not null
+                && preSelected.CanTransform && Tool is GamesSceneTool.Move or GamesSceneTool.Rotate or GamesSceneTool.Scale
+                && !(Tool is GamesSceneTool.Rotate or GamesSceneTool.Scale
+                    && (preSelected.HudBounds is not null || !preSelected.CanRotateScale))
+                && TryHitGizmo(point, preSelected);
+            if (_drag != DragKind.ResizeHud && !gizmoHit) SelectNode(HitTestNode(point));
             var selected = _nodes.FirstOrDefault(n => n.NodePath == SelectedPath);
             if (_drag != DragKind.ResizeHud && Tool != GamesSceneTool.Select && selected is not null)
             {
@@ -778,6 +893,10 @@ internal sealed class GamesSceneViewport : Control
                         "This basis cannot safely be edited as Euler rotation and scale.";
                 else
                 {
+                    // Gizmo handles win over the drag-on-body gesture
+                    // (Games V3.1 §5): axis/ring/handle hits start a gizmo
+                    // drag, everything else keeps the body gesture.
+                    if (!gizmoHit) TryHitGizmo(point, selected);
                     _dragNode = selected;
                     _drag = DragKind.Transform;
                     _dragMoveConstraint = CanConstrainMove(selected.NodePath) ? MoveConstraint : MoveSpace.View;
@@ -796,7 +915,16 @@ internal sealed class GamesSceneViewport : Control
     {
         base.OnPointerMoved(e);
         if (_drag == DragKind.None || _pointer != e.Pointer) return;
-        var point = e.GetPosition(this); var delta = point - _lastPointer; _lastPointer = point;
+        var point = e.GetPosition(this);
+        if (_drag is DragKind.Transform or DragKind.ResizeHud
+            && e.GetCurrentPoint(this).Properties.IsRightButtonPressed)
+        {
+            CancelTransformForPan(point);
+            _drag = ViewKind == GamesSceneViewKind.Perspective3D ? DragKind.Orbit : DragKind.Pan;
+            _dragStart = _lastPointer = point; _pointer = e.Pointer; e.Pointer.Capture(this);
+            e.Handled = true; InvalidateVisual(); RaiseViewChanged(); return;
+        }
+        var delta = point - _lastPointer; _lastPointer = point;
         if (_drag == DragKind.Pan) _pan += new Vector(delta.X * CameraSpeed, delta.Y * CameraSpeed);
         else if (_drag == DragKind.Orbit)
         { _yaw -= delta.X * CameraSpeed / 180; _pitch = Math.Clamp(_pitch + delta.Y * CameraSpeed / 180, -1.45, 1.45); }
@@ -804,9 +932,12 @@ internal sealed class GamesSceneViewport : Control
         {
             _proposal = _drag == DragKind.ResizeHud
                 ? BuildHudResizeProposal(_dragNode, point - _dragStart, _resizeCorner)
+                : _gizmo != GizmoKind.None ? BuildGizmoProposal(_dragNode, point)
                 : BuildDragProposal(_dragNode, point - _dragStart);
             _interactionStatus = _proposal is not null
-                ? "Transform preview · release to update the source draft · Escape to cancel"
+                ? (_gizmo == GizmoKind.Rotate
+                    ? $"Rotation {_gizmoAngleDegrees:0}° · release to update the source draft · Escape to cancel"
+                    : "Transform preview · release to update the source draft · Escape to cancel")
                 : Tool == GamesSceneTool.Move && _dragMoveConstraint != MoveSpace.View
                     ? "No movement on this constraint · orbit the view or choose another axis or plane."
                     : "The transform could not be represented safely.";
@@ -831,12 +962,353 @@ internal sealed class GamesSceneViewport : Control
     }
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e) { base.OnPointerCaptureLost(e); CancelDrag(); }
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e) { CancelDrag(); base.OnDetachedFromVisualTree(e); }
+    private void CancelTransformForPan(Point point)
+    {
+        var restore = _selectionBeforeDrag;
+        CancelDrag();
+        _dragStart = _lastPointer = point;
+        if (restore != SelectedPath) SelectNode(restore);
+    }
+
     private void CancelDrag()
     {
         var pointer = _pointer;
         _pointer = null; _drag = DragKind.None; _dragNode = null; _proposal = null; _interactionStatus = null;
+        _selectionBeforeDrag = null; _gizmo = GizmoKind.None;
         if (pointer?.Captured == this) pointer.Capture(null);
         InvalidateVisual();
+    }
+
+    private GamesViewportTransformEventArgs? MoveProposalFromDelta(GamesViewportNode node, Vector screenDelta, Vector3 worldDelta)
+    {
+        if (_dragMoveConstraint != MoveSpace.View && !TryConstrainedMove(
+            _dragMoveConstraint, _dragProjection, _dragArea, _dragPan, node.WorldPosition, screenDelta, out worldDelta))
+            return null;
+        // Axis constraint first, then quantise the delta from the original
+        // transformation (Games V3.1 D11).
+        worldDelta = SnapSettings.QuantizeMoveDelta(worldDelta);
+        if (_dragMoveConstraint != MoveSpace.View && worldDelta.LengthSquared() < 1e-12f)
+            return null;
+        return TryMoveByWorldDelta(node, worldDelta, out var moved) ? moved : null;
+    }
+
+    // ---- Transform gizmos (Games V3.1 §5) ----
+
+    private static readonly IBrush GizmoXBrush = new SolidColorBrush(Color.FromRgb(0xE5, 0x53, 0x4B));
+    private static readonly IBrush GizmoYBrush = new SolidColorBrush(Color.FromRgb(0x57, 0xAB, 0x5A));
+    private static readonly IBrush GizmoZBrush = new SolidColorBrush(Color.FromRgb(0x53, 0x9B, 0xF5));
+
+    private static double Dist(Point a, Point b) => new Vector(a.X - b.X, a.Y - b.Y).Length;
+
+    private Vector3[] GizmoAxesFor(GamesViewportNode node)
+    {
+        if (ViewKind == GamesSceneViewKind.Perspective3D)
+            return new[] { Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ };
+        return node.Is2D ? new[] { Vector3.UnitX, Vector3.UnitY } : new[] { Vector3.UnitX, Vector3.UnitZ };
+    }
+
+    private static IBrush GizmoBrushFor(Vector3 axis) =>
+        axis == Vector3.UnitX ? GizmoXBrush : axis == Vector3.UnitY ? GizmoYBrush : GizmoZBrush;
+
+    private bool AxisScreenDir(GamesViewportNode node, Vector3 axis, Point origin, out Vector dir)
+    {
+        dir = default;
+        if (!Project(node.WorldPosition + axis, node.Is2D, out var tip, out _)) return false;
+        var raw = tip - origin;
+        var length = Math.Sqrt(raw.X * raw.X + raw.Y * raw.Y);
+        if (length < 1e-6 || !double.IsFinite(length)) return false;
+        dir = raw / length;
+        return true;
+    }
+
+    private Rect ProjectedNodeBounds(GamesViewportNode node, Point origin)
+    {
+        var points = WorldBounds(node)
+            .Select(world => Project(world, node.Is2D, out var projected, out _) ? projected : (Point?)null)
+            .Where(projected => projected is not null).Select(projected => projected!.Value)
+            .Append(origin).ToArray();
+        var rect = new Rect(points.Min(point => point.X), points.Min(point => point.Y),
+            Math.Max(1, points.Max(point => point.X) - points.Min(point => point.X)),
+            Math.Max(1, points.Max(point => point.Y) - points.Min(point => point.Y)));
+        return rect.Width < 48 || rect.Height < 48
+            ? new Rect(origin.X - 24, origin.Y - 24, Math.Max(48, rect.Width), Math.Max(48, rect.Height)) : rect;
+    }
+
+    private static Point[] ScaleHandlePoints(Rect bounds) => new[]
+    {
+        bounds.TopLeft, new(bounds.Center.X, bounds.Top), bounds.TopRight,
+        new(bounds.Right, bounds.Center.Y), bounds.BottomRight,
+        new(bounds.Center.X, bounds.Bottom), bounds.BottomLeft, new(bounds.Left, bounds.Center.Y)
+    };
+
+    private IEnumerable<Point> RingPoints(GamesViewportNode node, Vector3 axis)
+    {
+        var radius = (float)Math.Max(0.5, _distance * 0.12);
+        var u = axis == Vector3.UnitX ? Vector3.UnitY : Vector3.UnitX;
+        var v = Vector3.Cross(axis, u);
+        for (var i = 0; i < 24; i++)
+        {
+            var angle = i * Math.PI * 2 / 24;
+            var world = node.WorldPosition + (u * (float)Math.Cos(angle) + v * (float)Math.Sin(angle)) * radius;
+            if (Project(world, node.Is2D, out var point, out _)) yield return point;
+        }
+    }
+
+    private bool TryScreenToPlane(Point screen, Vector3 planePoint, Vector3 normal, out Vector3 world)
+    {
+        world = default;
+        if (ViewKind != GamesSceneViewKind.Perspective3D) return false;
+        var area = DrawingArea;
+        if (!Matrix4x4.Invert(_viewProjection, out var inverse)) return false;
+        var ndcX = (screen.X - area.Center.X - _pan.X) / Math.Max(1, area.Width / 2);
+        var ndcY = -(screen.Y - area.Center.Y - _pan.Y) / Math.Max(1, area.Height / 2);
+        var nearPoint = Vector4.Transform(new Vector4((float)ndcX, (float)ndcY, -1, 1), inverse);
+        var farPoint = Vector4.Transform(new Vector4((float)ndcX, (float)ndcY, 1, 1), inverse);
+        if (Math.Abs(nearPoint.W) < 1e-9 || Math.Abs(farPoint.W) < 1e-9) return false;
+        var from = new Vector3(nearPoint.X, nearPoint.Y, nearPoint.Z) / nearPoint.W;
+        var direction = new Vector3(farPoint.X, farPoint.Y, farPoint.Z) / farPoint.W - from;
+        var denom = Vector3.Dot(direction, normal);
+        if (Math.Abs(denom) < 1e-9 || !Finite(direction)) return false;
+        var t = Vector3.Dot(planePoint - from, normal) / denom;
+        if (!double.IsFinite(t) || t < 0) return false;
+        world = from + direction * (float)t;
+        return Finite(world);
+    }
+
+    private static double AngleAround(Point origin, Point point) =>
+        Math.Atan2(point.Y - origin.Y, point.X - origin.X) * 180 / Math.PI;
+
+    private static double AngleDelta(double from, double to)
+    {
+        var delta = to - from;
+        if (delta > 180) delta -= 360;
+        if (delta < -180) delta += 360;
+        return delta;
+    }
+
+    private bool TryHitGizmo(Point point, GamesViewportNode node)
+    {
+        _gizmo = GizmoKind.None;
+        if (ViewKind == GamesSceneViewKind.Hud || node.HudBounds is not null) return false;
+        if (!Project(node.WorldPosition, node.Is2D, out var origin, out _)) return false;
+        PrepareProjection();
+        switch (Tool)
+        {
+            case GamesSceneTool.Move:
+            {
+                foreach (var axis in GizmoAxesFor(node))
+                {
+                    if (!AxisScreenDir(node, axis, origin, out var dir)) continue;
+                    if (Dist(point, origin + dir * 44) <= 12)
+                    { _gizmo = GizmoKind.MoveAxis; _gizmoAxis = axis; return true; }
+                }
+                if (Dist(point, origin) <= 10) { _gizmo = GizmoKind.MoveFree; return true; }
+                return false;
+            }
+            case GamesSceneTool.Rotate:
+            {
+                if (node.Is2D && ViewKind != GamesSceneViewKind.Perspective3D)
+                {
+                    if (Math.Abs(Dist(point, origin) - 52) > 11) return false;
+                    _gizmo = GizmoKind.Rotate; _gizmoAxis = Vector3.UnitZ; _gizmoSign = 1;
+                    _gizmoStartAngle = AngleAround(origin, point);
+                    return true;
+                }
+                if (ViewKind != GamesSceneViewKind.Perspective3D) return false;
+                foreach (var axis in GizmoAxesFor(node))
+                {
+                    if (!RingPoints(node, axis).Any(ringPoint => Dist(point, ringPoint) <= 11)) continue;
+                    _gizmo = GizmoKind.Rotate; _gizmoAxis = axis;
+                    _gizmoStartAngle = AngleAround(origin, point);
+                    _gizmoSign = 1;
+                    if (TryScreenToPlane(point, node.WorldPosition, axis, out var grabWorld))
+                    {
+                        var radialWorld = grabWorld - node.WorldPosition;
+                        if (radialWorld.LengthSquared() > 1e-12)
+                        {
+                            var tangentWorld = Vector3.Cross(axis, Vector3.Normalize(radialWorld));
+                            if (tangentWorld.LengthSquared() > 1e-12
+                                && Project(node.WorldPosition + tangentWorld * 0.25f, node.Is2D, out var tangentTip, out _))
+                            {
+                                var tangentScreen = tangentTip - origin;
+                                var radialScreen = point - origin;
+                                var clockwise = new Vector(-radialScreen.Y, radialScreen.X);
+                                var tangentLength = Math.Sqrt(tangentScreen.X * tangentScreen.X + tangentScreen.Y * tangentScreen.Y);
+                                if (tangentLength > 1e-9)
+                                    _gizmoSign = Vector.Dot(tangentScreen / tangentLength,
+                                        clockwise / Math.Max(1e-9, clockwise.Length)) >= 0 ? 1 : -1;
+                            }
+                        }
+                    }
+                    return true;
+                }
+                return false;
+            }
+            case GamesSceneTool.Scale:
+            {
+                if (node.Is2D && ViewKind != GamesSceneViewKind.Perspective3D)
+                {
+                    _gizmoBounds = ProjectedNodeBounds(node, origin);
+                    var handles = ScaleHandlePoints(_gizmoBounds);
+                    for (var i = 0; i < handles.Length; i++)
+                        if (Dist(point, handles[i]) <= 12)
+                        {
+                            _gizmo = GizmoKind.ScaleHandle; _gizmoHandle = i; _gizmoOrigScale = node.Scale;
+                            return true;
+                        }
+                    return false;
+                }
+                foreach (var axis in GizmoAxesFor(node))
+                {
+                    if (!AxisScreenDir(node, axis, origin, out var dir)) continue;
+                    if (Dist(point, origin + dir * 44) <= 12)
+                    { _gizmo = GizmoKind.ScaleAxis; _gizmoAxis = axis; _gizmoOrigScale = node.Scale; return true; }
+                }
+                if (Dist(point, origin) <= 11)
+                { _gizmo = GizmoKind.ScaleUniform; _gizmoOrigScale = node.Scale; return true; }
+                return false;
+            }
+            default: return false;
+        }
+    }
+
+    private GamesViewportTransformEventArgs? BuildGizmoProposal(GamesViewportNode node, Point point)
+    {
+        var delta = point - _dragStart;
+        switch (_gizmo)
+        {
+            case GizmoKind.MoveFree:
+                return BuildDragProposal(node, delta);
+            case GizmoKind.MoveAxis:
+            {
+                var worldDelta = ScreenDeltaToWorld(node, delta);
+                var scalar = Vector3.Dot(worldDelta, _gizmoAxis);
+                return MoveProposalFromDelta(node, delta, _gizmoAxis * scalar);
+            }
+            case GizmoKind.Rotate:
+            {
+                if (!Project(node.WorldPosition, node.Is2D, out var origin, out _)) return null;
+                _gizmoAngleDegrees = AngleDelta(_gizmoStartAngle, AngleAround(origin, point)) * _gizmoSign;
+                return TryRotate(node, SnapSettings.QuantizeRotateDelta(_gizmoAngleDegrees), out var rotated) ? rotated : null;
+            }
+            case GizmoKind.ScaleHandle:
+            {
+                var bounds = _gizmoBounds;
+                var left = bounds.Left; var top = bounds.Top; var right = bounds.Right; var bottom = bounds.Bottom;
+                var current = point;
+                // Corners move both edges; edge midpoints move only their edge.
+                if (_gizmoHandle is 0 or 6 or 7) left += current.X - _dragStart.X;
+                if (_gizmoHandle is 0 or 1 or 2) top += current.Y - _dragStart.Y;
+                if (_gizmoHandle is 2 or 3 or 4) right += current.X - _dragStart.X;
+                if (_gizmoHandle is 4 or 5 or 6) bottom += current.Y - _dragStart.Y;
+                var factorX = bounds.Width > 4 ? Math.Clamp((right - left) / bounds.Width, 0.05, 20) : 1;
+                var factorY = bounds.Height > 4 ? Math.Clamp((bottom - top) / bounds.Height, 0.05, 20) : 1;
+                if (_gizmoHandle is 1 or 5) factorX = 1;
+                if (_gizmoHandle is 3 or 7) factorY = 1;
+                var rotation = node.RotationDegrees.Z;
+                var aligned = Math.Abs(((rotation % 360) + 360) % 360) < 0.01
+                    || Math.Abs(((rotation % 360) + 360) % 360 - 360) < 0.01;
+                if (!aligned)
+                    return TryScale(node, SnapSettings.QuantizeScaleMultiplier(Math.Sqrt(factorX * factorY)), out var uniform) ? uniform : null;
+                var scale = new Vector3(
+                    (float)(_gizmoOrigScale.X * SnapSettings.QuantizeScaleMultiplier(factorX)),
+                    (float)(_gizmoOrigScale.Y * SnapSettings.QuantizeScaleMultiplier(factorY)),
+                    _gizmoOrigScale.Z);
+                return Finite(scale) ? new(node.NodePath, node.Position, node.RotationDegrees, scale) : null;
+            }
+            case GizmoKind.ScaleAxis:
+            {
+                if (!Project(node.WorldPosition, node.Is2D, out var origin, out _)
+                    || !AxisScreenDir(node, _gizmoAxis, origin, out var dir)) return null;
+                var factor = Math.Exp(Math.Clamp(Vector.Dot(delta, dir) / 150, -3, 3));
+                var rotation = node.RotationDegrees;
+                var aligned = Math.Abs(rotation.X) < 0.01 && Math.Abs(rotation.Y) < 0.01 && Math.Abs(rotation.Z) < 0.01;
+                if (!aligned)
+                    return TryScale(node, SnapSettings.QuantizeScaleMultiplier(factor), out var uniform) ? uniform : null;
+                var scale = _gizmoOrigScale;
+                var quantized = SnapSettings.QuantizeScaleMultiplier(factor);
+                if (_gizmoAxis == Vector3.UnitX) scale.X *= (float)quantized;
+                else if (_gizmoAxis == Vector3.UnitY) scale.Y *= (float)quantized;
+                else scale.Z *= (float)quantized;
+                return Finite(scale) ? new(node.NodePath, node.Position, node.RotationDegrees, scale) : null;
+            }
+            case GizmoKind.ScaleUniform:
+                return TryScale(node, SnapSettings.QuantizeScaleMultiplier(
+                    Math.Exp(Math.Clamp((delta.X - delta.Y) / 150, -20, 20))), out var scaled) ? scaled : null;
+            default:
+                return BuildDragProposal(node, delta);
+        }
+    }
+
+    private void DrawGizmos(DrawingContext context, IBrush ink, IBrush accent)
+    {
+        if (Tool is GamesSceneTool.Select or GamesSceneTool.Pan) return;
+        var node = _nodes.FirstOrDefault(candidate => candidate.NodePath == SelectedPath);
+        if (node is null || !node.CanTransform || ViewKind == GamesSceneViewKind.Hud) return;
+        if (Tool is GamesSceneTool.Rotate or GamesSceneTool.Scale
+            && (node.HudBounds is not null || !node.CanRotateScale)) return;
+        if (!Project(node.WorldPosition, node.Is2D, out var origin, out _)) return;
+        void Handle(Point centre, IBrush fill)
+        {
+            context.DrawRectangle(fill, new Pen(ink, 1), new Rect(centre.X - 5, centre.Y - 5, 10, 10));
+        }
+        switch (Tool)
+        {
+            case GamesSceneTool.Move:
+            {
+                foreach (var axis in GizmoAxesFor(node))
+                {
+                    if (!AxisScreenDir(node, axis, origin, out var dir)) continue;
+                    var brush = GizmoBrushFor(axis);
+                    var tip = origin + dir * 44;
+                    context.DrawLine(new Pen(brush, 2), origin, tip);
+                    var perpendicular = new Vector(-dir.Y, dir.X);
+                    context.DrawLine(new Pen(brush, 2), tip - dir * 8 + perpendicular * 4, tip);
+                    context.DrawLine(new Pen(brush, 2), tip - dir * 8 - perpendicular * 4, tip);
+                    Handle(tip, brush);
+                }
+                Handle(origin, accent);
+                break;
+            }
+            case GamesSceneTool.Rotate:
+            {
+                context.DrawEllipse(accent, null, origin, 3, 3);
+                if (node.Is2D && ViewKind != GamesSceneViewKind.Perspective3D)
+                {
+                    var ringPen = new Pen(accent, 1.5);
+                    context.DrawEllipse(null, ringPen, origin, 52, 52);
+                }
+                else if (ViewKind == GamesSceneViewKind.Perspective3D)
+                {
+                    foreach (var axis in GizmoAxesFor(node))
+                    {
+                        var points = RingPoints(node, axis).ToArray();
+                        var pen = new Pen(GizmoBrushFor(axis), 1.5);
+                        for (var i = 0; i + 1 < points.Length; i++)
+                            context.DrawLine(pen, points[i], points[i + 1]);
+                    }
+                }
+                break;
+            }
+            case GamesSceneTool.Scale:
+            {
+                if (node.Is2D && ViewKind != GamesSceneViewKind.Perspective3D)
+                {
+                    var bounds = ProjectedNodeBounds(node, origin);
+                    foreach (var handle in ScaleHandlePoints(bounds)) Handle(handle, accent);
+                }
+                else
+                {
+                    foreach (var axis in GizmoAxesFor(node))
+                    {
+                        if (!AxisScreenDir(node, axis, origin, out var dir)) continue;
+                        Handle(origin + dir * 44, GizmoBrushFor(axis));
+                    }
+                    context.DrawEllipse(accent, null, origin, 6, 6);
+                }
+                break;
+            }
+        }
     }
 
     private GamesViewportTransformEventArgs? BuildDragProposal(GamesViewportNode node, Vector delta)
@@ -853,15 +1325,7 @@ internal sealed class GamesSceneViewport : Control
                 return Finite(movedBounds) ? new(node.NodePath, node.Position, node.RotationDegrees, node.Scale, movedBounds) : null;
             }
             var worldDelta = ScreenDeltaToWorld(node, delta);
-            if (_dragMoveConstraint != MoveSpace.View && !TryConstrainedMove(
-                _dragMoveConstraint, _dragProjection, _dragArea, _dragPan, node.WorldPosition, delta, out worldDelta))
-                return null;
-            // Axis constraint first, then quantise the delta from the original
-            // transformation (Games V3.1 D11).
-            worldDelta = SnapSettings.QuantizeMoveDelta(worldDelta);
-            if (_dragMoveConstraint != MoveSpace.View && worldDelta.LengthSquared() < 1e-12f)
-                return null;
-            return TryMoveByWorldDelta(node, worldDelta, out var moved) ? moved : null;
+            return MoveProposalFromDelta(node, delta, worldDelta);
         }
         if (Tool == GamesSceneTool.Rotate)
             return TryRotate(node, SnapSettings.QuantizeRotateDelta(delta.X * 0.5), out var rotated) ? rotated : null;
@@ -1043,7 +1507,14 @@ internal sealed class GamesSceneViewport : Control
     {
         base.OnKeyDown(e);
         if ((e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Meta)) != 0) return;
-        if (e.Key == Key.Escape && _drag != DragKind.None) { CancelDrag(); e.Handled = true; return; }
+        if (e.Key == Key.Escape && _drag != DragKind.None)
+        {
+            var inPreview = ShowHudOverlay;
+            CancelDrag();
+            // Escape precedence is preview > gesture > overlay: in preview the
+            // key bubbles to the page to exit preview after cancelling the drag.
+            e.Handled = !inPreview; return;
+        }
         if (_drag != DragKind.None) return;
         PrepareProjection();
         if (e.Key == Key.F) { FitToScene(SelectedPath is not null); e.Handled = true; return; }
@@ -1095,7 +1566,7 @@ internal sealed class GamesSceneViewport : Control
     {
         var selected = _nodes.FirstOrDefault(n => n.NodePath == SelectedPath);
         AutomationProperties.SetName(this, $"{ViewKind}{(_orthographic && ViewKind == GamesSceneViewKind.Perspective3D ? " orthographic" : "")} scene viewport, {_nodes.Count} declared nodes" +
-            (selected is null ? ", no selection" : $", selected {selected.Name}, {selected.Type}, {selected.NodePath}"));
+            (selected is null ? ", no selection" : $", selected {selected.Name}, {DisplayType(selected.Type)}, {selected.NodePath}"));
     }
     protected override AutomationPeer OnCreateAutomationPeer() => new ViewportAutomationPeer(this);
     private sealed class ViewportAutomationPeer(GamesSceneViewport owner) : ControlAutomationPeer(owner)

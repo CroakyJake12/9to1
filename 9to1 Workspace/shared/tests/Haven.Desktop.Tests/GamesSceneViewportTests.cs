@@ -162,6 +162,26 @@ public sealed class GamesSceneViewportTests
     }
 
     [AvaloniaFact]
+    public void Screen_to_world_round_trips_in_top_and_perspective_views()
+    {
+        using (var host = new Mounted(Node("World/Box", new(2, 3, 0)) with { Is2D = true }))
+        {
+            Assert.True(host.Viewport.TryGetNodeScreenPoint("World/Box", out var screen));
+            Assert.True(host.Viewport.TryScreenToWorld(screen, true, out var world));
+            Near(new(2, 3, 0), world);
+        }
+        using (var host = new Mounted(Node("Box", new(1, 0, 2))))
+        {
+            host.Viewport.ViewKind = GamesSceneViewKind.Perspective3D;
+            host.Viewport.FitToScene();
+            Assert.True(host.Viewport.TryGetNodeScreenPoint("Box", out var screen));
+            Assert.True(host.Viewport.TryScreenToWorld(screen, false, out var world));
+            // Inverse-projection float error is sub-millimetre at this scale.
+            Assert.InRange((new Vector3(1, 0, 2) - world).Length(), 0, 0.001f);
+        }
+    }
+
+    [AvaloniaFact]
     public void Pointer_transform_proposes_once_on_release_and_escape_discards_the_preview()
     {
         using var host = new Mounted(Node("Box", Vector3.Zero) with
@@ -181,6 +201,122 @@ public sealed class GamesSceneViewportTests
         var edit = Assert.Single(proposed);
         Near(new(1, 0, 0), edit.Position);
         Assert.Equal(Vector3.Zero, Assert.Single(host.Viewport.Nodes).Position); // Viewport never changes source data.
+    }
+
+    [AvaloniaFact]
+    public void Right_press_during_transform_cancels_it_without_a_proposal()
+    {
+        using var host = new Mounted(Node("Box", Vector3.Zero) with
+        { Type = "Node3D", Primitive = GamesPrimitiveKind.Marker, MeshSize = null });
+        host.Viewport.Tool = GamesSceneTool.Move;
+        var proposed = new List<GamesViewportTransformEventArgs>();
+        host.Viewport.TransformProposed += (_, e) => proposed.Add(e);
+        var start = host.WindowPoint("Box"); var end = start + new Vector(40, 0);
+        host.Window.MouseMove(start); host.Window.MouseDown(start, MouseButton.Left); host.Window.MouseMove(end);
+        // Right press interrupts the uncommitted transform: it must be
+        // cancelled (no proposal on release) and pan from here instead.
+        host.Window.MouseDown(end, MouseButton.Right);
+        host.Window.MouseUp(end, MouseButton.Right);
+        host.Window.MouseUp(end, MouseButton.Left);
+        Assert.Empty(proposed);
+    }
+
+    [AvaloniaFact]
+    public void Move_gizmo_axis_handles_move_only_along_their_axis()
+    {
+        using var host = new Mounted(Node("Box", Vector3.Zero) with { Is2D = true });
+        host.Viewport.Tool = GamesSceneTool.Move;
+        host.Viewport.SelectNode("Box");
+        var proposed = new List<GamesViewportTransformEventArgs>();
+        host.Viewport.TransformProposed += (_, e) => proposed.Add(e);
+        var origin = host.WindowPoint("Box");
+        var xHandle = origin + new Vector(44, 0);
+        host.Window.MouseMove(xHandle); host.Window.MouseDown(xHandle, MouseButton.Left);
+        host.Window.MouseMove(xHandle + new Vector(40, 0));
+        host.Window.MouseUp(xHandle + new Vector(40, 0), MouseButton.Left);
+        var moveX = Assert.Single(proposed);
+        Assert.True(moveX.Position.X > 0.05f, $"X handle should move +X, got {moveX.Position}");
+        Assert.Equal(0f, moveX.Position.Y, 3);
+
+        proposed.Clear();
+        var yHandle = origin + new Vector(0, 44);
+        host.Window.MouseMove(yHandle); host.Window.MouseDown(yHandle, MouseButton.Left);
+        host.Window.MouseMove(yHandle + new Vector(0, 40));
+        host.Window.MouseUp(yHandle + new Vector(0, 40), MouseButton.Left);
+        var moveY = Assert.Single(proposed);
+        Assert.Equal(0f, moveY.Position.X, 3);
+        Assert.True(moveY.Position.Y > 0.05f, $"Y handle should move +Y, got {moveY.Position}");
+    }
+
+    [AvaloniaFact]
+    public void Move_gizmo_handle_keeps_selection_for_a_point_node()
+    {
+        // A marker node has no mesh bounds, so its gizmo handles sit outside
+        // the hit-test bounds: pressing a handle must not clear the
+        // selection before the gizmo drag starts.
+        using var host = new Mounted(Node("Mark", Vector3.Zero) with
+        { Is2D = true, Primitive = GamesPrimitiveKind.Marker, MeshSize = null });
+        host.Viewport.Tool = GamesSceneTool.Move;
+        host.Viewport.SelectNode("Mark");
+        var proposed = new List<GamesViewportTransformEventArgs>();
+        host.Viewport.TransformProposed += (_, e) => proposed.Add(e);
+        var origin = host.WindowPoint("Mark");
+        var handle = origin + new Vector(44, 0);
+        host.Window.MouseMove(handle); host.Window.MouseDown(handle, MouseButton.Left);
+        Assert.Equal("Mark", host.Viewport.SelectedPath);
+        host.Window.MouseMove(handle + new Vector(40, 0));
+        host.Window.MouseUp(handle + new Vector(40, 0), MouseButton.Left);
+        var edit = Assert.Single(proposed);
+        Assert.True(edit.Position.X > 0.05f, $"X handle should move +X, got {edit.Position}");
+        Assert.Equal(0f, edit.Position.Y, 3);
+    }
+
+    [AvaloniaFact]
+    public void Rotate_ring_quarter_turn_rotates_the_2d_entity()
+    {
+        using var host = new Mounted(Node("Box", Vector3.Zero) with { Is2D = true });
+        host.Viewport.Tool = GamesSceneTool.Rotate;
+        host.Viewport.SelectNode("Box");
+        var proposed = new List<GamesViewportTransformEventArgs>();
+        host.Viewport.TransformProposed += (_, e) => proposed.Add(e);
+        var origin = host.WindowPoint("Box");
+        var start = origin + new Vector(52, 0);
+        var end = origin + new Vector(0, 52);
+        host.Window.MouseMove(start); host.Window.MouseDown(start, MouseButton.Left);
+        host.Window.MouseMove(end);
+        host.Window.MouseUp(end, MouseButton.Left);
+        var edit = Assert.Single(proposed);
+        Assert.InRange(edit.RotationDegrees.Z, 80f, 100f);
+    }
+
+    [AvaloniaFact]
+    public void Scale_handles_resize_along_their_axes_only()
+    {
+        using var host = new Mounted(Node("Box", Vector3.Zero) with { Is2D = true });
+        host.Viewport.Tool = GamesSceneTool.Scale;
+        host.Viewport.SelectNode("Box");
+        Assert.True(host.Viewport.TryGetSelectedBounds(out var bounds));
+        var proposed = new List<GamesViewportTransformEventArgs>();
+        host.Viewport.TransformProposed += (_, e) => proposed.Add(e);
+        Point ToWindow(Point viewportPoint) =>
+            host.Viewport.TranslatePoint(viewportPoint, host.Window)!.Value;
+
+        var corner = ToWindow(bounds.BottomRight);
+        host.Window.MouseMove(corner); host.Window.MouseDown(corner, MouseButton.Left);
+        host.Window.MouseMove(corner + new Vector(40, 20));
+        host.Window.MouseUp(corner + new Vector(40, 20), MouseButton.Left);
+        var cornerScaled = Assert.Single(proposed);
+        Assert.True(cornerScaled.Scale.X > 1.05f && cornerScaled.Scale.Y > 1.05f,
+            $"Corner handle should scale both axes, got {cornerScaled.Scale}");
+        proposed.Clear();
+
+        var edge = ToWindow(new Point(bounds.Right, bounds.Center.Y));
+        host.Window.MouseMove(edge); host.Window.MouseDown(edge, MouseButton.Left);
+        host.Window.MouseMove(edge + new Vector(40, 0));
+        host.Window.MouseUp(edge + new Vector(40, 0), MouseButton.Left);
+        var edgeScaled = Assert.Single(proposed);
+        Assert.True(edgeScaled.Scale.X > 1.05f, $"Edge handle should scale X, got {edgeScaled.Scale}");
+        Assert.Equal(1f, edgeScaled.Scale.Y, 3);
     }
 
     [AvaloniaFact]

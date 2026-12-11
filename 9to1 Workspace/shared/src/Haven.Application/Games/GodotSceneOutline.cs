@@ -140,7 +140,7 @@ public static class GodotSceneOutline
             else if (StripComment(propertyValue).Trim() != "null")
                 Warn($"Line {lineNumber}: this script is built in or has an unsupported link.");
         }
-        if (!initialized) Warn("The file contains no TSCN scene header.");
+        if (!initialized) Warn("The file contains no scene header.");
         if (valueQuoted || valueDepth > 0)
             Warn("An unfinished multiline property was found; later node declarations may be unavailable.");
         // Duplicate IDs cannot safely choose one source for navigation.

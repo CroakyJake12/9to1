@@ -41,7 +41,7 @@ public sealed partial class GodotSceneDocument
         if (!script && extension is not (".png" or ".jpg" or ".jpeg" or ".webp"))
             throw new InvalidDataException("Choose a C# .cs script file or a PNG, JPEG or WebP texture.");
         if (!script && node.Type is not ("Sprite2D" or "TextureRect"))
-            throw new InvalidDataException("Texture assignment is supported on Sprite2D.texture and TextureRect.texture.");
+            throw new InvalidDataException("Image assignment is supported on image entities.");
         var propertyName = script ? "script" : "texture";
         var resourceType = script ? "Script" : "Texture2D";
 

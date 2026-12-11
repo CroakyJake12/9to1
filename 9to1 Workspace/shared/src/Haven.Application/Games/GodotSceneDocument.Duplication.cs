@@ -66,6 +66,30 @@ public sealed partial class GodotSceneDocument
         return new(text, newRootPath);
     }
 
+    /// <summary>Returns the declared source text of one object and its child
+    /// hierarchy, in scene order, for the clipboard entity-copy command.
+    /// The scene text is never changed; unlike duplication this creates no
+    /// new object and records no history.</summary>
+    public string CopyNodeText(string nodePath)
+    {
+        var selected = Nodes.FirstOrDefault(node => node.NodePath == nodePath)
+            ?? throw new InvalidDataException("The selected object is not declared in this scene.");
+        var positions = new Dictionary<Section, int>();
+        for (var index = 0; index < _sections.Count; index++) positions[_sections[index]] = index;
+        var prefix = selected.NodePath + "/";
+        var subtree = Nodes.Where(node => node.NodePath == selected.NodePath
+            || node.NodePath.StartsWith(prefix, StringComparison.Ordinal)).ToArray();
+        var builder = new StringBuilder();
+        foreach (var node in subtree.OrderBy(node => positions[_nodeSections[node.NodePath]]))
+        {
+            var section = _nodeSections[node.NodePath];
+            var position = positions[section];
+            var end = position + 1 < _sections.Count ? _sections[position + 1].Header.Start : SourceText.Length;
+            builder.Append(SourceText[section.Header.Start..end]);
+        }
+        return builder.ToString().TrimEnd() + "\n";
+    }
+
     /// <summary>Returns the honest reason the selected object cannot be
     /// duplicated in this scene draft, or null when it can. The UI uses this
     /// rather than offering a command that would immediately refuse.</summary>
@@ -117,7 +141,7 @@ public sealed partial class GodotSceneDocument
     {
         if (!IsEditable || _sections.FirstOrDefault() is not { Kind: "gd_scene" } scene
             || scene.Attributes.GetValueOrDefault("format") != "3")
-            throw new InvalidDataException("Only a supported saved Godot 4 text scene can be duplicated.");
+            throw new InvalidDataException("Only a supported saved text scene can be duplicated.");
         if (!scene.Attributes.ContainsKey("uid")) return SourceText;
         var raw = SourceText[scene.Header.Start..scene.Header.ContentEnd];
         var header = raw.TrimStart();

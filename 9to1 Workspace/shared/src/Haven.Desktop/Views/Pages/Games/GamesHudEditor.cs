@@ -26,11 +26,11 @@ internal static class GamesHudEditor
         Vector2 parentSize, bool ancestorLayoutSupported, Vector2? resolvedSize = null)
     {
         var actual = CurrentNode(doc, node);
-        var layout = actual.Control ?? throw new InvalidDataException("Select a Control node before editing HUD content.");
+        var layout = actual.Control ?? throw new InvalidDataException("Select a UI element before editing HUD content.");
         if (!Finite(parentSize.X) || !Finite(parentSize.Y) || parentSize.X < 0 || parentSize.Y < 0)
             throw new InvalidDataException("The parent canvas must have finite non-negative dimensions.");
         if (resolvedSize is { } measured && (!Finite(measured.X) || !Finite(measured.Y) || measured.X < 0 || measured.Y < 0))
-            throw new InvalidDataException("The engine-resolved Control size must have finite non-negative dimensions within the inspector bounds.");
+            throw new InvalidDataException("The engine-resolved element size must have finite non-negative dimensions within the inspector bounds.");
         var editable = doc.IsEditable && actual.IsEditable;
         var textProperty = actual.Property("text");
         var textSupported = textProperty is null ? actual.Type is not null && TextControlTypes.Contains(actual.Type) :
@@ -47,7 +47,7 @@ internal static class GamesHudEditor
             : Math.Max(0, layout.OffsetBottom - layout.OffsetTop);
         var notice = !editable ? actual.ReadOnlyReason ?? "This scene is read-only." :
             !ancestorLayoutSupported ? "An ancestor layout requires engine resolution. Text can still be edited." :
-            !layout.IsSupported ? layout.Notice ?? "This Control's layout requires engine resolution. Text can still be edited." :
+            !layout.IsSupported ? layout.Notice ?? "This element's layout requires engine resolution. Text can still be edited." :
             parentSize.X <= 0 || parentSize.Y <= 0 ? "The parent canvas size is unknown. Text can still be edited." : null;
         return new(actual.Identity, doc.SourceSha256, layout.Text ?? "", anchor,
             DisplayNumber(x), DisplayNumber(y), DisplayNumber(width),

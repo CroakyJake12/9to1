@@ -102,6 +102,33 @@ public sealed partial class GodotSceneDocument
         return new(asset, digest, registration, manifest, operation);
     }
 
+    /// <summary>Updates only the prepared starter HUD digest in this scene
+    /// draft after its .cui asset was edited in the CUI Visual Builder and
+    /// saved. Installed (reviewed Home setup) HUDs are refused: their digest
+    /// is part of the completed setup receipt and must be re-reviewed by its
+    /// owner, never rewritten here.</summary>
+    public string DraftUpdatedPreparedHudSha(string currentAssetSha256)
+    {
+        var declaration = ReadCanonicalSavedHud();
+        if (declaration.SetupOperationId is not null || declaration.CapabilityRegistration != "hud.dismiss"
+            || declaration.AssetPath != "Hud/Starter.cui")
+            throw new InvalidDataException("This scene's saved HUD was set up by a reviewed install. Update it through that setup; this editor does not rewrite its reference.");
+        if (currentAssetSha256.Length != 64 || !currentAssetSha256.All(c => char.IsAsciiDigit(c) || c is >= 'a' and <= 'f' or >= 'A' and <= 'F'))
+            throw new InvalidDataException("The current saved HUD file has no valid digest. Review it in the Visual Builder and save it again.");
+        var digest = currentAssetSha256.ToLowerInvariant();
+        if (digest == declaration.AssetSha256) return SourceText;
+        var node = _sections.Single(section => section.Kind == "node"
+            && section.Attributes.GetValueOrDefault("name") == "\"NineToOneCuiHud\"");
+        var property = node.Properties.Single(entry => entry.Name == "HudAssetSha256");
+        var replacement = Replace(SourceText, [(property.ValueSpan, "\"" + digest + "\"")]);
+        var expected = declaration with { AssetSha256 = digest };
+        var updated = Parse(ProjectRoot, SceneRelativePath, replacement);
+        if (!updated.IsEditable || updated.Nodes.Count != Nodes.Count
+            || updated.ReadCanonicalSavedHud() != expected)
+            throw new InvalidDataException("The scene cannot safely represent the updated saved HUD reference.");
+        return replacement;
+    }
+
     private static string Literal(string token) => token.Length >= 2 && token[0] == '"' && token[^1] == '"'
         ? token[1..^1] : throw new InvalidDataException("Review the saved CUI HUD attachment before Play.");
 }

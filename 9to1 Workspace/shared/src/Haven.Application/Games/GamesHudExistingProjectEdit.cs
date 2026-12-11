@@ -53,7 +53,7 @@ public sealed record GamesHudExistingProjectEdit(string ProjectText, string Scen
                 or "RestoreSources" or "RestoreConfigFile" or "RestoreAdditionalProjectSources"
                 or "EnableDefaultItems" or "EnableDefaultCompileItems" or "EnableDefaultNoneItems"
                 or "DefaultItemExcludes" or "CopyLocalLockFileAssemblies"))
-            throw new InvalidDataException("HUD setup supports a simple Godot .NET 10 project with its original offline SDK. No existing project files were changed.");
+            throw new InvalidDataException("HUD setup supports a simple C# .NET 10 game project with its original offline SDK. No existing project files were changed.");
         if (project.Descendants().Any(x => x.Name.LocalName is "Compile" or "None"
             && x.Attributes().Any(a => a.Name.LocalName is "Include" or "Remove" or "Update")))
             throw new InvalidDataException("HUD setup cannot safely change a project that overrides its C# or asset file list.");

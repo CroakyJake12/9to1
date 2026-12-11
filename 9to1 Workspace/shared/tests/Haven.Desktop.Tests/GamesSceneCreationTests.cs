@@ -568,7 +568,7 @@ public sealed partial class GamesNativeAuthoringTests
         // current folder, and the created file is a real project scene.
         await ClickAuthoringControlAsync(host, "new-interface-from-contents");
         Assert.True(host.Get<Button>("create-scene").IsEffectivelyVisible);
-        Assert.Equal("assets/new_interface.tscn", host.Get<TextBox>("scene-create-path").Text);
+        Assert.Equal("assets/new_interface", host.Get<TextBox>("scene-create-path").Text);
         Assert.Equal("UI · CUI Canvas", host.Get<SelectingItemsControl>("scene-create-type").SelectedItem?.ToString());
         await ClickAuthoringControlAsync(host, "create-scene");
         Assert.Equal(GamesSceneViewKind.Hud, host.Viewport.ViewKind);

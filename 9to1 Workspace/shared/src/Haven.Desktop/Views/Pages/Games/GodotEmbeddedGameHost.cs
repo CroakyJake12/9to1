@@ -12,6 +12,14 @@ using System.Runtime.InteropServices;
 
 namespace Haven.Desktop.Views.Pages.Games;
 
+/// <summary>An editor shortcut captured from the embedded host's own X
+/// connection (see GodotEmbeddedGameHost.EditorKeyRequested).</summary>
+internal sealed class EditorKeyShortcutEventArgs(Key key, bool shift) : EventArgs
+{
+    public Key Key { get; } = key;
+    public bool Shift { get; } = shift;
+}
+
 /// <summary>Reasons a CUI surface cannot be drawn over the raised native game
 /// child. They are independent, so a menu closing as it opens a dialog must not
 /// restore the engine surface between the two.</summary>
@@ -45,6 +53,10 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
 
     public event EventHandler? StateChanged;
     public event EventHandler? StopRequested;
+    /// <summary>Raised on the UI thread when a passively grabbed editor
+    /// shortcut (F5/F6/Escape) is pressed while the embedded game child owns
+    /// X keyboard focus, so the Games page never sees an Avalonia KeyDown.</summary>
+    public event EventHandler<EditorKeyShortcutEventArgs>? EditorKeyRequested;
     public bool HasRunLease => _run is not null;
     internal bool IsSurfaceOccluded => _surfaceOcclusion != SurfaceOcclusionReason.None;
 
@@ -130,7 +142,8 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
         var lease = _run ?? throw new InvalidOperationException("The embedded game no longer owns a native host lease.");
         if (lease.Attachment is not null) throw new InvalidOperationException("The owned game already has an attachment attempt.");
         var target = EmbeddedWindow ?? throw new InvalidOperationException("The native game viewport is no longer available.");
-        lease.Attachment = new X11Attachment(process, target.Handle);
+        lease.Attachment = new X11Attachment(process, target.Handle,
+            shortcut => EditorKeyRequested?.Invoke(this, shortcut));
         while (true)
         {
             token.ThrowIfCancellationRequested();
@@ -451,7 +464,20 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
         private readonly GodotOwnedProcess _identity;
         private readonly Process _process;
         private readonly nint _host;
+        private readonly Action<EditorKeyShortcutEventArgs>? _onEditorKey;
         private nint _display, _pidAtom, _child;
+        private bool _editorKeysGrabbed, _disposed;
+        private readonly Dictionary<int, Key> _grabbedKeycodes = [];
+        private readonly byte[] _eventBuffer = new byte[256];
+        private DispatcherTimer? _keyTimer;
+        private nint _previousErrorHandler;
+        // Keep the delegate rooted for the connection's lifetime; Xlib calls
+        // it for asynchronous errors (e.g. another client already grabbed a
+        // shortcut), which must not kill the host process. Errors from other
+        // connections (Avalonia's display shares this process-global handler)
+        // are chained to the previously installed handler.
+        private readonly XErrorHandler _errorHandler;
+        private delegate int XErrorHandler(nint display, nint errorEvent);
         public bool IsAttached => _child != 0 && _display != 0;
         public bool IsProcessAlive
         {
@@ -462,16 +488,24 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
             }
         }
 
-        internal X11Attachment(GodotOwnedProcess identity, nint host)
+        internal X11Attachment(GodotOwnedProcess identity, nint host,
+            Action<EditorKeyShortcutEventArgs>? onEditorKey = null)
         {
             if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException("Native game attachment currently requires X11.");
-            _identity = identity; _host = host;
+            _identity = identity; _host = host; _onEditorKey = onEditorKey;
+            _errorHandler = (display, errorEvent) =>
+            {
+                if (display == _display || _previousErrorHandler == 0) return 0;
+                try { return Marshal.GetDelegateForFunctionPointer<XErrorHandler>(_previousErrorHandler)(display, errorEvent); }
+                catch (Exception) { return 0; }
+            };
             _process = Process.GetProcessById(identity.ProcessId);
             try
             {
                 DemandProcess();
                 _display = XOpenDisplay(0);
                 if (_display == 0) throw new InvalidOperationException("The native X11 connection could not be opened.");
+                _previousErrorHandler = XSetErrorHandler(Marshal.GetFunctionPointerForDelegate(_errorHandler));
                 _pidAtom = XInternAtom(_display, "_NET_WM_PID", false);
                 if (_pidAtom == 0) throw new InvalidOperationException("The native process identity property is unavailable.");
             }
@@ -510,6 +544,7 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
                     if (Parent(window) != _host || Pid(window) != _identity.ProcessId)
                         throw new InvalidOperationException("The owned game window did not attach to the requested native viewport.");
                     _child = window;
+                    GrabEditorKeys();
                     Resize(width, height);
                     return true;
                 }
@@ -531,6 +566,66 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
             if (XGetGeometry(_display, _child, out _, out _, out _, out var actualWidth, out var actualHeight, out _, out _) == 0
                 || actualWidth != (uint)width || actualHeight != (uint)height)
                 throw new InvalidOperationException("The embedded game did not resize with its native viewport.");
+        }
+
+        /// <summary>Passively grab the editor shortcuts (F5 play/pause, F6
+        /// restart, Escape exit preview) on the host window so they reach
+        /// the Games page even while the embedded game child holds keyboard
+        /// focus. The grab is scoped to this attachment's lifetime; gameplay
+        /// keys are untouched. Grab failures (another client owns the key)
+        /// are swallowed via the connection error handler.
+        /// The grab alone is not enough: grabbed KeyPress events are queued
+        /// on THIS attachment's X connection, which Avalonia never reads.
+        /// PollEditorKeys (UI thread, matching this class's confinement)
+        /// drains that queue and forwards each grabbed key to the page.</summary>
+        private void GrabEditorKeys()
+        {
+            if (_editorKeysGrabbed || _display == 0 || _host == 0 || _onEditorKey is null) return;
+            foreach (var (keysym, key) in new (nint, Key)[] { (0xFFC2, Key.F5), (0xFFC3, Key.F6), (0xFF1B, Key.Escape) })
+            {
+                var keycode = XKeysymToKeycode(_display, keysym);
+                if (keycode == 0) continue;
+                XGrabKey(_display, keycode, 32768 /* AnyModifier */, _host, true, 0, 0);
+                _grabbedKeycodes[keycode] = key;
+            }
+            XSync(_display, false);
+            _editorKeysGrabbed = true;
+            if (IntPtr.Size == 8)
+            {
+                _keyTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
+                _keyTimer.Tick += (_, _) => PollEditorKeys();
+                _keyTimer.Start();
+            }
+        }
+
+        /// <summary>Drain grabbed KeyPress events from this connection.
+        /// XKeyEvent layout (LP64, Xlib.h): type@0, state@80, keycode@84;
+        /// KeyPress is event type 2. Runs only on the UI thread.</summary>
+        private void PollEditorKeys()
+        {
+            if (_disposed || _display == 0) return;
+            while (XPending(_display) > 0)
+            {
+                XNextEvent(_display, _eventBuffer);
+                if (BitConverter.ToInt32(_eventBuffer, 0) != 2 /* KeyPress */) continue;
+                var keycode = BitConverter.ToUInt32(_eventBuffer, 84);
+                if (!_grabbedKeycodes.TryGetValue((int)keycode, out var key)) continue;
+                var shift = (BitConverter.ToUInt32(_eventBuffer, 80) & 1) != 0 /* ShiftMask */;
+                _onEditorKey?.Invoke(new EditorKeyShortcutEventArgs(key, shift));
+                if (_disposed || _display == 0) return;
+            }
+        }
+
+        private void UngrabEditorKeys()
+        {
+            _keyTimer?.Stop();
+            _keyTimer = null;
+            if (!_editorKeysGrabbed || _display == 0) return;
+            foreach (var keycode in _grabbedKeycodes.Keys)
+                XUngrabKey(_display, keycode, 32768 /* AnyModifier */, _host);
+            _grabbedKeycodes.Clear();
+            XSync(_display, false);
+            _editorKeysGrabbed = false;
         }
 
         internal void Focus()
@@ -583,7 +678,15 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
         }
         public void Dispose()
         {
-            if (_display != 0) { XCloseDisplay(_display); _display = 0; }
+            if (_disposed) return;
+            _disposed = true;
+            try { UngrabEditorKeys(); }
+            catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException) { }
+            if (_display != 0)
+            {
+                XSetErrorHandler(_previousErrorHandler);
+                XCloseDisplay(_display); _display = 0;
+            }
             _child = 0;
             _process.Dispose();
         }
@@ -605,6 +708,13 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
         [DllImport("libX11.so.6")] private static extern int XSetInputFocus(nint display, nint window, int revertTo, nint time);
         [DllImport("libX11.so.6")] private static extern int XSync(nint display, bool discard);
         [DllImport("libX11.so.6")] private static extern int XFlush(nint display);
+        [DllImport("libX11.so.6")] private static extern nint XSetErrorHandler(nint handler);
+        [DllImport("libX11.so.6")] private static extern int XKeysymToKeycode(nint display, nint keysym);
+        [DllImport("libX11.so.6")] private static extern int XGrabKey(nint display, int keycode, uint modifiers, nint grabWindow,
+            bool ownerEvents, int pointerMode, int keyboardMode);
+        [DllImport("libX11.so.6")] private static extern int XUngrabKey(nint display, int keycode, uint modifiers, nint grabWindow);
+        [DllImport("libX11.so.6")] private static extern int XPending(nint display);
+        [DllImport("libX11.so.6")] private static extern int XNextEvent(nint display, byte[] eventBuffer);
         [DllImport("libX11.so.6")] private static extern int XFree(nint data);
     }
 }

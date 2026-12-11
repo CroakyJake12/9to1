@@ -340,7 +340,7 @@ internal sealed partial class GamesWorkspacePage
         var duplicate = new HavenMenuItem
         { Header = "Duplicate entity", Icon = GamesMenuIcon("duplicate", list) };
         duplicate.Click += async (_, _) => await ActAsync("duplicate-entity");
-        var copy = new HavenMenuItem { Header = "Copy node path", Icon = GamesMenuIcon("copy", list) };
+        var copy = new HavenMenuItem { Header = "Copy entity path", Icon = GamesMenuIcon("copy", list) };
         copy.Click += async (_, _) =>
         {
             var path = SelectedSceneNode()?.NodePath;
@@ -348,14 +348,14 @@ internal sealed partial class GamesWorkspacePage
             // A node path is project-relative identity, not a machine path. The
             // clipboard is a convenience only; a host without one stays honest.
             var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
-            if (clipboard is null) { Label("status", "This host has no clipboard for the node path."); return; }
+            if (clipboard is null) { Label("status", "This host has no clipboard for the entity path."); return; }
             try
             {
                 await clipboard.SetTextAsync(path);
                 Label("status", "Copied " + path + " to the clipboard.");
             }
             catch (Exception error) when (error is InvalidOperationException or NotSupportedException or ObjectDisposedException)
-            { Label("status", "The node path could not be copied: " + error.Message); }
+            { Label("status", "The entity path could not be copied: " + error.Message); }
         };
         var delete = new HavenMenuItem { Header = "Delete from scene", IsVisible = false };
         delete.Click += async (_, _) => await ActAsync("delete-scene-leaf");
@@ -712,7 +712,7 @@ internal sealed partial class GamesWorkspacePage
             };
             // The visible label is the indented folder name; the tooltip keeps
             // the complete project path so nesting never hides where it lives.
-            if (choice?.Path is { Length: > 0 } path) ToolTip.SetTip(text, "res://" + path);
+            if (choice?.Path is { Length: > 0 } path) ToolTip.SetTip(text, path);
             else if (label.Length > 0) ToolTip.SetTip(text, label);
             return text;
         })
@@ -911,6 +911,53 @@ internal sealed partial class GamesWorkspacePage
         { Label("status", error.Message); }
     }
 
+    private bool PlacementIsTwoDimensional =>
+        _sceneDocument?.Nodes.FirstOrDefault()?.TransformKind == GodotSceneTransformKind.Canvas2D;
+
+    /// <summary>Converts a viewport-space drop point to a snapped world
+    /// placement (Games V3.1 §9/D11: Move increment quantises the absolute
+    /// placement when Move snapping is enabled, in any mode).</summary>
+    private bool TryAssetDropWorld(Point viewportPoint, out System.Numerics.Vector3 world, out Point snappedScreen)
+    {
+        world = default; snappedScreen = viewportPoint;
+        if (!_sceneViewport.TryScreenToWorld(viewportPoint, PlacementIsTwoDimensional, out var raw))
+            return false;
+        var snap = _sceneViewport.SnapSettings;
+        world = snap.MoveEnabled
+            ? new System.Numerics.Vector3(
+                (float)GamesSnapSettings.Quantize(raw.X, snap.MoveIncrement),
+                (float)GamesSnapSettings.Quantize(raw.Y, snap.MoveIncrement),
+                (float)GamesSnapSettings.Quantize(raw.Z, snap.MoveIncrement))
+            : raw;
+        if (_sceneViewport.TryWorldToScreen(world, PlacementIsTwoDimensional, out var projected))
+            snappedScreen = projected;
+        return true;
+    }
+
+    private void UpdateAssetDragPreview(PointerEventArgs args)
+    {
+        if (_assetDrag is not { } drag)
+        {
+            _sceneViewport.AssetPlacementPoint = null;
+            _sceneViewport.AssetPlacementLabel = null;
+            return;
+        }
+        var target = AssetDropSurface(_authoringVisible, _embeddedHost, _sceneViewportHost);
+        Point? preview = null;
+        if (target.IsEffectivelyVisible)
+        {
+            var inTarget = args.GetPosition(target);
+            if (new Rect(default(Point), target.Bounds.Size).Contains(inTarget))
+            {
+                var viewportPoint = target.TranslatePoint(inTarget, _sceneViewport) ?? inTarget;
+                preview = TryAssetDropWorld(viewportPoint, out _, out var snapped)
+                    ? snapped : viewportPoint;
+            }
+        }
+        _sceneViewport.AssetPlacementPoint = preview;
+        _sceneViewport.AssetPlacementLabel = preview is null ? null : drag.Tile.Name;
+    }
+
     private void BeginAssetDrag(PointerPressedEventArgs args)
     {
         if (_busy || _loadingProject || _retiring || _project is null || _sceneDocument is null
@@ -938,7 +985,7 @@ internal sealed partial class GamesWorkspacePage
             Label("status", "The engine surface owns the pointer in this window, so the drag cannot reach the viewport. "
                 + "Use Assign to object for " + tile.Name + ".");
         else
-            Label("status", "Drag " + tile.Name + " onto the viewport to place it on the selected object.");
+            Label("status", "Drag " + tile.Name + " onto the viewport to place it there.");
     }
 
     /// <summary>A drop belongs to the surface the pointer actually sees.
@@ -955,8 +1002,17 @@ internal sealed partial class GamesWorkspacePage
         var end = args.GetPosition(drag.Host);
         var moved = Math.Abs(end.X - drag.Start.X) + Math.Abs(end.Y - drag.Start.Y) > 4;
         var target = AssetDropSurface(_authoringVisible, _embeddedHost, _sceneViewportHost);
+        var inTarget = args.GetPosition(target);
         var overViewport = target.IsEffectivelyVisible
-            && new Rect(default(Point), target.Bounds.Size).Contains(args.GetPosition(target));
+            && new Rect(default(Point), target.Bounds.Size).Contains(inTarget);
+        Point? viewportPoint = null;
+        System.Numerics.Vector3? worldPosition = null;
+        if (overViewport)
+        {
+            viewportPoint = target.TranslatePoint(inTarget, _sceneViewport) ?? inTarget;
+            if (TryAssetDropWorld(viewportPoint.Value, out var world, out _))
+                worldPosition = world;
+        }
         CancelAssetDrag();
         if (!moved || !overViewport) return;
         args.Handled = true;
@@ -969,13 +1025,15 @@ internal sealed partial class GamesWorkspacePage
                 + " onto the viewport again.");
             return;
         }
-        _pendingAssetDrop = new(drag.Tile, drag.ProjectRoot, drag.SourceSha, drag.Revision);
+        _pendingAssetDrop = new(drag.Tile, drag.ProjectRoot, drag.SourceSha, drag.Revision, viewportPoint, worldPosition);
         _ = ActAsync("place-asset");
     }
 
     private void CancelAssetDrag()
     {
         var drag = _assetDrag; _assetDrag = null;
+        _sceneViewport.AssetPlacementPoint = null;
+        _sceneViewport.AssetPlacementLabel = null;
         _embeddedHost.SetSurfaceInputTransparent(false);
         drag?.Pointer.Capture(null);
     }
@@ -997,6 +1055,16 @@ internal sealed partial class GamesWorkspacePage
         if (GodotGameplayScript.IsDefinition(drop.Tile.RelativePath))
             throw new InvalidDataException(GodotGameplayScript.UnsupportedLanguage + " Drop a C# .cs file on a registered object instead.");
         var selected = DemandEditableSceneNode();
+        // A drop on a specific entity assigns to that entity (Games V3.1 §9
+        // placement parent rules keep the existing selected-object fallback).
+        if (drop.ViewportPoint is { } dropPoint
+            && _sceneViewport.HitTestNode(dropPoint) is { } hitPath && hitPath != selected.NodePath
+            && _sceneDocument.Nodes.FirstOrDefault(node => node.NodePath == hitPath) is { IsEditable: true } hitNode)
+        {
+            _selectedSceneNode = hitPath;
+            selected = hitNode;
+            PresentAuthoringSelection();
+        }
         if (extension == GodotGameplayScript.Extension || selected.Type is "Sprite2D" or "TextureRect")
         {
             await AssignSceneAssetAsync(drop.Tile.RelativePath, currentChoice: null, token);
@@ -1019,8 +1087,26 @@ internal sealed partial class GamesWorkspacePage
         {
             var text = document.AddNode(document.SourceText, node.Identity, path[(path.LastIndexOf('/') + 1)..], "Sprite2D");
             var next = GodotSceneDocument.Parse(document.ProjectRoot, document.SceneRelativePath, text);
-            return next.AssignExternalResource(text, next.GetNode(path).Identity, next.SourceSha256, drop.Tile.RelativePath);
-        }, "asset:" + drop.Tile.RelativePath);
+            var assigned = next.AssignExternalResource(text, next.GetNode(path).Identity, next.SourceSha256, drop.Tile.RelativePath);
+            if (drop.WorldPosition is not { } world) return assigned;
+            // The new entity's position property is parent-local; convert the
+            // snapped drop point through the parent's composed world transform
+            // (row-vector: world = local * parentWorld, TopLevel detaches).
+            var parentWorld = node.LocalTransform;
+            var ancestor = node;
+            while (!ancestor.TopLevel && ancestor.Parent is { } parentPath
+                && document.Nodes.FirstOrDefault(candidate => candidate.NodePath == parentPath) is { } parentNode)
+            {
+                parentWorld *= parentNode.LocalTransform;
+                ancestor = parentNode;
+            }
+            var local = System.Numerics.Matrix4x4.Invert(parentWorld, out var inverse)
+                ? System.Numerics.Vector3.Transform(world, inverse) : world;
+            var twoDimensional = document.Nodes.FirstOrDefault()?.TransformKind == GodotSceneTransformKind.Canvas2D;
+            var local2D = new System.Numerics.Vector2(local.X, twoDimensional ? local.Y : local.Z);
+            var placed = GodotSceneDocument.Parse(document.ProjectRoot, document.SceneRelativePath, assigned);
+            return placed.SetPosition(assigned, placed.GetNode(path).Identity, local2D);
+        });
         _selectedSceneNode = path;
         Label("status", "Added " + path + " with " + drop.Tile.RelativePath + ". Save scene to publish it.");
         RecordRecentAsset(drop.Tile.RelativePath);

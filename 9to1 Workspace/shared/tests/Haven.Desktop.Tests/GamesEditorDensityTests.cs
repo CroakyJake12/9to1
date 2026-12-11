@@ -120,7 +120,12 @@ public sealed partial class GamesNativeAuthoringTests
         }
         var scroller = host.Get<NumericUpDown>("scale-y").GetVisualAncestors()
             .OfType<ScrollViewer>().First(scroll => scroll.VerticalScrollBarVisibility != ScrollBarVisibility.Disabled);
-        Assert.True(scroller.Extent.Height <= scroller.Viewport.Height + 1,
-            $"The base inspector content needs {scroller.Extent.Height:0} px inside {scroller.Viewport.Height:0} px.");
+        // The inspector scrolls independently (Games V3.1 §7); the requirement
+        // is that the base transform is fully visible without scrolling, not
+        // that every later section fits the pane height.
+        var scaleY = host.Get<NumericUpDown>("scale-y");
+        var scaleOrigin = scaleY.TranslatePoint(default, scroller)!.Value;
+        Assert.True(scaleOrigin.Y + scaleY.Bounds.Height <= scroller.Viewport.Height + 1,
+            $"The base transform ends at {scaleOrigin.Y + scaleY.Bounds.Height:0} px inside a {scroller.Viewport.Height:0} px inspector viewport.");
     }
 }

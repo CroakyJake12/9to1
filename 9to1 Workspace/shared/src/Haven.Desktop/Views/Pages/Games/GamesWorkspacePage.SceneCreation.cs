@@ -64,7 +64,7 @@ internal sealed partial class GamesWorkspacePage
         _sceneCreationOrigin = _activeView;
         _sceneCreationReturnFocus = _activeView == "assets" ? "contents-create-level" : "new-scene";
         _sceneCreationFolder = prefill ? _contentsFolder : null;
-        if (prefill) SuggestSceneCreationPath("new_scene.tscn");
+        if (prefill) SuggestSceneCreationPath("new_scene");
         else { _sceneCreationSuggestionFile = ""; _sceneCreationSuggestedPath = null; }
         Select("scene-create-type").SelectedIndex = 0;
         SceneCreateNotice("");
@@ -164,9 +164,9 @@ internal sealed partial class GamesWorkspacePage
             : "Save in " + _project.Name + " · "
                 + (_sceneCreationFolder is { Length: > 0 } folder ? folder : "Project root"));
         Label("scene-create-help", HasDirtySource ? "Save the current draft before creating another scene."
-            : "Use a .tscn path, or a bare scene name to save in "
+            : "Use a level name, or a project-relative scene path, to save in "
                 + (_sceneCreationFolder is { Length: > 0 } ? "the current Contents folder" : "the project root")
-                + "; a bare name gains .tscn. Creates and opens one scene; the project's main scene setting stays as authored.");
+                + ". Creates and opens one scene; the project's main scene setting stays as authored.");
     }
 
     /// <summary>One refusal or confirmation line inside the Create level panel, so
@@ -209,7 +209,7 @@ internal sealed partial class GamesWorkspacePage
         var project = request.Project ?? throw new InvalidOperationException("Open a game project before creating a scene.");
         DemandSceneCreationContext(project, request.Source, request.Revision);
         var typed = request.Path.Trim();
-        if (typed.Length == 0) throw new InvalidDataException("Enter a level name or a .tscn path inside the open project.");
+        if (typed.Length == 0) throw new InvalidDataException("Enter a level name inside the open project.");
         // A bare level name is a level name, not a refused extensionless file.
         var bare = Path.GetExtension(typed).Length == 0 && !typed.EndsWith('/');
         var named = bare ? typed + ".tscn" : typed;
@@ -221,9 +221,9 @@ internal sealed partial class GamesWorkspacePage
             && request.Folder is { Length: > 0 } folder)
             named = folder.TrimEnd('/') + "/" + named;
         var relative = GodotDiagnostics.SafeProjectRelativePath(named)
-            ?? throw new InvalidDataException("Enter a safe relative .tscn path inside the open project.");
+            ?? throw new InvalidDataException("Enter a safe level name or scene path inside the open project.");
         if (!relative.EndsWith(".tscn", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("A new level path must end in .tscn. Enter a level name or a .tscn path.");
+            throw new InvalidDataException("Enter a level name, or a scene path inside the open project.");
         var template = request.Template is { } selected && SceneTemplates.Contains(selected) ? selected
             : throw new InvalidOperationException("Choose a 2D, UI or 3D scene root.");
         // A Lit level depends on the trusted runtime to honour its saved style in

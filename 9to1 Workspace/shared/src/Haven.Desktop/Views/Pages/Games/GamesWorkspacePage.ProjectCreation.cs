@@ -69,8 +69,8 @@ internal sealed partial class GamesWorkspacePage
             throw new InvalidDataException("Choose an existing empty folder. Games writes the project inside the folder you selected.");
         if (Directory.EnumerateFileSystemEntries(root).Any())
             throw new InvalidDataException(File.Exists(Path.Combine(root, "project.godot"))
-                ? "That folder already contains a project.godot. Use Open existing project to read it."
-                : "Choose an empty folder. Games creates project.godot, project.9to1game and " + NewProjectScene + " without overwriting anything.");
+                ? "That folder already contains a game project. Use Open existing project to read it."
+                : "Choose an empty folder. Games creates the new game project inside it without overwriting anything.");
         var operations = FileOperations();
         var bootstrap = _workspace as IGodotProjectBootstrap
             ?? throw new InvalidOperationException("This project provider cannot create a new project.");
@@ -101,14 +101,14 @@ internal sealed partial class GamesWorkspacePage
         }
         catch (Exception error)
         {
-            throw new InvalidOperationException("Created " + Path.Combine(root, "project.godot") +
-                " and project.9to1game but could not finish " + NewProjectScene + ". The folder is now a project you can open; add the scene there. " +
+            throw new InvalidOperationException("Created the game project in " + root +
+                " but could not finish its main scene. The folder is now a project you can open; add the scene there. " +
                 error.Message, error);
         }
         await OpenProjectAsync(root, token);
         token.ThrowIfCancellationRequested();
-        Label("status", "Created a game project with project.godot, project.9to1game and " + NewProjectScene +
-            ". Start from Contents to add or import content." + runtimeNote);
+        Label("status", "Created a game project with its main scene. " +
+            "Start from Contents to add or import content." + runtimeNote);
         return Project();
     }
 

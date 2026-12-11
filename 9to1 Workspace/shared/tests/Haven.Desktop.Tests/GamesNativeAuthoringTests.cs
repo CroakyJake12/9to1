@@ -204,7 +204,7 @@ public sealed partial class GamesNativeAuthoringTests
         // add dialog from the object it will parent.
         menu.Open(); host.Refresh();
         Assert.True(menu.IsOpen);
-        var add = Assert.Single(Items(menu), item => (item.Header as string) == "Add child object…");
+        var add = Assert.Single(Items(menu), item => (item.Header as string) == "Add child entity…");
         Assert.True(add.IsEnabled);
         var branch = Assert.Single(Items(menu), item => (item.Header as string) == "Collapse branch");
         Assert.True(branch.IsEnabled);
@@ -213,12 +213,12 @@ public sealed partial class GamesNativeAuthoringTests
         Assert.IsType<Image>(add.Icon);
         Assert.IsType<Image>(branch.Icon);
         Assert.IsType<Image>(Assert.Single(Items(menu), item => (item.Header as string) == "Open script or source").Icon);
-        Assert.IsType<Image>(Assert.Single(Items(menu), item => (item.Header as string) == "Copy node path").Icon);
+        Assert.IsType<Image>(Assert.Single(Items(menu), item => (item.Header as string) == "Copy entity path").Icon);
         // The empty-selection hint is not a command and stays without an icon.
-        Assert.Null(Assert.Single(Items(menu), item => (item.Header as string) == "Select an object in the hierarchy").Icon);
+        Assert.Null(Assert.Single(Items(menu), item => (item.Header as string) == "Select an entity in the Scene Tree").Icon);
         Assert.True(Assert.Single(Items(menu), item => (item.Header as string) == "Open script or source").IsEnabled);
-        Assert.True(Assert.Single(Items(menu), item => (item.Header as string) == "Copy node path").IsEnabled);
-        Assert.False(Assert.Single(Items(menu), item => (item.Header as string) == "Select an object in the hierarchy").IsVisible,
+        Assert.True(Assert.Single(Items(menu), item => (item.Header as string) == "Copy entity path").IsEnabled);
+        Assert.False(Assert.Single(Items(menu), item => (item.Header as string) == "Select an entity in the Scene Tree").IsVisible,
             "A selected object still showed the empty-selection hint.");
         foreach (var item in Items(menu).Where(item => item.IsVisible))
             Assert.True(item.IsEnabled, "The visible hierarchy command '" + item.Header + "' is disabled.");
@@ -231,7 +231,7 @@ public sealed partial class GamesNativeAuthoringTests
         Assert.True(!Items(menu).Any(item => item.IsVisible
                 && (item.Header as string) is "Collapse branch" or "Expand branch"),
             "A leaf object still offered a branch command. " + host.DescribeWork());
-        var leafAdd = Assert.Single(Items(menu), item => (item.Header as string) == "Add child object…");
+        var leafAdd = Assert.Single(Items(menu), item => (item.Header as string) == "Add child entity…");
         Assert.True(leafAdd.IsEnabled);
         menu.Close();
 
@@ -365,12 +365,12 @@ public sealed partial class GamesNativeAuthoringTests
         Assert.Null(Offered("scale-z"));
         var angle = host.Get<TextBlock>("auto-241");
         Assert.Equal("Angle", angle.Text);
-        Assert.True(angle.IsEffectivelyVisible, "A Node2D must label its single rotation field as Angle.");
+        Assert.True(angle.IsEffectivelyVisible, "A 2D entity must label its single rotation field as Angle.");
         Assert.True(angle.Bounds.Width >= angle.DesiredSize.Width && angle.Bounds.Width >= 28,
             $"The Angle label only received {angle.Bounds.Width:0.#} px of the {angle.DesiredSize.Width:0.#} px its own text needs.");
         Assert.True(host.Get<NumericUpDown>("position-x").IsEffectivelyVisible);
         Assert.True(host.Get<NumericUpDown>("scale-y").IsEffectivelyVisible);
-        Assert.Equal("Node2D · Marker", ToolTip.GetTip(host.Get<TextBlock>("entity-role")) as string);
+        Assert.Equal("Entity (2D) · Marker", ToolTip.GetTip(host.Get<TextBlock>("entity-role")) as string);
         Assert.Equal(8m, host.Get<NumericUpDown>("position-x").Value);
         Assert.Equal(6m, host.Get<NumericUpDown>("position-y").Value);
         Assert.Equal(45m, Math.Round(host.Get<NumericUpDown>("rotation-z").Value ?? 0m, 3));

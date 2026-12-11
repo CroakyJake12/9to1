@@ -108,7 +108,7 @@
     <Compile Include="ScopedFileBrowserTests.cs" />
     <Compile Include="GamesNativeGameplayGraphProbe.cs;GamesGodotQualificationTests.cs" />
     <Compile Include="GamesCsharpPlayAcceptanceTests.cs" />
-    <Compile Include="GamesAuthoringLayoutTests.cs;GamesLevelRuntimeTests.cs;GamesLevelRuntimeMaterialTests.cs;GamesTransformFieldDensityTests.cs;GamesTransformInspectorGroupingTests.cs;GamesEditorDensityTests.cs;GamesShellV8Tests.cs" />
+    <Compile Include="GamesAuthoringLayoutTests.cs;GamesLevelRuntimeTests.cs;GamesLevelRuntimeMaterialTests.cs;GamesTransformFieldDensityTests.cs;GamesTransformInspectorGroupingTests.cs;GamesEditorDensityTests.cs;GamesShellV8Tests.cs;GamesEditorLane02Tests.cs" />
     <Compile Include="GamesFooterLayoutTests.cs;GamesSnapSettingsTests.cs" />
     <Compile Include="GamesAssetPickerAdmissionTests.cs" />
     <Compile Include="GamesGraphAttachmentTests.cs;GamesBuildScriptHandoffTests.cs" />

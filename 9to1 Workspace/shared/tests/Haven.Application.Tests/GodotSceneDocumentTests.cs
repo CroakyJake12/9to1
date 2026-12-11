@@ -390,6 +390,26 @@ public sealed class GodotSceneDocumentTests
     }
 
     [Fact]
+    public void CopyNodeText_returns_the_subtree_declaration_without_changing_the_scene()
+    {
+        const string text = "[gd_scene format=3]\n" +
+            "[node name=\"Level\" type=\"Node3D\"]\n" +
+            "[node name=\"Player\" type=\"CharacterBody3D\" parent=\".\"]\n" +
+            "speed = 7.5 ; authored\n" +
+            "[node name=\"Mesh\" type=\"MeshInstance3D\" parent=\"Player\"]\n" +
+            "visible = false\n" +
+            "[node name=\"Camera\" type=\"Camera3D\" parent=\".\"]\n";
+        var document = Parse(text);
+        var copied = document.CopyNodeText("Player");
+        Assert.Contains("[node name=\"Player\" type=\"CharacterBody3D\" parent=\".\"]\nspeed = 7.5 ; authored\n", copied);
+        Assert.Contains("[node name=\"Mesh\" type=\"MeshInstance3D\" parent=\"Player\"]\nvisible = false", copied);
+        Assert.DoesNotContain("Camera", copied);
+        Assert.Equal(text, document.SourceText);
+        Assert.Equal(4, document.Nodes.Count);
+        Assert.Throws<InvalidDataException>(() => document.CopyNodeText("Missing"));
+    }
+
+    [Fact]
     public void Duplicate_entity_refuses_the_root_linked_scenes_connections_and_ambiguous_declarations()
     {
         const string root = "[gd_scene format=3]\n[node name=\"Level\" type=\"Node3D\"]\n";

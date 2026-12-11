@@ -105,9 +105,9 @@ internal sealed partial class GamesWorkspacePage
             && Select("graph-attach-scene").SelectedItem is SceneChoice);
         Enabled("graph-attach-prepare", ready && export is not null && !HasDirtySource && targetReady);
         Label("graph-attachment-target", IsSceneSource && !sceneCurrent ? "The scene draft changed. Review its current source before choosing an attachment target."
-            : selected is null ? "Open a scene, then select a script-free Node2D in its existing hierarchy."
-            : "Current target: " + _sceneDocument!.SceneRelativePath + " · " + selected.NodePath + " · " + (selected.Type ?? "inherited node")
-                + (targetReady ? ". Attach prepares a scene draft; Save scene publishes it." : ". Select a script-free declared Node2D in a scene authoring view."));
+            : selected is null ? "Open a scene, then select a script-free entity in its existing hierarchy."
+            : "Current target: " + _sceneDocument!.SceneRelativePath + " · " + selected.NodePath + " · " + SceneGraphType(selected.Type)
+                + (targetReady ? ". Attach prepares a scene draft; Save scene publishes it." : ". Select a script-free declared entity in a scene authoring view."));
         var last = _lastGraphAttachment;
         var hasAttachment = last is not null && sceneCurrent && _sceneDocument!.ProjectRoot == last.ProjectRoot
             && _sceneDocument!.SceneRelativePath == last.OriginalScene.RelativePath
@@ -254,6 +254,6 @@ internal sealed partial class GamesWorkspacePage
         }
         await ShowSceneViewAsync("auto", token, validateContext: DemandOpenedScene);
         DemandOpenedScene(); DemandSaved();
-        Label("status", "Opened " + relative + ". Select a script-free Node2D in its hierarchy, then attach the reviewed generated script as a draft.");
+        Label("status", "Opened " + relative + ". Select a script-free entity in its hierarchy, then attach the reviewed generated script as a draft.");
     }
 }

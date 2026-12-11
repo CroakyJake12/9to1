@@ -58,7 +58,7 @@ public sealed partial class GodotSceneDocument
             throw new InvalidDataException("The selected script is not the exact canonical output of this saved graph revision. Existing script text was preserved.");
 
         if (node.Type != "Node2D")
-            throw new InvalidDataException("Generated Gameplay scripts currently attach only to an explicitly declared Node2D.");
+            throw new InvalidDataException("Generated Gameplay scripts currently attach only to an explicitly declared 2D entity.");
         if (node.Property("script") is { } script && script.RawValue.Trim() != "null")
             throw new InvalidDataException("This node already declares a script. Generated attachment never replaces an existing script assignment.");
 
