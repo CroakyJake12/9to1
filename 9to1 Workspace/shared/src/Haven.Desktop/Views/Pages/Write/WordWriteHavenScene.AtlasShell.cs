@@ -37,7 +37,12 @@ internal sealed partial class WordWriteHavenScene
     }
 
     private void ApplySurfaceReadOnly() =>
-        DocumentSurface.SetReadOnly(_hostReadOnly || _editMode != WriteEditMode.Edit);
+        DocumentSurface.SetInputMode(_editMode switch
+        {
+            WriteEditMode.Suggest => WriteEditingMode.Suggest,
+            WriteEditMode.View => WriteEditingMode.View,
+            _ => WriteEditingMode.Edit
+        }, _hostReadOnly);
 
     /// <summary>Header saving state (s8.B.b.i.2–i.3). Empty text collapses the caption.</summary>
     public void SetSaveState(string? state)
@@ -67,15 +72,15 @@ internal sealed partial class WordWriteHavenScene
         });
         ApplySurfaceReadOnly();
         if (mode == WriteEditMode.Suggest)
-            SetTab(WordWriteRibbonTab.Review);
+            OpenRightPane(WriteRightPaneMode.Review);
         RefreshCommands();
-        // Direct typing is gated off outside Edit (surface read-only + ribbon gating), so a
-        // suggestion can never silently become an accepted edit. Proposals and comments use
-        // the Review tab, which stays available in Suggest.
+        // Typing in Suggest records proposals through the editor (s8.B.b.iv.2);
+        // nothing is applied until accepted in Review. View freezes authored
+        // input while keeping reading, selection, copy and comments available.
         SetStatus(mode switch
         {
-            WriteEditMode.Suggest => "Suggest mode: direct editing is paused. Propose changes and comments in Review.",
-            WriteEditMode.View => "View mode: reading only.",
+            WriteEditMode.Suggest => "Suggest mode: typing records proposals. Nothing is applied until accepted in Review.",
+            WriteEditMode.View => "View mode: reading only. Comments are still available in Review.",
             _ => "Edit mode."
         });
     }
@@ -129,12 +134,17 @@ internal sealed partial class WordWriteHavenScene
     {
         if (string.IsNullOrEmpty(name))
             return false;
+        if (name is "Write.Review.Comment" or "Write.Review.AddComment")
+            return true; // Comments stay available in View/Suggest (s8.B.b.i.5); they are separate anchored records.
         if (name.StartsWith("Write.Review.Find", StringComparison.Ordinal)
             || name.StartsWith("Write.Review.ReadAloud.", StringComparison.Ordinal)
             || name.StartsWith("Write.Zoom.", StringComparison.Ordinal))
             return true;
         // Suggest keeps the proposal workflow (AI propose/apply/reject, comments) available.
         // Replace and source/citation authoring are document edits, so they stay gated.
+        if (_editMode == WriteEditMode.Suggest
+            && (name is "Write.Home.Bold" or "Write.Home.Italic" or "Write.Home.Underline" or "Write.Home.Strike"))
+            return true; // Formatting toggles record formatting proposals in Suggest (s8.B.b.iv.2).
         return _editMode == WriteEditMode.Suggest
             && name.StartsWith("Write.Review.", StringComparison.Ordinal)
             && !name.StartsWith("Write.Review.Replace", StringComparison.Ordinal)
@@ -152,79 +162,30 @@ internal sealed partial class WordWriteHavenScene
         RebuildAll();
     }
 
-    private void CreateSectionFromPane()
+    private IReadOnlyList<(Guid Id, string Title)> _recoverableDrafts = [];
+
+    /// <summary>Offers journal-recovered drafts beside the library (s8.B.b.v.5); the host owns journal IO.</summary>
+    internal void SetRecoverableDrafts(IReadOnlyList<(Guid Id, string Title)> drafts)
     {
-        if (_editor is null)
-            return;
-        var last = _editor.Document.Sections.LastOrDefault();
-        var created = _editor.CreateSection(
-            $"Section {_editor.Document.Sections.Count + 1}",
-            WriteSectionPlacement.After,
-            last?.Id);
-        if (created is null)
-        {
-            SetStatus(_editor.AllowsDirectEdit
-                ? "A section could not be created."
-                : "Sections can only be created in Edit mode.");
-            return;
-        }
-
-        RevealSectionBlock(created.Pages.SelectMany(page => page.Blocks).FirstOrDefault()?.Id);
-        RebuildAll();
+        _recoverableDrafts = drafts ?? [];
+        if (_editor is null) RebuildAll();
     }
-
-    /// <summary>Review-ribbon suggestion cards (s8.B.b.iv.1–iv.3) over the editor's recorded proposals.</summary>
-    private void AddSuggestionReviewControls()
-    {
-        var editor = _editor!;
-        var proposed = editor.Document.Suggestions
-            .Where(suggestion => suggestion.Status == WriteSuggestionStatus.Proposed)
-            .ToList();
-        RibbonContent.Add(Caption($"Suggestions {proposed.Count}"));
-        foreach (var suggestion in proposed)
-        {
-            var anchor = editor.AnchorStateOf(suggestion);
-            var label = suggestion.Format != WriteSuggestionFormat.None
-                ? $"{suggestion.Kind} · {suggestion.Author} — {suggestion.Format} {(suggestion.ProposedFormatEnabled ? "on" : "off")}"
-                : $"{suggestion.Kind} · {suggestion.Author} — \u201C{Truncate(suggestion.OriginalText)}\u201D \u2192 \u201C{Truncate(suggestion.ProposedText)}\u201D";
-            RibbonContent.Add(Caption(label));
-            if (anchor != WriteSuggestionAnchorState.Exact)
-                RibbonContent.Add(Caption("Anchor changed since this suggestion was made."));
-            var suggestionId = suggestion.Id;
-            var accept = Btn($"Write.Review.Suggestion.{suggestion.Id:N}.Accept", "\u2713 Accept", ButtonVariant.Primary);
-            accept.SetValue(HavenProperties.Enabled, anchor == WriteSuggestionAnchorState.Exact);
-            accept.Invoked += (_, _) => OwnOriginalCallback(() =>
-            {
-                if (_editor?.AcceptSuggestion(suggestionId) == true)
-                    RebuildAll();
-            });
-            RibbonContent.Add(accept);
-            var dismiss = Btn($"Write.Review.Suggestion.{suggestion.Id:N}.Dismiss", "Dismiss");
-            dismiss.Invoked += (_, _) => OwnOriginalCallback(() =>
-            {
-                if (_editor?.DismissSuggestion(suggestionId) == true)
-                    RebuildAll();
-            });
-            RibbonContent.Add(dismiss);
-        }
-    }
-
-    private static string Truncate(string text) =>
-        text.Length <= 48 ? text : text[..48] + "\u2026";
 
     internal void ToggleSections()
     {
-        _sectionsVisible = !_sectionsVisible;
-        ApplySectionsPaneLayout();
+        ConsumePendingCompact();
+        if (_compact)
+        {
+            _sectionsDrawerOpen = !_sectionsDrawerOpen;
+        }
+        else
+        {
+            _sectionsVisible = !_sectionsVisible;
+        }
+        ApplyPaneLayout();
     }
 
-    private void ApplySectionsPaneLayout()
-    {
-        var show = _editor is not null && _sectionsVisible;
-        SectionsPane.SetValue(HavenProperties.Visibility, show ? HavenVisibility.Visible : HavenVisibility.Collapsed);
-        Scroller.Columns = show ? "240px 1fr" : "0px 1fr";
-        SectionsToggleButton.Variant = show ? ButtonVariant.Primary : ButtonVariant.Ghost;
-    }
+    private void ApplySectionsPaneLayout() => ApplyPaneLayout();
 
     private void RebuildSectionsPane()
     {
@@ -249,6 +210,12 @@ internal sealed partial class WordWriteHavenScene
             var firstBlockId = blocks.FirstOrDefault()?.Id;
             row.Invoked += (_, _) => OwnOriginalCallback(() => RevealSectionBlock(firstBlockId));
             SectionsRows.Add(row);
+            var sectionMenu = Btn($"Write.Sections.SectionMenu.{section.Id:N}", "\u22EF");
+            sectionMenu.Accessibility.AccessibleName = $"Section actions for {title}";
+            sectionMenu.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.End);
+            var menuSectionId = section.Id;
+            sectionMenu.Invoked += (_, _) => OwnOriginalCallback(() => OpenSectionMenu(menuSectionId, sectionMenu));
+            SectionsRows.Add(sectionMenu);
 
             foreach (var heading in blocks.Where(block => block.Kind == NotesBlockKind.Heading))
             {
@@ -263,10 +230,48 @@ internal sealed partial class WordWriteHavenScene
                 var headingId = heading.Id;
                 headingRow.Invoked += (_, _) => OwnOriginalCallback(() => RevealSectionBlock(headingId));
                 SectionsRows.Add(headingRow);
+                var headingMenu = Btn($"Write.Sections.HeadingMenu.{heading.Id:N}", "\u22EF");
+                headingMenu.Accessibility.AccessibleName = $"Heading actions for {label}";
+                headingMenu.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.End);
+                headingMenu.SetValue(HavenProperties.Margin, HavenThickness.Parse("0px 0px 0px 18px"));
+                headingMenu.Invoked += (_, _) => OwnOriginalCallback(() => OpenHeadingMenu(headingId, headingMenu));
+                SectionsRows.Add(headingMenu);
+            }
+        }
+
+        var recoverable = _editor.RecoverableSections;
+        if (recoverable.Count > 0)
+        {
+            SectionsRows.Add(Caption($"Recovered sections ({recoverable.Count})"));
+            foreach (var section in recoverable)
+            {
+                var restore = Btn($"Write.Sections.Restore.{section.Id:N}", $"Restore {section.Title}");
+                var restoreId = section.Id;
+                restore.Invoked += (_, _) => OwnOriginalCallback(() =>
+                {
+                    if (_editor?.RestoreDeletedSection(restoreId) == true)
+                    {
+                        SetStatus($"Restored section '{section.Title}'.");
+                        RebuildAll();
+                    }
+                    else SetStatus("That section could not be restored.");
+                });
+                SectionsRows.Add(restore);
             }
         }
 
         UpdateSectionsFooter();
+    }
+
+    private void OpenHeadingMenu(Guid blockId, HavenElement anchor)
+    {
+        DismissPopup();
+        var items = new[]
+        {
+            new PopupMenuItem("Rename heading", () => OwnOriginalCallback(() => OpenHeadingRenameForm(blockId))),
+            new PopupMenuItem("Reveal paragraph", () => OwnOriginalCallback(() => RevealSectionBlock(blockId)))
+        };
+        ShowPopup(anchor, items, $"Write.Sections.HeadingActions.{blockId:N}", "Heading actions");
     }
 
     private void RevealSectionBlock(Guid? blockId)
@@ -335,7 +340,8 @@ internal sealed partial class WordWriteHavenScene
     private static string HeadingLabel(NotesBlock block)
     {
         var text = block.Runs.Count > 0 ? string.Concat(block.Runs.Select(run => run.Text)) : block.PlainText;
-        return string.IsNullOrWhiteSpace(text) ? Label(block) : text;
+        var label = string.IsNullOrWhiteSpace(text) ? Label(block) : text;
+        return block.StyleId.Equals("heading-2", StringComparison.OrdinalIgnoreCase) ? "H2 " + label : "H1 " + label;
     }
 
     internal void OpenViewsMenu()
@@ -367,13 +373,27 @@ internal sealed partial class WordWriteHavenScene
     {
         _openPopup?.Dismiss();
         var hasDocument = _editor is not null;
-        var items = new[]
+        var canEdit = hasDocument && _editMode == WriteEditMode.Edit;
+        var items = new List<PopupMenuItem>
         {
-            new PopupMenuItem("New document", () => OwnOriginalCallback(() => NewRequested?.Invoke(this, EventArgs.Empty))),
-            new PopupMenuItem("Open", () => OwnOriginalCallback(() => ImportRequested?.Invoke(this, EventArgs.Empty)), Enabled: hasDocument),
-            new PopupMenuItem("Save", () => OwnOriginalCallback(() => SaveRequested?.Invoke(this, EventArgs.Empty)), Enabled: hasDocument && _editMode == WriteEditMode.Edit),
-            new PopupMenuItem("Export", () => OwnOriginalCallback(() => ExportRequested?.Invoke(this, EventArgs.Empty)), Enabled: hasDocument)
+            new("New document", () => OwnOriginalCallback(() => NewRequested?.Invoke(this, EventArgs.Empty))),
+            new("Open", () => OwnOriginalCallback(() => LibraryRequested?.Invoke(this, EventArgs.Empty)), Enabled: hasDocument),
+            new("Save", () => OwnOriginalCallback(() => SaveRequested?.Invoke(this, EventArgs.Empty)), Enabled: canEdit),
+            new("Save as…", () => OwnOriginalCallback(ShowSaveAsForm), Enabled: canEdit),
+            new("Save a copy…", () => OwnOriginalCallback(ShowSaveCopyForm), Enabled: hasDocument),
+            new("Rename…", () => OwnOriginalCallback(ShowRenameForm), Enabled: canEdit),
+            new("Import", () => OwnOriginalCallback(() => ImportRequested?.Invoke(this, EventArgs.Empty)), Enabled: hasDocument),
+            new("Export", () => OwnOriginalCallback(() => ExportRequested?.Invoke(this, EventArgs.Empty)), Enabled: hasDocument),
+            new("Print", () => OwnOriginalCallback(() => PrintRequested?.Invoke(this, EventArgs.Empty)), Enabled: hasDocument),
+            new("Version history", () => OwnOriginalCallback(OpenVersionsPane), Enabled: hasDocument),
+            new("Document tools", () => OwnOriginalCallback(() => SetStatus("Document tools are provided by the shared document-tools panel; they are not available from this surface yet."))),
+            new("Document settings", () => OwnOriginalCallback(() => OpenRightPane(WriteRightPaneMode.Layout)), Enabled: hasDocument),
         };
+        if (hasDocument)
+        {
+            items.Add(new PopupMenuItem("Previous document", () => OwnOriginalCallback(() => PreviousRequested?.Invoke(this, EventArgs.Empty))));
+            items.Add(new PopupMenuItem("Next document", () => OwnOriginalCallback(() => NextRequested?.Invoke(this, EventArgs.Empty))));
+        }
         ShowPopup(HeaderFileButton, items, "Write.Header.FileMenu", "Document file menu");
     }
 

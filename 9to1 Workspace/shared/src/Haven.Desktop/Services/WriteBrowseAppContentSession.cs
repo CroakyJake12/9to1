@@ -176,6 +176,7 @@ internal sealed class WriteBrowseAppContentSession : IBrowseNativeAppContentSess
                     _provider.GetService<INotesAttachmentStore>(), ai: _provider.GetService<INotesAiService>(),
                     aiModels: _provider.GetService<IOllamaClient>(), readAloud: _provider.GetService<NotesReadAloudController>(),
                     nativePackageStore: _provider.GetService<IWriteNativeDocumentPackageStore>(),
+                    draftJournal: _provider.GetService<IWriteDraftJournal>(),
                     captureOriginalOwner: page =>
                     {
                         _page = page;

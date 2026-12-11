@@ -110,24 +110,5 @@ internal sealed partial class WordWriteHavenScene
 
     private static RibbonGroupDefinition Group(string label, params string[] prefixes) => new(label, prefixes);
 
-    private static Container CreateRuler()
-    {
-        var ruler = new Container { Name = "Write.Ruler", Layout = HavenLayout.Grid, Columns = string.Join(' ', Enumerable.Repeat("1fr", 10)), Rows = "Auto" };
-        ruler.Accessibility.AccessibleName = "Horizontal page ruler";
-        ruler.SetValue(HavenProperties.Background, "SurfaceRaised");
-        ruler.SetValue(HavenProperties.BorderColor, "Border");
-        ruler.SetValue(HavenProperties.BorderWidth, HavenLength.Px(1));
-        ruler.SetValue(HavenProperties.Padding, HavenThickness.Parse("1px 24px"));
-        for (var index = 0; index < 10; index++)
-        {
-            var marker = Caption(index.ToString(System.Globalization.CultureInfo.InvariantCulture));
-            marker.Name = $"Write.Ruler.Mark.{index}";
-            marker.SetValue(HavenProperties.Column, index);
-            marker.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.Center);
-            ruler.Add(marker);
-        }
-        return ruler;
-    }
-
     private sealed record RibbonGroupDefinition(string Label, IReadOnlyList<string> Prefixes);
 }

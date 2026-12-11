@@ -1,0 +1,673 @@
+using System.Globalization;
+using Haven.Application;
+using Haven.Core;
+using Haven.UI;
+using Haven.UI.Components;
+using HavenButton = Haven.UI.Components.Button;
+
+namespace Haven.Desktop.Views.Pages.Write;
+
+/// <summary>Which right-hand pane is showing (s8.B.b.i.3, s8.B.b.iii.3, s8.B.b.iv.1).</summary>
+internal enum WriteRightPaneMode { None, Properties, Review, Layout, Versions }
+
+/// <summary>
+/// Right Properties / Review / Layout / Versions panes and compact-drawer
+/// layout (s8.B.b.i.3, s8.B.b.i.6, s8.B.b.ii.7, s8.B.b.iii.3, s8.B.b.iv.1,
+/// s8.B.b.v.5). Panes sit beside the document and never cover editable text;
+/// at compact widths they become named drawers toggled from the toolbar and
+/// status row, with X returning focus to the opener's neighbour state while
+/// the document caret and reading anchor are retained.
+/// </summary>
+internal sealed partial class WordWriteHavenScene
+{
+    private WriteRightPaneMode _rightPaneMode = WriteRightPaneMode.None;
+    private bool _compact;
+    private bool? _pendingCompact;
+    private bool _sectionsDrawerOpen;
+    private bool _rightDrawerOpen;
+    private string _reviewFilter = "All changes";
+    private int _reviewSelectedIndex = -1;
+    private IReadOnlyList<NotesVersionInfo> _versions = [];
+    private string? _paneError;
+
+    internal WriteRightPaneMode RightPaneMode => _rightPaneMode;
+    internal bool Compact => _compact;
+
+    internal void TogglePropertiesPane() =>
+        OpenRightPane(_rightPaneMode == WriteRightPaneMode.Properties ? WriteRightPaneMode.None : WriteRightPaneMode.Properties);
+
+    internal void ToggleReviewPane() =>
+        OpenRightPane(_rightPaneMode == WriteRightPaneMode.Review ? WriteRightPaneMode.None : WriteRightPaneMode.Review);
+
+    internal void OpenVersionsPane()
+    {
+        // The host loads versions (repository custody) and calls SetVersions.
+        OpenRightPane(WriteRightPaneMode.Versions);
+        VersionsRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    internal void SetVersions(IReadOnlyList<NotesVersionInfo> versions)
+    {
+        _versions = versions ?? [];
+        if (_rightPaneMode == WriteRightPaneMode.Versions) RebuildRightPane();
+    }
+
+    internal void OpenRightPane(WriteRightPaneMode mode)
+    {
+        _rightPaneMode = mode;
+        _rightDrawerOpen = mode != WriteRightPaneMode.None;
+        _paneError = null;
+        ApplyPaneLayout();
+        RebuildRightPane();
+        RefreshCommands();
+    }
+
+    internal void CloseRightPane()
+    {
+        _rightPaneMode = WriteRightPaneMode.None;
+        _rightDrawerOpen = false;
+        ApplyPaneLayout();
+        RefreshCommands();
+    }
+
+    private void OnViewportWidthChanged(double surfaceWidth)
+    {
+        // Approximate root width from the surface plus currently reserved columns.
+        var approx = surfaceWidth
+            + (SectionsPane.GetValue(HavenProperties.Visibility) == HavenVisibility.Visible ? 240 : 0)
+            + (_rightPaneMode != WriteRightPaneMode.None ? 320 : 0);
+        var next = _compact ? approx <= 1180 : approx < 980;
+        // Never mutate layout here: this runs inside the surface's layout pass,
+        // and invalidating measure during Avalonia's render pass throws.
+        // Record the pending state; ApplyPaneLayout consumes it from ordinary
+        // interaction paths (RefreshCommands, toggles, rebuilds).
+        if (next != _compact) _pendingCompact = next;
+    }
+
+    private void ConsumePendingCompact()
+    {
+        if (_pendingCompact is not { } next) return;
+        _pendingCompact = null;
+        _compact = next;
+        if (_compact)
+        {
+            _sectionsDrawerOpen = false;
+            _rightDrawerOpen = false;
+        }
+    }
+
+    private void ApplyPaneLayout()
+    {
+        ConsumePendingCompact();
+        if (_editor is null)
+        {
+            // Library (start) view: no side panes.
+            Scroller.Columns = "0px 1fr 0px";
+            SectionsPane.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
+            RightPane.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
+            return;
+        }
+
+        var sectionsColumn = _compact
+            ? (_sectionsDrawerOpen ? 240 : 0)
+            : (_sectionsVisible ? 240 : 0);
+        var rightShown = _rightPaneMode != WriteRightPaneMode.None && (!_compact || _rightDrawerOpen);
+        var rightColumn = rightShown ? 320 : 0;
+        SectionsPane.SetValue(HavenProperties.Visibility,
+            sectionsColumn > 0 ? HavenVisibility.Visible : HavenVisibility.Collapsed);
+        RightPane.SetValue(HavenProperties.Visibility,
+            rightShown ? HavenVisibility.Visible : HavenVisibility.Collapsed);
+        Scroller.Columns = $"{sectionsColumn}px 1fr {rightColumn}px";
+        SectionsToggleButton.Variant = sectionsColumn > 0 ? ButtonVariant.Primary : ButtonVariant.Ghost;
+        PropertiesButton.Variant = _rightPaneMode == WriteRightPaneMode.Properties ? ButtonVariant.Primary : ButtonVariant.Ghost;
+    }
+
+    private void RebuildRightPane()
+    {
+        if (_rightPaneMode == WriteRightPaneMode.None) return;
+        foreach (var child in RightPaneBody.Children.ToList()) child.Parent?.Remove(child);
+        foreach (var child in RightPaneHeader.Children.ToList())
+        {
+            if (!ReferenceEquals(child, RightPaneCloseButton)) child.Parent?.Remove(child);
+        }
+        RightPaneTitle.Content = _rightPaneMode switch
+        {
+            WriteRightPaneMode.Properties => "Properties",
+            WriteRightPaneMode.Review => "Review",
+            WriteRightPaneMode.Layout => "Document layout",
+            WriteRightPaneMode.Versions => "Version history",
+            _ => "Properties"
+        };
+        // Re-insert title at column 0 (close button is column 2).
+        RightPaneTitle.SetValue(HavenProperties.Column, 0);
+        RightPaneHeader.Add(RightPaneTitle);
+        if (_editor is null)
+        {
+            RightPaneBody.Add(Caption("Open a document to use this pane."));
+            return;
+        }
+
+        switch (_rightPaneMode)
+        {
+            case WriteRightPaneMode.Properties: BuildPropertiesPane(); break;
+            case WriteRightPaneMode.Review: BuildReviewPane(); break;
+            case WriteRightPaneMode.Layout: BuildLayoutPane(); break;
+            case WriteRightPaneMode.Versions: BuildVersionsPane(); break;
+        }
+    }
+
+    // ---- Properties (s8.B.b.iii.3) ----
+
+    private void BuildPropertiesPane()
+    {
+        var editor = _editor!;
+        var block = editor.SelectedBlock;
+        var run = editor.ActiveRun;
+        RightPaneBody.Add(Caption("Text selection"));
+        var styles = editor.Document.Styles;
+        var styleIndex = block is null ? -1 : styles.FindIndex(value => value.Id.Equals(block.StyleId, StringComparison.OrdinalIgnoreCase));
+        var style = Choice("Write.Properties.Style", "Style", styles.Select(value => value.Name).ToArray(), Math.Max(0, styleIndex));
+        style.SelectionChanged += (_, _) => OwnOriginalCallback(() =>
+        {
+            if (style.SelectedIndex >= 0 && style.SelectedIndex < styles.Count)
+            {
+                editor.ApplyStyle(styles[style.SelectedIndex].Id);
+                RebuildAll();
+            }
+        });
+        RightPaneBody.Add(style);
+
+        var fontItems = CommonFonts.Contains(run?.FontFamily ?? "", StringComparer.OrdinalIgnoreCase)
+            ? CommonFonts
+            : [.. CommonFonts, run?.FontFamily ?? "Montserrat"];
+        var fontIndex = Array.FindIndex(fontItems, value => value.Equals(run?.FontFamily, StringComparison.OrdinalIgnoreCase));
+        var font = Choice("Write.Properties.Font", "Font", fontItems, Math.Max(0, fontIndex));
+        font.SelectionChanged += (_, _) => OwnOriginalCallback(() =>
+        {
+            if (font.SelectedItem is { } family) { editor.SetFontFamily(family); RebuildAll(); }
+        });
+        RightPaneBody.Add(font);
+
+        var sizeItems = CommonSizes.Contains(Math.Round(run?.FontSize ?? 14).ToString(CultureInfo.InvariantCulture))
+            ? CommonSizes
+            : [.. CommonSizes, Math.Round(run?.FontSize ?? 14).ToString(CultureInfo.InvariantCulture)];
+        var size = Choice("Write.Properties.Size", "Size", sizeItems,
+            Math.Max(0, Array.IndexOf(sizeItems, Math.Round(run?.FontSize ?? 14).ToString(CultureInfo.InvariantCulture))));
+        size.SelectionChanged += (_, _) => OwnOriginalCallback(() =>
+        {
+            if (double.TryParse(size.SelectedItem, NumberStyles.Float, CultureInfo.InvariantCulture, out var points))
+            {
+                editor.SetFontSize(points);
+                RebuildAll();
+            }
+        });
+        RightPaneBody.Add(size);
+        RightPaneBody.Add(Caption($"Weight: {(run?.Bold == true ? "Bold" : "Regular")}"));
+
+        RightPaneBody.Add(Caption("Paragraph"));
+        var spacingValues = new[] { "1.0", "1.15", "1.25", "1.5", "2.0" };
+        var currentSpacing = block?.Paragraph.LineSpacing ?? 1.25;
+        var spacingIndex = Math.Max(0, Array.IndexOf(spacingValues,
+            spacingValues.OrderBy(value => Math.Abs(double.Parse(value, CultureInfo.InvariantCulture) - currentSpacing)).First()));
+        var spacing = Choice("Write.Properties.LineSpacing", "Line spacing", spacingValues, spacingIndex);
+        spacing.SelectionChanged += (_, _) => OwnOriginalCallback(() =>
+        {
+            if (double.TryParse(spacing.SelectedItem, NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
+            {
+                editor.SetLineSpacing(value);
+                RebuildAll();
+            }
+        });
+        RightPaneBody.Add(spacing);
+        AddPropertiesNumberField("Write.Properties.SpaceBefore", "Spacing before (pt)", block?.Paragraph.SpaceBefore ?? 0, value => editor.SetSpaceBefore(value));
+        AddPropertiesNumberField("Write.Properties.SpaceAfter", "Spacing after (pt)", block?.Paragraph.SpaceAfter ?? 8, value => editor.SetSpaceAfter(value));
+        AddPropertiesToggle("Write.Properties.KeepWithNext", "Keep with next", block?.Paragraph.KeepWithNext == true, value => editor.SetKeepWithNext(value));
+        AddPropertiesToggle("Write.Properties.KeepLinesTogether", "Keep lines together", block?.Paragraph.KeepLinesTogether != false, value => editor.SetKeepLinesTogether(value));
+        AddPropertiesToggle("Write.Properties.WidowOrphan", "Widow/orphan control", block?.Paragraph.WidowOrphanControl != false, value => editor.SetWidowOrphanControl(value));
+        if (_paneError is { } error)
+        {
+            var errorText = Caption(error);
+            errorText.Name = "Write.Properties.Error";
+            RightPaneBody.Add(errorText);
+        }
+        var reviewSelection = Btn("Write.Properties.ReviewSelection", "Review selection");
+        reviewSelection.Invoked += (_, _) => OwnOriginalCallback(() => OpenRightPane(WriteRightPaneMode.Review));
+        RightPaneBody.Add(reviewSelection);
+        if (block?.List is not null)
+        {
+            RightPaneBody.Add(Caption("List"));
+            var listKind = Choice("Write.Properties.ListKind", "List kind", Enum.GetNames<NotesListKind>(), (int)block.List.Kind);
+            listKind.SelectionChanged += (_, _) => OwnOriginalCallback(() =>
+            {
+                if (Enum.TryParse<NotesListKind>(listKind.SelectedItem, out var kind))
+                {
+                    editor.SetListKind(kind);
+                    RebuildAll();
+                }
+            });
+            RightPaneBody.Add(listKind);
+            AddPropertiesNumberField("Write.Properties.ListStart", "Start value", block.List.StartNumber, value => { _editor!.SetListStart((int)Math.Round(value)); });
+        }
+    }
+
+    private void AddPropertiesNumberField(string name, string label, double value, Action<double> apply)
+    {
+        RightPaneBody.Add(Caption(label));
+        var field = Field(name, label, "0");
+        field.Text = value.ToString("0.##", CultureInfo.InvariantCulture);
+        field.Invalidated += (_, _) => OwnOriginalCallback(() =>
+        {
+            if (double.TryParse(field.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
+                && parsed >= 0 && parsed <= 1000)
+            {
+                _paneError = null;
+                apply(parsed);
+                RebuildAll();
+            }
+            else
+            {
+                // Invalid values remain in their field with a local error (s8.B.b.iii.3).
+                _paneError = $"{label}: enter a number between 0 and 1000.";
+                field.Text = field.Text;
+                RebuildRightPane();
+            }
+        });
+        RightPaneBody.Add(field);
+    }
+
+    private void AddPropertiesToggle(string name, string label, bool isChecked, Action<bool> apply)
+    {
+        var row = new Container { Name = name + ".Row", Layout = HavenLayout.Grid, Columns = "1fr Auto", Rows = "Auto" };
+        var text = Caption(label);
+        row.Add(text);
+        var toggle = new Toggle { Name = name, IsChecked = isChecked };
+        toggle.Accessibility.AccessibleName = label;
+        toggle.SetValue(HavenProperties.Column, 1);
+        toggle.CheckedChanged += (_, _) => OwnOriginalCallback(() =>
+        {
+            if (!_suppress) { apply(toggle.IsChecked); RebuildAll(); }
+        });
+        row.Add(toggle);
+        RightPaneBody.Add(row);
+    }
+
+    // ---- Review (s8.B.b.iv.1-iv.5) ----
+
+    private void BuildReviewPane()
+    {
+        var editor = _editor!;
+        var pending = editor.Document.Suggestions.Where(value => value.Status == WriteSuggestionStatus.Proposed).ToList();
+        var comments = editor.Document.Comments.ToList();
+        var total = (_reviewFilter == "Comments" ? 0 : pending.Count) + (_reviewFilter == "Suggestions" ? 0 : comments.Count);
+        RightPaneBody.Add(Caption($"{total} item(s) · Suggestions change the draft only when accepted."));
+        var filter = Choice("Write.ReviewPane.Filter", "Review filter",
+            ["All changes", "Suggestions", "Comments"],
+            Math.Max(0, new[] { "All changes", "Suggestions", "Comments" }.IndexOf(_reviewFilter)));
+        filter.SelectionChanged += (_, _) => OwnOriginalCallback(() =>
+        {
+            _reviewFilter = filter.SelectedItem ?? "All changes";
+            _reviewSelectedIndex = -1;
+            RebuildRightPane();
+        });
+        RightPaneBody.Add(filter);
+        var navRow = new Container { Name = "Write.ReviewPane.Nav", Layout = HavenLayout.Horizontal };
+        var previous = Btn("Write.ReviewPane.Previous", "Previous change");
+        previous.Invoked += (_, _) => OwnOriginalCallback(() => NavigateReview(-1));
+        navRow.Add(previous);
+        var next = Btn("Write.ReviewPane.Next", "Next change");
+        next.Invoked += (_, _) => OwnOriginalCallback(() => NavigateReview(1));
+        navRow.Add(next);
+        RightPaneBody.Add(navRow);
+
+        var ordinal = 0;
+        if (_reviewFilter != "Comments")
+        {
+            foreach (var suggestion in pending)
+            {
+                BuildSuggestionCard(suggestion, ordinal++);
+            }
+        }
+        if (_reviewFilter != "Suggestions")
+        {
+            foreach (var comment in comments)
+            {
+                BuildCommentCard(comment, ordinal++);
+            }
+        }
+        if (total == 0)
+        {
+            RightPaneBody.Add(Caption(_reviewFilter == "All changes" ? "No changes. Suggestions and comments will appear here." : "No matches for this filter."));
+        }
+    }
+
+    private void BuildSuggestionCard(WriteSuggestion suggestion, int ordinal)
+    {
+        var editor = _editor!;
+        var anchor = editor.AnchorStateOf(suggestion);
+        var card = new Container { Name = $"Write.ReviewPane.Suggestion.{suggestion.Id:N}", Layout = HavenLayout.Vertical };
+        card.SetValue(HavenProperties.Background, "Surface");
+        card.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(12)));
+        card.SetValue(HavenProperties.Padding, HavenThickness.Parse("10px"));
+        card.SetValue(HavenProperties.Gap, HavenLength.Px(6));
+        var reveal = Btn($"Write.ReviewPane.Suggestion.{suggestion.Id:N}.Reveal",
+            $"{suggestion.Author} · {suggestion.Kind} suggestion");
+        reveal.Accessibility.AccessibleName = $"Reveal suggestion by {suggestion.Author}: {TruncateReview(suggestion.OriginalText)}";
+        reveal.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.Start);
+        reveal.Invoked += (_, _) => OwnOriginalCallback(() =>
+        {
+            _reviewSelectedIndex = ordinal;
+            RevealSuggestion(suggestion);
+        });
+        card.Add(reveal);
+        if (suggestion.Format != WriteSuggestionFormat.None)
+        {
+            card.Add(Caption($"{suggestion.Format} {(suggestion.ProposedFormatEnabled ? "on" : "off")} · \u201C{TruncateReview(suggestion.OriginalText)}\u201D"));
+        }
+        else
+        {
+            card.Add(Caption($"\u201C{TruncateReview(suggestion.OriginalText)}\u201D \u2192 \u201C{TruncateReview(suggestion.ProposedText)}\u201D"));
+        }
+        if (anchor != WriteSuggestionAnchorState.Exact)
+        {
+            card.Add(Caption("Anchor changed since this suggestion was made. Refresh to re-find it, or select the original text and reattach."));
+            var refresh = Btn($"Write.ReviewPane.Suggestion.{suggestion.Id:N}.Refresh", "Refresh change");
+            refresh.Invoked += (_, _) => OwnOriginalCallback(() =>
+            {
+                SetStatus(editor.TryRefreshSuggestionAnchor(suggestion.Id)
+                    ? "Suggestion anchor refreshed. It can now be accepted."
+                    : "Could not refresh this anchor: the original text was not found exactly once. Select the original text and choose Reattach to selection.");
+                RebuildAll();
+            });
+            card.Add(refresh);
+            var reattach = Btn($"Write.ReviewPane.Suggestion.{suggestion.Id:N}.Reattach", "Reattach to selection");
+            reattach.Invoked += (_, _) => OwnOriginalCallback(() =>
+            {
+                var caret = editor.DocumentCaret;
+                if (editor.DocumentAnchor is not { } anchorPosition || anchorPosition.BlockId != caret.BlockId || !editor.HasDocumentSelection)
+                {
+                    SetStatus("Select the original passage first, then choose Reattach to selection.");
+                    return;
+                }
+                var start = Math.Min(anchorPosition.Offset, caret.Offset);
+                var end = Math.Max(anchorPosition.Offset, caret.Offset);
+                var block = editor.TextBlocks().FirstOrDefault(value => value.Id == caret.BlockId);
+                var expected = block is null ? string.Empty
+                    : block.Runs.Count > 0 ? string.Concat(block.Runs.Select(run => run.Text)) : block.PlainText;
+                expected = expected.Length >= end ? expected[start..end] : string.Empty;
+                SetStatus(editor.ReattachSuggestion(suggestion.Id, caret.BlockId, start, end, expected)
+                    ? "Suggestion reattached to your selection."
+                    : "That selection does not match the suggestion's original text, so it was not reattached.");
+                RebuildAll();
+            });
+            card.Add(reattach);
+        }
+        var actions = new Container { Name = $"Write.ReviewPane.Suggestion.{suggestion.Id:N}.Actions", Layout = HavenLayout.Horizontal };
+        var accept = Btn($"Write.ReviewPane.Suggestion.{suggestion.Id:N}.Accept", "\u2713 Accept", ButtonVariant.Primary);
+        accept.SetValue(HavenProperties.Enabled, anchor == WriteSuggestionAnchorState.Exact && _editMode != WriteEditMode.View);
+        accept.Invoked += (_, _) => OwnOriginalCallback(() =>
+        {
+            if (editor.AcceptSuggestion(suggestion.Id))
+            {
+                SetStatus("Suggestion accepted.");
+                RebuildAll();
+            }
+            else SetStatus("That suggestion could not be accepted. Refresh or reattach its anchor first.");
+        });
+        actions.Add(accept);
+        var dismiss = Btn($"Write.ReviewPane.Suggestion.{suggestion.Id:N}.Dismiss", "Dismiss");
+        dismiss.Invoked += (_, _) => OwnOriginalCallback(() =>
+        {
+            if (editor.DismissSuggestion(suggestion.Id))
+            {
+                SetStatus("Suggestion dismissed. The original is unchanged.");
+                RebuildAll();
+            }
+        });
+        actions.Add(dismiss);
+        card.Add(actions);
+        RightPaneBody.Add(card);
+    }
+
+    private void BuildCommentCard(NotesComment comment, int ordinal)
+    {
+        var editor = _editor!;
+        var card = new Container { Name = $"Write.ReviewPane.Comment.{comment.Id:N}", Layout = HavenLayout.Vertical };
+        card.SetValue(HavenProperties.Background, "Surface");
+        card.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(12)));
+        card.SetValue(HavenProperties.Padding, HavenThickness.Parse("10px"));
+        card.SetValue(HavenProperties.Gap, HavenLength.Px(6));
+        var block = editor.Blocks().FirstOrDefault(value => value.Id == comment.BlockId);
+        var excerpt = block is null
+            ? "Original passage unavailable (its anchor was deleted)."
+            : ExcerptOf(block, comment.StartOffset, comment.EndOffset);
+        var reveal = Btn($"Write.ReviewPane.Comment.{comment.Id:N}.Reveal", $"{comment.Author} · Comment · {comment.State}");
+        reveal.Accessibility.AccessibleName = $"Reveal comment by {comment.Author}";
+        reveal.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.Start);
+        reveal.Invoked += (_, _) => OwnOriginalCallback(() =>
+        {
+            _reviewSelectedIndex = ordinal;
+            if (block is not null) RevealSuggestionRange(comment.BlockId, comment.StartOffset, comment.EndOffset);
+            else SetStatus("This comment's anchor block no longer exists; its excerpt is shown here.");
+        });
+        card.Add(reveal);
+        card.Add(Caption($"\u201C{TruncateReview(excerpt)}\u201D"));
+        card.Add(Caption(comment.Text));
+        foreach (var reply in comment.Replies)
+        {
+            card.Add(Caption($"{reply.Author}: {reply.Text}"));
+        }
+        var replyField = Field($"Write.ReviewPane.Comment.{comment.Id:N}.ReplyText", "Reply to comment", "Reply…");
+        card.Add(replyField);
+        var actions = new Container { Name = $"Write.ReviewPane.Comment.{comment.Id:N}.Actions", Layout = HavenLayout.Horizontal };
+        var replyButton = Btn($"Write.ReviewPane.Comment.{comment.Id:N}.Reply", "Reply");
+        replyButton.Invoked += (_, _) => OwnOriginalCallback(() =>
+        {
+            if (editor.ReplyToComment(comment.Id, replyField.Text))
+            {
+                SetStatus("Reply added.");
+                RebuildAll();
+            }
+            else SetStatus("Write a reply first.");
+        });
+        actions.Add(replyButton);
+        var resolved = comment.State == NotesCommentState.Resolved;
+        var toggle = Btn($"Write.ReviewPane.Comment.{comment.Id:N}.ResolveToggle", resolved ? "Reopen" : "Resolve");
+        toggle.Invoked += (_, _) => OwnOriginalCallback(() =>
+        {
+            editor.SetCommentResolved(comment.Id, !resolved);
+            SetStatus(resolved ? "Comment reopened." : "Comment resolved.");
+            RebuildAll();
+        });
+        actions.Add(toggle);
+        var delete = Btn($"Write.ReviewPane.Comment.{comment.Id:N}.Delete", "Delete", ButtonVariant.Danger);
+        delete.Invoked += (_, _) => OwnOriginalCallback(() =>
+        {
+            editor.DeleteComment(comment.Id);
+            SetStatus("Comment deleted.");
+            RebuildAll();
+        });
+        actions.Add(delete);
+        card.Add(actions);
+        RightPaneBody.Add(card);
+    }
+
+    private void NavigateReview(int direction)
+    {
+        var editor = _editor;
+        if (editor is null) return;
+        var targets = new List<Action>();
+        if (_reviewFilter != "Comments")
+        {
+            foreach (var suggestion in editor.Document.Suggestions.Where(value => value.Status == WriteSuggestionStatus.Proposed).ToList())
+            {
+                var captured = suggestion;
+                targets.Add(() => RevealSuggestion(captured));
+            }
+        }
+        if (_reviewFilter != "Suggestions")
+        {
+            foreach (var comment in editor.Document.Comments.ToList())
+            {
+                var captured = comment;
+                targets.Add(() => RevealSuggestionRange(captured.BlockId, captured.StartOffset, captured.EndOffset));
+            }
+        }
+        if (targets.Count == 0)
+        {
+            SetStatus("No changes to navigate.");
+            return;
+        }
+        _reviewSelectedIndex = _reviewSelectedIndex < 0
+            ? (direction > 0 ? 0 : targets.Count - 1)
+            : (_reviewSelectedIndex + direction + targets.Count) % targets.Count;
+        targets[_reviewSelectedIndex]();
+        RebuildRightPane();
+    }
+
+    private void RevealSuggestion(WriteSuggestion suggestion) =>
+        RevealSuggestionRange(suggestion.BlockId, suggestion.StartOffset, suggestion.EndOffset);
+
+    private void RevealSuggestionRange(Guid blockId, int start, int end)
+    {
+        if (_editor is null) return;
+        var block = _editor.Blocks().FirstOrDefault(value => value.Id == blockId);
+        if (block is null)
+        {
+            SetStatus("That passage no longer exists in the document.");
+            return;
+        }
+        _editor.SetDocumentCaret(blockId, Math.Max(0, start));
+        if (end > start) _editor.SetDocumentCaret(blockId, end, extendSelection: true);
+        DocumentSurface.InvalidateDocument();
+        RevealBlock(blockId);
+        RebuildSectionsPane();
+        RefreshCommands();
+        PresentationChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private static string ExcerptOf(NotesBlock block, int start, int end)
+    {
+        var text = block.Runs.Count > 0 ? string.Concat(block.Runs.Select(run => run.Text)) : block.PlainText;
+        start = Math.Clamp(start, 0, text.Length);
+        end = Math.Clamp(end, start, text.Length);
+        return text[start..end];
+    }
+
+    private static string TruncateReview(string text) => text.Length <= 64 ? text : text[..64] + "\u2026";
+
+    // ---- Layout (s8.B.b.ii.7) ----
+
+    private void BuildLayoutPane()
+    {
+        var editor = _editor!;
+        var setup = editor.Document.PageSetup;
+        RightPaneBody.Add(Caption("Scope: Whole document. Section-scoped page setup is not part of the document model yet."));
+        var preset = Choice("Write.LayoutPane.Preset", "Page size",
+            ["A4", "Letter", "Custom"],
+            setup.WidthPoints == 612 && setup.HeightPoints == 792 ? 1
+            : setup.WidthPoints == 595 && setup.HeightPoints == 842 ? 0 : 2);
+        RightPaneBody.Add(preset);
+        var width = LayoutNumberField("Write.LayoutPane.Width", "Width (pt)", setup.WidthPoints);
+        var height = LayoutNumberField("Write.LayoutPane.Height", "Height (pt)", setup.HeightPoints);
+        var orientation = Choice("Write.LayoutPane.Orientation", "Orientation",
+            ["Portrait", "Landscape"],
+            setup.Orientation.Equals("Landscape", StringComparison.OrdinalIgnoreCase) ? 1 : 0);
+        RightPaneBody.Add(orientation);
+        var margins = new[]
+        {
+            LayoutNumberField("Write.LayoutPane.MarginTop", "Top margin (pt)", setup.MarginTopPoints),
+            LayoutNumberField("Write.LayoutPane.MarginBottom", "Bottom margin (pt)", setup.MarginBottomPoints),
+            LayoutNumberField("Write.LayoutPane.MarginLeft", "Left margin (pt)", setup.MarginLeftPoints),
+            LayoutNumberField("Write.LayoutPane.MarginRight", "Right margin (pt)", setup.MarginRightPoints)
+        };
+        var presetValues = new Dictionary<string, (double Width, double Height)>
+        {
+            ["A4"] = (595, 842),
+            ["Letter"] = (612, 792)
+        };
+        preset.SelectionChanged += (_, _) => OwnOriginalCallback(() =>
+        {
+            if (preset.SelectedItem is { } item && presetValues.TryGetValue(item, out var size))
+            {
+                width.Text = size.Width.ToString("0", CultureInfo.InvariantCulture);
+                height.Text = size.Height.ToString("0", CultureInfo.InvariantCulture);
+            }
+        });
+        var preview = Caption(setup.WidthPoints.ToString("0", CultureInfo.InvariantCulture) + " \u00D7 " + setup.HeightPoints.ToString("0", CultureInfo.InvariantCulture) + " pt");
+        preview.Name = "Write.LayoutPane.Preview";
+        RightPaneBody.Add(preview);
+        if (_paneError is { } error)
+        {
+            var errorText = Caption(error);
+            errorText.Name = "Write.LayoutPane.Error";
+            RightPaneBody.Add(errorText);
+        }
+        var apply = Btn("Write.LayoutPane.Apply", "Apply", ButtonVariant.Primary);
+        apply.Invoked += (_, _) => OwnOriginalCallback(() =>
+        {
+            var values = new[] { width, height, margins[0], margins[1], margins[2], margins[3] };
+            var parsed = new double[values.Length];
+            for (var index = 0; index < values.Length; index++)
+            {
+                if (!double.TryParse(values[index].Text, NumberStyles.Float, CultureInfo.InvariantCulture, out parsed[index])
+                    || parsed[index] < 0 || parsed[index] > 5760)
+                {
+                    _paneError = "Correct the highlighted values: enter dimensions between 0 and 5760 pt. Nothing was applied.";
+                    RebuildRightPane();
+                    return;
+                }
+            }
+            var landscape = orientation.SelectedIndex == 1;
+            var ok = editor.ApplyPageLayout(parsed[0], parsed[1], landscape ? "Landscape" : "Portrait", parsed[2], parsed[3], parsed[4], parsed[5]);
+            _paneError = ok ? null : "Those dimensions are not supported. Correct them and apply again; the last layout is unchanged.";
+            if (ok) SetStatus("Page layout applied to the whole document.");
+            RebuildAll();
+        });
+        RightPaneBody.Add(apply);
+        var cancel = Btn("Write.LayoutPane.Cancel", "Cancel");
+        cancel.Invoked += (_, _) => OwnOriginalCallback(() =>
+        {
+            _paneError = null;
+            RebuildRightPane();
+            SetStatus("Layout unchanged.");
+        });
+        RightPaneBody.Add(cancel);
+    }
+
+    private Input LayoutNumberField(string name, string label, double value)
+    {
+        RightPaneBody.Add(Caption(label));
+        var field = Field(name, label, "0");
+        field.Text = value.ToString("0.##", CultureInfo.InvariantCulture);
+        field.SetValue(HavenProperties.Width, HavenLength.Px(160));
+        RightPaneBody.Add(field);
+        return field;
+    }
+
+    // ---- Versions (s8.B.b.v.5) ----
+
+    private void BuildVersionsPane()
+    {
+        if (_versions.Count == 0)
+        {
+            RightPaneBody.Add(Caption("No saved versions yet. Versions are kept for documents saved in the document library; save first, then reopen version history."));
+            return;
+        }
+        var editor = _editor!;
+        foreach (var version in _versions.OrderByDescending(value => value.Version))
+        {
+            var row = new Container { Name = $"Write.Versions.Row.{version.VersionId}", Layout = HavenLayout.Vertical };
+            row.Add(Caption($"v{version.Version} · {version.CreatedAt.ToLocalTime():g}"));
+            if (!string.IsNullOrWhiteSpace(version.Reason)) row.Add(Caption(version.Reason));
+            var restore = Btn($"Write.Versions.Restore.{version.VersionId}", "Restore this version", ButtonVariant.Primary);
+            restore.SetValue(HavenProperties.Enabled, _editMode == WriteEditMode.Edit);
+            restore.Invoked += (_, _) => OwnOriginalCallback(() => VersionRestoreRequested?.Invoke(version.VersionId));
+            row.Add(restore);
+            RightPaneBody.Add(row);
+        }
+        _ = editor;
+    }
+
+    /// <summary>Raised when the Versions pane opens so the host can load repository versions.</summary>
+    public event EventHandler? VersionsRequested;
+}
