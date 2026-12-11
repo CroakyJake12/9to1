@@ -57,9 +57,24 @@ internal sealed partial class GamesWorkspacePage
             _authoringNotice = "Game rendering requires the native X11 host on this build. The declarative viewport is limited to admitted scene geometry.";
             return;
         }
-        if (string.IsNullOrWhiteSpace(_preferences.Executable))
+        // A saved preference is not the only engine source: the published
+        // package stages its engine beside the app (engines/godot/godot), and
+        // Play already resolves that packaged engine. Requiring a preference
+        // here left a fresh ARM64 install with a blank viewport even though
+        // the packaged .NET engine was present. Structural checks only
+        // (existence + managed runtime for C# projects); the start below
+        // re-resolves through Executable() and reports the exact reason.
+        var requiresCsharp = _project is { } project && GamesCsharpGameplay.IsGameplayProject(project);
+        var packaged = GodotProcessRunner.PackagedExecutable();
+        var hasEngine = !string.IsNullOrWhiteSpace(_preferences.Executable)
+            || packaged is not null && (!requiresCsharp || GodotProcessRunner.SupportsCsharpGameplay(packaged));
+        if (!hasEngine)
         {
-            _authoringNotice = "Choose the installed game engine to render this scene inside Games.";
+            _authoringNotice = _activeView == "ui"
+                ? "No game engine is available to render the full scene here. The declarative viewport still shows this scene's supported layout and keeps legacy scene data unchanged; install the .NET game engine (or choose one in the Run output drawer) to render computed layouts."
+                : requiresCsharp
+                    ? "This project has C# gameplay, but no .NET-enabled game engine is packaged or chosen. Choose one from Engine override in the Run output drawer, then reopen the scene."
+                    : "Choose the installed game engine to render this scene inside Games.";
             return;
         }
         if (_authoringStop is { IsCompleted: false }) await _authoringStop;

@@ -175,8 +175,10 @@ public sealed class GodotProcessRunner
 
     /// <summary>The compatible engine packaged beside this app, if it is installed.
     /// This is the distribution the packaging recipe stages, so a mounted desktop and
-    /// a published package resolve one identity.</summary>
-    internal static string? PackagedExecutable()
+    /// a published package resolve one identity. Public so Games authoring can
+    /// structural-check (existence + managed runtime, no --version probe on the
+    /// UI thread) whether the packaged engine can render a scene.</summary>
+    public static string? PackagedExecutable()
     {
         var name = OperatingSystem.IsWindows() ? "godot.exe" : "godot";
         try
