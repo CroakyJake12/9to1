@@ -1316,7 +1316,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         // as a whole.
         var pageHeight = Bounds.Height > 0 ? Bounds.Height : 900;
         _bindings.Set("Games.ContentsSecondaryHeight",
-            Math.Clamp((int)pageHeight - 490, 0, 220).ToString(System.Globalization.CultureInfo.InvariantCulture));
+            Math.Clamp((int)pageHeight - 520, 0, 220).ToString(System.Globalization.CultureInfo.InvariantCulture));
         // Match Atlas container breakpoints against the actual app width, not the display.
         var width = Bounds.Width > 0 ? Bounds.Width : 1440;
         var stackedProject = width <= 760;

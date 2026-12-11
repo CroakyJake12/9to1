@@ -1468,7 +1468,7 @@ public sealed class GamesWorkspaceSprintTests
         using var mount = new Mount(page, height: 700);
         await page.InitializeAsync(token); await page.OpenProjectAsync(rig.Project, token);
         await page.ActAsync("contents"); mount.Refresh();
-        ChooseFile(page, "main.tscn"); mount.Refresh();
+        ChooseFile(page, "main.tscn"); mount.Refresh(); mount.Refresh();
 
         var files = Control<SelectingItemsControl>(page, "files");
         var details = Control<Control>(page, "contents-details");
@@ -1476,7 +1476,7 @@ public sealed class GamesWorkspaceSprintTests
         // The thumbnail grid keeps a real working area at a short window instead of
         // being pushed below the fold by the selected-file context, and its own
         // footer stays reachable.
-        Assert.True(files.Bounds.Height >= 240, "The thumbnail grid must keep a real working height.");
+        Assert.True(files.Bounds.Height >= 240, $"The thumbnail grid must keep a real working height (files={files.Bounds.Height:0.#} page={page.Bounds.Height:0.#} detailsTop={details.Bounds.Top:0.#} detailsH={details.Bounds.Height:0.#}).");
         var open = Control<Button>(page, "open-file");
         Assert.True(open.IsEffectivelyVisible, "The grid's own action must stay visible.");
         var openOrigin = open.TranslatePoint(default, page);

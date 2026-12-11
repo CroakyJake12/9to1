@@ -62,6 +62,10 @@ internal sealed partial class GamesWorkspacePage
     // Contents preview so closing either one never clears the other's pixels.
     private Bitmap? _pictureBitmap;
     private GodotProjectFile? _assetFile;
+    // Contents-list selection, tracked separately from _assetFile (the
+    // in-place asset preview): selecting a file reveals the assignment
+    // panel without claiming a source/preview document is open.
+    private GodotProjectFile? _contentsSelectedFile;
     private string? _sceneRelative;
     private long _runGeneration;
     private bool _receivingRunOutput;
@@ -259,11 +263,10 @@ internal sealed partial class GamesWorkspacePage
         try { _contentsBrowser?.Select(relative); }
         catch (InvalidDataException) { return; }
         // Selecting a file in Contents is what reveals the assignment panel:
-        // track it as the current asset immediately, not only after opening it.
-        _assetFile = _project?.Files.FirstOrDefault(file =>
+        // track the selection immediately, not only after opening the file.
+        _contentsSelectedFile = _project?.Files.FirstOrDefault(file =>
             string.Equals(file.RelativePath, relative, StringComparison.Ordinal));
-        _bindings.Set("Games.HasAsset", _assetFile is not null);
-        _bindings.Set("Games.HasSource", _assetFile is null);
+        _bindings.Set("Games.HasAsset", _assetFile is not null || _contentsSelectedFile is not null);
         if (_presentingContentsBrowser) return;
         _presentingContentsBrowser = true;
         try
@@ -1387,7 +1390,7 @@ internal sealed partial class GamesWorkspacePage
         Enabled("clear-search", ready);
         Enabled("file-sort", ready);
         Enabled("prepare-help", ready && _source is not null && _prepareHelp is not null && _navigate is not null);
-        _bindings.Set("Games.HasAsset", _assetFile is not null);
+        _bindings.Set("Games.HasAsset", _assetFile is not null || _contentsSelectedFile is not null);
         _bindings.Set("Games.HasSource", _assetFile is null);
         _bindings.Set("Games.HasScene", _sceneRelative is not null);
     }
@@ -1422,7 +1425,7 @@ internal sealed partial class GamesWorkspacePage
 
     private void ResetBrowsing()
     {
-        ClearAssetPreview(); _sceneRelative = null;
+        ClearAssetPreview(); _contentsSelectedFile = null; _sceneRelative = null;
         Select("scene-nodes").ItemsSource = Array.Empty<NodeChoice>();
         Select("diagnostics").ItemsSource = Array.Empty<DiagnosticChoice>();
         Label("scene-info", "Open a scene to inspect its scene hierarchy.");
