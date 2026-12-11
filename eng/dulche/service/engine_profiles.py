@@ -506,6 +506,179 @@ def basalt_candidate_settings():
     }
 
 
+# --- Basalt Volta verified installation (Tesla V100 sm_70, guest serve) --
+# Pinned set-n identity from the qualified custody receipts
+# (endpoint-descriptor-0755.json, WORKER-RUNBOOK-20261210). Unlike the
+# Blackwell donor above, the Volta serve binary replaces only the guest
+# compute device: it runs inside the isolated V100 VM against the pack
+# carried read-only over NBD, and the host bridge (basalt_volta_bridge.py)
+# owns transport, launch and teardown. Registration hashes the published
+# host artifacts now and fingerprints them; launch re-verifies the guest
+# copy digest. Expert cache is the Owner conservative 6144 MiB basis.
+BASALT_VOLTA = "basalt-volta-sm70"
+BASALT_VOLTA_LABEL = "Thunder / Basalt · Tesla V100"
+BASALT_VOLTA_ALIAS = "Qwen4-35B-A3B"
+BASALT_VOLTA_PORT = 18763
+BASALT_VOLTA_CONTEXT_TOKENS = 65536
+BASALT_VOLTA_SLOTS = 2
+BASALT_VOLTA_EXPERT_CACHE_MIB = 6144
+BASALT_VOLTA_SERVE_SHA256 = "2da4995533e8c29f61541e158aec1b9b4743279cf534cfd6e13f6fc99824c4fc"
+BASALT_VOLTA_LIB_SHA256 = "0c128452693cf6712ee823126e6f351557d93453d77aef3e2ff3ada058cab86a"
+BASALT_VOLTA_PCI = "0000:05:00.0"
+BASALT_VOLTA_POWER_CAP_W = 165.0
+BASALT_VOLTA_THERMAL_WARN_C = 75
+BASALT_VOLTA_THERMAL_STOP_C = 80
+BASALT_VOLTA_THERMAL_MEMORY_STOP_C = 68
+BASALT_VOLTA_MIN_AVAILABLE_MIB = 20 * 1024
+BASALT_VOLTA_KV_BYTES_PER_TOKEN = 10560
+BASALT_VOLTA_WEIGHT_RESIDENT_BYTES = 11999641600
+BASALT_VOLTA_HEADROOM_BYTES = 536870912
+BASALT_VOLTA_GUEST_LABEL = "immutable-n-perf-devroute2"
+BASALT_VOLTA_DEFAULT_PUBLISHED = (
+    "~/.local/state/9to1-basalt-volta-20261209/published-20261210n-perf-devroute2"
+)
+
+
+def _basalt_volta_receipt_path(pack):
+    # Distinct from the RTX Basalt receipt: both installations pin the
+    # same pack file, and neither receipt may overwrite the other.
+    return Path(str(pack) + ".basalt-volta.verified.json")
+
+
+def register_basalt_volta_installation(engine_root, published_dir, pack,
+                                       serve_source_root=None, ssh_key=None):
+    """Register the exact pinned Volta installation after digest proof.
+
+    Hashes the published basalt-volta binary (and lib) and the pack now,
+    records private fingerprint receipts, and writes the engine-root
+    pointer the bridge launch consumes. Never downloads or substitutes.
+    `serve_source_root` (optional) is the donor basalt tree carrying
+    serve/models/qwen4_encoding.py; the bridge reuses its Qwen4 encoder
+    when present and otherwise renders with its built-in mirror.
+    """
+    published = Path(published_dir).expanduser().resolve()
+    pack = Path(pack).expanduser().resolve()
+    serve_bin = published / "basalt-volta"
+    lib = published / "libvolta_cuda.a"
+    if published.is_symlink() or not serve_bin.is_file() or serve_bin.is_symlink() \
+            or not lib.is_file() or lib.is_symlink():
+        raise EngineError("The pinned published Volta artifacts (basalt-volta + libvolta_cuda.a) are required")
+    if pack.name != BASALT_PACK_NAME or pack.is_symlink() or not pack.is_file():
+        raise EngineError("The exact pinned Basalt pack artifact is required")
+    if pack.stat().st_size != BASALT_PACK_BYTES:
+        raise EngineError("Basalt pack size does not match the pinned artifact")
+    if _sha256_file(serve_bin) != BASALT_VOLTA_SERVE_SHA256:
+        raise EngineError("Volta basalt-volta digest does not match pinned set-n")
+    if _sha256_file(lib) != BASALT_VOLTA_LIB_SHA256:
+        raise EngineError("Volta libvolta_cuda.a digest does not match pinned set-n")
+    if _sha256_file(pack) != BASALT_PACK_SHA256:
+        raise EngineError("Basalt pack digest does not match the pinned NVFP4 artifact")
+    source_root = None
+    if serve_source_root:
+        candidate = Path(serve_source_root).expanduser().resolve()
+        if not (candidate / "serve" / "models" / "qwen4_encoding.py").is_file():
+            raise EngineError("serve_source_root does not carry serve/models/qwen4_encoding.py")
+        source_root = candidate
+    receipt = {
+        "sha256": BASALT_PACK_SHA256,
+        "size": BASALT_PACK_BYTES,
+        "fingerprint": _fingerprint(pack),
+        "path": str(pack),
+        "model_id": BASALT_VOLTA,
+        "serve_sha256": BASALT_VOLTA_SERVE_SHA256,
+        "serve_fingerprint": _fingerprint(serve_bin),
+        "lib_sha256": BASALT_VOLTA_LIB_SHA256,
+        "lib_fingerprint": _fingerprint(lib),
+        "published_dir": str(published),
+        "guest_label": BASALT_VOLTA_GUEST_LABEL,
+    }
+    atomic_json(_basalt_volta_receipt_path(pack), receipt)
+    pointer = {
+        "published_dir": str(published),
+        "pack": str(pack),
+        "serve_source_root": str(source_root) if source_root else None,
+        "ssh_key": str(Path(ssh_key).expanduser()) if ssh_key else None,
+        "expert_cache_mib": BASALT_VOLTA_EXPERT_CACHE_MIB,
+        "slots": BASALT_VOLTA_SLOTS,
+    }
+    atomic_json(Path(engine_root) / "basalt-volta-source.json", pointer)
+    return find_basalt_volta_installation(engine_root)
+
+
+def find_basalt_volta_installation(engine_root):
+    """Resolve the registered Volta installation, fail-closed on drift."""
+    pointer_path = Path(engine_root) / "basalt-volta-source.json"
+    if pointer_path.is_symlink() or not pointer_path.is_file() or pointer_path.stat().st_uid != os.getuid():
+        raise EngineError("The Basalt Volta verified installation has not been registered")
+    pointer = load_json(pointer_path)
+    published = Path(pointer.get("published_dir", "")).expanduser().resolve()
+    pack = Path(pointer.get("pack", "")).expanduser().resolve()
+    serve_bin = published / "basalt-volta"
+    lib = published / "libvolta_cuda.a"
+    receipt_path = _basalt_volta_receipt_path(pack)
+    if (
+        pack.name != BASALT_PACK_NAME
+        or pack.is_symlink()
+        or not pack.is_file()
+        or receipt_path.is_symlink()
+        or not receipt_path.is_file()
+        or receipt_path.stat().st_uid != os.getuid()
+        or receipt_path.stat().st_mode & 0o077
+        or serve_bin.is_symlink() or not serve_bin.is_file()
+        or lib.is_symlink() or not lib.is_file()
+    ):
+        raise EngineError("Basalt Volta verified installation receipt or artifacts are invalid")
+    receipt = load_json(receipt_path)
+    if (
+        receipt.get("sha256") != BASALT_PACK_SHA256
+        or receipt.get("size") != BASALT_PACK_BYTES
+        or receipt.get("path") != str(pack)
+        or receipt.get("model_id") != BASALT_VOLTA
+        or receipt.get("serve_sha256") != BASALT_VOLTA_SERVE_SHA256
+        or receipt.get("lib_sha256") != BASALT_VOLTA_LIB_SHA256
+        or receipt.get("published_dir") != str(published)
+        or receipt.get("fingerprint") != _fingerprint(pack)
+        or receipt.get("serve_fingerprint") != _fingerprint(serve_bin)
+        or receipt.get("lib_fingerprint") != _fingerprint(lib)
+    ):
+        raise EngineError("Basalt Volta verified installation fingerprints changed; refusing to load")
+    return {
+        "published_dir": published,
+        "serve_bin": serve_bin,
+        "lib": lib,
+        "pack": pack,
+        "serve_source_root": Path(pointer["serve_source_root"]) if pointer.get("serve_source_root") else None,
+        "ssh_key": pointer.get("ssh_key"),
+        "pack_sha256": BASALT_PACK_SHA256,
+        "serve_sha256": BASALT_VOLTA_SERVE_SHA256,
+        "lib_sha256": BASALT_VOLTA_LIB_SHA256,
+        "expert_cache_mib": BASALT_VOLTA_EXPERT_CACHE_MIB,
+        "slots": BASALT_VOLTA_SLOTS,
+        "context": BASALT_VOLTA_CONTEXT_TOKENS,
+        "port": BASALT_VOLTA_PORT,
+    }
+
+
+def basalt_volta_candidate_settings():
+    """Persisted profile settings for the qualified Volta candidate."""
+    return {
+        "context": BASALT_VOLTA_CONTEXT_TOKENS,
+        "gpu": GPU_V100,
+        "engine": BASALT_VOLTA_LABEL,
+        "quantization": BASALT_QUANTIZATION,
+        "profile": "verified",
+        "agent_concurrency_mode": "dynamic",
+        "agent_maximum_workers": 4,
+        "agent_minimum_workers": 1,
+        "agent_minimum_context_tokens": BASALT_VOLTA_CONTEXT_TOKENS,
+        "agent_context_tokens": BASALT_VOLTA_CONTEXT_TOKENS,
+        "requests_per_endpoint": BASALT_VOLTA_SLOTS,
+        "agent_kv_bytes_per_token": BASALT_VOLTA_KV_BYTES_PER_TOKEN,
+        "agent_weight_resident_bytes": BASALT_VOLTA_WEIGHT_RESIDENT_BYTES,
+        "agent_headroom_bytes": BASALT_VOLTA_HEADROOM_BYTES,
+    }
+
+
 def dense_files():
     root = Path(
         os.environ.get(

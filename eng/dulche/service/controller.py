@@ -13,7 +13,15 @@ from agent_concurrency import (
     policy_from_settings,
     validate_profile_settings as validate_agent_concurrency_settings,
 )
-from engine_profiles import EngineBusy, find_basalt_installation, register_basalt_installation as _register_basalt_installation
+from engine_profiles import (
+    BASALT_VOLTA_SLOTS,
+    EngineBusy,
+    EngineError,
+    find_basalt_installation,
+    find_basalt_volta_installation,
+    register_basalt_installation as _register_basalt_installation,
+    register_basalt_volta_installation as _register_basalt_volta_installation,
+)
 from jobs import Scheduler
 from pressure import HostSampler
 from state import State, Fault, identity
@@ -207,7 +215,7 @@ class Controller:
                 and (not startup_wait.get("exhausted") or row["state"] == "loaded")
                 and mid not in self.errors and not recovery.get("exhausted")
                 and (not opts.get("swarm_residency") or row["state"] == "loaded")
-                and (not row.get("format") or str(row["format"]).lower() in ("gguf", "basalt"))
+                and (not row.get("format") or str(row["format"]).lower() in ("gguf", "basalt", "basalt-volta"))
             )
             row["last_operation"] = opts.get("last_operation")
             row["active_profile_id"] = opts.get("active_profile", row["profile_id"])
@@ -283,7 +291,7 @@ class Controller:
             if (row["state"] not in ("loaded", "unloaded", "failed", "loading", "resuming", "recovering")
                     and not (row["state"] == "waiting_for_resources" and startup_wait)):
                 raise Fault(409, "Model unavailable: " + str(row["state"]))
-            if row.get("format") and str(row["format"]).lower() not in ("gguf", "basalt"):
+            if row.get("format") and str(row["format"]).lower() not in ("gguf", "basalt", "basalt-volta"):
                 raise Fault(422, "No installed serving adapter for " + str(row["format"]))
             return row
 
@@ -385,6 +393,8 @@ class Controller:
         # existing cap until separately qualified.
         if mid == "qwen4-35b-a3b-basalt-nvfp4":
             return 8
+        if mid == "basalt-volta-sm70":
+            return BASALT_VOLTA_SLOTS
         return 64 if mid == "inkling-2-mini-strata-sq-10" and row.get("state") == "loaded" else 12
 
     def _agent_concurrency_plan(self, mid, settings):
@@ -1035,6 +1045,62 @@ class Controller:
             "pack": str(installation["pack"]),
             "pack_sha256": installation["pack_sha256"],
             "server_sha256": installation["server_sha256"],
+        }
+
+    def register_basalt_volta_installation(self, body):
+        """Register the pinned Volta set-n installation after digest proof.
+
+        Owner-socket management operation (parallel to Basalt above):
+        hashes the published basalt-volta/libvolta_cuda.a and the pack,
+        writes private fingerprint receipts + pointer, and refreshes
+        the model cache so the basalt-volta-sm70 row appears. Refuses
+        (422) on any digest/size/identity mismatch.
+        """
+        if not isinstance(body, dict) or not body.get("published_dir") or not body.get("pack"):
+            raise Fault(400, "Basalt Volta registration requires published_dir and pack")
+        try:
+            installation = _register_basalt_volta_installation(
+                self.engines.root,
+                body.get("published_dir"),
+                body.get("pack"),
+                body.get("serve_source_root"),
+                body.get("ssh_key"),
+            )
+        except EngineError as exc:
+            raise Fault(422, str(exc))
+        self.refresh()
+        self.state.audit("model.basalt_volta_registered", "basalt-volta-sm70", {
+            "published_dir": str(installation["published_dir"]),
+            "pack_sha256": installation["pack_sha256"],
+            "serve_sha256": installation["serve_sha256"],
+        })
+        return {
+            "id": "basalt-volta-sm70",
+            "published_dir": str(installation["published_dir"]),
+            "pack": str(installation["pack"]),
+            "pack_sha256": installation["pack_sha256"],
+            "serve_sha256": installation["serve_sha256"],
+            "lib_sha256": installation["lib_sha256"],
+            "context_tokens_per_worker": 65536,
+            "slots": BASALT_VOLTA_SLOTS,
+            "expert_cache_mib": installation["expert_cache_mib"],
+            "port": 18763,
+        }
+
+    def basalt_volta_installation_status(self):
+        try:
+            installation = find_basalt_volta_installation(self.engines.root)
+        except EngineError as exc:
+            return {"registered": False, "detail": str(exc)}
+        return {
+            "registered": True,
+            "published_dir": str(installation["published_dir"]),
+            "pack": str(installation["pack"]),
+            "pack_sha256": installation["pack_sha256"],
+            "serve_sha256": installation["serve_sha256"],
+            "lib_sha256": installation["lib_sha256"],
+            "expert_cache_mib": installation["expert_cache_mib"],
+            "slots": installation["slots"],
         }
 
     def _register(self, mid):
