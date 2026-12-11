@@ -8,7 +8,7 @@ using HavenButton = Haven.UI.Components.Button;
 namespace Haven.Desktop.Views.Pages.Write;
 
 /// <summary>Which right-hand pane is showing (s8.B.b.i.3, s8.B.b.iii.3, s8.B.b.iv.1).</summary>
-internal enum WriteRightPaneMode { None, Properties, Review, Layout, Versions, Collaborate, Print }
+internal enum WriteRightPaneMode { None, Properties, Review, Layout, Versions, Collaborate, Print, Tools }
 
 /// <summary>
 /// Right Properties / Review / Layout / Versions panes and compact-drawer
@@ -139,6 +139,7 @@ internal sealed partial class WordWriteHavenScene
             WriteRightPaneMode.Versions => "Version history",
             WriteRightPaneMode.Collaborate => "Collaborate",
             WriteRightPaneMode.Print => "Print preview",
+            WriteRightPaneMode.Tools => "Document tools",
             _ => "Properties"
         };
         // Re-insert title at column 0 (close button is column 2).
@@ -158,6 +159,7 @@ internal sealed partial class WordWriteHavenScene
             case WriteRightPaneMode.Versions: BuildVersionsPane(); break;
             case WriteRightPaneMode.Collaborate: BuildCollaboratePane(); break;
             case WriteRightPaneMode.Print: BuildPrintPane(); break;
+            case WriteRightPaneMode.Tools: BuildToolsPane(); break;
         }
     }
 
@@ -1187,6 +1189,41 @@ internal sealed partial class WordWriteHavenScene
         RightPaneBody.Add(print);
         RightPaneBody.Add(Caption("One-off print settings stay here and never change the document's authored page setup."));
     }
+
+    // ---- Document tools (s8.B.b.i.4; shared panel absent in tree — Write-local tools with real actions) ----
+
+    private void BuildToolsPane()
+    {
+        var editor = _editor!;
+        RightPaneBody.Add(Caption("Document tools available for this document. The shared document-tools panel is not part of this build yet; these actions are the Write-local equivalents."));
+        var saveTemplate = Btn("Write.Tools.SaveTemplate", "Save as template", ButtonVariant.Primary);
+        saveTemplate.Invoked += (_, _) => OwnOriginalCallback(() =>
+        {
+            SaveTemplateRequested?.Invoke(this, EventArgs.Empty);
+        });
+        RightPaneBody.Add(saveTemplate);
+        RightPaneBody.Add(Caption("Templates are started from the document library's Templates section."));
+        RightPaneBody.Add(Caption("Document theme (page background)"));
+        foreach (var (label, color) in new[] { ("Paper", "#FFFFFFFF"), ("Warm", "#FFFFF3E2"), ("Slate", "#FFE9EEF3") })
+        {
+            var theme = Btn($"Write.Tools.Theme.{label}", label);
+            theme.SetValue(HavenProperties.Enabled, _editMode == WriteEditMode.Edit);
+            var captured = color;
+            theme.Invoked += (_, _) => OwnOriginalCallback(() =>
+            {
+                editor.SetPageBackground(captured);
+                RebuildAll();
+                SetStatus($"Document theme '{label}' applied to page backgrounds.");
+            });
+            RightPaneBody.Add(theme);
+        }
+        var addComment = Btn("Write.Tools.AddComment", "Add comment…");
+        addComment.Invoked += (_, _) => OwnOriginalCallback(() => OpenRightPane(WriteRightPaneMode.Review));
+        RightPaneBody.Add(addComment);
+    }
+
+    /// <summary>Raised by the Document tools pane; the host owns template file IO.</summary>
+    public event EventHandler? SaveTemplateRequested;
 
     // ---- Versions (s8.B.b.v.5) ----
 

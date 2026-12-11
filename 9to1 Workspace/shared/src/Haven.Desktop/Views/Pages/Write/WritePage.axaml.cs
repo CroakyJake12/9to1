@@ -41,6 +41,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
     private bool _dirty;
     private bool _disposed;
     private readonly IWriteDraftJournal? _draftJournal;
+    private readonly string? _templatesDirectory;
     private bool _hasCanonicalSave;
     private string? _canonicalFilePath;
     private long _journalledGeneration = -1;
@@ -57,8 +58,9 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         IWriteNativeDocumentPackageStore? nativePackageStore = null,
         Action<WritePage>? captureOriginalOwner = null,
         IWriteDraftJournal? draftJournal = null,
-        IWriteSpellChecker? spellChecker = null)
-        : this(null, bus, repository, formats, attachments, initialDocumentId, ai, aiModels, readAloud, nativePackageStore, captureOriginalOwner, draftJournal, spellChecker) { }
+        IWriteSpellChecker? spellChecker = null,
+        string? templatesDirectory = null)
+        : this(null, bus, repository, formats, attachments, initialDocumentId, ai, aiModels, readAloud, nativePackageStore, captureOriginalOwner, draftJournal, spellChecker, templatesDirectory) { }
 
     /// <summary>The existing live Home engine is borrowed; this page never creates a second registry.</summary>
     public WritePage(
@@ -74,8 +76,10 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         IWriteNativeDocumentPackageStore? nativePackageStore = null,
         Action<WritePage>? captureOriginalOwner = null,
         IWriteDraftJournal? draftJournal = null,
-        IWriteSpellChecker? spellChecker = null)
+        IWriteSpellChecker? spellChecker = null,
+        string? templatesDirectory = null)
     {
+        _templatesDirectory = templatesDirectory;
         _draftJournal = draftJournal;
         _bus = bus ?? throw new ArgumentNullException(nameof(bus));
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
@@ -121,6 +125,8 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         _route.ClipboardTextRequested += OnClipboardTextRequested;
         _route.RecoverDraftRequested += OnRecoverDraftRequested;
         _route.DiscardDraftRequested += OnDiscardDraftRequested;
+        _route.SaveTemplateRequested += OnSaveTemplateRequested;
+        _route.TemplateRequested += OnTemplateRequested;
         _route.PreviousRequested += OnPreviousRequested;
         _route.NextRequested += OnNextRequested;
         _route.DocumentChanged += OnWordDocumentChanged;
@@ -694,6 +700,100 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
             await RefreshRecoverableDraftsAsync(CancellationToken.None);
         }, "discard this draft");
 
+    private void RefreshTemplates()
+    {
+        if (_templatesDirectory is null || !Directory.Exists(_templatesDirectory))
+        {
+            Publish(() => _route.SetTemplates([]));
+            return;
+        }
+        try
+        {
+            var templates = Directory.EnumerateFiles(_templatesDirectory, "*" + WriteNativeDocumentPackageMetadata.Extension)
+                .Select(path => (Name: Path.GetFileNameWithoutExtension(path), Path: path))
+                .OrderBy(template => template.Name, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            Publish(() => _route.SetTemplates(templates));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Publish(() => _route.SetTemplates([]));
+        }
+    }
+
+    private void OnSaveTemplateRequested(object? sender, EventArgs e) => RunOriginalEvent(() => OnSaveTemplateRequestedCoreAsync());
+
+    private async Task OnSaveTemplateRequestedCoreAsync() =>
+        await RunBusyAsync(SaveAsTemplateAsync, "save this document as a template");
+
+    private async Task SaveAsTemplateAsync()
+    {
+        if (Document is null || _disposed) return;
+        if (_nativePackageStore is null || _templatesDirectory is null)
+        {
+            Publish(() => _route.SetStatus("Saving templates is unavailable because the template folder or package service is not registered."));
+            return;
+        }
+        try
+        {
+            Directory.CreateDirectory(_templatesDirectory);
+            var snapshot = JsonSerializer.Deserialize<NotesDocument>(
+                JsonSerializer.Serialize(Document, DocumentJson), DocumentJson)
+                ?? throw new InvalidDataException("The Write document could not be snapshotted as a template.");
+            var destination = Path.Combine(_templatesDirectory, SanitizeFileName(snapshot.Title) + WriteNativeDocumentPackageMetadata.Extension);
+            var result = await ObserveOriginalAsync(() => _nativePackageStore.SaveAsync(snapshot, destination, CancellationToken.None));
+            if (!result.IsSuccess)
+            {
+                Publish(() => _route.SetStatus($"Couldn't save the template ({result.Error?.Code}): {result.Error?.Message}"));
+                return;
+            }
+            Publish(() => _route.SetStatus($"Saved template '{snapshot.Title}'. Start it from the Templates section in the library."));
+            RefreshTemplates();
+        }
+        catch (Exception ex)
+        {
+            _work.Executing?.Retain(ex);
+            Publish(() => _route.SetStatus("Couldn't save the template: " + ex.Message));
+        }
+    }
+
+    private void OnTemplateRequested(string path) => RunOriginalEvent(() => OnTemplateRequestedCoreAsync(path));
+
+    private async Task OnTemplateRequestedCoreAsync(string path) =>
+        await RunBusyAsync(() => OpenTemplateAsync(path, CancellationToken.None), "start a document from this template");
+
+    private async Task OpenTemplateAsync(string path, CancellationToken cancellationToken)
+    {
+        await StopReadAloudForContextChangeAsync();
+        if (!CanPublishOriginal) return;
+        if (_nativePackageStore is null)
+        {
+            Publish(() => _route.SetStatus("Templates are unavailable because the package service is not registered."));
+            return;
+        }
+        if (Document is not null && _dirty && !await PreserveCurrentAsync("Autosave before starting from template", cancellationToken)) return;
+        if (!CanPublishOriginal) return;
+        var package = await ObserveOriginalAsync(() => _nativePackageStore.OpenAsync(path, cancellationToken));
+        if (!package.IsSuccess || package.Value is null)
+        {
+            Publish(() => _route.SetStatus($"Couldn't open that template ({package.Error?.Code}): {package.Error?.Message} The template file is unchanged."));
+            return;
+        }
+        if (!CanPublishOriginal) return;
+        // A template starts a NEW unsaved draft with fresh identities; the template file is never the canonical destination.
+        var draft = WriteDocumentSession.CloneIndependentCopy(package.Value);
+        Document = draft;
+        _documentIndex = 0;
+        _hasCanonicalSave = false;
+        _canonicalFilePath = null;
+        _dirty = false;
+        _journalledGeneration = -1;
+        Publish(() => _route.SetDocument(draft, 0, 0));
+        Publish(() => _route.SetSaveState("Unsaved draft"));
+        Publish(() => _route.SetStatus($"Started new draft from template '{draft.Title}'. Choose Save to pick its name and destination."));
+        Publish(() => _bus.Fire("Write.Document.Created"));
+    }
+
     private async Task RefreshRecoverableDraftsAsync(CancellationToken cancellationToken)
     {
         if (_draftJournal is null || !CanPublishOriginal) return;
@@ -707,6 +807,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
                 .Select(draft => (draft.Id, draft.Title))
                 .ToArray();
             Publish(() => _route.SetRecoverableDrafts(offered));
+            RefreshTemplates();
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -1778,6 +1879,8 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         _route.ClipboardTextRequested -= OnClipboardTextRequested;
         _route.RecoverDraftRequested -= OnRecoverDraftRequested;
         _route.DiscardDraftRequested -= OnDiscardDraftRequested;
+        _route.SaveTemplateRequested -= OnSaveTemplateRequested;
+        _route.TemplateRequested -= OnTemplateRequested;
         _route.PreviousRequested -= OnPreviousRequested;
         _route.NextRequested -= OnNextRequested;
         _route.DocumentChanged -= OnWordDocumentChanged;

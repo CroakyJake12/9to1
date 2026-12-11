@@ -257,6 +257,26 @@ public sealed class WriteV8RuntimeTests
     }
 
     [Fact]
+    public async Task Print_generates_pdf_off_windows_and_reports_viewer_state_honestly()
+    {
+        var document = DocumentWithParagraph("Printable body text.");
+        await using var diagnostics = new ProductionDiagnostics(new PrintTestPaths());
+        var service = new NotesImportExportService(new NotesDocumentValidator(), diagnostics);
+        var expectedPath = Path.Combine(Path.GetTempPath(), "Haven", "Print", "haven-notes-" + document.Id.ToString("N") + ".pdf");
+        try
+        {
+            await service.PrintAsync(document, CancellationToken.None);
+        }
+        catch (InvalidOperationException ex)
+        {
+            // Off Windows the PDF is generated and handed to the platform viewer;
+            // if no viewer is available the failure names the PDF path.
+            Assert.Contains(".pdf", ex.Message, StringComparison.OrdinalIgnoreCase);
+        }
+        Assert.True(File.Exists(expectedPath), $"Print PDF missing at {expectedPath}");
+    }
+
+    [Fact]
     public void Paragraph_constraints_persist_and_toggle_independently()
     {
         var document = DocumentWithParagraph("Body");
@@ -277,5 +297,20 @@ public sealed class WriteV8RuntimeTests
         var copy = roundTripped!.Sections[0].Pages[0].Blocks[0];
         Assert.True(copy.Paragraph.KeepWithNext);
         Assert.False(copy.Paragraph.KeepLinesTogether);
+    }
+
+    private sealed class PrintTestPaths : IAppPaths
+    {
+        public PrintTestPaths()
+        {
+            DataDirectory = Path.Combine(Path.GetTempPath(), "haven-write-print-tests-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(DataDirectory);
+        }
+        public string DataDirectory { get; }
+        public string DatabasePath => Path.Combine(DataDirectory, "haven.db");
+        public string BrowserProfileDirectory => Path.Combine(DataDirectory, "browser");
+        public string AttachmentsDirectory => Path.Combine(DataDirectory, "attachments");
+        public string LogsDirectory => Path.Combine(DataDirectory, "logs");
+        public string LegacyStatePath => Path.Combine(DataDirectory, "missing.json");
     }
 }

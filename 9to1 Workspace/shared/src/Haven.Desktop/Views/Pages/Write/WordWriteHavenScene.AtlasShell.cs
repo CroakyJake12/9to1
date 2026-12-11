@@ -165,6 +165,15 @@ internal sealed partial class WordWriteHavenScene
     private IReadOnlyList<(Guid Id, string Title)> _recoverableDrafts = [];
 
     /// <summary>Offers journal-recovered drafts beside the library (s8.B.b.v.5); the host owns journal IO.</summary>
+    private IReadOnlyList<(string Name, string Path)> _templates = [];
+
+    /// <summary>Template files offered in the library Start view (s8.B.b.i.2); the host owns template IO.</summary>
+    internal void SetTemplates(IReadOnlyList<(string Name, string Path)> templates)
+    {
+        _templates = templates ?? [];
+        if (_editor is null) RebuildAll();
+    }
+
     internal void SetRecoverableDrafts(IReadOnlyList<(Guid Id, string Title)> drafts)
     {
         _recoverableDrafts = drafts ?? [];
@@ -467,7 +476,7 @@ internal sealed partial class WordWriteHavenScene
             new("Export", () => OwnOriginalCallback(() => ExportRequested?.Invoke(this, EventArgs.Empty)), Enabled: hasDocument),
             new("Print", () => OwnOriginalCallback(() => PrintRequested?.Invoke(this, EventArgs.Empty)), Enabled: hasDocument),
             new("Version history", () => OwnOriginalCallback(OpenVersionsPane), Enabled: hasDocument),
-            new("Document tools", () => OwnOriginalCallback(() => SetStatus("Document tools are provided by the shared document-tools panel; they are not available from this surface yet."))),
+            new("Document tools", () => OwnOriginalCallback(() => OpenRightPane(WriteRightPaneMode.Tools)), Enabled: hasDocument),
             new("Document settings", () => OwnOriginalCallback(() => OpenRightPane(WriteRightPaneMode.Layout)), Enabled: hasDocument),
         };
         if (hasDocument)

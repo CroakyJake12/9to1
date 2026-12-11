@@ -975,6 +975,93 @@ public sealed class WriteV8ParityTests
         public bool AddToUserDictionary(string word) => _user.Add(word);
     }
 
+    [AvaloniaFact]
+    public async Task Save_as_template_then_start_from_it_creates_fresh_unsaved_draft()
+    {
+        var directory = Directory.CreateTempSubdirectory("write-templates-").FullName;
+        try
+        {
+            var repository = new ParityNotesRepository();
+            var journal = new ParityDraftJournal();
+            var packages = new Haven.Infrastructure.WriteNativeDocumentPackageStore();
+            using var writePage = new WritePage(new HavenEventBus(), repository, new ParityFormats(),
+                initialDocumentId: null, draftJournal: journal, nativePackageStore: packages, templatesDirectory: directory);
+            await writePage.InitializeAsync();
+            var window = new Window { Width = 1300, Height = 850, Content = writePage };
+            try
+            {
+                window.Show();
+                window.UpdateLayout();
+                var router = new HavenInputRouter(writePage.SceneRoot);
+                Click(router, Button(writePage.SceneRoot, "Write.Pill.New"));
+                window.UpdateLayout();
+                router.Focus(writePage.Route.DocumentSurface);
+                Assert.True(router.TextInput("Template body text."));
+                var templateSourceId = writePage.Document!.Id;
+
+                writePage.Route.OpenRightPane(WriteRightPaneMode.Tools);
+                window.UpdateLayout();
+                Click(router, Button(writePage.Route.RightPaneBody, "Write.Tools.SaveTemplate"));
+                window.UpdateLayout();
+                var templateFile = Assert.Single(Directory.EnumerateFiles(directory, "*.9to1w"));
+                Assert.True(writePage.IsUnsavedDraft);
+
+                Click(router, Button(writePage.SceneRoot, "Write.Pill.Library"));
+                window.UpdateLayout();
+                HavenButton? startFromTemplate = null;
+                for (var attempt = 0; attempt < 40 && startFromTemplate is null; attempt++)
+                {
+                    await Task.Delay(50);
+                    window.UpdateLayout();
+                    startFromTemplate = writePage.SceneRoot.DescendantsAndSelf().OfType<HavenButton>()
+                        .FirstOrDefault(button => button.Name?.StartsWith("Write.Library.Template.New.", StringComparison.Ordinal) == true);
+                }
+                Assert.NotNull(startFromTemplate);
+                Click(router, startFromTemplate);
+                window.UpdateLayout();
+                // Poll briefly: template open is async through the page owner.
+                for (var attempt = 0; attempt < 40 && writePage.Document?.Id == templateSourceId; attempt++)
+                {
+                    await Task.Delay(50);
+                    window.UpdateLayout();
+                }
+                Assert.NotEqual(templateSourceId, writePage.Document!.Id);
+                Assert.True(writePage.IsUnsavedDraft);
+                Assert.Contains("Template body text.", writePage.Document!.Sections[0].Pages[0].Blocks[0].PlainText);
+            }
+            finally
+            {
+                window.Content = null;
+                window.Close();
+            }
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [AvaloniaFact]
+    public void Document_tools_theme_preset_changes_page_background()
+    {
+        var document = TwoSectionDocument();
+        var (scene, window, router) = Show(document);
+        try
+        {
+            scene.OpenRightPane(WriteRightPaneMode.Tools);
+            window.UpdateLayout();
+            Click(router, Button(scene.RightPaneBody, "Write.Tools.Theme.Warm"));
+            window.UpdateLayout();
+            Assert.Equal("#FFFFF3E2", document.PageSetup.Background);
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+            scene.Dispose();
+        }
+    }
+
     private sealed class ParityNotesRepository : INotesRepository
     {
         private readonly List<NotesDocument> _documents = [];

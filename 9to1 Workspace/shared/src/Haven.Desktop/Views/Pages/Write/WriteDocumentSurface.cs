@@ -358,7 +358,15 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
         {
             var absolute = Absolute(page);
             context.Add(new HavenShadowCommand(absolute, new HavenShadow(new HavenSolidBrush(45, 0, 0, 0), 18, 0, 5, 0, .28), 4));
-            context.Add(new HavenFillRoundedRectCommand(absolute, new HavenSolidBrush(255, 255, 255, 255), 3, opacity));
+            // Page fill follows the section setup background (Document tools themes);
+            // unknown/transparent values fall back to paper white.
+            var pageSection = _layouts.FirstOrDefault(layout => layout.Rect.Y < page.Bottom && layout.Rect.Bottom > page.Y && layout.Rect.X < page.Right && layout.Rect.Right > page.X) is { } firstLayout
+                ? _editor.Document.Sections.FirstOrDefault(candidate => candidate.Pages.Any(pg => pg.Blocks.Any(block => block.Id == firstLayout.Block.Id)))
+                : null;
+            var fill = pageSection is not null
+                ? Colour(_editor.EffectivePageSetup(pageSection).Background, transparentFallback: true)
+                : new HavenSolidBrush(255, 255, 255, 255);
+            context.Add(new HavenFillRoundedRectCommand(absolute, fill is HavenSolidBrush { A: > 0 } solid ? solid : new HavenSolidBrush(255, 255, 255, 255), 3, opacity));
             context.Add(new HavenStrokeRoundedRectCommand(absolute, new HavenPen(new HavenSolidBrush(35, 25, 35, 45), 1), 3, opacity));
         }
         foreach (var layout in _layouts) DrawBlock(context, layout, opacity);

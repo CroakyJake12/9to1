@@ -1,3 +1,4 @@
+using System.IO;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using CakeOS.Cui.Runtime;
@@ -178,6 +179,7 @@ internal sealed class WriteBrowseAppContentSession : IBrowseNativeAppContentSess
                     nativePackageStore: _provider.GetService<IWriteNativeDocumentPackageStore>(),
                     draftJournal: _provider.GetService<IWriteDraftJournal>(),
                     spellChecker: _provider.GetService<IWriteSpellChecker>(),
+                    templatesDirectory: _provider.GetService<IAppPaths>() is { } paths ? Path.Combine(paths.DataDirectory, "Write", "Templates") : null,
                     captureOriginalOwner: page =>
                     {
                         _page = page;

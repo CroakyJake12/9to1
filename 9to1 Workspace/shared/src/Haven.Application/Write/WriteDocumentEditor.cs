@@ -535,6 +535,14 @@ public sealed partial class WriteDocumentEditor
 
     /// <summary>Sets a custom page size in points (s8.B.b.ii.7); unsupported dimensions stay editable values in the Layout pane rather than being discarded here beyond the supported clamp.</summary>
     public bool SetPageSize(double widthPoints, double heightPoints) { if (!double.IsFinite(widthPoints) || !double.IsFinite(heightPoints) || widthPoints < 72 || heightPoints < 72 || widthPoints > 5760 || heightPoints > 5760) return false; Mutate(() => { Document.PageSetup.WidthPoints = widthPoints; Document.PageSetup.HeightPoints = heightPoints; ApplyOrientation(Document.PageSetup.Orientation); }, "Changed page size"); return true; }
+    /// <summary>Sets the document page background colour (Document tools theme presets, s8.B.b.i.4); authored content is unchanged.</summary>
+    public void SetPageBackground(string? color)
+    {
+        var next = NormaliseColour(color ?? string.Empty, Document.PageSetup.Background);
+        if (Document.PageSetup.Background == next) return;
+        Mutate(() => Document.PageSetup.Background = next, "Changed page background");
+    }
+
     public void SetPageNumbers(bool value) { if (Document.PageSetup.ShowPageNumbers == value) return; Mutate(() => Document.PageSetup.ShowPageNumbers = value, "Changed page numbers"); }
     public void SetLayout(NotesLayoutMode value) { if (Document.LayoutMode == value) return; Mutate(() => Document.LayoutMode = value, "Changed document layout"); }
 

@@ -247,7 +247,7 @@ internal sealed partial class WordWriteHavenScene : IDisposable
 
     public event EventHandler? LibraryRequested; public event Action<Guid>? DocumentOpenRequested; public event Action<string, bool, string>? AiProposalRequested; public event EventHandler? AiApplyRequested; public event EventHandler? AiRejectRequested; public event EventHandler? PreviousRequested; public event EventHandler? NextRequested; public event EventHandler? NewRequested; public event EventHandler? ImportRequested; public event EventHandler? ExportRequested; public event EventHandler? SaveRequested; public event EventHandler? ImageRequested; public event EventHandler? DocumentChanged;
     /// <summary>File-menu destinations (s8.B.b.i.4): the host owns file pickers, package IO and version loads.</summary>
-    public event EventHandler? PrintRequested; public event Action<string, string?>? SaveCopyRequested; public event EventHandler? DestinationFileRequested; public event Action<string, string?>? FirstSaveRequested; public event Action<string>? RenameDocumentRequested; public event Action<string>? ClipboardTextRequested; public event Action<string>? VersionRestoreRequested; public event Action<Guid>? RecoverDraftRequested; public event Action<Guid>? DiscardDraftRequested;
+    public event EventHandler? PrintRequested; public event Action<string, string?>? SaveCopyRequested; public event EventHandler? DestinationFileRequested; public event Action<string, string?>? FirstSaveRequested; public event Action<string>? RenameDocumentRequested; public event Action<string>? ClipboardTextRequested; public event Action<string>? VersionRestoreRequested; public event Action<Guid>? RecoverDraftRequested; public event Action<string>? TemplateRequested; public event Action<Guid>? DiscardDraftRequested;
     public event Action<string>? TitleChanged { add { } remove { } }
     public Page Root { get; } public Container Chrome { get; } public Container Header { get; } public Container Ribbon { get; } public Container RibbonContent { get; } public HavenButton MoreButton { get; } public Container Scroller { get; } public Container SectionFormHost { get; } public Container RightPane { get; } public Container RightPaneBody { get; } public Container RightPaneHeader { get; } public HavenText RightPaneTitle { get; } public HavenButton RightPaneCloseButton { get; } public HavenButton PropertiesButton { get; } public Container SectionsPane { get; } public Container SectionsRows { get; } public Container DocumentScroller { get; } public Container DocumentHost { get; } public WriteDocumentSurface DocumentSurface { get; } public Container StatusBar { get; } public Container ModeSegment { get; }
     public Input TitleInput { get; } public HavenText DocumentPositionText { get; } public HavenText SaveStateText { get; } public HavenText StatusText { get; } public HavenText ZoomStatusText { get; } public HavenText PagePositionText { get; } public HavenText SectionsFooterCounts { get; }
@@ -433,6 +433,27 @@ RefreshCommands(); DocumentChanged?.Invoke(this, EventArgs.Empty); PresentationC
         create.SetValue(HavenProperties.MinHeight, HavenLength.Px(50));
         create.Invoked += (_, _) => OwnOriginalCallback(() => { NewRequested?.Invoke(this, EventArgs.Empty); });
         actions.Add(create); actions.Add(Caption("Start from scratch")); start.Add(actions);
+
+        if (_templates.Count > 0)
+        {
+            var templatesBox = new Container { Name = "Write.Library.Templates", Layout = HavenLayout.Vertical };
+            templatesBox.SetValue(HavenProperties.Background, "SurfaceRaised");
+            templatesBox.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(16)));
+            templatesBox.SetValue(HavenProperties.Padding, HavenThickness.Parse("18px"));
+            templatesBox.SetValue(HavenProperties.Gap, HavenLength.Px(8));
+            var templatesTitle = new HavenText("Templates") { Name = "Write.Library.Templates.Title", Level = TextLevel.Paragraph };
+            templatesTitle.SetValue(HavenProperties.FontWeight, 700);
+            templatesBox.Add(templatesTitle);
+            templatesBox.Add(Caption("Start a new document from a saved template. The template file itself is unchanged."));
+            foreach (var template in _templates)
+            {
+                var startFromTemplate = Btn($"Write.Library.Template.New.{template.Name}", $"New from '{template.Name}'", ButtonVariant.Primary);
+                var capturedPath = template.Path;
+                startFromTemplate.Invoked += (_, _) => OwnOriginalCallback(() => TemplateRequested?.Invoke(capturedPath));
+                templatesBox.Add(startFromTemplate);
+            }
+            start.Add(templatesBox);
+        }
 
         if (_recoverableDrafts.Count > 0)
         {
