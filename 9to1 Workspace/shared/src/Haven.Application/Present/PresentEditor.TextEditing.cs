@@ -4,13 +4,13 @@ namespace Haven.Application;
 
 public sealed partial class PresentEditor
 {
-    private string? _liveTextEditBefore;
+    private HistoryEntry? _liveTextEditBefore;
 
     public bool IsLiveTextEditActive => _liveTextEditBefore is not null;
 
     public void BeginLiveTextEdit()
     {
-        _liveTextEditBefore ??= Snapshot(Document);
+        _liveTextEditBefore ??= CaptureHistoryEntry();
     }
 
     public bool PreviewSlideTitle(Guid slideId, string? title)
@@ -43,7 +43,7 @@ public sealed partial class PresentEditor
         _liveTextEditBefore = null;
         Document.Normalize();
         var after = Snapshot(Document);
-        if (string.Equals(before, after, StringComparison.Ordinal)) return false;
+        if (string.Equals(before.Snapshot, after, StringComparison.Ordinal)) return false;
         Push(_undo, before);
         _redo.Clear();
         Document.UpdatedAt = _timeProvider.GetUtcNow();

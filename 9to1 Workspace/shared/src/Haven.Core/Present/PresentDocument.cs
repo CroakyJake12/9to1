@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -33,6 +34,9 @@ public sealed class PresentDocument
     public List<PresentLayoutDefinition> Layouts { get; set; } = [];
     public List<PresentSection> Sections { get; set; } = [];
     public List<PresentSlide> Slides { get; set; } = [];
+    /// <summary>Last eligible selected slide, restored on reopen (s8.B.c.i.9). Personal viewport state, not authored content.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? LastSelectedSlideId { get; set; }
     public PresentRecoveryState Recovery { get; set; } = new();
     public Dictionary<string, string> Metadata { get; set; } = new(StringComparer.Ordinal);
 
@@ -75,19 +79,118 @@ public sealed class PresentDocument
         }
         foreach (var layout in Layouts) layout?.Normalize();
         foreach (var section in Sections) section?.Normalize();
+        // Stable identities (s8.B.c.i.9): the first occurrence of an identity
+        // keeps it, so existing references stay attached to that item; later
+        // duplicates get a deterministic replacement, stable across reopens
+        // of the same unrepaired file instead of a fresh GUID per load.
+        DeduplicateIdentities(Layouts, layout => layout!.Id, (layout, id) => layout!.Id = id, "9to1-present-layout");
+        DeduplicateIdentities(Sections, section => section!.Id, (section, id) => section!.Id = id, "9to1-present-section");
 
         if (Slides.Count == 0) Slides.Add(PresentSlide.Create(0));
         var layoutIds = Layouts.Where(item => item is not null).Select(item => item.Id).ToHashSet();
         var sectionIds = Sections.Where(item => item is not null).Select(item => item.Id).ToHashSet();
         var fallbackLayout = Layouts.First(item => item is not null).Id;
+        var seenSlideIds = new HashSet<Guid>();
         for (var index = 0; index < Slides.Count; index++)
         {
             Slides[index] ??= PresentSlide.Create(index);
+            if (Slides[index].Id != Guid.Empty && !seenSlideIds.Add(Slides[index].Id))
+                Slides[index].Id = DeriveStableIdentity(Slides[index].Id, "9to1-present-slide", index, seenSlideIds);
             Slides[index].Normalize(index);
+            seenSlideIds.Add(Slides[index].Id);
             if (Slides[index].LayoutId is not { } layoutId || !layoutIds.Contains(layoutId))
                 Slides[index].LayoutId = fallbackLayout;
             if (Slides[index].SectionId is { } sectionId && !sectionIds.Contains(sectionId))
                 Slides[index].SectionId = null;
+        }
+
+        var seenNotesIds = new HashSet<Guid>();
+        for (var index = 0; index < Slides.Count; index++)
+        {
+            if (!seenNotesIds.Add(Slides[index].NotesId))
+            {
+                Slides[index].NotesId = DeriveStableIdentity(
+                    Slides[index].NotesId, "9to1-present-notes-duplicate", index, seenNotesIds);
+                seenNotesIds.Add(Slides[index].NotesId);
+            }
+        }
+
+        // Element identities are unique across the whole document, not only
+        // within a slide: document-wide lookups (for example shared-object
+        // replacement) must never see two elements sharing one identity.
+        var seenElementIds = new HashSet<Guid>();
+        for (var slideIndex = 0; slideIndex < Slides.Count; slideIndex++)
+        {
+            var slide = Slides[slideIndex];
+            Dictionary<Guid, Guid>? remapped = null;
+            foreach (var element in slide.Elements)
+            {
+                if (seenElementIds.Add(element.Id)) continue;
+                var replacement = DeriveStableIdentity(
+                    element.Id, "9to1-present-element-document", slideIndex, seenElementIds);
+                seenElementIds.Add(replacement);
+                (remapped ??= [])[element.Id] = replacement;
+                element.Id = replacement;
+            }
+            if (remapped is null) continue;
+            foreach (var element in slide.Elements)
+            {
+                if (element.ParentGroupId is { } parentId && remapped.TryGetValue(parentId, out var newParent))
+                    element.ParentGroupId = newParent;
+            }
+            foreach (var cue in slide.Animations)
+            {
+                if (remapped.TryGetValue(cue.TargetElementId, out var newTarget))
+                    cue.TargetElementId = newTarget;
+            }
+        }
+
+        if (LastSelectedSlideId is { } selectedSlideId
+            && Slides.All(slide => slide.Id != selectedSlideId))
+            LastSelectedSlideId = null;
+    }
+
+    private static void DeduplicateIdentities<T>(
+        IEnumerable<T?> items, Func<T?, Guid> getId, Action<T?, Guid> setId, string purpose)
+    {
+        var seen = new HashSet<Guid>();
+        var index = 0;
+        foreach (var item in items)
+        {
+            if (item is not null)
+            {
+                var id = getId(item);
+                if (id == Guid.Empty || !seen.Add(id))
+                {
+                    var replacement = DeriveStableIdentity(id, purpose, index, seen);
+                    setId(item, replacement);
+                    seen.Add(replacement);
+                }
+            }
+            index++;
+        }
+    }
+
+    /// <summary>
+    /// Deterministic replacement identity for a duplicate/empty seed. The same
+    /// corrupt input yields the same replacement on every load; collision with
+    /// an already-taken identity advances the discriminator.
+    /// </summary>
+    internal static Guid DeriveStableIdentity(Guid seed, string purpose, int discriminator, IReadOnlySet<Guid> taken)
+    {
+        Span<byte> seedBytes = stackalloc byte[16];
+        seed.TryWriteBytes(seedBytes);
+        var purposeBytes = Encoding.UTF8.GetBytes(purpose);
+        for (var attempt = discriminator; ; attempt++)
+        {
+            var buffer = new byte[seedBytes.Length + purposeBytes.Length + 4];
+            seedBytes.CopyTo(buffer);
+            purposeBytes.CopyTo(buffer.AsSpan(seedBytes.Length));
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(
+                buffer.AsSpan(seedBytes.Length + purposeBytes.Length), attempt);
+            var candidate = new Guid(SHA256.HashData(buffer).AsSpan(0, 16));
+            if (candidate != Guid.Empty && !taken.Contains(candidate))
+                return candidate;
         }
     }
 }
@@ -143,14 +246,7 @@ public sealed class PresentSlide
     {
         if (Id == Guid.Empty) Id = Guid.NewGuid();
         if (NotesId == Guid.Empty)
-        {
-            Span<byte> input = stackalloc byte[34];
-            Id.TryWriteBytes(input);
-            "9to1-present-notes"u8.CopyTo(input[16..]);
-            Span<byte> digest = stackalloc byte[32];
-            SHA256.HashData(input, digest);
-            NotesId = new Guid(digest[..16]);
-        }
+            NotesId = DeriveNotesId(Id);
         Order = order;
         Title ??= string.Empty;
         SpeakerNotes ??= string.Empty;
@@ -166,11 +262,12 @@ public sealed class PresentSlide
         for (var index = 0; index < Elements.Count; index++)
         {
             Elements[index] ??= new PresentElement();
-            if (Elements[index].Id == Guid.Empty || !elementIds.Add(Elements[index].Id))
+            if (Elements[index].Id == Guid.Empty || elementIds.Contains(Elements[index].Id))
             {
-                Elements[index].Id = Guid.NewGuid();
-                elementIds.Add(Elements[index].Id);
+                Elements[index].Id = PresentDocument.DeriveStableIdentity(
+                    Elements[index].Id, "9to1-present-element", index, elementIds);
             }
+            elementIds.Add(Elements[index].Id);
             Elements[index].Normalize(index);
         }
 
@@ -187,8 +284,28 @@ public sealed class PresentSlide
             .Where(cue => cue is not null && elementIds.Contains(cue.TargetElementId))
             .OrderBy(cue => cue.Order)
             .ToList();
-        for (var index = 0; index < Animations.Count; index++) Animations[index].Normalize(index);
+        var cueIds = new HashSet<Guid>();
+        for (var index = 0; index < Animations.Count; index++)
+        {
+            if (Animations[index].Id == Guid.Empty || cueIds.Contains(Animations[index].Id))
+            {
+                Animations[index].Id = PresentDocument.DeriveStableIdentity(
+                    Animations[index].Id, "9to1-present-animation", index, cueIds);
+            }
+            cueIds.Add(Animations[index].Id);
+            Animations[index].Normalize(index);
+        }
         _ = GetOrCreateBodyText();
+    }
+
+    internal static Guid DeriveNotesId(Guid slideId)
+    {
+        Span<byte> input = stackalloc byte[34];
+        slideId.TryWriteBytes(input);
+        "9to1-present-notes"u8.CopyTo(input[16..]);
+        Span<byte> digest = stackalloc byte[32];
+        SHA256.HashData(input, digest);
+        return new Guid(digest[..16]);
     }
 
     private static bool HasParentCycle(PresentElement element, IReadOnlyDictionary<Guid, PresentElement> groups)

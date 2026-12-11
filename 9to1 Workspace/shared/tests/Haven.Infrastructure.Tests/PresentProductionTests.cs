@@ -199,6 +199,330 @@ public sealed class PresentProductionTests : IDisposable
     }
 
     [Fact]
+    public void AddSlide_without_anchor_inserts_after_selected_slide_and_selects_it()
+    {
+        // s8.B.c.ii.2: New slide inserts after the active slide.
+        var document = PresentDocument.Create("Add order");
+        var editor = new PresentEditor(document);
+        var second = editor.AddSlide(document.Slides[0].Id);
+        var third = editor.AddSlide(second.Id);
+        Assert.True(editor.SelectSlide(second.Id));
+
+        var created = editor.AddSlide();
+
+        Assert.Equal(
+            [document.Slides[0].Id, second.Id, created.Id, third.Id],
+            document.Slides.Select(slide => slide.Id).ToArray());
+        Assert.Equal(created.Id, editor.Selection.SlideId);
+        Assert.Equal(4, document.Slides.Count);
+    }
+
+    [Fact]
+    public void Deleting_non_selected_slide_preserves_slide_and_element_selection()
+    {
+        var document = PresentDocument.Create("Delete selection");
+        var editor = new PresentEditor(document);
+        var second = editor.AddSlide(document.Slides[0].Id);
+        var third = editor.AddSlide(second.Id);
+        var chip = editor.AddShape(third.Id);
+        Assert.True(editor.SelectSlide(third.Id));
+        editor.SelectElements([chip.Id]);
+
+        Assert.True(editor.DeleteSlide(document.Slides[0].Id));
+
+        Assert.Equal([second.Id, third.Id], document.Slides.Select(slide => slide.Id).ToArray());
+        Assert.Equal(third.Id, editor.Selection.SlideId);
+        Assert.Equal([chip.Id], editor.Selection.ElementIds);
+    }
+
+    [Fact]
+    public void Deleting_selected_slide_selects_its_neighbour()
+    {
+        var document = PresentDocument.Create("Delete selected");
+        var editor = new PresentEditor(document);
+        var second = editor.AddSlide(document.Slides[0].Id);
+        var third = editor.AddSlide(second.Id);
+        Assert.True(editor.SelectSlide(second.Id));
+
+        Assert.True(editor.DeleteSlide(second.Id));
+        Assert.Equal(third.Id, editor.Selection.SlideId);
+
+        Assert.True(editor.DeleteSlide(third.Id));
+        Assert.Equal(document.Slides[0].Id, editor.Selection.SlideId);
+        Assert.Single(document.Slides);
+    }
+
+    [Fact]
+    public void Undo_add_slide_restores_previous_selection_and_redo_restores_new_slide()
+    {
+        var document = PresentDocument.Create("Undo add selection");
+        var editor = new PresentEditor(document);
+        var second = editor.AddSlide(document.Slides[0].Id);
+        var chip = editor.AddShape(second.Id);
+        Assert.True(editor.SelectSlide(second.Id));
+        editor.SelectElements([chip.Id]);
+
+        var created = editor.AddSlide(second.Id);
+        Assert.Equal(created.Id, editor.Selection.SlideId);
+
+        Assert.True(editor.Undo());
+        Assert.Equal(second.Id, editor.Selection.SlideId);
+        Assert.Equal([chip.Id], editor.Selection.ElementIds);
+        Assert.DoesNotContain(editor.Document.Slides, slide => slide.Id == created.Id);
+
+        Assert.True(editor.Redo());
+        Assert.Equal(created.Id, editor.Selection.SlideId);
+        Assert.Contains(editor.Document.Slides, slide => slide.Id == created.Id);
+    }
+
+    [Fact]
+    public void Undo_delete_slide_restores_original_identity_and_selection()
+    {
+        var document = PresentDocument.Create("Undo delete selection");
+        var editor = new PresentEditor(document);
+        var second = editor.AddSlide(document.Slides[0].Id);
+        _ = editor.AddSlide(second.Id);
+        var chip = editor.AddShape(second.Id);
+        Assert.True(editor.SelectSlide(second.Id));
+        editor.SelectElements([chip.Id]);
+
+        Assert.True(editor.DeleteSlide(second.Id));
+        Assert.NotEqual(second.Id, editor.Selection.SlideId);
+
+        Assert.True(editor.Undo());
+        Assert.Equal(second.Id, editor.Document.Slides[1].Id);
+        Assert.Equal(second.Id, editor.Selection.SlideId);
+        Assert.Equal([chip.Id], editor.Selection.ElementIds);
+    }
+
+    [Fact]
+    public void SelectSlides_and_MoveSlides_preserve_relative_order_and_selection()
+    {
+        // s8.B.c.ii.1/ii.2: multi-selection moves in existing relative order.
+        var document = PresentDocument.Create("Multi move");
+        var editor = new PresentEditor(document);
+        var b = editor.AddSlide(document.Slides[0].Id);
+        var c = editor.AddSlide(b.Id);
+        var d = editor.AddSlide(c.Id);
+        var e = editor.AddSlide(d.Id);
+        var a = document.Slides[0];
+        var chip = editor.AddShape(b.Id);
+        Assert.True(editor.SelectSlide(b.Id));
+        editor.SelectElements([chip.Id]);
+
+        Assert.True(editor.SelectSlides([b.Id, d.Id]));
+        Assert.Equal(b.Id, editor.Selection.SlideId);
+        Assert.Equal([b.Id, d.Id], editor.SelectedSlideIds);
+        Assert.Equal([chip.Id], editor.Selection.ElementIds);
+
+        Assert.True(editor.MoveSlides([d.Id, b.Id], 4));
+        Assert.Equal(
+            [a.Id, c.Id, e.Id, b.Id, d.Id],
+            document.Slides.Select(slide => slide.Id).ToArray());
+        Assert.Equal([b.Id, d.Id], editor.SelectedSlideIds);
+        Assert.Equal([chip.Id], editor.Selection.ElementIds);
+
+        Assert.True(editor.Undo());
+        Assert.Equal(
+            [a.Id, b.Id, c.Id, d.Id, e.Id],
+            editor.Document.Slides.Select(slide => slide.Id).ToArray());
+        Assert.Equal([b.Id, d.Id], editor.SelectedSlideIds);
+
+        Assert.False(editor.MoveSlides([b.Id], 1));
+        Assert.False(editor.MoveSlides([Guid.NewGuid()], 0));
+        Assert.False(editor.DeleteSlides([Guid.NewGuid()]));
+    }
+
+    [Fact]
+    public void DuplicateSlides_inserts_fresh_identity_copies_after_each_source_as_one_undo_step()
+    {
+        // s8.B.c.i.5: Edit Duplicate with slide-rail focus applies to slides.
+        var document = PresentDocument.Create("Multi duplicate");
+        var editor = new PresentEditor(document);
+        var b = editor.AddSlide(document.Slides[0].Id);
+        var c = editor.AddSlide(b.Id);
+        var d = editor.AddSlide(c.Id);
+        var a = document.Slides[0];
+        editor.SetSlideTitle(b.Id, "Beta");
+        var shape = editor.AddShape(b.Id);
+        var sourceElementIds = document.Slides.SelectMany(slide => slide.Elements)
+            .Select(element => element.Id).ToHashSet();
+
+        var newIds = editor.DuplicateSlides([d.Id, b.Id]);
+
+        Assert.Equal(2, newIds.Count);
+        var copyB = editor.Document.Slides.Single(slide => slide.Id == newIds[0]);
+        var copyD = editor.Document.Slides.Single(slide => slide.Id == newIds[1]);
+        Assert.Equal(
+            [a.Id, b.Id, copyB.Id, c.Id, d.Id, copyD.Id],
+            editor.Document.Slides.Select(slide => slide.Id).ToArray());
+        Assert.Equal("Beta copy", copyB.Title);
+        Assert.Equal([copyB.Id, copyD.Id], editor.SelectedSlideIds);
+        Assert.Equal(copyB.Id, editor.Selection.SlideId);
+        var copyElementIds = editor.Document.Slides
+            .Where(slide => newIds.Contains(slide.Id))
+            .SelectMany(slide => slide.Elements).Select(element => element.Id).ToArray();
+        Assert.Empty(sourceElementIds.Intersect(copyElementIds));
+        Assert.Contains(copyB.Elements, element => element.Kind == PresentElementKind.Shape);
+        Assert.Empty(editor.DuplicateSlides([Guid.NewGuid()]));
+
+        Assert.True(editor.Undo());
+        Assert.Equal(
+            [a.Id, b.Id, c.Id, d.Id],
+            editor.Document.Slides.Select(slide => slide.Id).ToArray());
+        Assert.Equal([shape.Id], editor.Selection.ElementIds);
+    }
+
+    [Fact]
+    public void DeleteSlides_preserves_surviving_selection_and_is_one_undo_step()
+    {
+        var document = PresentDocument.Create("Multi delete");
+        var editor = new PresentEditor(document);
+        var b = editor.AddSlide(document.Slides[0].Id);
+        var c = editor.AddSlide(b.Id);
+        var d = editor.AddSlide(c.Id);
+        var a = document.Slides[0];
+        var chip = editor.AddShape(c.Id);
+        Assert.True(editor.SelectSlide(c.Id));
+        editor.SelectElements([chip.Id]);
+        Assert.True(editor.SelectSlides([c.Id, d.Id]));
+
+        Assert.True(editor.DeleteSlides([a.Id, b.Id]));
+        Assert.Equal([c.Id, d.Id], document.Slides.Select(slide => slide.Id).ToArray());
+        Assert.Equal(c.Id, editor.Selection.SlideId);
+        Assert.Equal([chip.Id], editor.Selection.ElementIds);
+
+        Assert.True(editor.Undo());
+        Assert.Equal(
+            [a.Id, b.Id, c.Id, d.Id],
+            editor.Document.Slides.Select(slide => slide.Id).ToArray());
+        Assert.Equal([c.Id, d.Id], editor.SelectedSlideIds);
+        Assert.Equal([chip.Id], editor.Selection.ElementIds);
+
+        Assert.True(editor.Redo());
+        Assert.True(editor.DeleteSlides([c.Id]));
+        Assert.Equal(d.Id, editor.Selection.SlideId);
+        Assert.Empty(editor.Selection.ElementIds);
+
+        Assert.True(editor.DeleteSlides([d.Id]));
+        Assert.Single(editor.Document.Slides);
+        Assert.Equal(editor.Document.Slides[0].Id, editor.Selection.SlideId);
+        Assert.NotEqual(a.Id, editor.Document.Slides[0].Id);
+    }
+
+    [Fact]
+    public async Task Repository_round_trip_restores_last_selected_slide_and_stable_identities()
+    {
+        // s8.B.c.i.9: saving includes the last eligible slide; reopening an
+        // editor for the loaded document restores it by stable identity.
+        var repository = new PresentRepository(_paths);
+        var document = PresentDocument.Create("Reopen selection");
+        var editor = new PresentEditor(document);
+        var second = editor.AddSlide(document.Slides[0].Id);
+        var third = editor.AddSlide(second.Id);
+        var chip = editor.AddShape(third.Id);
+        Assert.True(editor.SelectSlide(third.Id));
+        editor.SelectElements([chip.Id]);
+        var slideIds = document.Slides.Select(slide => slide.Id).ToArray();
+        var elementIds = document.Slides.SelectMany(slide => slide.Elements).Select(element => element.Id).ToArray();
+
+        _ = await repository.SaveAsync(editor.Document, "Create", CancellationToken.None);
+        var loaded = (await repository.LoadAsync(document.Id, CancellationToken.None))!;
+
+        Assert.Equal(third.Id, loaded.LastSelectedSlideId);
+        Assert.Equal(slideIds, loaded.Slides.Select(slide => slide.Id).ToArray());
+        Assert.Equal(
+            elementIds,
+            loaded.Slides.SelectMany(slide => slide.Elements).Select(element => element.Id).ToArray());
+        var reopenedEditor = new PresentEditor(loaded);
+        Assert.Equal(third.Id, reopenedEditor.Selection.SlideId);
+
+        loaded.LastSelectedSlideId = Guid.NewGuid();
+        loaded.Normalize();
+        Assert.Null(loaded.LastSelectedSlideId);
+        Assert.Equal(loaded.Slides[0].Id, new PresentEditor(loaded).Selection.SlideId);
+    }
+
+    [Fact]
+    public void Normalize_remints_only_duplicate_identities_across_the_document()
+    {
+        var document = PresentDocument.Create("Duplicate identities");
+        var first = document.Slides[0];
+        var firstElement = first.Elements[0];
+        var second = PresentSlide.Create(1);
+        document.Slides.Add(second);
+        second.Id = first.Id;
+        second.NotesId = first.NotesId;
+        var sharedElement = second.Elements[0];
+        sharedElement.Id = firstElement.Id;
+        var cue = new PresentAnimationCue { TargetElementId = sharedElement.Id };
+        second.Animations.Add(cue);
+        var duplicateLayout = PresentLayoutDefinition.CreateBlank();
+        duplicateLayout.Id = document.Layouts[0].Id;
+        document.Layouts.Add(duplicateLayout);
+        var duplicateSection = new PresentSection { Id = Guid.NewGuid() };
+        document.Sections.Add(duplicateSection);
+        document.Sections.Add(new PresentSection { Id = duplicateSection.Id });
+        var firstSlideId = first.Id;
+        var firstNotesId = first.NotesId;
+        var firstElementId = firstElement.Id;
+        var firstLayoutId = document.Layouts[0].Id;
+        var firstSectionId = duplicateSection.Id;
+
+        document.Normalize();
+
+        Assert.Equal(firstSlideId, document.Slides[0].Id);
+        Assert.NotEqual(firstSlideId, document.Slides[1].Id);
+        Assert.Equal(firstNotesId, document.Slides[0].NotesId);
+        Assert.NotEqual(firstNotesId, document.Slides[1].NotesId);
+        Assert.Equal(firstElementId, document.Slides[0].Elements[0].Id);
+        Assert.NotEqual(firstElementId, document.Slides[1].Elements[0].Id);
+        Assert.Equal(document.Slides[1].Elements[0].Id, document.Slides[1].Animations[0].TargetElementId);
+        Assert.Equal(firstLayoutId, document.Layouts[0].Id);
+        Assert.NotEqual(firstLayoutId, document.Layouts[^1].Id);
+        Assert.Equal(firstSectionId, document.Sections[0].Id);
+        Assert.NotEqual(firstSectionId, document.Sections[1].Id);
+        Assert.Equal(2, document.Slides.Select(slide => slide.Id).Distinct().Count());
+        Assert.Equal(2, document.Slides.Select(slide => slide.NotesId).Distinct().Count());
+        Assert.Equal(2, document.Slides.SelectMany(slide => slide.Elements).Select(element => element.Id).Distinct().Count());
+    }
+
+    [Fact]
+    public void Duplicating_slide_remaps_element_group_and_animation_identities()
+    {
+        var document = PresentDocument.Create("Duplicate remap");
+        var source = document.Slides[0];
+        var editor = new PresentEditor(document);
+        var shape = editor.AddShape(source.Id, "rect");
+        var text = editor.AddText(source.Id, "Caption");
+        editor.SelectElements([shape.Id, text.Id]);
+        var groupId = editor.GroupSelection();
+        Assert.NotNull(groupId);
+        var group = source.Elements.Single(element => element.Id == groupId);
+        var cue = new PresentAnimationCue { TargetElementId = shape.Id };
+        source.Animations.Add(cue);
+        var sourceElementIds = source.Elements.Select(element => element.Id).ToHashSet();
+        var sourceCueId = cue.Id;
+
+        var duplicate = editor.DuplicateSlide(source.Id);
+
+        Assert.Equal(source.Id, document.Slides[0].Id);
+        Assert.Equal(duplicate.Id, document.Slides[1].Id);
+        Assert.NotEqual(source.NotesId, duplicate.NotesId);
+        Assert.Equal(source.Elements.Count, duplicate.Elements.Count);
+        Assert.Empty(sourceElementIds.Intersect(duplicate.Elements.Select(element => element.Id)));
+        var duplicateGroup = Assert.Single(duplicate.Elements, element => element.Kind == PresentElementKind.Group);
+        Assert.Equal(
+            duplicateGroup.Id,
+            duplicate.Elements.Single(element => element.Text == "Caption").ParentGroupId);
+        var duplicateCue = Assert.Single(duplicate.Animations);
+        Assert.NotEqual(sourceCueId, duplicateCue.Id);
+        Assert.Contains(duplicate.Elements, element => element.Id == duplicateCue.TargetElementId);
+        Assert.DoesNotContain(sourceElementIds, id => id == duplicateCue.TargetElementId);
+        Assert.Contains(duplicate.Elements, element => element.Text == "Caption");
+    }
+
+    [Fact]
     public async Task Legacy_slide_without_notes_id_has_stable_identity_across_reopens()
     {
         var repository = new PresentRepository(_paths);
@@ -264,6 +588,16 @@ public sealed class PresentProductionTests : IDisposable
             Kind = PresentElementKind.Image, Order = 2,
             AlternativeText = "Results photograph", AssetId = "asset-1"
         });
+        // Slide.Title is navigation metadata and is not synthesised into an
+        // export title (fc82fabad); the visible title is the authored
+        // title-role object, which PPTX export preserves (253b77367).
+        // This assertion previously relied on the removed synthetic title
+        // and failed at base 4d6c0aa9c before lane-06 changes.
+        first.Elements.Add(new PresentElement
+        {
+            Kind = PresentElementKind.Text, Role = PresentElementRoles.Title, Order = 3,
+            Text = "Opening & evidence"
+        });
         var second = PresentSlide.Create(1);
         second.Title = "Conclusion";
         second.GetOrCreateBodyText().Text = "Finish clearly";
@@ -296,8 +630,8 @@ public sealed class PresentProductionTests : IDisposable
         Assert.Contains("Opening & evidence", text, StringComparison.Ordinal);
         Assert.Contains("First line", text, StringComparison.Ordinal);
         Assert.Contains("Second line", text, StringComparison.Ordinal);
-        Assert.Contains("[Interactive Haven content — open in Haven to use] Interactive chart", text, StringComparison.Ordinal);
-        Assert.Contains("[Image preserved in Haven] Results photograph", text, StringComparison.Ordinal);
+        Assert.Contains("[Interactive 9to1 content — open in 9to1 to use] Interactive chart", text, StringComparison.Ordinal);
+        Assert.Contains("[Image preserved in 9to1] Results photograph", text, StringComparison.Ordinal);
 
         foreach (var entry in archive.Entries.Where(x => x.FullName.EndsWith(".xml", StringComparison.Ordinal)
             || x.FullName.EndsWith(".rels", StringComparison.Ordinal)))
