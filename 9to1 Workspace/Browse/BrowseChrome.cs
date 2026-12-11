@@ -983,7 +983,10 @@ public sealed partial class BrowseChrome : IAsyncDisposable
                 try { await ReleaseContentAsync(tab, preservePendingHosts: true).ConfigureAwait(false); }
                 catch (Exception cleanup)
                 {
-                    tab.Status += " Resource cleanup also failed: " + FirstLine(cleanup);
+                    var startLine = FirstLine(failure);
+                    var cleanupLine = FirstLine(cleanup);
+                    if (cleanupLine != startLine)
+                        tab.Status += " Resource cleanup also failed: " + cleanupLine;
                 }
                 RetainAppSource(SaveTabsAsync(CancellationToken.None));
             }
