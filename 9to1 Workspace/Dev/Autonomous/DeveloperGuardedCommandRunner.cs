@@ -20,12 +20,19 @@ public sealed class DeveloperGuardedCommandRunner
 {
     private readonly TimeSpan _sdkLockWaitTimeout;
 
-    public DeveloperGuardedCommandRunner() : this(TimeSpan.FromSeconds(120)) { }
+    // The serial SDK lock is shared by every lane on this machine (Ember
+    // Games/Build lanes use flock -w 1200 externally). Under multi-lane
+    // contention a 120s wait starves native verification: workers repeatedly
+    // timed out at 120s and blocked otherwise-complete tasks (observed
+    // 2026-12-11 with 11 concurrent lanes). Wait up to 600s by default and
+    // allow at most 1200s, matching the external flock convention; the wait
+    // remains cancellation-responsive and no build starts without the lock.
+    public DeveloperGuardedCommandRunner() : this(TimeSpan.FromSeconds(600)) { }
 
     public DeveloperGuardedCommandRunner(TimeSpan sdkLockWaitTimeout)
     {
-        if (sdkLockWaitTimeout <= TimeSpan.Zero || sdkLockWaitTimeout > TimeSpan.FromSeconds(120))
-            throw new ArgumentOutOfRangeException(nameof(sdkLockWaitTimeout), "SDK lock wait must be positive and no longer than 120 seconds.");
+        if (sdkLockWaitTimeout <= TimeSpan.Zero || sdkLockWaitTimeout > TimeSpan.FromSeconds(1200))
+            throw new ArgumentOutOfRangeException(nameof(sdkLockWaitTimeout), "SDK lock wait must be positive and no longer than 1200 seconds.");
         _sdkLockWaitTimeout = sdkLockWaitTimeout;
     }
 
@@ -49,7 +56,8 @@ public sealed class DeveloperGuardedCommandRunner
         string sourceDiffSha256,
         DeveloperAutonomousMissionOptions options,
         Action<string>? onOutputLine = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool rejectEmptyDiff = false)
     {
         var sw = Stopwatch.StartNew();
         var cleanBuild = DeveloperAutonomousWorkspaceTools.NormalizeAndValidateRelativePath(worktreeRoot, buildProjectRelative);
@@ -69,6 +77,33 @@ public sealed class DeveloperGuardedCommandRunner
 
         if (!string.IsNullOrWhiteSpace(testFilter) && !Regex.IsMatch(testFilter, @"^[A-Za-z0-9_.\-=~|&()! ]{1,240}$"))
             throw new ArgumentException("Test filter contains unsupported characters.", nameof(testFilter));
+
+        // Fail closed on an empty diff. A verification receipt for an unchanged tree
+        // would certify a no-op as a tested patch, so refuse before touching the SDK lock.
+        const string EmptyDiffSha256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+        if (rejectEmptyDiff &&
+            (string.IsNullOrWhiteSpace(sourceDiffSha256) ||
+             string.Equals(sourceDiffSha256.Trim(), EmptyDiffSha256, StringComparison.OrdinalIgnoreCase)))
+        {
+            sw.Stop();
+            var guardOutput = "[SOURCE GUARD] Refusing to verify: the worktree diff is empty (no model-authored change).";
+            return new DeveloperBuildVerificationReport(
+                BuildSucceeded: false,
+                TestsSucceeded: false,
+                BuildExitCode: 125,
+                TestExitCode: -1,
+                TestsPassed: 0,
+                TestsFailed: 0,
+                TestsSkipped: 0,
+                BuildProject: cleanBuild,
+                TestProject: cleanTest,
+                TestFilter: testFilter,
+                CombinedOutput: guardOutput,
+                Diagnostics: [new DeveloperParsedDiagnostic("(source-guard)", 1, 1, "error", "EMPTY_DIFF", "Refusing to verify an empty worktree diff.")],
+                VerifiedAt: DateTimeOffset.UtcNow,
+                SourceDiffSha256: sourceDiffSha256,
+                DurationSeconds: Math.Round(sw.Elapsed.TotalSeconds, 2));
+        }
 
         var combined = new StringBuilder();
         var testOutput = new StringBuilder();

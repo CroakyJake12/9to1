@@ -216,7 +216,9 @@ public sealed partial class DeveloperAutonomousMissionEngine
                 task.CurrentRevision ?? task.BaseRevision, cancellationToken).ConfigureAwait(false);
             var integrationHead = await DeveloperAutonomousWorkspaceTools.RunGitAsync(saved.RepositoryRoot,
                 ["rev-parse", "--verify", "refs/heads/" + saved.IntegrationBranch + "^{commit}"], 30, cancellationToken).ConfigureAwait(false);
-            if (integrationHead != saved.CurrentRevision)
+            var expectedIntegrationHead = await DeveloperAutonomousWorkspaceTools.RunGitAsync(saved.RepositoryRoot,
+                ["rev-parse", "--verify", saved.CurrentRevision + "^{commit}"], 30, cancellationToken).ConfigureAwait(false);
+            if (integrationHead != expectedIntegrationHead)
                 throw new InvalidOperationException("The integration branch changed after the reviewed failure.");
             var diff = await DeveloperAutonomousWorkspaceTools.CaptureDiffAsync(worktree, cancellationToken).ConfigureAwait(false);
             if (diff.DiffSha256 != pins.ExpectedDiffSha256)
