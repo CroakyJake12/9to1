@@ -20,14 +20,20 @@ public sealed partial class SettingsHavenPage
 {
     private IUpdateService? _updates;
     private DirectUpdateOptions? _updateOptions;
+    private GitHubRollingOptions? _githubUpdateOptions;
+    private CancellationTokenSource? _downloadCts;
     private bool _loadingUpdates;
 
     private void InitializeUpdates()
     {
         _updates = App.Services?.GetService<IUpdateService>();
         _updateOptions = App.Services?.GetService<DirectUpdateOptions>();
+        _githubUpdateOptions = App.Services?.GetService<GitHubRollingOptions>();
 
         _route.UpdatesCheckNowButton.Invoked += async (_, _) => await RunManualUpdateCheckAsync();
+        _route.UpdatesDownloadButton.Invoked += async (_, _) => await RunUpdateDownloadAsync();
+        _route.UpdatesApplyRestartButton.Invoked += async (_, _) => await RunApplyRestartAsync();
+        _route.UpdatesCancelButton.Invoked += (_, _) => _downloadCts?.Cancel();
         _route.UpdatesChannelSelect.SelectionChanged += async (_, _) => await SaveUpdatePreferencesAsync();
         _route.UpdatesBackgroundChecksToggle.CheckedChanged += async (_, _) => await SaveUpdatePreferencesAsync();
 
@@ -36,12 +42,90 @@ public sealed partial class SettingsHavenPage
             _route.UpdatesInstallSourceText.Content = "Installation source: unavailable";
             _route.UpdatesLatestStateText.Content = "Update services are unavailable in this build.";
             _route.UpdatesCheckNowButton.SetValue(HavenProperties.Enabled, false);
+            _route.UpdatesDownloadButton.SetValue(HavenProperties.Enabled, false);
+            _route.UpdatesApplyRestartButton.SetValue(HavenProperties.Enabled, false);
+            _route.UpdatesCancelButton.SetValue(HavenProperties.Enabled, false);
             _route.UpdatesChannelSelect.SetValue(HavenProperties.Enabled, false);
             return;
         }
 
         _updates.StatusChanged += OnUpdateStatusChanged;
+        if (_updates is UpdateOrchestrator orchestrator)
+        {
+            orchestrator.RollingRestartRequested += OnRollingRestartRequested;
+        }
         _ = RefreshUpdatesAsync();
+    }
+
+    private void OnRollingRestartRequested()
+    {
+        if (_disposed) return;
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (_disposed) return;
+            _route.SetStatus("Restarting to apply the update. The separate updater finishes the swap after 9to1 exits cleanly.");
+            // Clean shutdown only: the updater additionally waits for this process to exit,
+            // and refuses to swap if it does not (timeout), leaving the current version untouched.
+            if (Avalonia.Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IControlledApplicationLifetime lifetime)
+            {
+                lifetime.Shutdown();
+            }
+        });
+    }
+
+    private async Task RunUpdateDownloadAsync()
+    {
+        if (_disposed || _updates is null) return;
+        _downloadCts?.Cancel();
+        _downloadCts?.Dispose();
+        _downloadCts = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        var progress = new InlineProgress<int>(percent =>
+        {
+            if (_disposed) return;
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                if (!_disposed) _route.UpdatesStatusText.Content = $"Downloading update… {percent}%";
+            });
+        });
+        try
+        {
+            await _updates.DownloadUpdateAsync(progress, _downloadCts.Token);
+            await RefreshUpdatesAsync();
+            if (!_disposed) _route.SetStatus("Update downloaded and verified. Choose “Restart to apply update” when ready — save open work first.");
+        }
+        catch (OperationCanceledException) when (_downloadCts?.IsCancellationRequested == true && !_lifetime.IsCancellationRequested)
+        {
+            if (!_disposed) _route.UpdatesStatusText.Content = "Download cancelled. No partial package was kept; you can retry.";
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            if (!_disposed) _route.UpdatesStatusText.Content = $"Update download failed: {ex.Message} Use “Retry download” to try again.";
+        }
+    }
+
+    private async Task RunApplyRestartAsync()
+    {
+        if (_disposed || _updates is null) return;
+        try
+        {
+            await _updates.ApplyStagedUpdateAsync(_lifetime.Token);
+            await RefreshUpdatesAsync();
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            if (!_disposed) _route.UpdatesStatusText.Content = $"Could not start the update: {ex.Message} Nothing was changed.";
+        }
+    }
+
+    private sealed class InlineProgress<T>(Action<T> report) : IProgress<T>
+    {
+        public void Report(T value) => report(value);
     }
 
     private void OnUpdateStatusChanged(UpdateStatusReport report)
@@ -62,7 +146,7 @@ public sealed partial class SettingsHavenPage
         {
             var preferences = await _updates.GetPreferencesAsync(_lifetime.Token);
             if (_disposed) return;
-            _route.UpdatesChannelSelect.SelectedIndex = Math.Clamp((int)preferences.PreferredChannel, 0, 2);
+            _route.UpdatesChannelSelect.SelectedIndex = Math.Clamp((int)preferences.PreferredChannel, 0, 3);
             _route.UpdatesBackgroundChecksToggle.IsChecked = preferences.BackgroundChecksEnabled;
 
             var report = await _updates.GetStatusAsync(_lifetime.Token);
@@ -117,6 +201,7 @@ public sealed partial class SettingsHavenPage
         {
             1 => UpdateChannel.Preview,
             2 => UpdateChannel.Development,
+            3 => UpdateChannel.RollingPreview,
             _ => UpdateChannel.Stable
         };
         var preferences = new UpdatePreferences(_route.UpdatesBackgroundChecksToggle.IsChecked, channel);
@@ -144,6 +229,7 @@ public sealed partial class SettingsHavenPage
     /// </summary>
     private bool IsDirectFeedConfigured()
     {
+        if (_githubUpdateOptions?.IsConfigured == true) return true;
         if (_updateOptions is null) return false;
         return !string.Equals(_updateOptions.StableUrl, DirectUpdateOptions.PlaceholderChannelTemplate, StringComparison.OrdinalIgnoreCase)
                && !string.Equals(_updateOptions.PreviewUrl, DirectUpdateOptions.PlaceholderChannelTemplate, StringComparison.OrdinalIgnoreCase)
@@ -152,9 +238,14 @@ public sealed partial class SettingsHavenPage
 
     private void DetachUpdates()
     {
+        _downloadCts?.Cancel();
         if (_updates is not null)
         {
             _updates.StatusChanged -= OnUpdateStatusChanged;
+            if (_updates is UpdateOrchestrator orchestrator)
+            {
+                orchestrator.RollingRestartRequested -= OnRollingRestartRequested;
+            }
         }
     }
 }

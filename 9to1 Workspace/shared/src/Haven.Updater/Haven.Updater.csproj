@@ -1,0 +1,20 @@
+<!--
+  FILE DOCUMENTATION
+  Where: src/Haven.Updater/Haven.Updater.csproj in the Desktop composition layer.
+  What: Declares the separate rolling-updater executable. It ships inside every rolling zip under tools/ so it can apply the NEXT update after the app exits; it is never the running app's own binary.
+  Why: Swapping a running installation from inside the app is unsafe; a small detached process owns wait-for-exit, atomic pointer flip, probe and rollback.
+-->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>Haven.Updater</AssemblyName>
+    <RootNamespace>Haven.Updater</RootNamespace>
+    <Platforms>x64</Platforms>
+    <Platform>x64</Platform>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Haven.Core\Haven.Core.csproj" />
+    <ProjectReference Include="..\Haven.Application\Haven.Application.csproj" />
+    <ProjectReference Include="..\Haven.Infrastructure\Haven.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>

@@ -30,6 +30,9 @@ internal static class Program
     [STAThread]
     public static void Main(string[] args)
     {
+        // Rolling-updater probe: print build identity and exit before any GUI/bootstrap work,
+        // so the separate Haven.Updater can verify a swapped build actually runs (or roll back).
+        if (Haven.Infrastructure.RollingUpdateProbe.TryRun(args, Console.Out)) return;
 #if !ANDROID
         if (Services.LinuxHomeRootServiceUnitArtifactCommand.IsInvocation(args))
         {
