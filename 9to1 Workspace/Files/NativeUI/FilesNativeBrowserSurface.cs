@@ -222,6 +222,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
                 Key.F5 => "9to1.Files.Refresh",
                 Key.Delete when _items.IsKeyboardFocusWithin => "9to1.Files.Delete",
                 Key.X when (args.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta) && _items.IsKeyboardFocusWithin => "9to1.Files.ChooseMove",
+                Key.D when (args.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta) && _items.IsKeyboardFocusWithin => "9to1.Files.Duplicate",
                 Key.V when (args.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta) && _items.IsKeyboardFocusWithin => "9to1.Files.Move",
                 Key.Left when args.KeyModifiers == KeyModifiers.Alt => "9to1.Files.Back",
                 Key.Right when args.KeyModifiers == KeyModifiers.Alt => "9to1.Files.Forward",
