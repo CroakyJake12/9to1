@@ -39,6 +39,19 @@ public sealed record WriteDocumentSaveResult(
     bool IsFirstCanonicalSave);
 
 /// <summary>
+/// Persisted reading position (Specification V8 s8.B.b.i.2, s8.B.b.ii.4):
+/// the caret block/offset and the selection anchor when a range is active.
+/// Stored in document metadata so reopening a saved document restores the
+/// previous view and reading anchor; a block that no longer exists falls
+/// back to the start of the first text block.
+/// </summary>
+public sealed record WriteReadingAnchor(
+    Guid BlockId,
+    int Offset,
+    Guid? SelectionAnchorBlockId = null,
+    int? SelectionAnchorOffset = null);
+
+/// <summary>
 /// Owns the save lifecycle of one Write document: untitled local draft,
 /// recoverable journal, canonical first save, and later saves to the
 /// established destination (Specification V8 s8.B.b.i.2, s8.B.b.i.4,
@@ -49,6 +62,7 @@ public sealed record WriteDocumentSaveResult(
 /// </summary>
 public sealed class WriteDocumentSession
 {
+    public const string ReadingAnchorMetadataKey = "write.reading-anchor.v1";
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     private readonly IWriteNativeDocumentPackageStore? _packageStore;
@@ -140,6 +154,63 @@ public sealed class WriteDocumentSession
         return true;
     }
 
+    /// <summary>
+    /// Captures the current caret/anchor into persisted document metadata.
+    /// Session custody, not a content edit: no undo entry and no dirty flag.
+    /// Canonical saves capture automatically so a reopened file restores it.
+    /// </summary>
+    public WriteReadingAnchor CaptureReadingAnchor()
+    {
+        var caret = Editor.DocumentCaret;
+        var anchor = Editor.DocumentAnchor;
+        var record = new WriteReadingAnchor(
+            caret.BlockId, caret.Offset,
+            anchor is { } value ? value.BlockId : null,
+            anchor is { } offset ? offset.Offset : null);
+        Document.Metadata ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        Document.Metadata[ReadingAnchorMetadataKey] = JsonSerializer.Serialize(record, JsonOptions);
+        return record;
+    }
+
+    /// <summary>The stored reading anchor, when one was captured before save.</summary>
+    public WriteReadingAnchor? StoredReadingAnchor
+    {
+        get
+        {
+            if (Document.Metadata is null
+                || !Document.Metadata.TryGetValue(ReadingAnchorMetadataKey, out var json)
+                || string.IsNullOrWhiteSpace(json)) return null;
+            try { return JsonSerializer.Deserialize<WriteReadingAnchor>(json, JsonOptions); }
+            catch (JsonException) { return null; }
+        }
+    }
+
+    /// <summary>
+    /// Restores the stored caret/range when its blocks survive. Returns false
+    /// (leaving the editor's initial caret) when nothing was stored or the
+    /// anchored block no longer exists. A stale selection anchor degrades to
+    /// a plain caret at the surviving caret block.
+    /// </summary>
+    public bool RestoreReadingAnchor()
+    {
+        var stored = StoredReadingAnchor;
+        if (stored is null || stored.BlockId == Guid.Empty) return false;
+        var textBlocks = Editor.TextBlocks();
+        if (!textBlocks.Any(block => block.Id == stored.BlockId)) return false;
+        if (stored.SelectionAnchorBlockId is { } anchorBlockId && anchorBlockId != stored.BlockId
+            && stored.SelectionAnchorOffset is { } anchorOffset
+            && textBlocks.Any(block => block.Id == anchorBlockId))
+        {
+            Editor.SetDocumentCaret(anchorBlockId, anchorOffset);
+            Editor.SetDocumentCaret(stored.BlockId, stored.Offset, extendSelection: true);
+        }
+        else
+        {
+            Editor.SetDocumentCaret(stored.BlockId, stored.Offset);
+        }
+        return true;
+    }
+
     /// <summary>Loads the journal copy for a document, when one is retained.</summary>
     public async Task<NotesDocument?> LoadJournalAsync(Guid documentId, CancellationToken cancellationToken = default) =>
         _journal is null ? null : await _journal.LoadAsync(documentId, cancellationToken).ConfigureAwait(false);
@@ -174,6 +245,7 @@ public sealed class WriteDocumentSession
         }
 
         var wasFirst = !_hasCanonicalSave;
+        CaptureReadingAnchor();
         var result = await _packageStore.SaveAsync(Document, effective, cancellationToken).ConfigureAwait(false);
         if (!result.IsSuccess || result.Value is null)
         {

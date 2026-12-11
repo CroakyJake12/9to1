@@ -94,6 +94,31 @@ public sealed partial class NotesDocumentValidator : INotesDocumentValidator
             }
         }
 
+        var sectionById = document.Sections
+            .GroupBy(section => section.Id)
+            .ToDictionary(group => group.Key, group => group.First());
+        foreach (var section in document.Sections)
+        {
+            if (section.ParentId is not { } parentId) continue;
+            if (parentId == section.Id || !sectionById.ContainsKey(parentId))
+            {
+                Error($"sections[{section.Id}].parentId", "A section parent must be another section in this document.");
+                continue;
+            }
+            var chain = new HashSet<Guid> { section.Id };
+            var current = section;
+            while (current.ParentId is { } ancestorId)
+            {
+                if (!chain.Add(ancestorId))
+                {
+                    Error($"sections[{section.Id}].parentId", "Section parenting must not form a cycle.");
+                    break;
+                }
+                if (!sectionById.TryGetValue(ancestorId, out var ancestor)) break;
+                current = ancestor;
+            }
+        }
+
         foreach (var citation in document.Citations)
         {
             AddId(citation.Id, $"citations[{citation.Key}].id");

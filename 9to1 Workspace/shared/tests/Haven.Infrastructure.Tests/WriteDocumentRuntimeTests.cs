@@ -319,6 +319,62 @@ public sealed class WriteDocumentRuntimeTests
         Assert.True(File.Exists(path));
     }
 
+    [Fact]
+    public void Validator_rejects_section_parent_cycles_and_dangling_parents()
+    {
+        var validator = new NotesDocumentValidator();
+        var document = NotesDocument.Create("Nested");
+        Assert.True(validator.Validate(document).IsValid);
+        var root = document.Sections[0];
+        var child = new NotesSection { Title = "Child", ParentId = root.Id };
+        document.Sections.Add(child);
+        Assert.True(validator.Validate(document).IsValid);
+
+        root.ParentId = child.Id;
+        Assert.False(validator.Validate(document).IsValid);
+
+        root.ParentId = Guid.NewGuid();
+        Assert.False(validator.Validate(document).IsValid);
+    }
+
+    [Fact]
+    public async Task Reading_anchor_is_captured_on_save_and_restored_on_reopen()
+    {
+        using var directory = new TemporaryDirectory();
+        Directory.CreateDirectory(directory.Sub("docs"));
+        var store = new WriteNativeDocumentPackageStore();
+        var session = WriteDocumentSession.CreateDraft(store, null);
+        var page = session.Document.Sections[0].Pages[0];
+        var first = page.Blocks[0];
+        first.PlainText = "Alpha";
+        first.Runs = [new NotesTextRun { Text = "Alpha" }];
+        var second = NotesBlock.CreateParagraph();
+        second.PlainText = "Beta";
+        second.Runs = [new NotesTextRun { Text = "Beta" }];
+        page.Blocks.Add(second);
+        first.Order = 0;
+        second.Order = 1;
+        Assert.True(session.Editor.SetView(WriteDocumentView.Book));
+        session.Editor.SetDocumentCaret(first.Id, 2);
+        session.Editor.SetDocumentCaret(second.Id, 3, extendSelection: true);
+        var caret = session.Editor.DocumentCaret;
+
+        var path = Path.Combine(directory.Sub("docs"), "anchor.9to1w");
+        Assert.Equal(WriteSaveOutcome.Saved, (await session.SaveAsync(path)).Outcome);
+
+        var opened = await store.OpenAsync(path);
+        Assert.True(opened.IsSuccess, opened.Error?.Message);
+        var reopened = WriteDocumentSession.Attach(opened.Value!, path, store, null);
+        Assert.Equal(WriteDocumentView.Book, reopened.Editor.View);
+        Assert.True(reopened.RestoreReadingAnchor());
+        Assert.Equal(caret, reopened.Editor.DocumentCaret);
+        Assert.True(reopened.Editor.HasDocumentSelection);
+        Assert.Equal("pha\nBet", reopened.Editor.SelectedDocumentText);
+
+        var orphan = WriteDocumentSession.Attach(NotesDocument.Create("No anchor"), path, store, null);
+        Assert.False(orphan.RestoreReadingAnchor());
+    }
+
     private static List<Guid> DocumentOrder(WriteDocumentEditor editor) =>
         editor.AuthoredSections.Select(section => section.Id).ToList();
 
