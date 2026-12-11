@@ -112,6 +112,12 @@ internal static class BoardsWorkspaceRegression
         Check((await reopened.ListAsync()).Any(summary => summary.Id == beforeSaveAs), "Save as preserves the former board under its own identity");
         var autosaved = await reopened.AutosaveAsync();
         Check(autosaved.Succeeded && !reopened.IsDirty, "Autosave on a clean board is a no-op success");
+        var templated = await reopened.CreateFromTemplateAsync("lesson");
+        Check(templated.Succeeded && reopened.GetDocumentSnapshot()!.Title == "Lesson notes", "Template creates a real titled board");
+        Check(reopened.GetDocumentSnapshot()!.Sections.Single(section => section.Title == "Lesson").Pages.Select(page => page.Title).SequenceEqual(["Overview", "Content", "Questions"]),
+            "Lesson template creates its pages through the owner");
+        Check(reopened.GetDocumentSnapshot()!.Sections.SelectMany(section => section.Pages).SelectMany(page => page.Blocks)
+            .Any(block => block.PlainText.Contains("Key ideas", StringComparison.Ordinal)), "Template pages carry their starter paragraphs");
         await reopened.CloseAsync(); await reopened.DisposeAsync();
 
         var emptyScope = NotesDocument.Create();

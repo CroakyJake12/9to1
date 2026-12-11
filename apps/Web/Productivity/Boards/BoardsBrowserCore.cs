@@ -134,6 +134,80 @@ public sealed partial class BoardsBrowserCore : ICuiWritableBindingContext, ICui
             Attach(snapshot, false); IsDirty = true; throw;
         }
     }, token);
+    /// <summary>s8.B.a.i.2 templates: creates a real board pre-populated through
+    /// the same owner section/page/block operations as manual authoring.</summary>
+    public async Task<HomeCoreOperationResult<Guid>> CreateFromTemplateAsync(string templateId, CancellationToken token = default)
+    {
+        var (title, sections) = templateId switch
+        {
+            "lesson" => ("Lesson notes", new[]
+            {
+                ("Lesson", new[]
+                {
+                    ("Overview", new[] { "What will be learned in this lesson?" }),
+                    ("Content", new[] { "Key ideas and examples." }),
+                    ("Questions", new[] { "Check understanding here." })
+                })
+            }),
+            "project" => ("Project plan", new[]
+            {
+                ("Plan", new[]
+                {
+                    ("Goals", new[] { "Describe the outcome." }),
+                    ("Timeline", new[] { "Milestones and dates." }),
+                    ("Tasks", new[] { "Next actions." })
+                })
+            }),
+            "meeting" => ("Meeting notes", new[]
+            {
+                ("Meeting", new[]
+                {
+                    ("Agenda", new[] { "Topics to cover." }),
+                    ("Notes", new[] { "Discussion notes." }),
+                    ("Decisions", new[] { "Decisions and owners." })
+                })
+            }),
+            _ => ((string?)null, Array.Empty<(string, (string, string[])[])>())
+        };
+        if (title is null) return Failure<Guid>("InvalidArgument", "Choose a known board template.");
+        var created = await CreateAsync(title, token);
+        if (!created.Succeeded) return created;
+        foreach (var (sectionTitle, pages) in sections)
+        {
+            var section = await AddSectionAsync(sectionTitle, token);
+            if (!section.Succeeded) return Failure<Guid>(section.Code, section.Message);
+            var firstPage = true;
+            foreach (var (pageTitle, paragraphs) in pages)
+            {
+                // AddSection auto-creates one "New page"; the template's first
+                // page reuses it (renamed) instead of leaving a stray page.
+                Guid pageId;
+                if (firstPage)
+                {
+                    firstPage = false;
+                    var initial = GetDocumentSnapshot()!.Sections
+                        .Single(candidate => candidate.Id == section.Value).Pages[0];
+                    var renamed = await RenamePageAsync(initial.Id, pageTitle, token);
+                    if (!renamed.Succeeded) return Failure<Guid>(renamed.Code, renamed.Message);
+                    pageId = initial.Id;
+                }
+                else
+                {
+                    var page = await AddPageAsync(section.Value, pageTitle, token);
+                    if (!page.Succeeded) return Failure<Guid>(page.Code, page.Message);
+                    pageId = page.Value;
+                }
+                foreach (var text in paragraphs)
+                {
+                    var added = await AddParagraphAsync(pageId, text, token);
+                    if (!added.Succeeded) return Failure<Guid>(added.Code, added.Message);
+                }
+            }
+        }
+        var saved = await SaveAsync(token);
+        return saved.Succeeded ? created : Failure<Guid>(saved.Code, saved.Message);
+    }
+
     public Task<HomeCoreOperationResult<Guid>> AddSectionAsync(string? title = null, CancellationToken token = default) =>
         Edit((owner, document) => owner.AddSection(document, title).Id, token);
     public Task<HomeCoreOperationResult<Guid>> AddPageAsync(Guid sectionId, string? title = null, CancellationToken token = default) =>
@@ -329,6 +403,7 @@ public sealed partial class BoardsBrowserCore : ICuiWritableBindingContext, ICui
         (!IsHistoryPreview || IsHistoryPreviewAction(command)) && (command switch
         {
             "Create" or "Open" or "Refresh" => true, "Save" => _document is not null && !IsReadOnly,
+            "CreateLessonTemplate" or "CreateProjectTemplate" or "CreateMeetingTemplate" => true,
             "SaveAsCopy" => _document is not null && !IsHistoryPreview,
             "SaveAs" => _document is not null && !IsHistoryPreview,
             "Close" => _document is not null, "Inspect" => _pending is not null,
@@ -350,6 +425,9 @@ public sealed partial class BoardsBrowserCore : ICuiWritableBindingContext, ICui
         switch (command)
         {
             case "Create": await CreateAsync(token: cancellationToken); break;
+            case "CreateLessonTemplate": await CreateFromTemplateAsync("lesson", cancellationToken); Notify(); break;
+            case "CreateProjectTemplate": await CreateFromTemplateAsync("project", cancellationToken); Notify(); break;
+            case "CreateMeetingTemplate": await CreateFromTemplateAsync("meeting", cancellationToken); Notify(); break;
             case "Open" when parameter is BoardsNotebookRow row && _notebooks.Any(item => item.Id == row.Summary.Id):
                 if ((await OpenAsync(row.Summary.Id, token: cancellationToken)).Succeeded) { _showPicker = false; Notify(); } break;
             case "Save": await SaveAsync(cancellationToken); break;

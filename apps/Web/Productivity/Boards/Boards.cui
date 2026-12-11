@@ -305,6 +305,12 @@
                         <Text Text="Create a board" />
                       </Container>
                     </Button>
+                    <Text text="Templates" font-size="18" font-weight="SemiBold" margin="0,20,0,0" />
+                    <Container Type="Wrap" CellGap="8">
+                      <Button content="Lesson notes" action="CreateLessonTemplate" accessible-name="Create a board from the Lesson notes template" padding="14,8" />
+                      <Button content="Project plan" action="CreateProjectTemplate" accessible-name="Create a board from the Project plan template" padding="14,8" />
+                      <Button content="Meeting notes" action="CreateMeetingTemplate" accessible-name="Create a board from the Meeting notes template" padding="14,8" />
+                    </Container>
                     <Text text="Recent boards" font-size="18" font-weight="SemiBold" margin="0,20,0,0" />
                     <If condition="{Binding NoBoards}">
                       <Text text="Your boards will appear here as you create them." text-wrapping="Wrap" foreground="{Resource CuiTextSoftBrush}" />
