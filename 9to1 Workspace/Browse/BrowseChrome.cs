@@ -1041,8 +1041,18 @@ public sealed partial class BrowseChrome : IAsyncDisposable
             : StandardProfileDirectoryFor(tab.ProfileId);
         var profile = Path.Combine(profileRoot, "engines", engine.ToString().ToLowerInvariant());
         Directory.CreateDirectory(profile);
-        var actual = _engineFactory.CreateAsync(
-            new BrowseEngineTabRequest(tab.Id, tab.Privacy, profile, address, engine), cancellationToken);
+        Task<IBrowseEngineTab> actual;
+        try
+        {
+            actual = _engineFactory.CreateAsync(
+                new BrowseEngineTabRequest(tab.Id, tab.Privacy, profile, address, engine), cancellationToken);
+        }
+        catch (Exception syncFailure)
+        {
+            // A factory that throws synchronously must still produce the exact retained
+            // source task, so startup settlement and retirement observe the same failure.
+            actual = Task.FromException<IBrowseEngineTab>(syncFailure);
+        }
         if (startup is not null) startup.Factory = actual;
         RetainContentSource(actual);
         return await actual.ConfigureAwait(false);
