@@ -69,6 +69,7 @@ public class OrganisationStoreTests
             Assert.Equal("0", byType[FilesOrganisation.StashType].Setting("position"));
             Assert.Equal("Column 1", byType[FilesOrganisation.MatrixType].Setting("columns"));
             Assert.Equal("Pop-up", byType[FilesOrganisation.SheetType].Setting("openingPolicy"));
+            Assert.Equal("Stage 1", byType[FilesOrganisation.PipelineType].SectionNameForItem(Guid.NewGuid().ToString("D")));
             Assert.All(loaded, org => Assert.Equal(org, byType[org.Type]));
             Assert.Throws<ArgumentOutOfRangeException>(() =>
                 FilesOrganisation.CreateOrganisation("Folder", "Plain", folderId));

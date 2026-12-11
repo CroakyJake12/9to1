@@ -98,7 +98,8 @@ public sealed record FilesOrganisation(
     public string SectionNameForItem(string itemId) =>
         Entries.FirstOrDefault(entry => entry.ItemId == itemId) is { } entry
             ? Sections.FirstOrDefault(section => section.Id == entry.SectionId)?.Name ?? UnsectionedSectionName
-            : UnsectionedSectionName;
+            // No appearance entry yet: the item sits in the first section/stage/row.
+            : Sections.OrderBy(section => section.Order).FirstOrDefault()?.Name ?? UnsectionedSectionName;
 }
 
 public sealed class FilesOrganisationState
