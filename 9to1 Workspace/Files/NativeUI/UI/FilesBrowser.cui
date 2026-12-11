@@ -88,7 +88,7 @@
               <Button id="files-move" content="Paste (move)" action="9to1.Files.Move" accessible-name="Review pasting the original cut item into this folder in Home" Interactive="{Binding CanMove}" />
               <Button id="files-cancel-move" content="Clear cut" action="9to1.Files.CancelMove" accessible-name="Clear the Files cut item" Interactive="{Binding CanCancelMove}" />
             </Button>
-            <Input id="files-displayed-sort" Type="Select" Width="132" AccessibleName="Sort names on this displayed page" ToolTip="Sort names on this displayed page" />
+            <Input id="files-displayed-sort" Type="Select" Width="154" AccessibleName="Sort names on this displayed page" ToolTip="Sort names on this displayed page" />
             <Button id="files-view-list" CornerRadius="8" Chromeless="True" Content="List" Action="9to1.Files.View.List" Interactive="{Binding CanChangeView}" Selected="{Binding ListView}" AccessibleName="Show the same folder as a list" />
             <Button id="files-view-grid" CornerRadius="8" Chromeless="True" Content="Grid" Action="9to1.Files.View.Grid" Interactive="{Binding CanChangeView}" Selected="{Binding GridView}" AccessibleName="Show the same folder as a grid" />
             <Button id="files-toggle-details" CornerRadius="8" Chromeless="True" Content="{Binding DetailsToggleLabel}" Action="9to1.Files.Details.Toggle" Interactive="{Binding CanToggleDetails}" />
