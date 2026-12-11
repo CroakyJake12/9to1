@@ -343,15 +343,20 @@ public sealed partial class DeveloperProjectWorkbenchPage
                         {
                             _autonomousDulcheStatus = status;
                             var available = status.Models.Where(m => m.IsAvailableForInference).ToArray();
+                            // Mirror the engine's SelectModelsFromStatus: a loaded model
+                            // (e.g. Thunder/Basalt already resident) wins over an
+                            // unloaded flash card; no model ID is filtered out here.
                             if (string.IsNullOrWhiteSpace(_missionWorkerModel) && available.Length > 0)
                             {
-                                var worker = available.OrderByDescending(m => m.Id.Contains("flash", StringComparison.OrdinalIgnoreCase) ? 1 : 0)
+                                var worker = available.OrderByDescending(m => m.IsLoaded)
+                                    .ThenByDescending(m => m.Id.Contains("flash", StringComparison.OrdinalIgnoreCase) ? 1 : 0)
                                     .ThenByDescending(m => m.ContextLength).First();
                                 _missionWorkerModel = worker.Id;
                             }
                             if (string.IsNullOrWhiteSpace(_missionSupervisorModel) && available.Length > 0)
                             {
-                                var sup = available.FirstOrDefault(m => m.Id != _missionWorkerModel) ?? available[0];
+                                var sup = available.OrderByDescending(m => m.IsLoaded)
+                                    .FirstOrDefault(m => m.Id != _missionWorkerModel) ?? available[0];
                                 _missionSupervisorModel = sup.Id;
                             }
                             _status = $"Connected to Dulche: {available.Length} available model(s), {available.Count(m => m.IsLoaded)} loaded; {status.Resources.HostAvailableMiB} MiB RAM available. Eligible models start when the mission requests inference.";

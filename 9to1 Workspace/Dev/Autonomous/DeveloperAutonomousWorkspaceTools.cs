@@ -167,8 +167,13 @@ public sealed class DeveloperAutonomousWorkspaceTools
             throw new InvalidOperationException("Existing worktree belongs to a different Git repository.");
 
         var head = await ResolveHeadRevisionAsync(worktreePath, cancellationToken).ConfigureAwait(false);
-        if (!StringComparer.Ordinal.Equals(head, expectedHead))
-            throw new InvalidOperationException($"Existing worktree HEAD {head} does not match requested base {expectedHead}; existing work is preserved.");
+        // A mission may pin a shortened revision; resolve it to the exact commit
+        // object before the exact HEAD comparison so retained worktrees created
+        // from short-form bases remain valid recovery/rework targets.
+        var resolvedExpected = await RunGitAsync(worktreePath,
+            ["rev-parse", "--verify", expectedHead + "^{commit}"], 30, cancellationToken).ConfigureAwait(false);
+        if (!StringComparer.Ordinal.Equals(head, resolvedExpected))
+            throw new InvalidOperationException($"Existing worktree HEAD {head} does not match requested base {expectedHead} (resolved {resolvedExpected}); existing work is preserved.");
     }
 
     private static async Task DisableSparseCheckoutForNewChildAsync(

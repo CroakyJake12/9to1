@@ -257,6 +257,45 @@ public sealed class DeveloperAutonomousMissionEngineTests
     }
 
     [Fact]
+    public async Task Guarded_command_runner_refuses_to_verify_an_empty_diff()
+    {
+        var root = Directory.CreateTempSubdirectory("9to1-emptydiff-");
+        try
+        {
+            var repoDir = Path.Combine(root.FullName, "repo");
+            await CreateSampleGitRepoAsync(repoDir);
+            var runner = new DeveloperGuardedCommandRunner();
+            var options = new DeveloperAutonomousMissionOptions
+            {
+                RepositoryRoot = repoDir,
+                SdkLockPath = Path.Combine(root.FullName, "sdk.lock"),
+                MemoryFloorMiB = 256,
+                DiskFloorGiB = 1,
+                CommandTimeoutSeconds = 180
+            };
+            const string emptyDiff = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+            var result = await runner.VerifyAsync(
+                worktreeRoot: repoDir,
+                buildProjectRelative: "src/MiniCalc.csproj",
+                testProjectRelative: null,
+                testFilter: null,
+                sourceDiffSha256: emptyDiff,
+                options: options,
+                rejectEmptyDiff: true);
+
+            Assert.False(result.BuildSucceeded);
+            Assert.False(result.TestsSucceeded);
+            Assert.Equal(125, result.BuildExitCode);
+            Assert.Contains("SOURCE GUARD", result.CombinedOutput, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains(result.Diagnostics, d => d.Code == "EMPTY_DIFF");
+        }
+        finally
+        {
+            try { root.Delete(true); } catch { }
+        }
+    }
+
+    [Fact]
     public async Task InitializeOrResumeAsync_resumes_latest_persisted_mission_for_repository()
     {
         var root = Directory.CreateTempSubdirectory("9to1-auto-resume-");
