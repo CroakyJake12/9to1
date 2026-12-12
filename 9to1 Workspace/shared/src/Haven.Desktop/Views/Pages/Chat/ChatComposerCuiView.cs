@@ -456,6 +456,13 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
 
     public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
     {
+        if (command == "composer.submit")
+        {
+            var reqInfo = parameter is CuiInputSubmitRequest r
+                ? $"owns={_ownsSubmitSender?.Invoke(r.Sender)} foundIsSender={ReferenceEquals(r.Sender, FindComposerTextBox())} senderId={Avalonia.Automation.AutomationProperties.GetAutomationId(r.Sender)} foundId={(FindComposerTextBox() is { } fb ? Avalonia.Automation.AutomationProperties.GetAutomationId(fb) : "null")} key={r.Key} mods={r.Modifiers} canSubmit={_source.CanSubmit} src={_source.GetType().Name}"
+                : $"param={parameter?.GetType().Name ?? "null"}";
+            System.Console.Error.WriteLine($"[QA-TRACE-SUBMIT] {reqInfo}");
+        }
         if (IsBlockedBySafetyLock(command) || command == "composer.add" && !_source.HasAdd)
             return ValueTask.FromException(new InvalidOperationException("This conversation action is no longer available. The draft was retained."));
         switch (command)
