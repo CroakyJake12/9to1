@@ -312,8 +312,11 @@ public sealed class CuiThemeRolePresentationTests
                 Assert.Equal(new Thickness(0), primary.BorderThickness);
                 Assert.Equal(Assert.IsAssignableFrom<ISolidColorBrush>(Resource(ordinary, "CuiSelectionBrush")).Color,
                     Assert.IsAssignableFrom<ISolidColorBrush>(ordinary.Background).Color);
-                Assert.Equal(Assert.IsAssignableFrom<ISolidColorBrush>(Resource(ordinary, "CuiTextSoftBrush")).Color,
+                Assert.Equal(Assert.IsAssignableFrom<ISolidColorBrush>(Resource(ordinary, "CuiSelectionForegroundBrush")).Color,
                     Assert.IsAssignableFrom<ISolidColorBrush>(ordinary.Foreground).Color);
+                Assert.True(CuiContrast.Ratio(
+                    Assert.IsAssignableFrom<ISolidColorBrush>(ordinary.Foreground).Color,
+                    Assert.IsAssignableFrom<ISolidColorBrush>(ordinary.Background).Color) >= 4.5);
                 CuiPropertyPresentation.SetSelected(primary, false);
                 Assert.Equal(0, Assert.IsAssignableFrom<ISolidColorBrush>(primary.Background).Color.A);
                 Assert.Equal(Assert.IsAssignableFrom<ISolidColorBrush>(Resource(primary, "CuiTextSoftBrush")).Color,

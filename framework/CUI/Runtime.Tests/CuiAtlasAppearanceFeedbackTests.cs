@@ -33,20 +33,21 @@ public sealed class CuiAtlasAppearanceFeedbackTests
     }
 
     [Fact]
-    public void Atlas_gallery_has_seven_choices_without_retiring_saved_materials()
+    public void Atlas_gallery_has_nine_choices_without_retiring_saved_materials()
     {
-        Assert.Equal(new[] { "Professional", "Glow", "Playful", "Frosted Glass", "Bubble", "Retro", "Comic" },
+        // Specification V8 s2.C.a.ii.1 lists all nine built-ins in this order.
+        Assert.Equal(new[] { "Professional", "Glow", "Playful", "Frosted Glass", "Bubble", "Metallic", "Retro", "Western", "Comic" },
             CuiThemeCatalog.Visible.Select(theme => theme.DisplayName));
         Assert.Equal(CuiTheme.Metallic, CuiThemeCatalog.Parse("Metallic"));
         Assert.Equal(CuiTheme.Western, CuiThemeCatalog.Parse("Western"));
         var dark = CuiSurfacePaletteCatalog.For("Home", CuiAppearance.Dark, CuiTheme.Professional);
-        Assert.Equal(Color.Parse("#17181B"), dark.TideBase);
-        Assert.Equal(Color.Parse("#212329"), dark.Panel);
-        Assert.Equal(Color.Parse("#2B2E35"), dark.Panel2);
+        Assert.Equal(Color.Parse("#151619"), dark.TideBase);
+        Assert.Equal(Color.Parse("#202125"), dark.Panel);
+        Assert.Equal(Color.Parse("#2A2C32"), dark.Panel2);
         var light = CuiSurfacePaletteCatalog.For("Home", CuiAppearance.Bright, CuiTheme.Professional);
-        Assert.Equal(Color.Parse("#F3F4F7"), light.TideBase);
+        Assert.Equal(Color.Parse("#F2F3F5"), light.TideBase);
         Assert.Equal(Colors.White, light.Panel);
-        Assert.Equal(Color.Parse("#E7E9EE"), light.Panel2);
+        Assert.Equal(Color.Parse("#E7E9EF"), light.Panel2);
     }
 
     [Theory]

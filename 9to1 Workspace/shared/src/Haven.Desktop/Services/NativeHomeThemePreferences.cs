@@ -575,9 +575,10 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
             try { savedThemes = CuiCustomThemeContract.DeserializeLibrary(library); }
             catch (ArgumentException) { }
         var requestedName = value?.ThemeName;
+        // Every built-in (Specification V8 s2.C.a.ii.1) uses the checkmark
+        // selected state; custom themes and high-contrast mode keep the border.
         var modernGallery = !Current.Accessibility.HighContrast &&
-            !savedThemes.Any(theme => string.Equals(theme.Name, requestedName, StringComparison.OrdinalIgnoreCase)) &&
-            CuiThemeCatalog.Parse(requestedName) is CuiTheme.Professional or CuiTheme.Glow or CuiTheme.Playful or CuiTheme.FrostedGlass or CuiTheme.Bubble;
+            !savedThemes.Any(theme => string.Equals(theme.Name, requestedName, StringComparison.OrdinalIgnoreCase));
         var comicKey = CuiThemeCatalog.ComicSelectionKey(savedThemes.Select(theme => theme.Name));
         var comicSelected = CuiThemeCatalog.FindBuiltIn(requestedName)?.Theme == CuiTheme.Cinematic &&
             !savedThemes.Any(theme => string.Equals(theme.Name, requestedName, StringComparison.OrdinalIgnoreCase));

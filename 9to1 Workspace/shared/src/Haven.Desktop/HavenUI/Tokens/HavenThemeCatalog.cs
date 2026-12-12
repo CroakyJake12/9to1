@@ -28,35 +28,29 @@ internal sealed record HavenThemeExpression(
 }
 
 /// <summary>
-/// Catalogue of the five canonical themes. Glow is deliberately the identity
-/// transform: when the user has not personalised Haven, every value below
-/// reproduces the pre-theme appearance exactly.
+/// Compatibility facade over the canonical <see cref="CuiThemeCatalog"/>.
+/// Only the five themes that predate the canonical nine have a legacy
+/// <see cref="HavenUiTheme"/> identity; their geometry, descriptions and
+/// motion are projected from the canonical definitions (single authority).
+/// Glow remains this facade's fallback/identity transform so legacy callers
+/// (which map canonical-only themes to Glow) keep their existing behaviour.
 /// </summary>
 internal static class HavenThemeCatalog
 {
     internal static IReadOnlyList<HavenThemeExpression> All { get; } =
-    [
-        new(
-            HavenUiTheme.Glow, "Glow",
-            "The default 9to1 look: tidal gradients, soft glow accents.",
-            1.0, 1.0, 1.0, 1.0, 1.0, 1.0),
-        new(
-            HavenUiTheme.Bubble, "Bubble",
-            "Soft glassy surfaces, atmospheric tint and gentle bloom.",
-            1.35, 1.3, 1.25, 1.15, 1.35, 0.8),
-        new(
-            HavenUiTheme.Retro, "Retro",
-            "Engineered technical surfaces with fast edge illumination.",
-            0.45, 0.55, 0.6, 0.7, 0.75, 1.25),
-        new(
-            HavenUiTheme.Playful, "Playful",
-            "Tactile tonal shapes with springy, friendly feedback.",
-            1.5, 1.35, 1.3, 0.9, 0.9, 1.1),
-        new(
-            HavenUiTheme.Cinematic, CuiThemeCatalog.ComicName,
-            "Ink panels, cyan and plum highlights, and bold yellow action plates.",
-            .55, .68, .58, .65, 1.6, 1.25)
-    ];
+        CuiThemeCatalog.All
+            .Where(expression => Enum.IsDefined<HavenUiTheme>((HavenUiTheme)(int)expression.Theme))
+            .Select(expression => new HavenThemeExpression(
+                (HavenUiTheme)(int)expression.Theme,
+                expression.DisplayName,
+                expression.Description,
+                expression.ControlRadiusScale,
+                expression.CardRadiusScale,
+                expression.PopupRadiusScale,
+                expression.MotionDurationScale,
+                expression.ShadowOpacityScale,
+                expression.BorderIntensity))
+            .ToArray();
 
     /// <summary>
     /// Resolves a theme expression; unknown values fall back to Glow so a
@@ -70,11 +64,20 @@ internal static class HavenThemeCatalog
         return All[0];
     }
 
-    /// <summary>Parses a persisted theme name safely, falling back to Glow.</summary>
-    internal static HavenUiTheme Parse(string? value) =>
-        CuiThemeCatalog.FindBuiltIn(value)?.Theme == CuiTheme.Cinematic
-            ? HavenUiTheme.Cinematic
-            : Enum.TryParse<HavenUiTheme>(value, ignoreCase: true, out var parsed) ? parsed : HavenUiTheme.Glow;
+    /// <summary>
+    /// Parses a persisted theme name through the canonical catalog, falling
+    /// back to Glow. Canonical-only themes (Professional, Frosted Glass,
+    /// Metallic, Western) have no legacy identity and also resolve to Glow,
+    /// matching <c>UserPreferencesService.LegacyThemeFor</c>.
+    /// </summary>
+    internal static HavenUiTheme Parse(string? value) => CuiThemeCatalog.Parse(value) switch
+    {
+        CuiTheme.Bubble => HavenUiTheme.Bubble,
+        CuiTheme.Retro => HavenUiTheme.Retro,
+        CuiTheme.Playful => HavenUiTheme.Playful,
+        CuiTheme.Cinematic => HavenUiTheme.Cinematic,
+        _ => HavenUiTheme.Glow
+    };
 
     /// <summary>Returns the canonical persisted name for a theme.</summary>
     internal static string Name(HavenUiTheme theme) =>
