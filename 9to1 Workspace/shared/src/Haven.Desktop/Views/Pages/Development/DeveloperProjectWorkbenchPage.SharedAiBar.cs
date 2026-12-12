@@ -7,6 +7,7 @@ using Avalonia.Threading;
 using CakeOS.Cui;
 using CakeOS.Cui.Language;
 using CakeOS.Cui.Runtime;
+using Haven.Application;
 using Haven.Desktop.Services;
 using NineToOne.Cui.AI;
 
@@ -176,6 +177,28 @@ public sealed partial class DeveloperProjectWorkbenchPage
                 },
                 Sensitivity: AppAiDataSensitivity.UserContent,
                 CapturedAt: DateTimeOffset.UtcNow);
+        }
+    }
+
+    /// <summary>Typed current Build target for the shared AI bar: exact project/root identity and
+    /// revision, captured by the trusted host (never model arguments). Used by
+    /// <see cref="Haven.Application.DeveloperAppAiContext"/>.</summary>
+    internal DeveloperAiTarget CaptureSharedAiTarget()
+    {
+        lock (_gate)
+        {
+            var reference = _project.Reference;
+            var file = CurrentSourceTab()?.Path;
+            return new DeveloperAiTarget(
+                WorkspaceId: reference.WorkspaceId,
+                WorkspaceRevision: reference.WorkspaceRevision,
+                ProjectId: reference.ProjectId,
+                ProjectRevision: reference.ProjectRevision,
+                RootId: reference.RootId,
+                RepositoryBindingId: reference.RepositoryBindingId,
+                CurrentSourcePath: file,
+                CurrentSourceRevision: null,
+                HostAllowsWrites: true);
         }
     }
 

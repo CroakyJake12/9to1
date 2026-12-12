@@ -182,8 +182,12 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
         if (factory is null) return;
         try
         {
+            var authorization = Haven.Desktop.App.Services?.GetService<ResourceAuthorizationService>();
+            if (authorization is null) return;
             var state = factory.Create(
-                new DeveloperAppAiContext(page.CaptureSharedAiContext),
+                new Haven.Application.DeveloperAppAiContext(
+                    _ => ValueTask.FromResult<Haven.Application.DeveloperAiTarget?>(page.CaptureSharedAiTarget()),
+                    authorization),
                 new DeveloperAppAiActions(
                     page.ExecuteSharedAiOpenFileAsync,
                     page.SharedAiInspectJson,
