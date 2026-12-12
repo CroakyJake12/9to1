@@ -239,19 +239,30 @@
             </If>
             <If Condition="!{Binding spaces.isTasksSpace}">
               <Container Type="Vertical Stack" CellGap="0">
-                <Container id="space-recent-chats-divider" Type="Vertical Stack" Height="1" Margin="8 13" Background="{Resource CuiLineBrush}" />
                 <Container id="space-recent-chats-heading-row" Type="Vertical Stack" Padding="10 9 10 9">
                   <Text id="space-recent-chats-heading" text="{Binding spaces.conversationHistoryHeading}" font-size="12" font-weight="750" foreground="{Resource CuiTextSoftBrush}" />
-
-
+                  <If Condition="{Binding spaces.canSearchConversations}">
+                    <Container id="space-history-search" Type="Vertical Stack" CellGap="6" accessible-name="Find saved chats in this Space">
+                      <Input id="space-history-query" Type="Text" Value="{Binding spaces.conversationQuery, mode=TwoWay}" placeholdertext="Find chat titles in this Space" accessible-name="Find saved chat titles in this Space" />
+                      <Container Type="Horizontal Stack" CellGap="6">
+                        <Button id="space-history-search-button" action="SearchConversationTitles" content="Search" accessible-name="Search saved chat titles in this Space" />
+                        <Button id="space-history-clear-button" action="ClearConversationSearch" content="Clear" accessible-name="Clear chat search and show recent chats" />
+                      </Container>
+                    </Container>
+                  </If>
+                  <Text id="space-history-notice" text="{Binding spaces.conversationHistoryNotice}" font-size="12" foreground="{Resource CuiTextSoftBrush}" accessible-name="Chat history search status" />
                 </Container>
+                <Container id="space-recent-chats-divider" Type="Vertical Stack" Height="1" Margin="8 13" Background="{Resource CuiLineBrush}" />
                 <Button id="space-history-active-clear" action="ClearConversationSearch" content="Clear title search" accessible-name="Clear chat search and show recent chats" IsVisible="{Binding spaces.conversationQueryActive}" MinHeight="44" Padding="10" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="14" />
                 <Repeat id="space-conversations" Source="{Binding spaces.conversations}" As="conversation" Key="{Binding conversation.id}">
                   <Container id="space-conversation-row" role="listitem" accessible-name="{Binding conversation.title}" Type="Vertical Stack" CellGap="0">
                     <Button id="open-space-conversation" HorizontalContentAlignment="Stretch" action="OpenConversation" accessible-name="{Binding conversation.openLabel}" Tooltip="{Binding conversation.tooltip}" Selected="{Binding conversation.isCurrent}" AccentRole="Primary" MinHeight="{Binding spaces.navRowHeight}" Height="{Binding spaces.navRowHeight}" Padding="10 9" Foreground="{Resource CuiTextSoftBrush}" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="14">
                       <Container Type="Grid" ColumnSizes="16 1fr" CellGap="10">
                         <Image Source="icon:space-chat" Width="16" Height="16" VerticalAlignment="Center" />
-                        <Text Column="1" id="space-conversation-title" Text="{Binding conversation.title}" FontSize="14" FontRole="{Binding conversation.navigationRole}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                        <Container Column="1" Type="Vertical Stack" CellGap="2">
+                          <Text id="space-conversation-title" Text="{Binding conversation.title}" FontSize="14" FontRole="{Binding conversation.navigationRole}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                          <Text id="space-conversation-updated" Text="{Binding conversation.updatedLabel}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+                        </Container>
                       </Container>
                     </Button>
                   </Container>

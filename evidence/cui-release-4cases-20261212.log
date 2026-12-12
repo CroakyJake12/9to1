@@ -39,4 +39,4 @@
 Test run for /home/jacob/Documents/GitHub/9to1-worktrees/beam-release-cui-controls-20261212/framework/CUI/Runtime.Tests/bin/Release/net10.0/CakeOS.Cui.Runtime.Tests.dll (.NETCoreApp,Version=v10.0)
 A total of 1 test files matched the specified pattern.
 
-Passed!  - Failed:     0, Passed:     4, Skipped:     0, Total:     4, Duration: 450 ms - CakeOS.Cui.Runtime.Tests.dll (net10.0)
+Passed!  - Failed:     0, Passed:     4, Skipped:     0, Total:     4, Duration: 490 ms - CakeOS.Cui.Runtime.Tests.dll (net10.0)
