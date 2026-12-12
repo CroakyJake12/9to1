@@ -2204,6 +2204,16 @@ internal sealed partial class GamesWorkspacePage
         if (_sceneTreePopup is null) return;
         if (floating) _sceneTreePopup.Show(_treeSide, _hierarchyWidth);
         else _sceneTreePopup.Dismiss();
+        if (floating && _sceneTreePopup.OpenFailed)
+        {
+            // The native popup surface refused to open over the embedded
+            // child. The popup restored the authored host to its dock cell;
+            // present docked instead of leaving the hierarchy column empty
+            // for a panel nobody can see.
+            floating = false;
+            _bindings.Set("Games.SceneTreeFloating", false);
+            Label("status", "The floating Scene Tree could not open over the game viewport; it stays docked beside it instead.");
+        }
         if (floating == _treeFloating) return;
         _treeFloating = floating;
         LayoutAuthoring(IsNarrowLayout);

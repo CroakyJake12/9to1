@@ -58,7 +58,7 @@ internal sealed class GamesSceneTreePopup : IDisposable
     private double _dragStartX, _dragStartY;
     private double _width = 240;
     private readonly List<Visual> _visibilityLineage = [];
-    private bool _requested, _open, _dismissing, _disposed, _visibilityUpdatePending, _anchorDeparted;
+    private bool _requested, _open, _dismissing, _disposed, _visibilityUpdatePending, _anchorDeparted, _openFailed;
 
     /// <summary>The authored hierarchy host this presentation moves. It is the same instance
     /// the docked layout shows, so selection, search and rows are shared, not duplicated.</summary>
@@ -126,11 +126,18 @@ internal sealed class GamesSceneTreePopup : IDisposable
     /// <summary>Where the floating tree currently sits against the viewport.</summary>
     public string Side { get; private set; } = "left";
 
+    /// <summary>True once the native popup surface refused to open (for example
+    /// over the embedded engine child). The host has been restored to its dock
+    /// cell and Show stays a no-op until the anchor re-attaches, so the page
+    /// can fall back to the docked presentation instead of stranding the
+    /// authored tree inside a popup frame nobody can see.</summary>
+    public bool OpenFailed => _openFailed;
+
     /// <summary>Show the authored Scene Tree over the live viewport, at the resolved side and
     /// size. Repeated calls reposition the SAME host without re-parenting it.</summary>
     public void Show(string side, double width)
     {
-        if (_disposed) return;
+        if (_disposed || _openFailed) return;
         Side = string.Equals(side, "right", StringComparison.Ordinal) ? "right" : "left";
         _width = Math.Clamp(width, 210, 420);
         _requested = true;
@@ -172,6 +179,9 @@ internal sealed class GamesSceneTreePopup : IDisposable
 
     private void OnAnchorAttached(object? sender, VisualTreeAttachmentEventArgs e)
     {
+        // A fresh attachment is a new presentation context: a popup surface
+        // that refused over the previous host/child arrangement may open now.
+        _openFailed = false;
         ObserveVisibilityLineage();
         ScheduleVisibilityReconciliation();
     }
@@ -195,7 +205,7 @@ internal sealed class GamesSceneTreePopup : IDisposable
             if (_disposed) return;
             if (_anchorDeparted || !AnchorCanShow) DismissCore(restoreFocus: false);
             _anchorDeparted = false;
-            if (_requested && !_open && AnchorCanShow) Open(focus: false);
+            if (!_openFailed && _requested && !_open && AnchorCanShow) Open(focus: false);
         }, DispatcherPriority.Send);
     }
 
@@ -213,7 +223,7 @@ internal sealed class GamesSceneTreePopup : IDisposable
             return;
         }
         _anchor.LayoutUpdated -= OnAnchorLayoutUpdated;
-        _popup.Open();
+        TryOpenPopup();
     }
 
     private void OnAnchorLayoutUpdated(object? sender, EventArgs e)
@@ -225,7 +235,21 @@ internal sealed class GamesSceneTreePopup : IDisposable
         }
         if (TopLevel.GetTopLevel(_anchor) is null) return;
         _anchor.LayoutUpdated -= OnAnchorLayoutUpdated;
-        _popup.Open();
+        TryOpenPopup();
+    }
+
+    /// <summary>Open the native popup surface, latching failure instead of
+    /// stranding the authored host inside the popup frame: a refused open
+    /// (native child airspace can refuse it) restores the host to its dock
+    /// cell and reports OpenFailed so the page falls back to docked.</summary>
+    private void TryOpenPopup()
+    {
+        try { _popup.Open(); }
+        catch (Exception)
+        {
+            _openFailed = true;
+            DismissCore(restoreFocus: false);
+        }
     }
 
     /// <summary>Close the floating tree and restore the SAME authored host to its grid cell.
