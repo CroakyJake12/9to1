@@ -420,6 +420,85 @@ public sealed class DeveloperLoopDetectionTests
         Assert.NotEqual(page1, page2);
     }
 
+    [Fact]
+    public void IsTransientVerification_and_IsSdkLaneDeferral_distinguish_sdk_waits_from_hard_failures()
+    {
+        static DeveloperBuildVerificationReport Report(int buildExit, string output) => new(
+            BuildSucceeded: false, TestsSucceeded: false, BuildExitCode: buildExit, TestExitCode: -1,
+            TestsPassed: 0, TestsFailed: 0, TestsSkipped: 0, BuildProject: "src/App.csproj",
+            TestProject: "tests/App.Tests.csproj", TestFilter: null, CombinedOutput: output,
+            Diagnostics: [], VerifiedAt: DateTimeOffset.UtcNow, SourceDiffSha256: "abc", DurationSeconds: 1.0);
+
+        var sdkWait = Report(124, "[SDK SCHEDULER] Deferred: insufficient measured memory headroom");
+        var memGuard = Report(124, "[MEM GUARD] Refused launch");
+        var hardFail = Report(1, "error CS1002: ; expected");
+
+        Assert.True(DeveloperLoopDetector.IsTransientVerification(sdkWait));
+        Assert.True(DeveloperLoopDetector.IsSdkLaneDeferral(sdkWait));
+        Assert.True(DeveloperLoopDetector.IsTransientVerification(memGuard));
+        Assert.False(DeveloperLoopDetector.IsSdkLaneDeferral(memGuard));
+        Assert.False(DeveloperLoopDetector.IsTransientVerification(hardFail));
+        Assert.False(DeveloperLoopDetector.IsSdkLaneDeferral(hardFail));
+
+        var sdkReceipt = DeveloperAutonomousMissionEngine.FormatVerificationReceipt(sdkWait);
+        Assert.Contains("Verification: DEFERRED (SDK lane admission wait", sdkReceipt);
+        Assert.Contains("NOT a code or test failure", sdkReceipt);
+        Assert.DoesNotContain("Build: FAILED", sdkReceipt);
+
+        var hardReceipt = DeveloperAutonomousMissionEngine.FormatVerificationReceipt(hardFail);
+        Assert.Contains("Build: FAILED (exit 1)", hardReceipt);
+    }
+
+    [Fact]
+    public async Task Sdk_lane_deferral_does_not_count_as_agent_idle_or_loop_for_run_tests_and_complete_task()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        using var fixture = await MissionFixture.CreateAsync(new LoopOptions(Repeated: 2, NoProgress: 3));
+        var busyScheduler = new DeveloperSdkLaneScheduler(new DeveloperSdkLaneSchedulerOptions
+        {
+            MaxSlots = 1,
+            GuardMiB = 8192,
+            ReservePerSlotMiB = 4096,
+            StateDirectory = Path.Combine(fixture.Options.StoreDirectory!, "sdk-busy"),
+            LegacyLockPath = null,
+            MemAvailableMiBProvider = () => 1024 // Forces immediate SDK lane deferral on timeout
+        });
+        var runner = new DeveloperGuardedCommandRunner(TimeSpan.FromMilliseconds(80), busyScheduler);
+        var options = fixture.Options with
+        {
+            MaxIdleTurns = 2,
+            DefaultBuildProject = "src/App.csproj",
+            DefaultTestProject = "tests/Acceptance.csproj"
+        };
+        var gateway = new ScriptedGateway();
+        gateway.Reply("""{"op":"edit_file","path":"tests/Acceptance.cs","old":"// baseline","new":"// sdk-wait-edit"}""");
+        gateway.Reply("""{"op":"run_tests","project":"src/App.csproj","test_project":"tests/Acceptance.csproj"}""");
+        gateway.Reply("""{"op":"run_tests","project":"src/App.csproj","test_project":"tests/Acceptance.csproj"}""");
+        gateway.Reply("""{"op":"complete_task","summary":"ready","build_project":"src/App.csproj","test_project":"tests/Acceptance.csproj"}""");
+        gateway.Reply("""{"op":"complete_task","summary":"ready","build_project":"src/App.csproj","test_project":"tests/Acceptance.csproj"}""");
+
+        await using var engine = new DeveloperAutonomousMissionEngine(options, gateway, fixture.Store, runner);
+        var mission = await engine.InitializeOrResumeAsync();
+        await engine.RunSingleStepAsync(); // Admit.
+        for (var i = 0; i < 5; i++) await engine.RunSingleStepAsync();
+
+        var active = engine.CurrentMission!.ActiveTask;
+        Assert.NotNull(active);
+        Assert.Equal(0, active!.IdleTurns);
+        Assert.Empty(active.VisitedActionDigests);
+        var events = fixture.Store.ReadEvents(mission.MissionId);
+        Assert.DoesNotContain(events, e => e.Kind == "loop_detected");
+        Assert.DoesNotContain(events, e => e.Kind == "no_progress_review_requested");
+        Assert.DoesNotContain(events, e => e.Kind == "task_blocked");
+        var receipts = fixture.Store.ReadTranscript(mission.MissionId)
+            .Where(m => m.Role == "user" && m.Content.StartsWith("Tool receipt (", StringComparison.Ordinal))
+            .ToArray();
+        Assert.Contains(receipts, m => m.Content.Contains("Tool receipt (run_tests)") && m.Content.Contains("DEFERRED (SDK lane admission wait"));
+        Assert.Contains(receipts, m => m.Content.Contains("Tool receipt (complete_task)") && m.Content.Contains("Guarded verification DEFERRED waiting for SDK lane admission"));
+        Assert.DoesNotContain(receipts, m => m.Content.Contains("Build: FAILED"));
+        Assert.DoesNotContain(receipts, m => m.Content.Contains("Guarded verification failed"));
+    }
+
     private sealed record LoopOptions(
         int Repeated = 3, int NoProgress = 10, int Oscillation = 2,
         int MaxInterrupts = 2, int MaxRenewals = 2);

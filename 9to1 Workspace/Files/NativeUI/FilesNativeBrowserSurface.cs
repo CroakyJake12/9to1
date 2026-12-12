@@ -544,6 +544,16 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             && _items.SelectedItem is HostedItemMetadata assignRow && _page.Items.Any(item => ReferenceEquals(item, assignRow))
             && DateOnly.TryParseExact(_editName.Text?.Trim() ?? "", "yyyy-MM-dd",
                 System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _),
+        "9to1.Files.ConnectTreeItem" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
+            && _localRenameDraft is null && _page?.Organisation?.Type == FilesOrganisation.TreeType
+            && _page.ParentID is not null && !string.IsNullOrWhiteSpace(_editName.Text)
+            && _items.SelectedItem is HostedItemMetadata connectRow && _page.Items.Any(item => ReferenceEquals(item, connectRow))
+            && _page.Items.Any(item => !ReferenceEquals(item, connectRow)
+                && item.Name.Equals(_editName.Text.Trim(), StringComparison.OrdinalIgnoreCase)),
+        "9to1.Files.DisconnectTreeItem" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
+            && _page?.Organisation?.Type == FilesOrganisation.TreeType && _page.ParentID is not null
+            && _items.SelectedItem is HostedItemMetadata disconnectRow && _page.Items.Any(item => ReferenceEquals(item, disconnectRow))
+            && FilesNativeBrowserService.TreeConnections(_page.Organisation).ContainsKey(disconnectRow.Id.Value.ToString("D")),
         "9to1.Files.PinSmartItem" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
             && _page?.Organisation?.Type == FilesOrganisation.SmartType && _page.ParentID is not null
             && _items.SelectedItem is HostedItemMetadata pinRow && _page.Items.Any(item => ReferenceEquals(item, pinRow))
@@ -756,7 +766,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
                     ? $"Marked ‘{selection.Name}’ reviewed."
                     : $"Marked ‘{selection.Name}’ unreviewed.";
             }
-            if (command is "9to1.Files.CreateFolder" or "9to1.Files.CreateProject" or "9to1.Files.CreateTree" or "9to1.Files.CreateSmart" or "9to1.Files.CreateTimeline" or "9to1.Files.CreatePipeline" or "9to1.Files.CreateCatalogue" or "9to1.Files.CreateStash" or "9to1.Files.CreateMatrix" or "9to1.Files.CreateSheet" or "9to1.Files.AddOrganisationSection" or "9to1.Files.MoveOrganisationItem" or "9to1.Files.AddSmartRule" or "9to1.Files.RemoveSmartRule" or "9to1.Files.SetSmartMode" or "9to1.Files.SetTimelineDateSource" or "9to1.Files.SetTimelineAssignedDate" or "9to1.Files.SetTimelineDeadlineDate" or "9to1.Files.AddCatalogueField" or "9to1.Files.SetCatalogueLocalValue" or "9to1.Files.SetSheetOpeningPolicy" or "9to1.Files.RemoveSheetAppearance" or "9to1.Files.ReorderStashItemUp" or "9to1.Files.ReorderStashItemDown" or "9to1.Files.RenameOrganisationSection" or "9to1.Files.RemoveOrganisationSection" or "9to1.Files.SortOrganisationSectionByName" or "9to1.Files.SortOrganisationSectionByModified" or "9to1.Files.AddMatrixColumn" or "9to1.Files.AssignMatrixColumn" or "9to1.Files.RemoveMatrixColumn" or "9to1.Files.PinSmartItem" or "9to1.Files.UnpinSmartItem" or "9to1.Files.Rename" or "9to1.Files.Delete" or "9to1.Files.Restore" or "9to1.Files.Duplicate" or "9to1.Files.Purge")
+            if (command is "9to1.Files.CreateFolder" or "9to1.Files.CreateProject" or "9to1.Files.CreateTree" or "9to1.Files.CreateSmart" or "9to1.Files.CreateTimeline" or "9to1.Files.CreatePipeline" or "9to1.Files.CreateCatalogue" or "9to1.Files.CreateStash" or "9to1.Files.CreateMatrix" or "9to1.Files.CreateSheet" or "9to1.Files.AddOrganisationSection" or "9to1.Files.MoveOrganisationItem" or "9to1.Files.AddSmartRule" or "9to1.Files.RemoveSmartRule" or "9to1.Files.SetSmartMode" or "9to1.Files.SetTimelineDateSource" or "9to1.Files.SetTimelineAssignedDate" or "9to1.Files.SetTimelineDeadlineDate" or "9to1.Files.AddCatalogueField" or "9to1.Files.SetCatalogueLocalValue" or "9to1.Files.SetSheetOpeningPolicy" or "9to1.Files.RemoveSheetAppearance" or "9to1.Files.ConnectTreeItem" or "9to1.Files.DisconnectTreeItem" or "9to1.Files.ReorderStashItemUp" or "9to1.Files.ReorderStashItemDown" or "9to1.Files.RenameOrganisationSection" or "9to1.Files.RemoveOrganisationSection" or "9to1.Files.SortOrganisationSectionByName" or "9to1.Files.SortOrganisationSectionByModified" or "9to1.Files.AddMatrixColumn" or "9to1.Files.AssignMatrixColumn" or "9to1.Files.RemoveMatrixColumn" or "9to1.Files.PinSmartItem" or "9to1.Files.UnpinSmartItem" or "9to1.Files.Rename" or "9to1.Files.Delete" or "9to1.Files.Restore" or "9to1.Files.Duplicate" or "9to1.Files.Purge")
             {
                 _pendingMutation = await _browser.PrepareNativeMutationAsync(originalPage!,
                     command is "9to1.Files.CreateFolder" or "9to1.Files.CreateProject" or "9to1.Files.CreateTree" or "9to1.Files.CreateSmart" or "9to1.Files.CreateTimeline" or "9to1.Files.CreatePipeline" or "9to1.Files.CreateCatalogue" or "9to1.Files.CreateStash" or "9to1.Files.CreateMatrix" or "9to1.Files.CreateSheet" or "9to1.Files.AddOrganisationSection" or "9to1.Files.AddSmartRule" or "9to1.Files.RemoveSmartRule" or "9to1.Files.SetSmartMode" or "9to1.Files.SetTimelineDateSource" or "9to1.Files.AddCatalogueField" or "9to1.Files.SetSheetOpeningPolicy" or "9to1.Files.AddMatrixColumn" or "9to1.Files.RemoveMatrixColumn" ? null : originalSelection, _originalActor,
@@ -774,7 +784,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
                             ? (command.EndsWith("Up", StringComparison.Ordinal) ? "up" : "down")
                         : command == "9to1.Files.SetTimelineDateSource" ? FilesNativeBrowserService.NextTimelineDateSource(originalPage!.Organisation!)
                         : command == "9to1.Files.SetSheetOpeningPolicy" ? FilesNativeBrowserService.NextSheetOpeningPolicy(originalPage!.Organisation!)
-                        : command is "9to1.Files.Delete" or "9to1.Files.Restore" or "9to1.Files.Purge" or "9to1.Files.Duplicate" or "9to1.Files.PinSmartItem" or "9to1.Files.UnpinSmartItem" or "9to1.Files.RemoveSheetAppearance" or "9to1.Files.RemoveOrganisationSection" ? originalSelection!.Name : originalName.Trim(),
+                        : command is "9to1.Files.Delete" or "9to1.Files.Restore" or "9to1.Files.Purge" or "9to1.Files.Duplicate" or "9to1.Files.PinSmartItem" or "9to1.Files.UnpinSmartItem" or "9to1.Files.RemoveSheetAppearance" or "9to1.Files.DisconnectTreeItem" or "9to1.Files.RemoveOrganisationSection" ? originalSelection!.Name : originalName.Trim(),
                     OriginalAlive, _mutationSession, linked.Token);
                 RequireRetainedPage();
                 _status = _pendingMutation.Approval.IsAllowed ? "Ready to apply this change."

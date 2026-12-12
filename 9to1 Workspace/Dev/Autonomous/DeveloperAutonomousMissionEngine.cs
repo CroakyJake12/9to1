@@ -1218,6 +1218,7 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
         var loopResultClass = DeveloperLoopResultClass.Succeeded;
         string? loopDiagnostic = null;
         DeveloperBuildVerificationReport? loopReport = null;
+        var preserveIdleOnSdkWait = false;
 
         try
         {
@@ -1310,16 +1311,19 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
                     var filter = action["filter"]?.ToString() ?? action["test_filter"]?.ToString() ?? task.TestFilter;
                     var report = await RunVerificationForTaskAsync(task, buildProj, testProj, filter, cancellationToken,
                         allowBuildOnly: op == "run_build").ConfigureAwait(false);
+                    var transient = IsTransientVerificationFailure(report);
                     receipt = FormatVerificationReceipt(report);
-                    freshRead = !IsTransientVerificationFailure(report);
+                    freshRead = !transient;
+                    preserveIdleOnSdkWait = DeveloperLoopDetector.IsSdkLaneDeferral(report);
                     loopReport = report;
-                    loopResultClass = IsTransientVerificationFailure(report)
+                    loopResultClass = transient
                         ? DeveloperLoopResultClass.TransientDeferred
                         : report.BuildSucceeded && (op == "run_build" || report.TestsSucceeded)
                             ? DeveloperLoopResultClass.VerificationPassed
                             : DeveloperLoopResultClass.VerificationFailed;
                     // Resource admission and timeout failures supply no reusable verification.
-                    // Keep the identical action retryable, subject to the existing idle limit.
+                    // Keep the identical action retryable; SDK lane admission waits do not
+                    // represent agent non-progress and preserve IdleTurns.
                     if (!freshRead) visitedDigest = null;
                     break;
                 }
@@ -1423,12 +1427,19 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
                     var buildProj = action["build_project"]?.ToString() ?? task.BuildProject;
                     var testProj = action["test_project"]?.ToString() ?? task.TestProject;
                     var filter = action["test_filter"]?.ToString() ?? action["filter"]?.ToString() ?? task.TestFilter;
-                    var (completed, feedback, progressed) = await HandleCompleteTaskAsync(task, workerModelId, summary, buildProj, testProj, filter, cancellationToken).ConfigureAwait(false);
+                    var (completed, feedback, progressed, transientDeferred, sdkLaneDeferred) = await HandleCompleteTaskAsync(task, workerModelId, summary, buildProj, testProj, filter, cancellationToken).ConfigureAwait(false);
                     if (completed)
                         return true;
                     receipt = feedback;
                     freshRead = progressed;
-                    if (!progressed)
+                    preserveIdleOnSdkWait = sdkLaneDeferred;
+                    if (transientDeferred)
+                    {
+                        loopResultClass = DeveloperLoopResultClass.TransientDeferred;
+                        loopReport = RequireMission().ActiveTask?.Verification;
+                        visitedDigest = null;
+                    }
+                    else if (!progressed)
                     {
                         loopResultClass = DeveloperLoopResultClass.Failed;
                         loopDiagnostic = feedback;
@@ -1450,11 +1461,12 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
         await AdvanceTurnAsync(RequireMission().ActiveTask ?? task, freshRead, op, receipt,
             visitedDigest, cancellationToken,
             loopObservation: BuildLoopObservation(op, action, completion, loopResultClass,
-                loopDiagnostic ?? receipt, loopReport)).ConfigureAwait(false);
+                loopDiagnostic ?? receipt, loopReport),
+            preserveIdleOnSdkWait: preserveIdleOnSdkWait).ConfigureAwait(false);
         return RequireMission().ActiveTask is null;
     }
 
-    private async Task<(bool Completed, string Feedback, bool Progressed)> HandleCompleteTaskAsync(
+    private async Task<(bool Completed, string Feedback, bool Progressed, bool TransientDeferred, bool SdkLaneDeferred)> HandleCompleteTaskAsync(
         DeveloperMissionTask task,
         string workerModelId,
         string summary,
@@ -1469,7 +1481,7 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
         var (changedPaths, unifiedDiff, diffSha) = await DeveloperAutonomousWorkspaceTools.CaptureDiffAsync(worktree, cancellationToken).ConfigureAwait(false);
         await DemandInvocationDiffAsync(task, changedPaths, cancellationToken).ConfigureAwait(false);
         if (changedPaths.Count == 0)
-            return (false, "Cannot complete task: no file edits were made yet. Edit source and test files first, or use defer_task if genuinely blocked.", false);
+            return (false, "Cannot complete task: no file edits were made yet. Edit source and test files first, or use defer_task if genuinely blocked.", false, false, false);
 
         var current = RequireMission();
         if (current.RequireTestFileChange && !string.IsNullOrWhiteSpace(testProject ?? task.TestProject))
@@ -1479,7 +1491,7 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
                 : changedPaths.Any(p => p.Contains("test", StringComparison.OrdinalIgnoreCase)
                     || p.Contains("spec", StringComparison.OrdinalIgnoreCase));
             if (!hasTestEdit)
-                return (false, "Cannot complete task: add or update a focused automated test file covering this requirement before calling complete_task.", false);
+                return (false, "Cannot complete task: add or update a focused automated test file covering this requirement before calling complete_task.", false, false, false);
         }
 
         var resolvedBuild = buildProject ?? task.BuildProject ?? testProject;
@@ -1492,7 +1504,7 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
         }
 
         if (string.IsNullOrWhiteSpace(resolvedBuild) || string.IsNullOrWhiteSpace(resolvedTest))
-            return (false, "Cannot verify task: specify both build_project and test_project so guarded compilation and automated tests actually execute.", false);
+            return (false, "Cannot verify task: specify both build_project and test_project so guarded compilation and automated tests actually execute.", false, false, false);
 
         resolvedBuild = DeveloperAutonomousWorkspaceTools.NormalizeAndValidateRelativePath(worktree, resolvedBuild);
         resolvedTest = DeveloperAutonomousWorkspaceTools.NormalizeAndValidateRelativePath(worktree, resolvedTest);
@@ -1518,12 +1530,22 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
             : await RunVerificationForTaskAsync(workingTask, resolvedBuild, resolvedTest, testFilter, cancellationToken).ConfigureAwait(false);
 
         if (verification is not { BuildSucceeded: true, TestsSucceeded: true, TestsPassed: > 0 })
-            return (false, "Guarded verification failed; fix the actual errors and re-run before calling complete_task.\n" + FormatVerificationReceipt(verification), !reusedVerification);
+        {
+            if (IsTransientVerificationFailure(verification))
+            {
+                var sdkDeferred = DeveloperLoopDetector.IsSdkLaneDeferral(verification);
+                var waitNote = sdkDeferred
+                    ? "Guarded verification DEFERRED waiting for SDK lane admission (no build/test process started; NOT a code or test defect). Keep your diff intact; do NOT call defer_task; retry run_tests or complete_task once SDK admission clears.\n"
+                    : "Guarded verification DEFERRED due to a transient resource/timeout guard (NOT a proven code defect). Keep your diff intact unless output shows a real code error; retry run_tests or complete_task.\n";
+                return (false, waitNote + FormatVerificationReceipt(verification), false, true, sdkDeferred);
+            }
+            return (false, "Guarded verification failed; fix the actual errors and re-run before calling complete_task.\n" + FormatVerificationReceipt(verification), !reusedVerification, false, false);
+        }
 
         workingTask = RequireMission().ActiveTask!;
         if (!StringComparer.Ordinal.Equals(workingTask.DiffSha256, diffSha)
             || !MatchesVerification(verification, workingTask.DiffSha256, resolvedBuild, resolvedTest, testFilter))
-            return (false, "The worktree changed during verification. Inspect the current diff and re-run the exact build and tests.", false);
+            return (false, "The worktree changed during verification. Inspect the current diff and re-run the exact build and tests.", false, false, false);
 
         // 2) Independent Supervisor Review (bound to exact diff SHA-256).
         if (RequireMission().RequireSupervisorReview)
@@ -1540,7 +1562,7 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
             if (!review.Approved)
             {
                 RecordEvent("review_rejected", $"Supervisor {review.ReviewerModelId} requested rework: {Truncate(review.Reason, 220)}", workingTask.TaskId, review.ReviewerModelId);
-                return (false, $"Independent supervisor review REJECTED this diff ({review.ReviewerModelId}): {review.Reason}\nFix the defects, re-run verification, and call complete_task again.", true);
+                return (false, $"Independent supervisor review REJECTED this diff ({review.ReviewerModelId}): {review.Reason}\nFix the defects, re-run verification, and call complete_task again.", true, false, false);
             }
             RecordEvent("review_approved", $"Supervisor {review.ReviewerModelId} approved diff {diffSha[..12]}: {Truncate(review.Reason, 180)}", workingTask.TaskId, review.ReviewerModelId);
         }
@@ -1556,11 +1578,11 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
                 UpdatedAt = DateTimeOffset.UtcNow
             }, persist: true);
             await SaveCheckpointAsync("review_pending", $"Task {workingTask.TaskId} verified and waiting for integration approval.", cancellationToken).ConfigureAwait(false);
-            return (true, "Verified and ready for explicit integration approval in Build.", true);
+            return (true, "Verified and ready for explicit integration approval in Build.", true, false, false);
         }
 
         await PerformGuardedIntegrationAsync(workingTask, workerModelId, cancellationToken).ConfigureAwait(false);
-        return (true, "Integrated.", true);
+        return (true, "Integrated.", true, false, false);
     }
 
     private async Task<DeveloperBuildVerificationReport> RunVerificationForTaskAsync(
@@ -1916,7 +1938,8 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
         string receipt,
         string? visitedDigest,
         CancellationToken cancellationToken,
-        LoopTurnObservation? loopObservation = null)
+        LoopTurnObservation? loopObservation = null,
+        bool preserveIdleOnSdkWait = false)
     {
         var worktree = task.WorktreePath!;
         var (changedPaths, unifiedDiff, diffSha) = await DeveloperAutonomousWorkspaceTools.CaptureDiffAsync(worktree, cancellationToken).ConfigureAwait(false);
@@ -1930,7 +1953,9 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
             : visitedDigest is not null
                 ? task.VisitedActionDigests.Append(visitedDigest).TakeLast(64).ToArray()
                 : task.VisitedActionDigests;
-        var idle = changed || freshRead ? 0 : task.IdleTurns + 1;
+        // SDK lane admission waiting is external scheduler contention (no build started),
+        // never agent non-progress: preserve IdleTurns instead of tripping MaxIdleTurns.
+        var idle = changed || freshRead ? 0 : preserveIdleOnSdkWait ? task.IdleTurns : task.IdleTurns + 1;
 
         var provisional = task with
         {
@@ -2018,7 +2043,7 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
                 loopHandled = await HandleLoopEscalationAsync(updatedTask, assessment, cancellationToken).ConfigureAwait(false);
         }
 
-        if (!loopHandled && idle >= _options.MaxIdleTurns)
+        if (!loopHandled && !preserveIdleOnSdkWait && idle >= _options.MaxIdleTurns)
             await ReviewNoProgressAsync(RequireMission().ActiveTask ?? updatedTask, cancellationToken).ConfigureAwait(false);
     }
 
@@ -2720,13 +2745,27 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
         }
         if (!string.IsNullOrWhiteSpace(_options.DefaultBuildProject))
         {
+            var scopedDirs = new[]
+            {
+                Path.GetDirectoryName(_options.DefaultBuildProject),
+                string.IsNullOrWhiteSpace(_options.DefaultTestProject) ? null : Path.GetDirectoryName(_options.DefaultTestProject)
+            }
+            .Where(d => !string.IsNullOrWhiteSpace(d))
+            .Select(d => d!.Replace('\\', '/'))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+            var scopedFiles = scopedDirs.Length > 0
+                ? GatherPreview(worktreeRoot, scopedDirs)
+                : Array.Empty<string>();
+            if (scopedFiles.Count == 0)
+                scopedFiles = DeveloperAutonomousWorkspaceTools.ListFiles(worktreeRoot, ".", 60);
             return (
                 _options.DefaultBuildProject,
                 _options.DefaultTestProject,
                 null,
                 [],
                 [],
-                DeveloperAutonomousWorkspaceTools.ListFiles(worktreeRoot, ".", 60));
+                scopedFiles);
         }
 
         bool Exists(string rel) =>
@@ -3028,14 +3067,27 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
         return DeveloperAutonomousMissionStore.Sha256Hex(canonical);
     }
 
-    private static string FormatVerificationReceipt(DeveloperBuildVerificationReport report)
+    internal static string FormatVerificationReceipt(DeveloperBuildVerificationReport report)
     {
         var sb = new StringBuilder();
-        sb.AppendLine($"Build: {(report.BuildSucceeded ? "PASSED" : $"FAILED (exit {report.BuildExitCode})")} ({report.BuildProject})");
-        if (report.TestProject is not null)
-            sb.AppendLine($"Tests: {(report.TestsSucceeded ? "PASSED" : $"FAILED (exit {report.TestExitCode})")} — passed={report.TestsPassed}, failed={report.TestsFailed}, skipped={report.TestsSkipped} ({report.TestProject})");
+        if (IsTransientVerificationFailure(report))
+        {
+            var sdkDeferred = DeveloperLoopDetector.IsSdkLaneDeferral(report);
+            sb.AppendLine(sdkDeferred
+                ? $"Verification: DEFERRED (SDK lane admission wait, build exit {report.BuildExitCode}) ({report.BuildProject})"
+                : $"Verification: DEFERRED (transient resource/timeout guard, build exit {report.BuildExitCode}, test exit {report.TestExitCode}) ({report.BuildProject})");
+            sb.AppendLine(sdkDeferred
+                ? "Status: No build or test process was started. This is external SDK scheduler contention, NOT a code or test failure. Keep your diff intact, do NOT call defer_task, and retry run_tests or complete_task."
+                : "Status: Guarded verification did not complete due to a transient resource/timeout limit, NOT a proven code defect. Retry run_tests or complete_task once resources clear.");
+        }
         else
-            sb.AppendLine("Tests: NOT RUN (build-only verification; run_tests with a real test_project is required before complete_task)");
+        {
+            sb.AppendLine($"Build: {(report.BuildSucceeded ? "PASSED" : $"FAILED (exit {report.BuildExitCode})")} ({report.BuildProject})");
+            if (report.TestProject is not null)
+                sb.AppendLine($"Tests: {(report.TestsSucceeded ? "PASSED" : $"FAILED (exit {report.TestExitCode})")} — passed={report.TestsPassed}, failed={report.TestsFailed}, skipped={report.TestsSkipped} ({report.TestProject})");
+            else
+                sb.AppendLine("Tests: NOT RUN (build-only verification; run_tests with a real test_project is required before complete_task)");
+        }
         if (report.Diagnostics.Count > 0)
         {
             sb.AppendLine($"Diagnostics ({report.Diagnostics.Count}):");

@@ -48,4 +48,19 @@ public sealed class FilesBrowseAddressTests
     [InlineData("9to1://home")]
     public void Other_namespace_or_app_cannot_reuse_Files_location_authority(string address) =>
         Assert.Throws<UnauthorizedAccessException>(() => FilesBrowseAppContentAddress.Parse(AppContentAddress.Parse(address)));
+
+    [Fact]
+    public void For_rejects_Guid_Empty_storeId_when_constructing_address()
+    {
+        // V8 Files canonical identity: For() must refuse Guid.Empty storeId
+        Assert.Throws<ArgumentException>(() => FilesBrowseAppContentAddress.For(Guid.Empty, null));
+        Assert.Throws<ArgumentException>(() => FilesBrowseAppContentAddress.For(Guid.Empty, Guid.NewGuid()));
+    }
+
+    [Theory]
+    [InlineData("9to1://files/store/01900000-0000-0000-0000-000000000001/folder/01900000-0000-0000-0000-000000000002/extra")]
+    [InlineData("9to1://files/store/01900000-0000-0000-0000-000000000001/folder/01900000-0000-0000-0000-000000000002/file/01900000-0000-0000-0000-000000000003/revision/01900000-0000-0000-0000-000000000004/extra")]
+    [InlineData("9to1://files/store/01900000-0000-0000-0000-000000000001/folder/01900000-0000-0000-0000-000000000002/extra/segments")]
+    public void Parse_refuses_extra_trailing_path_segments_with_FormatException(string address) =>
+        Assert.Throws<FormatException>(() => FilesBrowseAppContentAddress.Parse(AppContentAddress.Parse(address)));
 }
