@@ -839,6 +839,10 @@ internal sealed partial class GamesWorkspacePage
         {
             if (e.Key == Key.F2) { e.Handled = true; await ActAsync("rename-scene-leaf"); }
             else if (e.Key == Key.Delete) { e.Handled = true; await ActAsync("delete-scene-leaf"); }
+            else if (e.KeyModifiers.HasFlag(KeyModifiers.Alt) && e.Key == Key.Up)
+            { e.Handled = true; await ActAsync("reorder-scene-node-up"); }
+            else if (e.KeyModifiers.HasFlag(KeyModifiers.Alt) && e.Key == Key.Down)
+            { e.Handled = true; await ActAsync("reorder-scene-node-down"); }
         };
         Select("component-property").SelectionChanged += (_, _) =>
         {
@@ -1554,6 +1558,35 @@ internal sealed partial class GamesWorkspacePage
         UpdateAuthoringDocument(); PresentAuthoring(); PresentSource();
         Label("status", "Moved " + node.Name + " under " + newParentPath
             + " in the scene draft. Undo restores it. Save scene publishes the change.");
+    }
+
+    private sealed record SceneReorderAction(GodotSceneDocument Document, GodotSceneDocumentNode Node, long Revision, int Delta);
+
+    private SceneReorderAction? CaptureSceneReorderAction(int delta)
+    {
+        var document = _sceneDocument;
+        var node = SelectedSceneNode();
+        return document is not null && node is not null && !IsPreview && IsSceneSource
+            && document.CanReorderSceneNode(node.NodePath, delta)
+            ? new(document, node, _sourceRevision, delta) : null;
+    }
+
+    private void ApplySceneReorderAction(SceneReorderAction captured, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (_disposed || _retiring || IsPreview || !IsSceneSource || _sourceRevision != captured.Revision
+            || !ReferenceEquals(_sceneDocument, captured.Document) || SelectedSceneNode()?.Identity != captured.Node.Identity)
+            throw new InvalidOperationException("The scene or selection changed. No changes were made.");
+        var previous = Input("source").Text ?? "";
+        var node = captured.Node;
+        var next = captured.Document.ReorderSceneNode(previous, node.Identity, captured.Delta);
+        if (next == previous) return;
+        PushUndo(previous);
+        Input("source").Text = next;
+        _inspectorIdentity = null;
+        UpdateAuthoringDocument(); PresentAuthoring(); PresentSource();
+        Label("status", "Moved " + node.Name + (captured.Delta < 0 ? " up" : " down")
+            + " among its siblings in the scene draft. Undo restores it. Save scene publishes the change.");
     }
 
     private void ApplyTransform(Vector3 position, Vector3 rotation, Vector3 scale, string? coalesceKey = null)

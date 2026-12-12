@@ -121,6 +121,44 @@ public sealed class GodotSceneDocumentTests
     }
 
     [Fact]
+    public void Plain_subtree_reorder_swaps_adjacent_sibling_blocks_and_round_trips()
+    {
+        var scene = Parse(ReparentScene);
+        var parentBox = scene.GetNode("ParentBox").Identity;
+        var other = scene.GetNode("Other").Identity;
+        Assert.True(scene.CanReorderSceneNode("ParentBox", 1));
+        Assert.False(scene.CanReorderSceneNode("ParentBox", -1));
+        Assert.True(scene.CanReorderSceneNode("Other", -1));
+        Assert.False(scene.CanReorderSceneNode("Other", 1));
+        Assert.False(scene.CanReorderSceneNode("ParentBox/Leaf", 1));
+        Assert.False(scene.CanReorderSceneNode(".", 1));
+        Assert.False(scene.CanReorderSceneNode("ParentBox", 0));
+        Assert.False(scene.CanReorderSceneNode("ParentBox", 2));
+
+        var swapped = scene.ReorderSceneNode(ReparentScene, parentBox, 1);
+        var parsed = Parse(swapped);
+        Assert.Equal(["Other", "ParentBox"],
+            parsed.Nodes.Where(n => n.Parent == ".").Select(n => n.Name).ToList());
+        Assert.Equal("ParentBox", parsed.GetNode("ParentBox/Leaf").Parent);
+        Assert.Equal(new[] { ".", "ParentBox", "ParentBox/Leaf", "ParentBox/Leaf/GrandLeaf", "Other" }
+            .OrderBy(x => x, StringComparer.Ordinal),
+            parsed.Nodes.Select(n => n.NodePath).OrderBy(x => x, StringComparer.Ordinal));
+        Assert.True(swapped.IndexOf("name=\"Other\"", StringComparison.Ordinal)
+            < swapped.IndexOf("name=\"ParentBox\"", StringComparison.Ordinal));
+        Assert.Equal(ReparentScene, parsed.ReorderSceneNode(swapped, parsed.GetNode("ParentBox").Identity, -1));
+        Assert.Throws<IOException>(() => scene.ReorderSceneNode(ReparentScene + "\n", other, -1));
+        Assert.Throws<InvalidDataException>(() => scene.ReorderSceneNode(ReparentScene, parentBox, -1));
+    }
+
+    [Fact]
+    public void Reorder_refuses_a_scripted_scene()
+    {
+        var scene = Parse(ExportScene + "[node name=\"Crate\" type=\"Node2D\" parent=\".\"]\n");
+        Assert.False(scene.CanReorderSceneNode("Crate", 1));
+        Assert.False(scene.CanReorderSceneNode("Crate", -1));
+    }
+
+    [Fact]
     public void Reparent_refuses_a_scripted_scene()
     {
         var scene = Parse(ExportScene + "[node name=\"Crate\" type=\"Node2D\" parent=\".\"]\n");

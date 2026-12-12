@@ -104,6 +104,83 @@ public sealed partial class GodotSceneDocument
         return movedText;
     }
 
+    /// <summary>Whether the plain certified subtree at <paramref name="path"/>
+    /// may swap places with its adjacent sibling in <paramref name="delta"/>
+    /// direction (−1 earlier, +1 later) under the same parent. Both subtree
+    /// section blocks must be contiguous and separated by whitespace only.</summary>
+    public bool CanReorderSceneNode(string path, int delta)
+    {
+        if (delta is not (-1 or 1)) return false;
+        var node = Nodes.FirstOrDefault(other => other.NodePath == path);
+        if (!IsEditable || node is not { Parent: not null, IsEditable: true } || Warnings.Count != 0)
+            return false;
+        if (!CertifyPlainTransformScene()) return false;
+        if (AdjacentSiblingBlock(node, delta).Sibling is null) return false;
+        return SubtreeSectionsAreContiguous(path);
+    }
+
+    private (GodotSceneDocumentNode Sibling, (int Start, int End) First, (int Start, int End) Second) AdjacentSiblingBlock(
+        GodotSceneDocumentNode node, int delta)
+    {
+        var siblings = Nodes.Where(other => other.Parent == node.Parent).ToList();
+        var index = siblings.FindIndex(other => other.NodePath == node.NodePath);
+        var target = index + delta;
+        if (index < 0 || target < 0 || target >= siblings.Count) return default;
+        var sibling = siblings[target];
+        if (!SubtreeSectionsAreContiguous(sibling.NodePath)) return default;
+        var mine = SubtreeBlock(node.NodePath);
+        var theirs = SubtreeBlock(sibling.NodePath);
+        var (first, second) = mine.Start < theirs.Start ? (mine, theirs) : (theirs, mine);
+        if (first.End > second.Start
+            || !string.IsNullOrWhiteSpace(SourceText[first.End..second.Start]))
+            return default;
+        return (sibling, first, second);
+    }
+
+    private (int Start, int End) SubtreeBlock(string path)
+    {
+        var sections = Nodes.Where(n => n.NodePath == path
+            || n.NodePath.StartsWith(path + "/", StringComparison.Ordinal))
+            .Select(n => _nodeSections[n.NodePath]).ToList();
+        var lines = Lines(SourceText);
+        var lineByNumber = lines.ToDictionary(l => l.Number);
+        int BlockEnd(Section section)
+        {
+            var end = section.Header.End;
+            foreach (var property in section.Properties)
+                if (lineByNumber.TryGetValue(property.SourceLine, out var line)) end = Math.Max(end, line.End);
+            return end;
+        }
+        return (sections.Min(s => s.Header.Start), sections.Max(BlockEnd));
+    }
+
+    /// <summary>Swaps a plain certified subtree's section block with its
+    /// adjacent sibling's under the same parent, in this draft only. Node
+    /// paths and parent attributes are unchanged; the result is re-parsed
+    /// and identity/order-checked.</summary>
+    public string ReorderSceneNode(string current, GodotSceneNodeIdentity identity, int delta)
+    {
+        var node = DemandCurrent(current, identity);
+        if (!CanReorderSceneNode(node.NodePath, delta))
+            throw new InvalidDataException("This entity cannot safely be reordered there.");
+        var (sibling, first, second) = AdjacentSiblingBlock(node, delta);
+        var parent = node.Parent!;
+        var before = Nodes.Where(other => other.Parent == parent).Select(other => other.NodePath).ToList();
+        var moved = current[..first.Start] + current[second.Start..second.End]
+            + current[first.End..second.Start] + current[first.Start..first.End]
+            + current[second.End..];
+        var parsed = Parse(ProjectRoot, SceneRelativePath, moved);
+        var expectedOrder = before.ToList();
+        var at = expectedOrder.IndexOf(node.NodePath);
+        (expectedOrder[at], expectedOrder[at + delta]) = (expectedOrder[at + delta], expectedOrder[at]);
+        if (!parsed.IsEditable
+            || !parsed.Nodes.Select(n => n.Identity).ToHashSet().SetEquals(Nodes.Select(n => n.Identity).ToHashSet())
+            || !parsed.Nodes.Where(other => other.Parent == parent).Select(other => other.NodePath).SequenceEqual(expectedOrder)
+            || sibling.Parent != parent)
+            throw new InvalidDataException("Reordering this entity would change the scene unexpectedly; the scene draft was not changed.");
+        return moved;
+    }
+
     private bool SubtreeSectionsAreContiguous(string path)
     {
         var subtreePaths = Nodes.Where(n => n.NodePath == path
