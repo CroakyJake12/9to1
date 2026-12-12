@@ -26,8 +26,13 @@ internal sealed record FilesBrowseAppContentAddress(Guid? StoreId, Guid? FolderI
         return new(store, folder, file, revision);
     }
 
-    internal static AppContentAddress For(Guid store, Guid? folder) => AppContentAddress.Parse(
-        $"9to1://files/store/{store:D}" + (folder is { } id ? $"/folder/{id:D}" : string.Empty));
+    internal static AppContentAddress For(Guid store, Guid? folder)
+    {
+        if (store == Guid.Empty)
+            throw new ArgumentException("A Files location requires a non-empty store identity.", nameof(store));
+        return AppContentAddress.Parse(
+            $"9to1://files/store/{store:D}" + (folder is { } id ? $"/folder/{id:D}" : string.Empty));
+    }
 
     internal static AppContentAddress ForTextPreview(Guid store, Guid folder, Guid file, Guid revision)
     {
