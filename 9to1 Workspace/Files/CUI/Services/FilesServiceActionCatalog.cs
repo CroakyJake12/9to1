@@ -26,6 +26,7 @@ public static class FilesServiceActionCatalog
 		Mutate("SetSmartMode", "smart organisation folder ID, target mode and expected revision", "smart rules mode switched", "smart organisation mode"),
 		Mutate("SetTimelineDateSource", "timeline organisation folder ID, target date source and expected revision", "timeline date source switched", "timeline date source"),
 		Mutate("SetTimelineAssignedDate", "timeline organisation folder ID, item ID, assigned date and expected revisions", "local timeline assigned date saved", "timeline assigned dates"),
+		Mutate("SetTimelineDeadlineDate", "timeline organisation folder ID, item ID, deadline date and expected revisions", "local timeline deadline saved", "timeline deadlines"),
 		Mutate("AddCatalogueField", "catalogue organisation folder ID, field definition and expected revision", "catalogue field appended", "catalogue fields"),
 		Mutate("SetCatalogueLocalValue", "catalogue organisation folder ID, item ID, field name and local value and expected revisions", "catalogue local value saved for this catalogue only", "catalogue local values"),
 		Mutate("SetSheetOpeningPolicy", "sheet organisation folder ID, target opening policy and expected revision", "sheet opening policy switched", "sheet opening policy"),

@@ -1990,6 +1990,28 @@ public sealed partial class FilesNativeBrowserMutationTests
             Assert.Contains(view.GetVisualDescendants().OfType<Button>(),
                 button => button.Name == "files-organisation-item" && Equals(button.Content, "Bravo timeline child") && button.IsEffectivelyVisible);
 
+            // Spec s6.B.a.iv.5: Deadline is a locally held date source.
+            // Setting a deadline (reviewed mutation) changes only this
+            // Timeline's deadline map; switching the source to Deadline
+            // groups by it (all-day local) and trays the rest.
+            var deadlineChild = list.Items.Cast<HostedItemMetadata>().Single(item => item.Name == "Alpha timeline child");
+            await view.DispatchAsync("9to1.Files.OrganisationSelectItem", deadlineChild.Id.Value.ToString("D"), token);
+            var deadlineBox = await ShowNativeNameEditorAsync(view, window, token);
+            deadlineBox.Text = "2026-02-20";
+            await view.DispatchAsync("9to1.Files.SetTimelineDeadlineDate", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            await view.DispatchAsync("9to1.Files.SetTimelineDateSource", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            texts = view.GetVisualDescendants().OfType<TextBlock>()
+                .Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
+            Assert.Contains(texts, text => text is not null && text.StartsWith("Date source: Deadline · Local time (", StringComparison.Ordinal));
+            Assert.Contains("2026-02-20 · 1", texts);
+            Assert.Contains("2026-02-20 · all-day local", texts);
+            Assert.Contains("Undated · 1", texts);
+            Assert.Contains("No deadline date", texts);
+            Assert.DoesNotContain("2026-01-15 · 1", texts);
+
             await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
             Assert.Equal(2, list.Items.Cast<HostedItemMetadata>().Count());
             // Assigning never rewrote the item's own source-derived dates.
