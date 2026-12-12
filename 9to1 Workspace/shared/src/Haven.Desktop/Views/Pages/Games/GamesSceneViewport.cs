@@ -122,7 +122,7 @@ internal sealed class GamesSceneViewport : Control
     {
         Focusable = true;
         ClipToBounds = true;
-        MinHeight = 320;
+        MinHeight = 240;
         ActualThemeVariantChanged += (_, _) => InvalidateVisual();
         AutomationProperties.SetHelpText(this,
             "Scene authoring viewport. Arrow keys select nodes; Shift and arrows move the selected node. " +
