@@ -281,6 +281,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
 
     internal Task ActAsync(string action)
     {
+        Console.WriteLine($"[QA] ActAsync '{action}' busy={_busy} loading={_loadingProject} maximised={_maximisedViewport}");
         if (_disposed || _retiring) return Task.CompletedTask;
         if (action == "agent-stop") return StopProjectTaskAsync();
         if (action == "focus-game") return FocusEngineAsync();
@@ -824,9 +825,11 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         {
             // Mounted startup synchronizes only inside the admitted action. Do
             // not try to launch the renderer in finally if admission refused it.
+            Console.WriteLine($"[QA] RunAction finally '{action}' sync-start busy={_busy} updateDone={_authoringUpdate?.IsCompleted} stopDone={_authoringStop?.IsCompleted}");
             if (action != "authoring-mounted" && !_disposed && !_retiring && !token.IsCancellationRequested
                 && (action != "hud-attach-existing" || IsEffectivelyVisible))
                 await SynchronizeEngineAuthoringSafelyAsync(token);
+            Console.WriteLine($"[QA] RunAction finally '{action}' sync-done");
             _busy = false;
             if (!_disposed) Present();
             TryApplyPendingFocus();

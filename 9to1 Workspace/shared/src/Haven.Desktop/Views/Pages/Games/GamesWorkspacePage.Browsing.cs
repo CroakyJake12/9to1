@@ -185,7 +185,7 @@ internal sealed partial class GamesWorkspacePage
                 return;
             }
             if (control && e.KeyModifiers.HasFlag(KeyModifiers.Shift) && e.Key == Key.M)
-            { e.Handled = true; await ActAsync("viewport-maximise"); return; }
+            { Console.WriteLine("[QA] PageKeyDown ctrl+shift+m"); e.Handled = true; await ActAsync("viewport-maximise"); return; }
             // HUD authoring can give keyboard focus to the embedded native child.
             // Its toolbar does not advertise these Avalonia world-tool shortcuts.
             if (!editingText && IsAuthoring && !IsPreview && _activeView != "ui" && e.KeyModifiers == KeyModifiers.None)
@@ -214,6 +214,7 @@ internal sealed partial class GamesWorkspacePage
     /// shortcut was handled.</summary>
     private async Task<bool> HandleEditorShortcutAsync(Key key, bool shift)
     {
+        Console.WriteLine($"[QA] HandleEditorShortcut key={key} shift={shift} maximised={_maximisedViewport} preview={IsPreview} enginePreview={_enginePreview} treeFloating={_treeFloating} treePinned={_treePinned} busy={_busy}");
         if (key == Key.F5) { await ActAsync(shift ? "stop-preview" : "preview-toggle"); return true; }
         if (key == Key.F6) { await ActAsync("preview-restart"); return true; }
         if (key != Key.Escape) return false;

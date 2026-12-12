@@ -611,6 +611,7 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
                 var keycode = BitConverter.ToUInt32(_eventBuffer, 84);
                 if (!_grabbedKeycodes.TryGetValue((int)keycode, out var key)) continue;
                 var shift = (BitConverter.ToUInt32(_eventBuffer, 80) & 1) != 0 /* ShiftMask */;
+                Console.WriteLine($"[QA] PollEditorKeys key={key} shift={shift} keycode={keycode}");
                 _onEditorKey?.Invoke(new EditorKeyShortcutEventArgs(key, shift));
                 if (_disposed || _display == 0) return;
             }
