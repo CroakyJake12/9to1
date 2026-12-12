@@ -504,7 +504,9 @@ RefreshCommands(); DocumentChanged?.Invoke(this, EventArgs.Empty); PresentationC
             row.SetValue(HavenProperties.Padding, HavenThickness.Parse("8px 10px"));
             var card = Btn($"Write.Library.Card.{document.Id:N}", document.Title);
             card.Accessibility.AccessibleName = $"Open {document.Title}, version {document.Version}";
-            card.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.Start);
+            // No Start alignment: the open button stretches across the row's
+            // title cell so the whole row body opens the document, not only
+            // the title text extent.
             card.Invoked += (_, _) => OwnOriginalCallback(() => { DocumentOpenRequested?.Invoke(document.Id); });
             row.Add(card);
             var version = Caption($"v{document.Version}");

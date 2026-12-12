@@ -58,6 +58,37 @@ public sealed class WriteAtlasShellTests
     }
 
     [AvaloniaFact]
+    public void Library_recent_card_stretches_so_row_body_clicks_open_the_document()
+    {
+        var scene = new WordWriteHavenScene();
+        var summary = new NotesDocumentSummary(Guid.NewGuid(), "Recent probe", DateTimeOffset.UtcNow, 3, 1, 4, 26, false);
+        scene.SetLibrary([summary]);
+        var host = new HavenSceneControl { Root = scene.Root };
+        var window = new Window { Width = 1400, Height = 900, Content = host };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            var card = scene.Root.DescendantsAndSelf().OfType<HavenButton>()
+                .Single(button => button.Name?.StartsWith("Write.Library.Card.", StringComparison.Ordinal) == true);
+            Assert.True(card.Bounds.Width > 400,
+                $"Recent card is only {card.Bounds.Width}px wide; clicks on the row body miss the open button.");
+            Guid? openedId = null;
+            scene.DocumentOpenRequested += id => openedId = id;
+            var router = new HavenInputRouter(scene.Root);
+            var bodyPoint = new HavenPoint(card.Bounds.Right - 24, card.Bounds.Y + card.Bounds.Height / 2);
+            router.PointerPressed(bodyPoint);
+            Assert.True(router.PointerReleased(bodyPoint));
+            Assert.Equal(summary.Id, openedId);
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
     public void Sections_pane_lists_sections_and_derived_headings_with_real_counts()
     {
         var (scene, window, router) = Show(TwoSectionDocument());
