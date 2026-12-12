@@ -17,3 +17,8 @@
   - `TaskRunInvocationCustody.PreventCanonicalCompletion`
   - `ChatSessionService` no longer auto-completes Goal turns at tool slice or premature final text.
 EOF
+- Verified completion and blocker review:
+  - `VerifyGoalCompletionAsync` records non-empty evidence and rejects remaining required work.
+  - `RequestGoalBlockerReviewAsync` requires a distinct reviewer and pauses only for a genuine blocker.
+  - `ContinueGoalAsync` refuses continuation while a genuine blocker is active.
+- Tests: GoalExecutionCoordinatorTests 3 passed, 0 failed.
