@@ -94,7 +94,12 @@ public sealed class CuiOwnedTemplateTests
             Assert.Equal(palette.TideBase, Assert.IsType<SolidColorBrush>(resources["CuiShellBrush"]).Color);
             Assert.Equal(palette.Panel, Assert.IsType<SolidColorBrush>(resources["CuiChromeMaterial"]).Color);
             Assert.Equal(palette.Panel, Assert.IsType<SolidColorBrush>(resources["CuiSurfaceMaterial"]).Color);
-            Assert.NotEqual(palette.TideBase, palette.TideColour);
+            // V8 Atlas Professional alignment (commit b86047c44) makes the bright/dark
+            // tide base and tide colour identical; SuperBright keeps a distinct white tide.
+            if (appearance is CuiAppearance.Bright or CuiAppearance.Dark)
+                Assert.Equal(palette.TideBase, palette.TideColour);
+            else
+                Assert.NotEqual(palette.TideBase, palette.TideColour);
             Assert.True(CuiContrast.Ratio(palette.Text, palette.Panel) >= 4.5);
             Assert.True(CuiContrast.Ratio(palette.TextSoft, palette.Panel) >= 4.5);
             if (appearance == CuiAppearance.Dark)

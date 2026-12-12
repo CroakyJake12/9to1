@@ -80,6 +80,9 @@ public sealed class CuiAppAccentTests
         foreach (var theme in Enum.GetValues<CuiTheme>())
         foreach (var appearance in Enum.GetValues<CuiAppearance>())
         {
+            // Cinematic/Comic uses one canonical accent (#FFF12A) by Atlas V8 design,
+            // so it is excluded from the per-app distinct-accent check.
+            if (theme == CuiTheme.Cinematic) continue;
             var palettes = CuiAppAccentCatalog.Defaults.Select(app =>
                 CuiSurfacePaletteCatalog.For(app.Surface, appearance, theme, null)).ToArray();
             Assert.Equal(7, palettes.Select(palette => palette.Accent).Distinct().Count());
@@ -144,9 +147,11 @@ public sealed class CuiAppAccentTests
                 Assert.Equal(blue.TideBase, palette.TideBase);
             }
 
-            // Glow keeps the legacy Spaces hue; the Professional fallback must not leak.
+            // Atlas V8 Glow Spaces uses the Glow catalogue accent. Bright uses the
+            // primary; dark uses the derived secondary (established dark behaviour).
             var glow = CuiSurfacePaletteCatalog.For("Spaces", appearance, CuiTheme.Glow, null);
-            Assert.Equal(Color.Parse(appearance is CuiAppearance.Dark or CuiAppearance.SuperDark ? "#FFB87EFF" : "#FF9D5CFF"), glow.Accent);
+            Assert.Equal(Color.Parse(appearance is CuiAppearance.Dark or CuiAppearance.SuperDark
+                ? "#FF9476D3" : "#FF7650C7"), glow.Accent);
         }
     }
 

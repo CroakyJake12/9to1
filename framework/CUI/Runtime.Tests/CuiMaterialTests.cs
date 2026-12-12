@@ -37,7 +37,9 @@ public sealed class CuiMaterialTests
             {
                 if (theme == CuiTheme.Glow && !contrast)
                 {
-                    if (appearance is CuiAppearance.Dark or CuiAppearance.SuperDark)
+                    // Atlas V8 Glow uses the field brush for shell/workspace in all
+                    // non-SuperBright appearances; SuperBright keeps the gradient ramp.
+                    if (appearance is CuiAppearance.Bright or CuiAppearance.Dark or CuiAppearance.SuperDark)
                     {
                         if (material is "CuiShellMaterial" or "CuiWorkspaceMaterial")
                             Assert.IsType<CuiGlowFieldBrush>(resources[material]);
@@ -57,7 +59,7 @@ public sealed class CuiMaterialTests
                 else if (theme == CuiTheme.FrostedGlass && !contrast)
                 {
                     if (material == "CuiWorkspaceMaterial") Assert.Same(resources[fallback], resources[material]);
-                    else Assert.Equal(material == "CuiFloatingSurfaceMaterial" ? 30 : 32,
+                    else Assert.Equal(32,
                         Assert.IsType<CuiMaterialBrush>(resources[material]).BlurRadius);
                 }
                 else Assert.Same(resources[fallback], resources[material]);

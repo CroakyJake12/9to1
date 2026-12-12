@@ -128,7 +128,7 @@ public sealed class CuiCustomThemeTests
         CuiThemeResourceApplier.ApplyToResources(freshBase, palette);
         Assert.NotSame(customBrush, resources["CuiAccentPrimaryBrush"]);
         Assert.NotSame(customInk, resources["CuiAccentPrimaryForegroundBrush"]);
-        Assert.IsType<CuiMaterialBrush>(resources["CuiWorkspaceMaterial"]);
+        Assert.Same(resources["CuiWorkspaceBrush"], resources["CuiWorkspaceMaterial"]);
         foreach (var role in new[] { "Primary", "Secondary", "Tertiary" })
         {
             foreach (var suffix in new[] { "Fill", "Background", "HoverBackground", "PressedBackground" })

@@ -92,10 +92,16 @@ internal sealed class CuiButtonFeedback
         var decorated = role is CuiAccentRole.Primary or CuiAccentRole.Secondary or CuiAccentRole.Tertiary or CuiAccentRole.Negative;
         var theme = Resource("CuiTheme");
         var professional = theme is CuiTheme.Professional;
-        var enabled = (professional || theme is CuiTheme.Glow && decorated) &&
+        // Only Glow decorated actions animate. Professional keeps its pressed
+        // scale and hover wash without animated transitions (Atlas V8).
+        var animated = theme is CuiTheme.Glow && decorated &&
             Resource("CuiReduceMotion") is not true && Resource("CuiHighContrast") is not true &&
             store.Resolve("Chromeless").Value is not true;
-        var duration = enabled && Resource("CuiButtonMotionDuration") is TimeSpan time ? time : TimeSpan.Zero;
+        var professionalActive = professional &&
+            Resource("CuiReduceMotion") is not true && Resource("CuiHighContrast") is not true &&
+            store.Resolve("Chromeless").Value is not true;
+        var enabled = animated || professionalActive;
+        var duration = animated && Resource("CuiButtonMotionDuration") is TimeSpan time ? time : TimeSpan.Zero;
         if (duration != _duration)
         {
             // These native transitions run on the internal frame's bindings,
@@ -105,7 +111,7 @@ internal sealed class CuiButtonFeedback
                 new BrushTransition { Property = Border.BackgroundProperty, Duration = duration },
                 new EffectTransition { Property = Visual.EffectProperty, Duration = duration },
                 new TransformOperationsTransition { Property = Visual.RenderTransformProperty, Duration = duration,
-                    Easing = professional ? new LinearEasing() : new BackEaseOut() }
+                    Easing = new BackEaseOut() }
             } : null;
             _duration = duration;
         }

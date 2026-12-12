@@ -165,7 +165,8 @@ public static class CuiSurfacePaletteCatalog
             ? CuiAppAccentCatalog.Find(surface)?.Colour
             : CuiAppAccentCatalog.Find(owningAppId)?.Colour
                 ?? (theme == CuiTheme.Professional ? null : CuiAppAccentCatalog.Find(surface)?.Colour);
-        var atlasApp = CuiGlowAppAccentCatalog.Find(owningAppId ?? surface);
+        var atlasApp = CuiGlowAppAccentCatalog.Find(owningAppId ?? surface)
+            ?? CuiGlowAppAccentCatalog.Find(surface);
         // V7.7.2 resolves the default Games action colour independently of its
         // material, including Professional. Explicit global/per-app overrides still win.
         var professionalGames = theme == CuiTheme.Professional && atlasApp?.AppId == "app.games";
