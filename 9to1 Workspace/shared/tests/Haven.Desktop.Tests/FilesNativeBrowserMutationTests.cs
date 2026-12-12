@@ -2134,8 +2134,8 @@ public sealed partial class FilesNativeBrowserMutationTests
             await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
             Assert.Equal(["Bravo stash entry", "Alpha stash entry"], ButtonOrder());
 
-            var reloadedAlpha = list.Items.Cast<HostedItemMetadata>().Single(item => item.Name == "Alpha stash entry");
-            await view.DispatchAsync("9to1.Files.OrganisationSelectItem", reloadedAlpha.Id.Value.ToString("D"), token);
+            // No re-selection: the committed reorder itself must preserve the
+            // open entry, so the reader still sits on Alpha at its new place.
             window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
             var texts = view.GetVisualDescendants().OfType<TextBlock>()
                 .Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();

@@ -608,6 +608,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         var applyInlineFolder = false;
         var renameCommitted = false;
         var moveCommitted = false;
+        var stashReorderCommitted = false;
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, _lifetime.Token);
         await _operations.WaitAsync(linked.Token);
         Exception? handled = null;
@@ -784,6 +785,9 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
                 if (outcome.AuditRecorded) _pendingMutation = null;
                 completedMessage = outcome.Message;
                 if (command == "9to1.Files.Rename") renameCommitted = true;
+                if (command is "9to1.Files.ReorderStashItemUp" or "9to1.Files.ReorderStashItemDown"
+                    && outcome.Operation is { IsSuccess: true, Value: { State: FilesOperationState.Committed } })
+                    stashReorderCommitted = true;
                 _localRenameDraft = null; _editName.Text = "";
             }
             var index = _historyIndex; var destination = _history[index];
@@ -848,6 +852,11 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             RequireOriginalAlive(linked.Token);
             ApplyDisplayedNameSort();
             RequireOriginalAlive(linked.Token);
+            // Spec s6.B.a.iv.9: reordering preserves the currently open entry,
+            // so a committed reorder restores the moved item's selection on
+            // the reloaded page instead of falling back to the first entry.
+            if (stashReorderCommitted && originalSelection is { } stashSelection)
+                _items.SelectedItem = page.Items.FirstOrDefault(item => item.Id == stashSelection.Id);
             _status = completedMessage ?? $"{page.Items.Count} items";
         }
         catch (Exception error)
