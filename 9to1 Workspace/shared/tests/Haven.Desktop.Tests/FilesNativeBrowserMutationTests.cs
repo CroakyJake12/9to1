@@ -1167,6 +1167,169 @@ public sealed partial class FilesNativeBrowserMutationTests
     }
 
     [AvaloniaFact]
+    public async Task Smart_specialised_view_shows_source_rules_match_reasons_and_pins()
+    {
+        // Spec s6.B.a.iv.4: Smart shows its saved source locations and All/Any
+        // query rules above the results, with Add rule and manual-pin controls,
+        // and results explain why they match. A pinned non-match remains
+        // labelled as pinned while Contents keeps the same membership.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var name = await ShowNativeNameEditorAsync(view, window, token);
+            name.Text = "QA Smart";
+            await view.DispatchAsync("9to1.Files.CreateSmart", null, token);
+            var smart = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            list.SelectedItem = smart;
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+
+            var alphaName = await ShowNativeNameEditorAsync(view, window, token);
+            alphaName.Text = "Alpha smart child";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            var betaName = await ShowNativeNameEditorAsync(view, window, token);
+            betaName.Text = "Beta smart child";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            Assert.Equal(2, list.Items.Cast<HostedItemMetadata>().Count());
+
+            string?[] Texts()
+            {
+                window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                return view.GetVisualDescendants().OfType<TextBlock>()
+                    .Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
+            }
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            var texts = Texts();
+            Assert.Contains("Source: QA Smart", texts);
+            Assert.Contains("Mode: All", texts);
+            Assert.Contains("No rules yet", texts);
+            Assert.Contains("Results · 2", texts);
+            Assert.Contains("Matches · no rules", texts);
+            Assert.DoesNotContain("Unsectioned", texts);
+
+            var rule = await ShowNativeNameEditorAsync(view, window, token);
+            rule.Text = "alpha";
+            await view.DispatchAsync("9to1.Files.AddSmartRule", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            texts = Texts();
+            Assert.Contains("Rules (All): alpha", texts);
+            Assert.Contains("Matches: name contains 'alpha'", texts);
+            Assert.Contains("Does not match the rules", texts);
+
+            var rule2 = await ShowNativeNameEditorAsync(view, window, token);
+            rule2.Text = "child";
+            await view.DispatchAsync("9to1.Files.AddSmartRule", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            texts = Texts();
+            Assert.Contains("Rules (All): alpha, child", texts);
+            Assert.Contains("Matches: name contains 'alpha' and name contains 'child'", texts);
+
+            var beta = list.Items.Cast<HostedItemMetadata>().Single(item => item.Name == "Beta smart child");
+            await view.DispatchAsync("9to1.Files.OrganisationSelectItem", beta.Id.Value.ToString("D"), token);
+            await view.DispatchAsync("9to1.Files.PinSmartItem", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            texts = Texts();
+            Assert.Contains("Pinned · does not match the rules", texts);
+            Assert.Contains("Matches: name contains 'alpha' and name contains 'child'", texts);
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
+            Assert.Equal(2, list.Items.Cast<HostedItemMetadata>().Count());
+
+            var betaAgain = list.Items.Cast<HostedItemMetadata>().Single(item => item.Name == "Beta smart child");
+            await view.DispatchAsync("9to1.Files.OrganisationSelectItem", betaAgain.Id.Value.ToString("D"), token);
+            await view.DispatchAsync("9to1.Files.UnpinSmartItem", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            texts = Texts();
+            Assert.DoesNotContain("Pinned · does not match the rules", texts);
+            Assert.Contains("Does not match the rules", texts);
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Smart_any_mode_matches_any_rule_and_labels_pinned_match()
+    {
+        // Spec s6.B.a.iv.4 (Any): with mode=Any a result matching one rule
+        // explains that rule, a pinned match is labelled pinned, and a
+        // non-match is labelled rather than hidden.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var name = await ShowNativeNameEditorAsync(view, window, token);
+            name.Text = "QA Any Smart";
+            await view.DispatchAsync("9to1.Files.CreateSmart", null, token);
+            var smart = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+
+            var store = new FilesOrganisationStore(Path.Combine(h.Workspace.Configuration.RootDirectory,
+                LocalWorkspaceFolders.MetadataFolderName, "organisations.json"));
+            var organisation = await store.GetByFolderAsync(smart.Id.Value.ToString("D"), token);
+            Assert.NotNull(organisation);
+            Assert.NotNull(await store.UpdateAsync(
+                organisation with { Settings = "mode=Any;query=alpha,beta" }, token));
+
+            list.SelectedItem = smart;
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            foreach (var childText in new[] { "Alpha smart child", "Beta smart child", "Gamma smart child" })
+            {
+                var childName = await ShowNativeNameEditorAsync(view, window, token);
+                childName.Text = childText;
+                await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            }
+            Assert.Equal(3, list.Items.Cast<HostedItemMetadata>().Count());
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            var texts = view.GetVisualDescendants().OfType<TextBlock>()
+                .Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
+            Assert.Contains("Source: QA Any Smart", texts);
+            Assert.Contains("Mode: Any", texts);
+            Assert.Contains("Rules (Any): alpha, beta", texts);
+            Assert.Contains("Matches: name contains 'alpha'", texts);
+            Assert.Contains("Matches: name contains 'beta'", texts);
+            Assert.Contains("Does not match the rules", texts);
+
+            var alpha = list.Items.Cast<HostedItemMetadata>().Single(item => item.Name == "Alpha smart child");
+            await view.DispatchAsync("9to1.Files.OrganisationSelectItem", alpha.Id.Value.ToString("D"), token);
+            await view.DispatchAsync("9to1.Files.PinSmartItem", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            texts = view.GetVisualDescendants().OfType<TextBlock>()
+                .Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
+            Assert.Contains("Pinned · Matches: name contains 'alpha'", texts);
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
+            Assert.Equal(3, list.Items.Cast<HostedItemMetadata>().Count());
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task Pipeline_add_stage_appends_reviewed_stage_and_keeps_contents()
     {
         // Spec s6.B.a.iv.6: Pipeline has an Add stage action. Adding a stage is a

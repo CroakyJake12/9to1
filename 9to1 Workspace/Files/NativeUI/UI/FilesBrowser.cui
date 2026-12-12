@@ -146,6 +146,9 @@
               <Container id="files-organisation-view" Row="4" Type="Vertical Stack" CellGap="4" Padding="22 12" IsVisible="{Binding OrganisationSpecialisedVisible}" VerticalScrolling="True" HorizontalScrolling="False">
                 <Button id="files-add-stage" Content="Add stage" Action="9to1.Files.AddOrganisationSection" AccessibleName="Add a stage to this pipeline" Interactive="{Binding CanAddOrganisationStage}" IsVisible="{Binding ShowAddStage}" HorizontalAlignment="Left" />
                 <Button id="files-move-stage" Content="Move to next stage" Action="9to1.Files.MoveOrganisationItem" AccessibleName="Move selected item to next stage" Interactive="{Binding CanMoveOrganisationItem}" IsVisible="{Binding ShowMoveStage}" HorizontalAlignment="Left" />
+                <Button id="files-add-smart-rule" Content="Add rule" Action="9to1.Files.AddSmartRule" AccessibleName="Add the name-box text as a rule to this smart organisation" Interactive="{Binding CanAddSmartRule}" IsVisible="{Binding ShowSmartControls}" HorizontalAlignment="Left" />
+                <Button id="files-pin-smart-item" Content="Pin selected" Action="9to1.Files.PinSmartItem" AccessibleName="Pin the selected item in this smart organisation" Interactive="{Binding CanPinSmartItem}" IsVisible="{Binding ShowSmartControls}" HorizontalAlignment="Left" />
+                <Button id="files-unpin-smart-item" Content="Unpin selected" Action="9to1.Files.UnpinSmartItem" AccessibleName="Unpin the selected item in this smart organisation" Interactive="{Binding CanUnpinSmartItem}" IsVisible="{Binding ShowSmartControls}" HorizontalAlignment="Left" />
                 <Container id="files-organisation-host" Type="Vertical Stack" CellGap="4" />
               </Container>
             </Container>

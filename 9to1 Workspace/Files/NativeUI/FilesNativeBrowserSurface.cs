@@ -461,6 +461,19 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             && _page?.Organisation?.Type == FilesOrganisation.PipelineType && _page.ParentID is not null
             && _items.SelectedItem is HostedItemMetadata moveRow && _page.Items.Any(item => ReferenceEquals(item, moveRow))
             && NextOrganisationSectionName(_page.Organisation, moveRow) is not null,
+        // Spec s6.B.a.iv.4: Add rule takes its term from the name box (typed in
+        // the specialised view); Pin/Unpin act on the retained selection only.
+        "9to1.Files.AddSmartRule" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
+            && _localRenameDraft is null && _page?.Organisation?.Type == FilesOrganisation.SmartType
+            && _page.ParentID is not null && !string.IsNullOrWhiteSpace(_editName.Text),
+        "9to1.Files.PinSmartItem" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
+            && _page?.Organisation?.Type == FilesOrganisation.SmartType && _page.ParentID is not null
+            && _items.SelectedItem is HostedItemMetadata pinRow && _page.Items.Any(item => ReferenceEquals(item, pinRow))
+            && !FilesNativeBrowserService.SmartPinIds(_page.Organisation).Contains(pinRow.Id.Value.ToString("D")),
+        "9to1.Files.UnpinSmartItem" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
+            && _page?.Organisation?.Type == FilesOrganisation.SmartType && _page.ParentID is not null
+            && _items.SelectedItem is HostedItemMetadata unpinRow && _page.Items.Any(item => ReferenceEquals(item, unpinRow))
+            && FilesNativeBrowserService.SmartPinIds(_page.Organisation).Contains(unpinRow.Id.Value.ToString("D")),
 
         "9to1.Files.Rename" => Available && _pendingMutation is null && !string.IsNullOrWhiteSpace(_editName.Text)
             && _page is { } page && _items.SelectedItem is HostedItemMetadata row && _browser.CanRenameNativeSelection(page, row)
@@ -650,14 +663,14 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
                     ? $"Added ‘{selection.Name}’ to favourites."
                     : $"Removed ‘{selection.Name}’ from favourites.";
             }
-            if (command is "9to1.Files.CreateFolder" or "9to1.Files.CreateProject" or "9to1.Files.CreateTree" or "9to1.Files.CreateSmart" or "9to1.Files.CreateTimeline" or "9to1.Files.CreatePipeline" or "9to1.Files.CreateCatalogue" or "9to1.Files.CreateStash" or "9to1.Files.CreateMatrix" or "9to1.Files.CreateSheet" or "9to1.Files.AddOrganisationSection" or "9to1.Files.MoveOrganisationItem" or "9to1.Files.Rename" or "9to1.Files.Delete" or "9to1.Files.Restore" or "9to1.Files.Duplicate" or "9to1.Files.Purge")
+            if (command is "9to1.Files.CreateFolder" or "9to1.Files.CreateProject" or "9to1.Files.CreateTree" or "9to1.Files.CreateSmart" or "9to1.Files.CreateTimeline" or "9to1.Files.CreatePipeline" or "9to1.Files.CreateCatalogue" or "9to1.Files.CreateStash" or "9to1.Files.CreateMatrix" or "9to1.Files.CreateSheet" or "9to1.Files.AddOrganisationSection" or "9to1.Files.MoveOrganisationItem" or "9to1.Files.AddSmartRule" or "9to1.Files.PinSmartItem" or "9to1.Files.UnpinSmartItem" or "9to1.Files.Rename" or "9to1.Files.Delete" or "9to1.Files.Restore" or "9to1.Files.Duplicate" or "9to1.Files.Purge")
             {
                 _pendingMutation = await _browser.PrepareNativeMutationAsync(originalPage!,
-                    command is "9to1.Files.CreateFolder" or "9to1.Files.CreateProject" or "9to1.Files.CreateTree" or "9to1.Files.CreateSmart" or "9to1.Files.CreateTimeline" or "9to1.Files.CreatePipeline" or "9to1.Files.CreateCatalogue" or "9to1.Files.CreateStash" or "9to1.Files.CreateMatrix" or "9to1.Files.CreateSheet" or "9to1.Files.AddOrganisationSection" ? null : originalSelection, _originalActor,
+                    command is "9to1.Files.CreateFolder" or "9to1.Files.CreateProject" or "9to1.Files.CreateTree" or "9to1.Files.CreateSmart" or "9to1.Files.CreateTimeline" or "9to1.Files.CreatePipeline" or "9to1.Files.CreateCatalogue" or "9to1.Files.CreateStash" or "9to1.Files.CreateMatrix" or "9to1.Files.CreateSheet" or "9to1.Files.AddOrganisationSection" or "9to1.Files.AddSmartRule" ? null : originalSelection, _originalActor,
                     command == "9to1.Files.Duplicate" ? "Copy" : command == "9to1.Files.Purge" ? "Purge" : command["9to1.Files.".Length..],
                     command == "9to1.Files.AddOrganisationSection" ? NextOrganisationStageName(originalPage!.Organisation!)
                         : command == "9to1.Files.MoveOrganisationItem" ? NextOrganisationSectionName(originalPage!.Organisation!, originalSelection!)!
-                        : command is "9to1.Files.Delete" or "9to1.Files.Restore" or "9to1.Files.Purge" or "9to1.Files.Duplicate" ? originalSelection!.Name : originalName.Trim(),
+                        : command is "9to1.Files.Delete" or "9to1.Files.Restore" or "9to1.Files.Purge" or "9to1.Files.Duplicate" or "9to1.Files.PinSmartItem" or "9to1.Files.UnpinSmartItem" ? originalSelection!.Name : originalName.Trim(),
                     OriginalAlive, _mutationSession, linked.Token);
                 RequireRetainedPage();
                 _status = _pendingMutation.Approval.IsAllowed ? "Ready to apply this change."

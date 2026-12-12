@@ -140,6 +140,9 @@ public sealed partial class FilesNativeBrowserService
 
             "AddOrganisationSection" => $"Add section: {Name}",
             "MoveOrganisationItem" => $"Move to section: {Name}",
+            "AddSmartRule" => $"Add rule ‘{Name}’",
+            "PinSmartItem" => $"Pin item: {Name}",
+            "UnpinSmartItem" => $"Unpin item: {Name}",
             "Delete" => $"Move to Trash: {Name}. Contents remain recoverable.",
             "Restore" => $"Restore to original folder: {Name}",
             "Move" => $"Move ‘{Name}’ to ‘{DestinationName}’",
@@ -179,7 +182,7 @@ public sealed partial class FilesNativeBrowserService
         await start.ConfigureAwait(false);
         ArgumentNullException.ThrowIfNull(lifetime);
         var broker = _mutationBroker ?? throw new NotSupportedException("Home-reviewed Files editing is not configured.");
-        if (operation is not ("CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" or "Delete" or "Restore" or "Copy" or "Purge" or "AddOrganisationSection" or "MoveOrganisationItem") || string.IsNullOrWhiteSpace(name)
+        if (operation is not ("CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" or "Delete" or "Restore" or "Copy" or "Purge" or "AddOrganisationSection" or "MoveOrganisationItem" or "AddSmartRule" or "PinSmartItem" or "UnpinSmartItem") || string.IsNullOrWhiteSpace(name)
             || operation is "CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" && (name.Length > 255 || name is "." or ".."
                 || name.Any(character => char.IsControl(character) || "/\\<>:\"|?*".Contains(character)))
             || string.IsNullOrWhiteSpace(sessionId) || sessionId.Length > 256)
@@ -187,6 +190,12 @@ public sealed partial class FilesNativeBrowserService
         if ((operation is "AddOrganisationSection" or "MoveOrganisationItem") && (name.Length > 255 || name is "." or ".."
                 || name.Any(character => char.IsControl(character) || "/\\<>:\"|?*".Contains(character))))
             throw new ArgumentException("Choose a single bounded section name.");
+        // A Smart rule term is stored comma-separated inside the semicolon
+        // key=value Settings string, so the separators themselves and '=' are
+        // refused rather than silently corrupting neighbouring settings.
+        if (operation == "AddSmartRule" && (name.Trim().Length is 0 or > 100
+                || name.Any(character => char.IsControl(character) || ",;=".Contains(character))))
+            throw new ArgumentException("Choose a single bounded rule term without ',', ';' or '='.");
         if (!lifetime() || !_originalPages.TryGetValue(page, out var original) || original.Actor != actor)
             throw new UnauthorizedAccessException("Retain the SAME original displayed Files page and actor.");
         if (page.IsTrash != (operation is "Restore" or "Purge"))
@@ -195,7 +204,46 @@ public sealed partial class FilesNativeBrowserService
         var workspace = original.Workspace;
         HostedItemMetadata scopeItem;
         var parents = new List<FilesItemRevisionPrecondition>();
-        if (operation == "MoveOrganisationItem")
+        if (operation == "AddSmartRule")
+        {
+            // Metadata-only reviewed mutation (Spec s6.B.a.iv.4): the Smart
+            // organisation folder is the scope and its current revision the
+            // precondition; the rule term must not already be saved.
+            if (row is not null || page.ParentID is not { } smartParentId || page.Organisation is not { } smartOrganisation
+                || smartOrganisation.Type != FilesOrganisation.SmartType
+                || smartOrganisation.FolderId != smartParentId.ToString("D"))
+                throw new InvalidOperationException("Open a Smart organisation folder before adding a rule.");
+            var term = name.Trim();
+            if (SmartRuleTerms(smartOrganisation).Any(existing =>
+                    existing.Equals(term, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException($"‘{term}’ is already a rule of this Smart organisation. Choose another rule.");
+            var smartParent = await workspace.Provider.GetForOriginalStoreAsync(page.StoreID, new(smartParentId), token).ConfigureAwait(false);
+            scopeItem = smartParent.IsSuccess && smartParent.Value is { Kind: HostedItemKind.Folder, CurrentRevisionId: not null }
+                ? smartParent.Value : throw new InvalidOperationException("The original Smart organisation folder is unavailable.");
+            parents.Add(new(scopeItem.Id, scopeItem.CurrentRevisionId));
+        }
+        else if (operation is "PinSmartItem" or "UnpinSmartItem")
+        {
+            // The selected item is pinned/unpinned in the Smart organisation
+            // only; the item and its contents are untouched. The organisation
+            // folder revision is the precondition, as for MoveOrganisationItem.
+            if (row is null || !page.Items.Any(item => ReferenceEquals(item, row)) || row.CurrentRevisionId is null
+                || page.ParentID is not { } pinParentId || page.Organisation is not { } pinOrganisation
+                || pinOrganisation.Type != FilesOrganisation.SmartType
+                || pinOrganisation.FolderId != pinParentId.ToString("D") || name != row.Name)
+                throw new InvalidOperationException("Select an item in this Smart organisation before pinning or unpinning it.");
+            var pinned = SmartPinIds(pinOrganisation).Contains(row.Id.Value.ToString("D"));
+            if (operation == "PinSmartItem" && pinned)
+                throw new InvalidOperationException($"‘{row.Name}’ is already pinned in this Smart organisation.");
+            if (operation == "UnpinSmartItem" && !pinned)
+                throw new InvalidOperationException($"‘{row.Name}’ is not pinned in this Smart organisation.");
+            var pinParent = await workspace.Provider.GetForOriginalStoreAsync(page.StoreID, new(pinParentId), token).ConfigureAwait(false);
+            if (!pinParent.IsSuccess || pinParent.Value is not { Kind: HostedItemKind.Folder, CurrentRevisionId: not null })
+                throw new InvalidOperationException("The original Smart organisation folder is unavailable.");
+            scopeItem = row;
+            parents.Add(new(pinParent.Value.Id, pinParent.Value.CurrentRevisionId));
+        }
+        else if (operation == "MoveOrganisationItem")
         {
             // The selected item is the scope; the organisation folder revision is
             // the precondition. Destination is an existing section by exact name
@@ -303,6 +351,9 @@ public sealed partial class FilesNativeBrowserService
             "CreateSheet" => $"Create sheet ‘{name}’ in ‘{scopeItem.Name}’.",
             "AddOrganisationSection" => $"Add section ‘{name}’ to organisation ‘{scopeItem.Name}’.",
             "MoveOrganisationItem" => $"Move ‘{scopeItem.Name}’ to section ‘{name}’.",
+            "AddSmartRule" => $"Add rule ‘{name.Trim()}’ to Smart organisation ‘{scopeItem.Name}’. Results matching the rules will explain why they match.",
+            "PinSmartItem" => $"Pin ‘{scopeItem.Name}’ in Smart organisation ‘{page.FolderTitle}’. A pinned item stays listed even when it does not match the rules, labelled as pinned.",
+            "UnpinSmartItem" => $"Unpin ‘{scopeItem.Name}’ in Smart organisation ‘{page.FolderTitle}’. A dynamic match returns while the rules still match.",
             "Delete" => $"Move ‘{scopeItem.Name}’ to Trash. Its contents are retained for recovery; no files are permanently removed.",
             "Restore" => $"Restore ‘{scopeItem.Name}’ to its original parent folder.",
             "Copy" => $"Duplicate ‘{scopeItem.Name}’ as ‘{effectiveName}’ in this folder. The copy is a separate item; the original is unchanged.",
@@ -372,6 +423,10 @@ public sealed partial class FilesNativeBrowserService
                 ? AddOrganisationSectionAsync(original, token)
                 : original.OriginalOperation.Operation == "MoveOrganisationItem"
                 ? MoveOrganisationItemAsync(original, token)
+                : original.OriginalOperation.Operation == "AddSmartRule"
+                ? AddSmartRuleAsync(original, token)
+                : original.OriginalOperation.Operation is "PinSmartItem" or "UnpinSmartItem"
+                ? SetSmartPinAsync(original, original.OriginalOperation.Operation == "PinSmartItem", token)
                 : original.Workspace.Provider.CommitNativeBrowserStructureAsync(original.OriginalOperation,
                     original.OriginalOperation.Operation is "Delete" or "Restore" or "Move" or "Purge" ? null : original.Name,
                     original.Page.StoreID, original.Page.StoreRevision, original.Parents, guard, token);
@@ -487,6 +542,83 @@ public sealed partial class FilesNativeBrowserService
         var updated = organisation with
         {
             Entries = [.. organisation.Entries.Where(entry => entry.ItemId != itemId), moved]
+        };
+        await store.UpdateAsync(updated, token).ConfigureAwait(false);
+        return FilesResult<FilesOperation>.Success(
+            original.OriginalOperation with { State = FilesOperationState.Committed });
+    }
+
+    /// <summary>Comma-separated Smart rule terms saved in the organisation Settings.</summary>
+    public static string[] SmartRuleTerms(FilesOrganisation organisation) =>
+        organisation.Setting("query").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    /// <summary>Item IDs manually pinned in a Smart organisation (Settings pins).</summary>
+    public static HashSet<string> SmartPinIds(FilesOrganisation organisation) =>
+        organisation.Setting("pins").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Replaces one key in the bounded semicolon key=value Settings string,
+    /// preserving every other key (and unknown keys) in their saved order.</summary>
+    private static string WithOrganisationSetting(FilesOrganisation organisation, string key, string value)
+    {
+        var pairs = organisation.Settings
+            .Split(';', StringSplitOptions.RemoveEmptyEntries)
+            .Select(pair => pair.Split('=', 2))
+            .Where(parts => parts.Length == 2)
+            .Select(parts => (Key: parts[0], Value: parts[1]))
+            .ToList();
+        var index = pairs.FindIndex(pair => pair.Key == key);
+        if (index >= 0) pairs[index] = (key, value); else pairs.Add((key, value));
+        return string.Join(";", pairs.Select(pair => $"{pair.Key}={pair.Value}"));
+    }
+
+    /// <summary>Appends one rule term to a Smart organisation under the SAME claimed
+    /// fence (Spec s6.B.a.iv.4). Re-reads the organisation inside the fence window so
+    /// a rule added since review is a structured refusal, never a silent overwrite.</summary>
+    private async Task<FilesResult<FilesOperation>> AddSmartRuleAsync(PreparedMutation original, CancellationToken token)
+    {
+        var folderId = original.OriginalOperation.ItemId.Value.ToString("D");
+        var store = OrganisationStoreFor(original.Workspace);
+        var organisation = (await store.ListAsync(token).ConfigureAwait(false))
+            .SingleOrDefault(candidate => candidate.FolderId == folderId)
+            ?? throw new InvalidOperationException("The Smart organisation no longer exists. Refresh this folder.");
+        if (organisation.Type != FilesOrganisation.SmartType)
+            throw new InvalidOperationException("This organisation is not a Smart organisation. Refresh this folder.");
+        var term = original.Name.Trim();
+        if (SmartRuleTerms(organisation).Any(existing => existing.Equals(term, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException($"‘{term}’ is already a rule of this Smart organisation. Refresh and try again.");
+        var updated = organisation with
+        {
+            Settings = WithOrganisationSetting(organisation, "query",
+                string.Join(",", SmartRuleTerms(organisation).Append(term)))
+        };
+        await store.UpdateAsync(updated, token).ConfigureAwait(false);
+        return FilesResult<FilesOperation>.Success(
+            original.OriginalOperation with { State = FilesOperationState.Committed });
+    }
+
+    /// <summary>Pins or unpins one item in a Smart organisation under the SAME claimed
+    /// fence (Spec s6.B.a.iv.4). Only the pins setting changes; the item itself and
+    /// any dynamic match behaviour are untouched.</summary>
+    private async Task<FilesResult<FilesOperation>> SetSmartPinAsync(PreparedMutation original, bool pin, CancellationToken token)
+    {
+        var folderId = original.Page.ParentID?.ToString("D")
+            ?? throw new InvalidOperationException("The Smart organisation folder is unavailable. Refresh this folder.");
+        var itemId = original.OriginalOperation.ItemId.Value.ToString("D");
+        var store = OrganisationStoreFor(original.Workspace);
+        var organisation = (await store.ListAsync(token).ConfigureAwait(false))
+            .SingleOrDefault(candidate => candidate.FolderId == folderId)
+            ?? throw new InvalidOperationException("The Smart organisation no longer exists. Refresh this folder.");
+        if (organisation.Type != FilesOrganisation.SmartType)
+            throw new InvalidOperationException("This organisation is not a Smart organisation. Refresh this folder.");
+        var pins = SmartPinIds(organisation);
+        if (pin && !pins.Add(itemId))
+            throw new InvalidOperationException("This item is already pinned in this Smart organisation. Refresh and try again.");
+        if (!pin && !pins.Remove(itemId))
+            throw new InvalidOperationException("This item is not pinned in this Smart organisation. Refresh and try again.");
+        var updated = organisation with
+        {
+            Settings = WithOrganisationSetting(organisation, "pins", string.Join(",", pins))
         };
         await store.UpdateAsync(updated, token).ConfigureAwait(false);
         return FilesResult<FilesOperation>.Success(

@@ -85,7 +85,10 @@ public sealed partial class FilesNativeBrowserSurface
         // (s6.B.a.iv.4/.5/.8/.11, s6.B.a.v.3); surface the applicable one muted.
         var summary = organisation.Type switch
         {
-            FilesOrganisation.SmartType when organisation.Setting("mode") is { Length: > 0 } mode => $"Mode: {mode}",
+            // Spec s6.B.a.iv.4: saved source locations shown above the results.
+            // Results are this folder's membership, so an organisation with no
+            // saved sources lists this folder by its actual title.
+            FilesOrganisation.SmartType => $"Source: {(organisation.Setting("sources") is { Length: > 0 } sources ? sources : _page!.FolderTitle)}",
             // Spec s6.B.a.iv.5: timezone semantics stay visible beside the date source.
             FilesOrganisation.TimelineType when organisation.Setting("dateSource") is { Length: > 0 } dateSource => $"Date source: {dateSource} · Local time ({DateTimeOffset.Now.ToString("zzz", System.Globalization.CultureInfo.InvariantCulture)})",
             FilesOrganisation.CatalogueType when organisation.Setting("fields") is { Length: > 0 } fields => $"Fields: {fields}",
@@ -99,6 +102,59 @@ public sealed partial class FilesNativeBrowserSurface
             if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
                 summaryText.Foreground = brush;
             _organisationHost.AddChild(summaryText);
+        }
+        // Spec s6.B.a.iv.4: Smart shows its saved source locations (summary
+        // above) and All/Any query rules above the results, and every result
+        // explains why it matches. Rules are name terms evaluated against the
+        // retained page items: All requires every term, Any requires one. A
+        // pinned non-match stays listed and is labelled as pinned; an unpinned
+        // non-match is labelled as not matching rather than hidden.
+        if (organisation.Type == FilesOrganisation.SmartType)
+        {
+            var mode = organisation.Setting("mode").Equals("Any", StringComparison.OrdinalIgnoreCase) ? "Any" : "All";
+            var terms = FilesNativeBrowserService.SmartRuleTerms(organisation);
+            var pins = FilesNativeBrowserService.SmartPinIds(organisation);
+            _organisationHost.AddChild(new TextBlock { Text = $"Mode: {mode}", FontWeight = FontWeight.SemiBold });
+            var rulesText = new TextBlock
+            {
+                Text = terms.Length == 0 ? "No rules yet" : $"Rules ({mode}): {string.Join(", ", terms)}"
+            };
+            if (this.TryFindResource("CuiTextSoftBrush", out var rulesMuted) && rulesMuted is Avalonia.Media.IBrush rulesBrush)
+                rulesText.Foreground = rulesBrush;
+            _organisationHost.AddChild(rulesText);
+            _organisationHost.AddChild(new TextBlock { Text = $"Results · {page.Items.Count}", FontWeight = FontWeight.SemiBold });
+            if (page.Items.Count == 0)
+            {
+                var empty = new TextBlock { Text = "No items yet" };
+                if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
+                    empty.Foreground = brush;
+                _organisationHost.AddChild(empty);
+                return;
+            }
+            foreach (var item in page.Items)
+            {
+                AddOrganisationItemButton(_organisationHost, item, page);
+                var matched = terms.Where(term =>
+                    item.Name.Contains(term, StringComparison.OrdinalIgnoreCase)).ToArray();
+                var matches = terms.Length == 0
+                    || (mode == "Any" ? matched.Length > 0 : matched.Length == terms.Length);
+                var pinned = pins.Contains(item.Id.Value.ToString("D"));
+                string reason;
+                if (!matches) reason = pinned ? "Pinned · does not match the rules" : "Does not match the rules";
+                else if (terms.Length == 0) reason = pinned ? "Pinned · Matches · no rules" : "Matches · no rules";
+                else
+                {
+                    var cited = mode == "Any" ? matched : terms;
+                    reason = "Matches: " + string.Join(mode == "Any" ? " or " : " and ",
+                        cited.Select(term => $"name contains '{term}'"));
+                    if (pinned) reason = $"Pinned · {reason}";
+                }
+                var reasonText = new TextBlock { Text = reason };
+                if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
+                    reasonText.Foreground = brush;
+                _organisationHost.AddChild(reasonText);
+            }
+            return;
         }
         // Spec s6.B.a.iv.5: Timeline arranges appearances by the selected date
         // source instead of by section. Created/Modified read the item's own
@@ -522,6 +578,10 @@ public sealed partial class FilesNativeBrowserSurface
             "CanAddOrganisationStage" => IsActionAvailable("9to1.Files.AddOrganisationSection") == true,
             "ShowMoveStage" => OrganisationSpecialisedVisible && _page?.Organisation?.Type == FilesOrganisation.PipelineType,
             "CanMoveOrganisationItem" => IsActionAvailable("9to1.Files.MoveOrganisationItem") == true,
+            "ShowSmartControls" => OrganisationSpecialisedVisible && _page?.Organisation?.Type == FilesOrganisation.SmartType,
+            "CanAddSmartRule" => IsActionAvailable("9to1.Files.AddSmartRule") == true,
+            "CanPinSmartItem" => IsActionAvailable("9to1.Files.PinSmartItem") == true,
+            "CanUnpinSmartItem" => IsActionAvailable("9to1.Files.UnpinSmartItem") == true,
 
             "CanChangeView" => Available && _page is not null,
             "CanToggleDetails" => PresentationActionAvailable("9to1.Files.Details.Toggle"),
@@ -580,7 +640,7 @@ public sealed partial class FilesNativeBrowserSurface
             "DetailsColumn" or "DetailsRow" or "DetailsWidth" or "DetailsMaxHeight" or "DetailsPadding" or "DetailsGap" or
             "HasSelection" or "DetailsShown" or
             "ListView" or "GridView" or "CanChangeView" or "CanToggleDetails" or "DetailsToggleLabel" or "WideColumns" or "AvailabilityHeadingVisible" or
-            "ShowOrganisationTabs" or "OrganisationTabLabel" or "OrganisationSpecialisedSelected" or "OrganisationContentsSelected" or "CanSwitchOrganisationTab" or "ContentsVisible" or "ListHeaderVisible" or "OrganisationSpecialisedVisible" or "ShowAddStage" or "CanAddOrganisationStage" or "ShowMoveStage" or "CanMoveOrganisationItem" or
+            "ShowOrganisationTabs" or "OrganisationTabLabel" or "OrganisationSpecialisedSelected" or "OrganisationContentsSelected" or "CanSwitchOrganisationTab" or "ContentsVisible" or "ListHeaderVisible" or "OrganisationSpecialisedVisible" or "ShowAddStage" or "CanAddOrganisationStage" or "ShowMoveStage" or "CanMoveOrganisationItem" or "ShowSmartControls" or "CanAddSmartRule" or "CanPinSmartItem" or "CanUnpinSmartItem" or
             "ItemColumns" or "ItemCountLabel" or "EmptyFolder" or "EmptyTitle" or "EmptyMessage" or "UnavailableFolder" or
             "NameEditorVisible" or "CanShowNameEditor" or "CanCancelName" or "CanBeginRename" or "NameEditorHint" or "ReviewVisible" or
             "CreateAccessibleName" or "RenameAccessibleName" or "TrashAccessibleName" or "RestoreAccessibleName" or
