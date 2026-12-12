@@ -932,7 +932,7 @@ public sealed partial class FilesNativeBrowserMutationTests
             Assert.True(Assert.IsType<bool>(showTabs));
             Assert.True(view.TryGetValue("OrganisationTabLabel", out var tabLabel));
             Assert.Equal("Pipeline", Assert.IsType<string>(tabLabel));
-            Assert.True(view.TryGetValue("OrganisationPipelineVisible", out var pipelineVisible));
+            Assert.True(view.TryGetValue("OrganisationSpecialisedVisible", out var pipelineVisible));
             Assert.True(Assert.IsType<bool>(pipelineVisible));
             window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
             Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(),
@@ -946,18 +946,83 @@ public sealed partial class FilesNativeBrowserMutationTests
             var child = Assert.Single(list.Items.Cast<HostedItemMetadata>());
             window.UpdateLayout();
             Assert.Contains(view.GetVisualDescendants().OfType<Button>(),
-                button => button.Name == "files-pipeline-item" && Equals(button.Content, "Pipeline child") && button.IsEffectivelyVisible);
+                button => button.Name == "files-organisation-item" && Equals(button.Content, "Pipeline child") && button.IsEffectivelyVisible);
 
             await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
             Assert.True(view.TryGetValue("ContentsVisible", out var contentsVisible));
             Assert.True(Assert.IsType<bool>(contentsVisible));
-            Assert.True(view.TryGetValue("OrganisationPipelineVisible", out pipelineVisible));
+            Assert.True(view.TryGetValue("OrganisationSpecialisedVisible", out pipelineVisible));
             Assert.False(Assert.IsType<bool>(pipelineVisible));
             Assert.Equal("Pipeline child", Assert.Single(list.Items.Cast<HostedItemMetadata>()).Name);
 
             await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
-            Assert.True(view.TryGetValue("OrganisationPipelineVisible", out pipelineVisible));
+            Assert.True(view.TryGetValue("OrganisationSpecialisedVisible", out pipelineVisible));
             Assert.True(Assert.IsType<bool>(pipelineVisible));
+            await view.DispatchAsync("9to1.Files.OrganisationSelectItem", child.Id.Value.ToString("D"), token);
+            Assert.Same(child, list.SelectedItem);
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Tree_folder_specialised_tab_shows_its_group_not_a_blank_view()
+    {
+        // Spec s6.B.a.iii.1/.5: selecting a non-Pipeline organisation's labelled
+        // tab previously hid Contents and showed a blank void, because only the
+        // Pipeline specialised container was ever made visible. Every type now
+        // renders its persisted sections (Tree: Root) with items grouped under
+        // them, and Contents remains one click away without losing membership.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var name = await ShowNativeNameEditorAsync(view, window, token);
+            name.Text = "QA Tree";
+            await view.DispatchAsync("9to1.Files.CreateTree", null, token);
+            var tree = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            list.SelectedItem = tree;
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+
+            Assert.True(view.TryGetValue("OrganisationTabLabel", out var tabLabel));
+            Assert.Equal("Tree", Assert.IsType<string>(tabLabel));
+            // Non-Pipeline types default to Contents; the specialised tab is opt-in.
+            Assert.True(view.TryGetValue("ContentsVisible", out var contentsVisible));
+            Assert.True(Assert.IsType<bool>(contentsVisible));
+            Assert.True(view.TryGetValue("OrganisationSpecialisedVisible", out var specialisedVisible));
+            Assert.False(Assert.IsType<bool>(specialisedVisible));
+
+            var childName = await ShowNativeNameEditorAsync(view, window, token);
+            childName.Text = "Tree child";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            var child = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            Assert.True(view.TryGetValue("OrganisationSpecialisedVisible", out specialisedVisible));
+            Assert.True(Assert.IsType<bool>(specialisedVisible));
+            Assert.True(view.TryGetValue("ContentsVisible", out contentsVisible));
+            Assert.False(Assert.IsType<bool>(contentsVisible));
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.Text == "Root" && text.IsEffectivelyVisible);
+            Assert.Contains(view.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "files-organisation-item" && Equals(button.Content, "Tree child") && button.IsEffectivelyVisible);
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
+            Assert.True(view.TryGetValue("ContentsVisible", out contentsVisible));
+            Assert.True(Assert.IsType<bool>(contentsVisible));
+            Assert.Equal("Tree child", Assert.Single(list.Items.Cast<HostedItemMetadata>()).Name);
             await view.DispatchAsync("9to1.Files.OrganisationSelectItem", child.Id.Value.ToString("D"), token);
             Assert.Same(child, list.SelectedItem);
         }

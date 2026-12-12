@@ -139,8 +139,8 @@
                 <Text id="files-availability-heading" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" Column="3" Text="Availability" IsVisible="{Binding AvailabilityHeadingVisible}" VerticalAlignment="Center" />
               </Container>
               <Input id="files-canonical-list" Type="List" Row="4" AccessibleName="Canonical Files items" BorderWidth="0" Margin="{Binding ListMargin}" Background="Transparent" IsVisible="{Binding ContentsVisible}" />
-              <Container id="files-pipeline-view" Row="4" Type="Vertical Stack" CellGap="4" Padding="22 12" IsVisible="{Binding OrganisationPipelineVisible}" VerticalScrolling="True" HorizontalScrolling="False">
-                <Container id="files-pipeline-host" Type="Vertical Stack" CellGap="4" />
+              <Container id="files-organisation-view" Row="4" Type="Vertical Stack" CellGap="4" Padding="22 12" IsVisible="{Binding OrganisationSpecialisedVisible}" VerticalScrolling="True" HorizontalScrolling="False">
+                <Container id="files-organisation-host" Type="Vertical Stack" CellGap="4" />
               </Container>
             </Container>
             <Container id="files-details-pane" MaxHeight="{Binding DetailsMaxHeight}" Column="{Binding DetailsColumn}" Row="{Binding DetailsRow}" Width="{Binding DetailsWidth}" IsVisible="{Binding DetailsShown}" Type="Grid" RowSizes="Auto Auto Auto 1fr" CellGap="{Binding DetailsGap}" Padding="{Binding DetailsPadding}" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderThickness="1 0 0 0" AccessibleName="Selected item details">

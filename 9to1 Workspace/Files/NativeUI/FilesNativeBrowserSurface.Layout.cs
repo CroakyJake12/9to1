@@ -22,38 +22,59 @@ public sealed partial class FilesNativeBrowserSurface
     private string _organisationTab = "Contents";
     private FilesNativeBrowserPage? _organisationTabPage;
 
-    private readonly CuiContainerControl _pipelineHost = new("Vertical Stack");
-    private string? _pipelineViewSignature;
+    private readonly CuiContainerControl _organisationHost = new("Vertical Stack");
+    private string? _organisationViewSignature;
 
     // Spec s6.B.a.iii.1: an organisation folder carries its specialised view on a
     // labelled tab beside Contents. Pipeline defaults to its specialised tab;
-    // other types default to Contents until their specialised geometry lands.
+    // other types default to Contents. Selecting a non-Pipeline specialised tab
+    // must never hide Contents behind a blank void (s6.B.a.iii.5): every type
+    // renders its persisted sections with their items grouped under them.
     private bool OrganisationSpecialisedSelected => _page?.Organisation is not null &&
         (ReferenceEquals(_organisationTabPage, _page)
             ? _organisationTab == "Specialised"
             : _page.Organisation.Type == FilesOrganisation.PipelineType);
     private bool ContentsVisible => _page?.Organisation is null || !OrganisationSpecialisedSelected;
-    private bool OrganisationPipelineVisible => _page?.Organisation?.Type == FilesOrganisation.PipelineType && OrganisationSpecialisedSelected;
+    private bool OrganisationSpecialisedVisible => _page?.Organisation is not null && OrganisationSpecialisedSelected;
 
-    // The specialised Pipeline view is built into the bound host control: a
-    // nested Repeat inside the (initially hidden) pipeline container is not
+    // The specialised view is built into the bound host control: a nested
+    // Repeat inside the (initially hidden) specialised container is not
     // realised by the loader, whereas authored sections render reliably here.
     // Rebuilt only when the page organisation/items signature changes.
-    private void RefreshPipelineView()
+    private void RefreshOrganisationView()
     {
-        if (!OrganisationPipelineVisible) return;
+        if (!OrganisationSpecialisedVisible) return;
         var organisation = _page!.Organisation!;
-        var signature = organisation.Id + "|" + _page!.StoreRevision + "|" + string.Join(",",
+        var signature = organisation.Id + "|" + organisation.Type + "|" + organisation.Settings + "|" +
+            _page!.StoreRevision + "|" + string.Join(",",
             _page.Items.Select(item => item.Id.Value.ToString("D") + ":" +
                 (_page.ItemSections?.TryGetValue(item.Id.Value.ToString("D"), out var placed) == true
                     ? placed : organisation.SectionNameForItem(item.Id.Value.ToString("D")))));
-        if (_pipelineViewSignature == signature) return;
-        _pipelineViewSignature = signature;
-        foreach (var child in _pipelineHost.AuthoredChildren.ToArray()) _pipelineHost.RemoveChild(child);
+        if (_organisationViewSignature == signature) return;
+        _organisationViewSignature = signature;
+        foreach (var child in _organisationHost.AuthoredChildren.ToArray()) _organisationHost.RemoveChild(child);
         var page = _page;
+        // Type-specific saved settings are part of the specialised geometry
+        // (s6.B.a.iv.4/.5/.8/.11, s6.B.a.v.3); surface the applicable one muted.
+        var summary = organisation.Type switch
+        {
+            FilesOrganisation.SmartType when organisation.Setting("mode") is { Length: > 0 } mode => $"Mode: {mode}",
+            FilesOrganisation.TimelineType when organisation.Setting("dateSource") is { Length: > 0 } dateSource => $"Date source: {dateSource}",
+            FilesOrganisation.CatalogueType when organisation.Setting("fields") is { Length: > 0 } fields => $"Fields: {fields}",
+            FilesOrganisation.MatrixType when organisation.Setting("columns") is { Length: > 0 } columns => $"Columns: {columns}",
+            FilesOrganisation.SheetType when organisation.Setting("openingPolicy") is { Length: > 0 } openingPolicy => $"Opening policy: {openingPolicy}",
+            _ => null
+        };
+        if (summary is not null)
+        {
+            var summaryText = new TextBlock { Text = summary, Name = "files-organisation-summary" };
+            if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
+                summaryText.Foreground = brush;
+            _organisationHost.AddChild(summaryText);
+        }
         foreach (var section in organisation.Sections.OrderBy(section => section.Order))
         {
-            _pipelineHost.AddChild(new TextBlock { Text = section.Name, FontWeight = FontWeight.SemiBold });
+            _organisationHost.AddChild(new TextBlock { Text = section.Name, FontWeight = FontWeight.SemiBold });
             var items = page.Items.Where(item =>
                 (page.ItemSections is not null &&
                     page.ItemSections.TryGetValue(item.Id.Value.ToString("D"), out var placed)
@@ -63,7 +84,7 @@ public sealed partial class FilesNativeBrowserSurface
                 var empty = new TextBlock { Text = "No items yet" };
                 if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
                     empty.Foreground = brush;
-                _pipelineHost.AddChild(empty);
+                _organisationHost.AddChild(empty);
                 continue;
             }
             foreach (var item in items)
@@ -71,7 +92,7 @@ public sealed partial class FilesNativeBrowserSurface
                 var captured = item;
                 var button = new Button
                 {
-                    Name = "files-pipeline-item",
+                    Name = "files-organisation-item",
                     Content = item.Name,
                     HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left
                 };
@@ -82,7 +103,7 @@ public sealed partial class FilesNativeBrowserSurface
                     _items.SelectedItem = captured;
                     Changed();
                 };
-                _pipelineHost.AddChild(button);
+                _organisationHost.AddChild(button);
             }
         }
     }
@@ -189,7 +210,7 @@ public sealed partial class FilesNativeBrowserSurface
     private void UpdateFilesPresentation()
     {
         if (!OriginalAlive()) return;
-        RefreshPipelineView();
+        RefreshOrganisationView();
         if (_items.ItemsPanelRoot is WrapPanel panel)
         {
             var width = ItemViewportWidth;
@@ -368,7 +389,7 @@ public sealed partial class FilesNativeBrowserSurface
             "CanSwitchOrganisationTab" => PresentationActionAvailable("9to1.Files.OrganisationTab.Contents"),
             "ContentsVisible" => ContentsVisible,
             "ListHeaderVisible" => ContentsVisible && !_gridView,
-            "OrganisationPipelineVisible" => OrganisationPipelineVisible,
+            "OrganisationSpecialisedVisible" => OrganisationSpecialisedVisible,
 
             "CanChangeView" => Available && _page is not null,
             "CanToggleDetails" => PresentationActionAvailable("9to1.Files.Details.Toggle"),
@@ -427,7 +448,7 @@ public sealed partial class FilesNativeBrowserSurface
             "DetailsColumn" or "DetailsRow" or "DetailsWidth" or "DetailsMaxHeight" or "DetailsPadding" or "DetailsGap" or
             "HasSelection" or "DetailsShown" or
             "ListView" or "GridView" or "CanChangeView" or "CanToggleDetails" or "DetailsToggleLabel" or "WideColumns" or "AvailabilityHeadingVisible" or
-            "ShowOrganisationTabs" or "OrganisationTabLabel" or "OrganisationSpecialisedSelected" or "OrganisationContentsSelected" or "CanSwitchOrganisationTab" or "ContentsVisible" or "ListHeaderVisible" or "OrganisationPipelineVisible" or
+            "ShowOrganisationTabs" or "OrganisationTabLabel" or "OrganisationSpecialisedSelected" or "OrganisationContentsSelected" or "CanSwitchOrganisationTab" or "ContentsVisible" or "ListHeaderVisible" or "OrganisationSpecialisedVisible" or
             "ItemColumns" or "ItemCountLabel" or "EmptyFolder" or "EmptyTitle" or "EmptyMessage" or "UnavailableFolder" or
             "NameEditorVisible" or "CanShowNameEditor" or "CanCancelName" or "CanBeginRename" or "NameEditorHint" or "ReviewVisible" or
             "CreateAccessibleName" or "RenameAccessibleName" or "TrashAccessibleName" or "RestoreAccessibleName" or
