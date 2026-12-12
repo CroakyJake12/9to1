@@ -82,7 +82,7 @@ public sealed class CuiRecordedSurfaceLayoutTests
     }
 
     [Fact]
-    public async Task Spaces_recent_chat_sidebar_flows_search_notice_and_multiple_keyed_rows()
+    public async Task Spaces_compact_recent_chat_sidebar_flows_multiple_keyed_rows_and_retains_identity()
     {
         await using var session = HeadlessUnitTestSession.StartNew(typeof(CuiBundledFontTestApplication));
         await session.Dispatch(() =>
@@ -96,6 +96,8 @@ public sealed class CuiRecordedSurfaceLayoutTests
             state.Set("spaces.hasConversations", true);
             state.Set("spaces.conversationHistoryHeading", "Recent chats");
             state.Set("spaces.conversationQuery", "");
+            state.Set("spaces.conversationQueryActive", false);
+            state.Set("spaces.navRowHeight", 44d);
             state.Set("spaces.conversationHistoryNotice", "Showing the 20 most recent saved chats.");
             state.Set("spaces.conversations", new[]
             {
@@ -116,12 +118,12 @@ public sealed class CuiRecordedSurfaceLayoutTests
             {
                 window.Show(); Pump(window);
                 AssertHistoryRowsFlow(window, root);
-                var search = Assert.Single(root.GetVisualDescendants().OfType<TextBox>());
+                Assert.Empty(root.GetVisualDescendants().OfType<TextBox>());
                 var firstRow = RowButton(root, "First saved chat");
                 var secondRow = RowButton(root, "Second saved chat");
 
                 state.NotifyAll(); Pump(window);
-                Assert.Same(search, Assert.Single(root.GetVisualDescendants().OfType<TextBox>()));
+                Assert.Empty(root.GetVisualDescendants().OfType<TextBox>());
                 Assert.Same(firstRow, RowButton(root, "First saved chat"));
                 Assert.Same(secondRow, RowButton(root, "Second saved chat"));
 
@@ -175,20 +177,21 @@ public sealed class CuiRecordedSurfaceLayoutTests
     private static void AssertHistoryRowsFlow(Window window, Control root)
     {
         var heading = Text(root, "Recent chats");
-        var search = Assert.Single(root.GetVisualDescendants().OfType<TextBox>());
-        var searchButton = Assert.Single(root.GetVisualDescendants().OfType<Button>(), button => button.Name == "space-history-search-button");
-        var notice = Text(root, "Showing the 20 most recent saved chats.");
+        // Atlas V8 uses a compact one-line history, with title search in the overflow menu.
+        // The native SpacesAtlasLayoutTests additionally verify the actual overflow search action,
+        // exact conversation identity and timestamp tooltip in the full mounted page.
+        Assert.Empty(root.GetVisualDescendants().OfType<TextBox>());
         var divider = Assert.Single(root.GetVisualDescendants().OfType<CuiContainerControl>(), control => control.Name == "space-recent-chats-divider");
         var rows = root.GetVisualDescendants().OfType<Button>().Where(button => button.Name == "open-space-conversation").ToArray();
         Assert.Equal(2, rows.Length);
-        AssertBefore(window, heading, search, "Search must follow the history heading.");
-        AssertBefore(window, search, searchButton, "Search action must follow the query field.");
-        AssertBefore(window, searchButton, notice, "The history notice must follow the search actions.");
-        AssertBefore(window, notice, divider, "The divider must follow the history notice.");
-        AssertBefore(window, divider, rows[0], "Saved chats must follow the sidebar header.");
+        AssertBefore(window, divider, heading, "The divider must precede the history heading.");
+        AssertBefore(window, heading, rows[0], "Saved chats must follow the sidebar header.");
         AssertBefore(window, rows[0], rows[1], "Saved chat rows must have distinct vertical positions.");
-        AssertBefore(window, Text(root, "First saved chat"), Text(root, "Updated 10:00"), "Each saved-chat title must precede its date.");
-        AssertBefore(window, Text(root, "Second saved chat"), Text(root, "Updated 09:00"), "Each saved-chat title must precede its date.");
+        Assert.Same(rows[0], RowButton(root, "First saved chat"));
+        Assert.Same(rows[1], RowButton(root, "Second saved chat"));
+        Assert.DoesNotContain(root.GetVisualDescendants().OfType<TextBlock>(), text => text.Text is "Updated 10:00" or "Updated 09:00");
+        Assert.Equal("First saved chat\nUpdated 10:00", ToolTip.GetTip(rows[0]));
+        Assert.Equal("Second saved chat\nUpdated 09:00", ToolTip.GetTip(rows[1]));
     }
 
     private static Dictionary<string, object?> Conversation(string id, string title, string updated) => new()
@@ -196,6 +199,8 @@ public sealed class CuiRecordedSurfaceLayoutTests
         ["id"] = id,
         ["title"] = title,
         ["updatedLabel"] = updated,
+        ["tooltip"] = title + "\n" + updated,
+        ["navigationRole"] = "Body",
         ["openLabel"] = "Open " + title,
         ["isCurrent"] = false
     };
