@@ -324,4 +324,15 @@
     <Compile Include="HomeAppAvailabilityReasonTests.cs" />
     <Compile Include="UnifiedBoardsInitialRouteTests.cs" />
 </ItemGroup>
+  <!-- Mirror of the publish-root libcakeos_canvas_rnote_poc.so content item in
+       Haven.Desktop.csproj for plain (RID-less) test builds: shared-ink tests
+       P/Invoke "cakeos_canvas_rnote_poc" and .NET probes the output directory
+       by name, so stage the donor library beside the test assembly when the
+       maintained build artifact is present. -->
+  <ItemGroup Condition="Exists('..\..\..\Canvas\rnote-poc\target\release\libcakeos_canvas_rnote_poc.so')">
+    <Content Include="..\..\..\Canvas\rnote-poc\target\release\libcakeos_canvas_rnote_poc.so">
+      <Link>libcakeos_canvas_rnote_poc.so</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
 </Project>
