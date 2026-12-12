@@ -129,6 +129,8 @@ public sealed class HomeNativeApprovalWindowOwnerTests
             Assert.Same(surface, window.Content);
             Assert.True(window.IsVisible);
             Assert.Equal(WindowStartupLocation.CenterScreen, window.WindowStartupLocation);
+            Assert.Single(surface.GetVisualDescendants().OfType<Button>(),
+                button => Equals(button.Content, "Close"));
             Assert.Null(surface.OriginalWarningPresentationSource);
             var accept = Assert.Single(surface.GetVisualDescendants().OfType<Button>(),
                 button => Equals(button.Content, "Accept once"));

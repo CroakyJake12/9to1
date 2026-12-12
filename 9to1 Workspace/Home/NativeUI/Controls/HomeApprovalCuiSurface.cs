@@ -742,6 +742,17 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             (command is "Accept" or "Decline" or "CancelGitEnrollment") &&
             !HasOriginalGitDisplayAcknowledgement(gitRequest))
             return ValueTask.CompletedTask; // Disabled input (including stale routed events); no decision or dismissal.
+        if (command == "Close" && InlineRequestId is null)
+        {
+            // The management window has no in-content close affordance otherwise:
+            // under a window manager without decorations (or keyboard-only use)
+            // it could not be dismissed at all. Closing routes through the
+            // owner's Closing handler, which performs the original retirement.
+            Dispatcher.UIThread.VerifyAccess();
+            RequireOriginalCurrent(cancellationToken);
+            (TopLevel.GetTopLevel(this) as Window)?.Close();
+            return ValueTask.CompletedTask;
+        }
         if (command == "CancelGitEnrollment")
         {
             Dispatcher.UIThread.VerifyAccess();
@@ -1324,7 +1335,7 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
                 ? command is "Accept" or "Decline" or "CancelGitEnrollment"
                 : command is "Accept" or "Decline" or "AllowRegisteredRead"
             :
-            command is "Refresh" or "PreviousRequest" or "NextRequest" or "PreviousGrant" or "NextGrant" or "PreviousBlocked" or "NextBlocked" or
+            command is "Refresh" or "Close" or "PreviousRequest" or "NextRequest" or "PreviousGrant" or "NextGrant" or "PreviousBlocked" or "NextBlocked" or
             "Accept" or "Trust" or "Decline" or "DeclineBlock" or "ShowTrustWarning" or "BackFromTrustWarning" or "ConfirmAlwaysTrust" or "TemporaryDuration" or "TemporaryActions" or "RevokeGrant" or "UnblockCaller";
         public bool? IsActionAvailable(string command) => HasAction(command);
     }
