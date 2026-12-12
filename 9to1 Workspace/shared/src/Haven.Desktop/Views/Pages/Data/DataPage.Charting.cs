@@ -37,7 +37,7 @@ public sealed partial class DataPage
         if (_chartCard is not null) return;
 
         _chartCard = RecoveredCard("Data.Chart.Editor");
-        _chartCard.SetValue(HavenProperties.Padding, HavenThickness.Parse("22px 28px"));
+        _chartCard.SetValue(HavenProperties.Padding, HavenThickness.Parse("14px 20px"));
         _chartCard.SetValue(HavenProperties.Gap, HavenLength.Px(10));
         _chartHeading = new HavenText("Chart") { Name = "Data.Chart.Heading", Level = TextLevel.H2 }; _chartCard.Add(_chartHeading);
         _chartContext = new HavenText("") { Name = "Data.Chart.Context" }; _chartCard.Add(_chartContext);
@@ -58,7 +58,7 @@ public sealed partial class DataPage
         _chartXAxisInput = RecoveredInput("Data.Chart.XAxis", "X axis title", "");
         _chartYAxisInput = RecoveredInput("Data.Chart.YAxis", "Y axis title", "");
         var fields = new Container { Name = "Data.Chart.Fields", Layout = HavenLayout.Vertical };
-        fields.SetValue(HavenProperties.Gap, HavenLength.Px(6));
+        fields.SetValue(HavenProperties.Gap, HavenLength.Px(3));
         foreach (var input in new[] { _chartTitleInput, _chartRangeInput, _chartCategoryInput, _chartSeriesInput, _chartXAxisInput, _chartYAxisInput })
         {
             var field = new Container { Name = input.Name + ".Field", Layout = HavenLayout.Grid, Columns = "145px 1fr", Rows = "Auto" };
