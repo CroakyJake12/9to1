@@ -29,3 +29,7 @@ EOF
 - Latest tests:
   - GoalExecutionCoordinatorTests: 3 passed, 0 failed.
   - ChatSessionToolLoopTests: 38 passed, 0 failed.
+
+- Canonical slice continuation:
+  - `GoalCanonicalSliceContinuationTests`: 1 passed, 0 failed.
+  - Verified a canonical `@goal` turn with ActionLimit 1 suspends with recovery evidence and no false completion.
