@@ -27,6 +27,32 @@ public sealed class GamesNativeHostClipTests
     }
 
     [Fact]
+    public void PointerFreezeWatchdogStopsOnlyASustainedButtonUpFreeze()
+    {
+        // A renderer whose lost release left its GrabModeSync pointer grab
+        // frozen starves every later pointer event app-wide. Sustained frozen
+        // readings with no button held must stop it; a live drag (button
+        // held), a transient thaw, or a disarmed watchdog (Play runs) must not.
+        Assert.False(GodotEmbeddedGameHost.ShouldStopForPointerFreeze(
+            armed: true, frozen: true, buttonMask: 0, consecutiveFrozenReadings: 1));
+        Assert.False(GodotEmbeddedGameHost.ShouldStopForPointerFreeze(
+            armed: true, frozen: true, buttonMask: 0,
+            consecutiveFrozenReadings: GodotEmbeddedGameHost.PointerFreezeReadingsToStop - 1));
+        Assert.True(GodotEmbeddedGameHost.ShouldStopForPointerFreeze(
+            armed: true, frozen: true, buttonMask: 0,
+            consecutiveFrozenReadings: GodotEmbeddedGameHost.PointerFreezeReadingsToStop));
+        Assert.False(GodotEmbeddedGameHost.ShouldStopForPointerFreeze(
+            armed: true, frozen: true, buttonMask: 0x100 /* Button1Mask: live drag */,
+            consecutiveFrozenReadings: GodotEmbeddedGameHost.PointerFreezeReadingsToStop + 100));
+        Assert.False(GodotEmbeddedGameHost.ShouldStopForPointerFreeze(
+            armed: false, frozen: true, buttonMask: 0,
+            consecutiveFrozenReadings: GodotEmbeddedGameHost.PointerFreezeReadingsToStop + 100));
+        Assert.False(GodotEmbeddedGameHost.ShouldStopForPointerFreeze(
+            armed: true, frozen: false, buttonMask: 0,
+            consecutiveFrozenReadings: GodotEmbeddedGameHost.PointerFreezeReadingsToStop + 100));
+    }
+
+    [Fact]
     public void PointerInputUsesShapeInputAndPaintClippingIsADifferentKind()
     {
         // X11/extensions/shapeconst.h. ShapeClip=1 clips paint only, so using

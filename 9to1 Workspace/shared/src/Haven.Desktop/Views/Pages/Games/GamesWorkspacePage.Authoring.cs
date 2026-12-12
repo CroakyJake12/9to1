@@ -872,7 +872,11 @@ internal sealed partial class GamesWorkspacePage
         // While the native game child owns X focus, F5/F6/Escape never reach
         // this page as Avalonia keys; the host's passive X grab forwards them.
         _embeddedHost.EditorKeyRequested += async (_, shortcut) =>
-        { await HandleEditorShortcutAsync(shortcut.Key, shortcut.Shift); };
+        {
+            if (shortcut.Key == Key.M && shortcut.Shift && shortcut.Control)
+            { await ActAsync("viewport-maximise"); return; }
+            await HandleEditorShortcutAsync(shortcut.Key, shortcut.Shift);
+        };
         _runner.StateChanged += OnEngineStateChanged;
         _sceneViewport.HudCanvasSize = new Size(1152, 648);
         PresentAuthoring();
@@ -1086,6 +1090,11 @@ internal sealed partial class GamesWorkspacePage
                     _showOutliner = false; _showDetails = false; _showAssetDrawer = false;
                     Label("status", "Viewport maximised. Toggle again to restore the editor panels.");
                 }
+                // Present rebuilds the authored controls and drops the button's
+                // keyboard focus, after which Escape/Ctrl+Shift+M never reach
+                // the page. Refocus the toggle through the pending-focus path
+                // so the advertised exit shortcuts keep working.
+                FocusWhenAvailable("viewport-maximise", () => !_disposed && !_retiring);
                 break;
             case "asset-refresh":
                 DemandSaved(); await RefreshFilesAsync(token); await RefreshAssetTilesAsync(token); break;
@@ -2052,6 +2061,9 @@ internal sealed partial class GamesWorkspacePage
         UpdateHierarchyContextMenu();
         _bindings.Set("Games.EnginePreview", _enginePreview);
         _bindings.Set("Games.EngineSurface", _enginePreview || _authoringVisible);
+        // The freeze watchdog may only stop the authoring renderer, never a
+        // Play run (whose pointer capture can be legitimate gameplay input).
+        _embeddedHost.PointerFreezeWatchdogArmed = _authoringBridge is not null && !_enginePreview;
         _bindings.Set("Games.DataViewport", !_enginePreview && !_authoringVisible);
         _bindings.Set("Games.ThreeD", _activeView == "3d");
         _bindings.Set("Games.TwoD", _activeView == "2d");
