@@ -49,6 +49,40 @@ public static class DeveloperLoopDetector
             $"{task.DiffSha256}|{changed}|{verification}|{task.State}|{review}|{integration}");
     }
 
+    /// <summary>
+    /// State-derived remaining-steps guidance for worker receipts, loop
+    /// interrupts and context renewals. Pure and deterministic: the exact
+    /// retained diff, whether a focused test file already changed, and
+    /// whether passing verification is bound to that exact diff decide the
+    /// ordered steps, so a worker that already edited is told to test and
+    /// complete instead of exploring again.
+    /// </summary>
+    public static string RemainingStepsGuidance(
+        IReadOnlyList<string> changedPaths,
+        string? diffSha256,
+        bool hasFreshVerification,
+        bool hasTestChange)
+    {
+        ArgumentNullException.ThrowIfNull(changedPaths);
+        var diff12 = string.IsNullOrEmpty(diffSha256)
+            ? "none"
+            : diffSha256[..Math.Min(12, diffSha256.Length)];
+        if (changedPaths.Count == 0)
+            return "Remaining required steps: make the smallest verifiable edit_file that advances the acceptance criteria "
+                + "(exploration alone does not count as progress), then add or update a focused test file, "
+                + "run_tests on the exact diff, and complete_task only after verification passes on that diff.";
+        if (hasFreshVerification)
+            return $"Diff {diff12} already has passing verification on this exact diff. "
+                + "Remaining required step: call complete_task now; do not continue reading files or re-editing unless a receipt names a concrete defect.";
+        var testStep = hasTestChange
+            ? "a test file already changed for this diff; do not add more tests unless verification shows a concrete gap"
+            : "edit or create a focused test file covering the acceptance criteria";
+        return $"Remaining required steps for diff {diff12} across {changedPaths.Count} changed file(s) ({string.Join(", ", changedPaths)}): "
+            + $"1) {testStep}; 2) run_tests with project, test_project and test_filter on this exact diff; "
+            + "3) complete_task only after verification passes on that exact diff. "
+            + "Exploratory reads and searches do not advance verification; read more source only if a receipt names a concrete defect or blocker.";
+    }
+
     public static bool IsTransientVerification(DeveloperBuildVerificationReport report) =>
         report.BuildExitCode == 124 || report.TestExitCode == 124
         || report.CombinedOutput.Contains("[MEM GUARD]", StringComparison.OrdinalIgnoreCase)

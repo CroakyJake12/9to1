@@ -368,6 +368,38 @@ public sealed class DeveloperLoopDetectionTests
             }, new ScriptedGateway()));
     }
 
+    [Fact]
+    public async Task Edit_receipt_and_loop_interrupt_name_remaining_steps_for_the_diff()
+    {
+        using var fixture = await MissionFixture.CreateAsync(new LoopOptions(Repeated: 3, NoProgress: 100));
+        var gateway = new ScriptedGateway();
+        gateway.Reply("""{"op":"read_file","path":"tests/Acceptance.cs","start":1,"count":50}""");
+        gateway.Reply("""{"op":"edit_file","path":"tests/Acceptance.cs","old":"// baseline","new":"// changed"}""");
+        gateway.Reply("""{"op":"read_file","path":"tests/Acceptance.cs","start":1,"count":10}""");
+        gateway.Reply("""{"op":"read_file","path":"tests/Acceptance.cs","start":2,"count":10}""");
+        gateway.Reply("""{"op":"read_file","path":"tests/Acceptance.cs","start":3,"count":10}""");
+        await using var engine = new DeveloperAutonomousMissionEngine(fixture.Options, gateway, fixture.Store);
+        var mission = await engine.InitializeOrResumeAsync();
+        await engine.RunSingleStepAsync(); // Admit.
+        await engine.RunSingleStepAsync(); // Read.
+        await engine.RunSingleStepAsync(); // Edit: receipt must steer to test/complete, not exploration.
+        await engine.RunSingleStepAsync();
+        await engine.RunSingleStepAsync();
+        await engine.RunSingleStepAsync(); // Third post-edit semantic read -> interrupt.
+
+        var transcript = fixture.Store.ReadTranscript(mission.MissionId);
+        var editReceipt = transcript.Single(m =>
+            m.Role == "user" && m.Content.StartsWith("Tool receipt (edit_file)", StringComparison.Ordinal));
+        Assert.Contains("Remaining required steps for diff", editReceipt.Content);
+        Assert.Contains("a test file already changed", editReceipt.Content);
+        Assert.Contains("run_tests", editReceipt.Content);
+        Assert.Contains("complete_task only after verification passes", editReceipt.Content);
+
+        var interrupt = transcript.Single(m => m.Operation == "loop_interrupt");
+        Assert.Contains("Remaining required steps:", interrupt.Content);
+        Assert.Contains("run_tests", interrupt.Content);
+    }
+
     private sealed record LoopOptions(
         int Repeated = 3, int NoProgress = 10, int Oscillation = 2,
         int MaxInterrupts = 2, int MaxRenewals = 2);
