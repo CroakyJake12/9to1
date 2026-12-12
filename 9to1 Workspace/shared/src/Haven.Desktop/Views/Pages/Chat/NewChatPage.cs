@@ -1536,6 +1536,8 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
             _conversation = routedTaskConversation;
             originalConversation = routedTaskConversation;
             _originalDraftInputOwner = null;
+            _originalPresentationGeneration++;
+            originalGeneration = _originalPresentationGeneration;
         }
         RequireChatOriginal().AllowsSourceContextTransition = false;
         RequireChatOriginal().BindPublicationGuard(() => _conversation.Id == originalConversation.Id && _originalPresentationGeneration == originalGeneration);

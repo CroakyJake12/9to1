@@ -62,6 +62,7 @@
     <Compile Include="SpaceTasksDashboardOriginalWorkTests.cs;SpaceTasksDashboardCuiTests.cs" />
     <Compile Include="SpacesAtlasHostRoutingTests.cs" />
     <Compile Include="SpacesChatIntentRoutingTests.cs" />
+    <Compile Include="SpacesRoutingNewChatPageTests.cs" />
     <Compile Include="SpaceGraphContextPickerTests.cs;SpaceGraphTextNormalizationTests.cs;BoardsSectionIconSuggestionServiceTests.cs" />
     <Compile Include="FilesNativeBoardDocumentCreateTests.cs" />
     <Compile Include="FlowOriginalOwnerTests.cs" />
