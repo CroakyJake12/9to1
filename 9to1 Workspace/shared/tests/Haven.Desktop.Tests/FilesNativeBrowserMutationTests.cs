@@ -2299,6 +2299,20 @@ public sealed partial class FilesNativeBrowserMutationTests
             Assert.DoesNotContain("Column: not assigned", texts);
             Assert.Contains("Row 1 · 1", texts);
 
+            // Spec s6.B.a.iv.11: deleting the column axis is reviewed with
+            // its reassignment effect - the entry's cell assignment goes
+            // with the column (back to the sole remaining column's cell),
+            // while its row membership and Contents survive.
+            var removeBox = await ShowNativeNameEditorAsync(view, window, token);
+            removeBox.Text = "Column 2";
+            await view.DispatchAsync("9to1.Files.RemoveMatrixColumn", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            texts = Texts();
+            Assert.Contains("Columns: Column 1", texts);
+            Assert.DoesNotContain("Column: Column 2", texts);
+            Assert.Contains("Column: Column 1", texts);
+            Assert.Contains("Row 1 · 1", texts);
+
             await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
             Assert.Equal("Matrix entry", Assert.Single(list.Items.Cast<HostedItemMetadata>()).Name);
             Assert.Equal(child.Id, list.Items.Cast<HostedItemMetadata>().Single().Id);

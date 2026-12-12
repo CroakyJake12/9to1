@@ -32,6 +32,7 @@ public static class FilesServiceActionCatalog
 		Mutate("RenameOrganisationSection", "organisation folder ID, item ID, new section name and expected revisions", "organisation section renamed", "organisation sections"),
 		Mutate("AddMatrixColumn", "matrix organisation folder ID, column name and expected revision", "matrix column appended", "matrix columns"),
 		Mutate("AssignMatrixColumn", "matrix organisation folder ID, item ID, column name and expected revisions", "matrix cell column assigned", "matrix cell columns"),
+		Mutate("RemoveMatrixColumn", "matrix organisation folder ID, column name and expected revision", "matrix column removed; its cells unassigned", "matrix columns"),
 		Mutate("RemoveOrganisationSection", "organisation folder ID, item ID and expected revisions", "organisation section removed with reassignment", "organisation sections"),
 		Mutate("SortOrganisationSectionItems", "organisation folder ID, item ID, sort mode and expected revisions", "organisation section items sorted", "organisation section entries"),
 		Mutate("PinSmartItem", "smart organisation folder ID, item ID and expected revisions", "item pinned in smart organisation", "smart organisation pins"),

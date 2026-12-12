@@ -151,6 +151,7 @@ public sealed partial class FilesNativeBrowserService
             "RenameOrganisationSection" => $"Rename section to: {Name}",
             "AddMatrixColumn" => $"Add column: {Name}",
             "AssignMatrixColumn" => $"Assign column {Name}",
+            "RemoveMatrixColumn" => $"Remove column: {Name}",
             "RemoveOrganisationSection" => $"Remove section: {Name}",
             "SortOrganisationSectionItems" => $"Sort section by: {Name}",
             "PinSmartItem" => $"Pin item: {Name}",
@@ -194,7 +195,7 @@ public sealed partial class FilesNativeBrowserService
         await start.ConfigureAwait(false);
         ArgumentNullException.ThrowIfNull(lifetime);
         var broker = _mutationBroker ?? throw new NotSupportedException("Home-reviewed Files editing is not configured.");
-        if (operation is not ("CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" or "Delete" or "Restore" or "Copy" or "Purge" or "AddOrganisationSection" or "MoveOrganisationItem" or "AddSmartRule" or "RemoveSmartRule" or "SetSmartMode" or "SetTimelineDateSource" or "SetTimelineAssignedDate" or "AddCatalogueField" or "SetSheetOpeningPolicy" or "ReorderStashItem" or "RenameOrganisationSection" or "AddMatrixColumn" or "AssignMatrixColumn" or "RemoveOrganisationSection" or "SortOrganisationSectionItems" or "PinSmartItem" or "UnpinSmartItem") || string.IsNullOrWhiteSpace(name)
+        if (operation is not ("CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" or "Delete" or "Restore" or "Copy" or "Purge" or "AddOrganisationSection" or "MoveOrganisationItem" or "AddSmartRule" or "RemoveSmartRule" or "SetSmartMode" or "SetTimelineDateSource" or "SetTimelineAssignedDate" or "AddCatalogueField" or "SetSheetOpeningPolicy" or "ReorderStashItem" or "RenameOrganisationSection" or "AddMatrixColumn" or "AssignMatrixColumn" or "RemoveMatrixColumn" or "RemoveOrganisationSection" or "SortOrganisationSectionItems" or "PinSmartItem" or "UnpinSmartItem") || string.IsNullOrWhiteSpace(name)
             || operation is "CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" && (name.Length > 255 || name is "." or ".."
                 || name.Any(character => char.IsControl(character) || "/\\<>:\"|?*".Contains(character)))
             || string.IsNullOrWhiteSpace(sessionId) || sessionId.Length > 256)
@@ -217,7 +218,7 @@ public sealed partial class FilesNativeBrowserService
             throw new ArgumentException(fieldError);
         if (operation == "SetSheetOpeningPolicy" && !SheetOpeningPolicies.Contains(name.Trim(), StringComparer.OrdinalIgnoreCase))
             throw new ArgumentException("Choose the Pop-up or Owning app opening policy.");
-        if (operation == "AddMatrixColumn" && (name.Trim().Length is 0 or > 40
+        if (operation is "AddMatrixColumn" or "RemoveMatrixColumn" && (name.Trim().Length is 0 or > 40
                 || name.Any(character => char.IsControl(character) || ",;=".Contains(character))))
             throw new ArgumentException("Choose a single bounded column name without separators.");
         if (operation == "SortOrganisationSectionItems" && !name.Trim().Equals("Name", StringComparison.OrdinalIgnoreCase)
@@ -238,6 +239,7 @@ public sealed partial class FilesNativeBrowserService
         HostedItemMetadata scopeItem;
         string? renameFromSection = null;
         string? removeReassignTo = null;
+        var removeMatrixUnassignedCount = 0;
         var parents = new List<FilesItemRevisionPrecondition>();
         if (operation == "AddMatrixColumn")
         {
@@ -274,6 +276,28 @@ public sealed partial class FilesNativeBrowserService
                 throw new InvalidOperationException("The original Matrix organisation folder is unavailable.");
             scopeItem = row;
             parents.Add(new(assignColumnParent.Value.Id, assignColumnParent.Value.CurrentRevisionId));
+        }
+        else if (operation == "RemoveMatrixColumn")
+        {
+            // Reviewed mutation (Spec s6.B.a.iv.11): deleting a column axis
+            // is reviewed with its reassignment effect named - items assigned
+            // to the removed column become unassigned; appearances and rows
+            // are preserved. The last remaining column cannot be removed.
+            if (row is not null || page.ParentID is not { } removeColumnParentId || page.Organisation is not { } removeColumnOrganisation
+                || removeColumnOrganisation.Type != FilesOrganisation.MatrixType
+                || removeColumnOrganisation.FolderId != removeColumnParentId.ToString("D"))
+                throw new InvalidOperationException("Open a Matrix organisation folder before removing a column.");
+            var removeColumns = MatrixColumns(removeColumnOrganisation);
+            if (removeColumns.Length < 2)
+                throw new InvalidOperationException("The last remaining column of this Matrix cannot be removed.");
+            if (!removeColumns.Any(column => column.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException($"‘{name.Trim()}’ is not a column of this Matrix. Type an existing column name.");
+            removeMatrixUnassignedCount = MatrixCellColumns(removeColumnOrganisation).Values
+                .Count(column => column.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase));
+            var removeColumnParent = await workspace.Provider.GetForOriginalStoreAsync(page.StoreID, new(removeColumnParentId), token).ConfigureAwait(false);
+            scopeItem = removeColumnParent.IsSuccess && removeColumnParent.Value is { Kind: HostedItemKind.Folder, CurrentRevisionId: not null }
+                ? removeColumnParent.Value : throw new InvalidOperationException("The original Matrix organisation folder is unavailable.");
+            parents.Add(new(scopeItem.Id, scopeItem.CurrentRevisionId));
         }
         else if (operation == "SortOrganisationSectionItems")
         {
@@ -632,6 +656,7 @@ public sealed partial class FilesNativeBrowserService
             "SortOrganisationSectionItems" => $"Sort section ‘{renameFromSection}’ by {name.Trim()} in Project organisation ‘{page.FolderTitle}’. Only the order of its items changes.",
             "AddMatrixColumn" => $"Add column ‘{name.Trim()}’ to Matrix organisation ‘{scopeItem.Name}’. Existing cell assignments are preserved.",
             "AssignMatrixColumn" => $"Assign ‘{scopeItem.Name}’ to column ‘{MatrixColumns(page.Organisation!).First(column => column.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase))}’ in Matrix organisation ‘{page.FolderTitle}’. Its row membership is unchanged.",
+            "RemoveMatrixColumn" => $"Remove column ‘{MatrixColumns(page.Organisation!).First(column => column.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase))}’ from Matrix organisation ‘{scopeItem.Name}’. {(removeMatrixUnassignedCount == 1 ? "1 item assigned to it will become unassigned" : $"{removeMatrixUnassignedCount} items assigned to it will become unassigned")}; appearances and rows are preserved.",
             "SetTimelineAssignedDate" => $"Assign local date ‘{name.Trim()}’ to ‘{scopeItem.Name}’ in Timeline organisation ‘{page.FolderTitle}’. This changes only the local Assigned placement; the item's own Created/Modified dates are unchanged.",
             "PinSmartItem" => $"Pin ‘{scopeItem.Name}’ in Smart organisation ‘{page.FolderTitle}’. A pinned item stays listed even when it does not match the rules, labelled as pinned.",
             "UnpinSmartItem" => $"Unpin ‘{scopeItem.Name}’ in Smart organisation ‘{page.FolderTitle}’. A dynamic match returns while the rules still match.",
@@ -716,6 +741,8 @@ public sealed partial class FilesNativeBrowserService
                 ? AddMatrixColumnAsync(original, token)
                 : original.OriginalOperation.Operation == "AssignMatrixColumn"
                 ? AssignMatrixColumnAsync(original, token)
+                : original.OriginalOperation.Operation == "RemoveMatrixColumn"
+                ? RemoveMatrixColumnAsync(original, token)
                 : original.OriginalOperation.Operation == "SortOrganisationSectionItems"
                 ? SortOrganisationSectionItemsAsync(original, token)
                 : original.OriginalOperation.Operation == "RemoveOrganisationSection"
@@ -1214,6 +1241,45 @@ public sealed partial class FilesNativeBrowserService
         var updated = organisation with
         {
             Settings = WithOrganisationSetting(organisation, "cellColumns", EncodeMatrixCellColumns(assignments))
+        };
+        await store.UpdateAsync(updated, token).ConfigureAwait(false);
+        return FilesResult<FilesOperation>.Success(
+            original.OriginalOperation with { State = FilesOperationState.Committed });
+    }
+
+    /// <summary>Removes one Matrix column under the SAME claimed fence (Spec
+    /// s6.B.a.iv.11). The column axis and every cell assignment pointing at it
+    /// are removed (those appearances become unassigned); rows, entries and
+    /// items are untouched.</summary>
+    private async Task<FilesResult<FilesOperation>> RemoveMatrixColumnAsync(PreparedMutation original, CancellationToken token)
+    {
+        var folderId = original.Page.ParentID?.ToString("D")
+            ?? throw new InvalidOperationException("The Matrix organisation folder is unavailable. Refresh this folder.");
+        var store = OrganisationStoreFor(original.Workspace);
+        var organisation = (await store.ListAsync(token).ConfigureAwait(false))
+            .SingleOrDefault(candidate => candidate.FolderId == folderId)
+            ?? throw new InvalidOperationException("The Matrix organisation no longer exists. Refresh this folder.");
+        if (organisation.Type != FilesOrganisation.MatrixType)
+            throw new InvalidOperationException("This organisation is not a Matrix organisation. Refresh this folder.");
+        var columns = MatrixColumns(organisation);
+        if (columns.Length < 2)
+            throw new InvalidOperationException("The last remaining column of this Matrix cannot be removed. Refresh and try again.");
+        var column = columns.FirstOrDefault(candidate =>
+                candidate.Equals(original.Name.Trim(), StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidOperationException($"‘{original.Name.Trim()}’ is not a column of this Matrix. Refresh and try again.");
+        var assignments = MatrixCellColumns(organisation);
+        foreach (var itemId in assignments.Where(pair =>
+                         pair.Value.Equals(column, StringComparison.OrdinalIgnoreCase)).Select(pair => pair.Key).ToArray())
+            assignments.Remove(itemId);
+        var updated = organisation with
+        {
+            Settings = WithOrganisationSetting(organisation, "columns",
+                string.Join(",", columns.Where(candidate =>
+                    !candidate.Equals(column, StringComparison.OrdinalIgnoreCase))))
+        };
+        updated = updated with
+        {
+            Settings = WithOrganisationSetting(updated, "cellColumns", EncodeMatrixCellColumns(assignments))
         };
         await store.UpdateAsync(updated, token).ConfigureAwait(false);
         return FilesResult<FilesOperation>.Success(
