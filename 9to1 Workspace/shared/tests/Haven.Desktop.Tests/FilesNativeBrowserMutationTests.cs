@@ -117,6 +117,23 @@ public sealed partial class FilesNativeBrowserMutationTests
         var inner = await h.Browser.ListAsync(h.Workspace.Actor, adopted.Id.Value, token: token);
         Assert.Single(inner.Items, item => item.Name == "inner");
 
+        // B-03: physical project FILES inside adopted folders are adopted too
+        // (Games/Build write project.godot etc. directly on disk; previously
+        // only directories were registered, so project folders looked empty).
+        File.WriteAllText(Path.Combine(binding.Value.DirectoryPath, "QA Garden", "project.godot"), "config_version=5\n");
+        File.WriteAllText(Path.Combine(binding.Value.DirectoryPath, "QA Garden", "inner", "main.tscn"), "[gd_scene]\n");
+        var gardenPage = await h.Browser.ListAsync(h.Workspace.Actor, adopted.Id.Value, token: token);
+        var projectFile = Assert.Single(gardenPage.Items, item => item.Name == "project.godot");
+        Assert.Equal(HostedItemKind.File, projectFile.Kind);
+        Assert.Equal((long)"config_version=5\n".Length, projectFile.SizeBytes);
+        Assert.False(string.IsNullOrWhiteSpace(projectFile.ContentHash));
+        var innerItem = Assert.Single(gardenPage.Items, item => item.Name == "inner");
+        var innerPage = await h.Browser.ListAsync(h.Workspace.Actor, innerItem.Id.Value, token: token);
+        Assert.Single(innerPage.Items, item => item.Name == "main.tscn");
+        // Idempotent: relisting does not duplicate the adopted file.
+        var gardenAgain = await h.Browser.ListAsync(h.Workspace.Actor, adopted.Id.Value, token: token);
+        Assert.Single(gardenAgain.Items, item => item.Name == "project.godot");
+
         // Top-level workspace folders created on disk by other apps (Build's Projects)
         // are adopted at the root listing, and their children on listing too.
         var projectsPhysical = Path.Combine(h.Workspace.Configuration.RootDirectory, "Projects", "MyBuildApp");

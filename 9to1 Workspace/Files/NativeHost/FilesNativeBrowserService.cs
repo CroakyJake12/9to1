@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 using Haven.Application;
 using Haven.Application.Compatibility;
 using HavenOS.Files;
@@ -137,7 +138,7 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
             // they were invisible here. Register missing immediate child directories of
             // the listed folder as ordinary provider folders, then re-list once.
             if (cursor is null && search.Length == 0
-                && await AdoptPhysicalChildFoldersAsync(workspace, parentID, page.Items, token).ConfigureAwait(false) > 0)
+                && await AdoptPhysicalChildrenAsync(workspace, parentID, page.Items, token).ConfigureAwait(false) > 0)
             {
                 page = await workspace.Provider.ListAsync(parentID is { } adoptParentId ? new HostedItemId(adoptParentId) : null,
                     new FilesSearchQuery(search, Limit: 100, Recursive: false), null, token).ConfigureAwait(false);
@@ -198,14 +199,19 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
         return issued;
     }
 
-    /// <summary>Registers immediate physical child directories of the listed folder that
-    /// have no catalogue item yet (created directly on disk by their owning app: Games
-    /// projects under Games, Build projects under Projects, and their children).
-    /// Bounded and idempotent: names already listed are skipped, the provider transaction
-    /// remains the authority for name conflicts, hidden/reparse-point directories are
-    /// skipped, and folders with no resolvable physical directory (purely virtual
-    /// catalogue folders) are never enumerated. Returns the number adopted.</summary>
-    private static async Task<int> AdoptPhysicalChildFoldersAsync(NativeFilesWorkspace workspace, Guid? parentId,
+    /// <summary>Registers immediate physical child directories and files of the listed
+    /// folder that have no catalogue item yet (created directly on disk by their owning
+    /// app: Games/Build project folders and the files inside them — B-03). Bounded and
+    /// idempotent: names already listed are skipped, the provider transaction remains
+    /// the authority for name conflicts, hidden/reparse-point entries are skipped, and
+    /// folders with no resolvable physical directory (purely virtual catalogue folders)
+    /// are never enumerated. Files are adopted through the provider's uploaded-content
+    /// commit with a hash of the physical bytes and a reference relative to the owning
+    /// app anchor (or workspace root), so the catalogue record points at the real file
+    /// instead of copying it. `.9to1board` files are excluded: Boards owns a dedicated
+    /// artifact publish contract for them (lane02 coordination), and a generic plain-file
+    /// record would diverge from the board document identity. Returns the number adopted.</summary>
+    private static async Task<int> AdoptPhysicalChildrenAsync(NativeFilesWorkspace workspace, Guid? parentId,
         IReadOnlyList<HostedItemMetadata> listed, CancellationToken token)
     {
         var physical = await ResolvePhysicalDirectoryAsync(workspace, parentId, token).ConfigureAwait(false);
@@ -216,11 +222,11 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
                 || (File.GetAttributes(physical) & FileAttributes.ReparsePoint) != 0) return 0;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return 0; }
+        var known = listed.Select(item => item.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var adopted = 0;
         string[] directories;
         try { directories = Directory.EnumerateDirectories(physical).ToArray(); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return 0; }
-        var known = listed.Select(item => item.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var adopted = 0;
         foreach (var directory in directories.OrderBy(value => value, StringComparer.OrdinalIgnoreCase).Take(100))
         {
             var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(directory));
@@ -234,8 +240,98 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
             var created = await workspace.Provider.MutateAsync(operation, name, token).ConfigureAwait(false);
             if (created.IsSuccess) { adopted++; known.Add(name); }
         }
+        // Physical files (B-03): project files created on disk by Games/Build were
+        // invisible because adoption only registered directories. Adopt immediate
+        // child files of folders that sit inside a resolvable anchor.
+        if (parentId is { } adoptParentId)
+        {
+            string[] files;
+            try { files = Directory.EnumerateFiles(physical).ToArray(); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return adopted; }
+            var anchor = await ResolvePhysicalAnchorAsync(workspace, adoptParentId, token).ConfigureAwait(false);
+            var parentItem = await workspace.Provider.GetAsync(new(adoptParentId), token).ConfigureAwait(false);
+            if (anchor is { } resolved && parentItem.IsSuccess && parentItem.Value is { Kind: HostedItemKind.Folder })
+            {
+                var precondition = new FilesItemRevisionPrecondition(new(adoptParentId), parentItem.Value.CurrentRevisionId);
+                foreach (var file in files.OrderBy(value => value, StringComparer.OrdinalIgnoreCase).Take(100))
+                {
+                    var name = Path.GetFileName(file);
+                    if (name.Length == 0 || name is "." or ".." || name.StartsWith('.') || known.Contains(name)
+                        || name.EndsWith(".9to1board", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (await HashPhysicalFileAsync(file, token).ConfigureAwait(false) is not { } hashed) continue;
+                    var relative = Path.GetRelativePath(resolved.Directory, Path.GetFullPath(file))
+                        .Replace('\\', '/');
+                    if (relative.StartsWith("../", StringComparison.Ordinal) || Path.IsPathFullyQualified(relative)) continue;
+                    var content = new FilesUploadedContent(HostedItemId.New(), new(adoptParentId), name,
+                        PhysicalFileMimeType(name), new FilesRevisionId(Guid.NewGuid()), null,
+                        workspace.Actor.ActorId, DateTimeOffset.UtcNow, hashed.Size, hashed.Hash, relative);
+                    var committed = await workspace.Provider
+                        .CommitUploadedContentAsync(content, [precondition], token).ConfigureAwait(false);
+                    if (committed.IsSuccess) { adopted++; known.Add(name); }
+                }
+            }
+        }
         return adopted;
     }
+
+    /// <summary>The owning anchor for physical adoption: the canonical app folder
+    /// binding containing the folder, or the workspace root when no app folder
+    /// contains it (e.g. Build's top-level Projects). Content references for
+    /// adopted files are relative to this directory.</summary>
+    private static async Task<(Guid? AnchorFolderId, string Directory)?> ResolvePhysicalAnchorAsync(
+        NativeFilesWorkspace workspace, Guid parentId, CancellationToken token)
+    {
+        var current = parentId;
+        for (var depth = 0; depth < 16; depth++)
+        {
+            var appId = workspace.Configuration.AppFolders
+                .FirstOrDefault(pair => pair.Value.Value == current).Key;
+            if (appId is not null)
+            {
+                if (!Guid.TryParse(workspace.Actor.ProfileId, out var profile)) return null;
+                var binding = await workspace.Directories.ResolveProfileAsync(profile, appId, token).ConfigureAwait(false);
+                if (!binding.IsSuccess || binding.Value is null) return null;
+                return (current, binding.Value.DirectoryPath);
+            }
+            var item = await workspace.Provider.GetAsync(new(current), token).ConfigureAwait(false);
+            if (!item.IsSuccess || item.Value!.Kind != HostedItemKind.Folder) return null;
+            if (item.Value.ParentId is not { } parent) return (null, workspace.Configuration.RootDirectory);
+            current = parent.Value;
+        }
+        return null;
+    }
+
+    /// <summary>Hashes one physical file for adoption, bounded to 16 MiB and
+    /// refusing links, unstable sizes and unreadable files (adoption simply
+    /// skips them, leaving today's invisible behaviour for outliers).</summary>
+    private static async Task<(long Size, string Hash)?> HashPhysicalFileAsync(string path, CancellationToken token)
+    {
+        try
+        {
+            var info = new FileInfo(path);
+            if (info.LinkTarget is not null || info.Length < 0 || info.Length > 16 * 1024 * 1024) return null;
+            await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, useAsync: true);
+            if (stream.Length != info.Length) return null;
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            var buffer = new byte[81920];
+            int read;
+            while ((read = await stream.ReadAsync(buffer, token).ConfigureAwait(false)) > 0)
+                hash.AppendData(buffer, 0, read);
+            return (info.Length, "sha256:" + Convert.ToHexString(hash.GetCurrentHash()).ToLowerInvariant());
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or OperationCanceledException)
+        {
+            return null;
+        }
+    }
+
+    private static string? PhysicalFileMimeType(string name) =>
+        Path.GetExtension(name).ToLowerInvariant() switch
+        {
+            ".md" => "text/markdown",
+            ".txt" or ".cs" or ".godot" or ".tscn" or ".gd" or ".json" => "text/plain",
+            _ => null
+        };
 
     /// <summary>Resolves the physical directory backing a folder item by walking its
     /// catalogue ancestry to the workspace root or a canonical app-folder binding.
