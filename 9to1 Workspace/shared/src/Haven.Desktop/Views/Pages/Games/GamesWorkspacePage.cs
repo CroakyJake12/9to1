@@ -417,6 +417,13 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                     _showOutliner = !ShowEditorTree;
                     _treeExplicit = true;
                     _maximisedViewport = false;
+                    // A deliberate pill open presents the tree as a transient
+                    // overlay (Atlas immersive) instead of reflowing the
+                    // editor into a docked column; outside click/Escape
+                    // dismisses it, the header pin keeps it. Narrow layouts
+                    // keep the stacked docked panes. Prefs-restored initial
+                    // visibility (owner P0) is unchanged.
+                    if (_showOutliner && !IsNarrowLayout) _treeFloatTransient = true;
                     if (!_showOutliner)
                     {
                         // An explicit close clears the pin (Games V3.1 §8/D04);
