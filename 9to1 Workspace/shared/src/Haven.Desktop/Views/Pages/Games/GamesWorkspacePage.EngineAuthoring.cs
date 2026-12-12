@@ -77,22 +77,18 @@ internal sealed partial class GamesWorkspacePage
                     : "Choose the installed game engine to render this scene inside Games.";
             return;
         }
-        Console.WriteLine($"[QA] SyncCore after-engine-check stopDone={_authoringStop?.IsCompleted}");
         if (_authoringStop is { IsCompleted: false }) await _authoringStop;
-        Console.WriteLine("[QA] SyncCore stop-awaited");
         var document = _sceneDocument!;
         var key = document.ProjectRoot + "\0" + document.SceneRelativePath;
         if (_authoringBridge is not null && key != _authoringSceneKey) await StopEngineAuthoringAsync();
         if (_authoringBridge is null) await StartEngineAuthoringAsync(document, token);
-        Console.WriteLine($"[QA] SyncCore after-start bridge={_authoringBridge is not null}");
         if (_authoringBridge is not null) await PublishEngineAuthoringAsync(token);
     }
 
     private async Task SynchronizeEngineAuthoringSafelyAsync(CancellationToken token)
     {
         if (_disposed || _retiring) return;
-        Console.WriteLine($"[QA] Sync start wants={WantsEngineAuthoring} bridge={_authoringBridge is not null} updateDone={_authoringUpdate?.IsCompleted} stopDone={_authoringStop?.IsCompleted}");
-        try { await SynchronizeEngineAuthoringAsync(token); Console.WriteLine("[QA] Sync done"); }
+        try { await SynchronizeEngineAuthoringAsync(token); }
         catch (Exception error)
         {
             _authoringNotice = "Game authoring rendering is unavailable: " + error.Message;
@@ -237,11 +233,8 @@ internal sealed partial class GamesWorkspacePage
 
     private async Task PublishEngineAuthoringAsync(CancellationToken token)
     {
-        Console.WriteLine($"[QA] Publish start updateDone={_authoringUpdate?.IsCompleted}");
         if (_authoringUpdate is { IsCompleted: false }) await _authoringUpdate;
-        Console.WriteLine("[QA] Publish update-awaited");
         await PublishEngineAuthoringCoreAsync(token);
-        Console.WriteLine("[QA] Publish done");
     }
 
     private async Task PublishEngineAuthoringCoreAsync(CancellationToken token)
@@ -343,7 +336,6 @@ internal sealed partial class GamesWorkspacePage
     private async Task PumpEngineAuthoringAsync(Task start)
     {
         await start;
-        Console.WriteLine("[QA] Pump start");
         try
         {
             while (_authoringUpdateRequested && !_busy && !_disposed && !_retiring && _authoringBridge is not null)
@@ -351,9 +343,7 @@ internal sealed partial class GamesWorkspacePage
                 _authoringUpdateRequested = false;
                 var bridge = _authoringBridge; var cancellation = _authoringCancellation;
                 if (bridge is null || cancellation is null) break;
-                Console.WriteLine("[QA] Pump iter authorize-start");
                 await _authorize(cancellation.Token);
-                Console.WriteLine("[QA] Pump iter authorize-done publish-start");
                 cancellation.Token.ThrowIfCancellationRequested();
                 if (!ReferenceEquals(bridge, _authoringBridge) || !ReferenceEquals(cancellation, _authoringCancellation)) break;
                 await PublishEngineAuthoringCoreAsync(cancellation.Token);
