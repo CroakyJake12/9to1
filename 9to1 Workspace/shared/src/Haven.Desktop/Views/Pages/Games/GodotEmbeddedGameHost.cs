@@ -738,7 +738,10 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
                 _frozenReadings = 0;
                 return;
             }
-            if (status != 4 /* GrabFrozen */
+            // GrabFrozen (4) is reported for the engine's frozen passive grab;
+            // AlreadyGrabbed (1) for a sync grab held outright. Either one,
+            // sustained with no button held, means pointer events are wedged.
+            if (status is not (1 or 4)
                 || !GodotEmbeddedGameHost.ShouldStopForPointerFreeze(true, true, mask, ++_frozenReadings))
                 return;
             _frozenReadings = 0;
