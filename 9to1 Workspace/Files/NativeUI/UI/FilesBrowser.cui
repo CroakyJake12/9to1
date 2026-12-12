@@ -144,6 +144,7 @@
                 <Text id="files-empty-message" Text="{Binding EmptyMessage}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
               </Container>
               <Container id="files-organisation-view" Row="4" Type="Vertical Stack" CellGap="4" Padding="22 12" IsVisible="{Binding OrganisationSpecialisedVisible}" VerticalScrolling="True" HorizontalScrolling="False">
+                <Button id="files-add-stage" Content="Add stage" Action="9to1.Files.AddOrganisationSection" AccessibleName="Add a stage to this pipeline" Interactive="{Binding CanAddOrganisationStage}" IsVisible="{Binding ShowAddStage}" HorizontalAlignment="Left" />
                 <Container id="files-organisation-host" Type="Vertical Stack" CellGap="4" />
               </Container>
             </Container>

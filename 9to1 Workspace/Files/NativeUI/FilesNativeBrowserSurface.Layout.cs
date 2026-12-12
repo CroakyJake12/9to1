@@ -37,6 +37,17 @@ public sealed partial class FilesNativeBrowserSurface
     private bool ContentsVisible => _page?.Organisation is null || !OrganisationSpecialisedSelected;
     private bool OrganisationSpecialisedVisible => _page?.Organisation is not null && OrganisationSpecialisedSelected;
 
+    // Next unused "Stage N" name for the reviewed Add-stage mutation. The exact
+    // name is shown in the Home review before anything is committed.
+    private static string NextOrganisationStageName(FilesOrganisation organisation)
+    {
+        var next = organisation.Sections.Count + 1;
+        while (organisation.Sections.Any(section =>
+            section.Name.Equals($"Stage {next}", StringComparison.OrdinalIgnoreCase)))
+            next++;
+        return $"Stage {next}";
+    }
+
     // The specialised view is built into the bound host control: a nested
     // Repeat inside the (initially hidden) specialised container is not
     // realised by the loader, whereas authored sections render reliably here.
@@ -46,6 +57,7 @@ public sealed partial class FilesNativeBrowserSurface
         if (!OrganisationSpecialisedVisible) return;
         var organisation = _page!.Organisation!;
         var signature = organisation.Id + "|" + organisation.Type + "|" + organisation.Settings + "|" +
+            string.Join(",", organisation.Sections.OrderBy(section => section.Order).Select(section => section.Name)) + "|" +
             _page!.StoreRevision + "|" + string.Join(",",
             _page.Items.Select(item => item.Id.Value.ToString("D") + ":" +
                 (_page.ItemSections?.TryGetValue(item.Id.Value.ToString("D"), out var placed) == true
@@ -396,6 +408,8 @@ public sealed partial class FilesNativeBrowserSurface
             "ContentsVisible" => ContentsVisible,
             "ListHeaderVisible" => ContentsVisible && !_gridView,
             "OrganisationSpecialisedVisible" => OrganisationSpecialisedVisible,
+            "ShowAddStage" => OrganisationSpecialisedVisible && _page?.Organisation?.Type == FilesOrganisation.PipelineType,
+            "CanAddOrganisationStage" => IsActionAvailable("9to1.Files.AddOrganisationSection") == true,
 
             "CanChangeView" => Available && _page is not null,
             "CanToggleDetails" => PresentationActionAvailable("9to1.Files.Details.Toggle"),
@@ -454,7 +468,7 @@ public sealed partial class FilesNativeBrowserSurface
             "DetailsColumn" or "DetailsRow" or "DetailsWidth" or "DetailsMaxHeight" or "DetailsPadding" or "DetailsGap" or
             "HasSelection" or "DetailsShown" or
             "ListView" or "GridView" or "CanChangeView" or "CanToggleDetails" or "DetailsToggleLabel" or "WideColumns" or "AvailabilityHeadingVisible" or
-            "ShowOrganisationTabs" or "OrganisationTabLabel" or "OrganisationSpecialisedSelected" or "OrganisationContentsSelected" or "CanSwitchOrganisationTab" or "ContentsVisible" or "ListHeaderVisible" or "OrganisationSpecialisedVisible" or
+            "ShowOrganisationTabs" or "OrganisationTabLabel" or "OrganisationSpecialisedSelected" or "OrganisationContentsSelected" or "CanSwitchOrganisationTab" or "ContentsVisible" or "ListHeaderVisible" or "OrganisationSpecialisedVisible" or "ShowAddStage" or "CanAddOrganisationStage" or
             "ItemColumns" or "ItemCountLabel" or "EmptyFolder" or "EmptyTitle" or "EmptyMessage" or "UnavailableFolder" or
             "NameEditorVisible" or "CanShowNameEditor" or "CanCancelName" or "CanBeginRename" or "NameEditorHint" or "ReviewVisible" or
             "CreateAccessibleName" or "RenameAccessibleName" or "TrashAccessibleName" or "RestoreAccessibleName" or

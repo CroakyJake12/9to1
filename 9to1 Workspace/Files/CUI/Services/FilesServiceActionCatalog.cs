@@ -19,6 +19,7 @@ public static class FilesServiceActionCatalog
 		Mutate("CreateStash", "parent ID and name", "folder metadata", "stash folder"),
 		Mutate("CreateMatrix", "parent ID and name", "folder metadata", "matrix folder"),
 		Mutate("CreateSheet", "parent ID and name", "folder metadata", "sheet folder"),
+		Mutate("AddOrganisationSection", "organisation folder ID, section name and expected revision", "organisation section appended", "organisation sections"),
 
 		Mutate("CreateArtifact", "parent ID, artifact type and config", "canonical artifact reference", "artifact"),
 		Mutate("Rename", "item ID, name and expected revision", "operation and item result", "item"),

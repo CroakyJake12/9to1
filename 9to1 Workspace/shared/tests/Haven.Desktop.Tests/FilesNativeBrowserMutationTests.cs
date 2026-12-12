@@ -1032,6 +1032,62 @@ public sealed partial class FilesNativeBrowserMutationTests
     }
 
     [AvaloniaFact]
+    public async Task Pipeline_add_stage_appends_reviewed_stage_and_keeps_contents()
+    {
+        // Spec s6.B.a.iv.6: Pipeline has an Add stage action. Adding a stage is a
+        // reviewed organisation mutation (same presenter/capability/fence path as
+        // folder creation): the new stage appears in the specialised view with its
+        // count, existing items keep their stage placement, and Contents is
+        // unchanged by the metadata-only addition.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var name = await ShowNativeNameEditorAsync(view, window, token);
+            name.Text = "QA Pipeline Stages";
+            await view.DispatchAsync("9to1.Files.CreatePipeline", null, token);
+            var pipeline = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            list.SelectedItem = pipeline;
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var childName = await ShowNativeNameEditorAsync(view, window, token);
+            childName.Text = "Stage child";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            Assert.Single(list.Items.Cast<HostedItemMetadata>());
+
+            await view.DispatchAsync("9to1.Files.AddOrganisationSection", null, token);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.Text == "Stage 1 · 1" && text.IsEffectivelyVisible);
+            Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.Text == "Stage 2 · 0" && text.IsEffectivelyVisible);
+
+            await view.DispatchAsync("9to1.Files.AddOrganisationSection", null, token);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.Text == "Stage 3 · 0" && text.IsEffectivelyVisible);
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
+            Assert.Equal("Stage child", Assert.Single(list.Items.Cast<HostedItemMetadata>()).Name);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.Text == "Stage 2 · 0" && text.IsEffectivelyVisible);
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task Empty_folder_shows_its_empty_state_title_and_message()
     {
         // Regression (native QA): an empty folder rendered a blank list body
