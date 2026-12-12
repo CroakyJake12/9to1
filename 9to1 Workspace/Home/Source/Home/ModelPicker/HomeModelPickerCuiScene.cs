@@ -289,12 +289,11 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
 
     // Route identities embed the profile GUID ("home.profile:{guid}:chat"); ordinary
     // settings must show the human route purpose, never the internal identifier.
-    private string HumanRouteLabel => CompactRoute?.Category switch
+    private string HumanRouteLabel => CompactRole switch
     {
-        "chat" => "Chat route",
-        "voice" => "Voice route",
-        "vision" => "Vision route",
-        "image" => "Image route",
+        MainRole => "Chat route",
+        VoiceRole => "Voice route",
+        VisionRole => "Vision route",
         _ => "Configured route",
     };
 
