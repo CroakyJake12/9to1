@@ -37,6 +37,20 @@ public sealed partial class FilesNativeBrowserSurface
     private bool ContentsVisible => _page?.Organisation is null || !OrganisationSpecialisedSelected;
     private bool OrganisationSpecialisedVisible => _page?.Organisation is not null && OrganisationSpecialisedSelected;
 
+    // The section after the item's current section, or null when already in the
+    // last section. ItemSections (the issued page placement) wins over the
+    // organisation's first-section fallback, mirroring the specialised view.
+    private string? NextOrganisationSectionName(FilesOrganisation organisation, HostedItemMetadata item)
+    {
+        var sections = organisation.Sections.OrderBy(section => section.Order).ToArray();
+        if (sections.Length < 2) return null;
+        var current = _page?.ItemSections is not null
+            && _page.ItemSections.TryGetValue(item.Id.Value.ToString("D"), out var placed)
+            ? placed : organisation.SectionNameForItem(item.Id.Value.ToString("D"));
+        var index = Array.FindIndex(sections, section => section.Name == current);
+        return index >= 0 && index + 1 < sections.Length ? sections[index + 1].Name : null;
+    }
+
     // Next unused "Stage N" name for the reviewed Add-stage mutation. The exact
     // name is shown in the Home review before anything is committed.
     private static string NextOrganisationStageName(FilesOrganisation organisation)
@@ -410,6 +424,8 @@ public sealed partial class FilesNativeBrowserSurface
             "OrganisationSpecialisedVisible" => OrganisationSpecialisedVisible,
             "ShowAddStage" => OrganisationSpecialisedVisible && _page?.Organisation?.Type == FilesOrganisation.PipelineType,
             "CanAddOrganisationStage" => IsActionAvailable("9to1.Files.AddOrganisationSection") == true,
+            "ShowMoveStage" => OrganisationSpecialisedVisible && _page?.Organisation?.Type == FilesOrganisation.PipelineType,
+            "CanMoveOrganisationItem" => IsActionAvailable("9to1.Files.MoveOrganisationItem") == true,
 
             "CanChangeView" => Available && _page is not null,
             "CanToggleDetails" => PresentationActionAvailable("9to1.Files.Details.Toggle"),
@@ -468,7 +484,7 @@ public sealed partial class FilesNativeBrowserSurface
             "DetailsColumn" or "DetailsRow" or "DetailsWidth" or "DetailsMaxHeight" or "DetailsPadding" or "DetailsGap" or
             "HasSelection" or "DetailsShown" or
             "ListView" or "GridView" or "CanChangeView" or "CanToggleDetails" or "DetailsToggleLabel" or "WideColumns" or "AvailabilityHeadingVisible" or
-            "ShowOrganisationTabs" or "OrganisationTabLabel" or "OrganisationSpecialisedSelected" or "OrganisationContentsSelected" or "CanSwitchOrganisationTab" or "ContentsVisible" or "ListHeaderVisible" or "OrganisationSpecialisedVisible" or "ShowAddStage" or "CanAddOrganisationStage" or
+            "ShowOrganisationTabs" or "OrganisationTabLabel" or "OrganisationSpecialisedSelected" or "OrganisationContentsSelected" or "CanSwitchOrganisationTab" or "ContentsVisible" or "ListHeaderVisible" or "OrganisationSpecialisedVisible" or "ShowAddStage" or "CanAddOrganisationStage" or "ShowMoveStage" or "CanMoveOrganisationItem" or
             "ItemColumns" or "ItemCountLabel" or "EmptyFolder" or "EmptyTitle" or "EmptyMessage" or "UnavailableFolder" or
             "NameEditorVisible" or "CanShowNameEditor" or "CanCancelName" or "CanBeginRename" or "NameEditorHint" or "ReviewVisible" or
             "CreateAccessibleName" or "RenameAccessibleName" or "TrashAccessibleName" or "RestoreAccessibleName" or

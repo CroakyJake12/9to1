@@ -145,6 +145,7 @@
               </Container>
               <Container id="files-organisation-view" Row="4" Type="Vertical Stack" CellGap="4" Padding="22 12" IsVisible="{Binding OrganisationSpecialisedVisible}" VerticalScrolling="True" HorizontalScrolling="False">
                 <Button id="files-add-stage" Content="Add stage" Action="9to1.Files.AddOrganisationSection" AccessibleName="Add a stage to this pipeline" Interactive="{Binding CanAddOrganisationStage}" IsVisible="{Binding ShowAddStage}" HorizontalAlignment="Left" />
+                <Button id="files-move-stage" Content="Move to next stage" Action="9to1.Files.MoveOrganisationItem" AccessibleName="Move selected item to next stage" Interactive="{Binding CanMoveOrganisationItem}" IsVisible="{Binding ShowMoveStage}" HorizontalAlignment="Left" />
                 <Container id="files-organisation-host" Type="Vertical Stack" CellGap="4" />
               </Container>
             </Container>

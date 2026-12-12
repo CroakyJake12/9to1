@@ -1088,6 +1088,60 @@ public sealed partial class FilesNativeBrowserMutationTests
     }
 
     [AvaloniaFact]
+    public async Task Pipeline_move_to_next_stage_moves_selected_item_and_keeps_contents()
+    {
+        // Spec s6.B.a.iv.6: keyboard Move to stage provides the same transition as
+        // dragging. Moving is a reviewed organisation mutation: counts update in
+        // both stages, the item's identity/contents are untouched, Contents shows
+        // the same single item, and moving from the last stage is unavailable.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var name = await ShowNativeNameEditorAsync(view, window, token);
+            name.Text = "QA Pipeline Move";
+            await view.DispatchAsync("9to1.Files.CreatePipeline", null, token);
+            var pipeline = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            list.SelectedItem = pipeline;
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var childName = await ShowNativeNameEditorAsync(view, window, token);
+            childName.Text = "Travelling child";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            await view.DispatchAsync("9to1.Files.AddOrganisationSection", null, token);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            var child = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            await view.DispatchAsync("9to1.Files.OrganisationSelectItem", child.Id.Value.ToString("D"), token);
+            Assert.Same(child, list.SelectedItem);
+
+            await view.DispatchAsync("9to1.Files.MoveOrganisationItem", null, token);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.Text == "Stage 1 · 0" && text.IsEffectivelyVisible);
+            Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.Text == "Stage 2 · 1" && text.IsEffectivelyVisible);
+            Assert.Contains(view.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "files-organisation-item" && Equals(button.Content, "Travelling child") && button.IsEffectivelyVisible);
+            Assert.False(view.IsActionAvailable("9to1.Files.MoveOrganisationItem") == true);
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
+            Assert.Equal("Travelling child", Assert.Single(list.Items.Cast<HostedItemMetadata>()).Name);
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task Empty_folder_shows_its_empty_state_title_and_message()
     {
         // Regression (native QA): an empty folder rendered a blank list body

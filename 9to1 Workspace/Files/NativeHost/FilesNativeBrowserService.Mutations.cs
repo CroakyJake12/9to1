@@ -139,6 +139,7 @@ public sealed partial class FilesNativeBrowserService
             "CreateSheet" => $"New sheet: {Name}",
 
             "AddOrganisationSection" => $"Add section: {Name}",
+            "MoveOrganisationItem" => $"Move to section: {Name}",
             "Delete" => $"Move to Trash: {Name}. Contents remain recoverable.",
             "Restore" => $"Restore to original folder: {Name}",
             "Move" => $"Move ‘{Name}’ to ‘{DestinationName}’",
@@ -178,12 +179,12 @@ public sealed partial class FilesNativeBrowserService
         await start.ConfigureAwait(false);
         ArgumentNullException.ThrowIfNull(lifetime);
         var broker = _mutationBroker ?? throw new NotSupportedException("Home-reviewed Files editing is not configured.");
-        if (operation is not ("CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" or "Delete" or "Restore" or "Copy" or "Purge" or "AddOrganisationSection") || string.IsNullOrWhiteSpace(name)
+        if (operation is not ("CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" or "Delete" or "Restore" or "Copy" or "Purge" or "AddOrganisationSection" or "MoveOrganisationItem") || string.IsNullOrWhiteSpace(name)
             || operation is "CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" && (name.Length > 255 || name is "." or ".."
                 || name.Any(character => char.IsControl(character) || "/\\<>:\"|?*".Contains(character)))
             || string.IsNullOrWhiteSpace(sessionId) || sessionId.Length > 256)
             throw new ArgumentException("Choose a supported operation and a single bounded file name.");
-        if (operation == "AddOrganisationSection" && (name.Length > 255 || name is "." or ".."
+        if ((operation is "AddOrganisationSection" or "MoveOrganisationItem") && (name.Length > 255 || name is "." or ".."
                 || name.Any(character => char.IsControl(character) || "/\\<>:\"|?*".Contains(character))))
             throw new ArgumentException("Choose a single bounded section name.");
         if (!lifetime() || !_originalPages.TryGetValue(page, out var original) || original.Actor != actor)
@@ -194,7 +195,27 @@ public sealed partial class FilesNativeBrowserService
         var workspace = original.Workspace;
         HostedItemMetadata scopeItem;
         var parents = new List<FilesItemRevisionPrecondition>();
-        if (operation == "AddOrganisationSection")
+        if (operation == "MoveOrganisationItem")
+        {
+            // The selected item is the scope; the organisation folder revision is
+            // the precondition. Destination is an existing section by exact name
+            // other than the item's current section (no-op moves are refused here).
+            if (row is null || !page.Items.Any(item => ReferenceEquals(item, row)) || row.CurrentRevisionId is null
+                || page.ParentID is not { } moveParentId || page.Organisation is not { } moveOrganisation
+                || moveOrganisation.FolderId != moveParentId.ToString("D"))
+                throw new InvalidOperationException("Select an item in this organisation before moving it between sections.");
+            if (!moveOrganisation.Sections.Any(section => section.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+                || (page.ItemSections is not null && page.ItemSections.TryGetValue(row.Id.Value.ToString("D"), out var placedHere)
+                        ? placedHere : moveOrganisation.SectionNameForItem(row.Id.Value.ToString("D")))
+                    .Equals(name, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"‘{name}’ is not another section of this organisation. Refresh and try again.");
+            var moveParent = await workspace.Provider.GetForOriginalStoreAsync(page.StoreID, new(moveParentId), token).ConfigureAwait(false);
+            if (!moveParent.IsSuccess || moveParent.Value is not { Kind: HostedItemKind.Folder, CurrentRevisionId: not null })
+                throw new InvalidOperationException("The original organisation folder is unavailable.");
+            scopeItem = row;
+            parents.Add(new(moveParent.Value.Id, moveParent.Value.CurrentRevisionId));
+        }
+        else if (operation == "AddOrganisationSection")
         {
             // Metadata-only reviewed mutation: the organisation folder is the scope,
             // its current revision is the precondition, and the section name must
@@ -281,6 +302,7 @@ public sealed partial class FilesNativeBrowserService
             "CreateMatrix" => $"Create matrix ‘{name}’ in ‘{scopeItem.Name}’.",
             "CreateSheet" => $"Create sheet ‘{name}’ in ‘{scopeItem.Name}’.",
             "AddOrganisationSection" => $"Add section ‘{name}’ to organisation ‘{scopeItem.Name}’.",
+            "MoveOrganisationItem" => $"Move ‘{scopeItem.Name}’ to section ‘{name}’.",
             "Delete" => $"Move ‘{scopeItem.Name}’ to Trash. Its contents are retained for recovery; no files are permanently removed.",
             "Restore" => $"Restore ‘{scopeItem.Name}’ to its original parent folder.",
             "Copy" => $"Duplicate ‘{scopeItem.Name}’ as ‘{effectiveName}’ in this folder. The copy is a separate item; the original is unchanged.",
@@ -348,6 +370,8 @@ public sealed partial class FilesNativeBrowserService
             // and terminal audit semantics identical to provider commits.
             var actual = original.OriginalOperation.Operation == "AddOrganisationSection"
                 ? AddOrganisationSectionAsync(original, token)
+                : original.OriginalOperation.Operation == "MoveOrganisationItem"
+                ? MoveOrganisationItemAsync(original, token)
                 : original.Workspace.Provider.CommitNativeBrowserStructureAsync(original.OriginalOperation,
                     original.OriginalOperation.Operation is "Delete" or "Restore" or "Move" or "Purge" ? null : original.Name,
                     original.Page.StoreID, original.Page.StoreRevision, original.Parents, guard, token);
@@ -427,6 +451,42 @@ public sealed partial class FilesNativeBrowserService
         var updated = organisation with
         {
             Sections = [.. organisation.Sections, new FilesOrganisationSection(Guid.NewGuid().ToString("D"), original.Name, order)]
+        };
+        await store.UpdateAsync(updated, token).ConfigureAwait(false);
+        return FilesResult<FilesOperation>.Success(
+            original.OriginalOperation with { State = FilesOperationState.Committed });
+    }
+
+    /// <summary>Moves one appearance to another existing section under the SAME claimed
+    /// fence. The entry (or a new appearance at the end of the target section) is the
+    /// only metadata change; the underlying item and its contents are untouched.</summary>
+    private async Task<FilesResult<FilesOperation>> MoveOrganisationItemAsync(PreparedMutation original, CancellationToken token)
+    {
+        var folderId = original.Page.ParentID?.ToString("D")
+            ?? throw new InvalidOperationException("The organisation folder is unavailable. Refresh this folder.");
+        var itemId = original.OriginalOperation.ItemId.Value.ToString("D");
+        var store = OrganisationStoreFor(original.Workspace);
+        var organisation = (await store.ListAsync(token).ConfigureAwait(false))
+            .SingleOrDefault(candidate => candidate.FolderId == folderId)
+            ?? throw new InvalidOperationException("The organisation no longer exists. Refresh this folder.");
+        var target = organisation.Sections.SingleOrDefault(section =>
+                section.Name.Equals(original.Name, StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidOperationException($"‘{original.Name}’ is no longer a section of this organisation. Refresh and try again.");
+        var existing = organisation.Entries.FirstOrDefault(entry => entry.ItemId == itemId);
+        var currentSection = existing is not null
+            ? organisation.Sections.FirstOrDefault(section => section.Id == existing.SectionId)?.Name
+                ?? organisation.SectionNameForItem(itemId)
+            : organisation.SectionNameForItem(itemId);
+        if (target.Name.Equals(currentSection, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException($"‘{original.Name}’ is already this item’s section. Refresh and try again.");
+        var order = organisation.Entries.Where(entry => entry.SectionId == target.Id)
+            .Select(entry => entry.Order).DefaultIfEmpty(-1).Max() + 1;
+        var moved = existing is not null
+            ? existing with { SectionId = target.Id, Order = order }
+            : new FilesOrganisationEntry(Guid.NewGuid().ToString("D"), itemId, target.Id, order);
+        var updated = organisation with
+        {
+            Entries = [.. organisation.Entries.Where(entry => entry.ItemId != itemId), moved]
         };
         await store.UpdateAsync(updated, token).ConfigureAwait(false);
         return FilesResult<FilesOperation>.Success(
