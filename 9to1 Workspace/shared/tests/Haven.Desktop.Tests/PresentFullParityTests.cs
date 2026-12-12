@@ -138,6 +138,13 @@ public sealed class PresentFullParityTests
             scene.SetPresenterVisible(false);
             Assert.Equal(HavenVisibility.Visible, scene.EditorChrome.GetValue(HavenProperties.Visibility));
             Assert.Equal(HavenVisibility.Visible, scene.SlideCanvas.GetValue(HavenProperties.Visibility));
+
+            // Escape on the presenter surface ends the presentation
+            // (s8.B.c.vi) instead of falling through to editor selection.
+            var exitRequested = false;
+            scene.PlaybackExitRequested += (_, _) => exitRequested = true;
+            Assert.True(scene.PresenterCanvas.KeyDown(HavenKey.Escape, new HavenInputModifiers()));
+            Assert.True(exitRequested);
         }
         finally
         {

@@ -79,7 +79,7 @@ internal sealed partial class PresentHavenScene
 
         var left = new Container { Name = "Present.Playback.Main", Layout = HavenLayout.Grid, Columns = "1fr", Rows = "1fr Auto" };
         left.SetValue(HavenProperties.Row, 1);
-        PresenterCanvas = new PresentSlideCanvas { Name = "Present.Playback.Canvas", ShowEditorFrame = false };
+        PresenterCanvas = new PresentSlideCanvas { Name = "Present.Playback.Canvas", ShowEditorFrame = false, IsPresenterSurface = true };
         PresenterCanvas.SetValue(HavenProperties.Row, 0);
         PresenterCanvas.SetValue(HavenProperties.Width, HavenLength.Percent(100));
         PresenterCanvas.SetValue(HavenProperties.MinHeight, HavenLength.Px(280));
@@ -153,6 +153,7 @@ internal sealed partial class PresentHavenScene
         privacy.SetValue(HavenProperties.Foreground, "TextSecondary");
         PresenterHost.Add(privacy);
 
+        PresenterCanvas.PresenterEscapeRequested += (_, _) => PlaybackExitRequested?.Invoke(this, EventArgs.Empty);
         PresenterPreviousButton.Invoked += (_, _) => PlaybackPreviousRequested?.Invoke(this, EventArgs.Empty);
         PresenterAdvanceButton.Invoked += (_, _) => PlaybackAdvanceRequested?.Invoke(this, EventArgs.Empty);
         PresenterExitButton.Invoked += (_, _) => PlaybackExitRequested?.Invoke(this, EventArgs.Empty);
