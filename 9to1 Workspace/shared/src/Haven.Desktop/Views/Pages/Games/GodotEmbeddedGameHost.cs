@@ -178,7 +178,8 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
             shortcut => EditorKeyRequested?.Invoke(this, shortcut),
             () => PointerFreezeWatchdogArmed,
             () => StopRequested?.Invoke(this, EventArgs.Empty),
-            () => MaximisedEscapeGrabArmed);
+            () => MaximisedEscapeGrabArmed,
+            () => TopLevel.GetTopLevel(this)?.TryGetPlatformHandle()?.Handle ?? 0);
         while (true)
         {
             token.ThrowIfCancellationRequested();
@@ -506,6 +507,7 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
         private readonly Func<bool>? _freezeWatchdogArmed;
         private readonly Action? _onFreezeWedged;
         private readonly Func<bool>? _escapeGrabArmed;
+        private readonly Func<nint>? _topWindowProvider;
         private int _maximiseKeycode, _escapeKeycode, _probeTick, _frozenReadings;
         private bool _topEscapeGrabbed;
         private nint _topWindow;
@@ -532,12 +534,12 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
         internal X11Attachment(GodotOwnedProcess identity, nint host,
             Action<EditorKeyShortcutEventArgs>? onEditorKey = null,
             Func<bool>? freezeWatchdogArmed = null, Action? onFreezeWedged = null,
-            Func<bool>? escapeGrabArmed = null)
+            Func<bool>? escapeGrabArmed = null, Func<nint>? topWindowProvider = null)
         {
             if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException("Native game attachment currently requires X11.");
             _identity = identity; _host = host; _onEditorKey = onEditorKey;
             _freezeWatchdogArmed = freezeWatchdogArmed; _onFreezeWedged = onFreezeWedged;
-            _escapeGrabArmed = escapeGrabArmed;
+            _escapeGrabArmed = escapeGrabArmed; _topWindowProvider = topWindowProvider;
             _errorHandler = (display, errorEvent) =>
             {
                 if (display == _display || _previousErrorHandler == 0) return 0;
@@ -665,7 +667,8 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
             var want = _escapeGrabArmed?.Invoke() == true && _escapeKeycode != 0 && _onEditorKey is not null;
             if (want && !_topEscapeGrabbed)
             {
-                _topWindow = TopLevelWindow();
+                _topWindow = _topWindowProvider?.Invoke() ?? 0;
+                if (_topWindow == 0) _topWindow = TopLevelWindow();
                 if (_topWindow != 0)
                 {
                     XGrabKey(_display, _escapeKeycode, 32768 /* AnyModifier */, _topWindow, true, 0, 0);
@@ -732,7 +735,11 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
         {
             if (_freezeWatchdogArmed?.Invoke() != true || _onFreezeWedged is null || _disposed || _display == 0)
             { _frozenReadings = 0; return; }
-            var status = XGrabPointer(_display, _host, true, 0, 0, 0, 0, 0, 0);
+            // Probe on the root window, never on the holder handle captured at
+            // attach time: the holder can be recreated mid-session, and a grab
+            // attempt on the stale handle errors instead of reporting the
+            // engine's grab, silently decaying the score forever.
+            var status = XGrabPointer(_display, XDefaultRootWindow(_display), true, 0, 0, 0, 0, 0, 0);
             if (status == 0 /* GrabSuccess */)
             {
                 XUngrabPointer(_display, 0);
