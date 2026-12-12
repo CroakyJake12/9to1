@@ -165,6 +165,10 @@ public sealed class CanvasCuiWorkspaceTests
         }
         Assert.Equal(0, dispatched);
         Assert.Throws<NotSupportedException>(() => workspace.DispatchAsync("9to1.Canvas.History.Undo", null));
+        await workspace.DispatchAsync("9to1.Canvas.Artifact.Export", null);
+        Assert.True(workspace.TryGetValue("ToolCapabilityStatus", out var exportStatus));
+        Assert.Contains("Export needs a desktop window", exportStatus as string, StringComparison.Ordinal);
+        Assert.Equal(0, dispatched);
     }
 
     [Fact]
