@@ -197,4 +197,63 @@ public sealed partial class ChatCloudPermissionCallerTests
         Directory.Delete(directory, true);
     }
 
+    [AvaloniaFact]
+    public async Task RoutedTaskSupportsFollowUpHistoryAndDraft()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var timeout = TimeSpan.FromSeconds(90);
+        await using var rig = new Rig(temporary: false, originalResponseRegistration: true);
+        var model = rig.Provider.Model.Model with { Capabilities = new HashSet<ToolCapability> { ToolCapability.Text } };
+        rig.Client.AvailableModels = [model];
+        rig.Client.OrdinaryProviderBody = async (request, sourceToken) => { await Task.CompletedTask; return false; };
+
+        var directory = Directory.CreateTempSubdirectory("spaces-routing-followup-").FullName;
+        var drafts = new NativeComposerDraftStore();
+        var paths = NativeComposerProxy<IAppPaths>((name, _) => name == "get_DataDirectory" ? directory : Path.Combine(directory, name));
+        var registry = new SpaceRegistry(new VersionedAtomicSettingsStore(paths));
+        var space = await registry.CreateAsync("Routing follow-up space", cancellationToken: token);
+
+        var guarded = new CompiledComposerGuardedClient(rig.Client, rig.Provider);
+        var sessions = new ChatSessionService(rig.Conversations, guarded, new CapabilityPreflightService(), new Safety(),
+            new WorkspaceToolRuntime(rig.Workspace), new ComputerToolRuntime(new Computer()),
+            taskCoordinator: rig.Tasks, taskToolOwner: rig.ToolOwner, taskProviderContextCapture: rig.Capture,
+            taskCloudPermissionRemediation: rig.Owner);
+        sessions.BindOriginalSpacePolicySource(new CompiledComposerSpacePolicySource(registry));
+
+        var page = CreateNativeComposerPage(rig, directory, drafts, modelClient: guarded, sessions: sessions);
+        await page.OriginalInitialization.WaitAsync(timeout, token);
+        await page.StartFreshConversationAsync(HavenMode.Chat, null, spaceId: space.Id).WaitAsync(timeout, token);
+        await page.JoinAdmittedOriginalWorkAsync().WaitAsync(timeout, token);
+        await page.RefreshModelsAsync();
+        page.SelectModel(model);
+
+        var composer = page.ComposerInput;
+        composer.Text = "@goal plan my week";
+        Dispatcher.UIThread.RunJobs();
+        page.RequestComposerSend();
+        await Task.Delay(100, token);
+        Dispatcher.UIThread.RunJobs();
+        var first = (Task?)typeof(NewChatPage).GetField("_originalSend", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(page);
+        if (first is not null) await first.WaitAsync(timeout, token);
+        Assert.Equal(HavenMode.Tasks, page.CurrentConversation.Mode);
+
+        composer.Text = "Follow up on the plan";
+        Dispatcher.UIThread.RunJobs();
+        page.RequestComposerSend();
+        await Task.Delay(100, token);
+        Dispatcher.UIThread.RunJobs();
+        var second = (Task?)typeof(NewChatPage).GetField("_originalSend", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(page);
+        if (second is not null && second != first) await second.WaitAsync(timeout, token);
+        Assert.Equal(HavenMode.Tasks, page.CurrentConversation.Mode);
+
+        const string draft = "unsent follow-up draft";
+        composer.Text = draft;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(draft, page.ComposerInput.Text);
+
+        page.RequestRetirement();
+        await page.CloseAndDrainAsync().WaitAsync(timeout, token);
+        Directory.Delete(directory, true);
+    }
+
 }
