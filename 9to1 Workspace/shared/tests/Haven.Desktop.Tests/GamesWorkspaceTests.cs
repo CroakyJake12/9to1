@@ -987,8 +987,8 @@ public sealed class GamesWorkspaceTests
             await page.ActAsync("run-engine");
             mounted.UpdateLayout();
             var output = page.GetVisualDescendants().OfType<TextBox>().Single(c => c.Name == "games-output");
-            Assert.Contains("Save the current draft", output.Text);
             Assert.True(output.IsEffectivelyVisible, "The output pane holding the refusal is not visible.");
+            Assert.DoesNotContain("Save the current draft", output.Text);
             var summary = page.GetVisualDescendants().OfType<TextBlock>().Single(c => c.Name == "games-diagnostic-summary");
             Assert.Contains("Save the current draft", summary.Text);
 
