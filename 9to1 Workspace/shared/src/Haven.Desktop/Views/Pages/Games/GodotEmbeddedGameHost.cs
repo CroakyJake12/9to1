@@ -741,7 +741,15 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
             // attempt on the stale handle errors instead of reporting the
             // engine's grab, silently decaying the score forever.
             var status = XGrabPointer(_display, XDefaultRootWindow(_display), true, 0, 0, 0, 0, 0, 0);
-            Console.WriteLine($"[QA] Probe status={status} scoreBefore={_frozenReadings}");
+            var freshDisplay = XOpenDisplay(0);
+            var freshStatus = freshDisplay != 0
+                ? XGrabPointer(freshDisplay, XDefaultRootWindow(freshDisplay), true, 0, 0, 0, 0, 0, 0) : -1;
+            if (freshDisplay != 0)
+            {
+                if (freshStatus == 0) XUngrabPointer(freshDisplay, 0);
+                XCloseDisplay(freshDisplay);
+            }
+            Console.WriteLine($"[QA] Probe status={status} fresh={freshStatus} scoreBefore={_frozenReadings} root=0x{XDefaultRootWindow(_display):X}");
             if (status == 0 /* GrabSuccess */)
             {
                 XUngrabPointer(_display, 0);
@@ -862,6 +870,7 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
         [DllImport("libX11.so.6")] private static extern int XGrabPointer(nint display, nint grabWindow,
             bool ownerEvents, uint eventMask, int pointerMode, int keyboardMode, nint confineTo, nint cursor, nint time);
         [DllImport("libX11.so.6")] private static extern int XUngrabPointer(nint display, nint time);
+        [DllImport("libX11.so.6")] private static extern nint XCloseDisplay(nint display);
         [DllImport("libX11.so.6")] private static extern int XUngrabKey(nint display, int keycode, uint modifiers, nint grabWindow);
         [DllImport("libX11.so.6")] private static extern int XPending(nint display);
         [DllImport("libX11.so.6")] private static extern int XNextEvent(nint display, byte[] eventBuffer);
