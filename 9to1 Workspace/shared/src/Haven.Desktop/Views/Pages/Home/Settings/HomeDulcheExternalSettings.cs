@@ -140,7 +140,15 @@ internal sealed class HomeDulcheExternalSettings : UserControl, IDisposable
                     await RefreshAsync(view,token);if(_active && view==_view)Message(result);
                 }
                 catch(Exception error) when(error is IOException or HttpRequestException or OperationCanceledException or InvalidOperationException)
-                { if(_active && view==_view)Message(error.Message); }
+                {
+                    if(!_active || view!=_view)return;
+                    Message(error.Message);
+                    // A failed refresh must not leave the endpoint stuck on its initial
+                    // "Checking local service…" text: the detail below the fold is not
+                    // a substitute for the state line itself.
+                    if(action=="refresh")
+                        Set(_controls["state"],"Text","Local service unavailable. Use Refresh to try again.");
+                }
             },_lifetime.Token);
         }
         catch(ObjectDisposedException) when(_lifetime.IsCancellationRequested) { }
