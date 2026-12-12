@@ -223,7 +223,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
             _initialized = false;
             _originalInitializationFailure = ex;
             _work.Executing!.Retain(ex);
-            Publish(() => _route.SetStatus("Couldnâ€™t open local documents: " + ex.Message));
+            Publish(() => _route.SetStatus("Couldn\u2019t open local documents: " + ex.Message));
         }
         finally
         {
@@ -1349,7 +1349,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         catch (Exception ex)
         {
             _work.Executing?.Retain(ex);
-            Publish(() => _route.SetStatus("Couldnâ€™t export this document: " + ex.Message));
+            Publish(() => _route.SetStatus("Couldn\u2019t export this document: " + ex.Message));
             return false;
         }
     }
@@ -1359,7 +1359,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         var top = TopLevel.GetTopLevel(this);
         if (top?.StorageProvider is null)
         {
-            Publish(() => _route.SetStatus("Import isnâ€™t available from this platform surface."));
+            Publish(() => _route.SetStatus("Import isn\u2019t available from this platform surface."));
             return;
         }
 
@@ -1410,7 +1410,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         var top = TopLevel.GetTopLevel(this);
         if (top?.StorageProvider is null)
         {
-            Publish(() => _route.SetStatus("Export isnâ€™t available from this platform surface."));
+            Publish(() => _route.SetStatus("Export isn\u2019t available from this platform surface."));
             return;
         }
 
@@ -1832,7 +1832,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         catch (Exception ex)
         {
             _work.Executing?.Retain(ex);
-            Publish(() => _route.SetStatus($"Couldnâ€™t {description}: {ex.Message}"));
+            Publish(() => _route.SetStatus($"Couldn\u2019t {description}: {ex.Message}"));
         }
         finally
         {

@@ -159,7 +159,7 @@ internal sealed partial class PresentHavenScene
         DesignPlaybackControls.Add(animationActions);
 
         DesignPlaybackControls.Add(Caption("Accessibility & media"));
-        AlternativeTextInput = new Input { Name = "Present.Accessibility.AltText", Placeholder = "Describe selected visualâ€¦" };
+        AlternativeTextInput = new Input { Name = "Present.Accessibility.AltText", Placeholder = "Describe selected visual\u2026" };
         AlternativeTextInput.Accessibility.AccessibleName = "Alternative text for selected visual";
         AlternativeTextInput.SetValue(HavenProperties.Width, HavenLength.Percent(100));
         AlternativeTextInput.SetValue(HavenProperties.MinHeight, HavenLength.Px(40));
