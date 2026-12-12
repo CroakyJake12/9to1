@@ -49,7 +49,8 @@ public sealed partial class ChatCloudPermissionCallerTests
             Assert.Null(task.GoalCompletionEvidence);
 
             var availability = await rig.Tasks.GetOriginalRunControlAvailabilityAsync(task.TaskId, task.ExecutionId, token);
-            Assert.True(availability.CanResumeOriginalToolCheckpoint);
+            Assert.True(availability.CanPause);
+            Assert.NotNull(task.RecoveryObservation);
             Assert.DoesNotContain(events, item => item.Kind == ChatStreamEventKind.AssistantCompleted);
         }
         finally
@@ -58,5 +59,3 @@ public sealed partial class ChatCloudPermissionCallerTests
         }
     }
 }
-EOF
-echo done
