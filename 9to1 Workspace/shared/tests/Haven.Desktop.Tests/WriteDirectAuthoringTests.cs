@@ -97,6 +97,30 @@ public sealed class WriteDirectAuthoringTests
     }
 
     [AvaloniaFact]
+    public void Document_surface_ctrl_s_raises_save_shortcut_requested()
+    {
+        using var scene = new WordWriteHavenScene();
+        scene.SetDocument(NotesDocument.Create("Ctrl+S document"), 0, 1);
+        var host = new HavenSceneControl { Root = scene.Root };
+        var window = new Window { Width = 1200, Height = 900, Content = host };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+
+            var saveRequested = false;
+            scene.DocumentSurface.SaveShortcutRequested += (_, _) => saveRequested = true;
+            Assert.True(scene.DocumentSurface.KeyDown(HavenKey.S, new HavenInputModifiers(Control: true)));
+            Assert.True(saveRequested);
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
     public void Retained_document_surface_resizes_rotates_media_and_moves_vector_shapes()
     {
         var document = NotesDocument.Create("Direct objects");
