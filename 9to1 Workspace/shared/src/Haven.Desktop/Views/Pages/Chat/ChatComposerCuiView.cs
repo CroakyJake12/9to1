@@ -459,7 +459,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
         if (command == "composer.submit")
         {
             var reqInfo = parameter is CuiInputSubmitRequest r
-                ? $"owns={_ownsSubmitSender?.Invoke(r.Sender)} foundIsSender={ReferenceEquals(r.Sender, FindComposerTextBox())} senderId={Avalonia.Automation.AutomationProperties.GetAutomationId(r.Sender)} foundId={(FindComposerTextBox() is { } fb ? Avalonia.Automation.AutomationProperties.GetAutomationId(fb) : "null")} key={r.Key} mods={r.Modifiers} canSubmit={_source.CanSubmit} src={_source.GetType().Name}"
+                ? $"owns={_ownsSubmitSender?.Invoke(r.Sender)} senderId={Avalonia.Automation.AutomationProperties.GetAutomationId(r.Sender)} senderName={r.Sender.Name} key={r.Key} mods={r.Modifiers} canSubmit={_source.CanSubmit} src={_source.GetType().Name}"
                 : $"param={parameter?.GetType().Name ?? "null"}";
             System.Console.Error.WriteLine($"[QA-TRACE-SUBMIT] {reqInfo}");
         }
