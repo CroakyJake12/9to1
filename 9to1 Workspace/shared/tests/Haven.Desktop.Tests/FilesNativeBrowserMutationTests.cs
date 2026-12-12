@@ -2544,6 +2544,93 @@ public sealed partial class FilesNativeBrowserMutationTests
     }
 
     [AvaloniaFact]
+    public async Task Stash_compare_panes_move_independently_without_advancing_the_reader()
+    {
+        // Spec s6.B.a.iv.10: Compare opens two independently selected A and B
+        // sources without advancing the main reading position. Each pane
+        // shows its source identity and its own view controls, and closing
+        // compare leaves the reader where it was.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var name = await ShowNativeNameEditorAsync(view, window, token);
+            name.Text = "QA Stash";
+            await view.DispatchAsync("9to1.Files.CreateStash", null, token);
+            var stash = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            list.SelectedItem = stash;
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+
+            var alphaName = await ShowNativeNameEditorAsync(view, window, token);
+            alphaName.Text = "Alpha stash entry";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            var bravoName = await ShowNativeNameEditorAsync(view, window, token);
+            bravoName.Text = "Bravo stash entry";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            var alpha = list.Items.Cast<HostedItemMetadata>().Single(item => item.Name == "Alpha stash entry");
+
+            string?[] Texts()
+            {
+                window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                return view.GetVisualDescendants().OfType<TextBlock>()
+                    .Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
+            }
+
+            Button Named(string buttonName)
+            {
+                window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                return view.GetVisualDescendants().OfType<Button>()
+                    .Single(button => button.Name == buttonName && button.IsEffectivelyVisible);
+            }
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationSelectItem", alpha.Id.Value.ToString("D"), token);
+            Assert.DoesNotContain(Texts(), text => text is not null && text.StartsWith("Pane ", StringComparison.Ordinal));
+
+            Named("files-stash-compare").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var texts = Texts();
+            Assert.Contains("Pane A · 1 of 2: Alpha stash entry", texts);
+            Assert.Contains("Pane B · 2 of 2: Bravo stash entry", texts);
+            Assert.Contains("Reader · 1 of 2: Alpha stash entry", texts);
+
+            // Moving pane A advances only pane A; the reader stays on Alpha.
+            Named("files-stash-compare-a-next").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            texts = Texts();
+            Assert.Contains("Pane A · 2 of 2: Bravo stash entry", texts);
+            Assert.Contains("Pane B · 2 of 2: Bravo stash entry", texts);
+            Assert.Contains("Reader · 1 of 2: Alpha stash entry", texts);
+
+            // Moving pane B back is independent of pane A's position.
+            Named("files-stash-compare-b-previous").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            texts = Texts();
+            Assert.Contains("Pane A · 2 of 2: Bravo stash entry", texts);
+            Assert.Contains("Pane B · 1 of 2: Alpha stash entry", texts);
+            Assert.Contains("Reader · 1 of 2: Alpha stash entry", texts);
+
+            Named("files-stash-compare").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            texts = Texts();
+            Assert.DoesNotContain(texts, text => text is not null && text.StartsWith("Pane ", StringComparison.Ordinal));
+            Assert.Contains("Reader · 1 of 2: Alpha stash entry", texts);
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
+            Assert.Equal(2, list.Items.Cast<HostedItemMetadata>().Count());
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task Pipeline_add_stage_appends_reviewed_stage_and_keeps_contents()
     {
         // Spec s6.B.a.iv.6: Pipeline has an Add stage action. Adding a stage is a

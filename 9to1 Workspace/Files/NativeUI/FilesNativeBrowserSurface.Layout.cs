@@ -132,6 +132,14 @@ public sealed partial class FilesNativeBrowserSurface
     // user); it never rewrites the shared organisation record.
     private readonly HashSet<string> _collapsedProjectSections = new(StringComparer.Ordinal);
 
+    // Stash comparison (Spec s6.B.a.iv.10): two independently selected pane
+    // positions for this session. Moving a pane never advances the main
+    // reading position (the retained selection), and pane positions are
+    // personal view state, never written to the shared organisation record.
+    private bool _stashCompareOpen;
+    private int _stashCompareA;
+    private int _stashCompareB;
+
     private bool CanZoomSheet(bool inward) =>
         OrganisationSpecialisedVisible && _page?.Organisation?.Type == FilesOrganisation.SheetType
         && (inward ? _sheetZoomIndex < SheetZoomSteps.Length - 1 : _sheetZoomIndex > 0);
@@ -158,6 +166,7 @@ public sealed partial class FilesNativeBrowserSurface
                     ? selectedStash.Id.Value.ToString("D") : "")
                     + "|reviewed=" + string.Join(",", (_page.ReviewedItemIds ?? [])
                         .OrderBy(id => id).Select(id => id.ToString("N")))
+                    + "|compare=" + (_stashCompareOpen ? "1" : "0") + ":" + _stashCompareA + ":" + _stashCompareB
                 : organisation.Type == FilesOrganisation.SheetType
                 ? "|sheetzoom=" + _sheetZoomIndex + "|selected=" + (_items.SelectedItem is HostedItemMetadata selectedSheet
                     ? selectedSheet.Id.Value.ToString("D") : "")
@@ -440,6 +449,85 @@ public sealed partial class FilesNativeBrowserSurface
             if (this.TryFindResource("CuiTextSoftBrush", out var detailMuted) && detailMuted is Avalonia.Media.IBrush detailBrush)
                 readerDetail.Foreground = detailBrush;
             _organisationHost.AddChild(readerDetail);
+            if (sequence.Length >= 2)
+            {
+                // Spec s6.B.a.iv.10: Compare opens two independently selected
+                // A and B panes without advancing the main reading position.
+                // Each pane shows its source identity and its own Previous/Next
+                // view controls; the labelled panes stack in the host, so at
+                // narrow widths the A/B labels replace side-by-side panes
+                // while each retained position is kept.
+                var compareToggle = new Button
+                {
+                    Name = "files-stash-compare",
+                    Content = _stashCompareOpen ? "Close compare" : "Compare A/B",
+                    HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left
+                };
+                compareToggle.Click += (_, _) =>
+                {
+                    if (!OriginalAlive() || !ReferenceEquals(_page, page)) return;
+                    _stashCompareOpen = !_stashCompareOpen;
+                    if (_stashCompareOpen)
+                    {
+                        _stashCompareA = currentIndex;
+                        _stashCompareB = (currentIndex + 1) % sequence.Length;
+                    }
+                    Changed();
+                };
+                _organisationHost.AddChild(compareToggle);
+                if (_stashCompareOpen)
+                {
+                    _stashCompareA = Math.Clamp(_stashCompareA, 0, sequence.Length - 1);
+                    _stashCompareB = Math.Clamp(_stashCompareB, 0, sequence.Length - 1);
+                    void AddComparePane(string label, int index, Action<int> setIndex)
+                    {
+                        var paneItem = sequence[index];
+                        _organisationHost.AddChild(new TextBlock
+                        {
+                            Text = $"Pane {label} · {index + 1} of {sequence.Length}: {paneItem.Name}",
+                            FontWeight = FontWeight.SemiBold
+                        });
+                        var paneDetail = new TextBlock
+                        {
+                            Text = $"Type: {KindLabel(paneItem)} · Modified: {paneItem.ModifiedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm zzz", System.Globalization.CultureInfo.InvariantCulture)}"
+                                + (reviewedIds.Contains(paneItem.Id.Value) ? " · Reviewed" : "")
+                        };
+                        if (this.TryFindResource("CuiTextSoftBrush", out var paneMuted) && paneMuted is Avalonia.Media.IBrush paneBrush)
+                            paneDetail.Foreground = paneBrush;
+                        _organisationHost.AddChild(paneDetail);
+                        var previous = new Button
+                        {
+                            Name = $"files-stash-compare-{label.ToLowerInvariant()}-previous",
+                            Content = $"Previous in {label}",
+                            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left,
+                            IsEnabled = index > 0
+                        };
+                        previous.Click += (_, _) =>
+                        {
+                            if (!OriginalAlive() || !ReferenceEquals(_page, page)) return;
+                            setIndex(Math.Max(0, index - 1));
+                            Changed();
+                        };
+                        var next = new Button
+                        {
+                            Name = $"files-stash-compare-{label.ToLowerInvariant()}-next",
+                            Content = $"Next in {label}",
+                            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left,
+                            IsEnabled = index < sequence.Length - 1
+                        };
+                        next.Click += (_, _) =>
+                        {
+                            if (!OriginalAlive() || !ReferenceEquals(_page, page)) return;
+                            setIndex(Math.Min(sequence.Length - 1, index + 1));
+                            Changed();
+                        };
+                        _organisationHost.AddChild(previous);
+                        _organisationHost.AddChild(next);
+                    }
+                    AddComparePane("A", _stashCompareA, value => _stashCompareA = value);
+                    AddComparePane("B", _stashCompareB, value => _stashCompareB = value);
+                }
+            }
             _organisationHost.AddChild(new TextBlock { Text = $"Sequence · {sequence.Length}", FontWeight = FontWeight.SemiBold });
             foreach (var item in sequence)
             {
