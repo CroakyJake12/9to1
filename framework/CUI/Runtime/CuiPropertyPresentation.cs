@@ -353,6 +353,14 @@ public static class CuiPropertyPresentation
             if (part != TemplatePart.EmbeddedInput) Value("Padding",new Thickness(0));
             Value("BorderWidth",new Thickness(0));
             Value("MinWidth",0d);Value("MinHeight",0d);
+            // Scrollbar/slider rail buttons are compact template parts. Their inherited
+            // Button metric watches fire after this configuration and must not restore
+            // ordinary button padding or minimum height.
+            if (part == TemplatePart.RailButton)
+            {
+                Set("Padding",new Thickness(0),CuiPropertyLevel.Theme,source,2);
+                Set("MinHeight",0d,CuiPropertyLevel.Theme,source,2);
+            }
             if (part is TemplatePart.ScrollBar or TemplatePart.RailButton or TemplatePart.DisclosureButton or TemplatePart.SpinnerButton or TemplatePart.EmbeddedInput)
                 Watch("CuiTransparentBrush","Background",source,1);
             if (part == TemplatePart.ScrollThumb)

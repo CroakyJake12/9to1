@@ -241,13 +241,13 @@ public sealed partial class CuiControlLoader : IDisposable
                     if (!_controlRegistry.TryGetProperty(property, out var descriptor)) throw new CuiRuntimeLoadException(new("CUIR056", CuiDiagnosticSeverity.Error, $"Unknown custom theme property '{property}'.", component.Span));
                     if (value is Avalonia.Media.IBrush or Avalonia.Media.IImage)
                     {
-                        if (!CuiPropertyPresentation.Set(control, descriptor.Name, value, CuiPropertyLevel.Theme, "CUI custom theme", rule.Key.TypeName is null ? 0 : 1))
+                        if (!CuiPropertyPresentation.Set(control, descriptor.Name, value, CuiPropertyLevel.Theme, "CUI custom theme", rule.Key.TypeName is null ? 2 : 3))
                             throw new CuiRuntimeLoadException(new("CUIR056", CuiDiagnosticSeverity.Error, $"Custom theme property '{property}' has no typed projection for {component.Type}.", component.Span));
                         continue;
                     }
                     var literal = Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
-                    if (!CuiLayoutProperties.SetLiteral(control, descriptor.Name, literal, CuiPropertyLevel.Theme, "CUI custom theme", rule.Key.TypeName is null ? 0 : 1)
-                        && !CuiPropertyPresentation.TrySetLiteral(control, descriptor.Name, literal, CuiPropertyLevel.Theme, "CUI custom theme", rule.Key.TypeName is null ? 0 : 1))
+                    if (!CuiLayoutProperties.SetLiteral(control, descriptor.Name, literal, CuiPropertyLevel.Theme, "CUI custom theme", rule.Key.TypeName is null ? 2 : 3)
+                        && !CuiPropertyPresentation.TrySetLiteral(control, descriptor.Name, literal, CuiPropertyLevel.Theme, "CUI custom theme", rule.Key.TypeName is null ? 2 : 3))
                         throw new CuiRuntimeLoadException(new("CUIR056", CuiDiagnosticSeverity.Error, $"Custom theme property '{property}' has no typed projection for {component.Type}.", component.Span));
                 }
         }
