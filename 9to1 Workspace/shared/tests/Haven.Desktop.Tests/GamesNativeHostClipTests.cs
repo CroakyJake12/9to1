@@ -38,24 +38,24 @@ public sealed class GamesNativeHostClipTests
         // button whose release was lost.
         var score = 0;
         for (var i = 0; i < GodotEmbeddedGameHost.PointerFreezeScoreToStop - 1; i++)
-            score = GodotEmbeddedGameHost.NextPointerFreezeScore(score, grabbedByOther: true);
+            score = GodotEmbeddedGameHost.NextPointerFreezeScore(score, frozen: true);
         Assert.False(GodotEmbeddedGameHost.ShouldStopForPointerFreeze(armed: true, score));
-        score = GodotEmbeddedGameHost.NextPointerFreezeScore(score, grabbedByOther: true);
+        score = GodotEmbeddedGameHost.NextPointerFreezeScore(score, frozen: true);
         Assert.True(GodotEmbeddedGameHost.ShouldStopForPointerFreeze(armed: true, score));
         Assert.False(GodotEmbeddedGameHost.ShouldStopForPointerFreeze(armed: false, score));
 
-        // Mostly-thawing drags decay back to zero and never reach it.
+        // Live drags report AlreadyGrabbed, never Frozen: they decay to zero.
         var drag = 0;
         for (var i = 0; i < 200; i++)
         {
-            drag = GodotEmbeddedGameHost.NextPointerFreezeScore(drag, grabbedByOther: i % 4 == 0);
+            drag = GodotEmbeddedGameHost.NextPointerFreezeScore(drag, frozen: false);
             Assert.False(GodotEmbeddedGameHost.ShouldStopForPointerFreeze(armed: true, drag));
         }
         Assert.Equal(0, drag);
         // Mostly-frozen wedges reach it despite occasional thaws.
         var wedged = 0;
         for (var i = 0; i < 200 && !GodotEmbeddedGameHost.ShouldStopForPointerFreeze(armed: true, wedged); i++)
-            wedged = GodotEmbeddedGameHost.NextPointerFreezeScore(wedged, grabbedByOther: i % 8 != 7);
+            wedged = GodotEmbeddedGameHost.NextPointerFreezeScore(wedged, frozen: i % 8 != 7);
         Assert.True(GodotEmbeddedGameHost.ShouldStopForPointerFreeze(armed: true, wedged));
     }
 

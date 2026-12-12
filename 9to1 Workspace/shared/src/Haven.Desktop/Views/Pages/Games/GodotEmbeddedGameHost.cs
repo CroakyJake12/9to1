@@ -92,15 +92,15 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
 
     internal const int PointerFreezeScoreToStop = 12;
 
-    /// <summary>Score one probe: a grab failure adds 1, a successful probe
-    /// grab (the engine thawed) subtracts 1, floored at 0. A wedged grab
-    /// fails most probes and climbs to the threshold (~3s sustained) despite
-    /// brief thaws; live drags peak near 6 over ~1.5s holds (observed) and
-    /// decay between gestures, so they stay well clear. The reported button
-    /// mask cannot discriminate — while frozen it keeps reporting the
-    /// pressed button whose release was lost.</summary>
-    internal static int NextPointerFreezeScore(int score, bool grabbedByOther) =>
-        grabbedByOther ? score + 1 : Math.Max(0, score - 1);
+    /// <summary>Score one probe: a Frozen (4) result adds 1, anything else
+    /// subtracts 1, floored at 0. Only Frozen counts: a wedged engine grab
+    /// reports Frozen on fresh-connection probes, while a live drag reports
+    /// AlreadyGrabbed (1) during its hold and Success (0) after — stacking
+    /// legit drags therefore never climbs. The reported button mask cannot
+    /// discriminate either — while frozen it keeps reporting the pressed
+    /// button whose release was lost.</summary>
+    internal static int NextPointerFreezeScore(int score, bool frozen) =>
+        frozen ? score + 1 : Math.Max(0, score - 1);
 
     internal static bool ShouldStopForPointerFreeze(bool armed, int freezeScore) =>
         armed && freezeScore >= PointerFreezeScoreToStop;
@@ -750,10 +750,11 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
                     XUngrabPointer(probeDisplay, 0);
                     XSync(probeDisplay, false);
                 }
-                // GrabFrozen (4) is reported for the engine's frozen passive
-                // grab; AlreadyGrabbed (1) for a sync grab held outright.
+                // GrabFrozen (4) is reported for the engine's wedged passive
+                // grab; AlreadyGrabbed (1) is a live drag's responsive hold
+                // and must not count toward the wedge score.
                 _frozenReadings = GodotEmbeddedGameHost.NextPointerFreezeScore(
-                    _frozenReadings, status is 1 or 4);
+                    _frozenReadings, status == 4);
             }
             finally { XCloseDisplay(probeDisplay); }
             if (!GodotEmbeddedGameHost.ShouldStopForPointerFreeze(true, _frozenReadings)) return;
