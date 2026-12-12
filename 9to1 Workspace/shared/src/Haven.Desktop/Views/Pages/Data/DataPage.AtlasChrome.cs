@@ -284,7 +284,7 @@ public sealed partial class DataPage
         _formulaEditorTarget.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
         row.Add(_formulaEditorTarget);
 
-        _formulaEditorInput = RecoveredInput("Data.FormulaEditor.Input", "Formula expression", "=SUM(A1:A5)");
+        _formulaEditorInput = RecoveredInput("Data.FormulaEditor.Input", "Formula expression", "");
         _formulaEditorInput.SetValue(HavenProperties.Column, 1);
         _formulaEditorInput.SetValue(HavenProperties.FontFamily, "Code");
         _formulaEditorInput.TextChanged += (_, _) => OnFormulaEditorTextChanged();

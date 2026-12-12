@@ -39,6 +39,9 @@ public sealed class DataPageTests
         Assert.Contains(scene.Root.DescendantsAndSelf(), element => element.Name?.StartsWith("Data.Explorer.Sheet.", StringComparison.Ordinal) == true);
         Assert.Contains("Sheets are exposed as SQL tables", scene.ResultsText.Content, StringComparison.Ordinal);
         Assert.True(scene.RunQueryButton.GetValue(HavenProperties.Enabled));
+        // The formula field must look empty for a non-formula cell: an example
+        // formula as placeholder reads as stale content for every selection.
+        Assert.Equal(string.Empty, scene.CellFormulaInput.Placeholder);
 
         scene.SetQuerySafety("DELETE FROM \"People\"");
         Assert.False(scene.RunQueryButton.GetValue(HavenProperties.Enabled));
