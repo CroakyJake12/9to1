@@ -396,8 +396,28 @@ public sealed class DeveloperLoopDetectionTests
         Assert.Contains("complete_task only after verification passes", editReceipt.Content);
 
         var interrupt = transcript.Single(m => m.Operation == "loop_interrupt");
-        Assert.Contains("Remaining required steps:", interrupt.Content);
+        Assert.Contains("Remaining required steps", interrupt.Content);
         Assert.Contains("run_tests", interrupt.Content);
+    }
+
+    [Fact]
+    public void SemanticKeyMaterial_reads_collapse_within_a_page_but_not_across_pages()
+    {
+        var page0a = DeveloperLoopDetector.SemanticKeyMaterial("read_file",
+            new JsonObject { ["path"] = "src/Big.cs", ["start"] = 1, ["count"] = 50 });
+        var page0b = DeveloperLoopDetector.SemanticKeyMaterial("read_file",
+            new JsonObject { ["path"] = "src/Big.cs", ["start"] = 90, ["count"] = 10 });
+        var page1 = DeveloperLoopDetector.SemanticKeyMaterial("read_file",
+            new JsonObject { ["path"] = "src/Big.cs", ["start"] = 201, ["count"] = 50 });
+        var page2 = DeveloperLoopDetector.SemanticKeyMaterial("read_file",
+            new JsonObject { ["path"] = "src/Big.cs", ["start"] = 566, ["count"] = 100 });
+        var noStart = DeveloperLoopDetector.SemanticKeyMaterial("read_file",
+            new JsonObject { ["path"] = "src/Big.cs" });
+
+        Assert.Equal(page0a, page0b);
+        Assert.Equal(page0a, noStart);
+        Assert.NotEqual(page0a, page1);
+        Assert.NotEqual(page1, page2);
     }
 
     private sealed record LoopOptions(

@@ -72,8 +72,8 @@ public static class DeveloperLoopDetector
                 + "(exploration alone does not count as progress), then add or update a focused test file, "
                 + "run_tests on the exact diff, and complete_task only after verification passes on that diff.";
         if (hasFreshVerification)
-            return $"Diff {diff12} already has passing verification on this exact diff. "
-                + "Remaining required step: call complete_task now; do not continue reading files or re-editing unless a receipt names a concrete defect.";
+            return $"Remaining required step: diff {diff12} already has passing verification on this exact diff; "
+                + "call complete_task now, do not continue reading files or re-editing unless a receipt names a concrete defect.";
         var testStep = hasTestChange
             ? "a test file already changed for this diff; do not add more tests unless verification shows a concrete gap"
             : "edit or create a focused test file covering the acceptance criteria";
@@ -90,8 +90,9 @@ public static class DeveloperLoopDetector
         || report.CombinedOutput.Contains("[TIME GUARD]", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Semantically normalizes a worker action before hashing: range/query
-    /// variants of the same read or search collide, edit payloads stay exact,
+    /// Semantically normalizes a worker action before hashing: same-page
+    /// range and query variants of the same read or search collide (reads of
+    /// different 200-line pages do not), edit payloads stay exact,
     /// verification scope ignores the test_filter/filter alias, and the
     /// optional memory note never disguises a repeat.
     /// </summary>
@@ -108,10 +109,22 @@ public static class DeveloperLoopDetector
             path.Trim().Replace('\\', '/').TrimStart('.', '/').ToLowerInvariant();
         static string NormWords(string text) =>
             Regex.Replace(text.ToLowerInvariant(), @"\s+", " ").Trim();
+        // Reads collapse only within the same 200-line page: re-reading one
+        // region at shifted offsets is a repeat, but paging through different
+        // sections of a large file is legitimate staged exploration.
+        static int ReadPage(JsonObject? a)
+        {
+            var start = 1;
+            if (a is not null && a["start"] is not null
+                && int.TryParse(a["start"]!.ToString(), out var parsed))
+                start = parsed;
+            return Math.Max(0, (start - 1) / 200);
+        }
 
         var material = op switch
         {
-            "read_file" or "list_files" => $"{op}|{NormPath(Text(action, "path", "file"))}",
+            "read_file" => $"{op}|{NormPath(Text(action, "path", "file"))}|p{ReadPage(action)}",
+            "list_files" => $"{op}|{NormPath(Text(action, "path", "file"))}",
             "search_files" => $"{op}|{NormWords(Text(action, "query", "text"))}|{NormPath(Text(action, "path"))}",
             "recall" => action is not null && action["index"] is not null
                 ? $"recall|index|{Text(action, "index")}"

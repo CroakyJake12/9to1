@@ -2107,7 +2107,7 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
             + $"Attempted strategy keys: {string.Join(", ", report.AttemptedStrategyKeys)}.\n"
             + $"Alternative strategy: {report.AlternativeStrategy}\n"
             + $"Expected next verifiable action: {report.ExpectedNextVerifiableAction}.\n"
-            + $"Remaining required steps: {RemainingStepsForTask(task, task.ChangedPaths, task.DiffSha256)}\n"
+            + $"{RemainingStepsForTask(task, task.ChangedPaths, task.DiffSha256)}\n"
             + $"Recovery budget: interrupt {report.InterruptCount + 1}/{_options.LoopMaxInterruptsPerTask}, renewals {report.RenewalCount}/{_options.LoopMaxContextRenewalsPerTask}. "
             + "Counters, history, worktree and permissions are unchanged; no confirmed effect will be replayed.";
         AppendTranscript("user", message, operation: "loop_interrupt", target: report.ReportId);
@@ -2188,7 +2188,7 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
             + $"Recent errors:\n{string.Join("\n---\n", recentErrors)}\n"
             + $"Alternative strategy: {report.AlternativeStrategy}\n"
             + $"Expected next verifiable action: {report.ExpectedNextVerifiableAction}\n"
-            + $"Remaining required steps: {RemainingStepsForTask(task, changedPaths, diffSha)}\n"
+            + $"{RemainingStepsForTask(task, changedPaths, diffSha)}\n"
             + $"Owned-run stop boundary: {(confirmedStopRunId is null ? "none active at the turn boundary; ownership confirmed settled" : $"confirmed stop of run '{confirmedStopRunId}'")}. Previous context epoch: {mission.ActiveEpochId ?? "(none)"}.";
         _store.SaveReceipt(mission.MissionId, renewalId, new { report, ledger, confirmedStopRunId });
         AppendTranscript("user", ledger, operation: "loop_context_renewal", target: renewalId);
