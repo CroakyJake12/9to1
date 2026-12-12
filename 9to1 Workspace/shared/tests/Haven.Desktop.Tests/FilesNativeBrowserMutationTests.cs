@@ -1819,11 +1819,21 @@ public sealed partial class FilesNativeBrowserMutationTests
             Assert.Contains(view.GetVisualDescendants().OfType<Button>(),
                 button => button.Name == "files-organisation-item" && Equals(button.Content, "Project entry") && button.IsEffectivelyVisible);
 
+            // Rename the selected item's section (iv.2 heading action): the
+            // Unsectioned heading becomes the new name with its count intact.
+            await view.DispatchAsync("9to1.Files.OrganisationSelectItem", child.Id.Value.ToString("D"), token);
+            var renameBox = await ShowNativeNameEditorAsync(view, window, token);
+            renameBox.Text = "Main section";
+            await view.DispatchAsync("9to1.Files.RenameOrganisationSection", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            Assert.Equal("Main section · 1", Heading().Content?.ToString());
+
             await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
             Assert.Equal("Project entry", Assert.Single(list.Items.Cast<HostedItemMetadata>()).Name);
             await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
-            await view.DispatchAsync("9to1.Files.OrganisationSelectItem", child.Id.Value.ToString("D"), token);
-            Assert.Same(child, list.SelectedItem);
+            var reloadedChild = list.Items.Cast<HostedItemMetadata>().Single(item => item.Name == "Project entry");
+            await view.DispatchAsync("9to1.Files.OrganisationSelectItem", reloadedChild.Id.Value.ToString("D"), token);
+            Assert.Same(reloadedChild, list.SelectedItem);
         }
         finally { await view.CloseAndDrainAsync(); window.Close(); }
     }
@@ -2147,6 +2157,62 @@ public sealed partial class FilesNativeBrowserMutationTests
 
             await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
             Assert.Equal(2, list.Items.Cast<HostedItemMetadata>().Count());
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Matrix_rename_section_renames_the_selected_items_row()
+    {
+        // Spec s6.B.a.iv.11: Matrix row axes are stable; renaming the row
+        // holding the selected item (reviewed mutation, name from the name
+        // box) changes only its display name — membership and the other row
+        // are preserved, and Contents is unchanged.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var name = await ShowNativeNameEditorAsync(view, window, token);
+            name.Text = "QA Matrix";
+            await view.DispatchAsync("9to1.Files.CreateMatrix", null, token);
+            var matrix = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            list.SelectedItem = matrix;
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+
+            var childName = await ShowNativeNameEditorAsync(view, window, token);
+            childName.Text = "Matrix entry";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            var child = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationSelectItem", child.Id.Value.ToString("D"), token);
+            var renameBox = await ShowNativeNameEditorAsync(view, window, token);
+            renameBox.Text = "Top row";
+            await view.DispatchAsync("9to1.Files.RenameOrganisationSection", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            var texts = view.GetVisualDescendants().OfType<TextBlock>()
+                .Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
+            Assert.Contains("Rows: Top row", texts);
+            Assert.Contains("Top row · 1", texts);
+            Assert.Contains("Column: Column 1", texts);
+            Assert.Contains(view.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "files-organisation-item" && Equals(button.Content, "Matrix entry") && button.IsEffectivelyVisible);
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
+            Assert.Equal("Matrix entry", Assert.Single(list.Items.Cast<HostedItemMetadata>()).Name);
         }
         finally { await view.CloseAndDrainAsync(); window.Close(); }
     }

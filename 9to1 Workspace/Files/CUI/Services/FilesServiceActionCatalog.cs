@@ -29,6 +29,7 @@ public static class FilesServiceActionCatalog
 		Mutate("AddCatalogueField", "catalogue organisation folder ID, field definition and expected revision", "catalogue field appended", "catalogue fields"),
 		Mutate("SetSheetOpeningPolicy", "sheet organisation folder ID, target opening policy and expected revision", "sheet opening policy switched", "sheet opening policy"),
 		Mutate("ReorderStashItem", "stash organisation folder ID, item ID, direction and expected revisions", "stash entry reordered", "stash organisation entries"),
+		Mutate("RenameOrganisationSection", "organisation folder ID, item ID, new section name and expected revisions", "organisation section renamed", "organisation sections"),
 		Mutate("PinSmartItem", "smart organisation folder ID, item ID and expected revisions", "item pinned in smart organisation", "smart organisation pins"),
 		Mutate("UnpinSmartItem", "smart organisation folder ID, item ID and expected revisions", "item unpinned in smart organisation", "smart organisation pins"),
 
