@@ -142,6 +142,38 @@ public sealed class CuiThemeRolePresentationTests
         }
     }
 
+    [Theory]
+    [InlineData(CuiAppearance.Bright)]
+    [InlineData(CuiAppearance.SuperBright)]
+    [InlineData(CuiAppearance.Dark)]
+    [InlineData(CuiAppearance.SuperDark)]
+    public void Playful_tertiary_gradient_stops_are_opaque_and_contrast_adjusted(CuiAppearance appearance)
+    {
+        foreach (var accent in new string?[] { null, "#4845FF", "#2563EB", "#FAE342", "#168B4F", "#D64B25", "#808080" })
+        {
+            var palette = CuiSurfacePaletteCatalog.For("Home", appearance, CuiTheme.Playful, accent);
+            var resources = new ResourceDictionary();
+            CuiThemeResourceApplier.ApplyToResources(resources, palette);
+            foreach (var state in new[] { "", "Hover", "Pressed" })
+            {
+                var fill = Assert.IsAssignableFrom<IGradientBrush>(resources[$"CuiAccentTertiary{state}Brush"]);
+                var stops = fill.GradientStops.OrderBy(stop => stop.Offset).ToArray();
+                Assert.NotEmpty(stops);
+                foreach (var stop in stops)
+                    Assert.Equal(255, stop.Color.A);
+                var ink = Assert.IsAssignableFrom<ISolidColorBrush>(resources[$"CuiAccentTertiary{state}ForegroundBrush"]).Color;
+                foreach (var (a, b) in stops.Zip(stops.Skip(1)))
+                    for (var step = 0; step <= 32; step++)
+                    {
+                        byte Channel(byte from, byte to) => (byte)Math.Round(from + (to - from) * step / 32d);
+                        var colour = Color.FromRgb(Channel(a.Color.R, b.Color.R), Channel(a.Color.G, b.Color.G), Channel(a.Color.B, b.Color.B));
+                        Assert.True(CuiContrast.Ratio(ink, colour) >= 4.5,
+                            $"{appearance}/{accent ?? "default"}/Tertiary/{state}: {ink} on {colour}");
+                    }
+            }
+        }
+    }
+
     [Fact]
     public void Glow_surface_field_follows_the_chosen_accent_without_replacing_solid_document_tokens()
     {

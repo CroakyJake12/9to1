@@ -49,9 +49,13 @@ public sealed record CuiAccentPalette(
         var primaryEnd = Blend(primary, tertiary, 0.58);
         var secondaryMiddle = Blend(secondary, primary, 0.30);
         var secondaryEnd = Blend(secondary, primary, 0.62);
-        var tertiaryStart = Blend(panel, tertiary, 0.48);
-        var tertiaryMiddle = Blend(panel, tertiary, 0.68);
-        var tertiaryEnd = Blend(panel, primary, 0.46);
+        // Use an opaque panel anchor for Tertiary gradient stops so that
+        // ApplyPlayfulActionInk can pair readable ink without early-returning
+        // on translucent stops. The panel's own translucency is preserved.
+        var opaquePanel = Color.FromArgb(255, panel.R, panel.G, panel.B);
+        var tertiaryStart = Blend(opaquePanel, tertiary, 0.48);
+        var tertiaryMiddle = Blend(opaquePanel, tertiary, 0.68);
+        var tertiaryEnd = Blend(opaquePanel, primary, 0.46);
 
         EnsureVisibleGradient(primary, ref primaryMiddle, ref primaryEnd);
         EnsureVisibleGradient(secondary, ref secondaryMiddle, ref secondaryEnd);
