@@ -81,7 +81,7 @@ public sealed partial class DataPage
         _chartReviewStatus = new HavenText("") { Name = "Data.Chart.ReviewStatus" }; _chartCard.Add(_chartReviewStatus);
         // Bounded preview height (see actions note above); the chart
         // letterboxes into these bounds.
-        _chartHost = new Container { Name = "Data.Chart.SurfaceHost", Layout = HavenLayout.Grid }; _chartHost.SetValue(HavenProperties.Height, HavenLength.Px(220)); _chartCard.Add(_chartHost);
+        _chartHost = new Container { Name = "Data.Chart.SurfaceHost", Layout = HavenLayout.Grid }; _chartHost.SetValue(HavenProperties.Height, HavenLength.Px(160)); _chartCard.Add(_chartHost);
         // s5.B.d.iii.1: the Insert chart panel is a right-side panel beside the
         // workbook (which stays visible), not a card in the editor scroll flow.
         _chartCard.SetValue(HavenProperties.Width, HavenLength.Px(380));
