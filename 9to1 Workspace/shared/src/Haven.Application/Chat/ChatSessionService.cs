@@ -634,6 +634,8 @@ public sealed partial class ChatSessionService(
     {
         if (!Enum.IsDefined(taskExecutionIntent)) throw new ArgumentOutOfRangeException(nameof(taskExecutionIntent));
         var canonicalIntent = taskExecutionIntent == TaskRunExecutionIntent.CanonicalAgenticTask;
+        var goalExecution = canonicalIntent && GoalExecutionSemantics.IsGoalPrompt(prompt);
+        if (originalCustody is not null) originalCustody.PreventCanonicalCompletion = goalExecution;
         if (executionContext is not null && !canonicalIntent)
             throw new InvalidOperationException("A canonical continuation requires explicit agentic-task intent.");
         if (canonicalIntent && (taskCoordinator is null || !taskCoordinator.HasAttemptAuthority || taskToolOwner is null || taskProviderContextCapture is null))
@@ -744,7 +746,7 @@ public sealed partial class ChatSessionService(
             {
                 canonicalTask = await taskCoordinator!.BeginOriginalInvocationAsync(
                     originalCustody ?? throw new InvalidOperationException("The actual invocation custody is unavailable."),
-                    conversation.Id, execution.OperationId, conversation.IsTemporary ? "Temporary task" : SummarizePrompt(prompt),
+                    conversation.Id, execution.OperationId, conversation.IsTemporary ? "Temporary task" : SummarizePrompt(goalExecution ? GoalExecutionSemantics.StripGoalMarker(prompt) : prompt),
                     conversation.IsTemporary ? TaskExecutionDurability.InMemoryContinuation : TaskExecutionDurability.PersistedPlan,
                     [], cancellationToken).ConfigureAwait(false);
             }
@@ -2053,6 +2055,8 @@ public sealed partial class ChatSessionService(
                 buffer.Append(limitMessage);
                 yield return ChatStreamEvent.AssistantDelta(assistantId, limitMessage);
             }
+            if (originalCustody is not null)
+                originalCustody.PreventCanonicalCompletion = goalExecution;
         }
         else
         {
@@ -2354,7 +2358,7 @@ public sealed partial class ChatSessionService(
                 await actualResponseCleanup!.ConfigureAwait(false);
             }
             catch (Exception responseCleanup) { originalCustody.Retain(responseCleanup, actualResponseCleanup); }
-            if (originalCustody.ReachedEnd && originalCustody.Causes.Count == 0 && originalCustody.DeferredCompletedMessage is not null)
+            if (originalCustody.ReachedEnd && originalCustody.Causes.Count == 0 && originalCustody.DeferredCompletedMessage is not null && !originalCustody.PreventCanonicalCompletion)
             {
                 try
                 {
