@@ -426,7 +426,7 @@ public sealed partial class PresentPage
 
     private void OnPlaybackExitRequested(object? sender, EventArgs e) => RunOriginalPresentEvent(() =>
     {
-        _playback = null; PublishOriginalPresentSource(() => _route.HidePlayback()); PublishOriginalPresentSource(() => _route.SetStatus("Presentation ended.")); PublishOriginalPresentSource(() => _bus.Fire("Present.Playback.Ended"));
+        _playback = null; PublishOriginalPresentSource(() => _route.HidePlayback()); PublishOriginalPresentSource(() => _route.SetStatus("Presentation ended.")); PublishOriginalPresentSource(() => _bus.Fire("Present.Playback.Ended")); RefreshFreehandMount();
     });
 
     private void DisposeWorkspace()

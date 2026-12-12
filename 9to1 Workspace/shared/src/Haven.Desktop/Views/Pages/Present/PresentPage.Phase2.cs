@@ -265,6 +265,7 @@ public sealed partial class PresentPage
         var frame = _playback.Frame;
         PublishOriginalPresentSource(() => _route.SetStatus($"Presentation ready \u00b7 slide {frame.SlideNumber} of {frame.SlideCount} \u00b7 speaker notes and animation timing loaded"));
         PublishOriginalPresentSource(() => _bus.Fire("Present.Playback.Started"));
+        RefreshFreehandMount();
     }
 
     internal bool AdvancePlayback() => RunOriginalPresentSynchronous(() =>

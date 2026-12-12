@@ -140,6 +140,7 @@ public sealed partial class PresentPage
         PublishOriginalPresentSource(() => _route.SetPresenterVisible(false));
         PublishOriginalPresentSource(() => _route.SetStatus(_dirty ? "Unsaved changes · autosave is on" : "Presentation editor ready."));
         RenderCurrent();
+        RefreshFreehandMount();
     });
 
     // s8.B.c.vi: Escape ends the presentation. The presenter canvas raises
