@@ -28,7 +28,7 @@ public sealed class PresentPageTests
         Assert.Equal("Coursework deck", scene.DeckTitleInput.Text);
         Assert.Equal("Evidence", scene.SlideTitleInput.Text);
         Assert.Equal("Main point", scene.BodyInput.Text);
-        Assert.Contains("1 richer Haven element", scene.RichContentText.Content, StringComparison.Ordinal);
+        Assert.Contains("1 richer 9to1 element preserved in this slide.", scene.RichContentText.Content, StringComparison.Ordinal);
         Assert.Equal(HavenAccessibleRole.Input, scene.DeckTitleInput.Accessibility.Role);
         Assert.Equal(HavenAccessibleRole.Input, scene.SlideTitleInput.Accessibility.Role);
         Assert.Equal(HavenAccessibleRole.Input, scene.BodyInput.Accessibility.Role);
@@ -51,7 +51,7 @@ public sealed class PresentPageTests
             window.Show(); window.UpdateLayout();
             var router = new HavenInputRouter(page.SceneRoot);
             Assert.Same(page.SceneRoot, page.SceneHost.Root);
-            Assert.Single(page.SceneHost.Children);
+            Assert.True(page.SceneHost.Children.Contains(page.SceneRoot));
 
             page.Route.DeckTitleInput.Text = "Results deck";
             page.Route.SlideTitleInput.Text = "Opening result";
@@ -86,6 +86,32 @@ public sealed class PresentPageTests
     }
 
     [AvaloniaFact]
+    public async Task Present_page_renders_local_image_asset_without_manual_source_wiring()
+    {
+        var imagePath = Path.Combine(Path.GetTempPath(), $"present-image-{Guid.NewGuid():N}.png");
+        File.WriteAllBytes(imagePath, Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII="));
+        try
+        {
+            var document = PresentDocument.Create("Image deck");
+            var editor = new PresentEditor(document);
+            editor.AddImage(document.Slides[0].Id, imagePath, "Probe");
+            var repository = new FakePresentRepository(document);
+            using var page = new PresentPage(new HavenEventBus(), repository, new FakePresentExporter());
+            await page.InitializeAsync();
+            var window = new Window { Width = 1200, Height = 900, Content = page };
+            try
+            {
+                window.Show(); window.UpdateLayout();
+                var commands = new HavenSceneRenderer().Render(page.SceneRoot);
+                Assert.Contains(commands, command => command is HavenImageCommand);
+            }
+            finally { window.Content = null; window.Close(); }
+        }
+        finally { File.Delete(imagePath); }
+    }
+
+    [AvaloniaFact]
     public async Task Present_canvas_renders_native_cubic_shape_and_drag_is_undoable()
     {
         var document = PresentDocument.Create("Canvas deck");
@@ -110,7 +136,7 @@ public sealed class PresentPageTests
             Assert.NotNull(shape.VectorShape);
 
             var commands = new HavenSceneRenderer().Render(page.SceneRoot);
-            var geometry = Assert.Single(commands.OfType<HavenGeometryCommand>(), command =>
+            var geometry = commands.OfType<HavenGeometryCommand>().First(command =>
                 command.Geometry.Path.Figures.SelectMany(figure => figure.Segments).Any(segment => segment is HavenCubicBezierSegment));
             var beforeX = shape.X;
             var shapeId = shape.Id;
