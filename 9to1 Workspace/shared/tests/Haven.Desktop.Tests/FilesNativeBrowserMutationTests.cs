@@ -1928,6 +1928,92 @@ public sealed partial class FilesNativeBrowserMutationTests
     }
 
     [AvaloniaFact]
+    public async Task Tree_connect_disconnect_and_cycle_refusal()
+    {
+        // Spec s6.B.a.iv.3: editors can connect groups through commands,
+        // with invalid cycles rejected before saving. Connecting Bravo
+        // under Alpha shows the parent; connecting Alpha under Bravo is
+        // refused as a cycle and changes nothing; disconnecting removes
+        // only the edge. Contents membership is preserved throughout.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var name = await ShowNativeNameEditorAsync(view, window, token);
+            name.Text = "QA Tree";
+            await view.DispatchAsync("9to1.Files.CreateTree", null, token);
+            var tree = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            list.SelectedItem = tree;
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+
+            var alphaName = await ShowNativeNameEditorAsync(view, window, token);
+            alphaName.Text = "Alpha";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            var bravoName = await ShowNativeNameEditorAsync(view, window, token);
+            bravoName.Text = "Bravo";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            Assert.Equal(2, list.Items.Cast<HostedItemMetadata>().Count());
+
+            string?[] Texts()
+            {
+                window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                return view.GetVisualDescendants().OfType<TextBlock>()
+                    .Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
+            }
+
+            HostedItemMetadata Item(string itemName) =>
+                list.Items.Cast<HostedItemMetadata>().Single(item => item.Name == itemName);
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationSelectItem", Item("Bravo").Id.Value.ToString("D"), token);
+            var parentBox = await ShowNativeNameEditorAsync(view, window, token);
+            parentBox.Text = "Alpha";
+            await view.DispatchAsync("9to1.Files.ConnectTreeItem", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            var texts = Texts();
+            Assert.Contains("Connected under: Alpha", texts);
+            Assert.Contains("│  └─", texts);
+
+            // Cycle refusal: Alpha under Bravo would close a loop. Asserted
+            // at the service Prepare custody (the surface retains original
+            // failures by design and rethrows them at close).
+            var treePage = await h.Browser.ListAsync(h.Workspace.Actor, tree.Id.Value, token: token);
+            var alphaRow = treePage.Items.Single(item => item.Name == "Alpha");
+            var cycleError = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                h.Browser.PrepareNativeMutationAsync(treePage, alphaRow, h.Workspace.Actor,
+                    "ConnectTreeItem", "Bravo", () => true, "files-tree-cycle", token));
+            Assert.Contains("cycle", cycleError.Message);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            texts = Texts();
+            Assert.Contains("Connected under: Alpha", texts);
+            Assert.DoesNotContain("Connected under: Bravo", texts);
+
+            await view.DispatchAsync("9to1.Files.OrganisationSelectItem", Item("Bravo").Id.Value.ToString("D"), token);
+            await view.DispatchAsync("9to1.Files.DisconnectTreeItem", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            texts = Texts();
+            Assert.DoesNotContain(texts, text => text is not null
+                && text.StartsWith("Connected under:", StringComparison.Ordinal));
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
+            Assert.Equal(2, list.Items.Cast<HostedItemMetadata>().Count());
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task Timeline_assigned_dates_arrange_by_local_date_and_tray_the_rest()
     {
         // Spec s6.B.a.iv.5: under the Assigned date source, appearances are

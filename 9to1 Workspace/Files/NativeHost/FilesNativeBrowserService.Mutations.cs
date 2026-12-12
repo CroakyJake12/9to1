@@ -150,6 +150,8 @@ public sealed partial class FilesNativeBrowserService
             "SetCatalogueLocalValue" => $"Set local value {Name}",
             "SetSheetOpeningPolicy" => $"Set opening policy: {Name}",
             "RemoveSheetAppearance" => $"Remove appearance: {Name}",
+            "ConnectTreeItem" => $"Connect under: {Name}",
+            "DisconnectTreeItem" => $"Disconnect item: {Name}",
             "ReorderStashItem" => $"Reorder entry {Name}",
             "RenameOrganisationSection" => $"Rename section to: {Name}",
             "AddMatrixColumn" => $"Add column: {Name}",
@@ -198,7 +200,7 @@ public sealed partial class FilesNativeBrowserService
         await start.ConfigureAwait(false);
         ArgumentNullException.ThrowIfNull(lifetime);
         var broker = _mutationBroker ?? throw new NotSupportedException("Home-reviewed Files editing is not configured.");
-        if (operation is not ("CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" or "Delete" or "Restore" or "Copy" or "Purge" or "AddOrganisationSection" or "MoveOrganisationItem" or "AddSmartRule" or "RemoveSmartRule" or "SetSmartMode" or "SetTimelineDateSource" or "SetTimelineAssignedDate" or "SetTimelineDeadlineDate" or "AddCatalogueField" or "SetCatalogueLocalValue" or "SetSheetOpeningPolicy" or "RemoveSheetAppearance" or "ReorderStashItem" or "RenameOrganisationSection" or "AddMatrixColumn" or "AssignMatrixColumn" or "RemoveMatrixColumn" or "RemoveOrganisationSection" or "SortOrganisationSectionItems" or "PinSmartItem" or "UnpinSmartItem") || string.IsNullOrWhiteSpace(name)
+        if (operation is not ("CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" or "Delete" or "Restore" or "Copy" or "Purge" or "AddOrganisationSection" or "MoveOrganisationItem" or "AddSmartRule" or "RemoveSmartRule" or "SetSmartMode" or "SetTimelineDateSource" or "SetTimelineAssignedDate" or "SetTimelineDeadlineDate" or "AddCatalogueField" or "SetCatalogueLocalValue" or "SetSheetOpeningPolicy" or "RemoveSheetAppearance" or "ConnectTreeItem" or "DisconnectTreeItem" or "ReorderStashItem" or "RenameOrganisationSection" or "AddMatrixColumn" or "AssignMatrixColumn" or "RemoveMatrixColumn" or "RemoveOrganisationSection" or "SortOrganisationSectionItems" or "PinSmartItem" or "UnpinSmartItem") || string.IsNullOrWhiteSpace(name)
             || operation is "CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" && (name.Length > 255 || name is "." or ".."
                 || name.Any(character => char.IsControl(character) || "/\\<>:\"|?*".Contains(character)))
             || string.IsNullOrWhiteSpace(sessionId) || sessionId.Length > 256)
@@ -604,6 +606,45 @@ public sealed partial class FilesNativeBrowserService
             scopeItem = row;
             parents.Add(new(sheetParent.Value.Id, sheetParent.Value.CurrentRevisionId));
         }
+        else if (operation is "ConnectTreeItem" or "DisconnectTreeItem")
+        {
+            // Reviewed mutations (Spec s6.B.a.iv.3): connecting a group under
+            // another item is an editor action on this Tree only; invalid
+            // cycles are rejected here before saving. Disconnect removes
+            // only the selected item's connection.
+            if (row is null || !page.Items.Any(item => ReferenceEquals(item, row)) || row.CurrentRevisionId is null
+                || page.ParentID is not { } treeParentId || page.Organisation is not { } treeOrganisation
+                || treeOrganisation.Type != FilesOrganisation.TreeType
+                || treeOrganisation.FolderId != treeParentId.ToString("D"))
+                throw new InvalidOperationException("Select an item in this Tree before connecting or disconnecting it.");
+            var connections = TreeConnections(treeOrganisation);
+            var childId = row.Id.Value.ToString("D");
+            if (operation == "DisconnectTreeItem")
+            {
+                if (name != row.Name)
+                    throw new InvalidOperationException("Select an item in this Tree before disconnecting it.");
+                if (!connections.ContainsKey(childId))
+                    throw new InvalidOperationException($"‘{row.Name}’ is not connected under another item in this Tree.");
+            }
+            else
+            {
+                var parent = page.Items.SingleOrDefault(item =>
+                    item.Name.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase));
+                if (parent is null || ReferenceEquals(parent, row))
+                    throw new InvalidOperationException($"‘{name.Trim()}’ is not another item in this Tree. Type the exact name of the item to connect under.");
+                var parentId = parent.Id.Value.ToString("D");
+                if (connections.TryGetValue(childId, out var currentParent)
+                    && currentParent.Equals(parentId, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException($"‘{row.Name}’ is already connected under ‘{parent.Name}’ in this Tree.");
+                if (TreeWouldCycle(connections, childId, parentId))
+                    throw new InvalidOperationException($"Connecting ‘{row.Name}’ under ‘{parent.Name}’ would create a cycle in this Tree.");
+            }
+            var treeParent = await workspace.Provider.GetForOriginalStoreAsync(page.StoreID, new(treeParentId), token).ConfigureAwait(false);
+            if (!treeParent.IsSuccess || treeParent.Value is not { Kind: HostedItemKind.Folder, CurrentRevisionId: not null })
+                throw new InvalidOperationException("The original Tree organisation folder is unavailable.");
+            scopeItem = row;
+            parents.Add(new(treeParent.Value.Id, treeParent.Value.CurrentRevisionId));
+        }
         else if (operation == "MoveOrganisationItem")
         {
             // The selected item is the scope; the organisation folder revision is
@@ -720,6 +761,8 @@ public sealed partial class FilesNativeBrowserService
             "SetCatalogueLocalValue" => $"Set local field ‘{name.Trim().Split('=', 2)[0].Trim()}’ to ‘{name.Trim().Split('=', 2)[1].Trim()}’ for ‘{scopeItem.Name}’ in catalogue ‘{page.FolderTitle}’. This changes only this catalogue’s local value; the original and other catalogues are unaffected.",
             "SetSheetOpeningPolicy" => $"Switch Sheet organisation ‘{scopeItem.Name}’ file-opening policy to {SheetOpeningPolicies.First(policy => policy.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase))}. This changes the Sheet default; a one-off open in an owning app does not.",
             "RemoveSheetAppearance" => $"Remove appearance ‘{scopeItem.Name}’ from Sheet ‘{page.FolderTitle}’. Only this Sheet placement is removed; the original item is preserved.",
+            "ConnectTreeItem" => $"Connect ‘{scopeItem.Name}’ under ‘{page.Items.Single(item => item.Name.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase)).Name}’ in Tree ‘{page.FolderTitle}’. This changes only this Tree's connection; the items themselves are preserved.",
+            "DisconnectTreeItem" => $"Disconnect ‘{scopeItem.Name}’ from its parent in Tree ‘{page.FolderTitle}’. The item itself and its contents are preserved.",
             "ReorderStashItem" => $"Move ‘{scopeItem.Name}’ {name.Trim().ToLowerInvariant()} in Stash organisation ‘{page.FolderTitle}’. The open entry stays on the same item.",
             "RenameOrganisationSection" => $"Rename section ‘{renameFromSection}’ to ‘{name.Trim()}’ in organisation ‘{page.FolderTitle}’. Section membership is preserved.",
             "RemoveOrganisationSection" => $"Remove section ‘{renameFromSection}’ from organisation ‘{page.FolderTitle}’, reassigning its items to ‘{removeReassignTo}’. The items themselves are preserved.",
@@ -828,6 +871,8 @@ public sealed partial class FilesNativeBrowserService
                 ? SetSheetOpeningPolicyAsync(original, token)
                 : original.OriginalOperation.Operation == "RemoveSheetAppearance"
                 ? RemoveSheetAppearanceAsync(original, token)
+                : original.OriginalOperation.Operation is "ConnectTreeItem" or "DisconnectTreeItem"
+                ? SetTreeConnectionAsync(original, original.OriginalOperation.Operation == "ConnectTreeItem", token)
                 : original.OriginalOperation.Operation == "SetTimelineDateSource"
                 ? SetTimelineDateSourceAsync(original, token)
                 : original.OriginalOperation.Operation == "SetTimelineAssignedDate"
@@ -1036,6 +1081,42 @@ public sealed partial class FilesNativeBrowserService
         new(organisation.Setting("removedAppearances")
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
             StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Tree connection edges saved in the organisation Settings as
+    /// connections=&lt;childItemId&gt;=&lt;parentItemId&gt;,... (Spec
+    /// s6.B.a.iv.3). Each item has at most one parent connection.</summary>
+    public static Dictionary<string, string> TreeConnections(FilesOrganisation organisation)
+    {
+        var connections = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pair in organisation.Setting("connections")
+                     .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var parts = pair.Split('=', 2);
+            if (parts.Length == 2 && parts[0].Trim().Length > 0 && parts[1].Trim().Length > 0)
+                connections[parts[0].Trim()] = parts[1].Trim();
+        }
+        return connections;
+    }
+
+    private static string EncodeTreeConnections(IReadOnlyDictionary<string, string> connections) =>
+        string.Join(",", connections.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(pair => $"{pair.Key}={pair.Value}"));
+
+    /// <summary>True when connecting child under parent would close a cycle:
+    /// walking the parent chain from the proposed parent reaches the child
+    /// (identity included).</summary>
+    public static bool TreeWouldCycle(IReadOnlyDictionary<string, string> connections, string childId, string parentId)
+    {
+        var current = parentId;
+        var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        while (current is not null && visited.Add(current))
+        {
+            if (current.Equals(childId, StringComparison.OrdinalIgnoreCase)) return true;
+            if (!connections.TryGetValue(current, out var next)) return false;
+            current = next;
+        }
+        return false;
+    }
 
     /// <summary>Configured Matrix column names (Settings columns, comma-separated).</summary>
     public static string[] MatrixColumns(FilesOrganisation organisation) =>
@@ -1757,6 +1838,47 @@ public sealed partial class FilesNativeBrowserService
         var updated = organisation with
         {
             Settings = WithOrganisationSetting(organisation, "deadline", EncodeTimelineAssignedDates(deadlines))
+        };
+        await store.UpdateAsync(updated, token).ConfigureAwait(false);
+        return FilesResult<FilesOperation>.Success(
+            original.OriginalOperation with { State = FilesOperationState.Committed });
+    }
+
+    /// <summary>Connects or disconnects one Tree item under the SAME claimed
+    /// fence (Spec s6.B.a.iv.3). Only the connections setting changes; items,
+    /// sections and contents are untouched, and cycles are re-checked here.</summary>
+    private async Task<FilesResult<FilesOperation>> SetTreeConnectionAsync(PreparedMutation original, bool connect, CancellationToken token)
+    {
+        var folderId = original.Page.ParentID?.ToString("D")
+            ?? throw new InvalidOperationException("The Tree organisation folder is unavailable. Refresh this folder.");
+        var itemId = original.OriginalOperation.ItemId.Value.ToString("D");
+        var store = OrganisationStoreFor(original.Workspace);
+        var organisation = (await store.ListAsync(token).ConfigureAwait(false))
+            .SingleOrDefault(candidate => candidate.FolderId == folderId)
+            ?? throw new InvalidOperationException("The Tree organisation no longer exists. Refresh this folder.");
+        if (organisation.Type != FilesOrganisation.TreeType)
+            throw new InvalidOperationException("This organisation is not a Tree organisation. Refresh this folder.");
+        var connections = TreeConnections(organisation);
+        if (connect)
+        {
+            // The parent item is resolved by name against the issued page, as
+            // presented at review; item identities are stable across reloads.
+            var parent = original.Page.Items.SingleOrDefault(item =>
+                    item.Name.Equals(original.Name.Trim(), StringComparison.OrdinalIgnoreCase))
+                ?? throw new InvalidOperationException($"‘{original.Name.Trim()}’ is not an item in this Tree. Refresh and try again.");
+            var parentId = parent.Id.Value.ToString("D");
+            if (parentId.Equals(itemId, StringComparison.OrdinalIgnoreCase)
+                || (connections.TryGetValue(itemId, out var currentParent)
+                    && currentParent.Equals(parentId, StringComparison.OrdinalIgnoreCase))
+                || TreeWouldCycle(connections, itemId, parentId))
+                throw new InvalidOperationException("Connecting these items would be a no-op or create a cycle in this Tree. Refresh and try again.");
+            connections[itemId] = parentId;
+        }
+        else if (!connections.Remove(itemId))
+            throw new InvalidOperationException("This item is not connected under another item in this Tree. Refresh and try again.");
+        var updated = organisation with
+        {
+            Settings = WithOrganisationSetting(organisation, "connections", EncodeTreeConnections(connections))
         };
         await store.UpdateAsync(updated, token).ConfigureAwait(false);
         return FilesResult<FilesOperation>.Success(

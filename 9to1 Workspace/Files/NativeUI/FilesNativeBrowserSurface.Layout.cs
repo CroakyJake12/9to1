@@ -204,10 +204,24 @@ public sealed partial class FilesNativeBrowserSurface
         // heading carries its displayed count, and each child is drawn under a
         // connector from its group. Nested organisations retain their types
         // (labelled from the issued page), while ordinary folders show their
-        // kind. Connection authoring (add/move/connect with cycle rejection)
-        // has no metadata model yet and remains later work.
+        // kind. Connections (Spec s6.B.a.iv.3) are the saved child->parent
+        // edges: a connected child is drawn indented by its depth and names
+        // the item it is connected under.
         if (organisation.Type == FilesOrganisation.TreeType)
         {
+            var treeConnections = FilesNativeBrowserService.TreeConnections(organisation);
+            int ConnectionDepth(string itemId)
+            {
+                var depth = 0;
+                var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var current = itemId;
+                while (treeConnections.TryGetValue(current, out var parent) && visited.Add(current))
+                {
+                    depth++;
+                    current = parent;
+                }
+                return depth;
+            }
             foreach (var section in organisation.Sections.OrderBy(section => section.Order))
             {
                 var items = page.Items.Where(item =>
@@ -232,7 +246,8 @@ public sealed partial class FilesNativeBrowserSurface
                     var row = new CuiContainerControl("Horizontal Stack");
                     row.SetCellGap(8);
                     _organisationHost.AddChild(row);
-                    var connector = new TextBlock { Text = "└─" };
+                    var depth = ConnectionDepth(item.Id.Value.ToString("D"));
+                    var connector = new TextBlock { Text = string.Concat(Enumerable.Repeat("│  ", depth)) + "└─" };
                     if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
                         connector.Foreground = brush;
                     row.AddChild(connector);
@@ -247,6 +262,15 @@ public sealed partial class FilesNativeBrowserSurface
                     if (this.TryFindResource("CuiTextSoftBrush", out var labelMuted) && labelMuted is Avalonia.Media.IBrush labelBrush)
                         label.Foreground = labelBrush;
                     row.AddChild(label);
+                    var itemIdText = item.Id.Value.ToString("D");
+                    if (treeConnections.TryGetValue(itemIdText, out var parentIdText)
+                        && page.Items.SingleOrDefault(parent => parent.Id.Value.ToString("D").Equals(parentIdText, StringComparison.OrdinalIgnoreCase)) is { } parentItem)
+                    {
+                        var connectedUnder = new TextBlock { Text = $"Connected under: {parentItem.Name}" };
+                        if (this.TryFindResource("CuiTextSoftBrush", out var connectedMuted) && connectedMuted is Avalonia.Media.IBrush connectedBrush)
+                            connectedUnder.Foreground = connectedBrush;
+                        _organisationHost.AddChild(connectedUnder);
+                    }
                 }
             }
             return;
@@ -1123,6 +1147,9 @@ public sealed partial class FilesNativeBrowserSurface
             "ShowMoveStage" => OrganisationSpecialisedVisible && _page?.Organisation?.Type == FilesOrganisation.PipelineType,
             "CanMoveOrganisationItem" => IsActionAvailable("9to1.Files.MoveOrganisationItem") == true,
             "ShowSmartControls" => OrganisationSpecialisedVisible && _page?.Organisation?.Type == FilesOrganisation.SmartType,
+            "ShowTreeControls" => OrganisationSpecialisedVisible && _page?.Organisation?.Type == FilesOrganisation.TreeType,
+            "CanConnectTreeItem" => IsActionAvailable("9to1.Files.ConnectTreeItem") == true,
+            "CanDisconnectTreeItem" => IsActionAvailable("9to1.Files.DisconnectTreeItem") == true,
             "CanAddSmartRule" => IsActionAvailable("9to1.Files.AddSmartRule") == true,
             "CanRemoveSmartRule" => IsActionAvailable("9to1.Files.RemoveSmartRule") == true,
             "CanSetSmartMode" => IsActionAvailable("9to1.Files.SetSmartMode") == true,
@@ -1207,7 +1234,7 @@ public sealed partial class FilesNativeBrowserSurface
             "DetailsColumn" or "DetailsRow" or "DetailsWidth" or "DetailsMaxHeight" or "DetailsPadding" or "DetailsGap" or
             "HasSelection" or "DetailsShown" or
             "ListView" or "GridView" or "CanChangeView" or "CanToggleDetails" or "DetailsToggleLabel" or "WideColumns" or "AvailabilityHeadingVisible" or
-            "ShowOrganisationTabs" or "OrganisationTabLabel" or "OrganisationSpecialisedSelected" or "OrganisationContentsSelected" or "CanSwitchOrganisationTab" or "ContentsVisible" or "ListHeaderVisible" or "OrganisationSpecialisedVisible" or "ShowAddStage" or "ShowAddRow" or "ShowRenameSection" or "CanRenameOrganisationSection" or "CanRemoveOrganisationSection" or "ShowProjectSort" or "CanSortSectionByName" or "CanSortSectionByModified" or "CanAddMatrixColumn" or "CanAssignMatrixColumn" or "CanRemoveMatrixColumn" or "CanAddOrganisationStage" or "ShowMoveStage" or "CanMoveOrganisationItem" or "ShowSmartControls" or "CanAddSmartRule" or "CanRemoveSmartRule" or "CanSetSmartMode" or "ShowCatalogueControls" or "CanAddCatalogueField" or "CanSetCatalogueLocalValue" or "ShowTimelineControls" or "CanSetTimelineDateSource" or "CanSetTimelineAssignedDate" or "CanSetTimelineDeadlineDate" or "CanPinSmartItem" or "CanUnpinSmartItem" or "ShowStashNavigator" or "CanStashPrevious" or "CanStashNext" or "CanMoveStashEntryUp" or "CanMoveStashEntryDown" or "CanToggleStashReviewed" or "StashReviewedToggleLabel" or "ShowSheetControls" or "CanSheetZoomIn" or "CanSheetZoomOut" or "CanSetSheetOpeningPolicy" or "CanRemoveSheetAppearance" or
+            "ShowOrganisationTabs" or "OrganisationTabLabel" or "OrganisationSpecialisedSelected" or "OrganisationContentsSelected" or "CanSwitchOrganisationTab" or "ContentsVisible" or "ListHeaderVisible" or "OrganisationSpecialisedVisible" or "ShowAddStage" or "ShowAddRow" or "ShowRenameSection" or "CanRenameOrganisationSection" or "CanRemoveOrganisationSection" or "ShowProjectSort" or "CanSortSectionByName" or "CanSortSectionByModified" or "CanAddMatrixColumn" or "CanAssignMatrixColumn" or "CanRemoveMatrixColumn" or "CanAddOrganisationStage" or "ShowMoveStage" or "CanMoveOrganisationItem" or "ShowSmartControls" or "ShowTreeControls" or "CanConnectTreeItem" or "CanDisconnectTreeItem" or "CanAddSmartRule" or "CanRemoveSmartRule" or "CanSetSmartMode" or "ShowCatalogueControls" or "CanAddCatalogueField" or "CanSetCatalogueLocalValue" or "ShowTimelineControls" or "CanSetTimelineDateSource" or "CanSetTimelineAssignedDate" or "CanSetTimelineDeadlineDate" or "CanPinSmartItem" or "CanUnpinSmartItem" or "ShowStashNavigator" or "CanStashPrevious" or "CanStashNext" or "CanMoveStashEntryUp" or "CanMoveStashEntryDown" or "CanToggleStashReviewed" or "StashReviewedToggleLabel" or "ShowSheetControls" or "CanSheetZoomIn" or "CanSheetZoomOut" or "CanSetSheetOpeningPolicy" or "CanRemoveSheetAppearance" or
             "ItemColumns" or "ItemCountLabel" or "EmptyFolder" or "EmptyTitle" or "EmptyMessage" or "UnavailableFolder" or
             "NameEditorVisible" or "CanShowNameEditor" or "CanCancelName" or "CanBeginRename" or "NameEditorHint" or "ReviewVisible" or
             "CreateAccessibleName" or "RenameAccessibleName" or "TrashAccessibleName" or "RestoreAccessibleName" or

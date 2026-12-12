@@ -31,6 +31,8 @@ public static class FilesServiceActionCatalog
 		Mutate("SetCatalogueLocalValue", "catalogue organisation folder ID, item ID, field name and local value and expected revisions", "catalogue local value saved for this catalogue only", "catalogue local values"),
 		Mutate("SetSheetOpeningPolicy", "sheet organisation folder ID, target opening policy and expected revision", "sheet opening policy switched", "sheet opening policy"),
 		Mutate("RemoveSheetAppearance", "sheet organisation folder ID, item ID and expected revisions", "sheet appearance placement removed; original preserved", "sheet appearances"),
+		Mutate("ConnectTreeItem", "tree organisation folder ID, item ID, parent item name and expected revisions", "tree item connected under parent", "tree connections"),
+		Mutate("DisconnectTreeItem", "tree organisation folder ID, item ID and expected revisions", "tree item connection removed", "tree connections"),
 		Mutate("ReorderStashItem", "stash organisation folder ID, item ID, direction and expected revisions", "stash entry reordered", "stash organisation entries"),
 		Mutate("RenameOrganisationSection", "organisation folder ID, item ID, new section name and expected revisions", "organisation section renamed", "organisation sections"),
 		Mutate("AddMatrixColumn", "matrix organisation folder ID, column name and expected revision", "matrix column appended", "matrix columns"),
