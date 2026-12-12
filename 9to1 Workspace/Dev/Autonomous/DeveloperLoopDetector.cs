@@ -87,7 +87,11 @@ public static class DeveloperLoopDetector
         report.BuildExitCode == 124 || report.TestExitCode == 124
         || report.CombinedOutput.Contains("[MEM GUARD]", StringComparison.OrdinalIgnoreCase)
         || report.CombinedOutput.Contains("[DISK GUARD]", StringComparison.OrdinalIgnoreCase)
-        || report.CombinedOutput.Contains("[TIME GUARD]", StringComparison.OrdinalIgnoreCase);
+        || report.CombinedOutput.Contains("[TIME GUARD]", StringComparison.OrdinalIgnoreCase)
+        || report.CombinedOutput.Contains("[SDK SCHEDULER] Deferred", StringComparison.OrdinalIgnoreCase);
+
+    public static bool IsSdkLaneDeferral(DeveloperBuildVerificationReport report) =>
+        report.CombinedOutput.Contains("[SDK SCHEDULER] Deferred", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Semantically normalizes a worker action before hashing: same-page
