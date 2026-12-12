@@ -858,6 +858,49 @@ public sealed partial class FilesNativeBrowserMutationTests
     }
 
     [AvaloniaFact]
+    public async Task Actions_button_opens_menu_and_move_to_trash_applies()
+    {
+        // Regression (native QA): the Actions button was authored as a MenuItem
+        // with direct child buttons and never opened its menu in the real app,
+        // leaving Delete/Move/Duplicate unreachable from the command bar. It now
+        // uses the proven owned ContextMenu pattern (as in Home Apps filters).
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        var itemId = await CreateReviewedFolder(h, h.Parent.Value, "Delete via Actions", token);
+        var presentations = 0;
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                presentations++;
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            list.SelectedItem = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            var actions = Assert.Single(view.GetVisualDescendants().OfType<Button>(), button => button.Name == "files-item-actions");
+            Assert.NotNull(actions.ContextMenu);
+            var point = actions.TranslatePoint(new Avalonia.Point(actions.Bounds.Width / 2, actions.Bounds.Height / 2), window);
+            Assert.NotNull(point);
+            window.MouseMove(point.Value); window.MouseDown(point.Value, MouseButton.Left); window.MouseUp(point.Value, MouseButton.Left);
+            await AwaitNativeRoleStateAsync(window, () => actions.ContextMenu?.IsOpen == true, token);
+            var trash = Assert.Single(actions.ContextMenu!.Items.OfType<MenuItem>(), item => Equals(item.Header, "Move to Trash"));
+            Assert.True(trash.IsEffectivelyEnabled);
+            trash.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            await AwaitNativeRoleStateAsync(window, () => list.Items.Cast<HostedItemMetadata>().All(item => item.Id != itemId), token);
+            Assert.Equal(1, presentations);
+            Assert.False(view.IsActionAvailable("9to1.Files.Apply"));
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task Native_controls_stage_Home_review_then_publish_observed_folder_and_preserve_protected_roots()
     {
         var token = TestContext.Current.CancellationToken;

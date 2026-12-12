@@ -66,27 +66,31 @@
             </Container>
           </Container>
           <Container id="files-command-bar" Row="2" Type="Wrap" MinHeight="49" Padding="22 8" CellGap="8" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
-            <Button id="files-compact-locations" Content="Locations" Type="Menu Item" IsVisible="{Binding CompactLayout}" AccessibleName="Files locations">
-              <Button id="files-compact-home" Content="Files" Action="9to1.Files.Home" Interactive="{Binding CanNavigate}" />
-              <Button id="files-compact-recent" Content="Recent" Action="9to1.Files.Recent" Interactive="{Binding CanNavigate}" />
-              <Button id="files-compact-favourites" Content="Favourites" Action="9to1.Files.Favourites" Interactive="{Binding CanNavigate}" />
-              <Button id="files-compact-trash" Content="Trash" Action="9to1.Files.Trash" Interactive="{Binding CanNavigate}" />
-              <Button id="files-compact-drive" Content="Google Drive" Action="9to1.Files.Drive.Connect" Interactive="{Binding CanDriveConnect}" />
+            <Button id="files-compact-locations" Content="Locations" Action="9to1.Files.Locations" IsVisible="{Binding CompactLayout}" AccessibleName="Files locations">
+              <Container Type="Context Menu" AccessibleName="Files locations">
+              <Button id="files-compact-home" Type="Menu Item" Content="Files" Action="9to1.Files.Home" Interactive="{Binding CanNavigate}" />
+              <Button id="files-compact-recent" Type="Menu Item" Content="Recent" Action="9to1.Files.Recent" Interactive="{Binding CanNavigate}" />
+              <Button id="files-compact-favourites" Type="Menu Item" Content="Favourites" Action="9to1.Files.Favourites" Interactive="{Binding CanNavigate}" />
+              <Button id="files-compact-trash" Type="Menu Item" Content="Trash" Action="9to1.Files.Trash" Interactive="{Binding CanNavigate}" />
+              <Button id="files-compact-drive" Type="Menu Item" Content="Google Drive" Action="9to1.Files.Drive.Connect" Interactive="{Binding CanDriveConnect}" />
+              </Container>
             </Button>
             <Button id="files-new" Content="New folder" CornerRadius="8" AccentRole="Primary" Action="9to1.Files.Name.Show" Interactive="{Binding CanShowNameEditor}" AccessibleName="Enter a new folder name" />
             <Button id="files-open" CornerRadius="8" Chromeless="True" Content="Open" Action="9to1.Files.Open" Interactive="{Binding CanOpen}" />
             <Button id="files-preview" CornerRadius="8" Chromeless="True" Content="Preview" Action="PreviewSelectedText" Interactive="{Binding CanPreviewText}" AccessibleName="Read-only preview of selected text file" />
-            <Button id="files-item-actions" Content="Actions" Type="Menu Item" CornerRadius="8" AccessibleName="Selected item actions">
-              <Button id="files-rename-draft" Content="Rename…" Action="9to1.Files.Name.Rename" Interactive="{Binding CanBeginRename}" />
-              <Button id="files-delete" content="Move to Trash" action="9to1.Files.Delete" accessible-name="{Binding TrashAccessibleName}" Interactive="{Binding CanDelete}" />
-              <Button id="files-restore" content="Restore" action="9to1.Files.Restore" accessible-name="{Binding RestoreAccessibleName}" Interactive="{Binding CanRestore}" />
-              <Button id="files-duplicate" content="Duplicate" action="9to1.Files.Duplicate" accessible-name="Duplicate the selected item in this folder" Interactive="{Binding CanDuplicate}" />
-              <Button id="files-purge" content="Delete permanently" action="9to1.Files.Purge" accessible-name="Permanently delete the selected trashed item; this cannot be undone" Interactive="{Binding CanPurge}" />
-              <Button id="files-properties" content="Properties" action="9to1.Files.Properties" accessible-name="Show properties of the selected item" Interactive="{Binding CanShowDetails}" />
-              <Button id="files-favourite" content="{Binding FavouriteLabel}" action="9to1.Files.ToggleFavourite" accessible-name="Add or remove the selected item from favourites" Interactive="{Binding CanFavourite}" />
-              <Button id="files-choose-move" content="Cut" action="9to1.Files.ChooseMove" accessible-name="Cut the selected item without moving it yet" Interactive="{Binding CanChooseMove}" />
-              <Button id="files-move" content="Paste (move)" action="9to1.Files.Move" accessible-name="Review pasting the original cut item into this folder in Home" Interactive="{Binding CanMove}" />
-              <Button id="files-cancel-move" content="Clear cut" action="9to1.Files.CancelMove" accessible-name="Clear the Files cut item" Interactive="{Binding CanCancelMove}" />
+            <Button id="files-item-actions" Content="Actions" CornerRadius="8" Action="9to1.Files.ItemActions" AccessibleName="Selected item actions">
+              <Container Type="Context Menu" AccessibleName="Selected item actions">
+              <Button id="files-rename-draft" Type="Menu Item" Content="Rename…" Action="9to1.Files.Name.Rename" Interactive="{Binding CanBeginRename}" />
+              <Button id="files-delete" Type="Menu Item" content="Move to Trash" action="9to1.Files.Delete" accessible-name="{Binding TrashAccessibleName}" Interactive="{Binding CanDelete}" />
+              <Button id="files-restore" Type="Menu Item" content="Restore" action="9to1.Files.Restore" accessible-name="{Binding RestoreAccessibleName}" Interactive="{Binding CanRestore}" />
+              <Button id="files-duplicate" Type="Menu Item" content="Duplicate" action="9to1.Files.Duplicate" accessible-name="Duplicate the selected item in this folder" Interactive="{Binding CanDuplicate}" />
+              <Button id="files-purge" Type="Menu Item" content="Delete permanently" action="9to1.Files.Purge" accessible-name="Permanently delete the selected trashed item; this cannot be undone" Interactive="{Binding CanPurge}" />
+              <Button id="files-properties" Type="Menu Item" content="Properties" action="9to1.Files.Properties" accessible-name="Show properties of the selected item" Interactive="{Binding CanShowDetails}" />
+              <Button id="files-favourite" Type="Menu Item" content="{Binding FavouriteLabel}" action="9to1.Files.ToggleFavourite" accessible-name="Add or remove the selected item from favourites" Interactive="{Binding CanFavourite}" />
+              <Button id="files-choose-move" Type="Menu Item" content="Cut" action="9to1.Files.ChooseMove" accessible-name="Cut the selected item without moving it yet" Interactive="{Binding CanChooseMove}" />
+              <Button id="files-move" Type="Menu Item" content="Paste (move)" action="9to1.Files.Move" accessible-name="Review pasting the original cut item into this folder in Home" Interactive="{Binding CanMove}" />
+              <Button id="files-cancel-move" Type="Menu Item" content="Clear cut" action="9to1.Files.CancelMove" accessible-name="Clear the Files cut item" Interactive="{Binding CanCancelMove}" />
+              </Container>
             </Button>
             <Input id="files-displayed-sort" Type="Select" Width="154" AccessibleName="Sort names on this displayed page" ToolTip="Sort names on this displayed page" />
             <Button id="files-view-list" CornerRadius="8" Chromeless="True" Content="List" Action="9to1.Files.View.List" Interactive="{Binding CanChangeView}" Selected="{Binding ListView}" AccessibleName="Show the same folder as a list" />

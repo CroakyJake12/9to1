@@ -2,9 +2,11 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using CakeOS.Cui.Runtime;
 using HavenOS.Files.NativeHost;
 
@@ -176,7 +178,8 @@ public sealed partial class FilesNativeBrowserSurface
 
     private static bool IsPresentationCommand(string command) => command is
         "9to1.Files.View.List" or "9to1.Files.View.Grid" or "9to1.Files.Details.Toggle" or
-        "9to1.Files.Name.Show" or "9to1.Files.Name.Cancel" or "9to1.Files.Name.Rename";
+        "9to1.Files.Name.Show" or "9to1.Files.Name.Cancel" or "9to1.Files.Name.Rename" or
+        "9to1.Files.ItemActions" or "9to1.Files.Locations";
 
     private bool PresentationActionAvailable(string command) => Available && (command switch
     {
@@ -187,6 +190,7 @@ public sealed partial class FilesNativeBrowserSurface
         "9to1.Files.Name.Rename" => InDrive
             ? _pendingMutation is null && _page is { IsTrash: false } && HasCurrentSelection
             : CanBeginLocalRename(),
+        "9to1.Files.ItemActions" or "9to1.Files.Locations" => _page is not null,
         _ => false
     });
 
@@ -216,11 +220,27 @@ public sealed partial class FilesNativeBrowserSurface
             case "9to1.Files.Name.Cancel":
                 _localRenameDraft = null; _editName.Text = ""; _nameEditorVisible = false;
                 _status = "Name draft discarded. No file was changed."; break;
+            case "9to1.Files.ItemActions":
+                OpenOwnedMenu("files-item-actions"); break;
+            case "9to1.Files.Locations":
+                OpenOwnedMenu("files-compact-locations"); break;
         }
         Changed();
         RequireOriginalAlive(token);
         if (command == "9to1.Files.Name.Show" || command == "9to1.Files.Name.Rename" && InDrive) _editName.Focus();
         return Task.CompletedTask;
+    }
+
+    // Owned ContextMenus open on context request (right-click) by default; these
+    // command-bar buttons are left-click actions, so open the exact owned menu
+    // programmatically (same pattern as Home Apps filters).
+    private void OpenOwnedMenu(string buttonName)
+    {
+        var button = this.GetVisualDescendants().OfType<Button>().FirstOrDefault(item => item.Name == buttonName);
+        if (button?.ContextMenu is not { } menu || !button.IsEffectivelyVisible || !button.IsEffectivelyEnabled) return;
+        menu.Placement = PlacementMode.Bottom;
+        button.Focus(NavigationMethod.Tab);
+        menu.Open(button);
     }
 
     private bool TryGetPresentationValue(string path, out object? value)
