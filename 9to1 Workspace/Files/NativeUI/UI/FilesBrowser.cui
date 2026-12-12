@@ -151,6 +151,8 @@
                 <Button id="files-unpin-smart-item" Content="Unpin selected" Action="9to1.Files.UnpinSmartItem" AccessibleName="Unpin the selected item in this smart organisation" Interactive="{Binding CanUnpinSmartItem}" IsVisible="{Binding ShowSmartControls}" HorizontalAlignment="Left" />
                 <Button id="files-stash-previous" Content="Previous entry" Action="9to1.Files.StashPrevious" AccessibleName="Move the stash reader to the previous entry" Interactive="{Binding CanStashPrevious}" IsVisible="{Binding ShowStashNavigator}" HorizontalAlignment="Left" />
                 <Button id="files-stash-next" Content="Next entry" Action="9to1.Files.StashNext" AccessibleName="Move the stash reader to the next entry" Interactive="{Binding CanStashNext}" IsVisible="{Binding ShowStashNavigator}" HorizontalAlignment="Left" />
+                <Button id="files-sheet-zoom-out" Content="Zoom out" Action="9to1.Files.SheetZoomOut" AccessibleName="Zoom the sheet appearances out" Interactive="{Binding CanSheetZoomOut}" IsVisible="{Binding ShowSheetControls}" HorizontalAlignment="Left" />
+                <Button id="files-sheet-zoom-in" Content="Zoom in" Action="9to1.Files.SheetZoomIn" AccessibleName="Zoom the sheet appearances in" Interactive="{Binding CanSheetZoomIn}" IsVisible="{Binding ShowSheetControls}" HorizontalAlignment="Left" />
                 <Container id="files-organisation-host" Type="Vertical Stack" CellGap="4" />
               </Container>
             </Container>

@@ -1638,6 +1638,83 @@ public sealed partial class FilesNativeBrowserMutationTests
     }
 
     [AvaloniaFact]
+    public async Task Sheet_specialised_view_shows_appearances_inspector_and_zoom()
+    {
+        // Spec s6.B.a.v.1/.v.4: Sheet shows its appearances with readable zoom
+        // controls, and selecting an appearance (without opening it) fills an
+        // inspector with source name, original location, opening policy and
+        // type. Free geometry has no saved storage yet, so the inspector
+        // states it is not placed instead of inventing coordinates.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var name = await ShowNativeNameEditorAsync(view, window, token);
+            name.Text = "QA Sheet";
+            await view.DispatchAsync("9to1.Files.CreateSheet", null, token);
+            var sheet = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            list.SelectedItem = sheet;
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+
+            var childName = await ShowNativeNameEditorAsync(view, window, token);
+            childName.Text = "Sheet entry";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            var child = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+
+            string?[] Texts()
+            {
+                window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                return view.GetVisualDescendants().OfType<TextBlock>()
+                    .Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
+            }
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            var texts = Texts();
+            Assert.Contains("Opening policy: Pop-up", texts);
+            Assert.Contains("Appearances · 1", texts);
+            Assert.Contains("Zoom: 100%", texts);
+            Assert.Contains("Type: Folder", texts);
+            Assert.Contains(view.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "files-organisation-item" && Equals(button.Content, "Sheet entry") && button.IsEffectivelyVisible);
+            Assert.DoesNotContain("Unsectioned", texts);
+
+            await view.DispatchAsync("9to1.Files.OrganisationSelectItem", child.Id.Value.ToString("D"), token);
+            texts = Texts();
+            Assert.Contains("Inspector", texts);
+            Assert.Contains("Source: Sheet entry", texts);
+            Assert.Contains("Original location: QA Sheet", texts);
+            Assert.Contains("Geometry: not placed yet", texts);
+
+            await view.DispatchAsync("9to1.Files.SheetZoomIn", null, token);
+            Assert.Contains("Zoom: 130%", Texts());
+            var block = view.GetVisualDescendants().OfType<Button>()
+                .Single(button => button.Name == "files-organisation-item")
+                .GetVisualAncestors().OfType<CuiContainerControl>().FirstOrDefault();
+            Assert.NotNull(block);
+            Assert.Equal(260, block!.Width);
+
+            await view.DispatchAsync("9to1.Files.SheetZoomOut", null, token);
+            Assert.Contains("Zoom: 100%", Texts());
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
+            Assert.Equal("Sheet entry", Assert.Single(list.Items.Cast<HostedItemMetadata>()).Name);
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task Pipeline_add_stage_appends_reviewed_stage_and_keeps_contents()
     {
         // Spec s6.B.a.iv.6: Pipeline has an Add stage action. Adding a stage is a

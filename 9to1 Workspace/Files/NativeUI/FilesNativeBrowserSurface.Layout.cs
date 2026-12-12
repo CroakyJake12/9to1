@@ -95,6 +95,16 @@ public sealed partial class FilesNativeBrowserSurface
         _items.SelectedItem = _page.Items[target];
     }
 
+    // Sheet zoom steps (Spec s6.B.a.v.1 readable zoom controls): presentation
+    // only — appearance block width for this session, never saved geometry.
+    private static readonly (double Width, int Percent)[] SheetZoomSteps =
+        [(160, 80), (200, 100), (260, 130), (340, 170)];
+    private int _sheetZoomIndex = 1;
+
+    private bool CanZoomSheet(bool inward) =>
+        OrganisationSpecialisedVisible && _page?.Organisation?.Type == FilesOrganisation.SheetType
+        && (inward ? _sheetZoomIndex < SheetZoomSteps.Length - 1 : _sheetZoomIndex > 0);
+
     // The specialised view is built into the bound host control: a nested
     // Repeat inside the (initially hidden) specialised container is not
     // realised by the loader, whereas authored sections render reliably here.
@@ -115,6 +125,9 @@ public sealed partial class FilesNativeBrowserSurface
             (organisation.Type == FilesOrganisation.StashType
                 ? "|selected=" + (_items.SelectedItem is HostedItemMetadata selectedStash
                     ? selectedStash.Id.Value.ToString("D") : "")
+                : organisation.Type == FilesOrganisation.SheetType
+                ? "|sheetzoom=" + _sheetZoomIndex + "|selected=" + (_items.SelectedItem is HostedItemMetadata selectedSheet
+                    ? selectedSheet.Id.Value.ToString("D") : "")
                 : "");
         if (_organisationViewSignature == signature) return;
         _organisationViewSignature = signature;
@@ -141,6 +154,73 @@ public sealed partial class FilesNativeBrowserSurface
             if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
                 summaryText.Foreground = brush;
             _organisationHost.AddChild(summaryText);
+        }
+        // Spec s6.B.a.v.1/.v.4: Sheet shows its appearances as blocks with an
+        // outline and a selection inspector, plus readable zoom controls.
+        // Appearances lay out in a wrapping row at the current zoom width;
+        // selecting a block (never opening it by itself, v.2) fills the
+        // inspector with its source name, original location, opening policy
+        // and type. Free geometry (position/size/layer) has no saved storage
+        // yet (v.5), so the inspector says so instead of inventing values.
+        if (organisation.Type == FilesOrganisation.SheetType)
+        {
+            var policy = organisation.Setting("openingPolicy") is { Length: > 0 } saved ? saved : "Pop-up";
+            _organisationHost.AddChild(new TextBlock
+            {
+                Text = $"Appearances · {page.Items.Count}",
+                FontWeight = FontWeight.SemiBold
+            });
+            var zoomText = new TextBlock { Text = $"Zoom: {SheetZoomSteps[_sheetZoomIndex].Percent}%" };
+            if (this.TryFindResource("CuiTextSoftBrush", out var zoomMuted) && zoomMuted is Avalonia.Media.IBrush zoomBrush)
+                zoomText.Foreground = zoomBrush;
+            _organisationHost.AddChild(zoomText);
+            if (page.Items.Count == 0)
+            {
+                var empty = new TextBlock { Text = "No items yet" };
+                if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
+                    empty.Foreground = brush;
+                _organisationHost.AddChild(empty);
+                return;
+            }
+            var blocks = new CuiContainerControl("Wrap");
+            blocks.SetCellGap(12);
+            _organisationHost.AddChild(blocks);
+            foreach (var item in page.Items)
+            {
+                var block = new CuiContainerControl("Vertical Stack") { Width = SheetZoomSteps[_sheetZoomIndex].Width };
+                block.SetCellGap(4);
+                blocks.AddChild(block);
+                AddOrganisationItemButton(block, item, page);
+                var typeText = new TextBlock { Text = $"Type: {KindLabel(item)}" };
+                if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
+                    typeText.Foreground = brush;
+                block.AddChild(typeText);
+            }
+            _organisationHost.AddChild(new TextBlock { Text = "Inspector", FontWeight = FontWeight.SemiBold });
+            var selected = _items.SelectedItem as HostedItemMetadata;
+            if (selected is null || !page.Items.Any(item => ReferenceEquals(item, selected)))
+            {
+                var hint = new TextBlock { Text = "Select an appearance to inspect it." };
+                if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
+                    hint.Foreground = brush;
+                _organisationHost.AddChild(hint);
+                return;
+            }
+            foreach (var line in new[]
+            {
+                $"Source: {selected.Name}",
+                $"Original location: {page.FolderTitle}",
+                $"Opening policy: {policy}",
+                $"Type: {KindLabel(selected)}",
+                "Geometry: not placed yet"
+            })
+            {
+                var inspectorText = new TextBlock { Text = line };
+                if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
+                    inspectorText.Foreground = brush;
+                _organisationHost.AddChild(inspectorText);
+            }
+            return;
         }
         // Spec s6.B.a.iv.11: Matrix displays stable row and column axes with
         // appearances in their cells, counting the actual displayed items.
@@ -634,7 +714,8 @@ public sealed partial class FilesNativeBrowserSurface
         "9to1.Files.Name.Show" or "9to1.Files.Name.Cancel" or "9to1.Files.Name.Rename" or
         "9to1.Files.ItemActions" or "9to1.Files.Locations" or
         "9to1.Files.OrganisationTab.Specialised" or "9to1.Files.OrganisationTab.Contents" or
-        "9to1.Files.StashPrevious" or "9to1.Files.StashNext";
+        "9to1.Files.StashPrevious" or "9to1.Files.StashNext" or
+        "9to1.Files.SheetZoomIn" or "9to1.Files.SheetZoomOut";
 
     private bool PresentationActionAvailable(string command) => Available && (command switch
     {
@@ -650,6 +731,8 @@ public sealed partial class FilesNativeBrowserSurface
             _page?.Organisation is not null && _pendingMutation is null,
         "9to1.Files.StashPrevious" => CanMoveStashReader(previous: true),
         "9to1.Files.StashNext" => CanMoveStashReader(previous: false),
+        "9to1.Files.SheetZoomIn" => CanZoomSheet(inward: true),
+        "9to1.Files.SheetZoomOut" => CanZoomSheet(inward: false),
         _ => false
     });
 
@@ -691,6 +774,10 @@ public sealed partial class FilesNativeBrowserSurface
             // along the Stash sequence; the reader heading follows it.
             case "9to1.Files.StashPrevious": MoveStashReader(-1); break;
             case "9to1.Files.StashNext": MoveStashReader(1); break;
+            // Spec s6.B.a.v.1: readable zoom controls change only the Sheet
+            // appearance block width for this session.
+            case "9to1.Files.SheetZoomIn": _sheetZoomIndex++; break;
+            case "9to1.Files.SheetZoomOut": _sheetZoomIndex--; break;
 
         }
         Changed();
@@ -772,6 +859,9 @@ public sealed partial class FilesNativeBrowserSurface
             "ShowStashNavigator" => OrganisationSpecialisedVisible && _page?.Organisation?.Type == FilesOrganisation.StashType,
             "CanStashPrevious" => PresentationActionAvailable("9to1.Files.StashPrevious"),
             "CanStashNext" => PresentationActionAvailable("9to1.Files.StashNext"),
+            "ShowSheetControls" => OrganisationSpecialisedVisible && _page?.Organisation?.Type == FilesOrganisation.SheetType,
+            "CanSheetZoomIn" => PresentationActionAvailable("9to1.Files.SheetZoomIn"),
+            "CanSheetZoomOut" => PresentationActionAvailable("9to1.Files.SheetZoomOut"),
 
             "CanChangeView" => Available && _page is not null,
             "CanToggleDetails" => PresentationActionAvailable("9to1.Files.Details.Toggle"),
@@ -830,7 +920,7 @@ public sealed partial class FilesNativeBrowserSurface
             "DetailsColumn" or "DetailsRow" or "DetailsWidth" or "DetailsMaxHeight" or "DetailsPadding" or "DetailsGap" or
             "HasSelection" or "DetailsShown" or
             "ListView" or "GridView" or "CanChangeView" or "CanToggleDetails" or "DetailsToggleLabel" or "WideColumns" or "AvailabilityHeadingVisible" or
-            "ShowOrganisationTabs" or "OrganisationTabLabel" or "OrganisationSpecialisedSelected" or "OrganisationContentsSelected" or "CanSwitchOrganisationTab" or "ContentsVisible" or "ListHeaderVisible" or "OrganisationSpecialisedVisible" or "ShowAddStage" or "CanAddOrganisationStage" or "ShowMoveStage" or "CanMoveOrganisationItem" or "ShowSmartControls" or "CanAddSmartRule" or "CanPinSmartItem" or "CanUnpinSmartItem" or "ShowStashNavigator" or "CanStashPrevious" or "CanStashNext" or
+            "ShowOrganisationTabs" or "OrganisationTabLabel" or "OrganisationSpecialisedSelected" or "OrganisationContentsSelected" or "CanSwitchOrganisationTab" or "ContentsVisible" or "ListHeaderVisible" or "OrganisationSpecialisedVisible" or "ShowAddStage" or "CanAddOrganisationStage" or "ShowMoveStage" or "CanMoveOrganisationItem" or "ShowSmartControls" or "CanAddSmartRule" or "CanPinSmartItem" or "CanUnpinSmartItem" or "ShowStashNavigator" or "CanStashPrevious" or "CanStashNext" or "ShowSheetControls" or "CanSheetZoomIn" or "CanSheetZoomOut" or
             "ItemColumns" or "ItemCountLabel" or "EmptyFolder" or "EmptyTitle" or "EmptyMessage" or "UnavailableFolder" or
             "NameEditorVisible" or "CanShowNameEditor" or "CanCancelName" or "CanBeginRename" or "NameEditorHint" or "ReviewVisible" or
             "CreateAccessibleName" or "RenameAccessibleName" or "TrashAccessibleName" or "RestoreAccessibleName" or
