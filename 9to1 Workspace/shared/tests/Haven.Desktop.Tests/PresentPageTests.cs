@@ -60,6 +60,8 @@ public sealed class PresentPageTests
             Assert.True(page.IsDirty);
             Assert.Equal("Key finding", page.Document!.Slides[0].GetOrCreateBodyText().Text);
 
+            page.Route.EditorHost.ScrollY = page.Route.EditorHost.MaxScrollY;
+            window.UpdateLayout();
             Click(router, page.Route.AddSlideButton);
             Assert.Equal(2, page.Document.Slides.Count);
             Assert.Equal("Slide 2", page.Route.SlideTitleInput.Text);
@@ -140,7 +142,7 @@ public sealed class PresentPageTests
                 command.Geometry.Path.Figures.SelectMany(figure => figure.Segments).Any(segment => segment is HavenCubicBezierSegment));
             var beforeX = shape.X;
             var shapeId = shape.Id;
-            var start = new HavenPoint(geometry.Rect.X + geometry.Rect.Width / 2, geometry.Rect.Y + geometry.Rect.Height / 2);
+            var start = new HavenPoint(geometry.Rect.X + geometry.Rect.Width * .25, geometry.Rect.Y + geometry.Rect.Height / 2);
             var end = new HavenPoint(start.X + 32, start.Y + 18);
 
             router.PointerPressed(start);
