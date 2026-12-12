@@ -146,6 +146,7 @@ public sealed partial class FilesNativeBrowserService
             "SetTimelineDateSource" => $"Set date source: {Name}",
             "SetTimelineAssignedDate" => $"Assign date {Name}",
             "AddCatalogueField" => $"Add field: {Name}",
+            "SetSheetOpeningPolicy" => $"Set opening policy: {Name}",
             "PinSmartItem" => $"Pin item: {Name}",
             "UnpinSmartItem" => $"Unpin item: {Name}",
             "Delete" => $"Move to Trash: {Name}. Contents remain recoverable.",
@@ -187,7 +188,7 @@ public sealed partial class FilesNativeBrowserService
         await start.ConfigureAwait(false);
         ArgumentNullException.ThrowIfNull(lifetime);
         var broker = _mutationBroker ?? throw new NotSupportedException("Home-reviewed Files editing is not configured.");
-        if (operation is not ("CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" or "Delete" or "Restore" or "Copy" or "Purge" or "AddOrganisationSection" or "MoveOrganisationItem" or "AddSmartRule" or "RemoveSmartRule" or "SetSmartMode" or "SetTimelineDateSource" or "SetTimelineAssignedDate" or "AddCatalogueField" or "PinSmartItem" or "UnpinSmartItem") || string.IsNullOrWhiteSpace(name)
+        if (operation is not ("CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" or "Delete" or "Restore" or "Copy" or "Purge" or "AddOrganisationSection" or "MoveOrganisationItem" or "AddSmartRule" or "RemoveSmartRule" or "SetSmartMode" or "SetTimelineDateSource" or "SetTimelineAssignedDate" or "AddCatalogueField" or "SetSheetOpeningPolicy" or "PinSmartItem" or "UnpinSmartItem") || string.IsNullOrWhiteSpace(name)
             || operation is "CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" && (name.Length > 255 || name is "." or ".."
                 || name.Any(character => char.IsControl(character) || "/\\<>:\"|?*".Contains(character)))
             || string.IsNullOrWhiteSpace(sessionId) || sessionId.Length > 256)
@@ -208,6 +209,8 @@ public sealed partial class FilesNativeBrowserService
             throw new ArgumentException("Choose a supported Timeline date source.");
         if (operation == "AddCatalogueField" && !TryParseCatalogueField(name, out _, out _, out _, out var fieldError))
             throw new ArgumentException(fieldError);
+        if (operation == "SetSheetOpeningPolicy" && !SheetOpeningPolicies.Contains(name.Trim(), StringComparer.OrdinalIgnoreCase))
+            throw new ArgumentException("Choose the Pop-up or Owning app opening policy.");
         if (operation == "SetTimelineAssignedDate" && !DateOnly.TryParseExact(name.Trim(),
                 "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _))
             throw new ArgumentException("Enter the assigned date as yyyy-MM-dd.");
@@ -219,7 +222,25 @@ public sealed partial class FilesNativeBrowserService
         var workspace = original.Workspace;
         HostedItemMetadata scopeItem;
         var parents = new List<FilesItemRevisionPrecondition>();
-        if (operation == "AddCatalogueField")
+        if (operation == "SetSheetOpeningPolicy")
+        {
+            // Metadata-only reviewed mutation (Spec s6.B.a.v.3): the Sheet
+            // organisation folder is the scope and its current revision the
+            // precondition; switching to the already-current policy is refused.
+            if (row is not null || page.ParentID is not { } policyParentId || page.Organisation is not { } policyOrganisation
+                || policyOrganisation.Type != FilesOrganisation.SheetType
+                || policyOrganisation.FolderId != policyParentId.ToString("D"))
+                throw new InvalidOperationException("Open a Sheet organisation folder before switching its opening policy.");
+            var targetPolicy = SheetOpeningPolicies.First(policy =>
+                policy.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (SheetOpeningPolicyOf(policyOrganisation) == targetPolicy)
+                throw new InvalidOperationException($"This Sheet already uses the {targetPolicy} opening policy.");
+            var policyParent = await workspace.Provider.GetForOriginalStoreAsync(page.StoreID, new(policyParentId), token).ConfigureAwait(false);
+            scopeItem = policyParent.IsSuccess && policyParent.Value is { Kind: HostedItemKind.Folder, CurrentRevisionId: not null }
+                ? policyParent.Value : throw new InvalidOperationException("The original Sheet organisation folder is unavailable.");
+            parents.Add(new(scopeItem.Id, scopeItem.CurrentRevisionId));
+        }
+        else if (operation == "AddCatalogueField")
         {
             // Metadata-only reviewed mutation (Spec s6.B.a.iv.8): the Catalogue
             // organisation folder is the scope and its current revision the
@@ -456,6 +477,7 @@ public sealed partial class FilesNativeBrowserService
             "SetSmartMode" => $"Switch Smart organisation ‘{scopeItem.Name}’ rules mode to {SmartModeOfName(name)}. Every result will then explain its match under {SmartModeOfName(name)}.",
             "SetTimelineDateSource" => $"Switch Timeline organisation ‘{scopeItem.Name}’ date source to {TimelineDateSources.First(source => source.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase))}. Appearances will then be arranged by that source; undated items stay in the tray.",
             "AddCatalogueField" => $"Add field ‘{name.Trim()}’ to catalogue ‘{scopeItem.Name}’. Entries will show it from its mapped source property where one applies.",
+            "SetSheetOpeningPolicy" => $"Switch Sheet organisation ‘{scopeItem.Name}’ file-opening policy to {SheetOpeningPolicies.First(policy => policy.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase))}. This changes the Sheet default; a one-off open in an owning app does not.",
             "SetTimelineAssignedDate" => $"Assign local date ‘{name.Trim()}’ to ‘{scopeItem.Name}’ in Timeline organisation ‘{page.FolderTitle}’. This changes only the local Assigned placement; the item's own Created/Modified dates are unchanged.",
             "PinSmartItem" => $"Pin ‘{scopeItem.Name}’ in Smart organisation ‘{page.FolderTitle}’. A pinned item stays listed even when it does not match the rules, labelled as pinned.",
             "UnpinSmartItem" => $"Unpin ‘{scopeItem.Name}’ in Smart organisation ‘{page.FolderTitle}’. A dynamic match returns while the rules still match.",
@@ -536,6 +558,8 @@ public sealed partial class FilesNativeBrowserService
                 ? SetSmartModeAsync(original, token)
                 : original.OriginalOperation.Operation == "AddCatalogueField"
                 ? AddCatalogueFieldAsync(original, token)
+                : original.OriginalOperation.Operation == "SetSheetOpeningPolicy"
+                ? SetSheetOpeningPolicyAsync(original, token)
                 : original.OriginalOperation.Operation == "SetTimelineDateSource"
                 ? SetTimelineDateSourceAsync(original, token)
                 : original.OriginalOperation.Operation == "SetTimelineAssignedDate"
@@ -711,6 +735,19 @@ public sealed partial class FilesNativeBrowserService
         }
         return dates;
     }
+
+    /// <summary>Sheet file-opening policies (Spec s6.B.a.v.3). New Sheets
+    /// default to Pop-up; Owning app is the alternative.</summary>
+    public static readonly string[] SheetOpeningPolicies = ["Pop-up", "Owning app"];
+
+    /// <summary>Canonical Sheet opening policy (Pop-up unless saved as Owning app).</summary>
+    public static string SheetOpeningPolicyOf(FilesOrganisation organisation) =>
+        organisation.Setting("openingPolicy").Equals("Owning app", StringComparison.OrdinalIgnoreCase)
+            ? "Owning app" : "Pop-up";
+
+    /// <summary>The other Sheet opening policy, for the Switch control.</summary>
+    public static string NextSheetOpeningPolicy(FilesOrganisation organisation) =>
+        SheetOpeningPolicyOf(organisation) == "Owning app" ? "Pop-up" : "Owning app";
 
     /// <summary>Source properties a Catalogue field may map to (Spec
     /// s6.B.a.iv.8: Add field names its type and any source-property mapping).</summary>
@@ -931,6 +968,31 @@ public sealed partial class FilesNativeBrowserService
         {
             Settings = WithOrganisationSetting(organisation, "fields",
                 string.Join(",", existingTokens.Append(canonicalToken)))
+        };
+        await store.UpdateAsync(updated, token).ConfigureAwait(false);
+        return FilesResult<FilesOperation>.Success(
+            original.OriginalOperation with { State = FilesOperationState.Committed });
+    }
+
+    /// <summary>Switches a Sheet organisation's file-opening policy under the
+    /// SAME claimed fence (Spec s6.B.a.v.3). Only the openingPolicy setting
+    /// changes; geometry and every other setting are preserved verbatim.</summary>
+    private async Task<FilesResult<FilesOperation>> SetSheetOpeningPolicyAsync(PreparedMutation original, CancellationToken token)
+    {
+        var folderId = original.OriginalOperation.ItemId.Value.ToString("D");
+        var store = OrganisationStoreFor(original.Workspace);
+        var organisation = (await store.ListAsync(token).ConfigureAwait(false))
+            .SingleOrDefault(candidate => candidate.FolderId == folderId)
+            ?? throw new InvalidOperationException("The Sheet organisation no longer exists. Refresh this folder.");
+        if (organisation.Type != FilesOrganisation.SheetType)
+            throw new InvalidOperationException("This organisation is not a Sheet organisation. Refresh this folder.");
+        var target = SheetOpeningPolicies.First(policy =>
+            policy.Equals(original.Name.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (SheetOpeningPolicyOf(organisation) == target)
+            throw new InvalidOperationException($"This Sheet already uses the {target} opening policy. Refresh and try again.");
+        var updated = organisation with
+        {
+            Settings = WithOrganisationSetting(organisation, "openingPolicy", target)
         };
         await store.UpdateAsync(updated, token).ConfigureAwait(false);
         return FilesResult<FilesOperation>.Success(

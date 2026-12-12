@@ -1741,6 +1741,21 @@ public sealed partial class FilesNativeBrowserMutationTests
             await view.DispatchAsync("9to1.Files.SheetZoomOut", null, token);
             Assert.Contains("Zoom: 100%", Texts());
 
+            // Spec s6.B.a.v.3: the Sheet default opening policy switches
+            // between Pop-up and Owning app through a reviewed mutation,
+            // visible in both the summary and the inspector.
+            await view.DispatchAsync("9to1.Files.SetSheetOpeningPolicy", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            var sheetChild = list.Items.Cast<HostedItemMetadata>().Single(item => item.Name == "Sheet entry");
+            await view.DispatchAsync("9to1.Files.OrganisationSelectItem", sheetChild.Id.Value.ToString("D"), token);
+            texts = Texts();
+            Assert.Contains("Opening policy: Owning app", texts);
+            Assert.Contains("Appearances · 1", texts);
+
+            await view.DispatchAsync("9to1.Files.SetSheetOpeningPolicy", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            Assert.Contains("Opening policy: Pop-up", Texts());
+
             await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
             Assert.Equal("Sheet entry", Assert.Single(list.Items.Cast<HostedItemMetadata>()).Name);
         }
