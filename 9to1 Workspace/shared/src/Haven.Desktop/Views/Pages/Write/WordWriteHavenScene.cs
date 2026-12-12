@@ -95,7 +95,8 @@ internal sealed partial class WordWriteHavenScene : IDisposable
         RibbonContent.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(12)));
         RibbonContent.SetValue(HavenProperties.Padding, HavenThickness.Parse("4px 8px"));
         RibbonContent.SetValue(HavenProperties.MinHeight, HavenLength.Px(38));
-        RibbonContent.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll);
+        // Wrap must grow the toolbar instead of clipping wrapped rows into a
+        // scroll viewport whose height is measured from a single row.
         Ribbon.Add(RibbonContent);
         var toolbarRight = new Container { Name = "Write.Toolbar.Right", Layout = HavenLayout.Horizontal };
         toolbarRight.SetValue(HavenProperties.Column, 1);
@@ -226,7 +227,7 @@ internal sealed partial class WordWriteHavenScene : IDisposable
         DocumentSurface.ViewportWidthChanged += width => OwnOriginalCallback(() => OnViewportWidthChanged(width));
         Root.Add(Scroller);
 
-        StatusBar = new Container { Name = "Write.StatusBar", Layout = HavenLayout.Grid, Columns = "Auto Auto 1fr Auto Auto Auto Auto Auto", Rows = "Auto" };
+        StatusBar = new Container { Name = "Write.StatusBar", Layout = HavenLayout.Grid, Columns = "Auto Auto 1fr Auto Auto Auto Auto Auto Auto", Rows = "Auto" };
         StatusBar.SetValue(HavenProperties.Row, 2);
         StatusBar.SetValue(HavenProperties.Background, "SurfaceRaised");
         StatusBar.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 20px"));
@@ -240,7 +241,7 @@ internal sealed partial class WordWriteHavenScene : IDisposable
         StatusZoomOutButton = Btn("Write.Status.ZoomOut", "−"); StatusZoomOutButton.Accessibility.AccessibleName = "Zoom out"; StatusZoomOutButton.SetValue(HavenProperties.Column, 5);
         ZoomStatusText = Caption("100%"); ZoomStatusText.Name = "Write.Status.Zoom"; ZoomStatusText.SetValue(HavenProperties.Column, 6); ZoomStatusText.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.Start); ZoomStatusText.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
         StatusZoomInButton = Btn("Write.Status.ZoomIn", "+"); StatusZoomInButton.Accessibility.AccessibleName = "Zoom in"; StatusZoomInButton.SetValue(HavenProperties.Column, 7);
-        ZoomMenuButton = Btn("Write.Status.ZoomMenu", "Zoom options"); ZoomMenuButton.Accessibility.AccessibleName = "Zoom options, fit width, fit page and actual size"; ZoomMenuButton.SetValue(HavenProperties.Column, 6); ZoomMenuButton.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.End); ZoomMenuButton.Invoked += (_, _) => OwnOriginalCallback(OpenZoomMenu); StatusBar.Add(ZoomMenuButton);
+        ZoomMenuButton = Btn("Write.Status.ZoomMenu", "Zoom options"); ZoomMenuButton.Accessibility.AccessibleName = "Zoom options, fit width, fit page and actual size"; ZoomMenuButton.SetValue(HavenProperties.Column, 8); ZoomMenuButton.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.End); ZoomMenuButton.Invoked += (_, _) => OwnOriginalCallback(OpenZoomMenu); StatusBar.Add(ZoomMenuButton);
         StatusBar.Add(StatusZoomOutButton); StatusBar.Add(ZoomStatusText); StatusBar.Add(StatusZoomInButton); Root.Add(StatusBar);
         TitleInput.Invalidated += OnTitleInvalidated; SaveButton.Invoked += (_, _) => OwnOriginalCallback(() => { SaveRequested?.Invoke(this, EventArgs.Empty); }); UndoButton.Invoked += (_, _) => OwnOriginalCallback(() => { Apply(editor => editor.Undo()); }); RedoButton.Invoked += (_, _) => OwnOriginalCallback(() => { Apply(editor => editor.Redo()); }); StatusZoomOutButton.Invoked += (_, _) => OwnOriginalCallback(() => { SetDocumentZoom(DocumentSurface.Zoom - .1); }); StatusZoomInButton.Invoked += (_, _) => OwnOriginalCallback(() => { SetDocumentZoom(DocumentSurface.Zoom + .1); });
     }

@@ -47,4 +47,40 @@ public sealed class WriteRibbonLayoutTests
             window.Close();
         }
     }
+
+    [AvaloniaFact]
+    public void Write_status_bar_zoom_controls_do_not_overlap_and_ribbon_wrap_is_not_clipped()
+    {
+        using var scene = new WordWriteHavenScene();
+        scene.SetDocument(NotesDocument.Create("Structured document"), 0, 1);
+        var host = new HavenSceneControl { Root = scene.Root };
+        // Narrow enough that the toolbar must wrap onto a second row.
+        var window = new Window { Width = 1100, Height = 850, Content = host };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+
+            // Zoom percentage, zoom-in and the Zoom options menu occupy
+            // separate status-bar cells and never overlap each other.
+            Assert.True(scene.ZoomMenuButton.Bounds.Left >= scene.StatusZoomInButton.Bounds.Right - .01);
+            Assert.True(scene.StatusZoomInButton.Bounds.Left >= scene.ZoomStatusText.Bounds.Right - .01);
+            Assert.True(scene.ZoomMenuButton.Bounds.Right <= scene.StatusBar.Bounds.Right + .01);
+
+            // Wrapped toolbar rows stay inside the ribbon content bounds
+            // instead of being clipped by a scroll viewport.
+            foreach (var button in scene.RibbonContent.DescendantsAndSelf().OfType<HavenButton>())
+            {
+                Assert.True(button.Bounds.Bottom <= scene.RibbonContent.Bounds.Bottom + .01,
+                    $"{button.Name} bottom {button.Bounds.Bottom} exceeds ribbon content bottom {scene.RibbonContent.Bounds.Bottom}");
+                Assert.True(button.Bounds.Right <= scene.RibbonContent.Bounds.Right + .01,
+                    $"{button.Name} right {button.Bounds.Right} exceeds ribbon content right {scene.RibbonContent.Bounds.Right}");
+            }
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+        }
+    }
 }
