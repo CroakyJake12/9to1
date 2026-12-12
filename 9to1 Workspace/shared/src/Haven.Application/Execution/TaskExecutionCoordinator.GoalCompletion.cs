@@ -114,6 +114,26 @@ public sealed partial class TaskExecutionCoordinator
     public Task<TaskExecutionSnapshot> ContinueGoalTaskAsync(Guid taskId, CancellationToken cancellationToken) =>
         ContinueGoalCoreAsync(taskId, cancellationToken);
 
+    // Goal subagent work uses the existing canonical delegation owner. The mentor/admission
+    // authority remains responsible for resource-aware allocation; no fixed worker count is imposed.
+    public Task<TaskRunDelegationIntentAcknowledgment> CreateGoalSubagentAsync(
+        TaskRunAttemptAdmission parent, string requestKey, string originalRequestDigest, string objective,
+        IReadOnlyCollection<string>? requestedPermissionScopes, CancellationToken cancellationToken) =>
+        RegisterOriginalDelegationIntentAsync(parent, requestKey, originalRequestDigest, objective,
+            requestedPermissionScopes, cancellationToken);
+
+    public Task<TaskRunDelegationIntentAcknowledgment> AllocateGoalSubagentAsync(
+        TaskRunAttemptAdmission parent, string requestKey, string originalRequestDigest, string objective,
+        IReadOnlyCollection<string>? requestedPermissionScopes, CancellationToken cancellationToken) =>
+        RegisterOriginalDelegationIntentAsync(parent, requestKey, originalRequestDigest, objective,
+            requestedPermissionScopes, cancellationToken);
+
+    public Task<TaskRunDelegationIntentAcknowledgment> DelegateGoalSubagentAsync(
+        TaskRunAttemptAdmission parent, string requestKey, string originalRequestDigest, string objective,
+        IReadOnlyCollection<string>? requestedPermissionScopes, CancellationToken cancellationToken) =>
+        RegisterOriginalDelegationIntentAsync(parent, requestKey, originalRequestDigest, objective,
+            requestedPermissionScopes, cancellationToken);
+
     private async Task<TaskExecutionSnapshot> ContinueGoalCoreAsync(Guid taskId, CancellationToken cancellationToken)
     {
         var snapshot = await RequireAsync(taskId, cancellationToken).ConfigureAwait(false);
