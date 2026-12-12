@@ -27,29 +27,28 @@ public sealed class GamesNativeHostClipTests
     }
 
     [Fact]
-    public void PointerFreezeWatchdogStopsOnlyASustainedButtonUpFreeze()
+    public void PointerFreezeWatchdogStopsOnlyASustainedGrab()
     {
         // A renderer whose lost release left its GrabModeSync pointer grab
-        // frozen starves every later pointer event app-wide. Sustained frozen
-        // readings with no button held must stop it; a live drag (button
-        // held), a transient thaw, or a disarmed watchdog (Play runs) must not.
+        // frozen starves every later pointer event app-wide. Only a grab
+        // failure sustained across every probe may stop it: a live drag
+        // thaws between event batches (probes succeed and reset the count),
+        // and the reported button mask cannot discriminate because a frozen
+        // grab keeps reporting the pressed button whose release was lost.
         Assert.False(GodotEmbeddedGameHost.ShouldStopForPointerFreeze(
-            armed: true, frozen: true, buttonMask: 0, consecutiveFrozenReadings: 1));
+            armed: true, grabbedByOther: true, consecutiveGrabbedReadings: 1));
         Assert.False(GodotEmbeddedGameHost.ShouldStopForPointerFreeze(
-            armed: true, frozen: true, buttonMask: 0,
-            consecutiveFrozenReadings: GodotEmbeddedGameHost.PointerFreezeReadingsToStop - 1));
+            armed: true, grabbedByOther: true,
+            consecutiveGrabbedReadings: GodotEmbeddedGameHost.PointerFreezeReadingsToStop - 1));
         Assert.True(GodotEmbeddedGameHost.ShouldStopForPointerFreeze(
-            armed: true, frozen: true, buttonMask: 0,
-            consecutiveFrozenReadings: GodotEmbeddedGameHost.PointerFreezeReadingsToStop));
+            armed: true, grabbedByOther: true,
+            consecutiveGrabbedReadings: GodotEmbeddedGameHost.PointerFreezeReadingsToStop));
         Assert.False(GodotEmbeddedGameHost.ShouldStopForPointerFreeze(
-            armed: true, frozen: true, buttonMask: 0x100 /* Button1Mask: live drag */,
-            consecutiveFrozenReadings: GodotEmbeddedGameHost.PointerFreezeReadingsToStop + 100));
+            armed: false, grabbedByOther: true,
+            consecutiveGrabbedReadings: GodotEmbeddedGameHost.PointerFreezeReadingsToStop + 100));
         Assert.False(GodotEmbeddedGameHost.ShouldStopForPointerFreeze(
-            armed: false, frozen: true, buttonMask: 0,
-            consecutiveFrozenReadings: GodotEmbeddedGameHost.PointerFreezeReadingsToStop + 100));
-        Assert.False(GodotEmbeddedGameHost.ShouldStopForPointerFreeze(
-            armed: true, frozen: false, buttonMask: 0,
-            consecutiveFrozenReadings: GodotEmbeddedGameHost.PointerFreezeReadingsToStop + 100));
+            armed: true, grabbedByOther: false,
+            consecutiveGrabbedReadings: GodotEmbeddedGameHost.PointerFreezeReadingsToStop + 100));
     }
 
     [Fact]

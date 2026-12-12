@@ -90,15 +90,16 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
     /// window and its poll forwards it through the same shortcut path.</summary>
     internal bool MaximisedEscapeGrabArmed { get; set; }
 
-    internal const int PointerFreezeReadingsToStop = 8;
-    internal const uint PointerButtonMask = 0x1F00; // Button1Mask..Button5Mask
+    internal const int PointerFreezeReadingsToStop = 12;
 
-    /// <summary>Stop only a sustained frozen grab with no button held: a real
-    /// drag holds a button throughout, and a healthy engine thaws within a
-    /// frame or two of release, so neither may be killed.</summary>
-    internal static bool ShouldStopForPointerFreeze(bool armed, bool frozen, uint buttonMask, int consecutiveFrozenReadings) =>
-        armed && frozen && (buttonMask & PointerButtonMask) == 0
-        && consecutiveFrozenReadings >= PointerFreezeReadingsToStop;
+    /// <summary>Stop only a grab failure sustained across every probe for
+    /// ~3 seconds. A live drag cannot do that: a healthy engine thaws its
+    /// sync grab between event batches, so probes keep succeeding and reset
+    /// the count. The reported button mask cannot discriminate here — while
+    /// frozen it keeps reporting the pressed button whose release was lost.</summary>
+    internal static bool ShouldStopForPointerFreeze(bool armed, bool grabbedByOther, int consecutiveGrabbedReadings) =>
+        armed && grabbedByOther
+        && consecutiveGrabbedReadings >= PointerFreezeReadingsToStop;
 
     public GodotEmbeddedWindow? EmbeddedWindow
     {
@@ -716,19 +717,16 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
             }
         }
 
-        /// <summary>Probe for a pointer grab frozen by the engine process. The
-        /// probe grab is instant and holds no event mask; while any button is
-        /// physically held the readings reset, so a live drag is never judged.
-        /// A sustained freeze with no button held means the release was lost
-        /// and every later pointer event app-wide is starved: stop the wedged
-        /// renderer through the same StopRequested route a failed resize
-        /// uses, and let the page restart it.</summary>
+        /// <summary>Probe for a pointer grab wedged by the engine process. The
+        /// probe grab is instant and holds no event mask. A sustained failure
+        /// means the release was lost and every later pointer event app-wide
+        /// is starved: stop the wedged renderer through the same
+        /// StopRequested route a failed resize uses, and let the page restart
+        /// it. Live drags thaw between event batches, so their probes keep
+        /// succeeding and reset the count.</summary>
         private void ProbePointerFreeze()
         {
             if (_freezeWatchdogArmed?.Invoke() != true || _onFreezeWedged is null || _disposed || _display == 0)
-            { _frozenReadings = 0; return; }
-            if (!XQueryPointer(_display, _host, out _, out _, out _, out _, out _, out _, out var mask)
-                || (mask & PointerButtonMask) != 0)
             { _frozenReadings = 0; return; }
             var status = XGrabPointer(_display, _host, true, 0, 0, 0, 0, 0, 0);
             if (status == 0 /* GrabSuccess */)
@@ -740,9 +738,9 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
             }
             // GrabFrozen (4) is reported for the engine's frozen passive grab;
             // AlreadyGrabbed (1) for a sync grab held outright. Either one,
-            // sustained with no button held, means pointer events are wedged.
+            // sustained across every probe, means pointer events are wedged.
             if (status is not (1 or 4)
-                || !GodotEmbeddedGameHost.ShouldStopForPointerFreeze(true, true, mask, ++_frozenReadings))
+                || !GodotEmbeddedGameHost.ShouldStopForPointerFreeze(true, true, ++_frozenReadings))
                 return;
             _frozenReadings = 0;
             _onFreezeWedged();
@@ -853,8 +851,6 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
         [DllImport("libX11.so.6")] private static extern int XGrabPointer(nint display, nint grabWindow,
             bool ownerEvents, uint eventMask, int pointerMode, int keyboardMode, nint confineTo, nint cursor, nint time);
         [DllImport("libX11.so.6")] private static extern int XUngrabPointer(nint display, nint time);
-        [DllImport("libX11.so.6")] private static extern bool XQueryPointer(nint display, nint window,
-            out nint rootReturn, out nint childReturn, out int rootX, out int rootY, out int winX, out int winY, out uint mask);
         [DllImport("libX11.so.6")] private static extern int XUngrabKey(nint display, int keycode, uint modifiers, nint grabWindow);
         [DllImport("libX11.so.6")] private static extern int XPending(nint display);
         [DllImport("libX11.so.6")] private static extern int XNextEvent(nint display, byte[] eventBuffer);
