@@ -427,13 +427,14 @@ internal sealed partial class GamesWorkspacePage
         var canReparent = editable && selected is not null
             && _sceneDocument!.CanReparentSceneNodeToAnyParent(selected.NodePath);
         move.IsVisible = move.IsEnabled = canReparent;
-        var hasParent = selected?.Parent is not null;
-        moveUp.IsVisible = hasParent;
-        moveUp.IsEnabled = editable && selected is not null
+        // Boundary moves are absent, not disabled, matching this menu's
+        // contract (a leaf offers no branch command rather than a dead one).
+        var canMoveUp = editable && selected is not null
             && _sceneDocument!.CanReorderSceneNode(selected.NodePath, -1);
-        moveDown.IsVisible = hasParent;
-        moveDown.IsEnabled = editable && selected is not null
+        moveUp.IsVisible = moveUp.IsEnabled = canMoveUp;
+        var canMoveDown = editable && selected is not null
             && _sceneDocument!.CanReorderSceneNode(selected.NodePath, 1);
+        moveDown.IsVisible = moveDown.IsEnabled = canMoveDown;
         copy.IsVisible = selected is not null;
         copy.IsEnabled = selected is not null;
         // The canonical glyphs are resolved here as well as at construction: the
