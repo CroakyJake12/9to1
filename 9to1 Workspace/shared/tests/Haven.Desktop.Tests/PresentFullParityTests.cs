@@ -318,6 +318,37 @@ public sealed class PresentFullParityTests
     }
 
     [AvaloniaFact]
+    public void Variants_panel_stays_inside_the_host_with_a_long_diff_list()
+    {
+        var scene = new PresentHavenScene();
+        var document = TwoSlideDeck();
+        scene.SetDocument(document, 0, 1, 0);
+        scene.SetWorkspaceDocument(document, 0);
+        var host = new HavenSceneControl { Root = scene.Root };
+        var window = new Window { Width = 1400, Height = 900, Content = host };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            scene.SetVariantsVisible(true);
+            scene.SetVariantComparison(new PresentVariantComparison("Main", "Alt", "Main",
+                Enumerable.Range(1, 40).Select(i => new PresentVariantDiff(
+                    Guid.NewGuid(), $"Slide {i}", PresentVariantDiffKind.Modified, ["content changed"], false)).ToArray()));
+            window.UpdateLayout();
+            host.InvalidateMeasure();
+            window.UpdateLayout();
+            Assert.True(scene.VariantsPanel.Bounds.Bottom <= 900.01,
+                $"VariantsPanel bottom {scene.VariantsPanel.Bounds.Bottom} outside 900px host (panel height {scene.VariantsPanel.Bounds.Height})");
+            Assert.Equal(HavenOverflow.Scroll, scene.VariantsPanel.GetValue(HavenProperties.Overflow));
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
     public void Editor_object_toolbar_buttons_do_not_overlap()
     {
         var scene = new PresentHavenScene();

@@ -1549,6 +1549,10 @@ internal sealed partial class PresentHavenScene
     {
         VariantsPanel = OverlayPanel("Present.VariantsPanel", 220);
         VariantsPanel.SetValue(HavenProperties.Width, HavenLength.Px(380));
+        // A long diff list must not push Preview/Commit merge below the
+        // viewport: cap the panel and scroll its content (ExportPanel pattern).
+        VariantsPanel.SetValue(HavenProperties.MaxHeight, HavenLength.Px(720));
+        VariantsPanel.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll);
         var heading = new Container { Name = "Present.Variants.Header", Layout = HavenLayout.Grid, Columns = "1fr Auto", Rows = "Auto" };
         var title = new HavenText("Variants") { Level = TextLevel.H4 };
         title.SetValue(HavenProperties.FontSize, 15d);
