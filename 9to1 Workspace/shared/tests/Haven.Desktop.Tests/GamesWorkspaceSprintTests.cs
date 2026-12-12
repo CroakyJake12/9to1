@@ -1551,7 +1551,9 @@ public sealed class GamesWorkspaceSprintTests
             Assert.IsType<Image>(item.Icon);
         }
         var creation = Named(contents, "New").ItemsSource!.Cast<object>().OfType<MenuItem>().ToArray();
-        Assert.Equal(5, creation.Length);
+        // Folder, C# script, Material, Prefab, Visual script and Scene: the
+        // same six creation commands as the Add to Contents dialog.
+        Assert.Equal(6, creation.Length);
         foreach (var item in creation) Assert.IsType<Image>(item.Icon);
     }
 
