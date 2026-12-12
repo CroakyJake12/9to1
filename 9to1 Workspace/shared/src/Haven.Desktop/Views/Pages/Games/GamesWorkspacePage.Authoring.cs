@@ -832,6 +832,14 @@ internal sealed partial class GamesWorkspacePage
                 QueueEngineAuthoringUpdate();
             }
         };
+        // Keyboard equivalents for the hierarchy context menu, which is
+        // otherwise pointer-only: F2 renames and Delete removes the selected
+        // plain leaf through the same certified actions the menu dispatches.
+        Select("authoring-nodes").KeyDown += async (_, e) =>
+        {
+            if (e.Key == Key.F2) { e.Handled = true; await ActAsync("rename-scene-leaf"); }
+            else if (e.Key == Key.Delete) { e.Handled = true; await ActAsync("delete-scene-leaf"); }
+        };
         Select("component-property").SelectionChanged += (_, _) =>
         {
             if (Select("component-property").SelectedItem is PropertyChoice choice)

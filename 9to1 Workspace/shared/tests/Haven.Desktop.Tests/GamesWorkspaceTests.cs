@@ -924,6 +924,61 @@ public sealed class GamesWorkspaceTests
     }
 
     [AvaloniaFact]
+    public async Task Hierarchy_delete_key_removes_the_selected_plain_leaf()
+    {
+        // Regression: rename/delete existed only on the hierarchy context
+        // menu (pointer-only). With the tree focused, Delete must dispatch
+        // the same certified delete-scene-leaf action as the menu/button.
+        var root = Path.Combine(Path.GetTempPath(), "9to1-games-tree-delete-" + Guid.NewGuid().ToString("N"));
+        var project = Path.Combine(root, "project");
+        Directory.CreateDirectory(Path.Combine(project, "scenes"));
+        File.WriteAllText(Path.Combine(project, "project.godot"), "config_version=5\n[application]\nconfig/name=\"Tree delete\"\nrun/main_scene=\"res://scenes/main.tscn\"\n");
+        File.WriteAllText(Path.Combine(project, "scenes", "main.tscn"),
+            "[gd_scene format=3]\n\n[node name=\"Main\" type=\"Node2D\"]\n\n[node name=\"Crate\" type=\"Node2D\" parent=\".\"]\nposition = Vector2(4, 5)\n");
+        var paths = new Paths(Path.Combine(root, "profile"));
+        var token = TestContext.Current.CancellationToken;
+        try
+        {
+            using var page = new GamesWorkspacePage(paths, "test", _ => Task.CompletedTask, token);
+            using var mounted = new MountedPage(page);
+            await page.InitializeAsync(token);
+            await page.OpenProjectAsync(project, token);
+            await page.ActAsync("scene");
+            mounted.UpdateLayout();
+            var pageType = typeof(GamesWorkspacePage);
+            pageType.GetField("_selectedSceneNode", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(page, "Crate");
+            var nodes = page.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.SelectingItemsControl>()
+                .Single(c => c.Name == "games-authoring-nodes");
+            nodes.RaiseEvent(new Avalonia.Input.KeyEventArgs
+            {
+                RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent,
+                Key = Avalonia.Input.Key.Delete,
+            });
+            for (var pass = 0; pass < 600 && page.HasActiveWork; pass++)
+            {
+                mounted.UpdateLayout();
+                await Task.Delay(10, token);
+            }
+            await page.ActAsync("source-pane");
+            mounted.UpdateLayout();
+            var source = page.GetVisualDescendants().OfType<TextBox>().Single(c => c.Name == "games-source").Text;
+            Assert.DoesNotContain("Crate", source);
+            Assert.True(page.HasDirtySource);
+
+            await page.ActAsync("reload");
+            await page.ActAsync("reload");
+            for (var pass = 0; pass < 600 && page.HasActiveWork; pass++)
+            {
+                mounted.UpdateLayout();
+                await Task.Delay(10, token);
+            }
+            Assert.False(page.HasActiveWork, "The Games action did not settle.");
+            Assert.False(page.HasDirtySource);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [AvaloniaFact]
     public async Task Strip_folder_action_toggles_the_asset_drawer()
     {
         // Regression: strip-folder used to dispatch a nested
