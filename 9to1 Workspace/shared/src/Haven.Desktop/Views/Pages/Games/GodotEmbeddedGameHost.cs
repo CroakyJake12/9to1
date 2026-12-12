@@ -726,29 +726,36 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
 
         /// <summary>Probe for a pointer grab wedged by the engine process. The
         /// probe grab is instant and holds no event mask. Failures score +1
-        /// and successful thaws score −2 (see
+        /// and successful thaws score −1 (see
         /// <see cref="GodotEmbeddedGameHost.NextPointerFreezeScore"/>); at the
         /// threshold the release is lost and every later pointer event
         /// app-wide is starved, so stop the wedged renderer through the same
-        /// StopRequested route a failed resize uses and let the page restart it.</summary>
+        /// StopRequested route a failed resize uses and let the page restart it.
+        /// Each probe uses a fresh X connection on the root window: grabbing
+        /// from this long-lived attachment connection spuriously succeeds
+        /// during a real engine wedge (observed live), and the holder handle
+        /// captured at attach time can go stale when the holder is recreated.</summary>
         private void ProbePointerFreeze()
         {
             if (_freezeWatchdogArmed?.Invoke() != true || _onFreezeWedged is null || _disposed || _display == 0)
             { _frozenReadings = 0; return; }
-            // Probe on the root window, never on the holder handle captured at
-            // attach time: the holder can be recreated mid-session, and a grab
-            // attempt on the stale handle errors instead of reporting the
-            // engine's grab, silently decaying the score forever.
-            var status = XGrabPointer(_display, XDefaultRootWindow(_display), true, 0, 0, 0, 0, 0, 0);
-            if (status == 0 /* GrabSuccess */)
+            var probeDisplay = XOpenDisplay(0);
+            if (probeDisplay == 0)
+            { _frozenReadings = GodotEmbeddedGameHost.NextPointerFreezeScore(_frozenReadings, false); return; }
+            try
             {
-                XUngrabPointer(_display, 0);
-                XSync(_display, false);
+                var status = XGrabPointer(probeDisplay, XDefaultRootWindow(probeDisplay), true, 0, 0, 0, 0, 0, 0);
+                if (status == 0 /* GrabSuccess */)
+                {
+                    XUngrabPointer(probeDisplay, 0);
+                    XSync(probeDisplay, false);
+                }
+                // GrabFrozen (4) is reported for the engine's frozen passive
+                // grab; AlreadyGrabbed (1) for a sync grab held outright.
+                _frozenReadings = GodotEmbeddedGameHost.NextPointerFreezeScore(
+                    _frozenReadings, status is 1 or 4);
             }
-            // GrabFrozen (4) is reported for the engine's frozen passive grab;
-            // AlreadyGrabbed (1) for a sync grab held outright.
-            _frozenReadings = GodotEmbeddedGameHost.NextPointerFreezeScore(
-                _frozenReadings, status is 1 or 4);
+            finally { XCloseDisplay(probeDisplay); }
             if (!GodotEmbeddedGameHost.ShouldStopForPointerFreeze(true, _frozenReadings)) return;
             _frozenReadings = 0;
             _onFreezeWedged();
