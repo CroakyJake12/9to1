@@ -104,17 +104,18 @@ public sealed partial class GodotSceneDocument
         return movedText;
     }
 
-    /// <summary>Whether the plain certified subtree at <paramref name="path"/>
-    /// may swap places with its adjacent sibling in <paramref name="delta"/>
-    /// direction (−1 earlier, +1 later) under the same parent. Both subtree
-    /// section blocks must be contiguous and separated by whitespace only.</summary>
+    /// <summary>Whether the subtree at <paramref name="path"/> may swap
+    /// places with its adjacent sibling in <paramref name="delta"/> direction
+    /// (−1 earlier, +1 later) under the same parent. Both subtree section
+    /// blocks must be contiguous and separated by whitespace only. Unlike
+    /// reparenting this needs no plain-scene certification: it only trades
+    /// the two blocks' bytes, so scripted scenes reorder safely too.</summary>
     public bool CanReorderSceneNode(string path, int delta)
     {
         if (delta is not (-1 or 1)) return false;
         var node = Nodes.FirstOrDefault(other => other.NodePath == path);
         if (!IsEditable || node is not { Parent: not null, IsEditable: true } || Warnings.Count != 0)
             return false;
-        if (!CertifyPlainTransformScene()) return false;
         if (AdjacentSiblingBlock(node, delta).Sibling is null) return false;
         return SubtreeSectionsAreContiguous(path);
     }

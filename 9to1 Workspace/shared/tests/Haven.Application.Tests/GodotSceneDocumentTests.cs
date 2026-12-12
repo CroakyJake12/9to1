@@ -159,6 +159,24 @@ public sealed class GodotSceneDocumentTests
     }
 
     [Fact]
+    public void Reorder_swaps_siblings_in_a_scripted_scene_without_touching_scripts()
+    {
+        // Block swapping only trades the two subtrees' bytes, so a scripted
+        // root (where transform edits already work) reorders safely too.
+        var source = ExportScene
+            + "[node name=\"Crate\" type=\"Node2D\" parent=\".\"]\n\n"
+            + "[node name=\"Ball\" type=\"Node2D\" parent=\".\"]\n";
+        var scene = Parse(source);
+        if (!scene.IsEditable) return;
+        var crate = scene.GetNode("Crate").Identity;
+        Assert.True(scene.CanReorderSceneNode("Crate", 1));
+        var swapped = scene.ReorderSceneNode(source, crate, 1);
+        Assert.Equal(["Ball", "Crate"],
+            Parse(swapped).Nodes.Where(n => n.Parent == ".").Select(n => n.Name).ToList());
+        Assert.Contains("script = ExtResource(\"1\")", swapped);
+    }
+
+    [Fact]
     public void Reparent_refuses_a_scripted_scene()
     {
         var scene = Parse(ExportScene + "[node name=\"Crate\" type=\"Node2D\" parent=\".\"]\n");
