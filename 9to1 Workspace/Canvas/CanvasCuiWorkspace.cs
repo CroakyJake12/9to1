@@ -5,7 +5,7 @@ using Haven.Application;
 
 namespace HavenOS.Apps.Canvas;
 
-public enum CanvasWorkspaceCommandKind { Open, Import, Flush, Undo, Redo, FitView, ZoomIn, ZoomOut }
+public enum CanvasWorkspaceCommandKind { Open, Import, Flush, Export, Undo, Redo, FitView, ZoomIn, ZoomOut }
 public sealed record CanvasWorkspaceCommand(CanvasWorkspaceCommandKind Kind, Guid? ArtifactId, Guid? BaseRevisionId);
 
 /// <summary>App-owned semantic bindings; the native host supplies Home-brokered typed dispatch.</summary>
@@ -111,9 +111,14 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
             "SelectionFeedbackStatus" => _selectionInput?.FeedbackStatus ?? "Selection feedback is unavailable",
             "ArtifactId" => _snapshot?.ArtifactId,
             "RevisionId" => _snapshot?.RevisionId,
-            "CanOpen" => IsActionAvailable("9to1.Canvas.Artifact.Open") == true,
-            "CanImport" => IsActionAvailable("9to1.Canvas.Import") == true,
-            "CanFlush" => IsActionAvailable("9to1.Canvas.Artifact.Save") == true,
+            // Open/Import/Save stay pressable while a document is open so a
+            // press reports where the action lives (home screen / Home
+            // approval commits) instead of silently doing nothing; dispatch
+            // still refuses to run them from this surface.
+            "CanOpen" => _snapshot is not null,
+            "CanImport" => _snapshot is not null,
+            "CanFlush" => _snapshot is not null,
+            "CanExport" => _snapshot is not null,
             "CanUndo" => IsActionAvailable("9to1.Canvas.History.Undo") == true,
             "CanFitView" => IsActionAvailable("9to1.Canvas.View.Fit") == true,
             "CanZoomIn" => IsActionAvailable("9to1.Canvas.View.ZoomIn") == true,
@@ -141,7 +146,7 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
             _ => null
         };
         return path is "DisplayName" or "ViewZoomLabel" or "PersistenceStatus" or "CompatibilityStatus" or "SelectionSummary" or "LayersSummary" or "ArtifactId" or "RevisionId"
-            or "CanOpen" or "CanImport" or "CanFlush" or "CanUndo" or "CanRedo" or "CanEditInk"
+            or "CanOpen" or "CanImport" or "CanFlush" or "CanExport" or "CanUndo" or "CanRedo" or "CanEditInk"
             or "CanFitView" or "CanZoomIn" or "CanZoomOut"
             or "CanNaturalErase" or "CanQuickErase" or "CanWholeErase" or "CanPartialErase" or "CanEditEraser" or "CanChooseEraseTarget" or "CanEraseChosenTarget" or "EraseTargetSummary" or "EraseInputStatus" or "EraserOptionsVisible" or "PenOptionsVisible"
             or "SelectionOptionsVisible" or "CanChooseSelection" or "CanClearSelection" or "CanNudgeSelection" or "CanReviewSelectionMove" or "CanDeleteSelection"
@@ -233,7 +238,25 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
             _tools!.Select(tool);
             return ValueTask.CompletedTask;
         }
-        if (!TryCommand(command, out var kind) || IsActionAvailable(command) != true) throw new NotSupportedException("The Canvas action is unavailable in this host state.");
+        if (!TryCommand(command, out var kind) || IsActionAvailable(command) != true)
+        {
+            // Open/Import/Flush live on the Canvas home / Home approval flow,
+            // not in this editor surface: report where the action belongs
+            // instead of throwing invisibly. Other kinds keep fail-closed throws.
+            var reason = kind switch
+            {
+                CanvasWorkspaceCommandKind.Open => "Open another Canvas from All canvases — this editor keeps the current Canvas open.",
+                CanvasWorkspaceCommandKind.Import => "Import a Rnote or Xournal++ drawing from the Canvas home (Import drawing).",
+                CanvasWorkspaceCommandKind.Flush => "Canvas changes save through Home approval as strokes commit — there is no separate Save step.",
+                CanvasWorkspaceCommandKind.Export => "Export needs a desktop window with a file picker.",
+                _ => null,
+            };
+            if (reason is null) throw new NotSupportedException("The Canvas action is unavailable in this host state.");
+            _unavailableToolStatus = reason;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("ToolCapabilityStatus"));
+            return ValueTask.CompletedTask;
+        }
+        _unavailableToolStatus = null;
         // Capture the target at invocation. Later focus/selection changes cannot
         // silently retarget the operation while Home is authorizing it.
         return _dispatch(new(kind, _snapshot?.ArtifactId, _snapshot?.RevisionId), cancellationToken);
@@ -246,6 +269,7 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
             "9to1.Canvas.Artifact.Open" => CanvasWorkspaceCommandKind.Open,
             "9to1.Canvas.Import" => CanvasWorkspaceCommandKind.Import,
             "9to1.Canvas.Artifact.Save" => CanvasWorkspaceCommandKind.Flush,
+            "9to1.Canvas.Artifact.Export" => CanvasWorkspaceCommandKind.Export,
             "9to1.Canvas.History.Undo" => CanvasWorkspaceCommandKind.Undo,
             "9to1.Canvas.History.Redo" => CanvasWorkspaceCommandKind.Redo,
             "9to1.Canvas.View.Fit" => CanvasWorkspaceCommandKind.FitView,

@@ -253,6 +253,14 @@ internal sealed class PresentThumbnailNavigator : HavenElement, IHavenDrawComman
             return true;
         }
         _selectedIndex = target;
+        // Plain keyboard navigation is a single selection, exactly like a plain
+        // pointer press: keep the multi-selection anchor in step. Without this,
+        // the render triggered by SlideSelected re-enters SetDocument, finds the
+        // new index absent from the stale multi-selection, and snaps the
+        // selection back to its minimum (Down appears to do nothing).
+        _multiSelected.Clear();
+        _multiSelected.Add(target);
+        _anchorIndex = target;
         EnsureSelectedVisible();
         UpdateAccessibilityDescription();
         SlideSelected?.Invoke(target);

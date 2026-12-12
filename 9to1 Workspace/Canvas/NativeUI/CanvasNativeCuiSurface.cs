@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using CakeOS.Cui.Runtime;
 using HavenOS.Files;
@@ -85,7 +86,7 @@ public sealed class CanvasNativeCuiSurface(Func<CancellationToken, Task<CanvasRn
                 () => _available && !_disposed && _ink?.HasSubmittedStroke != true && _eraser?.HasSubmittedOperation != true);
             _selection.Changed += InkChanged;
             _bindings = new CanvasCuiWorkspace(DispatchView,
-                kind => _available && (kind is CanvasWorkspaceCommandKind.FitView or CanvasWorkspaceCommandKind.ZoomIn or CanvasWorkspaceCommandKind.ZoomOut ||
+                kind => _available && (kind is CanvasWorkspaceCommandKind.FitView or CanvasWorkspaceCommandKind.ZoomIn or CanvasWorkspaceCommandKind.ZoomOut or CanvasWorkspaceCommandKind.Export ||
                     _ink?.HasSubmittedStroke!=true && _selection.HasSubmittedOperation!=true && (kind==CanvasWorkspaceCommandKind.Undo ? _eraser?.CanHistory(CanvasHistoryKind.Undo)==true : kind==CanvasWorkspaceCommandKind.Redo && _eraser?.CanHistory(CanvasHistoryKind.Redo)==true)), _tools,_eraser,_selection);
             _viewport.ViewChanged += ViewChanged;
             _bindings.RefreshViewZoom(_viewport.ViewZoom);
@@ -173,6 +174,28 @@ public sealed class CanvasNativeCuiSurface(Func<CancellationToken, Task<CanvasRn
         {
             if(_eraser is null || _ink?.HasSubmittedStroke==true || _selection?.HasSubmittedOperation==true)throw new NotSupportedException("History has no current owning operation.");
             await _eraser.RequestHistoryAsync(command.Kind==CanvasWorkspaceCommandKind.Undo ? CanvasHistoryKind.Undo : CanvasHistoryKind.Redo,cancellationToken);
+            return;
+        }
+        if (command.Kind == CanvasWorkspaceCommandKind.Export)
+        {
+            var top = TopLevel.GetTopLevel(this) ?? throw new InvalidOperationException("Export needs a desktop window with a file picker.");
+            var displayName = _document.Snapshot.DisplayName;
+            var file = await top.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "Export Canvas drawing",
+                SuggestedFileName = string.IsNullOrWhiteSpace(displayName) ? "canvas.rnote" : displayName + ".rnote",
+                DefaultExtension = "rnote", ShowOverwritePrompt = true,
+                FileTypeChoices = [new FilePickerFileType("Rnote drawing") { Patterns = ["*.rnote"] }],
+            });
+            if (file is null)
+            {
+                _bindings?.Refresh(_document.Snapshot, "Export cancelled. The Canvas is unchanged.", _document.CompatibilityReport);
+                return;
+            }
+            var bytes = _document.ExportRnote();
+            await using (var stream = await file.OpenWriteAsync())
+                await stream.WriteAsync(bytes, cancellationToken);
+            _bindings?.Refresh(_document.Snapshot, $"Exported Rnote drawing to {file.Name}.", _document.CompatibilityReport);
             return;
         }
         if (command.Kind == CanvasWorkspaceCommandKind.FitView) _viewport.ResetView();

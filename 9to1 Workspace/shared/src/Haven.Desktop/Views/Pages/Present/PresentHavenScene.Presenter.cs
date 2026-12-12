@@ -95,8 +95,12 @@ internal sealed partial class PresentHavenScene
         left.Add(PresenterCanvas);
 
         var controls = NewToolbar("Present.Playback.Controls", 1);
+        // Wrap rather than scroll-clip: at presenter widths the eight
+        // transport actions exceed the audience column, and the last ones
+        // (Clear ink / Save ink to slide) must stay visible and reachable.
+        controls.Layout = HavenLayout.Wrap;
+        controls.SetValue(HavenProperties.Overflow, HavenOverflow.Clip);
         controls.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.End);
-        controls.SetValue(HavenProperties.Height, HavenLength.Px(48));
         controls.SetValue(HavenProperties.MinHeight, HavenLength.Px(48));
         PresenterPreviousButton = NewButton("Present.Playback.Previous", "Previous slide");
         PresenterAdvanceButton = NewButton("Present.Playback.Advance", "Next slide");

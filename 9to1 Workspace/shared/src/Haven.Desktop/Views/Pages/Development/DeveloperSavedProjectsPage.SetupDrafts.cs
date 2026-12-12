@@ -53,6 +53,7 @@ public sealed partial class DeveloperSavedProjectsPage
         {
             "SetupDraftName" => _setupDraftName,
             "SetupStatus" => _setupStatus,
+            "SetupValidation" => SetupValidationText(),
             "SetupFormVisible" => _startSurface is "new" or "extension",
             "SetupSaveLabel" => _editingSetupDraftWasSaved ? "Save draft changes" : "Save setup draft",
             "CanSaveSetupDraft" => IsActionAvailable("dev.setup.save"),
@@ -329,6 +330,39 @@ public sealed partial class DeveloperSavedProjectsPage
             NotifyOriginal(original);
         });
         return ValueTask.CompletedTask;
+    }
+
+    /// <summary>Truthful setup state for the summary rail: why creation is
+    /// not available yet, or that the current choices are ready to check.
+    /// Derived from the same validators as the create action, never from
+    /// a stale review.</summary>
+    private string SetupValidationText()
+    {
+        if (_startSurface is not ("new" or "extension")) return "";
+        var target = ValidateCreationTarget();
+        if (!target.Valid) return target.Message;
+        if (!HasValidProjectBrief) return "Describe the project brief before checking the AI starter.";
+        var option = _templateOptions.SingleOrDefault(IsSelectedTemplate);
+        if (option is null) return "Choose a starting point template.";
+        if (!option.CanCreate) return "The selected template is not ready. " + StartTemplateReadiness();
+        return "Ready to check. Review lists the exact files before anything is created.";
+    }
+
+    private BuildSetupDraft? EditingSetupDraft() => _editingSetupDraftId is { } id
+        ? _startPreferencesSnapshot?.List.Drafts.SingleOrDefault(draft => draft.Id == id)
+        : null;
+
+    private string SetupDraftTitle() => _setupDraftName.Trim().Length > 0
+        ? "Setup draft · " + _setupDraftName.Trim()
+        : "Setup draft";
+
+    private string SetupDraftDescription()
+    {
+        var steps = "1 Project details · 2 Starting point · 3 Review and create. ";
+        var draft = EditingSetupDraft();
+        var saved = draft is null ? "" :
+            "Saved " + draft.UpdatedAt.ToUniversalTime().ToString("g", System.Globalization.CultureInfo.CurrentCulture) + " UTC. ";
+        return steps + saved + "Resuming creates nothing and opens no project; Check and create reviews the exact files first.";
     }
 
     private void ResumeSetupDraftLocked(BuildSetupDraft draft)

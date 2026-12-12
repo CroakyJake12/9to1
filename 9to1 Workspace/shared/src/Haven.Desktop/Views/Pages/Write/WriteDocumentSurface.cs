@@ -276,6 +276,8 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
             if (key == HavenKey.Y) { if (_editor.Redo()) { InvalidateDocument(); return true; } return false; }
             if (key == HavenKey.S) { SaveShortcutRequested?.Invoke(this, EventArgs.Empty); return true; }
             if (key == HavenKey.F) { FindShortcutRequested?.Invoke(this, EventArgs.Empty); return true; }
+            if (key == HavenKey.Home) { _editor.MoveDocumentCaretToDocumentBoundary(false, modifiers.Shift); SelectionChanged?.Invoke(this, EventArgs.Empty); InvalidateDocument(); return true; }
+            if (key == HavenKey.End) { _editor.MoveDocumentCaretToDocumentBoundary(true, modifiers.Shift); SelectionChanged?.Invoke(this, EventArgs.Empty); InvalidateDocument(); return true; }
         }
         switch (key)
         {

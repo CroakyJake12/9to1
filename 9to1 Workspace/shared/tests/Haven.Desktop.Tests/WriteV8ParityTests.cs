@@ -814,6 +814,40 @@ public sealed class WriteV8ParityTests
     }
 
     [AvaloniaFact]
+    public void Footnote_delete_discloses_removal_of_its_marker()
+    {
+        var document = TwoSectionDocument();
+        document.Footnotes.Add(new NotesFootnote
+        {
+            BlockId = document.Sections[0].Pages[0].Blocks[0].Id,
+            Offset = 1,
+            Text = "Evidence note",
+        });
+        var (scene, window, router) = Show(document);
+        try
+        {
+            scene.OpenRightPane(WriteRightPaneMode.Review);
+            window.UpdateLayout();
+            var footnote = Assert.Single(document.Footnotes);
+            var delete = Button(scene.Root, $"Write.ReviewPane.Footnote.{footnote.Id:N}.Delete");
+            // Pre-action disclosure: the button itself states the marker goes too (s8.B.b.iii.8).
+            Assert.Equal("Delete footnote 1 and its marker", delete.Content?.ToString());
+            Click(router, delete);
+            window.UpdateLayout();
+            Assert.Empty(document.Footnotes);
+            Assert.Contains("Deleted footnote 1", scene.StatusText.Content?.ToString() ?? string.Empty, StringComparison.Ordinal);
+            Assert.DoesNotContain(scene.RightPaneBody.DescendantsAndSelf().OfType<HavenButton>(),
+                button => button.Name == $"Write.ReviewPane.Footnote.{footnote.Id:N}.Reveal");
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+            scene.Dispose();
+        }
+    }
+
+    [AvaloniaFact]
     public void Section_grip_drag_reorders_sections()
     {
         var document = TwoSectionDocument();

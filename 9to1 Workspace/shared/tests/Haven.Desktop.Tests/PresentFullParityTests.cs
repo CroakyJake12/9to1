@@ -149,6 +149,17 @@ public sealed class PresentFullParityTests
                 $"NextCanvas width {scene.PresenterNextCanvas.Bounds.Width}");
             Assert.True(scene.PresenterExitButton.Bounds.Right <= scene.PresenterHost.Bounds.Right + .01,
                 $"Exit button right {scene.PresenterExitButton.Bounds.Right} outside host right {scene.PresenterHost.Bounds.Right}");
+            // Every transport action (incl. Clear ink / Save ink to slide)
+            // stays inside the audience column instead of scroll-clipping.
+            foreach (var transport in scene.PresenterHost.DescendantsAndSelf().OfType<HavenButton>()
+                         .Where(button => button.Name?.StartsWith("Present.Playback.", StringComparison.Ordinal) == true
+                             && button.Name != "Present.Playback.Exit"))
+            {
+                Assert.True(transport.Bounds.Right <= scene.PresenterCanvas.Bounds.Right + .01,
+                    $"{transport.Name} right {transport.Bounds.Right} outside audience column right {scene.PresenterCanvas.Bounds.Right} ({transport.Bounds})");
+                Assert.True(transport.Bounds.Bottom <= scene.PresenterHost.Bounds.Bottom + .01,
+                    $"{transport.Name} bottom {transport.Bounds.Bottom} outside host bottom {scene.PresenterHost.Bounds.Bottom}");
+            }
             Assert.True(scene.PresenterAdvanceButton.Bounds.Bottom <= scene.PresenterHost.Bounds.Bottom + .01,
                 $"Advance button bottom {scene.PresenterAdvanceButton.Bounds.Bottom} outside host bottom {scene.PresenterHost.Bounds.Bottom}");
             Assert.Equal("1 / 2", scene.PresenterCounterButton.Content);
@@ -871,6 +882,36 @@ public sealed class PresentFullParityTests
         }
     }
 
+
+    [AvaloniaFact]
+    public async Task Present_page_renders_local_image_asset_without_manual_source_wiring()
+    {
+        var imagePath = Path.Combine(Path.GetTempPath(), $"present-image-{Guid.NewGuid():N}.png");
+        File.WriteAllBytes(imagePath, Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII="));
+        try
+        {
+            var document = TwoSlideDeck();
+            new PresentEditor(document).AddImage(document.Slides[0].Id, imagePath, "Probe");
+            using var page = new PresentPage(new Haven.Desktop.Events.HavenEventBus(),
+                new FakeExportRepository(document), new CapturingPresentExporter());
+            await page.InitializeAsync();
+            var window = new Window { Width = 1400, Height = 900, Content = page };
+            try
+            {
+                window.Show();
+                window.UpdateLayout();
+                var commands = new HavenSceneRenderer().Render(page.SceneRoot);
+                Assert.Contains(commands, command => command is HavenImageCommand);
+            }
+            finally
+            {
+                window.Content = null;
+                window.Close();
+            }
+        }
+        finally { File.Delete(imagePath); }
+    }
 
     [Fact]
     public void Custom_slide_size_scales_or_keeps_object_inches()

@@ -45,7 +45,8 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
     private RunLease? _run;
     private bool _attached, _disposed;
     private nint _clipDisplay, _clippedHolder;
-    private PixelRect? _lastClip;
+    private PixelRect[]? _lastShapeRects;
+    private IReadOnlyList<Control> _overlayControls = [];
     private bool _shapeUnavailable;
     private SurfaceOcclusionReason _surfaceOcclusion;
     private IDisposable? _homeReviewVisibility;
@@ -205,7 +206,32 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
         var next = occluded ? _surfaceOcclusion | reason : _surfaceOcclusion & ~reason;
         if (_surfaceOcclusion == next) return;
         _surfaceOcclusion = next;
-        _lastClip = null;
+        _lastShapeRects = null;
+        UpdateNativeClip();
+    }
+
+    /// <summary>Registers the page controls drawn over this host's viewport
+    /// frame (transform tools, panel launchers, history/preview clusters,
+    /// contents strip, camera panel). The raised native child is shaped
+    /// away from their bounds so they stay painted and clickable while the
+    /// engine owns the rest of the frame; without the cutouts the X11 child
+    /// covers them entirely. Registration is by control identity: bounds
+    /// are re-measured on every clip update.</summary>
+    internal void SetOverlayControls(IReadOnlyList<Control> controls)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        _overlayControls = controls ?? throw new ArgumentNullException(nameof(controls));
+        _lastShapeRects = null;
+        UpdateNativeClip();
+    }
+
+    /// <summary>Re-measures registered overlay bounds and reapplies the
+    /// shape. Called by the page after presenting authoring state (panel
+    /// visibility and placement change without resizing this host).</summary>
+    internal void RefreshOverlayShape()
+    {
+        if (_disposed || _overlayControls.Count == 0) return;
+        _lastShapeRects = null;
         UpdateNativeClip();
     }
 
@@ -218,7 +244,7 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
         Dispatcher.UIThread.VerifyAccess();
         if (_inputTransparent == transparent) return;
         _inputTransparent = transparent;
-        _lastClip = null;
+        _lastShapeRects = null;
         UpdateNativeClip();
     }
 
@@ -235,7 +261,7 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         _attached = true;
-        _lastClip = null;
+        _lastShapeRects = null;
         base.OnAttachedToVisualTree(e);
         if (OperatingSystem.IsLinux() && TopLevel.GetTopLevel(this) is Window window)
         {
@@ -266,7 +292,7 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
         // A newly created native holder has no children yet; do not let the
         // previous clip cache suppress the first shape pass over the engine
         // child window that Godot creates immediately afterwards.
-        _lastClip = null;
+        _lastShapeRects = null;
         return handle;
     }
 
@@ -353,7 +379,7 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
             {
                 XUnmapWindowForClip(_clipDisplay, holder);
                 _hiddenHolder = holder;
-                _clippedHolder = 0; _lastClip = null;
+                _clippedHolder = 0; _lastShapeRects = null;
                 XFlushForClip(_clipDisplay);
             }
             return;
@@ -365,30 +391,108 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
             XMapWindowForClip(_clipDisplay, holder);
             XRaiseWindowForClip(_clipDisplay, holder);
         }
-        if (_clippedHolder == holder && _lastClip == clip
+        var shapes = SurfaceShapes(clip, OverlayObstacles(top.RenderScaling, clip), _inputTransparent);
+        var shapeRects = shapes.Bounding.Select(shape => new PixelRect(shape.X, shape.Y, shape.Width, shape.Height)).ToArray();
+        if (_clippedHolder == holder && _lastShapeRects is not null
+            && _lastShapeRects.SequenceEqual(shapeRects)
             && _clippedInputTransparent == _inputTransparent) return;
-        var shapes = SurfaceShapes(clip, _inputTransparent);
         // Keep the native holder and the engine child inside the visible
-        // drawing area. Input follows the paint clip unless a page drag owns
-        // the pointer; the child then cannot accept clicks outside it either
-        // way. The Godot process keeps running.
+        // drawing area, shaped away from registered page overlays. Input
+        // follows the paint shape unless a page drag owns the pointer; the
+        // child then cannot accept clicks outside it either way. The Godot
+        // process keeps running.
         ShapeSubtree(holder, shapes.Bounding, shapes.Input);
         XFlushForClip(_clipDisplay);
-        _clippedHolder = holder; _lastClip = clip; _clippedInputTransparent = _inputTransparent;
+        _clippedHolder = holder; _lastShapeRects = shapeRects; _clippedInputTransparent = _inputTransparent;
     }
 
-    /// <summary>The bounding region always follows the visible clip; the input
-    /// region is empty only while a page drag claims the pointer. An empty
-    /// visible clip leaves both regions empty, so no child covers chrome.</summary>
+    /// <summary>Registered overlay bounds in host-local pixels, rounded
+    /// outward (with a small inflation for borders/shadows) so the shaped
+    /// cutout always fully uncovers the painted control.</summary>
+    private List<PixelRect> OverlayObstacles(double scale, PixelRect clip)
+    {
+        var obstacles = new List<PixelRect>();
+        if (clip.Width <= 0 || clip.Height <= 0) return obstacles;
+        foreach (var overlay in _overlayControls)
+        {
+            if (overlay is null || !overlay.IsEffectivelyVisible || overlay.Bounds.Width <= 0 || overlay.Bounds.Height <= 0)
+                continue;
+            if (overlay.TranslatePoint(new Point(0, 0), this) is not { } origin) continue;
+            var bounds = new Rect(origin.X - 2, origin.Y - 2, overlay.Bounds.Width + 4, overlay.Bounds.Height + 4);
+            var rect = PixelClipOutward(bounds, scale);
+            if (rect.Width > 0 && rect.Height > 0) obstacles.Add(rect);
+        }
+        return obstacles;
+    }
+
+    /// <summary>Outward rounding for obstacle rects (the complement of
+    /// <see cref="PixelClip"/>'s inward rounding): never leaves a painted
+    /// sliver of an overlay under the native child.</summary>
+    internal static PixelRect PixelClipOutward(Rect visible, double scale)
+    {
+        if (!double.IsFinite(scale) || scale <= 0 || visible.Width <= 0 || visible.Height <= 0)
+            return default;
+        var left = (int)Math.Clamp(Math.Floor(visible.X * scale), 0, 8192);
+        var top = (int)Math.Clamp(Math.Floor(visible.Y * scale), 0, 8192);
+        var right = (int)Math.Clamp(Math.Ceiling(visible.Right * scale), left, 8192);
+        var bottom = (int)Math.Clamp(Math.Ceiling(visible.Bottom * scale), top, 8192);
+        return new PixelRect(left, top, right - left, bottom - top);
+    }
+
+    /// <summary>The bounding region follows the visible clip minus any
+    /// registered overlay obstacles; the input region is empty only while a
+    /// page drag claims the pointer. An empty visible clip leaves both
+    /// regions empty, so no child covers chrome.</summary>
     internal static (XShapeRectangle[] Bounding, XShapeRectangle[] Input) SurfaceShapes(
-        PixelRect clip, bool inputTransparent)
+        PixelRect clip, bool inputTransparent) =>
+        SurfaceShapes(clip, [], inputTransparent);
+
+    internal static (XShapeRectangle[] Bounding, XShapeRectangle[] Input) SurfaceShapes(
+        PixelRect clip, IReadOnlyList<PixelRect> obstacles, bool inputTransparent)
     {
         if (clip.Width <= 0 || clip.Height <= 0) return ([], []);
-        var bounding = new[]
-        {
-            new XShapeRectangle((short)clip.X, (short)clip.Y, (ushort)clip.Width, (ushort)clip.Height)
-        };
+        var bounding = SubtractRects(clip, obstacles)
+            .Select(rect => new XShapeRectangle((short)rect.X, (short)rect.Y, (ushort)rect.Width, (ushort)rect.Height))
+            .ToArray();
         return (bounding, inputTransparent ? [] : bounding);
+    }
+
+    /// <summary>Rectangular decomposition of <paramref name="clip"/> minus
+    /// every obstacle (XShape rectangles union, so subtraction is expressed
+    /// as a partition). Result rects are disjoint and stay inside the clip.</summary>
+    internal static PixelRect[] SubtractRects(PixelRect clip, IReadOnlyList<PixelRect> obstacles)
+    {
+        if (clip.Width <= 0 || clip.Height <= 0) return [];
+        var remaining = new List<PixelRect> { clip };
+        foreach (var obstacle in obstacles)
+        {
+            if (obstacle.Width <= 0 || obstacle.Height <= 0 || remaining.Count == 0) continue;
+            var next = new List<PixelRect>();
+            foreach (var rect in remaining)
+            {
+                var hit = Intersect(rect, obstacle);
+                if (hit.Width <= 0 || hit.Height <= 0) { next.Add(rect); continue; }
+                if (hit.X > rect.X)
+                    next.Add(new PixelRect(rect.X, rect.Y, hit.X - rect.X, rect.Height));
+                if (hit.Right < rect.Right)
+                    next.Add(new PixelRect(hit.Right, rect.Y, rect.Right - hit.Right, rect.Height));
+                if (hit.Y > rect.Y)
+                    next.Add(new PixelRect(hit.X, rect.Y, hit.Width, hit.Y - rect.Y));
+                if (hit.Bottom < rect.Bottom)
+                    next.Add(new PixelRect(hit.X, hit.Bottom, hit.Width, rect.Bottom - hit.Bottom));
+            }
+            remaining = next;
+        }
+        return remaining.ToArray();
+    }
+
+    private static PixelRect Intersect(PixelRect left, PixelRect right)
+    {
+        var x = Math.Max(left.X, right.X);
+        var y = Math.Max(left.Y, right.Y);
+        var width = Math.Min(left.Right, right.Right) - x;
+        var height = Math.Min(left.Bottom, right.Bottom) - y;
+        return width > 0 && height > 0 ? new PixelRect(x, y, width, height) : default;
     }
 
     // X11/extensions/shapeconst.h: ShapeClip (1) only clips paint and does
@@ -423,7 +527,7 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
     private void CloseNativeClip()
     {
         if (_clipDisplay != 0) { XCloseDisplayForClip(_clipDisplay); _clipDisplay = 0; }
-        _clippedHolder = 0; _lastClip = null;
+        _clippedHolder = 0; _lastShapeRects = null;
     }
 
     [StructLayout(LayoutKind.Sequential)]

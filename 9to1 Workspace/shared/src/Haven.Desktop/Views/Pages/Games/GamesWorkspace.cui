@@ -259,8 +259,11 @@
                         </Button>
                       </Container>
                     </Container>
-                    <Container Type="Vertical Stack" CellGap="8" Padding="14" MinWidth="268" Background="{Resource CuiPopupSurfaceBrush}" BorderColor="{Resource CuiPopupBorderBrush}" BorderWidth="1" CornerRadius="10" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="9 52 9 9" IsVisible="{Binding Games.CameraSettingsVisible}" AccessibleName="Editor camera settings" id="games-camera-settings-panel">
-                      <Text FontSize="15" FontWeight="650">Editor camera</Text>
+                    <Container Type="Vertical Stack" CellGap="8" Padding="14" MinWidth="268" Background="{Resource CuiPopupSurfaceBrush}" BorderColor="{Resource CuiPopupBorderBrush}" BorderWidth="1" CornerRadius="10" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="9 104 9 9" IsVisible="{Binding Games.CameraSettingsVisible}" AccessibleName="Editor camera settings" id="games-camera-settings-panel">
+                      <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+                        <Text FontSize="15" FontWeight="650" VerticalAlignment="Center">Editor camera</Text>
+                        <Button id="games-camera-close" Column="1" Content="Close" MinHeight="28" FontSize="11" Padding="10 4" Tooltip="Close editor camera settings (Escape)" AccessibleName="Close editor camera settings" />
+                      </Container>
                       <Text Text="{Binding Games.CameraSpeedLabel}" Foreground="{Resource CuiTextSoftBrush}" />
                       <Input id="games-camera-speed" Type="Slider" AccessibleName="Editor camera movement speed" />
                       <Text Text="{Binding Games.CameraFovLabel}" Foreground="{Resource CuiTextSoftBrush}" IsVisible="{Binding Games.CameraFovVisible}" />

@@ -219,6 +219,7 @@ public sealed partial class DataPage : UserControl, IDisposable
         {
             var address = Address(_selectedRow, _selectedColumn);
             _route.CancelCellFormulaEdit();
+            RenderFormulaState();
             _route.SetStatus($"Formula edit cancelled. {CurrentSheet?.Name}!{address} is unchanged.");
             e.Handled = true;
             return;

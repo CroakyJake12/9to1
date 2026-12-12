@@ -45,10 +45,10 @@ public sealed partial class DeveloperSavedProjectsPage
             "StartHeadingActionColumn" => compactCards ? 0 : 1,
             "StartHeadingActionRow" => compactCards ? 1 : 0,
             "StartHeadingActionAlignment" => compactCards ? "Left" : "Right",
-            "StartTitle" => _startSurface switch { "new" => _editingSetupDraftWasSaved ? "Setup draft" : "New project", "open" => "Open project", "extension" => "9to1 Extension", _ => "Build" },
+            "StartTitle" => _startSurface switch { "new" => _editingSetupDraftWasSaved ? SetupDraftTitle() : "New project", "open" => "Open project", "extension" => "9to1 Extension", _ => "Build" },
             "StartDescription" => _startSurface switch
             {
-                "new" => "Name the project, choose the location that will contain it and pick a starting point.",
+                "new" => _editingSetupDraftWasSaved ? SetupDraftDescription() : "Name the project, choose the location that will contain it and pick a starting point.",
                 "open" => "Choose a saved project or open existing source.",
                 "extension" => "An extension needs a target SDK and a compatible contribution.",
                 _ => "Your development workspace"
@@ -129,6 +129,7 @@ public sealed partial class DeveloperSavedProjectsPage
             "CardRow" when item is TemplateItem template => template.Index / StartTemplateColumnCount(),
             "CardColumn" when item is TemplateItem template => template.Index % StartTemplateColumnCount(),
             "Selected" when item is TemplateItem template => template.ProviderId == _selectedTemplateProviderId && template.TemplateId == _selectedTemplateId,
+            "SelectedMark" when item is TemplateItem template => template.ProviderId == _selectedTemplateProviderId && template.TemplateId == _selectedTemplateId ? "Selected" : "",
             "SelectLabel" when item is TemplateItem template => template.ProviderId == _selectedTemplateProviderId && template.TemplateId == _selectedTemplateId ? "Selected" : "Select template",
             _ => null
         };
