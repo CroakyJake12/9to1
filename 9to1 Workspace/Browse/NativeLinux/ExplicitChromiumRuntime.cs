@@ -10,10 +10,83 @@ internal static class ExplicitChromiumRuntime
 {
     internal const string EnvironmentKey = "HAVEN_CHROMIUM_RUNTIME_MANIFEST";
     internal static string? FindConfigured() => Find(Environment.GetEnvironmentVariable(EnvironmentKey));
+
+    // Packaged bundle staged at <application>/engines/chromium/runtime-manifest.json
+    // (see publish-haven-linux.sh). Resolution is relative to the actual application
+    // binary directory, following a symlinked entrypoint (e.g. a stable "current"
+    // link) to its real release directory. The explicit environment override above
+    // stays a separate, scoped developer opt-in and is consulted first.
+    internal static string? FindBundledIn(string baseDirectory) =>
+        Find(Path.Combine(baseDirectory, "engines", "chromium", "runtime-manifest.json"));
+
+    internal static string? FindBundled()
+    {
+        if (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture != Architecture.X64) return null;
+        var candidates = new List<string>();
+        void Add(string? dir)
+        {
+            if (!string.IsNullOrWhiteSpace(dir) && !candidates.Contains(dir)) candidates.Add(dir);
+        }
+        var processPath = Environment.ProcessPath;
+        if (!string.IsNullOrWhiteSpace(processPath))
+        {
+            try
+            {
+                var resolved = new FileInfo(processPath).ResolveLinkTarget(true) as FileInfo;
+                Add(resolved?.DirectoryName ?? Path.GetDirectoryName(processPath));
+            }
+            catch (Exception) { /* fall through to the other candidates */ }
+        }
+        Add(AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar));
+        if (!string.IsNullOrWhiteSpace(processPath)) Add(Path.GetDirectoryName(processPath));
+        foreach (var dir in candidates)
+        {
+            var binary = FindBundledIn(dir);
+            if (binary is not null) return binary;
+        }
+        return null;
+    }
+
+    // Full inventory verification hashes every payload file; the resolver is queried
+    // from UI bindings, so a verified positive result is memoised per process keyed
+    // by the manifest/binary/directory stamps. Any change to those stamps (including
+    // an appended or replaced binary) re-runs the full verification. Negative
+    // results are never cached.
+    private static readonly Lock CacheGate = new();
+    private static (string Manifest, long ManifestLength, long ManifestTicks, long BinaryLength, long BinaryTicks,
+        long BinDirTicks, long RootTicks, string Binary)? Cache;
+
+    private static (long Length, long Ticks) Stamp(FileInfo file)
+    {
+        try { file.Refresh(); return file.Exists ? (file.Length, file.LastWriteTimeUtc.Ticks) : (0, 0); }
+        catch (Exception) { return (0, 0); }
+    }
+
+    private static long DirTicks(DirectoryInfo dir)
+    {
+        try { dir.Refresh(); return dir.Exists ? dir.LastWriteTimeUtc.Ticks : 0; }
+        catch (Exception) { return 0; }
+    }
+
     internal static string? Find(string? manifestPath)
     {
         if (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture != Architecture.X64 ||
             string.IsNullOrWhiteSpace(manifestPath) || !Path.IsPathFullyQualified(manifestPath)) return null;
+        var cacheManifest = new FileInfo(manifestPath);
+        var cacheRoot = cacheManifest.Directory;
+        var binDir = cacheRoot is null ? null : new DirectoryInfo(Path.Combine(cacheRoot.FullName, "chrome-linux64"));
+        var cacheBinaryFile = binDir is null ? null : new FileInfo(Path.Combine(binDir.FullName, "chrome"));
+        var (mLen, mTicks) = Stamp(cacheManifest);
+        var (bLen, bTicks) = cacheBinaryFile is null ? (0L, 0L) : Stamp(cacheBinaryFile);
+        var binDirTicks = binDir is null ? 0 : DirTicks(binDir);
+        var rootTicks = cacheRoot is null ? 0 : DirTicks(cacheRoot);
+        lock (CacheGate)
+        {
+            if (Cache is { } hit && hit.Manifest == manifestPath && hit.ManifestLength == mLen &&
+                hit.ManifestTicks == mTicks && hit.BinaryLength == bLen && hit.BinaryTicks == bTicks &&
+                hit.BinDirTicks == binDirTicks && hit.RootTicks == rootTicks)
+                return hit.Binary;
+        }
         try
         {
             var manifest = new FileInfo(manifestPath);
@@ -53,7 +126,12 @@ internal static class ExplicitChromiumRuntime
             Span<byte> elf = stackalloc byte[20]; executable.ReadExactly(elf);
             if (elf[0] != 0x7f || elf[1] != 'E' || elf[2] != 'L' || elf[3] != 'F' || elf[4] != 2 || elf[5] != 1 || elf[18] != 62 || elf[19] != 0) return null;
             var mode = File.GetUnixFileMode(binary);
-            return (mode & UnixFileMode.UserExecute) != 0 ? binary : null;
+            if ((mode & UnixFileMode.UserExecute) == 0) return null;
+            lock (CacheGate)
+            {
+                Cache = (manifestPath, mLen, mTicks, bLen, bTicks, binDirTicks, rootTicks, binary);
+            }
+            return binary;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException or InvalidOperationException)
         { return null; }

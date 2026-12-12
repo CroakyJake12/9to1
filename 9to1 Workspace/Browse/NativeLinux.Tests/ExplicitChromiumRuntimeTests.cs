@@ -30,6 +30,32 @@ public sealed class ExplicitChromiumRuntimeTests
     }
 
     [LinuxX64Fact]
+    public void Bundled_bundle_beside_application_resolves_and_tamper_invalidates_cache()
+    {
+        // Stage the fixture at <base>/engines/chromium, the packaged layout.
+        using var fixture = new RuntimeFixture();
+        var appBase = Path.Combine(Path.GetTempPath(), "chromium-bundle-" + Guid.NewGuid().ToString("N"));
+        var engineRoot = Path.Combine(appBase, "engines", "chromium");
+        try
+        {
+            Directory.CreateDirectory(engineRoot);
+            Directory.Move(Path.Combine(fixture.Root, "chrome-linux64"), Path.Combine(engineRoot, "chrome-linux64"));
+            File.Move(fixture.Manifest, Path.Combine(engineRoot, "runtime-manifest.json"));
+            var bundledBinary = Path.Combine(engineRoot, "chrome-linux64", "chrome");
+            Assert.Equal(bundledBinary, ExplicitChromiumRuntime.FindBundledIn(appBase));
+            // Second call hits the memoised verification; appending to the binary
+            // changes its stamp and must force a full re-verification that refuses.
+            Assert.Equal(bundledBinary, ExplicitChromiumRuntime.FindBundledIn(appBase));
+            File.AppendAllText(bundledBinary, "changed");
+            Assert.Null(ExplicitChromiumRuntime.FindBundledIn(appBase));
+        }
+        finally
+        {
+            if (Directory.Exists(appBase)) Directory.Delete(appBase, true);
+        }
+    }
+
+    [LinuxX64Fact]
     public void Symlinked_manifest_cannot_select_a_runtime()
     {
         using var fixture = new RuntimeFixture();

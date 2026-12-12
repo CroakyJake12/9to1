@@ -158,5 +158,78 @@ class Arm64PackageInventoryTests(unittest.TestCase):
             self.assertTrue((root / "runtimes/linux-x64/README.txt").exists())
 
 
+def write_bundled_chromium(root: Path, tamper: bool = False) -> None:
+    import hashlib
+    import json
+    import os
+    engine = root / "engines" / "chromium"
+    binary = engine / "chrome-linux64" / "chrome"
+    write_fake_elf(binary, 62)
+    os.chmod(binary, 0o755)
+    data = binary.read_bytes()
+    if tamper:
+        data = data + b"x"
+        binary.write_bytes(data)
+        os.chmod(binary, 0o755)
+    manifest = {
+        "schema": "9to1.chromium-explicit-runtime/v1",
+        "platform": "linux-x64",
+        "binary": "chrome-linux64/chrome",
+        "files": [{
+            "path": "chrome-linux64/chrome",
+            "bytes": len(data) if not tamper else len(data) - 1,
+            "sha256": hashlib.sha256(data if not tamper else data[:-1]).hexdigest(),
+        }],
+    }
+    (engine / "runtime-manifest.json").write_text(json.dumps(manifest))
+
+
+def write_complete_x64_core(root: Path) -> None:
+    for core in [
+        "Haven",
+        "home-root-launcher",
+        "libSkiaSharp.so",
+        "libHarfBuzzSharp.so",
+        "libe_sqlite3.so",
+        "libonnxruntime.so",
+        "libcakeos_canvas_rnote_poc.so",
+        "engines/godot/godot",
+    ]:
+        write_fake_elf(root / core, 62)
+
+
+class BundledChromiumInventoryTests(unittest.TestCase):
+    def test_x64_package_without_chromium_bundle_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_complete_x64_core(root)
+            report = inv.audit_package(root, "linux-x64")
+            self.assertFalse(report["releaseAccepted"])
+            by_name = {c["name"]: c for c in report["checks"]}
+            self.assertEqual(by_name["engines/chromium"]["status"], "directory_missing")
+            self.assertTrue(by_name["engines/chromium"]["required_for_release"])
+
+    def test_x64_package_with_verified_chromium_bundle_is_accepted(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_complete_x64_core(root)
+            write_bundled_chromium(root)
+            report = inv.audit_package(root, "linux-x64")
+            self.assertTrue(report["releaseAccepted"], report)
+            by_name = {c["name"]: c for c in report["checks"]}
+            self.assertEqual(by_name["engines/chromium"]["status"], "ok")
+
+    def test_x64_package_with_tampered_chromium_bundle_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_complete_x64_core(root)
+            write_bundled_chromium(root, tamper=True)
+            report = inv.audit_package(root, "linux-x64")
+            self.assertFalse(report["releaseAccepted"])
+            by_name = {c["name"]: c for c in report["checks"]}
+            self.assertEqual(by_name["engines/chromium"]["status"], "missing")
+            self.assertIn("verification failed", by_name["engines/chromium"]["remediation"])
+
+
 if __name__ == "__main__":
     unittest.main()

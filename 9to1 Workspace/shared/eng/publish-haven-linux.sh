@@ -97,6 +97,39 @@ bash "$repo_root/eng/build-canvas-engine-linux.sh" "$publish_dir" "$rid"
 
 "$repo_root/eng/build-games-engine-linux.sh" "$publish_dir/engines/godot" "$rid"
 
+# Chromium browser engine (linux-x64 only): stage the verified pinned runtime
+# beside the application (engines/chromium/) reusing the reviewed pilot staging
+# logic, which pins the exact manifest digest and refuses stamped/occupied
+# destinations. The app re-verifies the full inventory on launch.
+# Set HAVEN_CHROMIUM_RUNTIME_DIR to the retained runtime directory (containing
+# runtime-manifest.json and chrome-linux64/). Set HAVEN_REQUIRE_CHROMIUM=1 for
+# release packaging: a missing or invalid bundle then fails the package
+# explicitly instead of silently shipping an app whose browser cannot start.
+chromium_manifest_sha_value=""
+chromium_machine=""
+if [[ -n "${HAVEN_CHROMIUM_RUNTIME_DIR:-}" && "$rid" != "linux-x64" ]]; then
+  printf 'HAVEN_CHROMIUM_RUNTIME_DIR is a linux-x64 runtime but the package RID is %s; refusing to stage a wrong-architecture browser.\n' "$rid" >&2
+  exit 65
+fi
+if [[ "$rid" == "linux-x64" ]]; then
+  if [[ -n "${HAVEN_CHROMIUM_RUNTIME_DIR:-}" ]]; then
+    chromium_runtime_manifest="$HAVEN_CHROMIUM_RUNTIME_DIR/runtime-manifest.json"
+    if [[ ! -f "$chromium_runtime_manifest" || -L "$chromium_runtime_manifest" ]]; then
+      printf 'Pinned Chromium runtime manifest is missing: %s\n' "$chromium_runtime_manifest" >&2
+      exit 65
+    fi
+    if [[ -z "$toplevel" || ! -f "$toplevel/eng/development/operation-live-pilot.sh" ]]; then
+      printf 'Cannot locate the reviewed Chromium staging logic (eng/development/operation-live-pilot.sh).\n' >&2
+      exit 65
+    fi
+    bash "$toplevel/eng/development/operation-live-pilot.sh" stage-chromium "$publish_dir" "$chromium_runtime_manifest"
+    chromium_manifest_sha_value="$(sha256sum <"$publish_dir/engines/chromium/runtime-manifest.json" | cut -d' ' -f1)"
+  elif [[ "${HAVEN_REQUIRE_CHROMIUM:-}" == "1" ]]; then
+    printf 'HAVEN_REQUIRE_CHROMIUM=1 but HAVEN_CHROMIUM_RUNTIME_DIR is unset; refusing to package without the verified Chromium browser bundle.\n' >&2
+    exit 65
+  fi
+fi
+
 # Package manifest: exact target identity proven from the produced binaries
 # (ELF machine), never assumed from the staging host. The canvas/games engine
 # scripts already fail staging on an architecture mismatch.
@@ -111,6 +144,13 @@ if [[ "$apphost_machine" != "$expected_machine" || "$godot_machine" != "$expecte
   printf 'Package architecture mismatch for %s: apphost ELF %s, godot ELF %s, expected %s (no x64/arm64 substitution).\n' \
     "$rid" "$apphost_machine" "$godot_machine" "$expected_machine" >&2
   exit 65
+fi
+if [[ -n "$chromium_manifest_sha_value" ]]; then
+  chromium_machine="$(elf_machine_of "$publish_dir/engines/chromium/chrome-linux64/chrome")"
+  if [[ "$chromium_machine" != "62" ]]; then
+    printf 'Staged Chromium binary ELF machine %s is not x86-64 (62); refusing the package.\n' "$chromium_machine" >&2
+    exit 65
+  fi
 fi
 python3 - "$publish_dir/9to1-package-manifest.json" <<PYEOF
 import json, sys, pathlib
@@ -138,6 +178,15 @@ manifest = {
     "archive_sha256": archive_sha,
     "executed_on_staging_host": target.get("executed_on_staging_host") == "true",
   },
+  "browser_engine": (
+    {
+      "path": "engines/chromium/chrome-linux64/chrome",
+      "manifest": "engines/chromium/runtime-manifest.json",
+      "manifest_sha256": "$chromium_manifest_sha_value",
+      "elf_machine": int("$chromium_machine"),
+    }
+    if "$chromium_manifest_sha_value" else None
+  ),
 }
 pathlib.Path(sys.argv[1]).write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
 PYEOF
