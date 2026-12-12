@@ -182,7 +182,7 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
         if (factory is null) return;
         try
         {
-            var authorization = Haven.Desktop.App.Services?.GetService<ResourceAuthorizationService>();
+            var authorization = Haven.Desktop.App.Services?.GetService(typeof(ResourceAuthorizationService)) as ResourceAuthorizationService;
             if (authorization is null) return;
             var state = factory.Create(
                 new Haven.Application.DeveloperAppAiContext(
