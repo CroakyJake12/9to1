@@ -870,7 +870,6 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
         [DllImport("libX11.so.6")] private static extern int XGrabPointer(nint display, nint grabWindow,
             bool ownerEvents, uint eventMask, int pointerMode, int keyboardMode, nint confineTo, nint cursor, nint time);
         [DllImport("libX11.so.6")] private static extern int XUngrabPointer(nint display, nint time);
-        [DllImport("libX11.so.6")] private static extern nint XCloseDisplay(nint display);
         [DllImport("libX11.so.6")] private static extern int XUngrabKey(nint display, int keycode, uint modifiers, nint grabWindow);
         [DllImport("libX11.so.6")] private static extern int XPending(nint display);
         [DllImport("libX11.so.6")] private static extern int XNextEvent(nint display, byte[] eventBuffer);
