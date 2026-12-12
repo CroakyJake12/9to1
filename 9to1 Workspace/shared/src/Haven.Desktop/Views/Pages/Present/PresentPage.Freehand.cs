@@ -156,6 +156,11 @@ public sealed partial class PresentPage
             }
             _route.FreehandInputHost.SetValue(HavenProperties.Visibility,
                 _freehandEnabled && _freehandInput?.CanDraw == true && _playback is null ? HavenVisibility.Visible : HavenVisibility.Collapsed);
+            // The tools host is native-realized; ancestor (EditorChrome)
+            // collapse alone leaves its realized controls drawn over the
+            // presenter, so collapse the host itself with the same condition.
+            _route.FreehandToolsHost.SetValue(HavenProperties.Visibility,
+                _freehandEnabled && _freehandInput?.CanDraw == true && _playback is null ? HavenVisibility.Visible : HavenVisibility.Collapsed);
             _freehandBindings?.Notify();
         }
         finally { _refreshingFreehand = false; }
