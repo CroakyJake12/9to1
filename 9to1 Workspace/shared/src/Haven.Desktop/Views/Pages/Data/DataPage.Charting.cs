@@ -75,7 +75,7 @@ public sealed partial class DataPage
         // The preview is live feedback and tolerates being last/lowest.
         _chartDraftActions = RecoveredToolbar("Data.Chart.DraftActions");
         _chartDraftActions.Add(RecoveredButton("Data.Chart.Cancel", "Cancel", CancelChartDraft));
-        _chartDraftActions.Add(RecoveredButton("Data.Chart.Close", "Close preview", CancelChartDraft));
+        _chartDraftActions.Add(RecoveredButton("Data.Chart.Close", "Close", CancelChartDraft));
         _chartInsertButton = RecoveredButton("Data.Chart.Insert", "Insert chart", InsertChartDraft);
         _chartInsertButton.Variant = ButtonVariant.Primary; _chartDraftActions.Add(_chartInsertButton); _chartCard.Add(_chartDraftActions);
         _chartReviewStatus = new HavenText("") { Name = "Data.Chart.ReviewStatus" }; _chartCard.Add(_chartReviewStatus);
