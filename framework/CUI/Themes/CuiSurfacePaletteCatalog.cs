@@ -428,8 +428,16 @@ public static class CuiSurfacePaletteCatalog
         var hue = accent.ToHsl();
         Color Tone(double saturation, double level, double alpha = 1) =>
             new HslColor(alpha, hue.H, hue.S * saturation, level).ToRgb();
-        var canvas = frosted ? Tone(light ? .19 : .20, light ? .94 : .125)
-            : Tone(light ? .20 : .24, light ? .925 : .18);
+        // Brightness extremes must actually shift the stage: SuperBright
+        // lightens and SuperDark deepens the canvas (panels composite over it).
+        var canvasLevel = appearance switch
+        {
+            CuiAppearance.SuperBright => frosted ? .975 : .96,
+            CuiAppearance.SuperDark => frosted ? .09 : .13,
+            _ => light ? frosted ? .94 : .925 : frosted ? .125 : .18
+        };
+        var canvas = frosted ? Tone(light ? .19 : .20, canvasLevel)
+            : Tone(light ? .20 : .24, canvasLevel);
         var panel = frosted ? Tone(light ? .10 : .14, light ? .995 : .47, light ? .48 : .22)
             : Tone(light ? .18 : .25, light ? .975 : .115, .92);
         var raised = frosted ? Tone(light ? .12 : .13, light ? .99 : .58, light ? .67 : .25)
