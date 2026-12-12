@@ -1512,6 +1512,31 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         OriginalResponseRegeneration? regeneration = null)
     {
         var instruction = originalInstruction;
+        // Spaces primary prompt entry: classify the submitted instruction before admission.
+        // A Chat conversation may be admitted as a canonical durable Task when the intent is
+        // explicitly marked (@goal or /goal) or is clearly actionable. Persisted ordinary
+        // conversations are never mutated; a new durable Task conversation is created and
+        // the original Chat draft/context remain intact. Just Chat always stays ordinary Chat.
+        if (regeneration is null && _conversation.Mode == HavenMode.Chat &&
+            SpacesChatIntentRouting.ShouldRouteToCanonicalTask(instruction, EffectiveChatActionMode, false))
+        {
+            var routedNow = DateTimeOffset.UtcNow;
+            var routedTaskConversation = new Conversation(
+                Guid.NewGuid(),
+                HavenMode.Tasks,
+                ConversationKind.Task,
+                "New task",
+                _conversation.ContainerId,
+                null,
+                false,
+                false,
+                routedNow,
+                routedNow,
+                SpaceId: _conversation.SpaceId);
+            _conversation = routedTaskConversation;
+            originalConversation = routedTaskConversation;
+            _originalDraftInputOwner = null;
+        }
         RequireChatOriginal().AllowsSourceContextTransition = false;
         RequireChatOriginal().BindPublicationGuard(() => _conversation.Id == originalConversation.Id && _originalPresentationGeneration == originalGeneration);
         DemandOriginalChatPublication();
