@@ -25,6 +25,7 @@ public sealed class FloatingAiBarState(AppAiCoordinator coordinator) : IDisposab
     public bool HasPendingActionAudit { get { lock (_auditSync) return _pendingAudits.Count > 0; } }
     private int _turnCount;
     private bool _promotionRequested;
+    private readonly List<FloatingAiBarTurn> _turns = [];
     private void RetainAudit(AppAiActionResult result)
     {
         lock (_auditSync)
@@ -39,6 +40,7 @@ public sealed class FloatingAiBarState(AppAiCoordinator coordinator) : IDisposab
     public FloatingAiBarMode Mode { get; private set; } = FloatingAiBarMode.Collapsed;
     public int TurnCount => _turnCount;
     public bool IsMultiTurn => _turnCount >= 2;
+    public IReadOnlyList<FloatingAiBarTurn> Turns => _turns;
     public AppAiAccessMode AccessMode { get; private set; } = AppAiAccessMode.ReadOnly;
     public bool IsReadOnly => AccessMode == AppAiAccessMode.ReadOnly;
     public bool IsWriteMode => AccessMode == AppAiAccessMode.Write;
@@ -192,6 +194,7 @@ public sealed class FloatingAiBarState(AppAiCoordinator coordinator) : IDisposab
         Cancel();
         _turnCount = 0;
         _promotionRequested = false;
+        _turns.Clear();
         SetMode(FloatingAiBarMode.Collapsed);
     }
 
@@ -272,11 +275,12 @@ public sealed class FloatingAiBarState(AppAiCoordinator coordinator) : IDisposab
                 RequestState = AppAiRequestState.Completed;
                 SetMode(FloatingAiBarMode.Ready);
                 _turnCount++;
+                _turns.Add(new FloatingAiBarTurn(submittedPrompt, Response, ContextLabel, AccessMode, ModelSelection, DateTimeOffset.UtcNow));
                 if (_turnCount >= 2 && !_promotionRequested)
                 {
                     _promotionRequested = true;
                     PromotionRequested?.Invoke(this, new FloatingAiBarPromotionEventArgs(
-                        submittedPrompt, Response, ContextLabel, AccessMode, ModelSelection));
+                        _turns.ToArray(), submittedPrompt, Response, ContextLabel, AccessMode, ModelSelection));
                 }
             }
         }
@@ -389,6 +393,7 @@ public sealed class FloatingAiBarState(AppAiCoordinator coordinator) : IDisposab
     {
         _turnCount = 0;
         _promotionRequested = false;
+        _turns.Clear();
         Prompt = string.Empty;
         Response = string.Empty;
         Changed?.Invoke(this, EventArgs.Empty);

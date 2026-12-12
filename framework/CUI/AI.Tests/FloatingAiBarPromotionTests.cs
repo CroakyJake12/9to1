@@ -39,6 +39,9 @@ public sealed class FloatingAiBarPromotionTests
         Assert.Single(events);
         Assert.True(state.IsMultiTurn);
         Assert.Equal(2, state.TurnCount);
+        Assert.Equal(2, events[0].Turns.Count);
+        Assert.Equal("First turn", events[0].Turns[0].Prompt);
+        Assert.Equal("Second turn", events[0].Turns[1].Prompt);
         Assert.Equal("Second turn", events[0].Prompt);
 
         state.MarkPromoted();
