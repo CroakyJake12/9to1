@@ -531,18 +531,32 @@ internal sealed partial class GamesWorkspacePage
     {
         await start;
         _authoringPublication = null; _authoringUpdateRequested = false; _engineProposals.Clear();
-        // Mark the bridge as disposing before cancelling its owned run. The
-        // old order could let the execution observer report an intentional
-        // navigation/retirement as an unexpected engine exit.
-        var disposal = bridge.DisposeAsync();
-        _authoringCancellation?.Cancel();
-        await disposal; // Owned run joins before private files or the native lease can be released.
-        if (_authoringUpdate is { } update) await update;
+        Exception? failure = null;
+        try
+        {
+            // Mark the bridge as disposing before cancelling its owned run. The
+            // old order could let the execution observer report an intentional
+            // navigation/retirement as an unexpected engine exit.
+            var disposal = bridge.DisposeAsync();
+            _authoringCancellation?.Cancel();
+            await disposal; // Owned run joins before private files or the native lease can be released.
+            if (_authoringUpdate is { } update) await update;
+        }
+        catch (Exception error)
+        {
+            // A disposal fault (including the bridge's own intentional
+            // shutdown cancellation surfacing as OCE) must not strand the
+            // page fields below: retirement reads them to decide whether
+            // the renderer was drained, and a retained bridge made every
+            // later close attempt fail with the tab left blank (Astra G-01).
+            failure = error;
+        }
         _authoringLease?.Dispose(); _authoringLease = null;
         _authoringCancellation?.Dispose(); _authoringCancellation = null;
         _authoringBridge = null; _authoringRunner = null; _authoringRun = null;
         _authoringPublishedKey = null; _authoringSceneKey = null; _authoringSceneId = null;
         _authoringTextures = new Dictionary<string, string>(); _authoringVisible = false;
         if (!_disposed) PresentAuthoring();
+        if (failure is not null) throw failure;
     }
 }

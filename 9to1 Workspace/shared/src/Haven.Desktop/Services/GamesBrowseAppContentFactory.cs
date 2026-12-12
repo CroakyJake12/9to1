@@ -425,9 +425,17 @@ internal sealed class GamesBrowseAppContentSession : IBrowseNativeAppContentSess
             _closing = true; _published = false;
             if (_page is { } retiring)
             {
+                // Retirement itself cancels the authoring session (bridge
+                // shutdown, run cancellation), so an OperationCanceledException
+                // surfacing from stopping/disposing during THIS close is the
+                // expected settlement, not a retained failure. Treating it as
+                // one faulted the close after the page had already retired,
+                // leaving the shell with a blank retained tab (Astra G-01).
                 try { await retiring.StopEngineAuthoringAsync(); }
+                catch (OperationCanceledException) { }
                 catch (Exception cause) { failures.Add(cause); }
                 try { retiring.Dispose(); }
+                catch (OperationCanceledException) { }
                 catch (Exception cause) { failures.Add(cause); }
             }
         }).GetTask().Unwrap().ConfigureAwait(false);
