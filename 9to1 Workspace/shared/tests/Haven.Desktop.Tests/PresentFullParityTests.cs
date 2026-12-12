@@ -181,6 +181,37 @@ public sealed class PresentFullParityTests
     }
 
     [AvaloniaFact]
+    public void Editor_object_toolbar_buttons_do_not_overlap()
+    {
+        var scene = new PresentHavenScene();
+        var document = TwoSlideDeck();
+        scene.SetDocument(document, 0, 1, 0);
+        scene.SetWorkspaceDocument(document, 0);
+        var host = new HavenSceneControl { Root = scene.Root };
+        var window = new Window { Width = 1400, Height = 900, Content = host };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            var buttons = scene.ObjectToolbar.DescendantsAndSelf().OfType<HavenButton>()
+                .Where(button => button.Bounds.Width > 0).ToList();
+            Assert.True(buttons.Count >= 15, $"Expected merged workspace/object toolbar buttons, got {buttons.Count}");
+            for (var i = 0; i + 1 < buttons.Count; i++)
+            {
+                var a = buttons[i];
+                var b = buttons[i + 1];
+                Assert.True(b.Bounds.Left >= a.Bounds.Right - .01,
+                    $"{a.Name} ({a.Bounds.Left:F0}-{a.Bounds.Right:F0}) overlaps {b.Name} ({b.Bounds.Left:F0}-{b.Bounds.Right:F0})");
+            }
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
     public void Zoom_above_fit_uses_percentage_scale()
     {
         var scene = new PresentHavenScene();
