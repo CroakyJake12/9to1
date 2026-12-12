@@ -305,6 +305,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(200, ctx.basalt_installation_status())
             if not get:
                 return self.send_json(201, ctx.register_basalt_installation(body))
+        if route == ["basalt-volta", "installation"]:
+            # Owner-socket only: pinned Volta set-n registration/status.
+            if get:
+                return self.send_json(200, ctx.basalt_volta_installation_status())
+            if not get:
+                return self.send_json(201, ctx.register_basalt_volta_installation(body))
         if get and route == ["status"]:
             return self.send_json(200, ctx.status())
         if get and route == ["logs"]:

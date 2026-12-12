@@ -30,6 +30,13 @@ from engine_profiles import (
     BASALT_PORT,
     BASALT_QUANTIZATION,
     BASALT_SLOTS,
+    BASALT_VOLTA,
+    BASALT_VOLTA_ALIAS,
+    BASALT_VOLTA_CONTEXT_TOKENS,
+    BASALT_VOLTA_EXPERT_CACHE_MIB,
+    BASALT_VOLTA_LABEL,
+    BASALT_VOLTA_PORT,
+    BASALT_VOLTA_SLOTS,
     CPU,
     GPU_RTX,
     GPU_V100,
@@ -44,8 +51,10 @@ from engine_profiles import (
     _sha256_file,
     atomic_json,
     basalt_candidate_settings,
+    basalt_volta_candidate_settings,
     dense_files,
     find_basalt_installation,
+    find_basalt_volta_installation,
     find_native_profile,
     load_json,
     prepare_native,
@@ -58,6 +67,11 @@ from engine_profiles import (
 def _pool_chat_payload(model_id, payload):
     """Use the same pooled chat framing for counting and generation."""
     data = dict(payload)
+    if model_id == BASALT_VOLTA:
+        # The Volta bridge serves this model under its Dulche id (and the
+        # Qwen4 alias); no donor-alias translation is needed at this edge.
+        data["model"] = BASALT_VOLTA
+        return data
     if model_id == BASALT:
         # The donor serves exactly one model under its alias; translate the
         # Dulche model id at this adapter boundary (identity is still proven
@@ -308,7 +322,7 @@ class EngineManager:
 
     def adapter_capability(self, model_id):
         """Only the qualified local llama.cpp launch accepts request-local GGUF adapters."""
-        if self._managed_serving().handles(model_id) or model_id in (PRIMARY, V100, INKLING, INKLING_POOL, BASALT):
+        if self._managed_serving().handles(model_id) or model_id in (PRIMARY, V100, INKLING, INKLING_POOL, BASALT, BASALT_VOLTA):
             return {"supported": False, "reason": "This managed engine does not support attaching GGUF LoRA adapters"}
         spec = self._spec(model_id)
         current = self.status(model_id)
@@ -323,7 +337,7 @@ class EngineManager:
         paths = manager.adapter_paths(model_id)
         if not paths:
             return []
-        if device != "CPU" or model_id in (PRIMARY, V100, INKLING, INKLING_POOL, BASALT):
+        if device != "CPU" or model_id in (PRIMARY, V100, INKLING, INKLING_POOL, BASALT, BASALT_VOLTA):
             raise EngineError("The selected device profile cannot load these LoRA adapters")
         if (not isinstance(paths, list) or len(paths) > 16
                 or any(not isinstance(path, str) or not Path(path).is_absolute() for path in paths)
@@ -364,7 +378,7 @@ class EngineManager:
             not isinstance(model_id, str)
             or not model_id
             or len(model_id) > 250
-            or model_id in (CPU, PRIMARY, V100, INKLING, INKLING_POOL, BASALT)
+            or model_id in (CPU, PRIMARY, V100, INKLING, INKLING_POOL, BASALT, BASALT_VOLTA)
         ):
             raise EngineError("Invalid local model registration ID")
         real = read_signature(path)
@@ -406,6 +420,27 @@ class EngineManager:
         if model_id == INKLING_POOL:
             from pooled_engine import specification
             return specification(self.root, self._record(model_id))
+        if model_id == BASALT_VOLTA:
+            installation = find_basalt_volta_installation(self.root)
+            return dict(
+                id=BASALT_VOLTA,
+                name="Qwen4-35B-A3B NVFP4 · Basalt Volta",
+                engine=BASALT_VOLTA_LABEL,
+                gpu=GPU_V100,
+                context=BASALT_VOLTA_CONTEXT_TOKENS,
+                slots=BASALT_VOLTA_SLOTS,
+                quantization=BASALT_QUANTIZATION,
+                format="basalt-volta",
+                kv_type=BASALT_KV_TYPE,
+                source=str(installation["published_dir"]),
+                path=str(installation["pack"]),
+                server_bin=str(installation["serve_bin"]),
+                artifact_sha256=installation["pack_sha256"],
+                artifact_bytes=installation["pack"].stat().st_size,
+                server_sha256=installation["serve_sha256"],
+                expert_cache_mib=BASALT_VOLTA_EXPERT_CACHE_MIB,
+                port=BASALT_VOLTA_PORT,
+            )
         if model_id == BASALT:
             installation = find_basalt_installation(self.root)
             return dict(
@@ -486,6 +521,8 @@ class EngineManager:
         )
 
     def _name(self, model_id):
+        if model_id == BASALT_VOLTA:
+            return f"dulche-basalt-volta-{self.tag}.service"
         if model_id == BASALT:
             return f"dulche-basalt-{self.tag}.service"
         if model_id == INKLING_POOL:
@@ -519,6 +556,19 @@ class EngineManager:
                 from pooled_engine import owns, private_json
                 return ((Path("/proc") / str(pid)).stat().st_uid == os.getuid()
                         and owns(self, unit, private_json(self._record(INKLING_POOL)), args, exe))
+            if spec["id"] == BASALT_VOLTA:
+                # The listening process is the bridge supervisor:
+                # python3 -B basalt_volta_bridge.py serve --config
+                # <owned config>. Accept only that exact shape.
+                if (Path("/proc") / str(pid)).stat().st_uid != os.getuid():
+                    return False
+                if exe.name != "python3.12" and not exe.name.startswith("python3"):
+                    return False
+                if "--config" not in args:
+                    return False
+                if args[args.index("--config") + 1] != str(self.root / "basalt-volta-owned.json"):
+                    return False
+                return any(a.endswith("basalt_volta_bridge.py") for a in args)
             if spec["id"] == BASALT:
                 # The pinned binary is a launcher: the listening process is
                 # python3 -m serve.server --engine-bin <server_bin> --config
@@ -585,7 +635,7 @@ class EngineManager:
         if owned and mid == INKLING_POOL:
             from pooled_engine import connection
             return connection(self, unit, rec, _members, _listener)
-        if owned and rec.get("gpu") == GPU_V100 and mid not in (PRIMARY, V100, INKLING):
+        if owned and rec.get("gpu") == GPU_V100 and mid not in (PRIMARY, V100, INKLING, BASALT_VOLTA):
             exe, _ = dense_files()
             for worker in _members(unit):
                 try:
@@ -605,6 +655,8 @@ class EngineManager:
                 )
             if mid == V100:
                 return port, None, "astra-v100-service", pid
+            if mid == BASALT_VOLTA:
+                return port, None, "dulche-basalt-volta", pid
             if mid == BASALT:
                 return port, None, "dulche-basalt", pid
             if mid not in (PRIMARY, V100, INKLING) and rec.get("key"):
@@ -661,6 +713,10 @@ class EngineManager:
                     and health.get("service") == "basalt"
                     and health.get("loaded") is True
                 ))
+                and (mid != BASALT_VOLTA or (
+                    health.get("model") == BASALT_VOLTA_ALIAS
+                    and health.get("service") == "basalt-volta"
+                ))
             )
             actual.update(
                 state="unloaded"
@@ -705,7 +761,19 @@ class EngineManager:
                     or settings.get("n_ctx") != BASALT_CONTEXT_TOKENS
                 ):
                     actual.update(state="loading", detail="Waiting for donor-verified Basalt slot count and per-worker context")
-            if mid not in (PRIMARY, V100, INKLING, BASALT):
+            if mid == BASALT_VOLTA and match:
+                # Bridge-reported truth: BGEN slot count and the 65536
+                # per-worker floor must equal the qualified candidate.
+                props = _payload(port, path="/props", key=key)
+                settings = props.get("default_generation_settings") if isinstance(props, dict) else None
+                if (
+                    not isinstance(props, dict)
+                    or props.get("total_slots") != BASALT_VOLTA_SLOTS
+                    or not isinstance(settings, dict)
+                    or settings.get("n_ctx") != BASALT_VOLTA_CONTEXT_TOKENS
+                ):
+                    actual.update(state="loading", detail="Waiting for verified Basalt Volta slot count and per-worker context")
+            if mid not in (PRIMARY, V100, INKLING, BASALT, BASALT_VOLTA):
                 actual["context"] = rec.get("context", 32768)
         elif parked:
             actual.update(
@@ -734,9 +802,9 @@ class EngineManager:
             actual["detail"] = (
                 "V100 VM, thermal telemetry and privileged passthrough must be restored before load."
             )
-        if mid not in (PRIMARY, V100, INKLING, BASALT):
+        if mid not in (PRIMARY, V100, INKLING, BASALT, BASALT_VOLTA):
             actual["context"] = rec.get("context", actual["context"])
-        if mid not in (PRIMARY, V100, INKLING, INKLING_POOL, BASALT):
+        if mid not in (PRIMARY, V100, INKLING, INKLING_POOL, BASALT, BASALT_VOLTA):
             actual["gpu"] = rec.get("gpu", "CPU")
             actual["gpu_options"] = (
                 ["CPU", GPU_V100] if mid.startswith("local-") else ["CPU"]
@@ -762,7 +830,7 @@ class EngineManager:
             "quantization": spec["quantization"],
             "engine": actual["engine"],
         }
-        if mid not in (PRIMARY, V100, INKLING, BASALT):
+        if mid not in (PRIMARY, V100, INKLING, BASALT, BASALT_VOLTA):
             actual["settings"]["threads"] = rec.get("threads", spec.get("threads", 4))
             if actual["gpu"] == GPU_V100:
                 actual["settings"]["kv_type"] = rec.get("kv_type", "q8_0")
@@ -806,7 +874,7 @@ class EngineManager:
         result = []
         exe, cpu = dense_files()
         managed = self._managed_serving()
-        ids = [PRIMARY, V100, CPU, INKLING, INKLING_POOL, BASALT, *self._registered(), *managed.ids()]
+        ids = [PRIMARY, V100, CPU, INKLING, INKLING_POOL, BASALT, BASALT_VOLTA, *self._registered(), *managed.ids()]
         for mid in dict.fromkeys(ids):
             try:
                 if managed.handles(mid):
@@ -912,7 +980,7 @@ class EngineManager:
             raise EngineError("Unsupported GPU for this model profile")
         expected_engine = (
             "Lightning / llama.cpp RPC"
-            if gpu == GPU_V100 and spec["id"] != V100
+            if gpu == GPU_V100 and spec["id"] not in (V100, BASALT_VOLTA)
             else spec["engine"]
         )
         if (
@@ -959,7 +1027,7 @@ class EngineManager:
         threads = settings.get("threads", spec.get("threads", 4))
         if type(ctx) is not int or type(threads) is not int:
             raise EngineError("Context and CPU thread count must be integers")
-        if spec["id"] in (PRIMARY, V100, INKLING, BASALT):
+        if spec["id"] in (PRIMARY, V100, INKLING, BASALT, BASALT_VOLTA):
             if ctx != spec["context"] or "threads" in settings:
                 raise EngineError(
                     "This verified device profile preserves its existing context and thread allocation"
@@ -1092,7 +1160,7 @@ class EngineManager:
             "quantization": spec["quantization"],
             "profile": (settings or {}).get("profile", "experimental" if model_id == INKLING_POOL else "verified").casefold(),
         }
-        if model_id not in (PRIMARY, V100, INKLING, BASALT):
+        if model_id not in (PRIMARY, V100, INKLING, BASALT, BASALT_VOLTA):
             result["threads"] = threads
             result["gpu"] = (settings or {}).get("gpu", spec["gpu"])
             if result["gpu"] == GPU_V100:
@@ -1161,7 +1229,9 @@ class EngineManager:
                     requested.get("profile", "experimental" if model_id == INKLING_POOL else "verified").lower(),
                     requested,
                 )
-            deadline = time.monotonic() + (300 if model_id in (PRIMARY, INKLING, INKLING_POOL, BASALT) else 150)
+            # Volta custody (image build + guest READY) legitimately runs
+            # minutes longer than a host process load.
+            deadline = time.monotonic() + (1800 if model_id == BASALT_VOLTA else 300 if model_id in (PRIMARY, INKLING, INKLING_POOL, BASALT) else 150)
             while time.monotonic() < deadline:
                 current, _, unit = self._observe(spec)
                 if current["state"] == "loaded":
@@ -1241,7 +1311,7 @@ class EngineManager:
                         raise EngineBusy(
                             "Suspend the model currently using the V100 before switching"
                         )
-        if mid in (PRIMARY, V100, INKLING, BASALT):
+        if mid in (PRIMARY, V100, INKLING, BASALT, BASALT_VOLTA):
             atomic_json(self._record(mid), {"port": spec["port"], "profile": profile})
         if mid == V100:
             if (
@@ -1381,6 +1451,85 @@ class EngineManager:
                 f"WorkingDirectory={installation['server_bin'].parent}",
                 *env,
                 str(installation["server_bin"]),
+                "serve",
+                "--config",
+                str(owned_config),
+            ]
+        elif mid == BASALT_VOLTA:
+            # Volta custody: the bridge supervisor re-runs the identical
+            # fail-closed gate at start (v100-control ready/vfio-pci,
+            # thermal guard 75/80/68 intact, real sensor telemetry at the
+            # fixed 165 W cap, >=20 GiB host RAM, guest apps limited to
+            # ggml-rpc-server/basalt-volta). The RTX 5080 endpoint is
+            # deliberately NOT required idle: both cards serve at once.
+            # Any doubt refuses before a process starts.
+            installation = find_basalt_volta_installation(self.root)
+            from basalt_volta_bridge import (
+                DEFAULT_SSH_KEY as VOLTA_DEFAULT_SSH_KEY,
+                preflight as volta_preflight,
+            )
+            receipt = volta_preflight(home=Path.home())
+            if not receipt["ok"]:
+                raise EngineBusy(
+                    "Basalt Volta launch refused by the V100 safety gate: "
+                    + "; ".join(receipt["errors"][:3])
+                )
+            if _unit("astra-v100-inference.service").get("ActiveState") in ("active", "activating"):
+                raise EngineBusy(
+                    "The V100 llama.cpp service already owns the card; unload it before Basalt Volta"
+                )
+            active = _command(
+                [
+                    "systemctl", "--user", "list-units",
+                    "--state=active,activating", "--no-legend", "--plain",
+                    "dulche-basalt-volta-*.service",
+                ],
+                check=False,
+            ).stdout.strip()
+            if active:
+                raise EngineBusy("A Basalt Volta instance is already starting or owns the V100")
+            with socket.socket() as sock:
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                try:
+                    sock.bind(("127.0.0.1", BASALT_VOLTA_PORT))
+                except OSError as exc:
+                    raise EngineBusy(
+                        f"Basalt Volta port {BASALT_VOLTA_PORT} is occupied by another service"
+                    ) from exc
+            config = {
+                "pack_host": str(installation["pack"]),
+                "published_dir": str(installation["published_dir"]),
+                "port": BASALT_VOLTA_PORT,
+                "expert_cache_mib": BASALT_VOLTA_EXPERT_CACHE_MIB,
+                "max_running": BASALT_VOLTA_SLOTS,
+                "serve_source_root": str(installation["serve_source_root"]) if installation["serve_source_root"] else None,
+                "ssh_key": installation["ssh_key"] or str(Path(VOLTA_DEFAULT_SSH_KEY).expanduser()),
+                "workdir": str(self.root / "basalt-volta-work"),
+                "home": str(Path.home()),
+            }
+            owned_config = self.root / "basalt-volta-owned.json"
+            atomic_json(owned_config, config)
+            atomic_json(
+                self._record(mid),
+                {
+                    "port": BASALT_VOLTA_PORT,
+                    "profile": profile,
+                    "gpu": GPU_V100,
+                    "context": BASALT_VOLTA_CONTEXT_TOKENS,
+                    "slots": BASALT_VOLTA_SLOTS,
+                    "expert_cache_mib": BASALT_VOLTA_EXPERT_CACHE_MIB,
+                    "path": str(installation["pack"]),
+                    "server_bin": str(installation["serve_bin"]),
+                    "config": str(owned_config),
+                },
+            )
+            command = props + [
+                "-p",
+                "TimeoutStopSec=180s",
+                "--setenv=PYTHONUNBUFFERED=1",
+                "/usr/bin/python3",
+                "-B",
+                str(Path(__file__).with_name("basalt_volta_bridge.py").resolve()),
                 "serve",
                 "--config",
                 str(owned_config),
@@ -1651,7 +1800,10 @@ class EngineManager:
         before = _gpu_allocations() if model_id in (PRIMARY, INKLING, BASALT) else []
         owned = sum(mib for pid, _, mib in before if pid in pids)
         guest_before = _v100_guard() if current.get("gpu") == GPU_V100 else {}
-        _command(["systemctl", "--user", "stop", self._name(model_id)], timeout=45)
+        # Volta teardown (guest QUIT + transport-down) outlives the
+        # ordinary 45 s stop allowance; the bridge unit allows 180 s.
+        _command(["systemctl", "--user", "stop", self._name(model_id)],
+                 timeout=180 if model_id == BASALT_VOLTA else 45)
         if _unit(self._name(model_id)).get("ActiveState") in (
             "active",
             "activating",

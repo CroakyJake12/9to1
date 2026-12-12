@@ -26,6 +26,14 @@ LABELS = {
         "llama.cpp · GPU placement requested; exact layer split requires runtime evidence",
     ),
     "cpu": ("llama_cpu_weights", "llama.cpp · CPU layers in host RAM"),
+    "basalt_rtx5080": (
+        "basalt_rtx5080",
+        "Thunder / Basalt · RTX 5080 (NVFP4 experts resident on device)",
+    ),
+    "basalt_volta_sm70": (
+        "basalt_volta_sm70",
+        "Thunder / Basalt sm_70 · Tesla V100 guest serve (6144 MiB expert cache)",
+    ),
     "unknown": ("unknown", "The engine has no verified placement description"),
 }
 
@@ -45,6 +53,10 @@ def configured(model, settings):
     ) or arch in ("qwen4exp", "qwen35moe", "inkling2_loop", "hy4")
     if model.get("id") == "inkling-2-mini-pooled-5080-v100":
         kind = "pooled_gpu_layers"
+    elif model.get("id") == "basalt-volta-sm70":
+        kind = "basalt_volta_sm70"
+    elif model.get("id") == "qwen4-35b-a3b-basalt-nvfp4":
+        kind = "basalt_rtx5080"
     elif "strata" in engine.lower() and native:
         kind = "native_strata_expert_cache"
     elif "llama" in engine.lower() or "lightning" in engine.lower():
@@ -86,6 +98,10 @@ def configured(model, settings):
     }
     if kind == "pooled_gpu_layers":
         result["physical_devices"] = ["rtx5080", "v100"]
+    elif kind == "basalt_volta_sm70":
+        result["physical_devices"] = ["v100"]
+    elif kind == "basalt_rtx5080":
+        result["physical_devices"] = ["rtx5080"]
     for key in (
         "estimated_cpu_weight_mib",
         "estimated_gpu_weight_mib",
