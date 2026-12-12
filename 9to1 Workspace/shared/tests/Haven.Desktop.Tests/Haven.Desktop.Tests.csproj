@@ -132,6 +132,11 @@
     <Compile Include="WritePageImportExportConcurrencyTests.cs" />
     <Compile Include="WriteAtlasShellTests.cs" />
     <Compile Include="WriteV8ParityTests.cs" />
+    <!-- Write direct-authoring and ribbon-layout tests were present but never
+         registered, so they were not compiled or run (same gap as the Data
+         registration above). Registering them surfaces their real results. -->
+    <Compile Include="WriteDirectAuthoringTests.cs;WriteRibbonLayoutTests.cs" />
+    <Compile Include="WritePageTests.cs;WriteAppSurfaceTests.cs" />
     <Compile Include="SpaceSavedFilesReferenceTests.cs" />
     <Compile Include="HavenAppRoutePolicyTests.cs;NativeAssistantsSetupDesktopPageTests.cs" />
     <!-- Build native binding and same genuine Linux Home/Files rig; no alternative test host. -->

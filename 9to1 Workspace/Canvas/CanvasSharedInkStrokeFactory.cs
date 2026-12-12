@@ -182,7 +182,13 @@ public static class CanvasSharedInkStrokeFactory
         using var durable = RnoteCanvasEngine.Open(native.Save());
         var beforeErase = durable.ReadStrokeKeys().ToHashSet();
         if (!beforeErase.SetEquals(keys.Keys)) throw new InvalidDataException("The donor changed canonical key mapping during reopen.");
-        durable.EraseWholeStrokes(gesture, width);
+        // The donor's trash collision tests eraser SAMPLE points against stroke
+        // paths, not segment-to-segment distance: a sparse gesture crossing a
+        // stroke between samples misses (verified: perpendicular 2-sample
+        // gesture over a stroke hits nothing, along-stroke gesture hits).
+        // Densify the path handed to the donor so crossings register; the
+        // recorded Erasure keeps the caller's original samples.
+        durable.EraseWholeStrokes(DensifyEraseGesture(gesture), width);
         var surviving = durable.ReadStrokeKeys().ToHashSet();
         if (surviving.Except(beforeErase).Any())
             throw new NotSupportedException("Partial/split erasure requires exact shared path support; original ink is retained.");
@@ -206,6 +212,32 @@ public static class CanvasSharedInkStrokeFactory
             Erasure = new(Array.AsReadOnly(gesture.ToArray()), width),
             ReplacementBundles = Array.AsReadOnly(retained.ToArray())
         };
+    }
+
+    /// <summary>Subdivides each gesture segment to at most 2 logical units so the
+    /// donor's sample-point collision sees crossings between caller samples.</summary>
+    private static RnotePointerSample[] DensifyEraseGesture(System.Collections.Immutable.ImmutableArray<RnotePointerSample> gesture)
+    {
+        var dense = new List<RnotePointerSample>(gesture.Length);
+        for (var i = 0; i < gesture.Length; i++)
+        {
+            var from = gesture[i];
+            if (i == 0) { dense.Add(from); continue; }
+            var to = gesture[i - 1];
+            var distance = Math.Sqrt((from.X - to.X) * (from.X - to.X) + (from.Y - to.Y) * (from.Y - to.Y));
+            var steps = Math.Max(1, (int)Math.Ceiling(distance / 2));
+            for (var step = 1; step <= steps; step++)
+            {
+                var t = (double)step / steps;
+                dense.Add(new RnotePointerSample(
+                    to.X + (from.X - to.X) * t,
+                    to.Y + (from.Y - to.Y) * t,
+                    to.Pressure + (from.Pressure - to.Pressure) * t,
+                    to.TiltX + (from.TiltX - to.TiltX) * t,
+                    to.TiltY + (from.TiltY - to.TiltY) * t));
+            }
+        }
+        return dense.ToArray();
     }
 
     private static void DemandDimensions(double width, double height)

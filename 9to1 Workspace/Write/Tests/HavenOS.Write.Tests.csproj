@@ -6,7 +6,14 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../HavenOS.Write.csproj" />
-    <PackageReference Include="Avalonia.Headless.XUnit" />
+    <!-- Vendored Avalonia, matching Haven.Desktop.Tests: the NuGet
+         Avalonia.Headless.XUnit host resolves a stock Avalonia without
+         ToolTip.SetConfigurePopup, which framework CUI (built against the
+         vendored Avalonia) calls when loading tooltip scenes. -->
+    <ProjectReference Include="../../../framework/CUI/vendor/Avalonia/src/Headless/Avalonia.Headless.XUnit/Avalonia.Headless.XUnit.csproj" />
+    <ProjectReference Include="../../../framework/CUI/vendor/Avalonia/src/Avalonia.Base/Avalonia.Base.csproj" />
+    <ProjectReference Include="../../../framework/CUI/vendor/Avalonia/src/Avalonia.Controls/Avalonia.Controls.csproj" />
+    <PackageReference Include="Avalonia" ExcludeAssets="all" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="xunit.runner.visualstudio"><PrivateAssets>all</PrivateAssets></PackageReference>

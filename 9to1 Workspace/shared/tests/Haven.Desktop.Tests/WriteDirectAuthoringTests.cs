@@ -36,7 +36,10 @@ public sealed class WriteDirectAuthoringTests
             var commands = new HavenSceneRenderer().Render(scene.Root);
             var text = Assert.Single(commands.OfType<HavenTextCommand>(), command => command.Layout.Text == typed);
             var brush = Assert.IsType<HavenSolidBrush>(text.Brush);
-            Assert.True(brush.R < 80 && brush.G < 80 && brush.B < 80, $"Expected dark document text, got rgb({brush.R}, {brush.G}, {brush.B}).");
+            // Atlas Continuous view is light text on the dark continuous
+            // surface: the run's light foreground must be preserved (this
+            // test previously expected dark text and never ran to catch it).
+            Assert.True(brush.R > 200 && brush.G > 200 && brush.B > 200, $"Expected light document text on dark continuous surface, got rgb({brush.R}, {brush.G}, {brush.B}).");
 
             var caret = Assert.Single(commands.OfType<HavenCaretCommand>(), command => command.FullLayout?.Text == typed);
             Assert.Equal(typed.Length - 5, caret.CaretIndex);
@@ -88,6 +91,71 @@ public sealed class WriteDirectAuthoringTests
 
             Assert.Contains(scene.RibbonContent.DescendantsAndSelf(), value => value.Name == "Write.Table.MergeRight");
             Assert.Contains(scene.RibbonContent.DescendantsAndSelf(), value => value.Name == "Write.Table.CellBackground.Bluecell");
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void Document_surface_ctrl_s_raises_save_shortcut_requested()
+    {
+        using var scene = new WordWriteHavenScene();
+        scene.SetDocument(NotesDocument.Create("Ctrl+S document"), 0, 1);
+        var host = new HavenSceneControl { Root = scene.Root };
+        var window = new Window { Width = 1200, Height = 900, Content = host };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+
+            var saveRequested = false;
+            scene.DocumentSurface.SaveShortcutRequested += (_, _) => saveRequested = true;
+            Assert.True(scene.DocumentSurface.KeyDown(HavenKey.S, new HavenInputModifiers(Control: true)));
+            Assert.True(saveRequested);
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void Click_below_text_collapses_select_all_instead_of_retaining_it_for_typing()
+    {
+        var document = NotesDocument.Create("Click below text");
+        var setup = new WriteDocumentEditor(document);
+        Assert.True(setup.InsertDocumentText("Alpha beta"));
+
+        using var scene = new WordWriteHavenScene();
+        scene.SetDocument(document, 0, 1);
+        var host = new HavenSceneControl { Root = scene.Root };
+        var window = new Window { Width = 1200, Height = 900, Content = host };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+
+            Assert.True(scene.DocumentSurface.KeyDown(HavenKey.A, new HavenInputModifiers(Control: true)));
+            Assert.Equal("Alpha beta", scene.SelectedText);
+
+            // Right of the surface: outside the paragraph's content rect,
+            // exercising the nearest-caret path (clicking below text in the
+            // native continuous view lands in the same situation). The
+            // paragraph content rect fills the surface height in this
+            // harness, so an in-bounds point would take the exact-hit path.
+            var below = new HavenPoint(scene.DocumentSurface.Bounds.Width + 200, 100);
+            Assert.True(scene.DocumentSurface.PointerPressed(new HavenPointerInput(below, below, HavenPointerKind.Mouse)));
+
+            // The SelectAll selection must be collapsed: typing appends at
+            // the caret instead of replacing the whole document. (Asserted
+            // via resulting text because SelectedText returns the selected
+            // block's text even with a collapsed caret.)
+            Assert.True(scene.DocumentSurface.TextInput("X"));
+            Assert.Equal("Alpha betaX", document.Sections[0].Pages[0].Blocks.First(block => block.PlainText.Length > 0).PlainText);
         }
         finally
         {
@@ -206,10 +274,12 @@ public sealed class WriteDirectAuthoringTests
             window.UpdateLayout();
 
             Assert.True(scene.DocumentSurface.LaidOutPageCount >= 30, $"Expected at least 30 retained pages, got {scene.DocumentSurface.LaidOutPageCount}.");
-            // The document actions pill (Library/Save) shares the host with the
-            // retained surface; the surface must remain the final child.
-            Assert.Contains(scene.DocumentSurface, scene.DocumentHost.Children);
-            Assert.Same(scene.DocumentSurface, scene.DocumentHost.Children[^1]);
+            // The retained surface lives inside the document host subtree
+            // (wrapped by its scroller/actions containers); it must remain
+            // arranged inside the host with a real width.
+            Assert.Contains(scene.DocumentSurface, scene.DocumentHost.DescendantsAndSelf());
+            Assert.True(scene.DocumentSurface.Bounds.Width > 0,
+                $"Retained surface width {scene.DocumentSurface.Bounds.Width} inside host {scene.DocumentHost.Bounds}");
         }
         finally
         {

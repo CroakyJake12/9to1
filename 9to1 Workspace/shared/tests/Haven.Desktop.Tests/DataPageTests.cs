@@ -110,6 +110,15 @@ public sealed class DataPageTests
             // the inspector field has no internal accessor).
             var inspector = typeof(DataPage).GetField("_originalQueryInspector", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.GetValue(page) as DataQueryResultsCuiWindow;
             if (inspector is not null) await inspector.CloseAndDrainAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            if (typeof(DataPage).GetField("_originalQueryWithInspector", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.GetValue(page) is Task runTask)
+                await runTask.WaitAsync(TimeSpan.FromSeconds(5));
+            await WaitUntilAsync(() =>
+            {
+                var runs = typeof(DataPage).GetField("_originalQueryRuns", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.GetValue(page) as System.Collections.ICollection;
+                var presentations = typeof(DataPage).GetField("_originalQueryPresentations", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.GetValue(page) as System.Collections.ICollection;
+                bool Settled(System.Collections.ICollection? tasks) => tasks is null || tasks.Cast<Task>().All(task => task.IsCompleted);
+                return Settled(runs) && Settled(presentations);
+            });
         }
         finally { window.Content = null; window.Close(); }
     }
@@ -287,6 +296,67 @@ public sealed class DataPageTests
             definition = Assert.Single(page.Workbook.Tables);
             var redoneFilter = Assert.Single(definition.Filters); Assert.Equal(DataFilterOperator.Contains, redoneFilter.Operator); Assert.Equal(1, redoneFilter.Column); Assert.Equal("20", redoneFilter.Value);
             surface = Assert.Single(page.Route.GridHost.Children.OfType<DataSpreadsheetSurface>()); Assert.Equal(2, surface.FilteredOutRowCount);
+        }
+        finally { window.Content = null; window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Sql_pill_scrolls_sql_editor_into_the_editor_viewport_at_900px()
+    {
+        var workbook = DataWorkbook.Create("Scroll probe");
+        workbook.Sheets[0].SetCell(0, 0, "Ada");
+        var repository = new FakeDataRepository(workbook);
+        var formats = new FakeDataFormats();
+        var queries = new FakeDataQueries(new DataQueryResult(["A"], [["Ada"]], false, "Focused test"));
+        using var page = new DataPage(new HavenEventBus(), repository, formats, queries);
+        await page.InitializeAsync();
+        var window = new Window { Width = 1400, Height = 900, Content = page };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            var router = new HavenInputRouter(page.SceneRoot);
+            var editor = page.Route.Editor;
+            var sqlInput = page.Route.SqlInput;
+            var before = $"Editor bounds={editor.Bounds} ScrollY={editor.ScrollY} MaxScrollY={editor.MaxScrollY}; SqlInput bounds={sqlInput.Bounds}";
+            Assert.True(editor.MaxScrollY > 0, $"Editor cannot scroll at 900px. {before}");
+            var pill = page.SceneRoot.DescendantsAndSelf().OfType<HavenButton>()
+                .Single(button => button.Name == "Data.Toolbar.Sql");
+            Click(router, pill);
+            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { });
+            window.UpdateLayout();
+            var after = $"Editor bounds={editor.Bounds} ScrollY={editor.ScrollY} MaxScrollY={editor.MaxScrollY}; SqlInput bounds={sqlInput.Bounds}. Before: {before}";
+            Assert.True(sqlInput.Bounds.Bottom > editor.Bounds.Y && sqlInput.Bounds.Y < editor.Bounds.Bottom,
+                $"SQL editor not scrolled into view after SQL pill. {after}");
+            var runButton = page.Route.RunQueryButton;
+            var runCentreY = runButton.Bounds.Y + runButton.Bounds.Height / 2;
+            Assert.True(runCentreY > editor.Bounds.Y && runCentreY < editor.Bounds.Bottom,
+                $"Run button centre outside editor viewport after scrolling to SQL. Editor={editor.Bounds} ScrollY={editor.ScrollY}; RunQueryButton={runButton.Bounds}. {after}");
+            var scrollYBeforeRun = editor.ScrollY;
+            Assert.True(runButton.KeyDown(new HavenKeyInput(HavenKey.Enter, HavenKeyModifiers.None)));
+            Assert.True(runButton.KeyUp(new HavenKeyInput(HavenKey.Enter, HavenKeyModifiers.None)));
+            await WaitUntilAsync(() => queries.Calls == 1);
+            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { });
+            window.UpdateLayout();
+            var results = page.Route.ResultsText;
+            var runAfter = $"Editor bounds={editor.Bounds} ScrollY={editor.ScrollY} (before run {scrollYBeforeRun}) MaxScrollY={editor.MaxScrollY}; ResultsText bounds={results.Bounds} content='{results.Content}'";
+            Assert.Contains("Ada", results.Content, StringComparison.Ordinal);
+            Assert.True(editor.ScrollY > scrollYBeforeRun,
+                $"Editor did not scroll to the new results after run. {runAfter}");
+            Assert.True(results.Bounds.Y >= editor.Bounds.Y && results.Bounds.Bottom <= editor.Bounds.Bottom,
+                $"Query results not fully scrolled into view after run. {runAfter}");
+            await WaitUntilAsync(() => typeof(DataPage).GetField("_originalQueryInspector", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.GetValue(page) is not null);
+            var inspector = typeof(DataPage).GetField("_originalQueryInspector", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.GetValue(page) as DataQueryResultsCuiWindow;
+            if (inspector is not null) await inspector.CloseAndDrainAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            if (typeof(DataPage).GetField("_originalQueryWithInspector", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.GetValue(page) is Task runTask)
+                await runTask.WaitAsync(TimeSpan.FromSeconds(5));
+            await WaitUntilAsync(() =>
+            {
+                var runs = typeof(DataPage).GetField("_originalQueryRuns", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.GetValue(page) as System.Collections.ICollection;
+                var presentations = typeof(DataPage).GetField("_originalQueryPresentations", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.GetValue(page) as System.Collections.ICollection;
+                bool Settled(System.Collections.ICollection? tasks) => tasks is null || tasks.Cast<Task>().All(task => task.IsCompleted);
+                return Settled(runs) && Settled(presentations);
+            });
         }
         finally { window.Content = null; window.Close(); }
     }

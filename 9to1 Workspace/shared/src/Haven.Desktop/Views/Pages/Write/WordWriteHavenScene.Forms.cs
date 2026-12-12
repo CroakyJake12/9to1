@@ -205,6 +205,12 @@ internal sealed partial class WordWriteHavenScene
 
     internal void CloseFormForTest() => CloseForm();
 
+    /// <summary>Escape path for anchored forms: identical to Cancel, document unchanged.</summary>
+    internal void CancelForm() => OwnOriginalCallback(CloseForm);
+
+    /// <summary>Focus-independent Ctrl+F entry (same callback ownership as the menu/surface paths).</summary>
+    internal void RequestFindForm() => OwnOriginalCallback(OpenFindForm);
+
     // ---- Sections pane forms (s8.B.b.ii.2-ii.3) ----
 
     internal void OpenNewSectionForm()

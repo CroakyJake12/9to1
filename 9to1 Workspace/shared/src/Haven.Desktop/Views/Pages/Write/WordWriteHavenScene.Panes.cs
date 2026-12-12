@@ -1132,7 +1132,14 @@ internal sealed partial class WordWriteHavenScene
         var laidPages = DocumentSurface.LaidOutPages.Count;
         var logicalPages = Math.Max(1, editor.Document.Sections.Sum(section => section.Pages.Count));
         var pageCount = editor.View == WriteDocumentView.Continuous ? logicalPages : Math.Max(laidPages, 1);
-        RightPaneBody.Add(Caption($"Print uses the document's page setup ({editor.Document.PageSetup.WidthPoints:0} \u00D7 {editor.Document.PageSetup.HeightPoints:0} pt) even in Continuous view. Preview pages: {pageCount}."));
+        // In Continuous view there is no laid-out pagination, so the count
+        // is the document's logical pages — presenting it as printed preview
+        // pages would mislead for long documents (one logical page can print
+        // as many). Say so honestly; printed pagination follows the setup.
+        var pageSummary = editor.View == WriteDocumentView.Continuous
+            ? $"Document pages: {logicalPages}; printed pagination follows the page setup above."
+            : $"Preview pages: {pageCount}.";
+        RightPaneBody.Add(Caption($"Print uses the document's page setup ({editor.Document.PageSetup.WidthPoints:0} \u00D7 {editor.Document.PageSetup.HeightPoints:0} pt) even in Continuous view. {pageSummary}"));
         var pageRow = new Container { Name = "Write.Print.Pages", Layout = HavenLayout.Wrap };
         pageRow.SetValue(HavenProperties.Gap, HavenLength.Px(6));
         var previewPages = editor.Document.Sections.SelectMany(section => section.Pages).ToList();
@@ -1153,7 +1160,7 @@ internal sealed partial class WordWriteHavenScene
             pageRow.Add(thumbnail);
         }
         RightPaneBody.Add(pageRow);
-        RightPaneBody.Add(Caption("Destination: system print host. On this platform the print service currently requires Windows; attempting to print reports the actual failure and keeps these settings."));
+        RightPaneBody.Add(Caption("Destination: system print host. Printing uses the document's page setup above; any failure is reported here and these settings are kept."));
         var copies = Field("Write.Print.Copies", "Copies", "1");
         copies.Text = "1";
         RightPaneBody.Add(copies);

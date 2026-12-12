@@ -128,6 +128,13 @@ internal sealed partial class PresentSlideCanvas
 
     public bool KeyDown(HavenKey key, HavenInputModifiers modifiers)
     {
+        // Presenter surface (s8.B.c.vi): Escape ends the presentation instead
+        // of being consumed by editor selection/gesture handling.
+        if (key == HavenKey.Escape && IsPresenterSurface && !IsTextEditing && !HasDirectGesture)
+        {
+            PresenterEscapeRequested?.Invoke(this, EventArgs.Empty);
+            return true;
+        }
         if (key == HavenKey.Escape && (HasDirectGesture || _insertionPreset is not null)) { CancelInteraction(); return true; }
         if (!IsTextEditing)
         {

@@ -121,9 +121,36 @@ public sealed class PresentFullParityTests
             var session = new PresentPlaybackSession(document);
             scene.SetPresenterFrame(document, session.Frame);
             window.UpdateLayout();
+            host.InvalidateMeasure();
+            window.UpdateLayout();
             Assert.Equal(HavenVisibility.Visible, scene.PresenterHost.GetValue(HavenProperties.Visibility));
             for (HavenElement? current = scene.PresenterCanvas; current is not null; current = current.Parent)
                 Assert.Equal(HavenVisibility.Visible, current.GetValue(HavenProperties.Visibility));
+            // Intended private-presenter layout (s8.B.c.vi.2): audience canvas
+            // on the left, Next slide preview in the right column, transport
+            // and header inside the host. Bounds must not collapse or overlap.
+            Assert.True(scene.PresenterCanvas.Bounds.Width > 300,
+                $"PresenterCanvas width {scene.PresenterCanvas.Bounds.Width} (host {scene.PresenterHost.Bounds.Width}x{scene.PresenterHost.Bounds.Height})");
+            Assert.True(scene.PresenterNextCanvas.Bounds.Left >= scene.PresenterCanvas.Bounds.Right - .01,
+                $"NextCanvas left {scene.PresenterNextCanvas.Bounds.Left} < canvas right {scene.PresenterCanvas.Bounds.Right} (next {scene.PresenterNextCanvas.Bounds.Width}x{scene.PresenterNextCanvas.Bounds.Height})");
+            Assert.True(scene.PresenterNextCanvas.Bounds.Width > 100,
+                $"NextCanvas width {scene.PresenterNextCanvas.Bounds.Width}");
+            Assert.True(scene.PresenterExitButton.Bounds.Right <= scene.PresenterHost.Bounds.Right + .01,
+                $"Exit button right {scene.PresenterExitButton.Bounds.Right} outside host right {scene.PresenterHost.Bounds.Right}");
+            Assert.True(scene.PresenterAdvanceButton.Bounds.Bottom <= scene.PresenterHost.Bounds.Bottom + .01,
+                $"Advance button bottom {scene.PresenterAdvanceButton.Bounds.Bottom} outside host bottom {scene.PresenterHost.Bounds.Bottom} (advance {scene.PresenterAdvanceButton.Bounds})");
+            Assert.True(scene.PresenterNotes.Bounds.Bottom <= scene.PresenterHost.Bounds.Bottom + .01,
+                $"Notes bottom {scene.PresenterNotes.Bounds.Bottom} outside host bottom {scene.PresenterHost.Bounds.Bottom}");
+            Assert.True(scene.PresenterStatus.Bounds.Bottom <= scene.PresenterHost.Bounds.Bottom + .01,
+                $"Status bottom {scene.PresenterStatus.Bounds.Bottom} outside host bottom {scene.PresenterHost.Bounds.Bottom}");
+            Assert.True(scene.PresenterNextCanvas.Bounds.Left >= scene.PresenterCanvas.Bounds.Right - .01,
+                $"NextCanvas left {scene.PresenterNextCanvas.Bounds.Left} < canvas right {scene.PresenterCanvas.Bounds.Right} (next {scene.PresenterNextCanvas.Bounds.Width}x{scene.PresenterNextCanvas.Bounds.Height})");
+            Assert.True(scene.PresenterNextCanvas.Bounds.Width > 100,
+                $"NextCanvas width {scene.PresenterNextCanvas.Bounds.Width}");
+            Assert.True(scene.PresenterExitButton.Bounds.Right <= scene.PresenterHost.Bounds.Right + .01,
+                $"Exit button right {scene.PresenterExitButton.Bounds.Right} outside host right {scene.PresenterHost.Bounds.Right}");
+            Assert.True(scene.PresenterAdvanceButton.Bounds.Bottom <= scene.PresenterHost.Bounds.Bottom + .01,
+                $"Advance button bottom {scene.PresenterAdvanceButton.Bounds.Bottom} outside host bottom {scene.PresenterHost.Bounds.Bottom}");
             Assert.Equal("1 / 2", scene.PresenterCounterButton.Content);
             Assert.Contains("Slide 1 of 2", scene.PresenterStatus.Content, StringComparison.Ordinal);
             Assert.Equal("Explain the evidence slowly", scene.PresenterNotes.Content);
@@ -138,6 +165,247 @@ public sealed class PresentFullParityTests
             scene.SetPresenterVisible(false);
             Assert.Equal(HavenVisibility.Visible, scene.EditorChrome.GetValue(HavenProperties.Visibility));
             Assert.Equal(HavenVisibility.Visible, scene.SlideCanvas.GetValue(HavenProperties.Visibility));
+
+            // Escape on the presenter surface ends the presentation
+            // (s8.B.c.vi) instead of falling through to editor selection.
+            var exitRequested = false;
+            scene.PlaybackExitRequested += (_, _) => exitRequested = true;
+            Assert.True(scene.PresenterCanvas.KeyDown(HavenKey.Escape, new HavenInputModifiers()));
+            Assert.True(exitRequested);
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void Export_panel_stays_inside_the_host_with_a_long_compatibility_report()
+    {
+        var scene = new PresentHavenScene();
+        var document = TwoSlideDeck();
+        scene.SetDocument(document, 0, 1, 0);
+        scene.SetWorkspaceDocument(document, 0);
+        var host = new HavenSceneControl { Root = scene.Root };
+        var window = new Window { Width = 1400, Height = 900, Content = host };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            scene.SetExportPanelVisible(true);
+            // A multi-warning report (table/chart/layout classes) previously
+            // grew the overlay panel past the viewport bottom, leaving the
+            // Export… action unreachable.
+            scene.SetExportCompatibilityText(
+                "Compatibility warnings for .pptx (export continues):\n" +
+                string.Join("\n", Enumerable.Range(1, 40).Select(i => $"• Warning number {i}: an object class is represented by explanatory text and is not preserved.")));
+            window.UpdateLayout();
+            host.InvalidateMeasure();
+            window.UpdateLayout();
+            Assert.True(scene.ExportPanel.Bounds.Height > 0,
+                $"ExportPanel height {scene.ExportPanel.Bounds.Height}");
+            Assert.True(scene.ExportPanel.Bounds.Bottom <= 900.01,
+                $"ExportPanel bottom {scene.ExportPanel.Bounds.Bottom} outside 900px host (panel height {scene.ExportPanel.Bounds.Height})");
+            Assert.Contains(scene.ExportPanel.DescendantsAndSelf().OfType<HavenButton>(),
+                button => button.Name == "Present.Export.Run");
+            Assert.Equal(HavenOverflow.Scroll, scene.ExportPanel.GetValue(HavenProperties.Overflow));
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void Structured_editor_controls_fit_inside_the_pane_for_a_table()
+    {
+        var scene = new PresentHavenScene();
+        var document = PresentDocument.Create("Structured pane deck");
+        var editor = new PresentEditor(document);
+        var table = editor.AddTable(document.Slides[0].Id, 3, 3);
+        scene.SetDocument(document, 0, 1, 0);
+        scene.SetWorkspaceDocument(document, 0);
+        scene.SetWorkspaceSelection(document, 0, [table.Id]);
+        var host = new HavenSceneControl { Root = scene.Root };
+        var window = new Window { Width = 1400, Height = 900, Content = host };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            host.InvalidateMeasure();
+            window.UpdateLayout();
+            Assert.Equal(HavenVisibility.Visible, scene.StructuredEditor.GetValue(HavenProperties.Visibility));
+            Assert.True(scene.TableDataInput.Bounds.Height >= 100,
+                $"TableDataInput height {scene.TableDataInput.Bounds.Height} (editor {scene.StructuredEditor.Bounds.Width}x{scene.StructuredEditor.Bounds.Height})");
+            Assert.True(scene.TableDataInput.Bounds.Right <= scene.StructuredEditor.Bounds.Right + .01,
+                $"TableDataInput right {scene.TableDataInput.Bounds.Right} outside editor right {scene.StructuredEditor.Bounds.Right}");
+            var applySize = scene.StructuredEditor.DescendantsAndSelf().OfType<HavenButton>()
+                .Single(button => button.Name == "Present.Table.ApplySize");
+            Assert.True(applySize.Bounds.Width > 0 && applySize.Bounds.Right <= scene.StructuredEditor.Bounds.Right + .01,
+                $"Apply size button bounds {applySize.Bounds} outside editor right {scene.StructuredEditor.Bounds.Right}");
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void Advanced_panel_toolbar_rows_fit_inside_the_pane()
+    {
+        var scene = new PresentHavenScene();
+        var document = TwoSlideDeck();
+        scene.SetDocument(document, 0, 1, 0);
+        scene.SetWorkspaceDocument(document, 0);
+        var host = new HavenSceneControl { Root = scene.Root };
+        var window = new Window { Width = 1400, Height = 900, Content = host };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            scene.AdvancedPanel.SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
+            window.UpdateLayout();
+            host.InvalidateMeasure();
+            window.UpdateLayout();
+            foreach (var name in new[] { "Present.Design.Background.Dark", "Present.Transition.StopPreview", "Present.Design.Size.Keep" })
+            {
+                var button = scene.AdvancedPanel.DescendantsAndSelf().OfType<HavenButton>()
+                    .Single(candidate => candidate.Name == name);
+                Assert.True(button.Bounds.Width > 0 && button.Bounds.Right <= scene.AdvancedPanel.Bounds.Right + .01,
+                    $"{name} bounds {button.Bounds} outside AdvancedPanel right {scene.AdvancedPanel.Bounds.Right} (panel {scene.AdvancedPanel.Bounds.Width}px)");
+            }
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void Variants_compare_defaults_to_a_valid_source_branch()
+    {
+        var scene = new PresentHavenScene();
+        var document = PresentDocument.Create("Variants deck");
+        var editor = new PresentEditor(document);
+        editor.CreateVariant("Alt branch");
+        scene.SetDocument(document, 0, 1, 0);
+        scene.SetWorkspaceDocument(document, 0);
+        var host = new HavenSceneControl { Root = scene.Root };
+        var window = new Window { Width = 1400, Height = 900, Content = host };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            scene.SetVariantsVisible(true);
+            window.UpdateLayout();
+            var source = scene.VariantsPanel.DescendantsAndSelf().OfType<Select>()
+                .Single(select => select.Name == "Present.Variants.Source");
+            var target = scene.VariantsPanel.DescendantsAndSelf().OfType<Select>()
+                .Single(select => select.Name == "Present.Variants.Target");
+            Assert.True(source.SelectedIndex >= 0,
+                $"Source branch stays unselected (index {source.SelectedIndex}); Compare can never run.");
+            Assert.NotEqual(target.SelectedIndex, source.SelectedIndex);
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void Variants_duplicate_uses_active_branch_without_prior_row_selection()
+    {
+        var scene = new PresentHavenScene();
+        var document = PresentDocument.Create("Variants deck");
+        var editor = new PresentEditor(document);
+        editor.CreateVariant("Alt branch");
+        scene.SetDocument(document, 0, 1, 0);
+        scene.SetWorkspaceDocument(document, 0);
+        var host = new HavenSceneControl { Root = scene.Root };
+        var window = new Window { Width = 1400, Height = 900, Content = host };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            scene.SetVariantsVisible(true);
+            window.UpdateLayout();
+            Guid? duplicatedId = null;
+            scene.VariantDuplicateRequested += id => duplicatedId = id;
+            var duplicate = scene.VariantsPanel.DescendantsAndSelf().OfType<HavenButton>()
+                .Single(button => button.Name == "Present.Variants.Duplicate");
+            var router = new HavenInputRouter(scene.Root);
+            var point = new HavenPoint(duplicate.Bounds.X + duplicate.Bounds.Width / 2,
+                duplicate.Bounds.Y + duplicate.Bounds.Height / 2);
+            router.PointerPressed(point);
+            Assert.True(router.PointerReleased(point));
+            Assert.Equal(document.ActiveVariantId, duplicatedId);
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void Variants_panel_stays_inside_the_host_with_a_long_diff_list()
+    {
+        var scene = new PresentHavenScene();
+        var document = TwoSlideDeck();
+        scene.SetDocument(document, 0, 1, 0);
+        scene.SetWorkspaceDocument(document, 0);
+        var host = new HavenSceneControl { Root = scene.Root };
+        var window = new Window { Width = 1400, Height = 900, Content = host };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            scene.SetVariantsVisible(true);
+            scene.SetVariantComparison(new PresentVariantComparison("Main", "Alt", "Main",
+                Enumerable.Range(1, 40).Select(i => new PresentVariantDiff(
+                    Guid.NewGuid(), $"Slide {i}", PresentVariantDiffKind.Modified, ["content changed"], false)).ToArray()));
+            window.UpdateLayout();
+            host.InvalidateMeasure();
+            window.UpdateLayout();
+            Assert.True(scene.VariantsPanel.Bounds.Bottom <= 900.01,
+                $"VariantsPanel bottom {scene.VariantsPanel.Bounds.Bottom} outside 900px host (panel height {scene.VariantsPanel.Bounds.Height})");
+            Assert.Equal(HavenOverflow.Scroll, scene.VariantsPanel.GetValue(HavenProperties.Overflow));
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void Editor_object_toolbar_buttons_do_not_overlap()
+    {
+        var scene = new PresentHavenScene();
+        var document = TwoSlideDeck();
+        scene.SetDocument(document, 0, 1, 0);
+        scene.SetWorkspaceDocument(document, 0);
+        var host = new HavenSceneControl { Root = scene.Root };
+        var window = new Window { Width = 1400, Height = 900, Content = host };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            var buttons = scene.ObjectToolbar.DescendantsAndSelf().OfType<HavenButton>()
+                .Where(button => button.Bounds.Width > 0).ToList();
+            Assert.True(buttons.Count >= 15, $"Expected merged workspace/object toolbar buttons, got {buttons.Count}");
+            for (var i = 0; i + 1 < buttons.Count; i++)
+            {
+                var a = buttons[i];
+                var b = buttons[i + 1];
+                Assert.True(b.Bounds.Left >= a.Bounds.Right - .01,
+                    $"{a.Name} ({a.Bounds.Left:F0}-{a.Bounds.Right:F0}) overlaps {b.Name} ({b.Bounds.Left:F0}-{b.Bounds.Right:F0})");
+            }
         }
         finally
         {
@@ -458,7 +726,11 @@ public sealed class PresentFullParityTests
         Assert.False(diff.IsConflict);
         Assert.Contains("Title changed", diff.Changes);
 
+        var versionBeforeMerge = editor.Document.Version;
         Assert.True(editor.ApplyMerge(branch.Id, mainId, [diff.SlideId]));
+        // The repository owns the version increment at save time; a merge must
+        // not bump it or the next save fails its revision check.
+        Assert.Equal(versionBeforeMerge, editor.Document.Version);
         Assert.Equal("Branch second", editor.Document.Slides[1].Title);
         Assert.Equal("Branch notes", editor.Document.Slides[1].SpeakerNotes);
     }

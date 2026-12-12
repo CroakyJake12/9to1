@@ -182,12 +182,27 @@ internal sealed partial class WriteDocumentSurface : HavenElement, IHavenDrawCom
             Invalidate();
             return true;
         }
-        if (_layouts.LastOrDefault(layout => layout.Rect.Contains(input.LocalPosition)) is { } blockLayout)
+        if (_layouts.LastOrDefault(layout => layout.Rect.Contains(input.LocalPosition)) is { } blockLayout
+            && !IsTextBlock(blockLayout.Block))
         {
             _activeTableCellId = null;
             _tableCellSelection = null;
             _editor.SelectBlock(blockLayout.Block.Id);
             _pointerSelecting = false;
+            SelectionChanged?.Invoke(this, EventArgs.Empty);
+            Invalidate();
+            return true;
+        }
+        // Clicks below/above text (or in a text block's padding) collapse the
+        // selection to the nearest caret, matching drag behaviour. Returning
+        // false here previously retained a SelectAll selection, so the next
+        // typed character replaced the whole document.
+        if (HitTextPosition(input.LocalPosition, nearest: true) is { } nearestPosition)
+        {
+            _activeTableCellId = null;
+            _tableCellSelection = null;
+            _editor.SetDocumentCaret(nearestPosition.BlockId, nearestPosition.Offset, input.Modifiers.HasFlag(HavenKeyModifiers.Shift));
+            _pointerSelecting = true;
             SelectionChanged?.Invoke(this, EventArgs.Empty);
             Invalidate();
             return true;

@@ -445,6 +445,6 @@ internal sealed partial class PresentHavenScene
     {
         if (string.IsNullOrWhiteSpace(value)) return "Untitled";
         var normalized = value.Replace('\r', ' ').Replace('\n', ' ').Trim();
-        return normalized.Length <= 30 ? normalized : normalized[..27] + "â€¦";
+        return normalized.Length <= 30 ? normalized : normalized[..27] + "\u2026";
     }
 }

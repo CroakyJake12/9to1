@@ -95,7 +95,8 @@ internal sealed partial class WordWriteHavenScene : IDisposable
         RibbonContent.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(12)));
         RibbonContent.SetValue(HavenProperties.Padding, HavenThickness.Parse("4px 8px"));
         RibbonContent.SetValue(HavenProperties.MinHeight, HavenLength.Px(38));
-        RibbonContent.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll);
+        // Wrap must grow the toolbar instead of clipping wrapped rows into a
+        // scroll viewport whose height is measured from a single row.
         Ribbon.Add(RibbonContent);
         var toolbarRight = new Container { Name = "Write.Toolbar.Right", Layout = HavenLayout.Horizontal };
         toolbarRight.SetValue(HavenProperties.Column, 1);
@@ -226,7 +227,7 @@ internal sealed partial class WordWriteHavenScene : IDisposable
         DocumentSurface.ViewportWidthChanged += width => OwnOriginalCallback(() => OnViewportWidthChanged(width));
         Root.Add(Scroller);
 
-        StatusBar = new Container { Name = "Write.StatusBar", Layout = HavenLayout.Grid, Columns = "Auto Auto 1fr Auto Auto Auto Auto Auto", Rows = "Auto" };
+        StatusBar = new Container { Name = "Write.StatusBar", Layout = HavenLayout.Grid, Columns = "Auto Auto 1fr Auto Auto Auto Auto Auto Auto", Rows = "Auto" };
         StatusBar.SetValue(HavenProperties.Row, 2);
         StatusBar.SetValue(HavenProperties.Background, "SurfaceRaised");
         StatusBar.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 20px"));
@@ -240,7 +241,7 @@ internal sealed partial class WordWriteHavenScene : IDisposable
         StatusZoomOutButton = Btn("Write.Status.ZoomOut", "−"); StatusZoomOutButton.Accessibility.AccessibleName = "Zoom out"; StatusZoomOutButton.SetValue(HavenProperties.Column, 5);
         ZoomStatusText = Caption("100%"); ZoomStatusText.Name = "Write.Status.Zoom"; ZoomStatusText.SetValue(HavenProperties.Column, 6); ZoomStatusText.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.Start); ZoomStatusText.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
         StatusZoomInButton = Btn("Write.Status.ZoomIn", "+"); StatusZoomInButton.Accessibility.AccessibleName = "Zoom in"; StatusZoomInButton.SetValue(HavenProperties.Column, 7);
-        ZoomMenuButton = Btn("Write.Status.ZoomMenu", "Zoom options"); ZoomMenuButton.Accessibility.AccessibleName = "Zoom options, fit width, fit page and actual size"; ZoomMenuButton.SetValue(HavenProperties.Column, 6); ZoomMenuButton.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.End); ZoomMenuButton.Invoked += (_, _) => OwnOriginalCallback(OpenZoomMenu); StatusBar.Add(ZoomMenuButton);
+        ZoomMenuButton = Btn("Write.Status.ZoomMenu", "Zoom options"); ZoomMenuButton.Accessibility.AccessibleName = "Zoom options, fit width, fit page and actual size"; ZoomMenuButton.SetValue(HavenProperties.Column, 8); ZoomMenuButton.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.End); ZoomMenuButton.Invoked += (_, _) => OwnOriginalCallback(OpenZoomMenu); StatusBar.Add(ZoomMenuButton);
         StatusBar.Add(StatusZoomOutButton); StatusBar.Add(ZoomStatusText); StatusBar.Add(StatusZoomInButton); Root.Add(StatusBar);
         TitleInput.Invalidated += OnTitleInvalidated; SaveButton.Invoked += (_, _) => OwnOriginalCallback(() => { SaveRequested?.Invoke(this, EventArgs.Empty); }); UndoButton.Invoked += (_, _) => OwnOriginalCallback(() => { Apply(editor => editor.Undo()); }); RedoButton.Invoked += (_, _) => OwnOriginalCallback(() => { Apply(editor => editor.Redo()); }); StatusZoomOutButton.Invoked += (_, _) => OwnOriginalCallback(() => { SetDocumentZoom(DocumentSurface.Zoom - .1); }); StatusZoomInButton.Invoked += (_, _) => OwnOriginalCallback(() => { SetDocumentZoom(DocumentSurface.Zoom + .1); });
     }
@@ -293,7 +294,7 @@ else _statsDebouncer.Schedule(() => OwnOriginalCallback(UpdateStats));
 if (_rightPaneMode != WriteRightPaneMode.None) RebuildRightPane();
 RefreshCommands(); DocumentChanged?.Invoke(this, EventArgs.Empty); PresentationChanged?.Invoke(this, EventArgs.Empty); }
     private void RebuildAll() { RebuildRibbon(); RebuildDocument(); RebuildSectionsPane(); RebuildRightPane(); UpdateStats(); RefreshCommands(); PresentationChanged?.Invoke(this, EventArgs.Empty); }
-    private void RefreshCommands() { if (_pendingCompact is not null) ApplyPaneLayout(); if (_editor is null) return; UndoButton.SetValue(HavenProperties.Enabled, _editor.CanUndo); RedoButton.SetValue(HavenProperties.Enabled, _editor.CanRedo); ReviewButton.Content = _rightPaneMode == WriteRightPaneMode.Review ? "Review open" : "Review"; ReviewButton.Variant = _rightPaneMode == WriteRightPaneMode.Review ? ButtonVariant.Primary : ButtonVariant.Ghost; UpdatePagePosition(); ApplyEditModeGating(); }
+    private void RefreshCommands() { if (_pendingCompact is not null) ApplyPaneLayout(); if (_editor is null) return; UndoButton.SetValue(HavenProperties.Enabled, _editor.CanUndo); RedoButton.SetValue(HavenProperties.Enabled, _editor.CanRedo); PenButton?.SetValue(HavenProperties.Enabled, _sharedInkConfigured); ReviewButton.Content = _rightPaneMode == WriteRightPaneMode.Review ? "Review open" : "Review"; ReviewButton.Variant = _rightPaneMode == WriteRightPaneMode.Review ? ButtonVariant.Primary : ButtonVariant.Ghost; UpdatePagePosition(); ApplyEditModeGating(); }
     /// <summary>Builds the single-row Atlas toolbar (s8.B.b.iii.1). Undo/Redo/Save lead, Insert
     /// and Pen follow at the left, then the shared formatting controls, contextual
     /// authoring for the selected block, and shared-ink tools when present. Properties,
@@ -320,6 +321,7 @@ RefreshCommands(); DocumentChanged?.Invoke(this, EventArgs.Empty); PresentationC
             else SetStatus("Shared drawing is unavailable because a compatible Home drawing engine is not connected.");
         });
         RibbonContent.Add(pen);
+        PenButton = pen;
         HomeModern();
         AddSharedInkControls();
         RefreshCommands();
@@ -502,7 +504,9 @@ RefreshCommands(); DocumentChanged?.Invoke(this, EventArgs.Empty); PresentationC
             row.SetValue(HavenProperties.Padding, HavenThickness.Parse("8px 10px"));
             var card = Btn($"Write.Library.Card.{document.Id:N}", document.Title);
             card.Accessibility.AccessibleName = $"Open {document.Title}, version {document.Version}";
-            card.SetValue(HavenProperties.HorizontalAlignment, HavenHorizontalAlignment.Start);
+            // No Start alignment: the open button stretches across the row's
+            // title cell so the whole row body opens the document, not only
+            // the title text extent.
             card.Invoked += (_, _) => OwnOriginalCallback(() => { DocumentOpenRequested?.Invoke(document.Id); });
             row.Add(card);
             var version = Caption($"v{document.Version}");

@@ -1,3 +1,4 @@
+using Avalonia.Input;
 using Haven.Core;
 
 namespace Haven.Desktop.Views.Pages.Present;
@@ -139,5 +140,21 @@ public sealed partial class PresentPage
         PublishOriginalPresentSource(() => _route.SetPresenterVisible(false));
         PublishOriginalPresentSource(() => _route.SetStatus(_dirty ? "Unsaved changes · autosave is on" : "Presentation editor ready."));
         RenderCurrent();
+        RefreshFreehandMount();
     });
+
+    // s8.B.c.vi: Escape ends the presentation. The presenter canvas raises
+    // PlaybackExitRequested when it holds keyboard focus; when focus is
+    // elsewhere the unhandled Avalonia key bubbles here, so exit works
+    // regardless of which presenter control was last used.
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape && _playback is not null)
+        {
+            OnPresenterExitRequested(this, EventArgs.Empty);
+            e.Handled = true;
+            return;
+        }
+        base.OnKeyDown(e);
+    }
 }

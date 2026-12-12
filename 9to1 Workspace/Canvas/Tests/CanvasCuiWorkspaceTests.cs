@@ -106,15 +106,43 @@ public sealed class CanvasCuiWorkspaceTests
         Assert.False(workspace.TryGetValue("ActorId", out _));
         Assert.True(workspace.TryGetValue("CanOpen", out var open));
         Assert.Equal(true, open);
-        foreach (var binding in new[] { "CanImport", "CanFlush", "CanUndo", "CanRedo", "CanEditInk", "CanPenTool", "CanEraserTool" })
+        foreach (var binding in new[] { "CanImport", "CanFlush", "CanUndo", "CanRedo", "CanEditInk" })
         {
             Assert.True(workspace.TryGetValue(binding, out var allowed));
             Assert.Equal(false, allowed);
+        }
+        // Tool buttons stay pressable with a document open so an unavailable
+        // tool reports its reason (ToolCapabilityStatus) instead of silently
+        // ignoring the press; selection itself remains capability-gated.
+        foreach (var binding in new[] { "CanPenTool", "CanEraserTool", "CanInsertTool" })
+        {
+            Assert.True(workspace.TryGetValue(binding, out var allowed));
+            Assert.Equal(true, allowed);
         }
         var notifications = 0;
         workspace.PropertyChanged += (_, _) => notifications++;
         workspace.RefreshAvailability();
         Assert.Equal(1, notifications);
+    }
+
+    [Fact]
+    public async Task Unavailable_tool_press_reports_its_reason_without_selecting_it()
+    {
+        using var tools = new CanvasToolState(tool => tool == CanvasPrimaryTool.Pen
+            ? new CanvasToolCapability(true, "pen ready")
+            : CanvasToolCapability.Unavailable("Insert is not admitted by the native host (test reason)."), _ => { });
+        using var workspace = new CanvasCuiWorkspace((_, _) => ValueTask.CompletedTask, _ => false, tools);
+        workspace.Refresh(CanvasArtifact.Create("Tool notes"), "Opened");
+        Assert.True(workspace.TryGetValue("CanInsertTool", out var canInsert));
+        Assert.Equal(true, canInsert);
+        await workspace.DispatchAsync("9to1.Canvas.Tool.insert", null);
+        Assert.Equal(CanvasPrimaryTool.Select, tools.Selected);
+        Assert.True(workspace.TryGetValue("ToolCapabilityStatus", out var status));
+        Assert.Equal("Insert is not admitted by the native host (test reason).", status as string);
+        await workspace.DispatchAsync("9to1.Canvas.Tool.pen", null);
+        Assert.Equal(CanvasPrimaryTool.Pen, tools.Selected);
+        Assert.True(workspace.TryGetValue("ToolCapabilityStatus", out status));
+        Assert.Equal("pen ready", status as string);
     }
 
     [Fact]
