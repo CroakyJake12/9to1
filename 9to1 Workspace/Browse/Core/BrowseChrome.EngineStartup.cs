@@ -49,6 +49,19 @@ public sealed partial class BrowseChrome
         }
     }
 
+    // ReplaceAppContentAsync also retains the factory task via RetainAppSource;
+    // a settled drained startup must leave that list too, or close would
+    // re-fault on a failure the factory already drained cleanly.
+    private bool TrySettleDrainedChromiumStartup(EngineStartupAttempt startup, ChromiumPreHandshakeUnavailable failure)
+    {
+        if (!TrySettleRestoredChromiumStartup(startup, failure)) return false;
+        lock (_nativeSourceGate)
+        {
+            if (startup.Factory is { } source) _originalNativeSources.Remove(source);
+        }
+        return true;
+    }
+
     private bool TrySettleRestoredChromiumStartup(EngineStartupAttempt startup, ChromiumPreHandshakeUnavailable failure)
     {
         lock (_nativeSourceGate)

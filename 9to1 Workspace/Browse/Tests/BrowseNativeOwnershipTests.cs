@@ -45,11 +45,60 @@ public sealed partial class BrowseNativeOwnershipTests
         Assert.Equal(previous.Address, result.SelectedTab.Address);
         Assert.Equal(BrowseEngineKind.Gecko, result.SelectedTab.Engine);
         Assert.Equal(BrowseEngineState.Unsupported, result.SelectedTab.EngineState);
+        Assert.Equal("Chromium could not start. This tab kept its previous engine and address.", result.SelectedTab.Status);
         var source = Assert.Single(chrome.DrainedEngineStartupFailures);
         Assert.Same(failure, Assert.Single(source.Exception!.InnerExceptions));
         Assert.DoesNotContain(source, chrome.OriginalContentTransitions);
         Assert.False((await new BrowseEnginePreferencesStore(paths).LoadAsync(CancellationToken.None))
             .TabOverrides?.ContainsKey(previous.Id) ?? false);
+    }
+
+    [Fact]
+    public async Task Drained_chromium_start_from_native_page_retains_url_and_retry_succeeds()
+    {
+        // V8 s3.B.a.iii.6/.8: failed activation retains the requested URL with a
+        // concise reason and a retry route, like an absent engine — it must not
+        // discard the address behind a generic action failure.
+        var paths = new PreservedPaths(); var factory = new ChromiumFixtureFactory();
+        await using var chrome = await BrowseChrome.CreateAsync(paths, factory);
+        await chrome.SetSelectedTabEngineAsync(BrowseEngineKind.Chromium);
+        await chrome.NavigateAsync("browse://bookmarks");
+        var tabId = chrome.State.SelectedTabId;
+        var failure = new ChromiumPreHandshakeUnavailable(new InvalidOperationException("No local endpoint."));
+        factory.StartupFailure = _ => failure;
+        var result = await chrome.NavigateAsync("https://destination.example/");
+        Assert.Equal(tabId, result.SelectedTab.Id);
+        Assert.Equal(BrowseEngineKind.Chromium, result.SelectedTab.Engine);
+        Assert.Equal(BrowseEngineState.Unsupported, result.SelectedTab.EngineState);
+        Assert.Equal(new Uri("https://destination.example/"), result.SelectedTab.Address.WebUri);
+        Assert.Equal("Fixture has no Chromium", result.SelectedTab.Status);
+        Assert.Same(failure, Assert.Single(Assert.Single(chrome.DrainedEngineStartupFailures).Exception!.InnerExceptions));
+        factory.StartupFailure = null;
+        var retried = await chrome.NavigateAsync("https://destination.example/");
+        Assert.Equal(tabId, retried.SelectedTab.Id);
+        Assert.Equal(BrowseEngineState.Ready, retried.SelectedTab.EngineState);
+        Assert.Same(factory.Hosts.Last(), chrome.ObserveOriginalEngine(tabId));
+    }
+
+    [Fact]
+    public async Task Drained_chromium_start_in_new_tab_retains_tab_and_url_for_retry()
+    {
+        var paths = new PreservedPaths(); var factory = new ChromiumFixtureFactory();
+        await using var chrome = await BrowseChrome.CreateAsync(paths, factory);
+        await chrome.SetDefaultEngineAsync(BrowseEngineKind.Chromium);
+        var failure = new ChromiumPreHandshakeUnavailable(new InvalidOperationException("No local endpoint."));
+        factory.StartupFailure = _ => failure;
+        var result = await chrome.OpenContentAsync(AppContentAddress.Parse("https://newtab.example/"), openInNewTab: true);
+        Assert.Equal(2, result.Tabs.Count);
+        Assert.Equal(BrowseEngineKind.Chromium, result.SelectedTab.Engine);
+        Assert.Equal(BrowseEngineState.Unsupported, result.SelectedTab.EngineState);
+        Assert.Equal(new Uri("https://newtab.example/"), result.SelectedTab.Address.WebUri);
+        Assert.Equal("Fixture has no Chromium", result.SelectedTab.Status);
+        Assert.Same(failure, Assert.Single(Assert.Single(chrome.DrainedEngineStartupFailures).Exception!.InnerExceptions));
+        factory.StartupFailure = null;
+        var retried = await chrome.NavigateAsync("https://newtab.example/");
+        Assert.Equal(BrowseEngineState.Ready, retried.SelectedTab.EngineState);
+        Assert.Same(factory.Hosts.Last(), chrome.ObserveOriginalEngine(retried.SelectedTab.Id));
     }
 
     [Fact]

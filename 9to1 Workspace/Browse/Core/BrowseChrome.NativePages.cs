@@ -44,30 +44,4 @@ public sealed partial class BrowseChrome
         tab.FindQuery = string.Empty; tab.ZoomPercent = 100; tab.HasOriginalCommittedPage = false;
         tab.Status = tab.Title + " · native Browse page";
     }
-
-    private async Task LeaveNativePageAsync(TabRuntime tab, Uri address, BrowseEngineKind engine, CancellationToken token)
-    {
-        // Acquire the replacement before retiring the live app. A refused engine
-        // factory leaves the original native view and pending work usable.
-        IBrowseEngineTab? replacement = null;
-        if (IsEngineAvailable(engine))
-        {
-            replacement = await CreateEngineHostAsync(tab, address, engine, token).ConfigureAwait(false);
-            tab.PendingHosts.Add(replacement);
-        }
-        try
-        {
-            await ReleaseContentAsync(tab, preservePendingHosts: true).ConfigureAwait(false);
-            tab.NativePage = BrowserNativePage.None; tab.Address = AppContentAddress.Parse(address.AbsoluteUri);
-            tab.Title = address.Host; tab.IconKey = "web"; tab.Engine = engine;
-            if (replacement is not null)
-            { AttachAcquiredHost(tab, replacement); tab.PendingHosts.Remove(replacement); }
-            else { tab.EngineState = BrowseEngineState.Unsupported; tab.Status = EngineUnavailableReason(engine); }
-        }
-        catch
-        {
-            if (tab.Host is not null) { tab.EngineState = BrowseEngineState.Crashed; tab.Status = "The tab engine could not finish starting."; }
-            throw;
-        }
-    }
 }

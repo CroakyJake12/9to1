@@ -8,7 +8,7 @@ Haven composes Browse’s native workspace as its application shell. Browse owns
   `BrowseChrome` state, engine selection and preference persistence once.
 - `NativeUI/UI/BrowseWorkspace.cui` is the maintained native CUI surface. It consumes
   canonical tabs, bookmarks, history, permissions, download records and original
-  engine views. The legacy `BrowseCuiScene` is not the current native entrypoint.
+  engine views.
 - `NativeWindows/WindowsChromiumEngineFactory.cs` provides a real Windows
   WebView2/Chromium adapter, including native navigation, download approval,
   permission, crash and retirement callbacks. Native execution is a separate gate.
@@ -16,6 +16,11 @@ Haven composes Browse’s native workspace as its application shell. Browse owns
   over destination-site rules, which take precedence over the default. Address,
   bookmark and history navigation resolve the destination before creating its
   renderer. Unavailable selected engines retain the destination and identity.
+  A drained Chromium pre-handshake failure (capability verified, renderer
+  could not start) takes the same retained-destination Unsupported transition
+  with the factory's concise reason, and resubmitting the retained address
+  retries engine attach (V8 s3.B.a.iii.6/.8); undrained generic failures keep
+  the preserve-previous-content-and-throw path.
 - “Use site or default engine” clears an explicit tab choice. Resetting a site
   preference preserves a genuine explicit tab choice. Standard engine preferences
   persist; private tab choices do not enter the standard preferences file.

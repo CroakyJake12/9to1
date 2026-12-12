@@ -645,10 +645,27 @@ public sealed partial class BrowseChrome
                 var choice = _enginePolicy.Resolve(address.WebUri!, tab.Id);
                 if (IsEngineAvailable(choice))
                 {
-                    var actual = CreateEngineHostAsync(tab, address.WebUri!, choice, token);
+                    var startup = choice == BrowseEngineKind.Chromium ? new EngineStartupAttempt() : null;
+                    var actual = CreateEngineHostAsync(tab, address.WebUri!, choice, token, startup);
                     RetainAppSource(actual);
-                    engine = await actual.ConfigureAwait(false);
-                    tab.PendingHosts.Add(engine); // Retain before any validation/getter can fail.
+                    try
+                    {
+                        engine = await actual.ConfigureAwait(false);
+                        tab.PendingHosts.Add(engine); // Retain before any validation/getter can fail.
+                    }
+                    catch (ChromiumPreHandshakeUnavailable drained)
+                    {
+                        if (startup is null || !TrySettleDrainedChromiumStartup(startup, drained)) throw;
+                        // RetainAppSource retained this async wrapper, distinct from
+                        // the settled inner factory task; withdraw it so close does
+                        // not re-fault on the drained startup (see EngineStartup).
+                        lock (_nativeSourceGate) _originalNativeSources.Remove(actual);
+                        // V8 s3.B.a.iii.6/.8: a drained start failure proved cleanup,
+                        // so it takes the same retained-destination Unsupported
+                        // transition as an absent engine below (the app owner has
+                        // already consented via reversible close preparation).
+                        // Generic factory failures keep the preserve-and-throw path.
+                    }
                 }
                 DemandContentAdmission(token);
                 BeginContentClose(attempt); // Revalidates exact owner/route/generation after acquisition.
