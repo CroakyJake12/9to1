@@ -54,6 +54,13 @@ internal sealed class ChatSpaceComposerSource : IChatComposerSource
     public ChatActionMode ActionMode => Snapshot.ThreadSettings?.ActionMode ?? ChatActionMode.AllowBasicActions;
     public GenerativeUiResponseMode ResponseMode => Snapshot.ThreadSettings?.ResponseMode ?? GenerativeUiResponseMode.Auto;
     public bool CanSend => !Snapshot.IsLoading && !Snapshot.IsSafetyLocked && Snapshot.Composer.CanSend;
+
+    // Enter must reach the controller even when CanSend is false solely because no model is
+    // selected: the controller owns the specific, draft-retaining explanation ("Choose an
+    // available model before sending."). Gating Enter on CanSend here made the shared view
+    // throw instead, and the CUI loader masks that message behind a generic failure line.
+    public bool CanSubmit => !Snapshot.IsLoading && !Snapshot.IsSafetyLocked
+        && HasPendingMessage && (!IsSending || ((IChatComposerSource)this).CanQueue);
     public bool IsEditing => Snapshot.Composer.IsEditing;
 
     public IReadOnlyList<ChatComposerChip> Chips =>

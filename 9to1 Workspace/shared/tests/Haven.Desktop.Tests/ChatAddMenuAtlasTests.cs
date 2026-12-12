@@ -446,6 +446,25 @@ public sealed partial class ChatAddMenuAtlasTests
         catch (Exception error) { rig.PrimaryFailure = error; throw; }
     }
 
+    [Fact]
+    public void Chat_space_enter_submit_reaches_the_controller_when_no_model_is_selected()
+    {
+        // With a draft but no selected model, the send button stays unavailable (CanSend),
+        // yet Enter must still submit so the controller can publish its specific
+        // draft-retaining explanation instead of the shared view's generic failure.
+        var state = HavenOS.Apps.Spaces.Chat.ChatSpaceViewState.Empty;
+        state = state with { Composer = state.Composer with { Draft = "Hello QA first send test" } };
+        var source = new ChatSpaceComposerSource(() => state,
+            (command, parameter, token) => ValueTask.CompletedTask);
+        Assert.False(source.CanSend);
+        Assert.True(source.CanSubmit);
+
+        var emptyState = state with { Composer = state.Composer with { Draft = string.Empty } };
+        var emptySource = new ChatSpaceComposerSource(() => emptyState,
+            (command, parameter, token) => ValueTask.CompletedTask);
+        Assert.False(emptySource.CanSubmit);
+    }
+
     [AvaloniaFact]
     public async Task Both_actual_formatting_sources_preserve_a_collapsed_caret_and_never_rewrite_an_unmounted_draft()
     {

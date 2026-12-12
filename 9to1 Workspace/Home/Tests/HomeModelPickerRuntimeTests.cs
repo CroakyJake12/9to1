@@ -111,6 +111,22 @@ public sealed partial class HomeModelPickerCuiControllerTests
     }
 
     [Fact]
+    public async Task Empty_catalogue_states_the_empty_role_once_not_in_both_message_slots()
+    {
+        var provider = new StubProvider(new(4, "User", "chat", [Route("chat.active")]));
+        var surface = new HomeModelPickerCuiSurface(new CuiRichParser().Parse("<Cui><Page/></Cui>"));
+        var controller = new HomeModelPickerCuiController(
+            new HomeModelPickerRouteEditor(provider), surface, runtimeSource: new HeldRuntime());
+        await controller.OpenAsync("User", "chat");
+
+        Assert.Empty(Value<HomeModelPickerCatalogueRow[]>(controller.Surface, "CompactCatalogue"));
+        Assert.True(Value<bool>(controller.Surface, "HasCompactCatalogueMessage"));
+        Assert.Equal("No models are available for this role.",
+            Value<string>(controller.Surface, "CompactCatalogueMessage"));
+        Assert.False(Value<bool>(controller.Surface, "CompactModelsEmpty"));
+    }
+
+    [Fact]
     public async Task Reopening_a_pending_load_follows_status_without_preparing_again()
     {
         var runtime = new HeldRuntime

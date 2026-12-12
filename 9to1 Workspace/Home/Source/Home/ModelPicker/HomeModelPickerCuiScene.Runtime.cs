@@ -200,9 +200,13 @@ public sealed partial class HomeModelPickerCuiSurface
             case "CompactReasoningOrdinal":
                 value = RequestedReasoningForCurrentRole(); return true;
             case "CompactModelsEmpty":
-                value = _catalogueObserved && CompactCatalogueRows().Length == 0; return true;
+                // The unfiltered empty state is already stated once above the search box
+                // (CompactCatalogueMessage); only a search with no matches needs this
+                // second message below the list. Showing both duplicated the same line.
+                value = _catalogueObserved && CompactCatalogueRows().Length == 0
+                        && !string.IsNullOrWhiteSpace(_modelQuery); return true;
             case "CompactModelsEmptyMessage":
-                value = string.IsNullOrWhiteSpace(_modelQuery) ? CompactCatalogueMessage : "No matching models."; return true;
+                value = "No matching models."; return true;
             case "CompactModelPreparing": value = _preparationWaiting; return true;
             case "CompactCanStopWaiting": value = _canStopPreparationWait; return true;
             case "CompactRuntimeBusy": value = _preparationWaiting || CurrentRuntime?.IsBusy == true; return true;
