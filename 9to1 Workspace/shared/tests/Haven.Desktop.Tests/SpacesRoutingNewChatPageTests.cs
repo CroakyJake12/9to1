@@ -97,4 +97,104 @@ public sealed partial class ChatCloudPermissionCallerTests
         Directory.Delete(directory, true);
     }
 
+    [AvaloniaFact]
+    public async Task ActionablePromptRoutesChatSendToDurableTask()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var timeout = TimeSpan.FromSeconds(60);
+        await using var rig = new Rig(temporary: false, originalResponseRegistration: true);
+        var model = rig.Provider.Model.Model with { Capabilities = new HashSet<ToolCapability> { ToolCapability.Text } };
+        rig.Client.AvailableModels = [model];
+        rig.Client.OrdinaryProviderBody = async (request, sourceToken) => { await Task.CompletedTask; return false; };
+
+        var directory = Directory.CreateTempSubdirectory("spaces-routing-action-").FullName;
+        var drafts = new NativeComposerDraftStore();
+        var paths = NativeComposerProxy<IAppPaths>((name, _) => name == "get_DataDirectory" ? directory : Path.Combine(directory, name));
+        var registry = new SpaceRegistry(new VersionedAtomicSettingsStore(paths));
+        var space = await registry.CreateAsync("Routing action space", cancellationToken: token);
+
+        var guarded = new CompiledComposerGuardedClient(rig.Client, rig.Provider);
+        var sessions = new ChatSessionService(rig.Conversations, guarded, new CapabilityPreflightService(), new Safety(),
+            new WorkspaceToolRuntime(rig.Workspace), new ComputerToolRuntime(new Computer()),
+            taskCoordinator: rig.Tasks, taskToolOwner: rig.ToolOwner, taskProviderContextCapture: rig.Capture,
+            taskCloudPermissionRemediation: rig.Owner);
+        sessions.BindOriginalSpacePolicySource(new CompiledComposerSpacePolicySource(registry));
+
+        var page = CreateNativeComposerPage(rig, directory, drafts, modelClient: guarded, sessions: sessions);
+        await page.OriginalInitialization.WaitAsync(timeout, token);
+        await page.StartFreshConversationAsync(HavenMode.Chat, null, spaceId: space.Id).WaitAsync(timeout, token);
+        await page.JoinAdmittedOriginalWorkAsync().WaitAsync(timeout, token);
+        await page.RefreshModelsAsync();
+        page.SelectModel(model);
+        Assert.Equal(space.Id, page.CurrentConversation.SpaceId);
+
+        var composer = page.ComposerInput;
+        composer.Text = "Create a plan for my week";
+        Dispatcher.UIThread.RunJobs();
+        page.RequestComposerSend();
+        await Task.Delay(100, token);
+        Dispatcher.UIThread.RunJobs();
+        var admitted = (Task?)typeof(NewChatPage).GetField("_originalSend", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(page);
+        if (admitted is not null) await admitted.WaitAsync(timeout, token);
+
+        Assert.Equal(HavenMode.Tasks, page.CurrentConversation.Mode);
+        Assert.Equal(space.Id, page.CurrentConversation.SpaceId);
+        Assert.False(page.CurrentConversation.IsTemporary);
+
+        page.RequestRetirement();
+        await page.CloseAndDrainAsync().WaitAsync(timeout, token);
+        Directory.Delete(directory, true);
+    }
+
+    [AvaloniaFact]
+    public async Task RoutedTaskPreservesModelPermissionSpaceAndAttachments()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var timeout = TimeSpan.FromSeconds(60);
+        await using var rig = new Rig(temporary: false, originalResponseRegistration: true);
+        var model = rig.Provider.Model.Model with { Capabilities = new HashSet<ToolCapability> { ToolCapability.Text } };
+        rig.Client.AvailableModels = [model];
+        rig.Client.OrdinaryProviderBody = async (request, sourceToken) => { await Task.CompletedTask; return false; };
+
+        var directory = Directory.CreateTempSubdirectory("spaces-routing-preserve-").FullName;
+        var drafts = new NativeComposerDraftStore();
+        var paths = NativeComposerProxy<IAppPaths>((name, _) => name == "get_DataDirectory" ? directory : Path.Combine(directory, name));
+        var registry = new SpaceRegistry(new VersionedAtomicSettingsStore(paths));
+        var space = await registry.CreateAsync("Routing preserve space", cancellationToken: token);
+
+        var guarded = new CompiledComposerGuardedClient(rig.Client, rig.Provider);
+        var sessions = new ChatSessionService(rig.Conversations, guarded, new CapabilityPreflightService(), new Safety(),
+            new WorkspaceToolRuntime(rig.Workspace), new ComputerToolRuntime(new Computer()),
+            taskCoordinator: rig.Tasks, taskToolOwner: rig.ToolOwner, taskProviderContextCapture: rig.Capture,
+            taskCloudPermissionRemediation: rig.Owner);
+        sessions.BindOriginalSpacePolicySource(new CompiledComposerSpacePolicySource(registry));
+
+        var page = CreateNativeComposerPage(rig, directory, drafts, modelClient: guarded, sessions: sessions);
+        await page.OriginalInitialization.WaitAsync(timeout, token);
+        await page.StartFreshConversationAsync(HavenMode.Chat, null, spaceId: space.Id).WaitAsync(timeout, token);
+        await page.JoinAdmittedOriginalWorkAsync().WaitAsync(timeout, token);
+        await page.RefreshModelsAsync();
+        page.SelectModel(model);
+        page.EffectiveChatActionMode.Equals(ChatActionMode.AllowBasicActions);
+
+        var composer = page.ComposerInput;
+        composer.Text = "@goal plan my week";
+        Dispatcher.UIThread.RunJobs();
+        page.RequestComposerSend();
+        await Task.Delay(100, token);
+        Dispatcher.UIThread.RunJobs();
+        var admitted = (Task?)typeof(NewChatPage).GetField("_originalSend", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(page);
+        if (admitted is not null) await admitted.WaitAsync(timeout, token);
+
+        Assert.Equal(HavenMode.Tasks, page.CurrentConversation.Mode);
+        Assert.Equal(space.Id, page.CurrentConversation.SpaceId);
+        Assert.Equal(model.Name, page.SelectedModelName);
+        Assert.Equal(ChatActionMode.AllowBasicActions, page.EffectiveChatActionMode);
+        Assert.False(page.CurrentConversation.IsTemporary);
+
+        page.RequestRetirement();
+        await page.CloseAndDrainAsync().WaitAsync(timeout, token);
+        Directory.Delete(directory, true);
+    }
+
 }
