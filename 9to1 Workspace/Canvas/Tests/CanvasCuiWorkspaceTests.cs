@@ -106,15 +106,16 @@ public sealed class CanvasCuiWorkspaceTests
         Assert.False(workspace.TryGetValue("ActorId", out _));
         Assert.True(workspace.TryGetValue("CanOpen", out var open));
         Assert.Equal(true, open);
-        foreach (var binding in new[] { "CanImport", "CanFlush", "CanUndo", "CanRedo", "CanEditInk" })
+        foreach (var binding in new[] { "CanUndo", "CanRedo", "CanEditInk" })
         {
             Assert.True(workspace.TryGetValue(binding, out var allowed));
             Assert.Equal(false, allowed);
         }
-        // Tool buttons stay pressable with a document open so an unavailable
-        // tool reports its reason (ToolCapabilityStatus) instead of silently
-        // ignoring the press; selection itself remains capability-gated.
-        foreach (var binding in new[] { "CanPenTool", "CanEraserTool", "CanInsertTool" })
+        // Tool and Open/Import/Save buttons stay pressable with a document
+        // open so an unavailable action reports its reason
+        // (ToolCapabilityStatus) instead of silently ignoring the press;
+        // execution itself remains capability-gated below.
+        foreach (var binding in new[] { "CanPenTool", "CanEraserTool", "CanInsertTool", "CanImport", "CanFlush" })
         {
             Assert.True(workspace.TryGetValue(binding, out var allowed));
             Assert.Equal(true, allowed);
@@ -143,6 +144,27 @@ public sealed class CanvasCuiWorkspaceTests
         Assert.Equal(CanvasPrimaryTool.Pen, tools.Selected);
         Assert.True(workspace.TryGetValue("ToolCapabilityStatus", out status));
         Assert.Equal("pen ready", status as string);
+    }
+
+    [Fact]
+    public async Task Unavailable_open_import_save_presses_report_where_the_action_lives()
+    {
+        var dispatched = 0;
+        using var workspace = new CanvasCuiWorkspace((_, _) => { dispatched++; return ValueTask.CompletedTask; }, _ => false);
+        workspace.Refresh(CanvasArtifact.Create("Command notes"), "Opened");
+        foreach (var (action, reason) in new[]
+        {
+            ("9to1.Canvas.Artifact.Open", "Open another Canvas from All canvases"),
+            ("9to1.Canvas.Import", "Import a Rnote or Xournal++ drawing from the Canvas home"),
+            ("9to1.Canvas.Artifact.Save", "no separate Save step"),
+        })
+        {
+            await workspace.DispatchAsync(action, null);
+            Assert.True(workspace.TryGetValue("ToolCapabilityStatus", out var status));
+            Assert.Contains(reason, status as string, StringComparison.Ordinal);
+        }
+        Assert.Equal(0, dispatched);
+        Assert.Throws<NotSupportedException>(() => workspace.DispatchAsync("9to1.Canvas.History.Undo", null));
     }
 
     [Fact]
