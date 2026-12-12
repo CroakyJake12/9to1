@@ -146,11 +146,16 @@ public sealed partial class FilesNativeBrowserService
             "SetTimelineDateSource" => $"Set date source: {Name}",
             "SetTimelineAssignedDate" => $"Assign date {Name}",
             "AddCatalogueField" => $"Add field: {Name}",
+            "SetCatalogueLocalValue" => $"Set local value {Name}",
             "SetSheetOpeningPolicy" => $"Set opening policy: {Name}",
+            "RemoveSheetAppearance" => $"Remove appearance: {Name}",
             "ReorderStashItem" => $"Reorder entry {Name}",
             "RenameOrganisationSection" => $"Rename section to: {Name}",
             "AddMatrixColumn" => $"Add column: {Name}",
             "AssignMatrixColumn" => $"Assign column {Name}",
+            "RemoveMatrixColumn" => $"Remove column: {Name}",
+            "RemoveOrganisationSection" => $"Remove section: {Name}",
+            "SortOrganisationSectionItems" => $"Sort section by: {Name}",
             "PinSmartItem" => $"Pin item: {Name}",
             "UnpinSmartItem" => $"Unpin item: {Name}",
             "Delete" => $"Move to Trash: {Name}. Contents remain recoverable.",
@@ -192,7 +197,7 @@ public sealed partial class FilesNativeBrowserService
         await start.ConfigureAwait(false);
         ArgumentNullException.ThrowIfNull(lifetime);
         var broker = _mutationBroker ?? throw new NotSupportedException("Home-reviewed Files editing is not configured.");
-        if (operation is not ("CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" or "Delete" or "Restore" or "Copy" or "Purge" or "AddOrganisationSection" or "MoveOrganisationItem" or "AddSmartRule" or "RemoveSmartRule" or "SetSmartMode" or "SetTimelineDateSource" or "SetTimelineAssignedDate" or "AddCatalogueField" or "SetSheetOpeningPolicy" or "ReorderStashItem" or "RenameOrganisationSection" or "AddMatrixColumn" or "AssignMatrixColumn" or "PinSmartItem" or "UnpinSmartItem") || string.IsNullOrWhiteSpace(name)
+        if (operation is not ("CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" or "Delete" or "Restore" or "Copy" or "Purge" or "AddOrganisationSection" or "MoveOrganisationItem" or "AddSmartRule" or "RemoveSmartRule" or "SetSmartMode" or "SetTimelineDateSource" or "SetTimelineAssignedDate" or "AddCatalogueField" or "SetCatalogueLocalValue" or "SetSheetOpeningPolicy" or "RemoveSheetAppearance" or "ReorderStashItem" or "RenameOrganisationSection" or "AddMatrixColumn" or "AssignMatrixColumn" or "RemoveMatrixColumn" or "RemoveOrganisationSection" or "SortOrganisationSectionItems" or "PinSmartItem" or "UnpinSmartItem") || string.IsNullOrWhiteSpace(name)
             || operation is "CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" && (name.Length > 255 || name is "." or ".."
                 || name.Any(character => char.IsControl(character) || "/\\<>:\"|?*".Contains(character)))
             || string.IsNullOrWhiteSpace(sessionId) || sessionId.Length > 256)
@@ -213,11 +218,16 @@ public sealed partial class FilesNativeBrowserService
             throw new ArgumentException("Choose a supported Timeline date source.");
         if (operation == "AddCatalogueField" && !TryParseCatalogueField(name, out _, out _, out _, out var fieldError))
             throw new ArgumentException(fieldError);
+        if (operation == "SetCatalogueLocalValue" && !TryParseCatalogueLocalValueName(name, out _, out _, out var localValueError))
+            throw new ArgumentException(localValueError);
         if (operation == "SetSheetOpeningPolicy" && !SheetOpeningPolicies.Contains(name.Trim(), StringComparer.OrdinalIgnoreCase))
             throw new ArgumentException("Choose the Pop-up or Owning app opening policy.");
-        if (operation == "AddMatrixColumn" && (name.Trim().Length is 0 or > 40
+        if (operation is "AddMatrixColumn" or "RemoveMatrixColumn" && (name.Trim().Length is 0 or > 40
                 || name.Any(character => char.IsControl(character) || ",;=".Contains(character))))
             throw new ArgumentException("Choose a single bounded column name without separators.");
+        if (operation == "SortOrganisationSectionItems" && !name.Trim().Equals("Name", StringComparison.OrdinalIgnoreCase)
+                && !name.Trim().Equals("Modified", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Choose the Name or Modified sort mode.");
         if (operation == "ReorderStashItem" && !name.Trim().Equals("up", StringComparison.OrdinalIgnoreCase)
                 && !name.Trim().Equals("down", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Choose the up or down reorder direction.");
@@ -232,6 +242,8 @@ public sealed partial class FilesNativeBrowserService
         var workspace = original.Workspace;
         HostedItemMetadata scopeItem;
         string? renameFromSection = null;
+        string? removeReassignTo = null;
+        var removeMatrixUnassignedCount = 0;
         var parents = new List<FilesItemRevisionPrecondition>();
         if (operation == "AddMatrixColumn")
         {
@@ -268,6 +280,73 @@ public sealed partial class FilesNativeBrowserService
                 throw new InvalidOperationException("The original Matrix organisation folder is unavailable.");
             scopeItem = row;
             parents.Add(new(assignColumnParent.Value.Id, assignColumnParent.Value.CurrentRevisionId));
+        }
+        else if (operation == "RemoveMatrixColumn")
+        {
+            // Reviewed mutation (Spec s6.B.a.iv.11): deleting a column axis
+            // is reviewed with its reassignment effect named - items assigned
+            // to the removed column become unassigned; appearances and rows
+            // are preserved. The last remaining column cannot be removed.
+            if (row is not null || page.ParentID is not { } removeColumnParentId || page.Organisation is not { } removeColumnOrganisation
+                || removeColumnOrganisation.Type != FilesOrganisation.MatrixType
+                || removeColumnOrganisation.FolderId != removeColumnParentId.ToString("D"))
+                throw new InvalidOperationException("Open a Matrix organisation folder before removing a column.");
+            var removeColumns = MatrixColumns(removeColumnOrganisation);
+            if (removeColumns.Length < 2)
+                throw new InvalidOperationException("The last remaining column of this Matrix cannot be removed.");
+            if (!removeColumns.Any(column => column.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException($"‘{name.Trim()}’ is not a column of this Matrix. Type an existing column name.");
+            removeMatrixUnassignedCount = MatrixCellColumns(removeColumnOrganisation).Values
+                .Count(column => column.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase));
+            var removeColumnParent = await workspace.Provider.GetForOriginalStoreAsync(page.StoreID, new(removeColumnParentId), token).ConfigureAwait(false);
+            scopeItem = removeColumnParent.IsSuccess && removeColumnParent.Value is { Kind: HostedItemKind.Folder, CurrentRevisionId: not null }
+                ? removeColumnParent.Value : throw new InvalidOperationException("The original Matrix organisation folder is unavailable.");
+            parents.Add(new(scopeItem.Id, scopeItem.CurrentRevisionId));
+        }
+        else if (operation == "SortOrganisationSectionItems")
+        {
+            // Reviewed mutation (Spec s6.B.a.iv.2): sorts the items of the
+            // selected item's Project section by Name or by Modified
+            // (newest first), materializing explicit entry orders.
+            if (row is null || !page.Items.Any(item => ReferenceEquals(item, row)) || row.CurrentRevisionId is null
+                || page.ParentID is not { } sortParentId || page.Organisation is not { } sortOrganisation
+                || sortOrganisation.Type != FilesOrganisation.ProjectType
+                || sortOrganisation.FolderId != sortParentId.ToString("D"))
+                throw new InvalidOperationException("Select an item in a Project section before sorting it.");
+            renameFromSection = page.ItemSections is not null
+                && page.ItemSections.TryGetValue(row.Id.Value.ToString("D"), out var placedSort)
+                ? placedSort : sortOrganisation.SectionNameForItem(row.Id.Value.ToString("D"));
+            var sortParent = await workspace.Provider.GetForOriginalStoreAsync(page.StoreID, new(sortParentId), token).ConfigureAwait(false);
+            if (!sortParent.IsSuccess || sortParent.Value is not { Kind: HostedItemKind.Folder, CurrentRevisionId: not null })
+                throw new InvalidOperationException("The original organisation folder is unavailable.");
+            scopeItem = row;
+            parents.Add(new(sortParent.Value.Id, sortParent.Value.CurrentRevisionId));
+        }
+        else if (operation == "RemoveOrganisationSection")
+        {
+            // Reviewed mutation (Spec s6.B.a.iv.2/.iv.11): removes the section
+            // holding the selected item in a Project or Matrix organisation,
+            // reassigning its entries to the first remaining section. The
+            // last remaining section cannot be removed.
+            if (row is null || !page.Items.Any(item => ReferenceEquals(item, row)) || row.CurrentRevisionId is null
+                || page.ParentID is not { } removeParentId || page.Organisation is not { } removeOrganisation
+                || (removeOrganisation.Type != FilesOrganisation.ProjectType
+                    && removeOrganisation.Type != FilesOrganisation.MatrixType)
+                || removeOrganisation.FolderId != removeParentId.ToString("D"))
+                throw new InvalidOperationException("Select an item in a Project or Matrix organisation before removing its section.");
+            if (removeOrganisation.Sections.Count < 2)
+                throw new InvalidOperationException("This organisation has only one section; it cannot be removed.");
+            renameFromSection = page.ItemSections is not null
+                && page.ItemSections.TryGetValue(row.Id.Value.ToString("D"), out var placedRemove)
+                ? placedRemove : removeOrganisation.SectionNameForItem(row.Id.Value.ToString("D"));
+            removeReassignTo = removeOrganisation.Sections
+                .Where(section => !section.Name.Equals(renameFromSection, StringComparison.OrdinalIgnoreCase))
+                .OrderBy(section => section.Order).First().Name;
+            var removeParent = await workspace.Provider.GetForOriginalStoreAsync(page.StoreID, new(removeParentId), token).ConfigureAwait(false);
+            if (!removeParent.IsSuccess || removeParent.Value is not { Kind: HostedItemKind.Folder, CurrentRevisionId: not null })
+                throw new InvalidOperationException("The original organisation folder is unavailable.");
+            scopeItem = row;
+            parents.Add(new(removeParent.Value.Id, removeParent.Value.CurrentRevisionId));
         }
         else if (operation == "RenameOrganisationSection")
         {
@@ -354,6 +433,33 @@ public sealed partial class FilesNativeBrowserService
             scopeItem = fieldParent.IsSuccess && fieldParent.Value is { Kind: HostedItemKind.Folder, CurrentRevisionId: not null }
                 ? fieldParent.Value : throw new InvalidOperationException("The original Catalogue organisation folder is unavailable.");
             parents.Add(new(scopeItem.Id, scopeItem.CurrentRevisionId));
+        }
+        else if (operation == "SetCatalogueLocalValue")
+        {
+            // Reviewed mutation (Spec s6.B.a.iv.8): editing a local field
+            // value (rating/note) affects only this catalogue's entry; the
+            // original item and other catalogues using it are untouched.
+            // The name-box text is Field=value for a plain (unmapped) field.
+            if (row is null || !page.Items.Any(item => ReferenceEquals(item, row)) || row.CurrentRevisionId is null
+                || page.ParentID is not { } localParentId || page.Organisation is not { } localOrganisation
+                || localOrganisation.Type != FilesOrganisation.CatalogueType
+                || localOrganisation.FolderId != localParentId.ToString("D"))
+                throw new InvalidOperationException("Select an entry in this catalogue before setting a local value.");
+            if (!TryParseCatalogueLocalValueName(name, out var localField, out _, out var localError)
+                || !CataloguePlainFieldDisplays(localOrganisation).Any(display =>
+                    display.Equals(localField, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException(localError.Length > 0 ? localError
+                    : $"‘{localField}’ is not a plain local field of this catalogue. Add it as a plain field first.");
+            var canonicalLocalField = CataloguePlainFieldDisplays(localOrganisation)
+                .First(display => display.Equals(localField, StringComparison.OrdinalIgnoreCase));
+            if (canonicalLocalField.Equals("Rating", StringComparison.OrdinalIgnoreCase)
+                && (!int.TryParse(name[(name.IndexOf('=') + 1)..].Trim(), out var rating) || rating is < 1 or > 5))
+                throw new InvalidOperationException("Enter a rating from 1 to 5 as Rating=<1-5>.");
+            var localParent = await workspace.Provider.GetForOriginalStoreAsync(page.StoreID, new(localParentId), token).ConfigureAwait(false);
+            if (!localParent.IsSuccess || localParent.Value is not { Kind: HostedItemKind.Folder, CurrentRevisionId: not null })
+                throw new InvalidOperationException("The original catalogue organisation folder is unavailable.");
+            scopeItem = row;
+            parents.Add(new(localParent.Value.Id, localParent.Value.CurrentRevisionId));
         }
         else if (operation == "SetTimelineDateSource")
         {
@@ -460,6 +566,25 @@ public sealed partial class FilesNativeBrowserService
                 throw new InvalidOperationException("The original Smart organisation folder is unavailable.");
             scopeItem = row;
             parents.Add(new(pinParent.Value.Id, pinParent.Value.CurrentRevisionId));
+        }
+        else if (operation == "RemoveSheetAppearance")
+        {
+            // Reviewed mutation (Spec s6.B.a.v.4/iii.2): removing a Sheet
+            // appearance deletes only that placement (recorded in the Sheet
+            // settings); the original item and Contents membership are
+            // untouched - a distinct operation from deleting the source.
+            if (row is null || !page.Items.Any(item => ReferenceEquals(item, row)) || row.CurrentRevisionId is null
+                || page.ParentID is not { } sheetParentId || page.Organisation is not { } sheetOrganisation
+                || sheetOrganisation.Type != FilesOrganisation.SheetType
+                || sheetOrganisation.FolderId != sheetParentId.ToString("D") || name != row.Name)
+                throw new InvalidOperationException("Select an appearance in this Sheet before removing it.");
+            if (SheetRemovedAppearanceIds(sheetOrganisation).Contains(row.Id.Value.ToString("D")))
+                throw new InvalidOperationException($"‘{row.Name}’ has no appearance left to remove in this Sheet.");
+            var sheetParent = await workspace.Provider.GetForOriginalStoreAsync(page.StoreID, new(sheetParentId), token).ConfigureAwait(false);
+            if (!sheetParent.IsSuccess || sheetParent.Value is not { Kind: HostedItemKind.Folder, CurrentRevisionId: not null })
+                throw new InvalidOperationException("The original Sheet organisation folder is unavailable.");
+            scopeItem = row;
+            parents.Add(new(sheetParent.Value.Id, sheetParent.Value.CurrentRevisionId));
         }
         else if (operation == "MoveOrganisationItem")
         {
@@ -574,11 +699,16 @@ public sealed partial class FilesNativeBrowserService
             "SetSmartMode" => $"Switch Smart organisation ‘{scopeItem.Name}’ rules mode to {SmartModeOfName(name)}. Every result will then explain its match under {SmartModeOfName(name)}.",
             "SetTimelineDateSource" => $"Switch Timeline organisation ‘{scopeItem.Name}’ date source to {TimelineDateSources.First(source => source.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase))}. Appearances will then be arranged by that source; undated items stay in the tray.",
             "AddCatalogueField" => $"Add field ‘{name.Trim()}’ to catalogue ‘{scopeItem.Name}’. Entries will show it from its mapped source property where one applies.",
+            "SetCatalogueLocalValue" => $"Set local field ‘{name.Trim().Split('=', 2)[0].Trim()}’ to ‘{name.Trim().Split('=', 2)[1].Trim()}’ for ‘{scopeItem.Name}’ in catalogue ‘{page.FolderTitle}’. This changes only this catalogue’s local value; the original and other catalogues are unaffected.",
             "SetSheetOpeningPolicy" => $"Switch Sheet organisation ‘{scopeItem.Name}’ file-opening policy to {SheetOpeningPolicies.First(policy => policy.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase))}. This changes the Sheet default; a one-off open in an owning app does not.",
+            "RemoveSheetAppearance" => $"Remove appearance ‘{scopeItem.Name}’ from Sheet ‘{page.FolderTitle}’. Only this Sheet placement is removed; the original item is preserved.",
             "ReorderStashItem" => $"Move ‘{scopeItem.Name}’ {name.Trim().ToLowerInvariant()} in Stash organisation ‘{page.FolderTitle}’. The open entry stays on the same item.",
             "RenameOrganisationSection" => $"Rename section ‘{renameFromSection}’ to ‘{name.Trim()}’ in organisation ‘{page.FolderTitle}’. Section membership is preserved.",
+            "RemoveOrganisationSection" => $"Remove section ‘{renameFromSection}’ from organisation ‘{page.FolderTitle}’, reassigning its items to ‘{removeReassignTo}’. The items themselves are preserved.",
+            "SortOrganisationSectionItems" => $"Sort section ‘{renameFromSection}’ by {name.Trim()} in Project organisation ‘{page.FolderTitle}’. Only the order of its items changes.",
             "AddMatrixColumn" => $"Add column ‘{name.Trim()}’ to Matrix organisation ‘{scopeItem.Name}’. Existing cell assignments are preserved.",
             "AssignMatrixColumn" => $"Assign ‘{scopeItem.Name}’ to column ‘{MatrixColumns(page.Organisation!).First(column => column.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase))}’ in Matrix organisation ‘{page.FolderTitle}’. Its row membership is unchanged.",
+            "RemoveMatrixColumn" => $"Remove column ‘{MatrixColumns(page.Organisation!).First(column => column.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase))}’ from Matrix organisation ‘{scopeItem.Name}’. {(removeMatrixUnassignedCount == 1 ? "1 item assigned to it will become unassigned" : $"{removeMatrixUnassignedCount} items assigned to it will become unassigned")}; appearances and rows are preserved.",
             "SetTimelineAssignedDate" => $"Assign local date ‘{name.Trim()}’ to ‘{scopeItem.Name}’ in Timeline organisation ‘{page.FolderTitle}’. This changes only the local Assigned placement; the item's own Created/Modified dates are unchanged.",
             "PinSmartItem" => $"Pin ‘{scopeItem.Name}’ in Smart organisation ‘{page.FolderTitle}’. A pinned item stays listed even when it does not match the rules, labelled as pinned.",
             "UnpinSmartItem" => $"Unpin ‘{scopeItem.Name}’ in Smart organisation ‘{page.FolderTitle}’. A dynamic match returns while the rules still match.",
@@ -659,16 +789,26 @@ public sealed partial class FilesNativeBrowserService
                 ? SetSmartModeAsync(original, token)
                 : original.OriginalOperation.Operation == "AddCatalogueField"
                 ? AddCatalogueFieldAsync(original, token)
+                : original.OriginalOperation.Operation == "SetCatalogueLocalValue"
+                ? SetCatalogueLocalValueAsync(original, token)
                 : original.OriginalOperation.Operation == "AddMatrixColumn"
                 ? AddMatrixColumnAsync(original, token)
                 : original.OriginalOperation.Operation == "AssignMatrixColumn"
                 ? AssignMatrixColumnAsync(original, token)
+                : original.OriginalOperation.Operation == "RemoveMatrixColumn"
+                ? RemoveMatrixColumnAsync(original, token)
+                : original.OriginalOperation.Operation == "SortOrganisationSectionItems"
+                ? SortOrganisationSectionItemsAsync(original, token)
+                : original.OriginalOperation.Operation == "RemoveOrganisationSection"
+                ? RemoveOrganisationSectionAsync(original, token)
                 : original.OriginalOperation.Operation == "RenameOrganisationSection"
                 ? RenameOrganisationSectionAsync(original, token)
                 : original.OriginalOperation.Operation == "ReorderStashItem"
                 ? ReorderStashItemAsync(original, token)
                 : original.OriginalOperation.Operation == "SetSheetOpeningPolicy"
                 ? SetSheetOpeningPolicyAsync(original, token)
+                : original.OriginalOperation.Operation == "RemoveSheetAppearance"
+                ? RemoveSheetAppearanceAsync(original, token)
                 : original.OriginalOperation.Operation == "SetTimelineDateSource"
                 ? SetTimelineDateSourceAsync(original, token)
                 : original.OriginalOperation.Operation == "SetTimelineAssignedDate"
@@ -858,6 +998,14 @@ public sealed partial class FilesNativeBrowserService
     public static string NextSheetOpeningPolicy(FilesOrganisation organisation) =>
         SheetOpeningPolicyOf(organisation) == "Owning app" ? "Pop-up" : "Owning app";
 
+    /// <summary>Item IDs whose Sheet appearance placement was removed (Spec
+    /// s6.B.a.v.4/s6.B.a.iii.2), saved in Settings removedAppearances.
+    /// Removing a placement never deletes the original item.</summary>
+    public static HashSet<string> SheetRemovedAppearanceIds(FilesOrganisation organisation) =>
+        new(organisation.Setting("removedAppearances")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+            StringComparer.OrdinalIgnoreCase);
+
     /// <summary>Configured Matrix column names (Settings columns, comma-separated).</summary>
     public static string[] MatrixColumns(FilesOrganisation organisation) =>
         organisation.Setting("columns")
@@ -913,6 +1061,73 @@ public sealed partial class FilesNativeBrowserService
             return (Display: display, Type: type, Source: source);
         }).ToArray();
     }
+
+    /// <summary>Display names of Catalogue fields with no source-property
+    /// mapping (no '=' in the token; AddCatalogueField canonicalizes a plain
+    /// name to Name:text, which is still unmapped) and whose name is not a
+    /// known source property. Only these hold local per-entry values (Spec
+    /// s6.B.a.iv.8 rating/note); mapped fields derive from their source.</summary>
+    public static string[] CataloguePlainFieldDisplays(FilesOrganisation organisation) =>
+        organisation.Setting("fields")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(token => !token.Contains('='))
+            .Select(token => token.Split(':', 2)[0].Trim())
+            .Where(display => display.Length > 0
+                && !CatalogueSourceProperties.Any(source =>
+                    source.Equals(display, StringComparison.OrdinalIgnoreCase)))
+            .ToArray();
+
+    /// <summary>Parses name-box text Field=value for a local Catalogue value.
+    /// The field name carries no separators; the value is bounded text
+    /// without the Settings separators , ; =.</summary>
+    public static bool TryParseCatalogueLocalValueName(string text, out string field, out string value, out string error)
+    {
+        field = ""; value = ""; error = "";
+        var parts = text.Trim().Split('=', 2);
+        if (parts.Length != 2)
+        {
+            error = "Enter the local value as Field=value, for example Rating=4 or Note=Read again.";
+            return false;
+        }
+        field = parts[0].Trim();
+        value = parts[1].Trim();
+        if (field.Length is 0 or > 40 || field.Any(character => char.IsControl(character) || ",;:".Contains(character))
+            || value.Length is 0 or > 100 || value.Any(character => char.IsControl(character) || ",;=".Contains(character)))
+        {
+            error = "Enter a bounded local value as Field=value without , ; or = separators.";
+            return false;
+        }
+        return true;
+    }
+
+    /// <summary>Local per-entry Catalogue values (Settings
+    /// localValues=&lt;itemId&gt;=&lt;Field&gt;:&lt;value&gt;,...). Keyed by
+    /// item ID + field display (case-insensitive); scoped to this catalogue
+    /// organisation only.</summary>
+    public static Dictionary<string, string> CatalogueLocalValues(FilesOrganisation organisation)
+    {
+        var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pair in organisation.Setting("localValues")
+                     .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var parts = pair.Split('=', 2);
+            if (parts.Length != 2) continue;
+            var fieldParts = parts[1].Split(':', 2);
+            if (fieldParts.Length == 2 && parts[0].Trim().Length > 0 && fieldParts[0].Trim().Length > 0)
+                values[$"{parts[0].Trim()}|{fieldParts[0].Trim().ToLowerInvariant()}"] = fieldParts[1].Trim();
+        }
+        return values;
+    }
+
+    private static string EncodeCatalogueLocalValues(IReadOnlyDictionary<string, string> values) =>
+        string.Join(",", values.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(pair =>
+            {
+                var separator = pair.Key.IndexOf('|');
+                return separator < 0
+                    ? pair.Key
+                    : $"{pair.Key[..separator]}={pair.Key[(separator + 1)..]}:{pair.Value}";
+            }));
 
     /// <summary>Strictly parses user-entered Catalogue field text
     /// (Name, Name:type, or Name:type=SourceProperty) for AddCatalogueField.
@@ -1083,6 +1298,41 @@ public sealed partial class FilesNativeBrowserService
     /// under the SAME claimed fence (Spec s6.B.a.iv.8). Re-reads the
     /// organisation inside the fence window so a field added since review is
     /// a structured refusal, never a silent overwrite.</summary>
+    /// <summary>Sets one entry's local Catalogue field value under the SAME
+    /// claimed fence (Spec s6.B.a.iv.8). Only this catalogue's localValues
+    /// setting changes; the original item and other catalogues are
+    /// untouched, and a second catalogue using the same original keeps its
+    /// own values because they live in its own organisation record.</summary>
+    private async Task<FilesResult<FilesOperation>> SetCatalogueLocalValueAsync(PreparedMutation original, CancellationToken token)
+    {
+        var folderId = original.Page.ParentID?.ToString("D")
+            ?? throw new InvalidOperationException("The catalogue organisation folder is unavailable. Refresh this folder.");
+        var itemId = original.OriginalOperation.ItemId.Value.ToString("D");
+        var store = OrganisationStoreFor(original.Workspace);
+        var organisation = (await store.ListAsync(token).ConfigureAwait(false))
+            .SingleOrDefault(candidate => candidate.FolderId == folderId)
+            ?? throw new InvalidOperationException("The Catalogue organisation no longer exists. Refresh this folder.");
+        if (organisation.Type != FilesOrganisation.CatalogueType)
+            throw new InvalidOperationException("This organisation is not a Catalogue organisation. Refresh this folder.");
+        if (!TryParseCatalogueLocalValueName(original.Name, out var field, out var value, out var error))
+            throw new InvalidOperationException(error);
+        var canonicalField = CataloguePlainFieldDisplays(organisation)
+            .FirstOrDefault(display => display.Equals(field, StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidOperationException($"‘{field}’ is not a plain local field of this catalogue. Refresh and try again.");
+        if (canonicalField.Equals("Rating", StringComparison.OrdinalIgnoreCase)
+            && (!int.TryParse(value, out var rating) || rating is < 1 or > 5))
+            throw new InvalidOperationException("Enter a rating from 1 to 5 as Rating=<1-5>.");
+        var values = CatalogueLocalValues(organisation);
+        values[$"{itemId}|{canonicalField.ToLowerInvariant()}"] = value;
+        var updated = organisation with
+        {
+            Settings = WithOrganisationSetting(organisation, "localValues", EncodeCatalogueLocalValues(values))
+        };
+        await store.UpdateAsync(updated, token).ConfigureAwait(false);
+        return FilesResult<FilesOperation>.Success(
+            original.OriginalOperation with { State = FilesOperationState.Committed });
+    }
+
     private async Task<FilesResult<FilesOperation>> AddCatalogueFieldAsync(PreparedMutation original, CancellationToken token)
     {
         var folderId = original.OriginalOperation.ItemId.Value.ToString("D");
@@ -1157,6 +1407,143 @@ public sealed partial class FilesNativeBrowserService
         var updated = organisation with
         {
             Settings = WithOrganisationSetting(organisation, "cellColumns", EncodeMatrixCellColumns(assignments))
+        };
+        await store.UpdateAsync(updated, token).ConfigureAwait(false);
+        return FilesResult<FilesOperation>.Success(
+            original.OriginalOperation with { State = FilesOperationState.Committed });
+    }
+
+    /// <summary>Removes one Matrix column under the SAME claimed fence (Spec
+    /// s6.B.a.iv.11). The column axis and every cell assignment pointing at it
+    /// are removed (those appearances become unassigned); rows, entries and
+    /// items are untouched.</summary>
+    private async Task<FilesResult<FilesOperation>> RemoveMatrixColumnAsync(PreparedMutation original, CancellationToken token)
+    {
+        var folderId = original.Page.ParentID?.ToString("D")
+            ?? throw new InvalidOperationException("The Matrix organisation folder is unavailable. Refresh this folder.");
+        var store = OrganisationStoreFor(original.Workspace);
+        var organisation = (await store.ListAsync(token).ConfigureAwait(false))
+            .SingleOrDefault(candidate => candidate.FolderId == folderId)
+            ?? throw new InvalidOperationException("The Matrix organisation no longer exists. Refresh this folder.");
+        if (organisation.Type != FilesOrganisation.MatrixType)
+            throw new InvalidOperationException("This organisation is not a Matrix organisation. Refresh this folder.");
+        var columns = MatrixColumns(organisation);
+        if (columns.Length < 2)
+            throw new InvalidOperationException("The last remaining column of this Matrix cannot be removed. Refresh and try again.");
+        var column = columns.FirstOrDefault(candidate =>
+                candidate.Equals(original.Name.Trim(), StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidOperationException($"‘{original.Name.Trim()}’ is not a column of this Matrix. Refresh and try again.");
+        var assignments = MatrixCellColumns(organisation);
+        foreach (var itemId in assignments.Where(pair =>
+                         pair.Value.Equals(column, StringComparison.OrdinalIgnoreCase)).Select(pair => pair.Key).ToArray())
+            assignments.Remove(itemId);
+        var updated = organisation with
+        {
+            Settings = WithOrganisationSetting(organisation, "columns",
+                string.Join(",", columns.Where(candidate =>
+                    !candidate.Equals(column, StringComparison.OrdinalIgnoreCase))))
+        };
+        updated = updated with
+        {
+            Settings = WithOrganisationSetting(updated, "cellColumns", EncodeMatrixCellColumns(assignments))
+        };
+        await store.UpdateAsync(updated, token).ConfigureAwait(false);
+        return FilesResult<FilesOperation>.Success(
+            original.OriginalOperation with { State = FilesOperationState.Committed });
+    }
+
+    /// <summary>Sorts one Project section's items under the SAME claimed fence
+    /// (Spec s6.B.a.iv.2) by Name (A-Z) or Modified (newest first),
+    /// materializing explicit entry orders for the section. Other sections
+    /// and entries are preserved; items themselves are untouched.</summary>
+    private async Task<FilesResult<FilesOperation>> SortOrganisationSectionItemsAsync(PreparedMutation original, CancellationToken token)
+    {
+        var folderId = original.Page.ParentID?.ToString("D")
+            ?? throw new InvalidOperationException("The organisation folder is unavailable. Refresh this folder.");
+        var itemId = original.OriginalOperation.ItemId.Value.ToString("D");
+        var store = OrganisationStoreFor(original.Workspace);
+        var organisation = (await store.ListAsync(token).ConfigureAwait(false))
+            .SingleOrDefault(candidate => candidate.FolderId == folderId)
+            ?? throw new InvalidOperationException("The organisation no longer exists. Refresh this folder.");
+        if (organisation.Type != FilesOrganisation.ProjectType)
+            throw new InvalidOperationException("Only Project sections can be sorted here. Refresh this folder.");
+        var entry = organisation.Entries.FirstOrDefault(candidate => candidate.ItemId == itemId);
+        var section = entry is not null
+            ? organisation.Sections.FirstOrDefault(candidate => candidate.Id == entry.SectionId)
+            : null;
+        section ??= organisation.Sections.OrderBy(candidate => candidate.Order).FirstOrDefault()
+            ?? throw new InvalidOperationException("This organisation has no sections to sort. Refresh this folder.");
+        HostedItemMetadata[] SortItems() => original.Page.Items
+            .Where(item =>
+            {
+                var placed = organisation.Entries.FirstOrDefault(candidate =>
+                    candidate.ItemId == item.Id.Value.ToString("D"));
+                var sectionName = placed is not null
+                    ? organisation.Sections.FirstOrDefault(candidate => candidate.Id == placed.SectionId)?.Name
+                    : null;
+                return sectionName is not null
+                    ? sectionName == section!.Name
+                    : organisation.SectionNameForItem(item.Id.Value.ToString("D")) == section!.Name;
+            })
+            .ToArray();
+        var mode = original.Name.Trim();
+        var sorted = mode.Equals("Modified", StringComparison.OrdinalIgnoreCase)
+            ? SortItems().OrderByDescending(item => item.ModifiedAt)
+                .ThenBy(item => item.Name, StringComparer.OrdinalIgnoreCase).ToArray()
+            : SortItems().OrderBy(item => item.Name, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(item => item.ModifiedAt).ToArray();
+        var existingByItem = organisation.Entries.ToDictionary(candidate => candidate.ItemId);
+        var sortedEntries = sorted.Select((item, position) =>
+        {
+            var id = item.Id.Value.ToString("D");
+            return existingByItem.TryGetValue(id, out var existing)
+                ? existing with { SectionId = section!.Id, Order = position }
+                : new FilesOrganisationEntry(Guid.NewGuid().ToString("D"), id, section!.Id, position);
+        }).ToList();
+        var sortedIds = sorted.Select(item => item.Id.Value.ToString("D")).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var preserved = organisation.Entries
+            .Where(candidate => !sortedIds.Contains(candidate.ItemId)).ToArray();
+        var updated = organisation with { Entries = [.. sortedEntries, .. preserved] };
+        await store.UpdateAsync(updated, token).ConfigureAwait(false);
+        return FilesResult<FilesOperation>.Success(
+            original.OriginalOperation with { State = FilesOperationState.Committed });
+    }
+
+    /// <summary>Removes the section holding one item under the SAME claimed
+    /// fence (Spec s6.B.a.iv.2/.iv.11), reassigning its entries to the first
+    /// remaining section (appended after that section's existing entries).
+    /// Items and their contents are preserved; only the section goes away.</summary>
+    private async Task<FilesResult<FilesOperation>> RemoveOrganisationSectionAsync(PreparedMutation original, CancellationToken token)
+    {
+        var folderId = original.Page.ParentID?.ToString("D")
+            ?? throw new InvalidOperationException("The organisation folder is unavailable. Refresh this folder.");
+        var itemId = original.OriginalOperation.ItemId.Value.ToString("D");
+        var store = OrganisationStoreFor(original.Workspace);
+        var organisation = (await store.ListAsync(token).ConfigureAwait(false))
+            .SingleOrDefault(candidate => candidate.FolderId == folderId)
+            ?? throw new InvalidOperationException("The organisation no longer exists. Refresh this folder.");
+        if (organisation.Type != FilesOrganisation.ProjectType && organisation.Type != FilesOrganisation.MatrixType)
+            throw new InvalidOperationException("Only Project and Matrix sections can be removed here. Refresh this folder.");
+        if (organisation.Sections.Count < 2)
+            throw new InvalidOperationException("This organisation has only one section; it cannot be removed. Refresh and try again.");
+        var entry = organisation.Entries.FirstOrDefault(candidate => candidate.ItemId == itemId);
+        var removed = entry is not null
+            ? organisation.Sections.FirstOrDefault(candidate => candidate.Id == entry.SectionId)
+            : null;
+        removed ??= organisation.Sections.OrderBy(candidate => candidate.Order).First();
+        var target = organisation.Sections
+            .Where(candidate => candidate.Id != removed.Id)
+            .OrderBy(candidate => candidate.Order).First();
+        var targetMaxOrder = organisation.Entries
+            .Where(candidate => candidate.SectionId == target.Id)
+            .Select(candidate => candidate.Order).DefaultIfEmpty(-1).Max();
+        var nextOrder = targetMaxOrder + 1;
+        var updated = organisation with
+        {
+            Sections = organisation.Sections.Where(candidate => candidate.Id != removed.Id).ToList(),
+            Entries = organisation.Entries.Select(candidate => candidate.SectionId == removed.Id
+                ? candidate with { SectionId = target.Id, Order = nextOrder++ }
+                : candidate).ToList()
         };
         await store.UpdateAsync(updated, token).ConfigureAwait(false);
         return FilesResult<FilesOperation>.Success(
@@ -1339,6 +1726,33 @@ public sealed partial class FilesNativeBrowserService
         var updated = organisation with
         {
             Settings = WithOrganisationSetting(organisation, "pins", string.Join(",", pins))
+        };
+        await store.UpdateAsync(updated, token).ConfigureAwait(false);
+        return FilesResult<FilesOperation>.Success(
+            original.OriginalOperation with { State = FilesOperationState.Committed });
+    }
+
+    /// <summary>Removes one Sheet appearance placement under the SAME claimed
+    /// fence (Spec s6.B.a.v.4/iii.2). Only the removedAppearances setting
+    /// changes; the original item, its contents and Contents membership are
+    /// untouched.</summary>
+    private async Task<FilesResult<FilesOperation>> RemoveSheetAppearanceAsync(PreparedMutation original, CancellationToken token)
+    {
+        var folderId = original.Page.ParentID?.ToString("D")
+            ?? throw new InvalidOperationException("The Sheet organisation folder is unavailable. Refresh this folder.");
+        var itemId = original.OriginalOperation.ItemId.Value.ToString("D");
+        var store = OrganisationStoreFor(original.Workspace);
+        var organisation = (await store.ListAsync(token).ConfigureAwait(false))
+            .SingleOrDefault(candidate => candidate.FolderId == folderId)
+            ?? throw new InvalidOperationException("The Sheet organisation no longer exists. Refresh this folder.");
+        if (organisation.Type != FilesOrganisation.SheetType)
+            throw new InvalidOperationException("This organisation is not a Sheet organisation. Refresh this folder.");
+        var removed = SheetRemovedAppearanceIds(organisation);
+        if (!removed.Add(itemId))
+            throw new InvalidOperationException("This appearance was already removed from the Sheet. Refresh and try again.");
+        var updated = organisation with
+        {
+            Settings = WithOrganisationSetting(organisation, "removedAppearances", string.Join(",", removed))
         };
         await store.UpdateAsync(updated, token).ConfigureAwait(false);
         return FilesResult<FilesOperation>.Success(

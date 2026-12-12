@@ -132,6 +132,14 @@ public sealed partial class FilesNativeBrowserSurface
     // user); it never rewrites the shared organisation record.
     private readonly HashSet<string> _collapsedProjectSections = new(StringComparer.Ordinal);
 
+    // Stash comparison (Spec s6.B.a.iv.10): two independently selected pane
+    // positions for this session. Moving a pane never advances the main
+    // reading position (the retained selection), and pane positions are
+    // personal view state, never written to the shared organisation record.
+    private bool _stashCompareOpen;
+    private int _stashCompareA;
+    private int _stashCompareB;
+
     private bool CanZoomSheet(bool inward) =>
         OrganisationSpecialisedVisible && _page?.Organisation?.Type == FilesOrganisation.SheetType
         && (inward ? _sheetZoomIndex < SheetZoomSteps.Length - 1 : _sheetZoomIndex > 0);
@@ -156,6 +164,9 @@ public sealed partial class FilesNativeBrowserSurface
             (organisation.Type == FilesOrganisation.StashType
                 ? "|selected=" + (_items.SelectedItem is HostedItemMetadata selectedStash
                     ? selectedStash.Id.Value.ToString("D") : "")
+                    + "|reviewed=" + string.Join(",", (_page.ReviewedItemIds ?? [])
+                        .OrderBy(id => id).Select(id => id.ToString("N")))
+                    + "|compare=" + (_stashCompareOpen ? "1" : "0") + ":" + _stashCompareA + ":" + _stashCompareB
                 : organisation.Type == FilesOrganisation.SheetType
                 ? "|sheetzoom=" + _sheetZoomIndex + "|selected=" + (_items.SelectedItem is HostedItemMetadata selectedSheet
                     ? selectedSheet.Id.Value.ToString("D") : "")
@@ -291,16 +302,21 @@ public sealed partial class FilesNativeBrowserSurface
         if (organisation.Type == FilesOrganisation.SheetType)
         {
             var policy = FilesNativeBrowserService.SheetOpeningPolicyOf(organisation);
+            // Spec s6.B.a.v.4/iii.2: a removed appearance deletes only its
+            // Sheet placement; the original stays in Contents untouched.
+            var removedAppearances = FilesNativeBrowserService.SheetRemovedAppearanceIds(organisation);
+            var appearances = page.Items.Where(item =>
+                !removedAppearances.Contains(item.Id.Value.ToString("D"))).ToArray();
             _organisationHost.AddChild(new TextBlock
             {
-                Text = $"Appearances · {page.Items.Count}",
+                Text = $"Appearances · {appearances.Length}",
                 FontWeight = FontWeight.SemiBold
             });
             var zoomText = new TextBlock { Text = $"Zoom: {SheetZoomSteps[_sheetZoomIndex].Percent}%" };
             if (this.TryFindResource("CuiTextSoftBrush", out var zoomMuted) && zoomMuted is Avalonia.Media.IBrush zoomBrush)
                 zoomText.Foreground = zoomBrush;
             _organisationHost.AddChild(zoomText);
-            if (page.Items.Count == 0)
+            if (appearances.Length == 0)
             {
                 var empty = new TextBlock { Text = "No items yet" };
                 if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
@@ -311,7 +327,7 @@ public sealed partial class FilesNativeBrowserSurface
             var blocks = new CuiContainerControl("Wrap");
             blocks.SetCellGap(12);
             _organisationHost.AddChild(blocks);
-            foreach (var item in page.Items)
+            foreach (var item in appearances)
             {
                 var block = new CuiContainerControl("Vertical Stack") { Width = SheetZoomSteps[_sheetZoomIndex].Width };
                 block.SetCellGap(4);
@@ -338,7 +354,8 @@ public sealed partial class FilesNativeBrowserSurface
                 $"Original location: {page.FolderTitle}",
                 $"Opening policy: {policy}",
                 $"Type: {KindLabel(selected)}",
-                "Geometry: not placed yet"
+                "Geometry: not placed yet",
+                "Remove appearance removes only this placement; the original is preserved."
             })
             {
                 var inspectorText = new TextBlock { Text = line };
@@ -424,6 +441,7 @@ public sealed partial class FilesNativeBrowserSurface
             }
             var currentIndex = StashReaderIndex();
             var current = sequence[currentIndex];
+            var reviewedIds = new HashSet<Guid>(page.ReviewedItemIds ?? []);
             _organisationHost.AddChild(new TextBlock
             {
                 Text = $"Reader · {currentIndex + 1} of {sequence.Length}: {current.Name}",
@@ -432,12 +450,100 @@ public sealed partial class FilesNativeBrowserSurface
             var readerDetail = new TextBlock
             {
                 Text = $"Type: {KindLabel(current)} · Modified: {current.ModifiedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm zzz", System.Globalization.CultureInfo.InvariantCulture)}"
+                    + (reviewedIds.Contains(current.Id.Value) ? " · Reviewed" : "")
             };
             if (this.TryFindResource("CuiTextSoftBrush", out var detailMuted) && detailMuted is Avalonia.Media.IBrush detailBrush)
                 readerDetail.Foreground = detailBrush;
             _organisationHost.AddChild(readerDetail);
+            if (sequence.Length >= 2)
+            {
+                // Spec s6.B.a.iv.10: Compare opens two independently selected
+                // A and B panes without advancing the main reading position.
+                // Each pane shows its source identity and its own Previous/Next
+                // view controls; the labelled panes stack in the host, so at
+                // narrow widths the A/B labels replace side-by-side panes
+                // while each retained position is kept.
+                var compareToggle = new Button
+                {
+                    Name = "files-stash-compare",
+                    Content = _stashCompareOpen ? "Close compare" : "Compare A/B",
+                    HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left
+                };
+                compareToggle.Click += (_, _) =>
+                {
+                    if (!OriginalAlive() || !ReferenceEquals(_page, page)) return;
+                    _stashCompareOpen = !_stashCompareOpen;
+                    if (_stashCompareOpen)
+                    {
+                        _stashCompareA = currentIndex;
+                        _stashCompareB = (currentIndex + 1) % sequence.Length;
+                    }
+                    Changed();
+                };
+                _organisationHost.AddChild(compareToggle);
+                if (_stashCompareOpen)
+                {
+                    _stashCompareA = Math.Clamp(_stashCompareA, 0, sequence.Length - 1);
+                    _stashCompareB = Math.Clamp(_stashCompareB, 0, sequence.Length - 1);
+                    void AddComparePane(string label, int index, Action<int> setIndex)
+                    {
+                        var paneItem = sequence[index];
+                        _organisationHost.AddChild(new TextBlock
+                        {
+                            Text = $"Pane {label} · {index + 1} of {sequence.Length}: {paneItem.Name}",
+                            FontWeight = FontWeight.SemiBold
+                        });
+                        var paneDetail = new TextBlock
+                        {
+                            Text = $"Type: {KindLabel(paneItem)} · Modified: {paneItem.ModifiedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm zzz", System.Globalization.CultureInfo.InvariantCulture)}"
+                                + (reviewedIds.Contains(paneItem.Id.Value) ? " · Reviewed" : "")
+                        };
+                        if (this.TryFindResource("CuiTextSoftBrush", out var paneMuted) && paneMuted is Avalonia.Media.IBrush paneBrush)
+                            paneDetail.Foreground = paneBrush;
+                        _organisationHost.AddChild(paneDetail);
+                        var previous = new Button
+                        {
+                            Name = $"files-stash-compare-{label.ToLowerInvariant()}-previous",
+                            Content = $"Previous in {label}",
+                            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left,
+                            IsEnabled = index > 0
+                        };
+                        previous.Click += (_, _) =>
+                        {
+                            if (!OriginalAlive() || !ReferenceEquals(_page, page)) return;
+                            setIndex(Math.Max(0, index - 1));
+                            Changed();
+                        };
+                        var next = new Button
+                        {
+                            Name = $"files-stash-compare-{label.ToLowerInvariant()}-next",
+                            Content = $"Next in {label}",
+                            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left,
+                            IsEnabled = index < sequence.Length - 1
+                        };
+                        next.Click += (_, _) =>
+                        {
+                            if (!OriginalAlive() || !ReferenceEquals(_page, page)) return;
+                            setIndex(Math.Min(sequence.Length - 1, index + 1));
+                            Changed();
+                        };
+                        _organisationHost.AddChild(previous);
+                        _organisationHost.AddChild(next);
+                    }
+                    AddComparePane("A", _stashCompareA, value => _stashCompareA = value);
+                    AddComparePane("B", _stashCompareB, value => _stashCompareB = value);
+                }
+            }
             _organisationHost.AddChild(new TextBlock { Text = $"Sequence · {sequence.Length}", FontWeight = FontWeight.SemiBold });
-            foreach (var item in sequence) AddOrganisationItemButton(_organisationHost, item, page);
+            foreach (var item in sequence)
+            {
+                AddOrganisationItemButton(_organisationHost, item, page);
+                if (!reviewedIds.Contains(item.Id.Value)) continue;
+                var reviewedText = new TextBlock { Text = "Reviewed" };
+                if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
+                    reviewedText.Foreground = brush;
+                _organisationHost.AddChild(reviewedText);
+            }
             return;
         }
         // Spec s6.B.a.iv.8:
@@ -450,6 +556,8 @@ public sealed partial class FilesNativeBrowserSurface
         if (organisation.Type == FilesOrganisation.CatalogueType)
         {
             var fieldDefinitions = FilesNativeBrowserService.CatalogueFieldDefinitions(organisation);
+            var plainLocalFields = FilesNativeBrowserService.CataloguePlainFieldDisplays(organisation);
+            var localValues = FilesNativeBrowserService.CatalogueLocalValues(organisation);
             _organisationHost.AddChild(new TextBlock { Text = $"Entries · {page.Items.Count}", FontWeight = FontWeight.SemiBold });
             if (page.Items.Count == 0)
             {
@@ -478,7 +586,12 @@ public sealed partial class FilesNativeBrowserSurface
                             ? $"{size.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} bytes"
                             : "Not reported",
                         "availability" => AvailabilityLabel(item.Availability),
-                        _ => "Not available"
+                        _ => plainLocalFields.Any(display =>
+                                     display.Equals(field.Display, StringComparison.OrdinalIgnoreCase))
+                            && localValues.TryGetValue(
+                                $"{item.Id.Value.ToString("D")}|{field.Display.ToLowerInvariant()}", out var localValue)
+                            ? localValue
+                            : "Not available"
                     };
                     if (value is not null) segments.Add($"{field.Display}: {value}");
                 }
@@ -997,8 +1110,13 @@ public sealed partial class FilesNativeBrowserSurface
                 && (_page?.Organisation?.Type == FilesOrganisation.ProjectType
                     || _page?.Organisation?.Type == FilesOrganisation.MatrixType),
             "CanRenameOrganisationSection" => IsActionAvailable("9to1.Files.RenameOrganisationSection") == true,
+            "CanRemoveOrganisationSection" => IsActionAvailable("9to1.Files.RemoveOrganisationSection") == true,
+            "ShowProjectSort" => OrganisationSpecialisedVisible && _page?.Organisation?.Type == FilesOrganisation.ProjectType,
+            "CanSortSectionByName" => IsActionAvailable("9to1.Files.SortOrganisationSectionByName") == true,
+            "CanSortSectionByModified" => IsActionAvailable("9to1.Files.SortOrganisationSectionByModified") == true,
             "CanAddMatrixColumn" => IsActionAvailable("9to1.Files.AddMatrixColumn") == true,
             "CanAssignMatrixColumn" => IsActionAvailable("9to1.Files.AssignMatrixColumn") == true,
+            "CanRemoveMatrixColumn" => IsActionAvailable("9to1.Files.RemoveMatrixColumn") == true,
             "CanAddOrganisationStage" => IsActionAvailable("9to1.Files.AddOrganisationSection") == true,
             "ShowMoveStage" => OrganisationSpecialisedVisible && _page?.Organisation?.Type == FilesOrganisation.PipelineType,
             "CanMoveOrganisationItem" => IsActionAvailable("9to1.Files.MoveOrganisationItem") == true,
@@ -1008,6 +1126,7 @@ public sealed partial class FilesNativeBrowserSurface
             "CanSetSmartMode" => IsActionAvailable("9to1.Files.SetSmartMode") == true,
             "ShowCatalogueControls" => OrganisationSpecialisedVisible && _page?.Organisation?.Type == FilesOrganisation.CatalogueType,
             "CanAddCatalogueField" => IsActionAvailable("9to1.Files.AddCatalogueField") == true,
+            "CanSetCatalogueLocalValue" => IsActionAvailable("9to1.Files.SetCatalogueLocalValue") == true,
             "ShowTimelineControls" => OrganisationSpecialisedVisible && _page?.Organisation?.Type == FilesOrganisation.TimelineType,
             "CanSetTimelineDateSource" => IsActionAvailable("9to1.Files.SetTimelineDateSource") == true,
             "CanSetTimelineAssignedDate" => IsActionAvailable("9to1.Files.SetTimelineAssignedDate") == true,
@@ -1018,10 +1137,15 @@ public sealed partial class FilesNativeBrowserSurface
             "CanStashNext" => PresentationActionAvailable("9to1.Files.StashNext"),
             "CanMoveStashEntryUp" => IsActionAvailable("9to1.Files.ReorderStashItemUp") == true,
             "CanMoveStashEntryDown" => IsActionAvailable("9to1.Files.ReorderStashItemDown") == true,
+            "CanToggleStashReviewed" => IsActionAvailable("9to1.Files.StashToggleReviewed") == true,
+            "StashReviewedToggleLabel" => SelectedPresentationItem is { } reviewedItem
+                && (_page?.ReviewedItemIds?.Contains(reviewedItem.Id.Value) ?? false)
+                ? "Mark unreviewed" : "Mark reviewed",
             "ShowSheetControls" => OrganisationSpecialisedVisible && _page?.Organisation?.Type == FilesOrganisation.SheetType,
             "CanSheetZoomIn" => PresentationActionAvailable("9to1.Files.SheetZoomIn"),
             "CanSheetZoomOut" => PresentationActionAvailable("9to1.Files.SheetZoomOut"),
             "CanSetSheetOpeningPolicy" => IsActionAvailable("9to1.Files.SetSheetOpeningPolicy") == true,
+            "CanRemoveSheetAppearance" => IsActionAvailable("9to1.Files.RemoveSheetAppearance") == true,
 
             "CanChangeView" => Available && _page is not null,
             "CanToggleDetails" => PresentationActionAvailable("9to1.Files.Details.Toggle"),
@@ -1080,7 +1204,7 @@ public sealed partial class FilesNativeBrowserSurface
             "DetailsColumn" or "DetailsRow" or "DetailsWidth" or "DetailsMaxHeight" or "DetailsPadding" or "DetailsGap" or
             "HasSelection" or "DetailsShown" or
             "ListView" or "GridView" or "CanChangeView" or "CanToggleDetails" or "DetailsToggleLabel" or "WideColumns" or "AvailabilityHeadingVisible" or
-            "ShowOrganisationTabs" or "OrganisationTabLabel" or "OrganisationSpecialisedSelected" or "OrganisationContentsSelected" or "CanSwitchOrganisationTab" or "ContentsVisible" or "ListHeaderVisible" or "OrganisationSpecialisedVisible" or "ShowAddStage" or "ShowAddRow" or "ShowRenameSection" or "CanRenameOrganisationSection" or "CanAddMatrixColumn" or "CanAssignMatrixColumn" or "CanAddOrganisationStage" or "ShowMoveStage" or "CanMoveOrganisationItem" or "ShowSmartControls" or "CanAddSmartRule" or "CanRemoveSmartRule" or "CanSetSmartMode" or "ShowCatalogueControls" or "CanAddCatalogueField" or "ShowTimelineControls" or "CanSetTimelineDateSource" or "CanSetTimelineAssignedDate" or "CanPinSmartItem" or "CanUnpinSmartItem" or "ShowStashNavigator" or "CanStashPrevious" or "CanStashNext" or "CanMoveStashEntryUp" or "CanMoveStashEntryDown" or "ShowSheetControls" or "CanSheetZoomIn" or "CanSheetZoomOut" or "CanSetSheetOpeningPolicy" or
+            "ShowOrganisationTabs" or "OrganisationTabLabel" or "OrganisationSpecialisedSelected" or "OrganisationContentsSelected" or "CanSwitchOrganisationTab" or "ContentsVisible" or "ListHeaderVisible" or "OrganisationSpecialisedVisible" or "ShowAddStage" or "ShowAddRow" or "ShowRenameSection" or "CanRenameOrganisationSection" or "CanRemoveOrganisationSection" or "ShowProjectSort" or "CanSortSectionByName" or "CanSortSectionByModified" or "CanAddMatrixColumn" or "CanAssignMatrixColumn" or "CanRemoveMatrixColumn" or "CanAddOrganisationStage" or "ShowMoveStage" or "CanMoveOrganisationItem" or "ShowSmartControls" or "CanAddSmartRule" or "CanRemoveSmartRule" or "CanSetSmartMode" or "ShowCatalogueControls" or "CanAddCatalogueField" or "CanSetCatalogueLocalValue" or "ShowTimelineControls" or "CanSetTimelineDateSource" or "CanSetTimelineAssignedDate" or "CanPinSmartItem" or "CanUnpinSmartItem" or "ShowStashNavigator" or "CanStashPrevious" or "CanStashNext" or "CanMoveStashEntryUp" or "CanMoveStashEntryDown" or "CanToggleStashReviewed" or "StashReviewedToggleLabel" or "ShowSheetControls" or "CanSheetZoomIn" or "CanSheetZoomOut" or "CanSetSheetOpeningPolicy" or "CanRemoveSheetAppearance" or
             "ItemColumns" or "ItemCountLabel" or "EmptyFolder" or "EmptyTitle" or "EmptyMessage" or "UnavailableFolder" or
             "NameEditorVisible" or "CanShowNameEditor" or "CanCancelName" or "CanBeginRename" or "NameEditorHint" or "ReviewVisible" or
             "CreateAccessibleName" or "RenameAccessibleName" or "TrashAccessibleName" or "RestoreAccessibleName" or
