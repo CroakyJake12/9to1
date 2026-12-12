@@ -444,7 +444,7 @@
                 <!-- Project Contents drawer -->
                 <Container Row="1" Type="Grid" RowSizes="Auto Auto" ColumnSizes="1fr" CellGap="0" IsVisible="{Binding Games.AssetDrawer}" ClipToBounds="True" id="games-auto-295">
                   <Container id="games-asset-drawer-resize" Row="0" Height="4" MinHeight="4" AccessibleName="Resize the contents browser" />
-                  <Container Row="1" Type="Vertical Stack" CellGap="4" Padding="10 6" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderThickness="1" Height="{Binding Games.AssetDrawerHeight}" ClipToBounds="True" id="games-auto-297" Margin="4 0 4 2" CornerRadius="{Resource CuiCardRadius}" >
+                  <Container Row="1" Type="Vertical Stack" CellGap="4" Padding="10 6" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderThickness="1" MaxHeight="{Binding Games.AssetDrawerHeight}" ClipToBounds="True" id="games-auto-297" Margin="4 0 4 2" CornerRadius="{Resource CuiCardRadius}" >
                     <Container Type="Grid" ColumnSizes="Auto 1fr Auto Auto Auto Auto" CellGap="6" id="games-auto-298">
                       <Text Text="Contents" FontSize="11" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" id="games-auto-299" />
                       <Input id="games-asset-search" Column="1" Type="Text" AccessibleName="Search project contents" PlaceholderText="Search contents" FontSize="11" MinHeight="26" />
