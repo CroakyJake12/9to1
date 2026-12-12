@@ -858,6 +858,48 @@ public sealed partial class FilesNativeBrowserMutationTests
     }
 
     [AvaloniaFact]
+    public async Task Move_with_presenter_applies_to_the_destination_folder()
+    {
+        // Regression (native QA): Paste (move) prepared a PendingApproval but
+        // never presented the Home decision (unlike create/rename/delete), so the
+        // inline Apply button could never claim it and the move silently did
+        // nothing. The presenter must be invoked and the move applied inline.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        var itemId = await CreateReviewedFolder(h, h.Parent.Value, "Move me", token);
+        var destinationId = await CreateReviewedFolder(h, h.Parent.Value, "Destination", token);
+        var presentations = 0;
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                presentations++;
+                var pending = Assert.Single((await h.Permissions.GetSnapshotAsync(cancellationToken: cancellation)).PendingRequests);
+                Assert.Equal(requestId, pending.RequestId);
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == itemId);
+            await view.DispatchAsync("9to1.Files.ChooseMove", null, token);
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == destinationId);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            await view.DispatchAsync("9to1.Files.Move", null, token);
+            Assert.Equal(1, presentations);
+            Assert.Equal(destinationId, (await h.Workspace.Provider.GetAsync(itemId, token)).Value!.ParentId);
+            Assert.Equal("Move me", Assert.Single(list.Items.Cast<HostedItemMetadata>()).Name);
+            Assert.False(view.IsActionAvailable("9to1.Files.Apply"));
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task Actions_button_opens_menu_and_move_to_trash_applies()
     {
         // Regression (native QA): the Actions button was authored as a MenuItem

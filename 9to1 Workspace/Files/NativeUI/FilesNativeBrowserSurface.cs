@@ -543,6 +543,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         string? completedMessage = null;
         var applyInlineFolder = false;
         var renameCommitted = false;
+        var moveCommitted = false;
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, _lifetime.Token);
         await _operations.WaitAsync(linked.Token);
         Exception? handled = null;
@@ -594,8 +595,29 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
                 _pendingMutation = await _browser.PrepareNativeMoveAsync(originalMove!.Page, originalMove.Item,
                     originalPage!, _originalActor, OriginalAlive, _mutationSession, linked.Token);
                 RequireRetainedPage();
-                _status = "Review this move in Home, then choose Apply.";
-                return;
+                _status = _pendingMutation.Approval.IsAllowed ? "Ready to apply this change."
+                    : _pendingMutation.Approval.State == HomePermissionRequestState.PendingApproval
+                        ? "Review this move in Home, then choose Apply." : _pendingMutation.Approval.Message;
+                // Present the Home decision for the prepared move, exactly like the
+                // mutation commands below: without this, Paste (move) left a
+                // PendingApproval with no visible decision surface and the inline
+                // Apply button could never claim it.
+                if (_presentCreateFolderReview is null) return;
+                var originalMoveMutation = _pendingMutation;
+                if (originalMoveMutation.Approval.State == HomePermissionRequestState.PendingApproval)
+                {
+                    await _presentCreateFolderReview(originalMoveMutation.Approval.RequestId, linked.Token);
+                    RequireRetainedPage();
+                    if (!ReferenceEquals(_pendingMutation, originalMoveMutation))
+                        throw new InvalidOperationException("The original Files move request changed during review.");
+                }
+                else if (!originalMoveMutation.Approval.IsAllowed)
+                {
+                    _browser.RetireNativeMutationReview(originalMoveMutation);
+                    _pendingMutation = null;
+                    return;
+                }
+                applyInlineFolder = true;
             }
             if (command == "9to1.Files.ToggleFavourite")
             {
@@ -679,7 +701,12 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
                 if (ReferenceEquals(_moveSource, originalMove) && originalMove is { } cut &&
                     outcome.Operation is { IsSuccess: true, Value: { Operation: "Move", State: FilesOperationState.Committed } committed } &&
                     committed.ItemId == cut.Item.Id)
+                {
+                    // A committed move intentionally consumes the cut source; the
+                    // pre-review cut identity check must not run again afterwards.
+                    moveCommitted = true;
                     SetCutSource(null);
+                }
                 if (outcome.AuditRecorded) _pendingMutation = null;
                 completedMessage = outcome.Message;
                 if (command == "9to1.Files.Rename") renameCommitted = true;
@@ -805,7 +832,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             if (!skipRenameChecks && command == "9to1.Files.Rename" && (!ReferenceEquals(_localRenameDraft, originalRename) ||
                 !string.Equals(_editName.Text, originalName, StringComparison.Ordinal)))
                 throw new InvalidOperationException("The original Files rename draft changed before review.");
-            if (command == "9to1.Files.Move" && (!ReferenceEquals(_moveSource, originalMove) ||
+            if (!moveCommitted && command == "9to1.Files.Move" && (!ReferenceEquals(_moveSource, originalMove) ||
                 originalMove is null || originalMove.ExpiresAt <= DateTimeOffset.UtcNow))
                 throw new InvalidOperationException("The original Files cut item changed or expired.");
         }
