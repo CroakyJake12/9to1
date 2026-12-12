@@ -1,5 +1,16 @@
 # 9to1 — Development Rules
 
+## Owner directive — interaction-first acceptance (12 December 2026, effective immediately)
+
+**The Owner has scrapped automated code-test-driven development and acceptance. This directive supersedes every conflicting automated-test requirement in this file, nested agent instructions, development procedures, worker goals and checkpoint instructions.**
+
+- Stop writing, expanding, repairing and running unit, component, integration and regression code-test suites as development or release acceptance activities. Preserve existing test source as historical material; do not delete or weaken it to manufacture success. Test counts are not progress, and green tests are not acceptance.
+- Accept user-facing changes ONLY by interacting with the actual built product through ordinary visible controls (click, type, drag, scroll, keyboard) from the normal entry point and comparing appearance AND interactions with the approved interactive Atlas and Specification. Use a disposable representative profile and real fixture files. Do not substitute internal APIs, state injection, headless checks, or screenshots alone for interaction.
+- Use the model as a first-time user: discover controls without source knowledge or scripted coordinates, navigate, complete the goal, and verify the actual outcome including persisted state/reopening where applicable. If the model struggles to discover or use the feature, treat that as a usability defect to fix, not tester error. Compare equivalent workflows in Atlas, not just pixels. Do not mark any affected workflow accepted until it works intuitively and matches the approved behavior.
+- Prioritize functional fixes and usability over test infrastructure. Group related fixes, build and interact with the real product, correct observed defects, and repeat the affected workflow. Record concise action sequences, observed results, candidate revision, evidence, unresolved defects and differences from Atlas. An unsuccessful or unperformed interaction is not accepted.
+- Keep required compiler/build/package checks, security, permissions, data integrity, resource guards, architecture/ABI checks and rollback safeguards. For non-UI infrastructure verify the actual operation and its result in the real runtime; mandatory safety checks are not optional. No new automated code-test suite may be made a release gate under this directive. No user data or coursework may be changed during agent QA.
+- The live Owner bug list and actual Owner observations override stale QA backlogs. Distribute this directive immediately to every active development agent and use it for all subsequent release decisions. No mandatory arbitrary 21:00 build; ship when meaningful changes are interaction-verified.
+
 ## Overview
 
 This file lists non-negotiable rules that must be followed when developing 9to1. Rules may only be broken where the Owner has given explicit permission to break the rule. All applicable rules are mandatory. The words "must", "should" and "may" do not change the authority of a rule.
