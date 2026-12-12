@@ -41,10 +41,15 @@ public class ChromiumRuntimeResolver
     public static ChromiumRuntimeResolver FromInstalled(ChromiumLocator installed)
         => new(installed, NoBundledInstance);
 
-    /// <summary>Effective runtime path (bundled launcher, else installed native).</summary>
+    /// <summary>Effective runtime path, in order: scoped explicit developer override,
+    /// verified x64 bundle packaged beside the application binary
+    /// (<c>engines/chromium/</c>), verified ARM stage, then installed native candidate.</summary>
     public virtual string? Find()
     {
         if (!OperatingSystem.IsLinux()) return null;
-        return (_useExplicitRuntime ? ExplicitChromiumRuntime.FindConfigured() : null) ?? _bundled.Find() ?? _installed.Find();
+        if (!_useExplicitRuntime) return _bundled.Find() ?? _installed.Find();
+        return ExplicitChromiumRuntime.FindConfigured()
+            ?? ExplicitChromiumRuntime.FindBundled()
+            ?? _bundled.Find() ?? _installed.Find();
     }
 }

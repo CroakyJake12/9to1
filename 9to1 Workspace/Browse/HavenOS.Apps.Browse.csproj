@@ -13,7 +13,6 @@
   </Target>
 
   <ItemGroup>
-    <Compile Include="BrowseCuiScene.cs" />
     <Compile Include="BrowseCoreTypeForwarders.cs" />
     <ProjectReference Include="Core\HavenOS.Apps.Browse.Core.csproj" />
     <ProjectReference Include="$(HavenUiProjectPath)" Condition="'$(HavenUiProjectPath)' != '' and Exists('$(HavenUiProjectPath)')" />

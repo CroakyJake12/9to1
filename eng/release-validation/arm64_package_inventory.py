@@ -235,6 +235,94 @@ def _check_engine_dir(
     )
 
 
+def _check_bundled_chromium(root: Path, target_rid: str) -> ArtifactCheck:
+    """Verify the packaged linux-x64 Chromium bundle at engines/chromium/.
+
+    Mirrors ExplicitChromiumRuntime: exact schema/platform/binary, every declared
+    file present as a regular non-symlink file with matching size+sha256, no
+    unlisted files under chrome-linux64/, binary is an x86-64 ELF and executable.
+    Required for linux-x64 release acceptance; optional (and not expected) for
+    linux-arm64, whose browser stage lives outside the package.
+    """
+    import hashlib
+    import json as _json
+    import os as _os
+
+    name = "engines/chromium"
+    required = target_rid == "linux-x64"
+    remediation = (
+        "Stage the verified pinned linux-x64 Chromium runtime under engines/chromium/ "
+        "via publish-haven-linux.sh (HAVEN_CHROMIUM_RUNTIME_DIR + HAVEN_REQUIRE_CHROMIUM=1)."
+    )
+    engine_dir = root / "engines" / "chromium"
+    if not engine_dir.is_dir() or engine_dir.is_symlink():
+        return ArtifactCheck(name, "donor_runtime", "Browse / Chromium engine", required,
+                             "directory_missing", [], None, remediation)
+    manifest_path = engine_dir / "runtime-manifest.json"
+    if not manifest_path.is_file() or manifest_path.is_symlink():
+        return ArtifactCheck(name, "donor_runtime", "Browse / Chromium engine", required,
+                             "missing", [], None, remediation)
+    try:
+        manifest = _json.loads(manifest_path.read_text(encoding="utf-8"))
+        if manifest.get("schema") != "9to1.chromium-explicit-runtime/v1":
+            raise ValueError("unexpected manifest schema")
+        if manifest.get("platform") != "linux-x64" or manifest.get("binary") != "chrome-linux64/chrome":
+            raise ValueError("manifest platform/binary mismatch")
+        files = manifest.get("files")
+        if not isinstance(files, list) or not files or len(files) > 2048:
+            raise ValueError("manifest files list invalid")
+        declared = set()
+        for entry in files:
+            rel = entry.get("path", "")
+            if not rel.startswith("chrome-linux64/") or "\\" in rel or rel in declared:
+                raise ValueError(f"unsafe or duplicate manifest path {rel!r}")
+            declared.add(rel)
+            full = engine_dir / rel
+            if full.is_symlink() or not full.is_file():
+                raise ValueError(f"payload missing or linked: {rel}")
+            if full.stat().st_size != entry.get("bytes"):
+                raise ValueError(f"payload size mismatch: {rel}")
+            digest = hashlib.sha256(full.read_bytes()).hexdigest()
+            if digest.lower() != str(entry.get("sha256", "")).lower():
+                raise ValueError(f"payload sha256 mismatch: {rel}")
+        if "chrome-linux64/chrome" not in declared:
+            raise ValueError("manifest does not declare the browser binary")
+        # A bundle with no sandbox helper can only start where unprivileged user
+        # namespaces are permitted; on Ubuntu 24.04+ (apparmor_restrict_
+        # unprivileged_userns=1) it aborts with "No usable sandbox!". Ship the
+        # vendor chrome-sandbox (root-owned 4755 from the root packager, as in
+        # the ARM pipeline) instead of weakening the sandbox with --no-sandbox.
+        if "chrome-linux64/chrome-sandbox" not in declared:
+            raise ValueError(
+                "manifest does not declare chrome-sandbox; a helper-less bundle "
+                "cannot start sandboxed where unprivileged user namespaces are "
+                "restricted (Ubuntu 24.04+)")
+        bin_root = engine_dir / "chrome-linux64"
+        for candidate in bin_root.rglob("*"):
+            if candidate.is_symlink():
+                raise ValueError("payload contains a symlink")
+            if candidate.is_file():
+                rel = str(candidate.relative_to(engine_dir)).replace(_os.sep, "/")
+                if rel not in declared:
+                    raise ValueError(f"unlisted payload file: {rel}")
+        binary = engine_dir / "chrome-linux64" / "chrome"
+        machine = read_elf_machine(binary)
+        if machine is None:
+            return ArtifactCheck(name, "donor_runtime", "Browse / Chromium engine", required,
+                                 "non_elf", ["engines/chromium/chrome-linux64/chrome"], "non-ELF", remediation)
+        if machine[0] != 62:
+            return ArtifactCheck(name, "donor_runtime", "Browse / Chromium engine", required,
+                                 "wrong_architecture", ["engines/chromium/chrome-linux64/chrome"], machine[1], remediation)
+        if not binary.stat().st_mode & 0o100:
+            raise ValueError("browser binary is not executable")
+    except (ValueError, OSError, KeyError) as exc:
+        return ArtifactCheck(name, "donor_runtime", "Browse / Chromium engine", required,
+                             "missing", [], None, f"Bundled Chromium verification failed: {exc}. {remediation}")
+    return ArtifactCheck(name, "donor_runtime", "Browse / Chromium engine", required,
+                         "ok", ["engines/chromium/chrome-linux64/chrome", "engines/chromium/runtime-manifest.json"],
+                         "x86-64", "")
+
+
 def audit_package(package_dir: Path, target_rid: str = "linux-arm64") -> Dict[str, object]:
     if target_rid not in ELF_MACHINE_BY_RID:
         raise ValueError(f"Unsupported target RID '{target_rid}'. Supported: {sorted(ELF_MACHINE_BY_RID)}")
@@ -340,6 +428,7 @@ def audit_package(package_dir: Path, target_rid: str = "linux-arm64") -> Dict[st
             expected_arch,
             f"Bundle native {expected_arch} Godot engine runtime under engines/godot/ (coordinated with Ember 02/06).",
         ),
+        _check_bundled_chromium(package_dir, target_rid),
         _check_engine_dir(
             package_dir,
             "engines/browser",

@@ -376,6 +376,7 @@ public sealed partial class BrowseChrome : IAsyncDisposable
                 TrySettleRestoredChromiumStartup(startup, drained))
             {
                 _status = "Chromium could not start. This tab kept its previous engine and address.";
+                tab.Status = _status;
                 return Publish();
             }
             throw;
@@ -657,11 +658,6 @@ public sealed partial class BrowseChrome : IAsyncDisposable
             var assessment = BrowserNativeRequestPolicy.AssessTopLevel(web);
             if (!assessment.IsAllowed) throw new InvalidOperationException(assessment.Reason);
             var engine = _enginePolicy.Resolve(web, tab.Id);
-            if (!tab.Address.IsWeb)
-            {
-                await LeaveNativePageAsync(tab, web, engine, token).ConfigureAwait(false);
-                await SaveTabsAsync(token).ConfigureAwait(false); return;
-            }
             if (engine != tab.Engine)
             {
                 await SetTabEngineAsync(tab, engine, token, persistTabOverride: false, initialAddress: web).ConfigureAwait(false);
@@ -670,7 +666,21 @@ public sealed partial class BrowseChrome : IAsyncDisposable
             if (tab.Host is null)
             {
                 tab.Address = address; tab.Title = address.Authority;
-                tab.Status = EngineUnavailableReason(engine);
+                if (tab.EngineState == BrowseEngineState.Unsupported && IsEngineAvailable(engine))
+                {
+                    // V8 s3.B.a.iii.8 retry route: resubmitting the retained
+                    // address re-attempts the selected engine instead of
+                    // repeating the unavailable status forever.
+                    var startup = engine == BrowseEngineKind.Chromium ? new EngineStartupAttempt() : null;
+                    try { await AttachHostAsync(tab, token, startup).ConfigureAwait(false); }
+                    catch (ChromiumPreHandshakeUnavailable drained)
+                    {
+                        if (startup is null || !TrySettleRestoredChromiumStartup(startup, drained)) throw;
+                        tab.EngineState = BrowseEngineState.Unsupported;
+                        tab.Status = EngineUnavailableReason(engine);
+                    }
+                }
+                else tab.Status = EngineUnavailableReason(engine);
                 await SaveTabsAsync(token).ConfigureAwait(false); return;
             }
             tab.Status = await tab.Session.NavigateAsync(address.Value, token).ConfigureAwait(false);
@@ -995,7 +1005,19 @@ public sealed partial class BrowseChrome : IAsyncDisposable
             }
         }
         else if (IsEngineAvailable(tab.Engine))
-            await AttachHostAsync(tab, cancellationToken).ConfigureAwait(false);
+        {
+            var startup = tab.Engine == BrowseEngineKind.Chromium ? new EngineStartupAttempt() : null;
+            try { await AttachHostAsync(tab, cancellationToken, startup).ConfigureAwait(false); }
+            catch (ChromiumPreHandshakeUnavailable drained)
+            {
+                if (startup is null || !TrySettleRestoredChromiumStartup(startup, drained)) throw;
+                // V8 s3.B.a.iii.8: a drained start failure retains the tab's
+                // destination and identity as unavailable (retry by resubmission)
+                // instead of removing the speculative tab and losing the address.
+                tab.EngineState = BrowseEngineState.Unsupported;
+                tab.Status = EngineUnavailableReason(tab.Engine);
+            }
+        }
         else
         {
             tab.EngineState = BrowseEngineState.Unsupported;

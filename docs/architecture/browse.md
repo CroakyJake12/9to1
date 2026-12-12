@@ -8,7 +8,7 @@ Haven composes Browse’s native workspace as its application shell. Browse owns
   `BrowseChrome` state, engine selection and preference persistence once.
 - `NativeUI/UI/BrowseWorkspace.cui` is the maintained native CUI surface. It consumes
   canonical tabs, bookmarks, history, permissions, download records and original
-  engine views. The legacy `BrowseCuiScene` is not the current native entrypoint.
+  engine views.
 - `NativeWindows/WindowsChromiumEngineFactory.cs` provides a real Windows
   WebView2/Chromium adapter, including native navigation, download approval,
   permission, crash and retirement callbacks. Native execution is a separate gate.
@@ -16,6 +16,11 @@ Haven composes Browse’s native workspace as its application shell. Browse owns
   over destination-site rules, which take precedence over the default. Address,
   bookmark and history navigation resolve the destination before creating its
   renderer. Unavailable selected engines retain the destination and identity.
+  A drained Chromium pre-handshake failure (capability verified, renderer
+  could not start) takes the same retained-destination Unsupported transition
+  with the factory's concise reason, and resubmitting the retained address
+  retries engine attach (V8 s3.B.a.iii.6/.8); undrained generic failures keep
+  the preserve-previous-content-and-throw path.
 - “Use site or default engine” clears an explicit tab choice. Resetting a site
   preference preserves a genuine explicit tab choice. Standard engine preferences
   persist; private tab choices do not enter the standard preferences file.
@@ -101,6 +106,34 @@ and `eng/donor-sources.json` retain the source provenance. Source retrieval does
 not provide an installed or usable embedded engine.
 There is no maintained Gecko factory, real Gecko page-render evidence or Gecko
 build/update/rollback qualification in this checkout.
+
+Linux x64 Chromium packaging (2026-12-12): the canonical publisher
+(`9to1 Workspace/shared/eng/publish-haven-linux.sh`) can stage the verified
+pinned runtime at `engines/chromium/` beside the application, and
+`ChromiumRuntimeResolver` resolves it relative to the real application
+directory (explicit environment override first, then the packaged bundle,
+then the ARM stage, then installed candidates). A user-namespace-restricted
+host (Ubuntu 24.04+, `apparmor_restrict_unprivileged_userns=1`) additionally
+needs the vendor `chrome-sandbox` helper: the retained Chrome-for-Testing
+156 archive declares none and aborts with "No usable sandbox!" there, while a
+diagnostic `--no-sandbox` run renders correctly (diagnostic only; never
+shipped). Release qualification therefore requires a sandbox-helper bundle
+staged root-owned 4755 by the root packager, mirroring the ARM pipeline in
+`.github/scripts/native16-arm64/chromium-native/`; `HAVEN_REQUIRE_CHROMIUM=1`
+and the platform-package inventory gate fail explicitly until that bundle
+exists. Sandboxed native render on this host remains blocked on that
+privileged staging step.
+
+Gecko build investigation (2026-12-12): the pinned donor checkout restores
+cleanly at `5836a062726f715fda621338a17b51aff30d0a8c` (shallow submodule,
+`mach` present), but this host has neither `rustc` nor `clang`; `mach
+bootstrap` would install system packages (root apt) and download Mozilla
+toolchains, and a full Gecko build additionally needs guarded admission far
+beyond the shared-host memory floor while other lanes are active. The honest
+unsupported path remains in force: the Linux factory refuses Gecko explicitly
+with no silent Chromium/WebKit fallback, and Browse retains tab identity,
+bookmarks and settings. Gecko stays unsupported until a reviewed,
+resource-guarded pinned build produces a real in-app renderer.
 
 The standalone Windows executable has a CUI setup/recovery path. Its normal
 Browse startup requires authentic installed Home/root/profile readiness and

@@ -251,6 +251,31 @@ public sealed partial class BrowseNativeOwnershipTests
     }
 
     [Fact]
+    public async Task Drained_chromium_start_over_app_content_retains_url_and_retry_succeeds()
+    {
+        // V8 s3.B.a.iii.6/.8: a drained (proven-clean) Chromium start failure
+        // takes the same retained-destination transition as an absent engine;
+        // only undrained generic failures preserve-and-throw above.
+        var apps = new AppFixtureFactory(); var engines = new ChromiumFixtureFactory();
+        await using var chrome = await BrowseChrome.CreateAsync(new PreservedPaths(), engines, appContentFactory: apps, homeProfileId: "profile");
+        await chrome.SetDefaultEngineAsync(BrowseEngineKind.Chromium);
+        await chrome.NavigateAsync("9to1://write/id"); var before = chrome.State.SelectedTab; var owner = Assert.Single(apps.Sessions);
+        var failure = new ChromiumPreHandshakeUnavailable(new InvalidOperationException("No local endpoint."));
+        engines.StartupFailure = _ => failure;
+        var result = await chrome.NavigateAsync("https://next.example/");
+        Assert.Equal(before.Id, result.SelectedTab.Id);
+        Assert.Equal(BrowseEngineState.Unsupported, result.SelectedTab.EngineState);
+        Assert.Equal(new Uri("https://next.example/"), result.SelectedTab.Address.WebUri);
+        Assert.Equal("Fixture has no Chromium", result.SelectedTab.Status);
+        Assert.Equal(1, owner.CloseCalls);
+        Assert.Same(failure, Assert.Single(Assert.Single(chrome.DrainedEngineStartupFailures).Exception!.InnerExceptions));
+        engines.StartupFailure = null;
+        var retried = await chrome.NavigateAsync("https://next.example/");
+        Assert.Equal(BrowseEngineState.Ready, retried.SelectedTab.EngineState);
+        Assert.Same(engines.Hosts.Last(), chrome.ObserveOriginalEngine(before.Id));
+    }
+
+    [Fact]
     public async Task Restore_and_reopen_reregister_exact_native_resource_and_profile_without_duplicate_data()
     {
         var paths = new PreservedPaths(); var apps = new AppFixtureFactory();
