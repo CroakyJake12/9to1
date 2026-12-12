@@ -100,7 +100,7 @@ def _loader_identity(model):
 
 class TrainingSession:
     def __init__(self, model, *, identity, purpose, learning_rate=1e-4, max_grad_norm=1.0,
-                 profile=None, expert_budget_per_layer=None, loss_token_rows=128):
+                 profile=None, expert_budget_per_layer=None, loss_token_rows=128, vision=None):
         if purpose not in {"real_training", "software_test_only"}:
             raise ValueError("An explicit execution purpose is required")
         if (type(identity) is not dict or set(identity) != {
@@ -163,6 +163,16 @@ class TrainingSession:
                     * max(8, next(iter(self.parameters.values())).element_size()) > 16 * 1024 * 1024):
                 raise ValueError("The streaming loss score tile exceeds its memory bound")
             self.identity["loss"] = {"kind": "streaming-causal-ce-v1", "token_rows": loss_token_rows}
+        self.vision = vision
+        if vision is not None:
+            from .multimodal import VisionTrainingInput
+            if (type(vision) is not VisionTrainingInput or purpose != "real_training" or loader_identity is None
+                    or vision.identity["base_model_sha256"] != identity["base_model_sha256"]
+                    or vision.identity["token_manifest_sha256"] != identity["dataset_manifest_sha256"]
+                    or vision.identity["config_sha256"] != loader_identity["config_sha256"]):
+                raise ValueError("Vision input differs from the admitted training identity")
+            self.identity["vision"] = copy.deepcopy(vision.identity)
+            self.identity["loss"]["image"] = "frozen-vision-native-mrope-ple-v1"
         self.updates, self.cursor, self.failed = 0, 0, False
         self._lock = threading.Lock()
         self.last_record = None
@@ -249,6 +259,11 @@ class TrainingSession:
         if dataset.vocab_size != embedding.num_embeddings:
             raise ValueError("The dataset vocabulary bound differs from the admitted model")
         checked = dataset.snapshot(row)
+        image = None
+        if self.vision is not None:
+            if self.vision.identity != self.identity["vision"]:
+                raise ValueError("Vision input identity changed")
+            image = self.vision.record_for(dataset, checked)
         performance.count_row(checked)
         performance.mark("row_validation")
         # Device allocation happens only after the admitted compute permit.
@@ -256,11 +271,16 @@ class TrainingSession:
         def loss():
             batch = {field: torch.tensor([checked[field]], dtype=torch.long, device=self.device)
                      for field in ("input_ids", "attention_mask", "labels")}
+            if image is not None:
+                return self.vision.loss(self.model, dataset, checked, image, batch, token_rows=self.loss_token_rows)
             if self._loader_identity is not None:
                 from .paged_loss import native_causal_loss
                 return native_causal_loss(self.model, **batch, token_rows=self.loss_token_rows)
             return self.model(**batch, use_cache=False).loss
-        return self._step(loss, publisher, before_compute, source=checked["_source"],
+        source = dict(checked["_source"])
+        if image is not None:
+            source["image"] = copy.deepcopy(image)
+        return self._step(loss, publisher, before_compute, source=source,
                           performance=performance)
 
     def step_software(self, loss_function, *, publisher=None, before_compute=None):
