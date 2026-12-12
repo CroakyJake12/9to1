@@ -466,6 +466,11 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         "9to1.Files.AddSmartRule" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
             && _localRenameDraft is null && _page?.Organisation?.Type == FilesOrganisation.SmartType
             && _page.ParentID is not null && !string.IsNullOrWhiteSpace(_editName.Text),
+        "9to1.Files.RemoveSmartRule" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
+            && _localRenameDraft is null && _page?.Organisation?.Type == FilesOrganisation.SmartType
+            && _page.ParentID is not null && !string.IsNullOrWhiteSpace(_editName.Text)
+            && FilesNativeBrowserService.SmartRuleTerms(_page.Organisation)
+                .Any(term => term.Equals(_editName.Text.Trim(), StringComparison.OrdinalIgnoreCase)),
         "9to1.Files.SetSmartMode" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
             && _page?.Organisation?.Type == FilesOrganisation.SmartType && _page.ParentID is not null,
         // Spec s6.B.a.iv.5: date-source switching cycles Created/Modified/
@@ -676,10 +681,10 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
                     ? $"Added ‘{selection.Name}’ to favourites."
                     : $"Removed ‘{selection.Name}’ from favourites.";
             }
-            if (command is "9to1.Files.CreateFolder" or "9to1.Files.CreateProject" or "9to1.Files.CreateTree" or "9to1.Files.CreateSmart" or "9to1.Files.CreateTimeline" or "9to1.Files.CreatePipeline" or "9to1.Files.CreateCatalogue" or "9to1.Files.CreateStash" or "9to1.Files.CreateMatrix" or "9to1.Files.CreateSheet" or "9to1.Files.AddOrganisationSection" or "9to1.Files.MoveOrganisationItem" or "9to1.Files.AddSmartRule" or "9to1.Files.SetSmartMode" or "9to1.Files.SetTimelineDateSource" or "9to1.Files.SetTimelineAssignedDate" or "9to1.Files.PinSmartItem" or "9to1.Files.UnpinSmartItem" or "9to1.Files.Rename" or "9to1.Files.Delete" or "9to1.Files.Restore" or "9to1.Files.Duplicate" or "9to1.Files.Purge")
+            if (command is "9to1.Files.CreateFolder" or "9to1.Files.CreateProject" or "9to1.Files.CreateTree" or "9to1.Files.CreateSmart" or "9to1.Files.CreateTimeline" or "9to1.Files.CreatePipeline" or "9to1.Files.CreateCatalogue" or "9to1.Files.CreateStash" or "9to1.Files.CreateMatrix" or "9to1.Files.CreateSheet" or "9to1.Files.AddOrganisationSection" or "9to1.Files.MoveOrganisationItem" or "9to1.Files.AddSmartRule" or "9to1.Files.RemoveSmartRule" or "9to1.Files.SetSmartMode" or "9to1.Files.SetTimelineDateSource" or "9to1.Files.SetTimelineAssignedDate" or "9to1.Files.PinSmartItem" or "9to1.Files.UnpinSmartItem" or "9to1.Files.Rename" or "9to1.Files.Delete" or "9to1.Files.Restore" or "9to1.Files.Duplicate" or "9to1.Files.Purge")
             {
                 _pendingMutation = await _browser.PrepareNativeMutationAsync(originalPage!,
-                    command is "9to1.Files.CreateFolder" or "9to1.Files.CreateProject" or "9to1.Files.CreateTree" or "9to1.Files.CreateSmart" or "9to1.Files.CreateTimeline" or "9to1.Files.CreatePipeline" or "9to1.Files.CreateCatalogue" or "9to1.Files.CreateStash" or "9to1.Files.CreateMatrix" or "9to1.Files.CreateSheet" or "9to1.Files.AddOrganisationSection" or "9to1.Files.AddSmartRule" or "9to1.Files.SetSmartMode" or "9to1.Files.SetTimelineDateSource" ? null : originalSelection, _originalActor,
+                    command is "9to1.Files.CreateFolder" or "9to1.Files.CreateProject" or "9to1.Files.CreateTree" or "9to1.Files.CreateSmart" or "9to1.Files.CreateTimeline" or "9to1.Files.CreatePipeline" or "9to1.Files.CreateCatalogue" or "9to1.Files.CreateStash" or "9to1.Files.CreateMatrix" or "9to1.Files.CreateSheet" or "9to1.Files.AddOrganisationSection" or "9to1.Files.AddSmartRule" or "9to1.Files.RemoveSmartRule" or "9to1.Files.SetSmartMode" or "9to1.Files.SetTimelineDateSource" ? null : originalSelection, _originalActor,
                     command == "9to1.Files.Duplicate" ? "Copy" : command == "9to1.Files.Purge" ? "Purge" : command["9to1.Files.".Length..],
                     command == "9to1.Files.AddOrganisationSection" ? NextOrganisationStageName(originalPage!.Organisation!)
                         : command == "9to1.Files.MoveOrganisationItem" ? NextOrganisationSectionName(originalPage!.Organisation!, originalSelection!)!

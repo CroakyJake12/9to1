@@ -141,6 +141,7 @@ public sealed partial class FilesNativeBrowserService
             "AddOrganisationSection" => $"Add section: {Name}",
             "MoveOrganisationItem" => $"Move to section: {Name}",
             "AddSmartRule" => $"Add rule ‘{Name}’",
+            "RemoveSmartRule" => $"Remove rule ‘{Name}’",
             "SetSmartMode" => $"Set rules mode: {Name}",
             "SetTimelineDateSource" => $"Set date source: {Name}",
             "SetTimelineAssignedDate" => $"Assign date {Name}",
@@ -185,7 +186,7 @@ public sealed partial class FilesNativeBrowserService
         await start.ConfigureAwait(false);
         ArgumentNullException.ThrowIfNull(lifetime);
         var broker = _mutationBroker ?? throw new NotSupportedException("Home-reviewed Files editing is not configured.");
-        if (operation is not ("CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" or "Delete" or "Restore" or "Copy" or "Purge" or "AddOrganisationSection" or "MoveOrganisationItem" or "AddSmartRule" or "SetSmartMode" or "SetTimelineDateSource" or "SetTimelineAssignedDate" or "PinSmartItem" or "UnpinSmartItem") || string.IsNullOrWhiteSpace(name)
+        if (operation is not ("CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" or "Delete" or "Restore" or "Copy" or "Purge" or "AddOrganisationSection" or "MoveOrganisationItem" or "AddSmartRule" or "RemoveSmartRule" or "SetSmartMode" or "SetTimelineDateSource" or "SetTimelineAssignedDate" or "PinSmartItem" or "UnpinSmartItem") || string.IsNullOrWhiteSpace(name)
             || operation is "CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" && (name.Length > 255 || name is "." or ".."
                 || name.Any(character => char.IsControl(character) || "/\\<>:\"|?*".Contains(character)))
             || string.IsNullOrWhiteSpace(sessionId) || sessionId.Length > 256)
@@ -196,7 +197,7 @@ public sealed partial class FilesNativeBrowserService
         // A Smart rule term is stored comma-separated inside the semicolon
         // key=value Settings string, so the separators themselves and '=' are
         // refused rather than silently corrupting neighbouring settings.
-        if (operation == "AddSmartRule" && (name.Trim().Length is 0 or > 100
+        if (operation is "AddSmartRule" or "RemoveSmartRule" && (name.Trim().Length is 0 or > 100
                 || name.Any(character => char.IsControl(character) || ",;=".Contains(character))))
             throw new ArgumentException("Choose a single bounded rule term without separators.");
         if (operation == "SetSmartMode" && !name.Equals("All", StringComparison.OrdinalIgnoreCase)
@@ -263,6 +264,23 @@ public sealed partial class FilesNativeBrowserService
             var modeParent = await workspace.Provider.GetForOriginalStoreAsync(page.StoreID, new(modeParentId), token).ConfigureAwait(false);
             scopeItem = modeParent.IsSuccess && modeParent.Value is { Kind: HostedItemKind.Folder, CurrentRevisionId: not null }
                 ? modeParent.Value : throw new InvalidOperationException("The original Smart organisation folder is unavailable.");
+            parents.Add(new(scopeItem.Id, scopeItem.CurrentRevisionId));
+        }
+        else if (operation == "RemoveSmartRule")
+        {
+            // Metadata-only reviewed mutation (Spec s6.B.a.iv.4): removing a
+            // rule term from the Smart organisation; the term must be saved.
+            if (row is not null || page.ParentID is not { } removeParentId || page.Organisation is not { } removeOrganisation
+                || removeOrganisation.Type != FilesOrganisation.SmartType
+                || removeOrganisation.FolderId != removeParentId.ToString("D"))
+                throw new InvalidOperationException("Open a Smart organisation folder before removing a rule.");
+            var removeTerm = name.Trim();
+            if (!SmartRuleTerms(removeOrganisation).Any(existing =>
+                    existing.Equals(removeTerm, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException($"‘{removeTerm}’ is not a rule of this Smart organisation. Refresh and try again.");
+            var removeParent = await workspace.Provider.GetForOriginalStoreAsync(page.StoreID, new(removeParentId), token).ConfigureAwait(false);
+            scopeItem = removeParent.IsSuccess && removeParent.Value is { Kind: HostedItemKind.Folder, CurrentRevisionId: not null }
+                ? removeParent.Value : throw new InvalidOperationException("The original Smart organisation folder is unavailable.");
             parents.Add(new(scopeItem.Id, scopeItem.CurrentRevisionId));
         }
         else if (operation == "AddSmartRule")
@@ -413,6 +431,7 @@ public sealed partial class FilesNativeBrowserService
             "AddOrganisationSection" => $"Add section ‘{name}’ to organisation ‘{scopeItem.Name}’.",
             "MoveOrganisationItem" => $"Move ‘{scopeItem.Name}’ to section ‘{name}’.",
             "AddSmartRule" => $"Add rule ‘{name.Trim()}’ to Smart organisation ‘{scopeItem.Name}’. Results matching the rules will explain why they match.",
+            "RemoveSmartRule" => $"Remove rule ‘{name.Trim()}’ from Smart organisation ‘{scopeItem.Name}’. Results will then be explained under the remaining rules.",
             "SetSmartMode" => $"Switch Smart organisation ‘{scopeItem.Name}’ rules mode to {SmartModeOfName(name)}. Every result will then explain its match under {SmartModeOfName(name)}.",
             "SetTimelineDateSource" => $"Switch Timeline organisation ‘{scopeItem.Name}’ date source to {TimelineDateSources.First(source => source.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase))}. Appearances will then be arranged by that source; undated items stay in the tray.",
             "SetTimelineAssignedDate" => $"Assign local date ‘{name.Trim()}’ to ‘{scopeItem.Name}’ in Timeline organisation ‘{page.FolderTitle}’. This changes only the local Assigned placement; the item's own Created/Modified dates are unchanged.",
@@ -489,6 +508,8 @@ public sealed partial class FilesNativeBrowserService
                 ? MoveOrganisationItemAsync(original, token)
                 : original.OriginalOperation.Operation == "AddSmartRule"
                 ? AddSmartRuleAsync(original, token)
+                : original.OriginalOperation.Operation == "RemoveSmartRule"
+                ? RemoveSmartRuleAsync(original, token)
                 : original.OriginalOperation.Operation == "SetSmartMode"
                 ? SetSmartModeAsync(original, token)
                 : original.OriginalOperation.Operation == "SetTimelineDateSource"
@@ -738,6 +759,32 @@ public sealed partial class FilesNativeBrowserService
         var updated = organisation with
         {
             Settings = WithOrganisationSetting(organisation, "mode", target)
+        };
+        await store.UpdateAsync(updated, token).ConfigureAwait(false);
+        return FilesResult<FilesOperation>.Success(
+            original.OriginalOperation with { State = FilesOperationState.Committed });
+    }
+
+    /// <summary>Removes one rule term from a Smart organisation under the SAME
+    /// claimed fence (Spec s6.B.a.iv.4). Re-reads the organisation inside the
+    /// fence window so a term removed since review is a structured refusal.</summary>
+    private async Task<FilesResult<FilesOperation>> RemoveSmartRuleAsync(PreparedMutation original, CancellationToken token)
+    {
+        var folderId = original.OriginalOperation.ItemId.Value.ToString("D");
+        var store = OrganisationStoreFor(original.Workspace);
+        var organisation = (await store.ListAsync(token).ConfigureAwait(false))
+            .SingleOrDefault(candidate => candidate.FolderId == folderId)
+            ?? throw new InvalidOperationException("The Smart organisation no longer exists. Refresh this folder.");
+        if (organisation.Type != FilesOrganisation.SmartType)
+            throw new InvalidOperationException("This organisation is not a Smart organisation. Refresh this folder.");
+        var term = original.Name.Trim();
+        var remaining = SmartRuleTerms(organisation)
+            .Where(existing => !existing.Equals(term, StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (remaining.Length == SmartRuleTerms(organisation).Length)
+            throw new InvalidOperationException($"‘{term}’ is not a rule of this Smart organisation. Refresh and try again.");
+        var updated = organisation with
+        {
+            Settings = WithOrganisationSetting(organisation, "query", string.Join(",", remaining))
         };
         await store.UpdateAsync(updated, token).ConfigureAwait(false);
         return FilesResult<FilesOperation>.Success(

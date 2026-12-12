@@ -1255,6 +1255,25 @@ public sealed partial class FilesNativeBrowserMutationTests
             texts = Texts();
             Assert.DoesNotContain("Pinned · does not match the rules", texts);
             Assert.Contains("Does not match the rules", texts);
+
+            // Removing the remaining rules (reviewed mutation) recomputes every
+            // reason: with no rules left, both entries match vacuously.
+            var removeAlpha = await ShowNativeNameEditorAsync(view, window, token);
+            removeAlpha.Text = "child";
+            await view.DispatchAsync("9to1.Files.RemoveSmartRule", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            texts = Texts();
+            Assert.Contains("Rules (All): alpha", texts);
+            Assert.Contains("Matches: name contains 'alpha'", texts);
+
+            var removeBeta = await ShowNativeNameEditorAsync(view, window, token);
+            removeBeta.Text = "alpha";
+            await view.DispatchAsync("9to1.Files.RemoveSmartRule", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            texts = Texts();
+            Assert.Contains("No rules yet", texts);
+            Assert.Contains("Matches · no rules", texts);
+            Assert.DoesNotContain("Does not match the rules", texts);
         }
         finally { await view.CloseAndDrainAsync(); window.Close(); }
     }
