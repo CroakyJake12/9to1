@@ -485,6 +485,14 @@ public sealed partial class CanonicalCompatibleTaskContextCompositionTests
     // the Files workspace Projects folder and the Empty workspace starter is the
     // selected radio choice, so entering only a name and choosing Check and create
     // derives, creates and opens the child with no manual folder setup.
+    [Fact]
+    public async Task Build_game_starter_advertises_the_Games_gameplay_language()
+    {
+        var templates = await new DeveloperStarterProjectProvider().GetTemplatesAsync(TestContext.Current.CancellationToken);
+        var game = Assert.Single(templates, item => item.TemplateId == "godot-game");
+        Assert.Equal("C#", Assert.Single(game.Languages));
+    }
+
     [AvaloniaFact]
     public Task Clean_profile_name_only_check_and_create_uses_default_projects_parent_and_starter() => Run(async rig =>
     {
@@ -517,11 +525,26 @@ public sealed partial class CanonicalCompatibleTaskContextCompositionTests
             await PressStartButtonAsync(page, window, "dev-heading-new", "StartIsNew", token);
             Assert.True(page.TryGetValue("TemplateDestinationParent", out var seededParent));
             Assert.Equal(defaultParent, Assert.IsType<string>(seededParent));
+            Assert.True(page.TryGetValue("StartDestination", out var preview));
+            Assert.Equal(defaultParent, preview);
+            AssertStartFits(page, "dev-start-new", "dev-start-open", "dev-start-back");
             Assert.True(page.TryGetValue("SelectedTemplate", out var selected));
             Assert.Contains("Empty workspace", Assert.IsType<string>(selected));
+            Assert.True(page.TryGetValue("SetupFormVisible", out var visible));
+            Assert.Equal(true, visible);
+            Assert.True(page.TrySetValue("TemplateProjectName", "C"));
+            Assert.True(page.TrySetValue("TemplateProjectName", "Clean profile"));
+            Assert.True(page.TryGetValue("SetupDraftName", out var draftName));
+            Assert.Equal("Clean profile", draftName);
+            Assert.True(page.TrySetValue("SetupDraftName", "Saved choices"));
             Assert.True(page.TrySetValue("TemplateProjectName", "Clean profile project"));
+            Assert.True(page.TryGetValue("SetupDraftName", out draftName));
+            Assert.Equal("Saved choices", draftName);
             Assert.True(page.TryGetValue("ManualFolderPath", out var derived));
             Assert.Equal(Path.Combine(defaultParent, "Clean profile project"), derived);
+            Assert.True(page.TryGetValue("StartDestination", out preview));
+            Assert.Equal(derived, preview);
+            Assert.DoesNotContain("9to1.starters", Assert.IsType<string>(selected));
             Assert.True(page.TryGetValue("CanCheckAndCreate", out var armed));
             Assert.True(Assert.IsType<bool>(armed));
             await page.DispatchAsync("dev.templates.check-and-create", null, token);

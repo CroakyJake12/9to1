@@ -60,7 +60,7 @@ public sealed partial class DeveloperSavedProjectsPage
             "StartIsExtension" => _startSurface == "extension",
             "StartShowsProjects" => _startSurface is "projects" or "open",
             "StartShowsFolder" => editing || _startSurface == "open",
-            "StartShowsBack" => rail == 0 && _startSurface != "projects",
+            "StartShowsBack" => _startSurface != "projects",
             "StartSetupColumns" => !editing || compactCards ? "1fr" : content <= 900 ? "1fr 240" : "1fr 290",
             "StartSetupRows" => editing && compactCards ? "Auto Auto Auto" : "Auto Auto",
             "StartSummaryColumn" => compactCards ? 0 : 1,
@@ -102,7 +102,7 @@ public sealed partial class DeveloperSavedProjectsPage
             "CanCheckAndCreate" => IsActionAvailable("dev.templates.check-and-create") == true,
             "StartDestination" => _manualFolderPath.Length > 0
                 ? (Path.IsPathFullyQualified(_manualFolderPath) ? _manualFolderPath : "(choose a destination location) \u00b7 " + _manualFolderPath)
-                : "No destination selected",
+                : editing && _templateDestinationParent.Length > 0 ? _templateDestinationParent : "No destination selected",
             "StartTemplateReadiness" => StartTemplateReadiness(),
             "StartTemplateColumns" => StartTemplateColumnCount() == 2 ? "1fr 1fr" : "1fr",
             "StartStarterTileWidth" => Math.Floor(starterSpace >= 500 ? (starterSpace - 11) / 2 : starterSpace),

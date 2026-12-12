@@ -21,6 +21,18 @@
               <Text Text="Projects" FontSize="14" FontWeight="750" IsVisible="{Binding StartSidebarLabels}" />
             </Container>
           </Button>
+          <Button id="dev-start-new" Action="dev.start.new" SelectionRole="Navigation" Selected="{Binding StartIsNew}" IsEnabled="{Binding StartCanNavigate}" AccessibleName="New project" Tooltip="New project" MinHeight="43" Padding="13 10" BorderWidth="0" Background="{Resource CuiTransparentBrush}" HorizontalContentAlignment="Left" CornerRadius="14" FontWeight="750">
+            <Container Type="Horizontal Stack" CellGap="12">
+              <Image Source="icon:plus" Width="17" Height="17" />
+              <Text Text="New project" FontSize="14" FontWeight="750" IsVisible="{Binding StartSidebarLabels}" />
+            </Container>
+          </Button>
+          <Button id="dev-start-open" Action="dev.start.open" SelectionRole="Navigation" Selected="{Binding StartIsOpen}" IsEnabled="{Binding StartCanNavigate}" AccessibleName="Open project" Tooltip="Open project" MinHeight="43" Padding="13 10" BorderWidth="0" Background="{Resource CuiTransparentBrush}" HorizontalContentAlignment="Left" CornerRadius="14" FontWeight="750">
+            <Container Type="Horizontal Stack" CellGap="12">
+              <Image Source="icon:folder-open" Width="17" Height="17" />
+              <Text Text="Open project" FontSize="14" FontWeight="750" IsVisible="{Binding StartSidebarLabels}" />
+            </Container>
+          </Button>
         </Container>
         <Container Type="Vertical Stack" CellGap="9" Padding="13 0" IsVisible="{Binding StartSidebarLabels}">
           <Text Text="DEVELOP" FontSize="10" FontRole="SectionLabel" Foreground="{Resource CuiTextSoftBrush}" />
@@ -151,10 +163,11 @@
             <Text text="{Binding StartProjectName}" accessible-name="Project name" font-weight="600" text-wrapping="Wrap" />
             <Text Text="Destination" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
             <Text Text="{Binding StartDestination}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" accessible-name="Final project folder preview" />
+            <Text Text="Template" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
             <Text text="{Binding SelectedTemplate}" accessible-name="Selected project template" text-wrapping="Wrap" />
             <Text Text="{Binding StartTemplateReadiness}" TextWrapping="Wrap" FontSize="11" text-wrapping="Wrap" />
             <Container Type="Wrap" CellGap="8" Margin="0 6 0 0">
-              <Button id="dev-check-and-create" action="dev.templates.check-and-create" content="Create project" Interactive="{Binding CanCheckAndCreate}" AccentRole="Primary" />
+              <Button id="dev-check-and-create" action="dev.templates.check-and-create" content="Check and create" Interactive="{Binding CanCheckAndCreate}" AccentRole="Primary" />
               <Button id="dev-review-project-template" IsVisible="{Binding StartTemplateFiltersVisible}" action="dev.templates.review" content="Review template files" Interactive="{Binding CanReviewTemplate}" />
               <Button id="dev-create-template-project" IsVisible="{Binding StartTemplateFiltersVisible}" action="dev.templates.create" content="Create reviewed project" Interactive="{Binding CanCreateTemplateProject}" AccentRole="Primary" />
             </Container>

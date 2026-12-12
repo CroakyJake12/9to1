@@ -50,6 +50,38 @@ public sealed partial class CanonicalCompatibleTaskContextCompositionTests
     }
 
     [AvaloniaFact]
+    public async Task Build_manual_open_publishes_on_the_UI_thread_after_asynchronous_AI_composition()
+    {
+        await Run(async rig =>
+        {
+            var token = TestContext.Current.CancellationToken;
+            var reference = await CreateAddressProjectAsync(rig, "async-open", "Repo/Async");
+            var landing = BuildLanding(rig);
+            using var lifetime = new CancellationTokenSource();
+            var session = CreateSession(rig, landing, LandingRequest(rig), lifetime);
+            var resolved = false;
+            session.AttachSharedAiBarFactoryProvider(async cancellation =>
+            {
+                await Task.Yield();
+                cancellation.ThrowIfCancellationRequested();
+                resolved = true;
+                return null;
+            });
+            try
+            {
+                await session.InitializeAsync(token);
+                var view = Assert.IsType<Border>(session.OriginalNativeView);
+                var picker = Assert.IsType<DeveloperSavedProjectsPage>(view.Child);
+                await picker.DispatchAsync("dev.references.open-task", AddressProjectSelection(picker, reference), token);
+                Assert.True(resolved);
+                Assert.IsType<DeveloperProjectWorkbenchPage>(view.Child);
+                Assert.Equal(BuildBrowseAppContentAddress.ForManual(reference), session.Address);
+            }
+            finally { await session.CloseAndDrainAsync(); }
+        }, includeOriginalManualOwners: true);
+    }
+
+    [AvaloniaFact]
     public async Task Build_manual_open_publishes_the_exact_address_and_a_restored_tab_reopens_it_without_a_Task()
     {
         await Run(async rig =>

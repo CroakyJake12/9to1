@@ -328,6 +328,36 @@ public sealed class FilesWorkspaceSetupTests
 
     [AvaloniaFact(SkipUnless = nameof(UsesLinuxFilesSetupFixture),
         Skip = "Actual Linux Home/Files custody fixture.")]
+    public async Task Build_prepares_Stacks_before_registering_a_project_when_Games_created_the_root_first()
+    {
+        await using var rig = new Rig();
+        await rig.StartAsync();
+        var token = TestContext.Current.CancellationToken;
+        var scratch = Path.GetDirectoryName(rig.Empty)!;
+        var home = Path.Combine(scratch, "profile-home");
+        var root = Path.Combine(home, "Documents", "9to1");
+        var game = Directory.CreateDirectory(Path.Combine(root, "Games", "Orbit")).FullName;
+        var scene = Path.Combine(game, "main.tscn");
+        File.WriteAllText(scene, "[gd_scene format=3]");
+        rig.Files.HomeDirectoryOverride = home;
+        rig.Files.ApplicationDataFallbackDirectory = Path.Combine(scratch, "app-data");
+        await using var route = NativeFilesDesktopRoute.BindOriginalSameProcess(rig.Provider, rig.Home, rig.App.Token, rig.Window.Token);
+        await route.AdmitOriginalShellInitializationAsync(token);
+        route.CheckOriginalAppContentProfile(rig.Profile);
+        var target = Path.Combine(root, "Projects", "Studio");
+        var owner = new Border();
+        Assert.Null(await BuildBrowseAppContentFactory.PrepareProjectDestinationAsync(route, owner, target, true, token));
+        var configured = Assert.IsType<NativeFilesWorkspaceConfiguration>(await rig.Files.GetConfigurationAsync(token));
+        var stacks = configured.AppFolders["stacks"];
+        Assert.NotEqual(Guid.Empty, stacks.Value);
+        Assert.Null(await BuildBrowseAppContentFactory.PrepareProjectDestinationAsync(route, owner, target, true, token));
+        Assert.Equal(stacks, (await rig.Files.GetConfigurationAsync(token))!.AppFolders["stacks"]);
+        Assert.False(Directory.Exists(target));
+        Assert.Equal("[gd_scene format=3]", File.ReadAllText(scene));
+    }
+
+    [AvaloniaFact(SkipUnless = nameof(UsesLinuxFilesSetupFixture),
+        Skip = "Actual Linux Home/Files custody fixture.")]
     public async Task An_existing_documents_workspace_is_adopted_without_emptiness_and_keeps_the_owners_files()
     {
         await using var rig = new Rig(); await rig.StartAsync();

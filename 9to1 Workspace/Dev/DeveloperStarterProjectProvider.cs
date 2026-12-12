@@ -14,7 +14,7 @@ public sealed class DeveloperStarterProjectProvider : IDeveloperProjectTemplateC
         Make("csharp-cui", "C# (CUI)", ["C#", "CUI"], [".NET", "CUI"], ["Dev"]),
         Make("python", "Python", ["Python"], [], ["Dev"]),
         Make("website-html", "Website (HTML)", ["HTML", "CSS"], [], ["Dev"]),
-        Make("godot-game", "Game (Godot)", ["GDScript"], ["Godot"], ["Dev", "Games"])
+        Make("godot-game", "Game (Godot)", ["C#"], ["Godot"], ["Dev", "Games"])
     ];
     public Task<IReadOnlyList<DeveloperProjectTemplate>> GetTemplatesAsync(CancellationToken token)
     { token.ThrowIfCancellationRequested(); return Task.FromResult<IReadOnlyList<DeveloperProjectTemplate>>(Templates); }

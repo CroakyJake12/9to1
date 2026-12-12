@@ -11,6 +11,7 @@ public sealed partial class DeveloperSavedProjectsPage
     private Guid? _editingSetupDraftId;
     private bool _editingSetupDraftWasSaved, _setupPreferencesBusy, _startPreferencesAvailable;
     private string _setupDraftName = "";
+    private bool _setupDraftNameEdited;
     private string _setupStatus = "Setup draft storage is unavailable in this host. Choices stay while this page is open.";
     private long _setupInputRevision, _setupNavigationRevision;
 
@@ -52,7 +53,7 @@ public sealed partial class DeveloperSavedProjectsPage
         {
             "SetupDraftName" => _setupDraftName,
             "SetupStatus" => _setupStatus,
-            "SetupFormVisible" => (_startSurface is "new" or "extension") && (ShowAdvancedTemplates || _editingSetupDraftWasSaved),
+            "SetupFormVisible" => _startSurface is "new" or "extension",
             "SetupSaveLabel" => _editingSetupDraftWasSaved ? "Save draft changes" : "Save setup draft",
             "CanSaveSetupDraft" => IsActionAvailable("dev.setup.save"),
             "CanStartAnotherDraft" => IsActionAvailable("dev.setup.new"),
@@ -80,6 +81,7 @@ public sealed partial class DeveloperSavedProjectsPage
             original.BindPublicationGuard(() => IsCurrent(generation)); original.DemandPublication();
             lock (_gate)
             {
+                if (_setupDraftName != text) _setupDraftNameEdited = true;
                 _setupDraftName = text;
                 _setupInputRevision = checked(_setupInputRevision + 1);
             }
@@ -318,6 +320,7 @@ public sealed partial class DeveloperSavedProjectsPage
                 if (command == "dev.setup.new")
                 {
                     _editingSetupDraftId = null; _editingSetupDraftWasSaved = false; _setupDraftName = "";
+                    _setupDraftNameEdited = false;
                     _setupInputRevision = checked(_setupInputRevision + 1);
                     _setupStatus = "Name this new setup draft. Existing setup choices are retained until you change them.";
                 }

@@ -305,7 +305,7 @@ internal sealed partial class BuildBrowseAppContentFactory : IBrowseAppContentFa
     // Build must not create a child and only THEN discover that the user's
     // first-use profile has no Files workspace. Use the same explicit picker and
     // guarded configuration route as Files itself; never mint a fallback store.
-    private static async Task<string?> PrepareProjectDestinationAsync(NativeFilesDesktopRoute route,
+    internal static async Task<string?> PrepareProjectDestinationAsync(NativeFilesDesktopRoute route,
         Control owner, string target, bool create, CancellationToken token)
     {
         Dispatcher.UIThread.VerifyAccess();
@@ -347,7 +347,24 @@ internal sealed partial class BuildBrowseAppContentFactory : IBrowseAppContentFa
                 configured = await route.ConfigureOriginalWorkspaceAsync(selected, token);
         }
         token.ThrowIfCancellationRequested();
-        return ValidateProjectDestination(configured.RootDirectory, target, create);
+        var invalid = ValidateProjectDestination(configured.RootDirectory, target, create);
+        if (invalid is not null) return invalid;
+
+        // Games or another app may have populated the root before first-use
+        // Files setup. Apply the same app-folder backfill as opening Files
+        // before Build registers a project or writes its template.
+        if (!configured.AppFolders.TryGetValue("stacks", out var existing) || existing.Value == Guid.Empty)
+        {
+            var failure = await route.EnsureOriginalKnownAppFoldersAsync(token);
+            if (failure is not null) return failure;
+            var current = await route.ReadOriginalSetupConfigurationAsync(token);
+            if (current is null || current.StoreId != configured.StoreId ||
+                !StringComparer.Ordinal.Equals(current.RootDirectory, configured.RootDirectory) ||
+                !current.AppFolders.TryGetValue("stacks", out var stacks) || stacks.Value == Guid.Empty)
+                return "Open Files to verify the workspace and its Stacks folder, then try again.";
+            return ValidateProjectDestination(current.RootDirectory, target, create);
+        }
+        return null;
     }
 
     // Usability preflight only. Registration, actual kernel-bound source capture,
