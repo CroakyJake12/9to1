@@ -222,4 +222,49 @@ public sealed partial class BrowseNativeUiTests
         catch (Exception failure) { RetainedFailedOwners.Add((window, failure)); throw; }
     }
 
+    [AvaloniaFact]
+    public async Task Ctrl_Tab_cycles_tabs_forward_and_backward_with_wraparound()
+    {
+        var chrome = await BrowseChrome.CreateAsync(new Paths());
+        var workspace = new BrowseNativeWorkspace(chrome, _ => true);
+        var window = BrowseNativeSurface.CreateWindow(workspace, new FixtureReadiness());
+        RegisterProductionImageResolver(window);
+        try
+        {
+            window.Show(); await Observe(window.InitializeAsync(), window);
+            var ids = new List<Guid> { chrome.State.SelectedTabId };
+            for (var i = 0; i < 2; i++)
+            {
+                await Click(window, workspace, Find(window, "BrowseNewTabButton"));
+                ids.Add(chrome.State.SelectedTabId);
+            }
+            Assert.Equal(ids, chrome.State.Tabs.Select(tab => tab.Id).ToArray());
+
+            async Task Shortcut(Key key, RawInputModifiers modifiers)
+            {
+                var before = workspace.OriginalCommand;
+                window.KeyPress(key, modifiers, PhysicalKey.None, null);
+                window.KeyRelease(key, modifiers, PhysicalKey.None, null);
+                Settle(window);
+                await Observe(Loader(window).WhenActionsIdleAsync(), window);
+                if (workspace.OriginalCommand is { } command && !ReferenceEquals(before, command))
+                    await Observe(command, window);
+                await Observe(Task.WhenAll(workspace.OriginalNotifications.ToArray()), window);
+                Settle(window);
+            }
+
+            // From the last tab, Ctrl+Tab wraps to the first; Ctrl+Shift+Tab wraps back.
+            await Shortcut(Key.Tab, RawInputModifiers.Control);
+            Assert.Equal(ids[0], chrome.State.SelectedTabId);
+            await Shortcut(Key.Tab, RawInputModifiers.Control);
+            Assert.Equal(ids[1], chrome.State.SelectedTabId);
+            await Shortcut(Key.Tab, RawInputModifiers.Control | RawInputModifiers.Shift);
+            Assert.Equal(ids[0], chrome.State.SelectedTabId);
+            await Shortcut(Key.Tab, RawInputModifiers.Control | RawInputModifiers.Shift);
+            Assert.Equal(ids[^1], chrome.State.SelectedTabId);
+            await Retire(window);
+        }
+        catch (Exception failure) { RetainedFailedOwners.Add((window, failure)); throw; }
+    }
+
 }

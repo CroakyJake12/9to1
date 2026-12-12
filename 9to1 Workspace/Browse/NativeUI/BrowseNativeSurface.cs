@@ -91,6 +91,9 @@ public sealed class BrowseNativeWindow : Window
             _workspace.OriginalChrome.IsVerifiedSettledActionFailure(failure));
         Content = _scene; Title = "9to1 Haven"; Width = 1180; Height = 800; MinWidth = 360; MinHeight = 520;
         Closing += OnClosing; KeyDown += OnKeyDown;
+        // Ctrl+Tab must be claimed in the tunnel phase: Avalonia focus navigation
+        // consumes Tab before the bubble-phase KeyDown handler can cycle tabs.
+        AddHandler(KeyDownEvent, OnKeyDownTunnel, RoutingStrategies.Tunnel);
     }
     public Task<CuiSceneAvailability> InitializeAsync(CancellationToken token = default)
     {
@@ -184,6 +187,8 @@ public sealed class BrowseNativeWindow : Window
             Key.T when args.KeyModifiers.HasFlag(KeyModifiers.Control) && !args.KeyModifiers.HasFlag(KeyModifiers.Alt) => args.KeyModifiers.HasFlag(KeyModifiers.Shift) ? "9to1.Browse.ReopenClosedTab" : "9to1.Browse.NewTab",
             Key.P when args.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift) => "9to1.Browse.NewPrivateTab",
             Key.W when args.KeyModifiers.HasFlag(KeyModifiers.Control) => "9to1.Browse.CloseTab",
+            Key.Tab when args.KeyModifiers.HasFlag(KeyModifiers.Control) =>
+                args.KeyModifiers.HasFlag(KeyModifiers.Shift) ? "9to1.Browse.PreviousTab" : "9to1.Browse.NextTab",
             Key.R when args.KeyModifiers.HasFlag(KeyModifiers.Control) => "9to1.Browse.Reload",
             Key.Right when args.KeyModifiers == (KeyModifiers.Alt | KeyModifiers.Shift) &&
                 _workspace.State.SplitOrientation == Haven.Core.SplitOrientation.Vertical => "9to1.Browse.WidenPrimaryPane",
@@ -200,6 +205,23 @@ public sealed class BrowseNativeWindow : Window
         };
         if (command is null || _workspace.IsActionAvailable(command) != true) return;
         args.Handled = true;
+        await DispatchKeyboardCommandAsync(command);
+    }
+
+    private void OnKeyDownTunnel(object? sender, KeyEventArgs args)
+    {
+        if (args.Handled || args.Key != Key.Tab || !args.KeyModifiers.HasFlag(KeyModifiers.Control) ||
+            args.KeyModifiers.HasFlag(KeyModifiers.Alt) ||
+            _originalClose is not null || _initialization is not { IsCompletedSuccessfully: true } ||
+            _initialization.Result.State != CuiSceneAvailabilityState.Ready) return;
+        var command = args.KeyModifiers.HasFlag(KeyModifiers.Shift) ? "9to1.Browse.PreviousTab" : "9to1.Browse.NextTab";
+        if (_workspace.IsActionAvailable(command) != true) return;
+        args.Handled = true;
+        _ = DispatchKeyboardCommandAsync(command);
+    }
+
+    private async Task DispatchKeyboardCommandAsync(string command)
+    {
         try { await _workspace.DispatchAsync(command, null); }
         catch (Exception failure) { System.Diagnostics.Trace.TraceError("Browse retained its original keyboard task: {0}", failure); }
     }
