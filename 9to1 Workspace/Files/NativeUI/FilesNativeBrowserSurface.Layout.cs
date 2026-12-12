@@ -62,6 +62,17 @@ public sealed partial class FilesNativeBrowserSurface
         return $"Stage {next}";
     }
 
+    // Next unused "Row N" name for a Matrix row added through the same
+    // reviewed AddOrganisationSection mutation as Pipeline stages.
+    private static string NextMatrixRowName(FilesOrganisation organisation)
+    {
+        var next = organisation.Sections.Count + 1;
+        while (organisation.Sections.Any(section =>
+            section.Name.Equals($"Row {next}", StringComparison.OrdinalIgnoreCase)))
+            next++;
+        return $"Row {next}";
+    }
+
     // Stash reader position (Spec s6.B.a.iv.9): the current selection when it
     // is in this page's sequence, otherwise the organisation's saved position
     // setting clamped into range (default 0). Selection is personal session
@@ -961,6 +972,7 @@ public sealed partial class FilesNativeBrowserSurface
             "ListHeaderVisible" => ContentsVisible && !_gridView,
             "OrganisationSpecialisedVisible" => OrganisationSpecialisedVisible,
             "ShowAddStage" => OrganisationSpecialisedVisible && _page?.Organisation?.Type == FilesOrganisation.PipelineType,
+            "ShowAddRow" => OrganisationSpecialisedVisible && _page?.Organisation?.Type == FilesOrganisation.MatrixType,
             "CanAddOrganisationStage" => IsActionAvailable("9to1.Files.AddOrganisationSection") == true,
             "ShowMoveStage" => OrganisationSpecialisedVisible && _page?.Organisation?.Type == FilesOrganisation.PipelineType,
             "CanMoveOrganisationItem" => IsActionAvailable("9to1.Files.MoveOrganisationItem") == true,
@@ -1039,7 +1051,7 @@ public sealed partial class FilesNativeBrowserSurface
             "DetailsColumn" or "DetailsRow" or "DetailsWidth" or "DetailsMaxHeight" or "DetailsPadding" or "DetailsGap" or
             "HasSelection" or "DetailsShown" or
             "ListView" or "GridView" or "CanChangeView" or "CanToggleDetails" or "DetailsToggleLabel" or "WideColumns" or "AvailabilityHeadingVisible" or
-            "ShowOrganisationTabs" or "OrganisationTabLabel" or "OrganisationSpecialisedSelected" or "OrganisationContentsSelected" or "CanSwitchOrganisationTab" or "ContentsVisible" or "ListHeaderVisible" or "OrganisationSpecialisedVisible" or "ShowAddStage" or "CanAddOrganisationStage" or "ShowMoveStage" or "CanMoveOrganisationItem" or "ShowSmartControls" or "CanAddSmartRule" or "CanRemoveSmartRule" or "CanSetSmartMode" or "ShowCatalogueControls" or "CanAddCatalogueField" or "ShowTimelineControls" or "CanSetTimelineDateSource" or "CanSetTimelineAssignedDate" or "CanPinSmartItem" or "CanUnpinSmartItem" or "ShowStashNavigator" or "CanStashPrevious" or "CanStashNext" or "ShowSheetControls" or "CanSheetZoomIn" or "CanSheetZoomOut" or
+            "ShowOrganisationTabs" or "OrganisationTabLabel" or "OrganisationSpecialisedSelected" or "OrganisationContentsSelected" or "CanSwitchOrganisationTab" or "ContentsVisible" or "ListHeaderVisible" or "OrganisationSpecialisedVisible" or "ShowAddStage" or "ShowAddRow" or "CanAddOrganisationStage" or "ShowMoveStage" or "CanMoveOrganisationItem" or "ShowSmartControls" or "CanAddSmartRule" or "CanRemoveSmartRule" or "CanSetSmartMode" or "ShowCatalogueControls" or "CanAddCatalogueField" or "ShowTimelineControls" or "CanSetTimelineDateSource" or "CanSetTimelineAssignedDate" or "CanPinSmartItem" or "CanUnpinSmartItem" or "ShowStashNavigator" or "CanStashPrevious" or "CanStashNext" or "ShowSheetControls" or "CanSheetZoomIn" or "CanSheetZoomOut" or
             "ItemColumns" or "ItemCountLabel" or "EmptyFolder" or "EmptyTitle" or "EmptyMessage" or "UnavailableFolder" or
             "NameEditorVisible" or "CanShowNameEditor" or "CanCancelName" or "CanBeginRename" or "NameEditorHint" or "ReviewVisible" or
             "CreateAccessibleName" or "RenameAccessibleName" or "TrashAccessibleName" or "RestoreAccessibleName" or

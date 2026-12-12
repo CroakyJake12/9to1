@@ -456,7 +456,8 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         "9to1.Files.CreateSheet" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
             && _localRenameDraft is null && _page?.ParentID is not null && !string.IsNullOrWhiteSpace(_editName.Text),
         "9to1.Files.AddOrganisationSection" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
-            && _page?.Organisation?.Type == FilesOrganisation.PipelineType && _page.ParentID is not null,
+            && (_page?.Organisation?.Type == FilesOrganisation.PipelineType
+                || _page?.Organisation?.Type == FilesOrganisation.MatrixType) && _page.ParentID is not null,
         "9to1.Files.MoveOrganisationItem" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
             && _page?.Organisation?.Type == FilesOrganisation.PipelineType && _page.ParentID is not null
             && _items.SelectedItem is HostedItemMetadata moveRow && _page.Items.Any(item => ReferenceEquals(item, moveRow))
@@ -689,7 +690,9 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
                 _pendingMutation = await _browser.PrepareNativeMutationAsync(originalPage!,
                     command is "9to1.Files.CreateFolder" or "9to1.Files.CreateProject" or "9to1.Files.CreateTree" or "9to1.Files.CreateSmart" or "9to1.Files.CreateTimeline" or "9to1.Files.CreatePipeline" or "9to1.Files.CreateCatalogue" or "9to1.Files.CreateStash" or "9to1.Files.CreateMatrix" or "9to1.Files.CreateSheet" or "9to1.Files.AddOrganisationSection" or "9to1.Files.AddSmartRule" or "9to1.Files.RemoveSmartRule" or "9to1.Files.SetSmartMode" or "9to1.Files.SetTimelineDateSource" or "9to1.Files.AddCatalogueField" ? null : originalSelection, _originalActor,
                     command == "9to1.Files.Duplicate" ? "Copy" : command == "9to1.Files.Purge" ? "Purge" : command["9to1.Files.".Length..],
-                    command == "9to1.Files.AddOrganisationSection" ? NextOrganisationStageName(originalPage!.Organisation!)
+                    command == "9to1.Files.AddOrganisationSection" ? (originalPage!.Organisation!.Type == FilesOrganisation.MatrixType
+                        ? NextMatrixRowName(originalPage.Organisation!)
+                        : NextOrganisationStageName(originalPage.Organisation!))
                         : command == "9to1.Files.MoveOrganisationItem" ? NextOrganisationSectionName(originalPage!.Organisation!, originalSelection!)!
                         : command == "9to1.Files.SetSmartMode" ? (FilesNativeBrowserService.SmartModeOf(originalPage!.Organisation!) == "Any" ? "All" : "Any")
                         : command == "9to1.Files.SetTimelineDateSource" ? FilesNativeBrowserService.NextTimelineDateSource(originalPage!.Organisation!)
