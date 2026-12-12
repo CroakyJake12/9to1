@@ -121,9 +121,36 @@ public sealed class PresentFullParityTests
             var session = new PresentPlaybackSession(document);
             scene.SetPresenterFrame(document, session.Frame);
             window.UpdateLayout();
+            host.InvalidateMeasure();
+            window.UpdateLayout();
             Assert.Equal(HavenVisibility.Visible, scene.PresenterHost.GetValue(HavenProperties.Visibility));
             for (HavenElement? current = scene.PresenterCanvas; current is not null; current = current.Parent)
                 Assert.Equal(HavenVisibility.Visible, current.GetValue(HavenProperties.Visibility));
+            // Intended private-presenter layout (s8.B.c.vi.2): audience canvas
+            // on the left, Next slide preview in the right column, transport
+            // and header inside the host. Bounds must not collapse or overlap.
+            Assert.True(scene.PresenterCanvas.Bounds.Width > 300,
+                $"PresenterCanvas width {scene.PresenterCanvas.Bounds.Width} (host {scene.PresenterHost.Bounds.Width}x{scene.PresenterHost.Bounds.Height})");
+            Assert.True(scene.PresenterNextCanvas.Bounds.Left >= scene.PresenterCanvas.Bounds.Right - .01,
+                $"NextCanvas left {scene.PresenterNextCanvas.Bounds.Left} < canvas right {scene.PresenterCanvas.Bounds.Right} (next {scene.PresenterNextCanvas.Bounds.Width}x{scene.PresenterNextCanvas.Bounds.Height})");
+            Assert.True(scene.PresenterNextCanvas.Bounds.Width > 100,
+                $"NextCanvas width {scene.PresenterNextCanvas.Bounds.Width}");
+            Assert.True(scene.PresenterExitButton.Bounds.Right <= scene.PresenterHost.Bounds.Right + .01,
+                $"Exit button right {scene.PresenterExitButton.Bounds.Right} outside host right {scene.PresenterHost.Bounds.Right}");
+            Assert.True(scene.PresenterAdvanceButton.Bounds.Bottom <= scene.PresenterHost.Bounds.Bottom + .01,
+                $"Advance button bottom {scene.PresenterAdvanceButton.Bounds.Bottom} outside host bottom {scene.PresenterHost.Bounds.Bottom} (advance {scene.PresenterAdvanceButton.Bounds})");
+            Assert.True(scene.PresenterNotes.Bounds.Bottom <= scene.PresenterHost.Bounds.Bottom + .01,
+                $"Notes bottom {scene.PresenterNotes.Bounds.Bottom} outside host bottom {scene.PresenterHost.Bounds.Bottom}");
+            Assert.True(scene.PresenterStatus.Bounds.Bottom <= scene.PresenterHost.Bounds.Bottom + .01,
+                $"Status bottom {scene.PresenterStatus.Bounds.Bottom} outside host bottom {scene.PresenterHost.Bounds.Bottom}");
+            Assert.True(scene.PresenterNextCanvas.Bounds.Left >= scene.PresenterCanvas.Bounds.Right - .01,
+                $"NextCanvas left {scene.PresenterNextCanvas.Bounds.Left} < canvas right {scene.PresenterCanvas.Bounds.Right} (next {scene.PresenterNextCanvas.Bounds.Width}x{scene.PresenterNextCanvas.Bounds.Height})");
+            Assert.True(scene.PresenterNextCanvas.Bounds.Width > 100,
+                $"NextCanvas width {scene.PresenterNextCanvas.Bounds.Width}");
+            Assert.True(scene.PresenterExitButton.Bounds.Right <= scene.PresenterHost.Bounds.Right + .01,
+                $"Exit button right {scene.PresenterExitButton.Bounds.Right} outside host right {scene.PresenterHost.Bounds.Right}");
+            Assert.True(scene.PresenterAdvanceButton.Bounds.Bottom <= scene.PresenterHost.Bounds.Bottom + .01,
+                $"Advance button bottom {scene.PresenterAdvanceButton.Bounds.Bottom} outside host bottom {scene.PresenterHost.Bounds.Bottom}");
             Assert.Equal("1 / 2", scene.PresenterCounterButton.Content);
             Assert.Contains("Slide 1 of 2", scene.PresenterStatus.Content, StringComparison.Ordinal);
             Assert.Equal("Explain the evidence slowly", scene.PresenterNotes.Content);
