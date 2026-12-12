@@ -51,6 +51,49 @@ public static class StackPublicProjectionModel
     /// <summary>A projection is safe to publish only when no private/secret resource is reachable anywhere in its history.</summary>
     public static bool IsSafeToPublish(IReadOnlyDictionary<string, StackResource?> reachable) => FindViolations(reachable).Count == 0;
 
+    /// <summary>Inspect every domain in the ancestry across BaseTree, LocalChanges, and WorkingChanges for Private or secret-marked resources,
+    /// even when a descendant overwrites or deletes the path. Unlike ComputeReachable/FindViolations which only see the effective state,
+    /// this method catches violations hidden by descendant overrides.</summary>
+    public static IReadOnlyList<StackProjectionViolation> FindHistoryViolations(IEnumerable<StackDomainRecord> domainAncestry)
+    {
+        ArgumentNullException.ThrowIfNull(domainAncestry);
+        var violations = new List<StackProjectionViolation>();
+        foreach (var domain in domainAncestry)
+        {
+            // Check BaseTree entries
+            foreach (var entry in domain.BaseTree)
+            {
+                if (entry.Value is not { } resource) continue;
+                if (resource.Visibility == StackVisibility.Private)
+                    violations.Add(new StackProjectionViolation(entry.Key, "Private resource is reachable in the public projection."));
+                else if (IsSecret(resource))
+                    violations.Add(new StackProjectionViolation(entry.Key, "Secret-marked content is reachable in the public projection."));
+            }
+            // Check LocalChanges mutations
+            foreach (var mutation in domain.LocalChanges.Values)
+            {
+                if (mutation.Resource is not { } resource) continue;
+                if (resource.Visibility == StackVisibility.Private)
+                    violations.Add(new StackProjectionViolation(mutation.Path, "Private resource is reachable in the public projection."));
+                else if (IsSecret(resource))
+                    violations.Add(new StackProjectionViolation(mutation.Path, "Secret-marked content is reachable in the public projection."));
+            }
+            // Check WorkingChanges mutations
+            foreach (var mutation in domain.WorkingChanges.Values)
+            {
+                if (mutation.Resource is not { } resource) continue;
+                if (resource.Visibility == StackVisibility.Private)
+                    violations.Add(new StackProjectionViolation(mutation.Path, "Private resource is reachable in the public projection."));
+                else if (IsSecret(resource))
+                    violations.Add(new StackProjectionViolation(mutation.Path, "Secret-marked content is reachable in the public projection."));
+            }
+        }
+        return violations;
+    }
+
+    /// <summary>Whether the entire ancestry history is safe to publish (no Private or secret-marked resources anywhere).</summary>
+    public static bool IsAncestrySafeToPublish(IEnumerable<StackDomainRecord> domainAncestry) => FindHistoryViolations(domainAncestry).Count == 0;
+
     /// <summary>Classify a load failure. A missing file/store or an unreadable/corrupt manifest is infrastructure, not ordinary empty source.</summary>
     public static StackLoadFailureKind ClassifyLoadFailure(bool fileMissing, bool manifestCorrupt) =>
         fileMissing ? StackLoadFailureKind.InfrastructureMissing : manifestCorrupt ? StackLoadFailureKind.Corrupt : StackLoadFailureKind.OrdinaryEmpty;
