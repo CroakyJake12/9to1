@@ -701,7 +701,8 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
         private void PollEditorKeys()
         {
             if (_disposed || _display == 0) return;
-            ManageMaximisedEscapeGrab();
+            try { ManageMaximisedEscapeGrab(); }
+            catch (Exception manageError) { Console.WriteLine($"[QA] Manage threw: {manageError.GetType().Name}: {manageError.Message}"); throw; }
             if (++_probeTick % 5 == 0) ProbePointerFreeze();
             if (_disposed || _display == 0) return;
             while (XPending(_display) > 0)
@@ -740,6 +741,7 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
             // attempt on the stale handle errors instead of reporting the
             // engine's grab, silently decaying the score forever.
             var status = XGrabPointer(_display, XDefaultRootWindow(_display), true, 0, 0, 0, 0, 0, 0);
+            Console.WriteLine($"[QA] Probe status={status} scoreBefore={_frozenReadings}");
             if (status == 0 /* GrabSuccess */)
             {
                 XUngrabPointer(_display, 0);
@@ -751,6 +753,7 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
                 _frozenReadings, status is 1 or 4);
             if (!GodotEmbeddedGameHost.ShouldStopForPointerFreeze(true, _frozenReadings)) return;
             _frozenReadings = 0;
+            Console.WriteLine("[QA] Probe FIRE");
             _onFreezeWedged();
         }
 
