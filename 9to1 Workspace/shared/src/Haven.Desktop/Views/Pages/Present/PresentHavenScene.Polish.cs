@@ -74,7 +74,9 @@ internal sealed partial class PresentHavenScene
         ConfigureAtlasRibbon(WorkspacePill);
         ConfigureAtlasRibbon(ObjectToolbar);
         ConfigureFloatingPill(ContextPill, 42, 8);
-        AdvancedPanel.SetValue(HavenProperties.Width, HavenLength.Px(224));
+        // 340px: background-preset and transition-action toolbars are
+        // single horizontal rows that overflow/clip at 224px.
+        AdvancedPanel.SetValue(HavenProperties.Width, HavenLength.Px(340));
         AdvancedPanel.SetValue(HavenProperties.Margin, HavenThickness.Parse("8px 0px 8px 0px"));
         AdvancedPanel.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(0)));
         AdvancedPanel.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Stretch);

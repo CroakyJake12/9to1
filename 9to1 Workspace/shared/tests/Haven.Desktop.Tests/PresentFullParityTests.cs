@@ -254,6 +254,38 @@ public sealed class PresentFullParityTests
     }
 
     [AvaloniaFact]
+    public void Advanced_panel_toolbar_rows_fit_inside_the_pane()
+    {
+        var scene = new PresentHavenScene();
+        var document = TwoSlideDeck();
+        scene.SetDocument(document, 0, 1, 0);
+        scene.SetWorkspaceDocument(document, 0);
+        var host = new HavenSceneControl { Root = scene.Root };
+        var window = new Window { Width = 1400, Height = 900, Content = host };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            scene.AdvancedPanel.SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
+            window.UpdateLayout();
+            host.InvalidateMeasure();
+            window.UpdateLayout();
+            foreach (var name in new[] { "Present.Design.Background.Dark", "Present.Transition.StopPreview" })
+            {
+                var button = scene.AdvancedPanel.DescendantsAndSelf().OfType<HavenButton>()
+                    .Single(candidate => candidate.Name == name);
+                Assert.True(button.Bounds.Width > 0 && button.Bounds.Right <= scene.AdvancedPanel.Bounds.Right + .01,
+                    $"{name} bounds {button.Bounds} outside AdvancedPanel right {scene.AdvancedPanel.Bounds.Right} (panel {scene.AdvancedPanel.Bounds.Width}px)");
+            }
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
     public void Editor_object_toolbar_buttons_do_not_overlap()
     {
         var scene = new PresentHavenScene();
