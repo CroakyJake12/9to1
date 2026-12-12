@@ -83,7 +83,7 @@ public sealed partial class UnifiedHomeContentTests
                     AssertRail(newTab);
                     var search = SettingsControl<TextBox>(newTab, "home-search");
                     var go = SettingsControl<Button>(newTab, "home-submit");
-                    Assert.Equal(48 * scale, search.Height);
+                    Assert.Equal(48 * scale, search.Bounds.Height, 1);
                     Assert.Equal(44 * scale, go.Bounds.Width, 1);
                     Assert.Equal(20 * scale, go.FontSize);
                     Assert.Equal(980, window.ClientSize.Width, 1);
@@ -93,7 +93,10 @@ public sealed partial class UnifiedHomeContentTests
                     {
                         var brand = SettingsControl<Button>(page, "home-brand");
                         Assert.Equal(scale, CuiInterfaceScale.For(brand));
-                        Assert.Equal((scale == 1 ? 122 : 44) * scale, brand.Bounds.Width, 1);
+                        // Canonical rail (Atlas consolidation): expanded brand width 124,
+                        // compact 52, selected by logical width > 750, then scaled.
+                        var logicalWidth = CuiInterfaceScale.LogicalWidth(window.ClientSize.Width, scale);
+                        Assert.Equal((logicalWidth > 750 ? 124d : 52d) * scale, brand.Bounds.Width, 1);
                     }
 
                     async Task<UnifiedHomePage> SettlePageAsync()

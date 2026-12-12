@@ -210,12 +210,21 @@ public static class HomeAppHubCatalogue
         var pinnedIds = orderedPins.Select(pin => pin.ModeId).ToHashSet();
         var columns = contentWidth > 900 ? 3 : contentWidth > 500 ? 2 : 1;
         var pinnedColumns = contentWidth > 900 ? 6 : contentWidth > 500 ? 3 : 2;
+        // Catalogue() aliases display name/description to the standard hub spec;
+        // search must still match the registered record's own fields (e.g. Canvas
+        // mentions whiteboards/study boards in its seed description).
+        var searchByIdentity = actual.GroupBy(app => app.StableIdentity, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
         bool Matches(HomeAppItem app, string hubName = "") =>
             (filter != HomeAppsFilter.Installed || app.IsInstalled) &&
             (filter != HomeAppsFilter.Pinned || app.CanonicalId is { } id && pinnedIds.Contains(id)) &&
             (query.Length == 0 || app.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
              app.Description.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-             app.Key.Contains(query, StringComparison.OrdinalIgnoreCase) || hubName.Contains(query, StringComparison.OrdinalIgnoreCase));
+             app.Key.Contains(query, StringComparison.OrdinalIgnoreCase) || hubName.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+             searchByIdentity.TryGetValue(app.StableIdentity, out var original) &&
+             (original.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+              original.Description.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+              original.Key.Contains(query, StringComparison.OrdinalIgnoreCase)));
         HomeAppPlacement Place(HomeAppItem app, int index, int gridColumns, bool earlier = false, bool later = false) =>
             new(app, index / gridColumns, index % gridColumns, app.CanonicalId is { } id && pinnedIds.Contains(id),
                 canEditPins && app.CanonicalId is { } actualId && actualId != Guid.Empty && app.IsInstalled,
