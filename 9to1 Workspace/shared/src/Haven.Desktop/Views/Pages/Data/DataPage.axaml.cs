@@ -210,15 +210,24 @@ public sealed partial class DataPage : UserControl, IDisposable
     private void OnSceneInputSubmitted(Haven.UI.Components.Input input)
     {
         if (ReferenceEquals(input, _formulaEditorInput)) CommitFormulaEditor();
+        else if (ReferenceEquals(input, _route.CellFormulaInput)) _route.CommitCellFormulaEdit();
     }
 
     private void OnDataPagePreviewKeyDown(object? sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Escape && _route.HasCellFormulaDraft)
+        {
+            var address = Address(_selectedRow, _selectedColumn);
+            _route.CancelCellFormulaEdit();
+            _route.SetStatus($"Formula edit cancelled. {CurrentSheet?.Name}!{address} is unchanged.");
+            e.Handled = true;
+            return;
+        }
         if (e.Key == Key.Tab && e.KeyModifiers != KeyModifiers.Shift && TryCompleteFunctionWithTab())
             e.Handled = true;
     }
 
-    private async void OnSaveRequested(object? sender, EventArgs e) => await SaveAsync();
+    private async void OnSaveRequested(object? sender, EventArgs e) { if (_route.HasCellFormulaDraft) _route.CommitCellFormulaEdit(); await SaveAsync(); }
     private async void OnShareRequested(object? sender, EventArgs e)
     {
         // s5.B.d.i.1 header Share: Data has no sharing service in this route, so
@@ -282,7 +291,7 @@ public sealed partial class DataPage : UserControl, IDisposable
 
     private void OnSheetSelected(int index) { if (Workbook is null) return; _sheetIndex = Math.Clamp(index, 0, Workbook.Sheets.Count - 1); _selectedRow = _selectedColumn = _drawingIndex = _rowOffset = _columnOffset = 0; _lastQueryResult = null; RenderCurrent(); }
     private void OnQuerySelected(int index) { if (Workbook is null) return; _queryIndex = Math.Clamp(index, 0, Workbook.Queries.Count - 1); _lastQueryResult = null; RenderCurrent(); }
-    private void OnCellSelected(int row, int column) { _selectedRow = Math.Max(0, row); _selectedColumn = Math.Max(0, column); _route.SetSelectedCell(CurrentSheet?.GetCell(_selectedRow, _selectedColumn), _selectedRow, _selectedColumn); RenderFormulaState(); }
+    private void OnCellSelected(int row, int column) { if (_route.HasCellFormulaDraft) _route.CommitCellFormulaEdit(); _selectedRow = Math.Max(0, row); _selectedColumn = Math.Max(0, column); _route.SetSelectedCell(CurrentSheet?.GetCell(_selectedRow, _selectedColumn), _selectedRow, _selectedColumn); RenderFormulaState(); }
     private void OnGridWindowRequested(int rowDelta, int columnDelta) { _rowOffset = Math.Max(0, _rowOffset + rowDelta); _columnOffset = Math.Max(0, _columnOffset + columnDelta); _selectedRow = Math.Max(_rowOffset, _selectedRow); _selectedColumn = Math.Max(_columnOffset, _selectedColumn); RenderCurrent(); }
 
     private void AddSheet() { if (Workbook is null) return; var baseName = "Sheet " + (Workbook.Sheets.Count + 1).ToString(System.Globalization.CultureInfo.InvariantCulture); var name = baseName; var suffix = 2; while (Workbook.Sheets.Any(sheet => sheet.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) name = baseName + " " + suffix++; Workbook.Sheets.Add(DataSheet.Create(Workbook.Sheets.Count, name)); _sheetIndex = Workbook.Sheets.Count - 1; ResetGridState(); MarkDirty(); RenderCurrent(); _bus.Fire("Data.Sheet.Added"); }

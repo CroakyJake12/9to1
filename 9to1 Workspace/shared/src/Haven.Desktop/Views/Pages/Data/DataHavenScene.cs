@@ -431,7 +431,34 @@ internal sealed class DataHavenScene : IDisposable
     private void OnWorkbookTitleInvalidated(object? sender, EventArgs e) { if (_suppressChanges || WorkbookTitleInput.Text == _workbookTitle) return; _workbookTitle = WorkbookTitleInput.Text; WorkbookTitleChanged?.Invoke(_workbookTitle); }
     private void OnSheetNameInvalidated(object? sender, EventArgs e) { if (_suppressChanges || SheetNameInput.Text == _sheetName) return; _sheetName = SheetNameInput.Text; SheetNameChanged?.Invoke(_sheetName); }
     private void OnCellValueInvalidated(object? sender, EventArgs e) { if (_suppressChanges || CellValueInput.Text == _cellValue) return; _cellValue = CellValueInput.Text; CellValueChanged?.Invoke(_cellValue); }
-    private void OnCellFormulaInvalidated(object? sender, EventArgs e) { if (_suppressChanges || CellFormulaInput.Text == _cellFormula) return; _cellFormula = CellFormulaInput.Text; CellFormulaChanged?.Invoke(_cellFormula); }
+    // The formula bar stages its edit like the Functions draft editor: typing
+    // must not mutate (or autosave) the workbook per keystroke. Enter commits
+    // through CommitCellFormulaEdit; Escape cancels through
+    // CancelCellFormulaEdit. _cellFormula always holds the committed formula.
+    private void OnCellFormulaInvalidated(object? sender, EventArgs e)
+    {
+        if (_suppressChanges || CellFormulaInput.Text == _cellFormula) return;
+        FormulaStatusText.Content = "Editing formula — Enter commits, Escape cancels.";
+    }
+
+    public bool HasCellFormulaDraft => CellFormulaInput is not null && !_suppressChanges && CellFormulaInput.Text != _cellFormula;
+
+    public void CommitCellFormulaEdit()
+    {
+        if (_suppressChanges || CellFormulaInput is null) return;
+        var draft = CellFormulaInput.Text;
+        if (draft == _cellFormula) return;
+        _cellFormula = draft;
+        CellFormulaChanged?.Invoke(draft);
+    }
+
+    public void CancelCellFormulaEdit()
+    {
+        if (CellFormulaInput is null) return;
+        _suppressChanges = true;
+        try { CellFormulaInput.Text = _cellFormula; }
+        finally { _suppressChanges = false; }
+    }
     private void OnQueryNameInvalidated(object? sender, EventArgs e) { if (_suppressChanges || QueryNameInput.Text == _queryName) return; _queryName = QueryNameInput.Text; QueryNameChanged?.Invoke(_queryName); }
     private void OnSqlInvalidated(object? sender, EventArgs e) { if (_suppressChanges || SqlInput.Text == _querySql) return; _querySql = SqlInput.Text; SetQuerySafety(_querySql); SqlChanged?.Invoke(_querySql); }
     private void OnVisualSourceInvalidated(object? sender, EventArgs e) { Emit(VisualSourceInput, ref _visualSource, VisualSourceChanged); }

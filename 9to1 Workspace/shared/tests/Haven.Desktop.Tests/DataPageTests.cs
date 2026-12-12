@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Haven.Application;
 using Haven.Core;
 using Haven.Desktop.Events;
@@ -164,6 +165,55 @@ public sealed class DataPageTests
             Assert.Equal("=A1*2", page.Route.CellFormulaInput.Text); Assert.Equal("20", page.Route.CellValueInput.Text); Assert.False(page.Route.CellValueInput.GetValue(HavenProperties.Enabled)); Assert.Contains("Calculated locally", page.Route.FormulaStatusText.Content, StringComparison.Ordinal);
             spreadsheet = Assert.Single(page.Route.GridHost.Children.OfType<DataSpreadsheetSurface>()); spreadsheet.SelectCell(0, 0); window.UpdateLayout(); page.Route.CellValueInput.Text = "7";
             Assert.Equal("14", page.Workbook.Sheets[0].GetCell(0, 1)!.Value); Assert.True(page.IsDirty); Assert.True(await page.SaveAsync("Formula interaction test")); Assert.Equal("14", repository.LastSaved!.Sheets[0].GetCell(0, 1)!.Value);
+        }
+        finally { window.Content = null; window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Formula_bar_edit_is_staged_until_commit_and_escape_cancels_without_mutating_the_workbook()
+    {
+        var workbook = DataWorkbook.Create("Formula bar staging");
+        workbook.Sheets[0].SetCell(0, 0, "10", kind: DataCellKind.Number);
+        workbook.Sheets[0].SetCell(0, 1, "0", "=A1*2", DataCellKind.Formula);
+        var repository = new FakeDataRepository(workbook);
+        using var page = new DataPage(new HavenEventBus(), repository, new FakeDataFormats(), new FakeDataQueries());
+        await page.InitializeAsync();
+        var window = new Window { Width = 1800, Height = 2400, Content = page };
+        try
+        {
+            window.Show(); window.UpdateLayout();
+            var spreadsheet = Assert.Single(page.Route.GridHost.Children.OfType<DataSpreadsheetSurface>());
+            spreadsheet.SelectCell(0, 1); window.UpdateLayout();
+            Assert.Equal("=A1*2", page.Route.CellFormulaInput.Text);
+            Assert.True(await page.SaveAsync("Formula bar staging baseline"));
+            Assert.False(page.IsDirty);
+
+            // Typing in the formula bar stages the edit only: the workbook cell,
+            // its calculated value and the dirty state must not change yet.
+            page.Route.CellFormulaInput.Text = "=A1*3";
+            Assert.True(page.Route.HasCellFormulaDraft);
+            Assert.Equal("=A1*2", page.Workbook!.Sheets[0].GetCell(0, 1)!.Formula);
+            Assert.Equal("20", page.Workbook.Sheets[0].GetCell(0, 1)!.Value);
+            Assert.False(page.IsDirty);
+
+            // Escape cancels the staged edit and restores the committed formula.
+            var escape = new KeyEventArgs { Key = Key.Escape, RoutedEvent = InputElement.KeyDownEvent, Source = page };
+            page.RaiseEvent(escape);
+            Assert.True(escape.Handled);
+            Assert.False(page.Route.HasCellFormulaDraft);
+            Assert.Equal("=A1*2", page.Route.CellFormulaInput.Text);
+            Assert.Equal("=A1*2", page.Workbook.Sheets[0].GetCell(0, 1)!.Formula);
+            Assert.Equal("20", page.Workbook.Sheets[0].GetCell(0, 1)!.Value);
+            Assert.False(page.IsDirty);
+
+            // Committing applies exactly once and recalculates dependents.
+            page.Route.CellFormulaInput.Text = "=A1*3";
+            Assert.True(page.Route.HasCellFormulaDraft);
+            page.Route.CommitCellFormulaEdit();
+            Assert.False(page.Route.HasCellFormulaDraft);
+            Assert.Equal("=A1*3", page.Workbook.Sheets[0].GetCell(0, 1)!.Formula);
+            Assert.Equal("30", page.Workbook.Sheets[0].GetCell(0, 1)!.Value);
+            Assert.True(page.IsDirty);
         }
         finally { window.Content = null; window.Close(); }
     }
