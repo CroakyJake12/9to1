@@ -82,6 +82,14 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
     /// renderer through StopRequested so the page can restart it.</summary>
     internal bool PointerFreezeWatchdogArmed { get; set; }
 
+    /// <summary>While the viewport is maximised, Escape must exit it no matter
+    /// where X focus sits. The holder grab only fires for focus inside the
+    /// embedded subtree; with Avalonia focus (or none) Escape is lost before
+    /// the page. Armed by the Games page only in the maximised authoring
+    /// state, the attachment additionally grabs Escape on the top-level
+    /// window and its poll forwards it through the same shortcut path.</summary>
+    internal bool MaximisedEscapeGrabArmed { get; set; }
+
     internal const int PointerFreezeReadingsToStop = 8;
     internal const uint PointerButtonMask = 0x1F00; // Button1Mask..Button5Mask
 
@@ -164,7 +172,8 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
         lease.Attachment = new X11Attachment(process, target.Handle,
             shortcut => EditorKeyRequested?.Invoke(this, shortcut),
             () => PointerFreezeWatchdogArmed,
-            () => StopRequested?.Invoke(this, EventArgs.Empty));
+            () => StopRequested?.Invoke(this, EventArgs.Empty),
+            () => MaximisedEscapeGrabArmed);
         while (true)
         {
             token.ThrowIfCancellationRequested();
@@ -491,7 +500,10 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
         private readonly Dictionary<int, Key> _grabbedKeycodes = [];
         private readonly Func<bool>? _freezeWatchdogArmed;
         private readonly Action? _onFreezeWedged;
-        private int _maximiseKeycode, _probeTick, _frozenReadings;
+        private readonly Func<bool>? _escapeGrabArmed;
+        private int _maximiseKeycode, _escapeKeycode, _probeTick, _frozenReadings;
+        private bool _topEscapeGrabbed;
+        private nint _topWindow;
         private readonly byte[] _eventBuffer = new byte[256];
         private DispatcherTimer? _keyTimer;
         private nint _previousErrorHandler;
@@ -514,11 +526,13 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
 
         internal X11Attachment(GodotOwnedProcess identity, nint host,
             Action<EditorKeyShortcutEventArgs>? onEditorKey = null,
-            Func<bool>? freezeWatchdogArmed = null, Action? onFreezeWedged = null)
+            Func<bool>? freezeWatchdogArmed = null, Action? onFreezeWedged = null,
+            Func<bool>? escapeGrabArmed = null)
         {
             if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException("Native game attachment currently requires X11.");
             _identity = identity; _host = host; _onEditorKey = onEditorKey;
             _freezeWatchdogArmed = freezeWatchdogArmed; _onFreezeWedged = onFreezeWedged;
+            _escapeGrabArmed = escapeGrabArmed;
             _errorHandler = (display, errorEvent) =>
             {
                 if (display == _display || _previousErrorHandler == 0) return 0;
@@ -613,6 +627,7 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
                 if (keycode == 0) continue;
                 XGrabKey(_display, keycode, 32768 /* AnyModifier */, _host, true, 0, 0);
                 _grabbedKeycodes[keycode] = key;
+                if (key == Key.Escape) _escapeKeycode = keycode;
             }
             // The maximise toggle advertises Ctrl+Shift+M; grab M with exactly
             // those modifiers so plain gameplay M typing is untouched.
@@ -635,9 +650,50 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
         /// <summary>Drain grabbed KeyPress events from this connection.
         /// XKeyEvent layout (LP64, Xlib.h): type@0, state@80, keycode@84;
         /// KeyPress is event type 2. Runs only on the UI thread.</summary>
+        /// <summary>Grab Escape on the top-level window only while the page
+        /// arms it (maximised authoring). The same connection already holds
+        /// the holder grab, so the server delivers a grabbed Escape once and
+        /// the poll forwards it exactly once. Released as soon as the page
+        /// disarms, so no other surface loses Escape to this attachment.</summary>
+        private void ManageMaximisedEscapeGrab()
+        {
+            var want = _escapeGrabArmed?.Invoke() == true && _escapeKeycode != 0 && _onEditorKey is not null;
+            if (want && !_topEscapeGrabbed)
+            {
+                _topWindow = TopLevelWindow();
+                if (_topWindow != 0)
+                {
+                    XGrabKey(_display, _escapeKeycode, 32768 /* AnyModifier */, _topWindow, true, 0, 0);
+                    XSync(_display, false);
+                    _topEscapeGrabbed = true;
+                }
+            }
+            else if (!want && _topEscapeGrabbed)
+            {
+                XUngrabKey(_display, _escapeKeycode, 32768 /* AnyModifier */, _topWindow);
+                XSync(_display, false);
+                _topEscapeGrabbed = false;
+                _topWindow = 0;
+            }
+        }
+
+        private nint TopLevelWindow()
+        {
+            var root = XDefaultRootWindow(_display);
+            var window = _host;
+            for (var depth = 0; window != 0 && depth < 8; depth++)
+            {
+                var parent = Parent(window);
+                if (parent == 0 || parent == root) return parent == root ? window : 0;
+                window = parent;
+            }
+            return 0;
+        }
+
         private void PollEditorKeys()
         {
             if (_disposed || _display == 0) return;
+            ManageMaximisedEscapeGrab();
             if (++_probeTick % 5 == 0) ProbePointerFreeze();
             if (_disposed || _display == 0) return;
             while (XPending(_display) > 0)
@@ -691,6 +747,12 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
 
         private void UngrabEditorKeys()
         {
+            if (_topEscapeGrabbed && _display != 0 && _topWindow != 0 && _escapeKeycode != 0)
+            {
+                XUngrabKey(_display, _escapeKeycode, 32768 /* AnyModifier */, _topWindow);
+                _topEscapeGrabbed = false;
+                _topWindow = 0;
+            }
             _keyTimer?.Stop();
             _keyTimer = null;
             if (!_editorKeysGrabbed || _display == 0) return;

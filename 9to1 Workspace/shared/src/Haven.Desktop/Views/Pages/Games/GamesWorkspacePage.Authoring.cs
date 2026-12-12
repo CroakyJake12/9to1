@@ -2064,6 +2064,7 @@ internal sealed partial class GamesWorkspacePage
         // The freeze watchdog may only stop the authoring renderer, never a
         // Play run (whose pointer capture can be legitimate gameplay input).
         _embeddedHost.PointerFreezeWatchdogArmed = _authoringBridge is not null && !_enginePreview;
+        _embeddedHost.MaximisedEscapeGrabArmed = _maximisedViewport && _authoringBridge is not null && !_enginePreview;
         _bindings.Set("Games.DataViewport", !_enginePreview && !_authoringVisible);
         _bindings.Set("Games.ThreeD", _activeView == "3d");
         _bindings.Set("Games.TwoD", _activeView == "2d");
