@@ -205,6 +205,9 @@ internal sealed partial class WordWriteHavenScene
 
     internal void CloseFormForTest() => CloseForm();
 
+    /// <summary>Escape path for anchored forms: identical to Cancel, document unchanged.</summary>
+    internal void CancelForm() => OwnOriginalCallback(CloseForm);
+
     // ---- Sections pane forms (s8.B.b.ii.2-ii.3) ----
 
     internal void OpenNewSectionForm()

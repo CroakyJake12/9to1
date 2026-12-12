@@ -285,6 +285,36 @@ public sealed class WritePageTests
     }
 
     [AvaloniaFact]
+    public async Task Write_escape_dismisses_the_first_save_form_without_saving()
+    {
+        var document = NotesDocument.Create("Escape form");
+        var repository = new FakeNotesRepository(document);
+        using var writePage = new WritePage(new HavenEventBus(), repository, new FakeNotesFormats(), initialDocumentId: document.Id);
+        await writePage.InitializeAsync();
+        var window = new Window { Width = 1400, Height = 900, Content = writePage };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            writePage.Route.ShowFirstSaveForm();
+            window.UpdateLayout();
+            Assert.True(writePage.Route.FormIsOpen);
+            writePage.RaiseEvent(new Avalonia.Input.KeyEventArgs
+            {
+                RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent,
+                Key = Avalonia.Input.Key.Escape,
+            });
+            Assert.False(writePage.Route.FormIsOpen);
+            Assert.Equal(0, repository.SaveCalls);
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
     public async Task Write_find_reports_no_matches_and_clears_the_previous_selection()
     {
         var document = NotesDocument.Create("Find no matches");

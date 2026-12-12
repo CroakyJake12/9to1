@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
@@ -169,6 +170,20 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
     internal WordWriteHavenScene Route => _route;
     internal HavenSceneControl SceneHost => Scene;
     internal Haven.UI.Components.Page SceneRoot => _route.Root;
+
+    // Anchored forms promise an Escape path identical to Cancel (document
+    // unchanged). Focus sits in a form field, so the key reaches us on the
+    // Avalonia bubble path; dismiss focus-independently like PresentPage.
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape && _route.FormIsOpen)
+        {
+            _route.CancelForm();
+            e.Handled = true;
+            return;
+        }
+        base.OnKeyDown(e);
+    }
 
     public Task InitializeAsync(CancellationToken cancellationToken = default) =>
         RunOriginalAsync(() => InitializeCoreAsync(cancellationToken));
