@@ -823,15 +823,18 @@ internal sealed partial class GamesWorkspacePage
         // history/camera/preview clusters, camera panel, contents strip).
         // The raised native child is shaped away from these bounds so they
         // stay visible and clickable while the engine owns the frame.
-        if (viewportFrame is Panel framePanel)
+        var frameChildren = viewportFrame switch
         {
-            var overlays = framePanel.Children.OfType<Control>()
-                .Where(child => !ReferenceEquals(child, _sceneViewportHost)
-                    && !ReferenceEquals(child, _embeddedHostBorder)
-                    && !ReferenceEquals(child, _sceneViewport))
-                .ToList();
-            _embeddedHost.SetOverlayControls(overlays);
-        }
+            CuiContainerControl container => container.AuthoredChildren,
+            Panel panel => panel.Children.OfType<Control>(),
+            _ => []
+        };
+        var overlays = frameChildren
+            .Where(child => !ReferenceEquals(child, _sceneViewportHost)
+                && !ReferenceEquals(child, _embeddedHostBorder)
+                && !ReferenceEquals(child, _sceneViewport))
+            .ToList();
+        _embeddedHost.SetOverlayControls(overlays);
         // Click-away dismissal for the editor-camera panel: a press outside
         // the panel and outside its own trigger closes it (the press still
         // reaches its target). Presses on the live engine surface arrive as
