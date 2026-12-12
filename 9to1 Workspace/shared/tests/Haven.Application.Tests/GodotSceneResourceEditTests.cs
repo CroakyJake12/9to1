@@ -277,6 +277,20 @@ public sealed class GodotSceneResourceEditTests
     }
 
     [Fact]
+    public void A_dimensioned_gameplay_script_template_derives_from_the_scene_dimension()
+    {
+        // Project creation chooses the main scene dimension; its starter
+        // script must derive from that dimension's root type so owner code
+        // can use Position/GlobalPosition without a compile error.
+        Assert.Equal("using Godot;\n\npublic partial class Main : Node2D\n{\n}\n",
+            GodotGameplayScript.Template("scripts/Main.cs", "Node2D"));
+        Assert.Equal("using Godot;\n\npublic partial class Main : Node3D\n{\n}\n",
+            GodotGameplayScript.Template("scripts/Main.cs", "Node3D"));
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => GodotGameplayScript.Template("scripts/Main.cs", "Sprite2D"));
+    }
+
+    [Fact]
     public void Source_hash_text_project_scene_and_node_identity_are_all_fenced()
     {
         var doc = Parse(EmptySprite); var identity = doc.GetNode(".").Identity;
