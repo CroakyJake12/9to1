@@ -92,15 +92,16 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
 
     internal const int PointerFreezeScoreToStop = 12;
 
-    /// <summary>Score one probe: a Frozen (4) result adds 1, anything else
-    /// subtracts 1, floored at 0. Only Frozen counts: a wedged engine grab
-    /// reports Frozen on fresh-connection probes, while a live drag reports
-    /// AlreadyGrabbed (1) during its hold and Success (0) after — stacking
-    /// legit drags therefore never climbs. The reported button mask cannot
-    /// discriminate either — while frozen it keeps reporting the pressed
-    /// button whose release was lost.</summary>
-    internal static int NextPointerFreezeScore(int score, bool frozen) =>
-        frozen ? score + 1 : Math.Max(0, score - 1);
+    /// <summary>Score one probe: a grab failure (Frozen 4 from the wedged
+    /// engine grab, or AlreadyGrabbed 1 from a sync grab held outright)
+    /// adds 1; a successful probe grab (the engine thawed) subtracts 2,
+    /// floored at 0. A wedge fails most probes and climbs to the threshold
+    /// despite brief thaws; live drags fail only during their ~1s holds
+    /// (observed peak 4) and decay between gestures. The reported button
+    /// mask cannot discriminate — while frozen it keeps reporting the
+    /// pressed button whose release was lost.</summary>
+    internal static int NextPointerFreezeScore(int score, bool grabbedByOther) =>
+        grabbedByOther ? score + 1 : Math.Max(0, score - 2);
 
     internal static bool ShouldStopForPointerFreeze(bool armed, int freezeScore) =>
         armed && freezeScore >= PointerFreezeScoreToStop;
@@ -751,10 +752,9 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
                     XSync(probeDisplay, false);
                 }
                 // GrabFrozen (4) is reported for the engine's wedged passive
-                // grab; AlreadyGrabbed (1) is a live drag's responsive hold
-                // and must not count toward the wedge score.
+                // grab; AlreadyGrabbed (1) for a sync grab held outright.
                 _frozenReadings = GodotEmbeddedGameHost.NextPointerFreezeScore(
-                    _frozenReadings, status == 4);
+                    _frozenReadings, status is 1 or 4);
             }
             finally { XCloseDisplay(probeDisplay); }
             if (!GodotEmbeddedGameHost.ShouldStopForPointerFreeze(true, _frozenReadings)) return;
