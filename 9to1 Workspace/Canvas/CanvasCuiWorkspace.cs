@@ -20,6 +20,7 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
     private string _persistence = "No Canvas artifact is open";
     private string _compatibility = "";
     private string _selection = "No content selected";
+    private string? _unavailableToolStatus;
     private int _viewZoomPercent = 100;
     public string ViewZoomLabel => _viewZoomPercent.ToString(System.Globalization.CultureInfo.InvariantCulture) + "%";
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -54,6 +55,7 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
         _persistence = persistenceStatus;
         _compatibility = report is null ? "" : string.Join(" ", report.Issues.Select(issue => $"{issue.Feature}: {issue.Disposition}. {issue.Reason}"));
         _selection = selectedIds is { Count: > 0 } ? $"{selectedIds.Count} selected: {string.Join(", ", selectedIds)}" : "No content selected";
+        _unavailableToolStatus = null;
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
     }
 
@@ -63,7 +65,11 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
         {
             if (path == "Can" + definition.DisplayName + "Tool")
             {
-                value = IsActionAvailable(definition.ToolId) == true;
+                // Tool buttons stay pressable while a document is open so an
+                // unavailable tool can report WHY (ToolCapabilityStatus)
+                // instead of silently ignoring the press; dispatch still
+                // refuses to select an unavailable tool.
+                value = _snapshot is not null;
                 return true;
             }
             if (path == definition.DisplayName + "ToolSelected")
@@ -128,7 +134,7 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
             "SelectedToolName" => _tools?.Selected.ToString() ?? "Select",
             "ToolOptionsVisible" => _tools is not null && _tools.Selected != CanvasPrimaryTool.AI && !CanvasToolState.Definitions[(int)_tools.Selected].Options.IsEmpty,
             "ToolOptionsSummary" => OptionsSummary(),
-            "ToolCapabilityStatus" => _tools is null ? "Native tool input is unavailable" : _tools.Capability(_tools.Selected).Reason,
+            "ToolCapabilityStatus" => _unavailableToolStatus ?? (_tools is null ? "Native tool input is unavailable" : _tools.Capability(_tools.Selected).Reason),
             "AiSurfaceVisible" => _tools?.Ai?.Snapshot.Visibility == CanvasAiSurfaceVisibility.Expanded,
             "AiIndicatorVisible" => _tools?.Ai?.Snapshot.Indicator is { } indicator && indicator != CanvasAiSessionIndicator.None,
             "AiIndicatorLabel" => _tools?.Ai?.Snapshot.Indicator.ToString() ?? "AI",
@@ -217,7 +223,13 @@ public sealed class CanvasCuiWorkspace : ICuiBindingContext, ICuiActionDispatche
         }
         if (TryTool(command, out var tool))
         {
-            if (IsActionAvailable(command) != true) throw new NotSupportedException(_tools?.Capability(tool).Reason ?? "Native tool input is unavailable");
+            if (IsActionAvailable(command) != true)
+            {
+                _unavailableToolStatus = _tools?.Capability(tool).Reason ?? "Native tool input is unavailable";
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("ToolCapabilityStatus"));
+                return ValueTask.CompletedTask;
+            }
+            _unavailableToolStatus = null;
             _tools!.Select(tool);
             return ValueTask.CompletedTask;
         }
