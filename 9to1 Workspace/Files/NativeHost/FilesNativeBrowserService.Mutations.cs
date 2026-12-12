@@ -146,6 +146,7 @@ public sealed partial class FilesNativeBrowserService
             "SetTimelineDateSource" => $"Set date source: {Name}",
             "SetTimelineAssignedDate" => $"Assign date {Name}",
             "AddCatalogueField" => $"Add field: {Name}",
+            "SetCatalogueLocalValue" => $"Set local value {Name}",
             "SetSheetOpeningPolicy" => $"Set opening policy: {Name}",
             "RemoveSheetAppearance" => $"Remove appearance: {Name}",
             "ReorderStashItem" => $"Reorder entry {Name}",
@@ -196,7 +197,7 @@ public sealed partial class FilesNativeBrowserService
         await start.ConfigureAwait(false);
         ArgumentNullException.ThrowIfNull(lifetime);
         var broker = _mutationBroker ?? throw new NotSupportedException("Home-reviewed Files editing is not configured.");
-        if (operation is not ("CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" or "Delete" or "Restore" or "Copy" or "Purge" or "AddOrganisationSection" or "MoveOrganisationItem" or "AddSmartRule" or "RemoveSmartRule" or "SetSmartMode" or "SetTimelineDateSource" or "SetTimelineAssignedDate" or "AddCatalogueField" or "SetSheetOpeningPolicy" or "RemoveSheetAppearance" or "ReorderStashItem" or "RenameOrganisationSection" or "AddMatrixColumn" or "AssignMatrixColumn" or "RemoveMatrixColumn" or "RemoveOrganisationSection" or "SortOrganisationSectionItems" or "PinSmartItem" or "UnpinSmartItem") || string.IsNullOrWhiteSpace(name)
+        if (operation is not ("CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" or "Delete" or "Restore" or "Copy" or "Purge" or "AddOrganisationSection" or "MoveOrganisationItem" or "AddSmartRule" or "RemoveSmartRule" or "SetSmartMode" or "SetTimelineDateSource" or "SetTimelineAssignedDate" or "AddCatalogueField" or "SetCatalogueLocalValue" or "SetSheetOpeningPolicy" or "RemoveSheetAppearance" or "ReorderStashItem" or "RenameOrganisationSection" or "AddMatrixColumn" or "AssignMatrixColumn" or "RemoveMatrixColumn" or "RemoveOrganisationSection" or "SortOrganisationSectionItems" or "PinSmartItem" or "UnpinSmartItem") || string.IsNullOrWhiteSpace(name)
             || operation is "CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" && (name.Length > 255 || name is "." or ".."
                 || name.Any(character => char.IsControl(character) || "/\\<>:\"|?*".Contains(character)))
             || string.IsNullOrWhiteSpace(sessionId) || sessionId.Length > 256)
@@ -217,6 +218,8 @@ public sealed partial class FilesNativeBrowserService
             throw new ArgumentException("Choose a supported Timeline date source.");
         if (operation == "AddCatalogueField" && !TryParseCatalogueField(name, out _, out _, out _, out var fieldError))
             throw new ArgumentException(fieldError);
+        if (operation == "SetCatalogueLocalValue" && !TryParseCatalogueLocalValueName(name, out _, out _, out var localValueError))
+            throw new ArgumentException(localValueError);
         if (operation == "SetSheetOpeningPolicy" && !SheetOpeningPolicies.Contains(name.Trim(), StringComparer.OrdinalIgnoreCase))
             throw new ArgumentException("Choose the Pop-up or Owning app opening policy.");
         if (operation is "AddMatrixColumn" or "RemoveMatrixColumn" && (name.Trim().Length is 0 or > 40
@@ -430,6 +433,33 @@ public sealed partial class FilesNativeBrowserService
             scopeItem = fieldParent.IsSuccess && fieldParent.Value is { Kind: HostedItemKind.Folder, CurrentRevisionId: not null }
                 ? fieldParent.Value : throw new InvalidOperationException("The original Catalogue organisation folder is unavailable.");
             parents.Add(new(scopeItem.Id, scopeItem.CurrentRevisionId));
+        }
+        else if (operation == "SetCatalogueLocalValue")
+        {
+            // Reviewed mutation (Spec s6.B.a.iv.8): editing a local field
+            // value (rating/note) affects only this catalogue's entry; the
+            // original item and other catalogues using it are untouched.
+            // The name-box text is Field=value for a plain (unmapped) field.
+            if (row is null || !page.Items.Any(item => ReferenceEquals(item, row)) || row.CurrentRevisionId is null
+                || page.ParentID is not { } localParentId || page.Organisation is not { } localOrganisation
+                || localOrganisation.Type != FilesOrganisation.CatalogueType
+                || localOrganisation.FolderId != localParentId.ToString("D"))
+                throw new InvalidOperationException("Select an entry in this catalogue before setting a local value.");
+            if (!TryParseCatalogueLocalValueName(name, out var localField, out _, out var localError)
+                || !CataloguePlainFieldDisplays(localOrganisation).Any(display =>
+                    display.Equals(localField, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException(localError.Length > 0 ? localError
+                    : $"‘{localField}’ is not a plain local field of this catalogue. Add it as a plain field first.");
+            var canonicalLocalField = CataloguePlainFieldDisplays(localOrganisation)
+                .First(display => display.Equals(localField, StringComparison.OrdinalIgnoreCase));
+            if (canonicalLocalField.Equals("Rating", StringComparison.OrdinalIgnoreCase)
+                && (!int.TryParse(name[(name.IndexOf('=') + 1)..].Trim(), out var rating) || rating is < 1 or > 5))
+                throw new InvalidOperationException("Enter a rating from 1 to 5 as Rating=<1-5>.");
+            var localParent = await workspace.Provider.GetForOriginalStoreAsync(page.StoreID, new(localParentId), token).ConfigureAwait(false);
+            if (!localParent.IsSuccess || localParent.Value is not { Kind: HostedItemKind.Folder, CurrentRevisionId: not null })
+                throw new InvalidOperationException("The original catalogue organisation folder is unavailable.");
+            scopeItem = row;
+            parents.Add(new(localParent.Value.Id, localParent.Value.CurrentRevisionId));
         }
         else if (operation == "SetTimelineDateSource")
         {
@@ -669,6 +699,7 @@ public sealed partial class FilesNativeBrowserService
             "SetSmartMode" => $"Switch Smart organisation ‘{scopeItem.Name}’ rules mode to {SmartModeOfName(name)}. Every result will then explain its match under {SmartModeOfName(name)}.",
             "SetTimelineDateSource" => $"Switch Timeline organisation ‘{scopeItem.Name}’ date source to {TimelineDateSources.First(source => source.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase))}. Appearances will then be arranged by that source; undated items stay in the tray.",
             "AddCatalogueField" => $"Add field ‘{name.Trim()}’ to catalogue ‘{scopeItem.Name}’. Entries will show it from its mapped source property where one applies.",
+            "SetCatalogueLocalValue" => $"Set local field ‘{name.Trim().Split('=', 2)[0].Trim()}’ to ‘{name.Trim().Split('=', 2)[1].Trim()}’ for ‘{scopeItem.Name}’ in catalogue ‘{page.FolderTitle}’. This changes only this catalogue’s local value; the original and other catalogues are unaffected.",
             "SetSheetOpeningPolicy" => $"Switch Sheet organisation ‘{scopeItem.Name}’ file-opening policy to {SheetOpeningPolicies.First(policy => policy.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase))}. This changes the Sheet default; a one-off open in an owning app does not.",
             "RemoveSheetAppearance" => $"Remove appearance ‘{scopeItem.Name}’ from Sheet ‘{page.FolderTitle}’. Only this Sheet placement is removed; the original item is preserved.",
             "ReorderStashItem" => $"Move ‘{scopeItem.Name}’ {name.Trim().ToLowerInvariant()} in Stash organisation ‘{page.FolderTitle}’. The open entry stays on the same item.",
@@ -758,6 +789,8 @@ public sealed partial class FilesNativeBrowserService
                 ? SetSmartModeAsync(original, token)
                 : original.OriginalOperation.Operation == "AddCatalogueField"
                 ? AddCatalogueFieldAsync(original, token)
+                : original.OriginalOperation.Operation == "SetCatalogueLocalValue"
+                ? SetCatalogueLocalValueAsync(original, token)
                 : original.OriginalOperation.Operation == "AddMatrixColumn"
                 ? AddMatrixColumnAsync(original, token)
                 : original.OriginalOperation.Operation == "AssignMatrixColumn"
@@ -1029,6 +1062,73 @@ public sealed partial class FilesNativeBrowserService
         }).ToArray();
     }
 
+    /// <summary>Display names of Catalogue fields with no source-property
+    /// mapping (no '=' in the token; AddCatalogueField canonicalizes a plain
+    /// name to Name:text, which is still unmapped) and whose name is not a
+    /// known source property. Only these hold local per-entry values (Spec
+    /// s6.B.a.iv.8 rating/note); mapped fields derive from their source.</summary>
+    public static string[] CataloguePlainFieldDisplays(FilesOrganisation organisation) =>
+        organisation.Setting("fields")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(token => !token.Contains('='))
+            .Select(token => token.Split(':', 2)[0].Trim())
+            .Where(display => display.Length > 0
+                && !CatalogueSourceProperties.Any(source =>
+                    source.Equals(display, StringComparison.OrdinalIgnoreCase)))
+            .ToArray();
+
+    /// <summary>Parses name-box text Field=value for a local Catalogue value.
+    /// The field name carries no separators; the value is bounded text
+    /// without the Settings separators , ; =.</summary>
+    public static bool TryParseCatalogueLocalValueName(string text, out string field, out string value, out string error)
+    {
+        field = ""; value = ""; error = "";
+        var parts = text.Trim().Split('=', 2);
+        if (parts.Length != 2)
+        {
+            error = "Enter the local value as Field=value, for example Rating=4 or Note=Read again.";
+            return false;
+        }
+        field = parts[0].Trim();
+        value = parts[1].Trim();
+        if (field.Length is 0 or > 40 || field.Any(character => char.IsControl(character) || ",;:".Contains(character))
+            || value.Length is 0 or > 100 || value.Any(character => char.IsControl(character) || ",;=".Contains(character)))
+        {
+            error = "Enter a bounded local value as Field=value without , ; or = separators.";
+            return false;
+        }
+        return true;
+    }
+
+    /// <summary>Local per-entry Catalogue values (Settings
+    /// localValues=&lt;itemId&gt;=&lt;Field&gt;:&lt;value&gt;,...). Keyed by
+    /// item ID + field display (case-insensitive); scoped to this catalogue
+    /// organisation only.</summary>
+    public static Dictionary<string, string> CatalogueLocalValues(FilesOrganisation organisation)
+    {
+        var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pair in organisation.Setting("localValues")
+                     .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var parts = pair.Split('=', 2);
+            if (parts.Length != 2) continue;
+            var fieldParts = parts[1].Split(':', 2);
+            if (fieldParts.Length == 2 && parts[0].Trim().Length > 0 && fieldParts[0].Trim().Length > 0)
+                values[$"{parts[0].Trim()}|{fieldParts[0].Trim().ToLowerInvariant()}"] = fieldParts[1].Trim();
+        }
+        return values;
+    }
+
+    private static string EncodeCatalogueLocalValues(IReadOnlyDictionary<string, string> values) =>
+        string.Join(",", values.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(pair =>
+            {
+                var separator = pair.Key.IndexOf('|');
+                return separator < 0
+                    ? pair.Key
+                    : $"{pair.Key[..separator]}={pair.Key[(separator + 1)..]}:{pair.Value}";
+            }));
+
     /// <summary>Strictly parses user-entered Catalogue field text
     /// (Name, Name:type, or Name:type=SourceProperty) for AddCatalogueField.
     /// Date fields must map to Created/Modified and number fields to Size, so
@@ -1198,6 +1298,41 @@ public sealed partial class FilesNativeBrowserService
     /// under the SAME claimed fence (Spec s6.B.a.iv.8). Re-reads the
     /// organisation inside the fence window so a field added since review is
     /// a structured refusal, never a silent overwrite.</summary>
+    /// <summary>Sets one entry's local Catalogue field value under the SAME
+    /// claimed fence (Spec s6.B.a.iv.8). Only this catalogue's localValues
+    /// setting changes; the original item and other catalogues are
+    /// untouched, and a second catalogue using the same original keeps its
+    /// own values because they live in its own organisation record.</summary>
+    private async Task<FilesResult<FilesOperation>> SetCatalogueLocalValueAsync(PreparedMutation original, CancellationToken token)
+    {
+        var folderId = original.Page.ParentID?.ToString("D")
+            ?? throw new InvalidOperationException("The catalogue organisation folder is unavailable. Refresh this folder.");
+        var itemId = original.OriginalOperation.ItemId.Value.ToString("D");
+        var store = OrganisationStoreFor(original.Workspace);
+        var organisation = (await store.ListAsync(token).ConfigureAwait(false))
+            .SingleOrDefault(candidate => candidate.FolderId == folderId)
+            ?? throw new InvalidOperationException("The Catalogue organisation no longer exists. Refresh this folder.");
+        if (organisation.Type != FilesOrganisation.CatalogueType)
+            throw new InvalidOperationException("This organisation is not a Catalogue organisation. Refresh this folder.");
+        if (!TryParseCatalogueLocalValueName(original.Name, out var field, out var value, out var error))
+            throw new InvalidOperationException(error);
+        var canonicalField = CataloguePlainFieldDisplays(organisation)
+            .FirstOrDefault(display => display.Equals(field, StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidOperationException($"‘{field}’ is not a plain local field of this catalogue. Refresh and try again.");
+        if (canonicalField.Equals("Rating", StringComparison.OrdinalIgnoreCase)
+            && (!int.TryParse(value, out var rating) || rating is < 1 or > 5))
+            throw new InvalidOperationException("Enter a rating from 1 to 5 as Rating=<1-5>.");
+        var values = CatalogueLocalValues(organisation);
+        values[$"{itemId}|{canonicalField.ToLowerInvariant()}"] = value;
+        var updated = organisation with
+        {
+            Settings = WithOrganisationSetting(organisation, "localValues", EncodeCatalogueLocalValues(values))
+        };
+        await store.UpdateAsync(updated, token).ConfigureAwait(false);
+        return FilesResult<FilesOperation>.Success(
+            original.OriginalOperation with { State = FilesOperationState.Committed });
+    }
+
     private async Task<FilesResult<FilesOperation>> AddCatalogueFieldAsync(PreparedMutation original, CancellationToken token)
     {
         var folderId = original.OriginalOperation.ItemId.Value.ToString("D");

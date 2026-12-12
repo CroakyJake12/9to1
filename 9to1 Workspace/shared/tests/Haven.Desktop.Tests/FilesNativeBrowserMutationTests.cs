@@ -2060,6 +2060,33 @@ public sealed partial class FilesNativeBrowserMutationTests
             texts = Texts();
             Assert.Contains($"Type: Folder · Modified: {stamp} · Edited: {stamp} · Rating: Not available", texts);
 
+            // Spec s6.B.a.iv.8: editing a local rating/note value affects
+            // only this catalogue's entry - the original item is untouched
+            // and no source metadata is rewritten.
+            var reloadedChild = list.Items.Cast<HostedItemMetadata>().Single(item => item.Name == "Catalogue entry");
+            await view.DispatchAsync("9to1.Files.OrganisationSelectItem", reloadedChild.Id.Value.ToString("D"), token);
+            var ratingBox = await ShowNativeNameEditorAsync(view, window, token);
+            ratingBox.Text = "Rating=4";
+            await view.DispatchAsync("9to1.Files.SetCatalogueLocalValue", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            texts = Texts();
+            Assert.Contains(texts, text => text is not null && text.EndsWith("· Rating: 4", StringComparison.Ordinal));
+            Assert.DoesNotContain("Rating: Not available", texts);
+
+            var noteFieldBox = await ShowNativeNameEditorAsync(view, window, token);
+            noteFieldBox.Text = "Note";
+            await view.DispatchAsync("9to1.Files.AddCatalogueField", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            var notedChild = list.Items.Cast<HostedItemMetadata>().Single(item => item.Name == "Catalogue entry");
+            await view.DispatchAsync("9to1.Files.OrganisationSelectItem", notedChild.Id.Value.ToString("D"), token);
+            var noteBox = await ShowNativeNameEditorAsync(view, window, token);
+            noteBox.Text = "Note=Read again soon";
+            await view.DispatchAsync("9to1.Files.SetCatalogueLocalValue", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            texts = Texts();
+            Assert.Contains(texts, text => text is not null && text.EndsWith("· Note: Read again soon", StringComparison.Ordinal));
+            Assert.Contains(texts, text => text is not null && text.Contains("Rating: 4", StringComparison.Ordinal));
+
             await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
             Assert.Equal("Catalogue entry", Assert.Single(list.Items.Cast<HostedItemMetadata>()).Name);
         }

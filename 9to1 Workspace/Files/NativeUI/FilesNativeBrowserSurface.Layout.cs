@@ -556,6 +556,8 @@ public sealed partial class FilesNativeBrowserSurface
         if (organisation.Type == FilesOrganisation.CatalogueType)
         {
             var fieldDefinitions = FilesNativeBrowserService.CatalogueFieldDefinitions(organisation);
+            var plainLocalFields = FilesNativeBrowserService.CataloguePlainFieldDisplays(organisation);
+            var localValues = FilesNativeBrowserService.CatalogueLocalValues(organisation);
             _organisationHost.AddChild(new TextBlock { Text = $"Entries · {page.Items.Count}", FontWeight = FontWeight.SemiBold });
             if (page.Items.Count == 0)
             {
@@ -584,7 +586,12 @@ public sealed partial class FilesNativeBrowserSurface
                             ? $"{size.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} bytes"
                             : "Not reported",
                         "availability" => AvailabilityLabel(item.Availability),
-                        _ => "Not available"
+                        _ => plainLocalFields.Any(display =>
+                                     display.Equals(field.Display, StringComparison.OrdinalIgnoreCase))
+                            && localValues.TryGetValue(
+                                $"{item.Id.Value.ToString("D")}|{field.Display.ToLowerInvariant()}", out var localValue)
+                            ? localValue
+                            : "Not available"
                     };
                     if (value is not null) segments.Add($"{field.Display}: {value}");
                 }
@@ -1119,6 +1126,7 @@ public sealed partial class FilesNativeBrowserSurface
             "CanSetSmartMode" => IsActionAvailable("9to1.Files.SetSmartMode") == true,
             "ShowCatalogueControls" => OrganisationSpecialisedVisible && _page?.Organisation?.Type == FilesOrganisation.CatalogueType,
             "CanAddCatalogueField" => IsActionAvailable("9to1.Files.AddCatalogueField") == true,
+            "CanSetCatalogueLocalValue" => IsActionAvailable("9to1.Files.SetCatalogueLocalValue") == true,
             "ShowTimelineControls" => OrganisationSpecialisedVisible && _page?.Organisation?.Type == FilesOrganisation.TimelineType,
             "CanSetTimelineDateSource" => IsActionAvailable("9to1.Files.SetTimelineDateSource") == true,
             "CanSetTimelineAssignedDate" => IsActionAvailable("9to1.Files.SetTimelineAssignedDate") == true,
@@ -1196,7 +1204,7 @@ public sealed partial class FilesNativeBrowserSurface
             "DetailsColumn" or "DetailsRow" or "DetailsWidth" or "DetailsMaxHeight" or "DetailsPadding" or "DetailsGap" or
             "HasSelection" or "DetailsShown" or
             "ListView" or "GridView" or "CanChangeView" or "CanToggleDetails" or "DetailsToggleLabel" or "WideColumns" or "AvailabilityHeadingVisible" or
-            "ShowOrganisationTabs" or "OrganisationTabLabel" or "OrganisationSpecialisedSelected" or "OrganisationContentsSelected" or "CanSwitchOrganisationTab" or "ContentsVisible" or "ListHeaderVisible" or "OrganisationSpecialisedVisible" or "ShowAddStage" or "ShowAddRow" or "ShowRenameSection" or "CanRenameOrganisationSection" or "CanRemoveOrganisationSection" or "ShowProjectSort" or "CanSortSectionByName" or "CanSortSectionByModified" or "CanAddMatrixColumn" or "CanAssignMatrixColumn" or "CanRemoveMatrixColumn" or "CanAddOrganisationStage" or "ShowMoveStage" or "CanMoveOrganisationItem" or "ShowSmartControls" or "CanAddSmartRule" or "CanRemoveSmartRule" or "CanSetSmartMode" or "ShowCatalogueControls" or "CanAddCatalogueField" or "ShowTimelineControls" or "CanSetTimelineDateSource" or "CanSetTimelineAssignedDate" or "CanPinSmartItem" or "CanUnpinSmartItem" or "ShowStashNavigator" or "CanStashPrevious" or "CanStashNext" or "CanMoveStashEntryUp" or "CanMoveStashEntryDown" or "CanToggleStashReviewed" or "StashReviewedToggleLabel" or "ShowSheetControls" or "CanSheetZoomIn" or "CanSheetZoomOut" or "CanSetSheetOpeningPolicy" or "CanRemoveSheetAppearance" or
+            "ShowOrganisationTabs" or "OrganisationTabLabel" or "OrganisationSpecialisedSelected" or "OrganisationContentsSelected" or "CanSwitchOrganisationTab" or "ContentsVisible" or "ListHeaderVisible" or "OrganisationSpecialisedVisible" or "ShowAddStage" or "ShowAddRow" or "ShowRenameSection" or "CanRenameOrganisationSection" or "CanRemoveOrganisationSection" or "ShowProjectSort" or "CanSortSectionByName" or "CanSortSectionByModified" or "CanAddMatrixColumn" or "CanAssignMatrixColumn" or "CanRemoveMatrixColumn" or "CanAddOrganisationStage" or "ShowMoveStage" or "CanMoveOrganisationItem" or "ShowSmartControls" or "CanAddSmartRule" or "CanRemoveSmartRule" or "CanSetSmartMode" or "ShowCatalogueControls" or "CanAddCatalogueField" or "CanSetCatalogueLocalValue" or "ShowTimelineControls" or "CanSetTimelineDateSource" or "CanSetTimelineAssignedDate" or "CanPinSmartItem" or "CanUnpinSmartItem" or "ShowStashNavigator" or "CanStashPrevious" or "CanStashNext" or "CanMoveStashEntryUp" or "CanMoveStashEntryDown" or "CanToggleStashReviewed" or "StashReviewedToggleLabel" or "ShowSheetControls" or "CanSheetZoomIn" or "CanSheetZoomOut" or "CanSetSheetOpeningPolicy" or "CanRemoveSheetAppearance" or
             "ItemColumns" or "ItemCountLabel" or "EmptyFolder" or "EmptyTitle" or "EmptyMessage" or "UnavailableFolder" or
             "NameEditorVisible" or "CanShowNameEditor" or "CanCancelName" or "CanBeginRename" or "NameEditorHint" or "ReviewVisible" or
             "CreateAccessibleName" or "RenameAccessibleName" or "TrashAccessibleName" or "RestoreAccessibleName" or
