@@ -555,25 +555,109 @@ def guard_command_matches(argv, config_path):
     ]
 
 
+V100_ONLY_GUARD_CONFIG = "v100-only-guard-20261130.json"
+
+
+def guard_config_path(argv):
+    """Config path from a verified guard argv (bytes items), or None."""
+    tail = list(argv[1:])
+    if tail[:1] == [b"-B"]:
+        tail = tail[1:]
+    if tail[:3] == [b"-m", b"serve.thermal_guard", b"--config"] and len(tail) == 4:
+        return Path(os.fsdecode(tail[3]))
+    return None
+
+
+def v100_only_guard_policy_ok(cfg):
+    """The V100-only guard config the guarded autostart installs: one approved V100 rule."""
+    try:
+        devices = cfg["devices"]
+        if len(devices) != 1 or devices[0]["id"] != "v100":
+            return False
+        rule = devices[0]
+        return bool(
+            (rule["stop_c"] <= 68 or active_cooling_rule(rule, "v100"))
+            and (rule["warn_c"] <= 60 or active_cooling_rule(rule, "v100"))
+            and rule["power_limit_w"] == 165
+            and rule.get("allow_simulated") is False
+            and Path(rule["standby_file"]) == STANDBY
+            and Path(cfg["status_file"]) == GUARD
+        )
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def detached_authority_ok():
+    """Physically detached for cold boot: authority-owned, bound only to vfio-pci or unbound.
+
+    boot_guest attaches through the authority after starting the VM, and the
+    authority attach accepts both the unbound and vfio-pci-bound states; any
+    other driver (e.g. nvidia) means another owner holds the device.
+    """
+    auth = authority("status")
+    return auth.get("ok") is True and auth.get("driver") in (None, "vfio-pci")
+
+
+def v100_only_detached_status_ok(status, now):
+    """Fresh halted status: V100 physically detached (stopped, no telemetry) under the live guard."""
+    try:
+        devices = status["devices"]
+        if set(devices) != {"v100"}:
+            return False
+        detached = devices["v100"]
+        return bool(
+            abs(now - status["ts"]) < 5
+            and detached["stopped"] is True
+            and detached["telemetry_ok"] is False
+            and detached["reading_full"] is None
+            and status["halted"] is True
+        )
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
 def detached_guard_ready(directory):
-    """Only the identified live guard may stand by for its detached V100, with RTX supervision intact."""
-    config_path = (directory / "v100-guard.json").resolve(strict=True)
+    """Only the identified live guard may stand by for its detached V100, with RTX supervision intact.
+
+    Two live-watchdog identities are recognized: the original combined guard
+    (v100-guard.json, RTX live + V100 detached standby) and the V100-only
+    guard the guarded autostart itself installs (v100-only-guard-20261130.json,
+    V100 detached/halted). Anything else fails closed.
+    """
+    combined_path = (directory / "v100-guard.json").resolve(strict=True)
+    v100_only_path = (directory / V100_ONLY_GUARD_CONFIG).resolve()
     pid = int(
         run(
             ["systemctl", "--user", "show", GUARD_UNIT, "-p", "MainPID", "--value"]
         ).stdout
     )
     proc = Path("/proc") / str(pid)
+    argv = (proc / "cmdline").read_bytes().rstrip(b"\0").split(b"\0")
+    running_config = guard_config_path(argv)
     need(
         pid > 1
         and proc.stat().st_uid == os.getuid()
         and (proc / "exe").resolve() == Path("/usr/bin/python3").resolve()
-        and guard_command_matches(
-            (proc / "cmdline").read_bytes().rstrip(b"\0").split(b"\0"),
-            config_path,
-        ),
+        and running_config in (combined_path, v100_only_path)
+        and guard_command_matches(argv, running_config),
         "Unverified live watchdog identity",
     )
+    if running_config == v100_only_path:
+        cfg = json.loads(v100_only_path.read_text())
+        need(
+            v100_only_guard_policy_ok(cfg),
+            "Live V100-only guard does not provide the verified thermal policy",
+        )
+        status = json.loads(GUARD.read_text())
+        need(
+            v100_only_detached_status_ok(status, time.time())
+            and detached_authority_ok(),
+            "Handoff requires a halted, physically detached V100 with no telemetry",
+        )
+        combined = json.loads(combined_path.read_text())
+        rtx_rule = next(r for r in combined["devices"] if r["id"] == "rtx5080")
+        return pid, min(60, rtx_rule["warn_c"]), True
+    config_path = combined_path
     cfg = json.loads(config_path.read_text())
     rules = {r["id"]: r for r in cfg["devices"]}
     rtx, v100 = rules["rtx5080"], rules["v100"]
@@ -607,10 +691,10 @@ def detached_guard_ready(directory):
         and detached["telemetry_ok"] is False
         and detached["reading_full"] is None
         and status["halted"] is True
-        and authority("status").get("driver") is None,
+        and detached_authority_ok(),
         "Handoff requires an idle, cool RTX and a halted, physically detached V100 with no telemetry",
     )
-    return pid, min(60, rtx["warn_c"] - (rtx["clear_c"] if live["warned"] else 0))
+    return pid, min(60, rtx["warn_c"] - (rtx["clear_c"] if live["warned"] else 0)), False
 
 
 def rtx_temperature(limit):
@@ -680,7 +764,7 @@ def detached_boot_standby(directory, progress):
         )
         yield
         return
-    guard_pid, warn = detached_guard_ready(directory)
+    guard_pid, warn, v100_only_guard = detached_guard_ready(directory)
     need(
         not os.path.lexists(STANDBY),
         "Existing operator standby must be resolved before cold recovery",
@@ -737,10 +821,18 @@ def detached_boot_standby(directory, progress):
 
             def observed():
                 current = json.loads(GUARD.read_text())
+                devices = current.get("devices", {})
+                v100_status = devices.get("v100", {})
+                if v100_only_guard:
+                    return (
+                        abs(time.time() - current["ts"]) < 5
+                        and v100_status.get("stopped") is True
+                        and v100_status.get("telemetry_ok") is False
+                    )
                 return (
                     abs(time.time() - current["ts"]) < 5
-                    and current["devices"]["rtx5080"]["stopped"] is False
-                    and current["devices"]["v100"]["last_telemetry_ts"] is None
+                    and devices["rtx5080"]["stopped"] is False
+                    and v100_status.get("last_telemetry_ts") is None
                 )
 
             wait_for(

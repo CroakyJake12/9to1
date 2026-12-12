@@ -21,7 +21,7 @@ class GuardHandoverTests(unittest.TestCase):
         self.stack.enter_context(patch.object(recovery, "active", return_value=True))
         self.stack.enter_context(
             patch.object(
-                recovery, "detached_guard_ready", return_value=(os.getpid(), 60)
+                recovery, "detached_guard_ready", return_value=(os.getpid(), 60, False)
             )
         )
         self.stack.enter_context(patch.object(recovery.time, "sleep"))

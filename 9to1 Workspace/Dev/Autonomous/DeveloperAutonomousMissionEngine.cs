@@ -1992,9 +1992,10 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
 
         AppendTranscript("user",
             $"Tool receipt ({op}):\n{Truncate(receipt, 14_000)}\n\n"
-            + (changed
-                ? $"Current changed files ({changedPaths.Count}, diff={diffSha[..12]}): {string.Join(", ", changedPaths)}. Continue implementing, add tests, or run_tests."
-                : "Use retained evidence to make concrete progress; do not repeat rejected operations."));
+            + (changedPaths.Count > 0
+                ? $"Current changed files ({changedPaths.Count}, diff={diffSha[..12]}): {string.Join(", ", changedPaths)}. "
+                : "")
+            + RemainingStepsForTask(provisional, changedPaths, diffSha));
 
         RecordEvent("worker_action", $"Turn {updatedTask.TurnCount}: {op}" + (changed ? $" ({changedPaths.Count} changed)" : ""), updatedTask.TaskId, RequireMission().WorkerModelId);
 
@@ -2020,6 +2021,22 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
         if (!loopHandled && idle >= _options.MaxIdleTurns)
             await ReviewNoProgressAsync(RequireMission().ActiveTask ?? updatedTask, cancellationToken).ConfigureAwait(false);
     }
+
+    private string RemainingStepsForTask(
+        DeveloperMissionTask task, IReadOnlyList<string> changedPaths, string diffSha) =>
+        DeveloperLoopDetector.RemainingStepsGuidance(changedPaths, diffSha,
+            HasFreshVerification(task, diffSha), HasTestChange(changedPaths));
+
+    private static bool HasFreshVerification(DeveloperMissionTask task, string diffSha) =>
+        task.Verification is { } verification
+        && string.Equals(verification.SourceDiffSha256, diffSha, StringComparison.Ordinal)
+        && verification.BuildSucceeded && verification.TestsSucceeded && verification.TestsPassed > 0;
+
+    private bool HasTestChange(IReadOnlyList<string> changedPaths) =>
+        _options.InvocationPolicy is { } policy
+            ? changedPaths.Any(p => policy.AllowedTestPaths.Contains(p, StringComparer.Ordinal))
+            : changedPaths.Any(p => p.Contains("test", StringComparison.OrdinalIgnoreCase)
+                || p.Contains("spec", StringComparison.OrdinalIgnoreCase));
 
     private DeveloperLoopDetectionReport BuildLoopReport(
         DeveloperMissionTask task, DeveloperLoopDetector.Assessment assessment,
@@ -2090,6 +2107,7 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
             + $"Attempted strategy keys: {string.Join(", ", report.AttemptedStrategyKeys)}.\n"
             + $"Alternative strategy: {report.AlternativeStrategy}\n"
             + $"Expected next verifiable action: {report.ExpectedNextVerifiableAction}.\n"
+            + $"{RemainingStepsForTask(task, task.ChangedPaths, task.DiffSha256)}\n"
             + $"Recovery budget: interrupt {report.InterruptCount + 1}/{_options.LoopMaxInterruptsPerTask}, renewals {report.RenewalCount}/{_options.LoopMaxContextRenewalsPerTask}. "
             + "Counters, history, worktree and permissions are unchanged; no confirmed effect will be replayed.";
         AppendTranscript("user", message, operation: "loop_interrupt", target: report.ReportId);
@@ -2170,6 +2188,7 @@ public sealed partial class DeveloperAutonomousMissionEngine : IAsyncDisposable
             + $"Recent errors:\n{string.Join("\n---\n", recentErrors)}\n"
             + $"Alternative strategy: {report.AlternativeStrategy}\n"
             + $"Expected next verifiable action: {report.ExpectedNextVerifiableAction}\n"
+            + $"{RemainingStepsForTask(task, changedPaths, diffSha)}\n"
             + $"Owned-run stop boundary: {(confirmedStopRunId is null ? "none active at the turn boundary; ownership confirmed settled" : $"confirmed stop of run '{confirmedStopRunId}'")}. Previous context epoch: {mission.ActiveEpochId ?? "(none)"}.";
         _store.SaveReceipt(mission.MissionId, renewalId, new { report, ledger, confirmedStopRunId });
         AppendTranscript("user", ledger, operation: "loop_context_renewal", target: renewalId);

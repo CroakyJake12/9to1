@@ -368,6 +368,58 @@ public sealed class DeveloperLoopDetectionTests
             }, new ScriptedGateway()));
     }
 
+    [Fact]
+    public async Task Edit_receipt_and_loop_interrupt_name_remaining_steps_for_the_diff()
+    {
+        using var fixture = await MissionFixture.CreateAsync(new LoopOptions(Repeated: 3, NoProgress: 100));
+        var gateway = new ScriptedGateway();
+        gateway.Reply("""{"op":"read_file","path":"tests/Acceptance.cs","start":1,"count":50}""");
+        gateway.Reply("""{"op":"edit_file","path":"tests/Acceptance.cs","old":"// baseline","new":"// changed"}""");
+        gateway.Reply("""{"op":"read_file","path":"tests/Acceptance.cs","start":1,"count":10}""");
+        gateway.Reply("""{"op":"read_file","path":"tests/Acceptance.cs","start":2,"count":10}""");
+        gateway.Reply("""{"op":"read_file","path":"tests/Acceptance.cs","start":3,"count":10}""");
+        await using var engine = new DeveloperAutonomousMissionEngine(fixture.Options, gateway, fixture.Store);
+        var mission = await engine.InitializeOrResumeAsync();
+        await engine.RunSingleStepAsync(); // Admit.
+        await engine.RunSingleStepAsync(); // Read.
+        await engine.RunSingleStepAsync(); // Edit: receipt must steer to test/complete, not exploration.
+        await engine.RunSingleStepAsync();
+        await engine.RunSingleStepAsync();
+        await engine.RunSingleStepAsync(); // Third post-edit semantic read -> interrupt.
+
+        var transcript = fixture.Store.ReadTranscript(mission.MissionId);
+        var editReceipt = transcript.Single(m =>
+            m.Role == "user" && m.Content.StartsWith("Tool receipt (edit_file)", StringComparison.Ordinal));
+        Assert.Contains("Remaining required steps for diff", editReceipt.Content);
+        Assert.Contains("a test file already changed", editReceipt.Content);
+        Assert.Contains("run_tests", editReceipt.Content);
+        Assert.Contains("complete_task only after verification passes", editReceipt.Content);
+
+        var interrupt = transcript.Single(m => m.Operation == "loop_interrupt");
+        Assert.Contains("Remaining required steps", interrupt.Content);
+        Assert.Contains("run_tests", interrupt.Content);
+    }
+
+    [Fact]
+    public void SemanticKeyMaterial_reads_collapse_within_a_page_but_not_across_pages()
+    {
+        var page0a = DeveloperLoopDetector.SemanticKeyMaterial("read_file",
+            new JsonObject { ["path"] = "src/Big.cs", ["start"] = 1, ["count"] = 50 });
+        var page0b = DeveloperLoopDetector.SemanticKeyMaterial("read_file",
+            new JsonObject { ["path"] = "src/Big.cs", ["start"] = 90, ["count"] = 10 });
+        var page1 = DeveloperLoopDetector.SemanticKeyMaterial("read_file",
+            new JsonObject { ["path"] = "src/Big.cs", ["start"] = 201, ["count"] = 50 });
+        var page2 = DeveloperLoopDetector.SemanticKeyMaterial("read_file",
+            new JsonObject { ["path"] = "src/Big.cs", ["start"] = 566, ["count"] = 100 });
+        var noStart = DeveloperLoopDetector.SemanticKeyMaterial("read_file",
+            new JsonObject { ["path"] = "src/Big.cs" });
+
+        Assert.Equal(page0a, page0b);
+        Assert.Equal(page0a, noStart);
+        Assert.NotEqual(page0a, page1);
+        Assert.NotEqual(page1, page2);
+    }
+
     private sealed record LoopOptions(
         int Repeated = 3, int NoProgress = 10, int Oscillation = 2,
         int MaxInterrupts = 2, int MaxRenewals = 2);
