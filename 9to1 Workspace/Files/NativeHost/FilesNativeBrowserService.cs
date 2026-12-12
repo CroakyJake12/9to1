@@ -14,7 +14,8 @@ public sealed record FilesNativeBrowserPage(Guid StoreID, string StoreRevision, 
     string FolderTitle = "Files", string PageKind = "Folder",
     IReadOnlyList<Guid>? FavouriteIds = null, FilesOrganisation? Organisation = null,
     IReadOnlyDictionary<string, string>? ItemSections = null,
-    IReadOnlyDictionary<string, string>? ItemOrganisationTypes = null);
+    IReadOnlyDictionary<string, string>? ItemOrganisationTypes = null,
+    IReadOnlyList<Guid>? ReviewedItemIds = null);
 
 /// <summary>Canonical metadata navigation bound to the actor captured at the original host click.
 /// Cursor revisions pin the real Files state, rather than inferring stability from names or timestamps.</summary>
@@ -192,9 +193,17 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
             throw new InvalidOperationException("Files changed during navigation. Refresh this folder.");
         var favouriteIds = (await PresentationStoreFor(workspace).ListFavouriteIdsAsync(token).ConfigureAwait(false))
             .Select(id => id.Value).ToArray();
+        // Personal Stash reviewed state rides the issued page (Spec
+        // s6.B.a.iv.9); it lives in the presentation store, never in the
+        // shared organisation record.
+        IReadOnlyList<Guid>? reviewedItemIds = null;
+        if (organisation?.Type == FilesOrganisation.StashType && parentID is { } stashParentId)
+            reviewedItemIds = (await PresentationStoreFor(workspace)
+                .ListReviewedStashItemIdsAsync(new(stashParentId), token).ConfigureAwait(false))
+                .Select(id => id.Value).ToArray();
         var issued = new FilesNativeBrowserPage(before.StoreId, before.Revision, parentID, Array.AsReadOnly(page.Items.ToArray()),
             page.NextPageToken is { } next ? new(before.StoreId, before.Revision, parentID, search, next, originalActor, isTrash) : null, isTrash, folderTitle,
-            isRecent ? "Recent" : isFavourites ? "Favourites" : "Folder", favouriteIds, organisation, itemSections, itemOrganisationTypes);
+            isRecent ? "Recent" : isFavourites ? "Favourites" : "Folder", favouriteIds, organisation, itemSections, itemOrganisationTypes, reviewedItemIds);
         _originalPages.Add(issued, new(workspace, originalActor));
         return issued;
     }
@@ -412,6 +421,22 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
             throw new UnauthorizedAccessException("Retain the SAME original displayed Files page, actor and selection.");
         await RevalidateAsync(page, actor, token).ConfigureAwait(false);
         await PresentationStoreFor(original.Workspace).SetFavouriteAsync(row.Id, favourite, token).ConfigureAwait(false);
+    }
+
+    /// <summary>Personal Stash reviewed toggle for an item displayed on the SAME
+    /// issued page (Spec s6.B.a.iv.9). Presentation-only state, like favourites:
+    /// no canonical revision, organisation record or Home-review effect.</summary>
+    public async Task SetNativeStashReviewedAsync(FilesNativeBrowserPage page, HostedItemMetadata row,
+        AuthenticatedResourceActor actor, bool reviewed, CancellationToken token = default)
+    {
+        ArgumentNullException.ThrowIfNull(page); ArgumentNullException.ThrowIfNull(row); ArgumentNullException.ThrowIfNull(actor);
+        if (page.IsTrash || !_originalPages.TryGetValue(page, out var original) || original.Actor != actor
+            || !page.Items.Any(item => ReferenceEquals(item, row))
+            || page.ParentID is not { } folderId)
+            throw new UnauthorizedAccessException("Retain the SAME original displayed Files page, actor and selection.");
+        await RevalidateAsync(page, actor, token).ConfigureAwait(false);
+        await PresentationStoreFor(original.Workspace)
+            .SetStashReviewedAsync(new(folderId), row.Id, reviewed, token).ConfigureAwait(false);
     }
 
     /// <summary>Retain the SAME privately issued page's Home/configuration observation.

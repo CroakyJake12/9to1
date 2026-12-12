@@ -2462,6 +2462,88 @@ public sealed partial class FilesNativeBrowserMutationTests
     }
 
     [AvaloniaFact]
+    public async Task Stash_reviewed_status_is_personal_and_toggles_without_touching_the_organisation()
+    {
+        // Spec s6.B.a.iv.9/iii.4: reading position and Reviewed status are
+        // personal. Toggling reviewed on the open entry marks it in the
+        // reader and sequence without changing the shared organisation
+        // record, and toggling again clears it.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var name = await ShowNativeNameEditorAsync(view, window, token);
+            name.Text = "QA Stash";
+            await view.DispatchAsync("9to1.Files.CreateStash", null, token);
+            var stash = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            list.SelectedItem = stash;
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+
+            var alphaName = await ShowNativeNameEditorAsync(view, window, token);
+            alphaName.Text = "Alpha stash entry";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            var bravoName = await ShowNativeNameEditorAsync(view, window, token);
+            bravoName.Text = "Bravo stash entry";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            var alpha = list.Items.Cast<HostedItemMetadata>().Single(item => item.Name == "Alpha stash entry");
+
+            string?[] Texts()
+            {
+                window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                return view.GetVisualDescendants().OfType<TextBlock>()
+                    .Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
+            }
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationSelectItem", alpha.Id.Value.ToString("D"), token);
+            await view.DispatchAsync("9to1.Files.StashToggleReviewed", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            var texts = Texts();
+            Assert.Contains("Reviewed", texts);
+            Assert.Contains(texts, text => text is not null && text.EndsWith("· Reviewed", StringComparison.Ordinal));
+            Assert.Contains("Reader · 1 of 2: Alpha stash entry", texts);
+
+            // Personal store carries the mark; the shared organisation record
+            // is untouched (settings unchanged, no reviewed entries added).
+            var presentations = new FilesFolderPresentationStore(Path.Combine(
+                h.Workspace.Configuration.RootDirectory,
+                LocalWorkspaceFolders.MetadataFolderName, "presentations.json"));
+            var reviewedIds = await presentations.ListReviewedStashItemIdsAsync(stash.Id, token);
+            Assert.Contains(alpha.Id, reviewedIds);
+            Assert.DoesNotContain(list.Items.Cast<HostedItemMetadata>()
+                .Single(item => item.Name == "Bravo stash entry").Id, reviewedIds);
+            var organisationStore = new FilesOrganisationStore(Path.Combine(
+                h.Workspace.Configuration.RootDirectory,
+                LocalWorkspaceFolders.MetadataFolderName, "organisations.json"));
+            var organisation = await organisationStore.GetByFolderAsync(stash.Id.Value.ToString("D"), token);
+            Assert.NotNull(organisation);
+            Assert.Equal("position=0", organisation!.Settings);
+
+            await view.DispatchAsync("9to1.Files.StashToggleReviewed", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            texts = Texts();
+            Assert.DoesNotContain("Reviewed", texts);
+            Assert.Empty(await presentations.ListReviewedStashItemIdsAsync(stash.Id, token));
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
+            Assert.Equal(2, list.Items.Cast<HostedItemMetadata>().Count());
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task Pipeline_add_stage_appends_reviewed_stage_and_keeps_contents()
     {
         // Spec s6.B.a.iv.6: Pipeline has an Add stage action. Adding a stage is a

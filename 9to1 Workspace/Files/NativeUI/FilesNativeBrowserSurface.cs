@@ -427,6 +427,9 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         "9to1.Files.OpenSidebarFolder" or "9to1.Files.Home" or "9to1.Files.Trash" or "9to1.Files.Recent" or "9to1.Files.Favourites" or "9to1.Files.Refresh" or "9to1.Files.Search" => Available && _pendingMutation is null,
         "9to1.Files.ToggleFavourite" => Available && _pendingMutation is null && _page is { IsTrash: false }
             && _items.SelectedItem is HostedItemMetadata favouriteRow && _page.Items.Any(item => ReferenceEquals(item, favouriteRow)),
+        "9to1.Files.StashToggleReviewed" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
+            && _page?.Organisation?.Type == FilesOrganisation.StashType && _page.ParentID is not null
+            && _items.SelectedItem is HostedItemMetadata reviewedRow && _page.Items.Any(item => ReferenceEquals(item, reviewedRow)),
         "9to1.Files.Up" => Available && _pendingMutation is null && _page?.ParentID is not null,
         "9to1.Files.Back" => Available && _pendingMutation is null && _historyIndex > 0,
         "9to1.Files.Forward" => Available && _pendingMutation is null && _historyIndex + 1 < _history.Count,
@@ -715,6 +718,20 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
                 completedMessage = favourite
                     ? $"Added ‘{selection.Name}’ to favourites."
                     : $"Removed ‘{selection.Name}’ from favourites.";
+            }
+            if (command == "9to1.Files.StashToggleReviewed")
+            {
+                // Personal reviewed state (Spec s6.B.a.iv.9): like favourites,
+                // no Home review and no canonical effect; keep the open entry
+                // selected across the reload via the reorder restore path.
+                var selection = originalSelection!;
+                var reviewed = !(_page!.ReviewedItemIds?.Contains(selection.Id.Value) ?? false);
+                await _browser.SetNativeStashReviewedAsync(originalPage!, selection, _originalActor, reviewed, linked.Token);
+                RequireRetainedPage();
+                stashReorderCommitted = true;
+                completedMessage = reviewed
+                    ? $"Marked ‘{selection.Name}’ reviewed."
+                    : $"Marked ‘{selection.Name}’ unreviewed.";
             }
             if (command is "9to1.Files.CreateFolder" or "9to1.Files.CreateProject" or "9to1.Files.CreateTree" or "9to1.Files.CreateSmart" or "9to1.Files.CreateTimeline" or "9to1.Files.CreatePipeline" or "9to1.Files.CreateCatalogue" or "9to1.Files.CreateStash" or "9to1.Files.CreateMatrix" or "9to1.Files.CreateSheet" or "9to1.Files.AddOrganisationSection" or "9to1.Files.MoveOrganisationItem" or "9to1.Files.AddSmartRule" or "9to1.Files.RemoveSmartRule" or "9to1.Files.SetSmartMode" or "9to1.Files.SetTimelineDateSource" or "9to1.Files.SetTimelineAssignedDate" or "9to1.Files.AddCatalogueField" or "9to1.Files.SetSheetOpeningPolicy" or "9to1.Files.ReorderStashItemUp" or "9to1.Files.ReorderStashItemDown" or "9to1.Files.RenameOrganisationSection" or "9to1.Files.RemoveOrganisationSection" or "9to1.Files.SortOrganisationSectionByName" or "9to1.Files.SortOrganisationSectionByModified" or "9to1.Files.AddMatrixColumn" or "9to1.Files.AssignMatrixColumn" or "9to1.Files.PinSmartItem" or "9to1.Files.UnpinSmartItem" or "9to1.Files.Rename" or "9to1.Files.Delete" or "9to1.Files.Restore" or "9to1.Files.Duplicate" or "9to1.Files.Purge")
             {

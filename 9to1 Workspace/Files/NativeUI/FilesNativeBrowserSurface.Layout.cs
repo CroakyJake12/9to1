@@ -156,6 +156,8 @@ public sealed partial class FilesNativeBrowserSurface
             (organisation.Type == FilesOrganisation.StashType
                 ? "|selected=" + (_items.SelectedItem is HostedItemMetadata selectedStash
                     ? selectedStash.Id.Value.ToString("D") : "")
+                    + "|reviewed=" + string.Join(",", (_page.ReviewedItemIds ?? [])
+                        .OrderBy(id => id).Select(id => id.ToString("N")))
                 : organisation.Type == FilesOrganisation.SheetType
                 ? "|sheetzoom=" + _sheetZoomIndex + "|selected=" + (_items.SelectedItem is HostedItemMetadata selectedSheet
                     ? selectedSheet.Id.Value.ToString("D") : "")
@@ -424,6 +426,7 @@ public sealed partial class FilesNativeBrowserSurface
             }
             var currentIndex = StashReaderIndex();
             var current = sequence[currentIndex];
+            var reviewedIds = new HashSet<Guid>(page.ReviewedItemIds ?? []);
             _organisationHost.AddChild(new TextBlock
             {
                 Text = $"Reader · {currentIndex + 1} of {sequence.Length}: {current.Name}",
@@ -432,12 +435,21 @@ public sealed partial class FilesNativeBrowserSurface
             var readerDetail = new TextBlock
             {
                 Text = $"Type: {KindLabel(current)} · Modified: {current.ModifiedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm zzz", System.Globalization.CultureInfo.InvariantCulture)}"
+                    + (reviewedIds.Contains(current.Id.Value) ? " · Reviewed" : "")
             };
             if (this.TryFindResource("CuiTextSoftBrush", out var detailMuted) && detailMuted is Avalonia.Media.IBrush detailBrush)
                 readerDetail.Foreground = detailBrush;
             _organisationHost.AddChild(readerDetail);
             _organisationHost.AddChild(new TextBlock { Text = $"Sequence · {sequence.Length}", FontWeight = FontWeight.SemiBold });
-            foreach (var item in sequence) AddOrganisationItemButton(_organisationHost, item, page);
+            foreach (var item in sequence)
+            {
+                AddOrganisationItemButton(_organisationHost, item, page);
+                if (!reviewedIds.Contains(item.Id.Value)) continue;
+                var reviewedText = new TextBlock { Text = "Reviewed" };
+                if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
+                    reviewedText.Foreground = brush;
+                _organisationHost.AddChild(reviewedText);
+            }
             return;
         }
         // Spec s6.B.a.iv.8:
@@ -1022,6 +1034,10 @@ public sealed partial class FilesNativeBrowserSurface
             "CanStashNext" => PresentationActionAvailable("9to1.Files.StashNext"),
             "CanMoveStashEntryUp" => IsActionAvailable("9to1.Files.ReorderStashItemUp") == true,
             "CanMoveStashEntryDown" => IsActionAvailable("9to1.Files.ReorderStashItemDown") == true,
+            "CanToggleStashReviewed" => IsActionAvailable("9to1.Files.StashToggleReviewed") == true,
+            "StashReviewedToggleLabel" => SelectedPresentationItem is { } reviewedItem
+                && (_page?.ReviewedItemIds?.Contains(reviewedItem.Id.Value) ?? false)
+                ? "Mark unreviewed" : "Mark reviewed",
             "ShowSheetControls" => OrganisationSpecialisedVisible && _page?.Organisation?.Type == FilesOrganisation.SheetType,
             "CanSheetZoomIn" => PresentationActionAvailable("9to1.Files.SheetZoomIn"),
             "CanSheetZoomOut" => PresentationActionAvailable("9to1.Files.SheetZoomOut"),
@@ -1084,7 +1100,7 @@ public sealed partial class FilesNativeBrowserSurface
             "DetailsColumn" or "DetailsRow" or "DetailsWidth" or "DetailsMaxHeight" or "DetailsPadding" or "DetailsGap" or
             "HasSelection" or "DetailsShown" or
             "ListView" or "GridView" or "CanChangeView" or "CanToggleDetails" or "DetailsToggleLabel" or "WideColumns" or "AvailabilityHeadingVisible" or
-            "ShowOrganisationTabs" or "OrganisationTabLabel" or "OrganisationSpecialisedSelected" or "OrganisationContentsSelected" or "CanSwitchOrganisationTab" or "ContentsVisible" or "ListHeaderVisible" or "OrganisationSpecialisedVisible" or "ShowAddStage" or "ShowAddRow" or "ShowRenameSection" or "CanRenameOrganisationSection" or "CanRemoveOrganisationSection" or "ShowProjectSort" or "CanSortSectionByName" or "CanSortSectionByModified" or "CanAddMatrixColumn" or "CanAssignMatrixColumn" or "CanAddOrganisationStage" or "ShowMoveStage" or "CanMoveOrganisationItem" or "ShowSmartControls" or "CanAddSmartRule" or "CanRemoveSmartRule" or "CanSetSmartMode" or "ShowCatalogueControls" or "CanAddCatalogueField" or "ShowTimelineControls" or "CanSetTimelineDateSource" or "CanSetTimelineAssignedDate" or "CanPinSmartItem" or "CanUnpinSmartItem" or "ShowStashNavigator" or "CanStashPrevious" or "CanStashNext" or "CanMoveStashEntryUp" or "CanMoveStashEntryDown" or "ShowSheetControls" or "CanSheetZoomIn" or "CanSheetZoomOut" or "CanSetSheetOpeningPolicy" or
+            "ShowOrganisationTabs" or "OrganisationTabLabel" or "OrganisationSpecialisedSelected" or "OrganisationContentsSelected" or "CanSwitchOrganisationTab" or "ContentsVisible" or "ListHeaderVisible" or "OrganisationSpecialisedVisible" or "ShowAddStage" or "ShowAddRow" or "ShowRenameSection" or "CanRenameOrganisationSection" or "CanRemoveOrganisationSection" or "ShowProjectSort" or "CanSortSectionByName" or "CanSortSectionByModified" or "CanAddMatrixColumn" or "CanAssignMatrixColumn" or "CanAddOrganisationStage" or "ShowMoveStage" or "CanMoveOrganisationItem" or "ShowSmartControls" or "CanAddSmartRule" or "CanRemoveSmartRule" or "CanSetSmartMode" or "ShowCatalogueControls" or "CanAddCatalogueField" or "ShowTimelineControls" or "CanSetTimelineDateSource" or "CanSetTimelineAssignedDate" or "CanPinSmartItem" or "CanUnpinSmartItem" or "ShowStashNavigator" or "CanStashPrevious" or "CanStashNext" or "CanMoveStashEntryUp" or "CanMoveStashEntryDown" or "CanToggleStashReviewed" or "StashReviewedToggleLabel" or "ShowSheetControls" or "CanSheetZoomIn" or "CanSheetZoomOut" or "CanSetSheetOpeningPolicy" or
             "ItemColumns" or "ItemCountLabel" or "EmptyFolder" or "EmptyTitle" or "EmptyMessage" or "UnavailableFolder" or
             "NameEditorVisible" or "CanShowNameEditor" or "CanCancelName" or "CanBeginRename" or "NameEditorHint" or "ReviewVisible" or
             "CreateAccessibleName" or "RenameAccessibleName" or "TrashAccessibleName" or "RestoreAccessibleName" or

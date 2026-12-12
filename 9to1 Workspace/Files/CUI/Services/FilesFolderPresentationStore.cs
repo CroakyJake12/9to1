@@ -6,6 +6,10 @@ public sealed class FilesFolderPresentationState
 
 	/// <summary>Personal favourite item identities (stable IDs, never names/paths).</summary>
 	public List<string> FavouriteItemIds { get; init; } = [];
+
+	/// <summary>Personal Stash reviewed keys ("folderId|itemId", stable IDs only;
+	/// Spec s6.B.a.iv.9: reading position and Reviewed status are personal).</summary>
+	public List<string> ReviewedStashKeys { get; init; } = [];
 }
 
 /// <summary>Persists Files-owned folder colour overrides by stable FolderID rather than by display path.</summary>
@@ -47,7 +51,7 @@ public sealed class FilesFolderPresentationStore
 				result = new FilesFolderPresentation(folderId, normalizedColor, updatedAt, updatedByPrincipalId);
 				values[key] = result;
 			}
-			return new FilesFolderPresentationState { Presentations = values };
+			return new FilesFolderPresentationState { Presentations = values, FavouriteItemIds = state.FavouriteItemIds, ReviewedStashKeys = state.ReviewedStashKeys };
 		}, cancellationToken).ConfigureAwait(false);
 		return result;
 	}
@@ -73,7 +77,45 @@ public sealed class FilesFolderPresentationStore
 				if (!ids.Contains(key, StringComparer.Ordinal)) ids.Add(key);
 			}
 			else ids.RemoveAll(id => string.Equals(id, key, StringComparison.Ordinal));
-			return new FilesFolderPresentationState { Presentations = state.Presentations, FavouriteItemIds = ids };
+			return new FilesFolderPresentationState { Presentations = state.Presentations, FavouriteItemIds = ids, ReviewedStashKeys = state.ReviewedStashKeys };
+		}, cancellationToken).ConfigureAwait(false);
+	}
+
+	/// <summary>Personal Stash reviewed item identities for one Stash folder.</summary>
+	public async Task<IReadOnlyList<HostedItemId>> ListReviewedStashItemIdsAsync(HostedItemId folderId, CancellationToken cancellationToken = default)
+	{
+		ValidateFolderId(folderId);
+		var state = await _store.ReadAsync(cancellationToken).ConfigureAwait(false);
+		var prefix = folderId + "|";
+		var ids = new List<HostedItemId>();
+		foreach (var key in state.ReviewedStashKeys)
+		{
+			if (key.StartsWith(prefix, StringComparison.Ordinal)
+				&& Guid.TryParse(key[prefix.Length..], out var itemGuid) && itemGuid != Guid.Empty)
+				ids.Add(new HostedItemId(itemGuid));
+		}
+		return ids;
+	}
+
+	/// <summary>Personal Stash reviewed toggle only: no canonical revision
+	/// changes and no shared organisation effect (Spec s6.B.a.iv.9/iii.4).</summary>
+	public async Task SetStashReviewedAsync(HostedItemId folderId, HostedItemId itemId, bool reviewed, CancellationToken cancellationToken = default)
+	{
+		ValidateFolderId(folderId);
+		ValidateFolderId(itemId);
+		await _store.UpdateAsync(state =>
+		{
+			var keys = new List<string>(state.ReviewedStashKeys);
+			var key = folderId + "|" + itemId;
+			if (reviewed)
+			{
+				if (!keys.Contains(key, StringComparer.Ordinal)) keys.Add(key);
+			}
+			else
+			{
+				keys.RemoveAll(existing => string.Equals(existing, key, StringComparison.Ordinal));
+			}
+			return new FilesFolderPresentationState { Presentations = state.Presentations, FavouriteItemIds = state.FavouriteItemIds, ReviewedStashKeys = keys };
 		}, cancellationToken).ConfigureAwait(false);
 	}
 
