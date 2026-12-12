@@ -284,6 +284,30 @@ public sealed record AppAiModelOption(string Id, string DisplayName, string Prov
 
 public sealed record AppAiModelSelection(string ModelId, string Effort);
 
+public sealed record FloatingAiBarTurn(
+    string Prompt,
+    string Response,
+    string? ContextLabel,
+    AppAiAccessMode AccessMode,
+    AppAiModelSelection? ModelSelection,
+    DateTimeOffset CompletedAt);
+
+public sealed class FloatingAiBarPromotionEventArgs(
+    IReadOnlyList<FloatingAiBarTurn> turns,
+    string prompt,
+    string response,
+    string? contextLabel,
+    AppAiAccessMode accessMode,
+    AppAiModelSelection? modelSelection) : EventArgs
+{
+    public IReadOnlyList<FloatingAiBarTurn> Turns { get; } = turns;
+    public string Prompt { get; } = prompt;
+    public string Response { get; } = response;
+    public string? ContextLabel { get; } = contextLabel;
+    public AppAiAccessMode AccessMode { get; } = accessMode;
+    public AppAiModelSelection? ModelSelection { get; } = modelSelection;
+}
+
 public interface IDulcheAppClient
 {
     IAsyncEnumerable<AppAiResponseChunk> StreamAsync(

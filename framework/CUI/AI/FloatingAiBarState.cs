@@ -23,6 +23,9 @@ public sealed class FloatingAiBarState(AppAiCoordinator coordinator) : IDisposab
     public bool HasUnconfirmedActionAudit { get { lock (_auditSync) return _hasUnconfirmedActionAudit; } }
     private bool _unsupportedAudit;
     public bool HasPendingActionAudit { get { lock (_auditSync) return _pendingAudits.Count > 0; } }
+    private int _turnCount;
+    private bool _promotionRequested;
+    private readonly List<FloatingAiBarTurn> _turns = [];
     private void RetainAudit(AppAiActionResult result)
     {
         lock (_auditSync)
@@ -35,6 +38,9 @@ public sealed class FloatingAiBarState(AppAiCoordinator coordinator) : IDisposab
     }
 
     public FloatingAiBarMode Mode { get; private set; } = FloatingAiBarMode.Collapsed;
+    public int TurnCount => _turnCount;
+    public bool IsMultiTurn => _turnCount >= 2;
+    public IReadOnlyList<FloatingAiBarTurn> Turns => _turns;
     public AppAiAccessMode AccessMode { get; private set; } = AppAiAccessMode.ReadOnly;
     public bool IsReadOnly => AccessMode == AppAiAccessMode.ReadOnly;
     public bool IsWriteMode => AccessMode == AppAiAccessMode.Write;
@@ -105,6 +111,7 @@ public sealed class FloatingAiBarState(AppAiCoordinator coordinator) : IDisposab
         : "Model selection unavailable";
 
     public event EventHandler? Changed;
+    public event EventHandler<FloatingAiBarPromotionEventArgs>? PromotionRequested;
 
     public void SetAccessMode(AppAiAccessMode accessMode)
     {
@@ -185,6 +192,9 @@ public sealed class FloatingAiBarState(AppAiCoordinator coordinator) : IDisposab
     public void Collapse()
     {
         Cancel();
+        _turnCount = 0;
+        _promotionRequested = false;
+        _turns.Clear();
         SetMode(FloatingAiBarMode.Collapsed);
     }
 
@@ -264,6 +274,14 @@ public sealed class FloatingAiBarState(AppAiCoordinator coordinator) : IDisposab
             {
                 RequestState = AppAiRequestState.Completed;
                 SetMode(FloatingAiBarMode.Ready);
+                _turnCount++;
+                _turns.Add(new FloatingAiBarTurn(submittedPrompt, Response, ContextLabel, AccessMode, ModelSelection, DateTimeOffset.UtcNow));
+                if (_turnCount >= 2 && !_promotionRequested)
+                {
+                    _promotionRequested = true;
+                    PromotionRequested?.Invoke(this, new FloatingAiBarPromotionEventArgs(
+                        _turns.ToArray(), submittedPrompt, Response, ContextLabel, AccessMode, ModelSelection));
+                }
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -367,6 +385,18 @@ public sealed class FloatingAiBarState(AppAiCoordinator coordinator) : IDisposab
         RequestState = AppAiRequestState.Cancelled;
         if (Mode == FloatingAiBarMode.Streaming)
             SetMode(FloatingAiBarMode.Ready);
+    }
+
+    /// <summary>Called by the host after it has saved the promoted conversation to the canonical Space.
+    /// Clears the local quick-prompt state so the same turns are not duplicated.</summary>
+    public void MarkPromoted()
+    {
+        _turnCount = 0;
+        _promotionRequested = false;
+        _turns.Clear();
+        Prompt = string.Empty;
+        Response = string.Empty;
+        Changed?.Invoke(this, EventArgs.Empty);
     }
 
     public void Dispose() { _disposed = true; Interlocked.Increment(ref _searchVersion); Cancel(); }

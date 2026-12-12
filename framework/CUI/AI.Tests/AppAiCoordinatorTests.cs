@@ -176,9 +176,9 @@ public sealed class AppAiCoordinatorTests
             AppContext.BaseDirectory,
             "..", "..", "..", "..", "AI", "UI", "FloatingAiBar.cui"));
         var document = new CuiRichParser().ParseFile(path);
-        var component = Assert.Single(document.Components, child => child.Type == "Component");
+        var component = Assert.Single(document.Components, child => child.Type == "Page");
         var source = File.ReadAllText(path);
-        Assert.Equal("Component", component.Type);
+        Assert.Equal("Page", component.Type);
         Assert.Contains("id=\"ReadOnlyMode\"", source, StringComparison.Ordinal);
         Assert.Contains("id=\"WriteMode\"", source, StringComparison.Ordinal);
         Assert.Contains("id=\"AiModel\"", source, StringComparison.Ordinal);
