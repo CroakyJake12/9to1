@@ -388,16 +388,16 @@ public static class CuiSurfacePaletteCatalog
         var deep = appearance == CuiAppearance.SuperDark;
         var white = appearance == CuiAppearance.SuperBright;
         var accent = palette.Accent;
-        var background = Color.Parse(dark ? deep ? "#FF171819" : "#FF17181B" : white ? "#FFFCFCFD" : "#FFF3F4F7");
-        // Atlas v6 Professional uses a neutral workspace, matching chrome and card tints,
-        // and a raised panel. The legacy SuperDark palette retains its deeper surface hierarchy.
-        var panel = Color.Parse(dark ? deep ? "#FF1C1C1E" : "#FF212329" : "#FFFFFFFF");
-        var panel2 = Color.Parse(dark ? deep ? "#FF232324" : "#FF2B2E35" : "#FFE7E9EE");
+        var background = Color.Parse(dark ? deep ? "#FF171819" : "#FF151619" : white ? "#FFFCFCFD" : "#FFF2F3F5");
+        // Atlas V8 Professional tokens: dark bg #151619 / panel #202125 / panel2 #2a2c32;
+        // light bg #f2f3f5 / panel #fff / panel2 #e7e9ef. SuperDark retains its deeper hierarchy.
+        var panel = Color.Parse(dark ? deep ? "#FF1C1C1E" : "#FF202125" : "#FFFFFFFF");
+        var panel2 = Color.Parse(dark ? deep ? "#FF232324" : "#FF2A2C32" : "#FFE7E9EF");
         return palette with
         {
             IsAtlasProfessionalDark = appearance == CuiAppearance.Dark,
             TideBase = background,
-            TideColour = Color.Parse(dark ? deep ? "#FF090B0E" : "#FF17181B" : white ? "#FFFFFFFF" : "#FFF3F4F7"),
+            TideColour = Color.Parse(dark ? deep ? "#FF090B0E" : "#FF151619" : white ? "#FFFFFFFF" : "#FFF2F3F5"),
             Accent = accent, AccentSecondary = accent, AccentStrong = accent,
             AccentSoft = Blend(panel, accent, dark ? .16 : .10),
             AccentInk = CuiContrast.Ratio(Colors.Black, accent) >= CuiContrast.Ratio(Colors.White, accent) ? Colors.Black : Colors.White,
@@ -493,22 +493,24 @@ public static class CuiSurfacePaletteCatalog
         var dark = appearance is CuiAppearance.Dark or CuiAppearance.SuperDark;
         var deep = appearance == CuiAppearance.SuperDark;
         var white = appearance == CuiAppearance.SuperBright;
-        var shell = Color.Parse(dark ? deep ? "#FF080B0F" : "#FF14171B" : white ? "#FFE7EAEE" : "#FFC9CDD2");
-        var panel = Color.Parse(dark ? deep ? "#FF1E232A" : "#FF292F36" : white ? "#FFF9FAFC" : "#FFE2E5E9");
-        var raised = Color.Parse(dark ? deep ? "#FF2B323B" : "#FF353D45" : white ? "#FFFFFFFF" : "#FFF0F2F4");
+        // Atlas V8 Metallic tokens: dark bg #202226 / panel #303337 / panel2 #45484d /
+        // inset #17191c / border #696d74; light bg #e8e9eb / panel #f6f7f8 / panel2 #d8dadd.
+        var shell = Color.Parse(dark ? deep ? "#FF080B0F" : "#FF202226" : white ? "#FFE7EAEE" : "#FFE8E9EB");
+        var panel = Color.Parse(dark ? deep ? "#FF1E232A" : "#FF303337" : white ? "#FFF9FAFC" : "#FFF6F7F8");
+        var raised = Color.Parse(dark ? deep ? "#FF2B323B" : "#FF45484D" : white ? "#FFFFFFFF" : "#FFD8DADD");
         return FinishPreset(palette with
         {
             TideBase = shell,
-            TideColour = Color.Parse(dark ? deep ? "#FF030507" : "#FF0B0E12" : white ? "#FFCCD2D9" : "#FFB6BDC5"),
+            TideColour = Color.Parse(dark ? deep ? "#FF030507" : "#FF17191C" : white ? "#FFCCD2D9" : "#FFCCCFD4"),
             Panel = panel, Panel2 = raised,
-            Panel3 = Color.Parse(dark ? deep ? "#FF37414D" : "#FF424B56" : white ? "#FFD9DEE5" : "#FFB7BEC7"),
+            Panel3 = Color.Parse(dark ? deep ? "#FF37414D" : "#FF50545B" : white ? "#FFD9DEE5" : "#FFC9CDD2"),
             PanelHover = Blend(raised, dark ? Colors.White : Colors.Black, .08),
             Text = Color.Parse(dark ? "#FFF5F7FA" : "#FF171C23"),
             TextSoft = Color.Parse(dark ? "#FFD9E0E8" : "#FF343E4A"),
             Muted = Color.Parse(dark ? "#FFBDC8D5" : "#FF424F5E"),
             Muted2 = Color.Parse(dark ? "#FFAFBDCC" : "#FF4B5969"),
-            Line = Color.Parse(dark ? "#FF596775" : "#FF9AA6B4"),
-            LineStrong = Color.Parse(dark ? "#FF8E9BAB" : "#FF607184"),
+            Line = Color.Parse(dark ? "#FF696D74" : "#FFA7ADB5"),
+            LineStrong = Color.Parse(dark ? "#FFA5A8AF" : "#FF607184"),
             Button = raised,
             ButtonHover = Blend(raised, dark ? Colors.White : Colors.Black, .10),
             ButtonPressed = Blend(raised, Colors.Black, dark ? .16 : .12),
@@ -521,25 +523,28 @@ public static class CuiSurfacePaletteCatalog
         var dark = appearance is CuiAppearance.Dark or CuiAppearance.SuperDark;
         var deep = appearance == CuiAppearance.SuperDark;
         var white = appearance == CuiAppearance.SuperBright;
-        var shell = Color.Parse(dark ? deep ? "#FF160F09" : "#FF2B2016" : white ? "#FFF8EFD9" : "#FFE9D6B3");
-        var panel = Color.Parse(dark ? deep ? "#FF2E2116" : "#FF453321" : white ? "#FFFFF7E5" : "#FFF4E6CA");
-        var raised = Color.Parse(dark ? deep ? "#FF3B2B1C" : "#FF513D28" : white ? "#FFFFFBF0" : "#FFFBF0DA");
+        // Atlas V8 Western (Leather & Copper) tokens: dark bg #231c16 / panel #30261d /
+        // panel2 #45372a / inset #19140f / border #7c654a; light (V8 CSS) bg #f2e7d3 /
+        // panel #fcf5e6 / panel2 #e6d6b8 / inset #ddccab / border #b29b74.
+        var shell = Color.Parse(dark ? deep ? "#FF160F09" : "#FF231C16" : white ? "#FFF8EFD9" : "#FFF2E7D3");
+        var panel = Color.Parse(dark ? deep ? "#FF2E2116" : "#FF30261D" : white ? "#FFFFF7E5" : "#FFFCF5E6");
+        var raised = Color.Parse(dark ? deep ? "#FF3B2B1C" : "#FF45372A" : white ? "#FFFFFBF0" : "#FFE6D6B8");
         return FinishPreset(palette with
         {
             TideBase = shell,
-            TideColour = Color.Parse(dark ? deep ? "#FF0E0905" : "#FF1D140D" : white ? "#FFEEDDAD" : "#FFCFB184"),
+            TideColour = Color.Parse(dark ? deep ? "#FF0E0905" : "#FF19140F" : white ? "#FFEEDDAD" : "#FFDDCCAB"),
             Panel = panel, Panel2 = raised,
-            Panel3 = Color.Parse(dark ? "#FF655037" : "#FFE4CCA2"),
+            Panel3 = Color.Parse(dark ? "#FF4E3E2E" : "#FFE0CCA4"),
             PanelHover = Blend(raised, Color.Parse("#FFC29558"), .15),
-            Text = Color.Parse(dark ? "#FFFFF1D7" : "#FF302010"),
+            Text = Color.Parse(dark ? "#FFF3E7D0" : "#FF35291B"),
             TextSoft = Color.Parse(dark ? "#FFEBD2AA" : "#FF523A20"),
-            Muted = Color.Parse(dark ? "#FFE0C39A" : "#FF634727"),
+            Muted = Color.Parse(dark ? "#FFC9B89C" : "#FF6B5841"),
             Muted2 = Color.Parse(dark ? "#FFD5B88E" : "#FF6D502E"),
-            Line = Color.Parse(dark ? "#FF8F704A" : "#FFBA9868"),
+            Line = Color.Parse(dark ? "#FF7C654A" : "#FFB29B74"),
             LineStrong = Color.Parse(dark ? "#FFD5AA70" : "#FF80613C"),
-            Button = Color.Parse(dark ? "#FF62482C" : "#FFE3C492"),
-            ButtonHover = Color.Parse(dark ? "#FF775837" : "#FFECD4AC"),
-            ButtonPressed = Color.Parse(dark ? "#FF4D371F" : "#FFC9A16A"),
+            Button = Color.Parse(dark ? "#FF45372A" : "#FFE6D6B8"),
+            ButtonHover = Color.Parse(dark ? "#FF553F2C" : "#FFEFDFC2"),
+            ButtonPressed = Color.Parse(dark ? "#FF33261B" : "#FFD9C098"),
             AccentSoft = Blend(panel, palette.Accent, dark ? .18 : .12)
         });
     }

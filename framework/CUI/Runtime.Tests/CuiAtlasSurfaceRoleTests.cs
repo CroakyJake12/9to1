@@ -15,7 +15,7 @@ public sealed class CuiAtlasSurfaceRoleTests
         var resources = RoleResources(CuiAppearance.Dark, CuiTheme.Professional);
         Assert.Equal(Color.Parse("#242529"), Colour(resources, "CuiSearchSurfaceBrush"));
         Assert.Equal(Color.Parse("#0020AF"), Colour(resources, "CuiNavigationSelectionBrush"));
-        Assert.Equal(Color.Parse("#212329"), Colour(resources, "CuiPanelBrush"));
+        Assert.Equal(Color.Parse("#202125"), Colour(resources, "CuiPanelBrush"));
         Assert.NotEqual(Colour(resources, "CuiSelectionBrush"), Colour(resources, "CuiNavigationSelectionBrush"));
         Assert.True(CuiContrast.Ratio(Colour(resources, "CuiNavigationSelectionForegroundBrush"),
             Colour(resources, "CuiNavigationSelectionBrush")) >= 4.5);

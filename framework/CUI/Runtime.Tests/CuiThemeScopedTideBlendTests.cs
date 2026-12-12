@@ -39,7 +39,7 @@ public sealed class CuiThemeScopedTideBlendTests
 
     [Theory]
     [InlineData(CuiAppearance.SuperDark, "#FF090B0E", "#FF1C1C1E", "#FF232324", "#FFE5E5E7", "#FFC3C4C7")]
-    [InlineData(CuiAppearance.Dark, "#FF17181B", "#FF212329", "#FF2B2E35", "#FFF5F6FA", "#FFADB4C3")]
+    [InlineData(CuiAppearance.Dark, "#FF151619", "#FF202125", "#FF2A2C32", "#FFF5F6FA", "#FFADB4C3")]
     public void Professional_dark_appearances_keep_their_neutral_material_roles(
         CuiAppearance appearance, string workspace, string panel, string elevated, string text, string supportingText)
     {
