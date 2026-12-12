@@ -1446,6 +1446,87 @@ public sealed partial class FilesNativeBrowserMutationTests
     }
 
     [AvaloniaFact]
+    public async Task Stash_specialised_view_shows_reader_and_navigator_moves_selection()
+    {
+        // Spec s6.B.a.iv.9: Stash keeps an ordered sequence of separate sources
+        // with a reader and item navigator. The reader heading follows the
+        // current selection along the sequence, Previous/Next move that same
+        // retained selection (clamped at both ends), and Contents keeps the
+        // same membership.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var name = await ShowNativeNameEditorAsync(view, window, token);
+            name.Text = "QA Stash";
+            await view.DispatchAsync("9to1.Files.CreateStash", null, token);
+            var stash = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            list.SelectedItem = stash;
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+
+            var bravoName = await ShowNativeNameEditorAsync(view, window, token);
+            bravoName.Text = "Bravo stash entry";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            var alphaName = await ShowNativeNameEditorAsync(view, window, token);
+            alphaName.Text = "Alpha stash entry";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            var sequence = list.Items.Cast<HostedItemMetadata>().ToArray();
+            Assert.Equal(2, sequence.Length);
+            var alpha = sequence.Single(item => item.Name == "Alpha stash entry");
+            var bravo = sequence.Single(item => item.Name == "Bravo stash entry");
+
+            string?[] Texts()
+            {
+                window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                return view.GetVisualDescendants().OfType<TextBlock>()
+                    .Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
+            }
+
+            // Start from a known selection so the reader position is exact
+            // regardless of which entry creation left selected.
+            await view.DispatchAsync("9to1.Files.OrganisationSelectItem", alpha.Id.Value.ToString("D"), token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            var texts = Texts();
+            Assert.Contains("Reader · 1 of 2: Alpha stash entry", texts);
+            var stamp = alpha.ModifiedAt.ToLocalTime()
+                .ToString("yyyy-MM-dd HH:mm zzz", CultureInfo.InvariantCulture);
+            Assert.Contains($"Type: Folder · Modified: {stamp}", texts);
+            Assert.Contains("Sequence · 2", texts);
+            Assert.DoesNotContain("Unsectioned", texts);
+            Assert.Contains(view.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "files-organisation-item" && Equals(button.Content, "Bravo stash entry") && button.IsEffectivelyVisible);
+
+            await view.DispatchAsync("9to1.Files.StashNext", null, token);
+            Assert.Same(bravo, list.SelectedItem);
+            Assert.Contains("Reader · 2 of 2: Bravo stash entry", Texts());
+
+            // Next at the end of the sequence is a no-op, never a wrap or loss.
+            await view.DispatchAsync("9to1.Files.StashNext", null, token);
+            Assert.Same(bravo, list.SelectedItem);
+
+            await view.DispatchAsync("9to1.Files.StashPrevious", null, token);
+            Assert.Same(alpha, list.SelectedItem);
+            Assert.Contains("Reader · 1 of 2: Alpha stash entry", Texts());
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
+            Assert.Equal(2, list.Items.Cast<HostedItemMetadata>().Count());
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task Pipeline_add_stage_appends_reviewed_stage_and_keeps_contents()
     {
         // Spec s6.B.a.iv.6: Pipeline has an Add stage action. Adding a stage is a

@@ -62,6 +62,39 @@ public sealed partial class FilesNativeBrowserSurface
         return $"Stage {next}";
     }
 
+    // Stash reader position (Spec s6.B.a.iv.9): the current selection when it
+    // is in this page's sequence, otherwise the organisation's saved position
+    // setting clamped into range (default 0). Selection is personal session
+    // state; the shared organisation record is never rewritten by reading.
+    private int StashReaderIndex()
+    {
+        if (_page is null || _page.Items.Count == 0) return 0;
+        if (_items.SelectedItem is HostedItemMetadata selected)
+        {
+            for (var i = 0; i < _page.Items.Count; i++)
+                if (ReferenceEquals(_page.Items[i], selected)) return i;
+        }
+        var saved = _page.Organisation?.Setting("position");
+        var position = int.TryParse(saved, out var parsed) ? parsed : 0;
+        return Math.Clamp(position, 0, _page.Items.Count - 1);
+    }
+
+    private bool CanMoveStashReader(bool previous)
+    {
+        if (!OrganisationSpecialisedVisible || _page?.Organisation?.Type != FilesOrganisation.StashType
+            || _page.Items.Count == 0) return false;
+        var index = StashReaderIndex();
+        return previous ? index > 0 : index < _page.Items.Count - 1;
+    }
+
+    private void MoveStashReader(int delta)
+    {
+        if (_page is null) return;
+        var target = StashReaderIndex() + delta;
+        if (target < 0 || target >= _page.Items.Count) return;
+        _items.SelectedItem = _page.Items[target];
+    }
+
     // The specialised view is built into the bound host control: a nested
     // Repeat inside the (initially hidden) specialised container is not
     // realised by the loader, whereas authored sections render reliably here.
@@ -76,7 +109,13 @@ public sealed partial class FilesNativeBrowserSurface
             _page.Items.Select(item => item.Id.Value.ToString("D") + ":" +
                 (_page.ItemSections?.TryGetValue(item.Id.Value.ToString("D"), out var placed) == true
                     ? placed : organisation.SectionNameForItem(item.Id.Value.ToString("D"))) + ":" +
-                item.CreatedAt.Ticks + ":" + item.ModifiedAt.Ticks));
+                item.CreatedAt.Ticks + ":" + item.ModifiedAt.Ticks)) +
+            // The Stash reader heading follows the current selection, so its
+            // position must invalidate the cached view for Stash only.
+            (organisation.Type == FilesOrganisation.StashType
+                ? "|selected=" + (_items.SelectedItem is HostedItemMetadata selectedStash
+                    ? selectedStash.Id.Value.ToString("D") : "")
+                : "");
         if (_organisationViewSignature == signature) return;
         _organisationViewSignature = signature;
         foreach (var child in _organisationHost.AuthoredChildren.ToArray()) _organisationHost.RemoveChild(child);
@@ -102,6 +141,42 @@ public sealed partial class FilesNativeBrowserSurface
             if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
                 summaryText.Foreground = brush;
             _organisationHost.AddChild(summaryText);
+        }
+        // Spec s6.B.a.iv.9: Stash keeps an ordered sequence of separate sources
+        // with a reader and item navigator. The sequence is the issued page
+        // order (entry order from the organisation, then name). The reader
+        // entry is the current selection, falling back to the saved position
+        // setting when nothing is selected; Previous/Next move that same
+        // retained selection, so reordering or selecting by button keeps the
+        // open entry identity instead of resetting to the first item.
+        if (organisation.Type == FilesOrganisation.StashType)
+        {
+            var sequence = page.Items.ToArray();
+            if (sequence.Length == 0)
+            {
+                var empty = new TextBlock { Text = "No items yet" };
+                if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
+                    empty.Foreground = brush;
+                _organisationHost.AddChild(empty);
+                return;
+            }
+            var currentIndex = StashReaderIndex();
+            var current = sequence[currentIndex];
+            _organisationHost.AddChild(new TextBlock
+            {
+                Text = $"Reader · {currentIndex + 1} of {sequence.Length}: {current.Name}",
+                FontWeight = FontWeight.SemiBold
+            });
+            var readerDetail = new TextBlock
+            {
+                Text = $"Type: {KindLabel(current)} · Modified: {current.ModifiedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm zzz", System.Globalization.CultureInfo.InvariantCulture)}"
+            };
+            if (this.TryFindResource("CuiTextSoftBrush", out var detailMuted) && detailMuted is Avalonia.Media.IBrush detailBrush)
+                readerDetail.Foreground = detailBrush;
+            _organisationHost.AddChild(readerDetail);
+            _organisationHost.AddChild(new TextBlock { Text = $"Sequence · {sequence.Length}", FontWeight = FontWeight.SemiBold });
+            foreach (var item in sequence) AddOrganisationItemButton(_organisationHost, item, page);
+            return;
         }
         // Spec s6.B.a.iv.8:
         // Catalogue presents entries as a configurable list of typed fields.
@@ -507,7 +582,8 @@ public sealed partial class FilesNativeBrowserSurface
         "9to1.Files.View.List" or "9to1.Files.View.Grid" or "9to1.Files.Details.Toggle" or
         "9to1.Files.Name.Show" or "9to1.Files.Name.Cancel" or "9to1.Files.Name.Rename" or
         "9to1.Files.ItemActions" or "9to1.Files.Locations" or
-        "9to1.Files.OrganisationTab.Specialised" or "9to1.Files.OrganisationTab.Contents";
+        "9to1.Files.OrganisationTab.Specialised" or "9to1.Files.OrganisationTab.Contents" or
+        "9to1.Files.StashPrevious" or "9to1.Files.StashNext";
 
     private bool PresentationActionAvailable(string command) => Available && (command switch
     {
@@ -521,6 +597,8 @@ public sealed partial class FilesNativeBrowserSurface
         "9to1.Files.ItemActions" or "9to1.Files.Locations" => _page is not null,
         "9to1.Files.OrganisationTab.Specialised" or "9to1.Files.OrganisationTab.Contents" =>
             _page?.Organisation is not null && _pendingMutation is null,
+        "9to1.Files.StashPrevious" => CanMoveStashReader(previous: true),
+        "9to1.Files.StashNext" => CanMoveStashReader(previous: false),
         _ => false
     });
 
@@ -558,6 +636,10 @@ public sealed partial class FilesNativeBrowserSurface
                 _organisationTab = "Specialised"; _organisationTabPage = _page; break;
             case "9to1.Files.OrganisationTab.Contents":
                 _organisationTab = "Contents"; _organisationTabPage = _page; break;
+            // Spec s6.B.a.iv.9: the item navigator moves the retained selection
+            // along the Stash sequence; the reader heading follows it.
+            case "9to1.Files.StashPrevious": MoveStashReader(-1); break;
+            case "9to1.Files.StashNext": MoveStashReader(1); break;
 
         }
         Changed();
@@ -636,6 +718,9 @@ public sealed partial class FilesNativeBrowserSurface
             "CanAddSmartRule" => IsActionAvailable("9to1.Files.AddSmartRule") == true,
             "CanPinSmartItem" => IsActionAvailable("9to1.Files.PinSmartItem") == true,
             "CanUnpinSmartItem" => IsActionAvailable("9to1.Files.UnpinSmartItem") == true,
+            "ShowStashNavigator" => OrganisationSpecialisedVisible && _page?.Organisation?.Type == FilesOrganisation.StashType,
+            "CanStashPrevious" => PresentationActionAvailable("9to1.Files.StashPrevious"),
+            "CanStashNext" => PresentationActionAvailable("9to1.Files.StashNext"),
 
             "CanChangeView" => Available && _page is not null,
             "CanToggleDetails" => PresentationActionAvailable("9to1.Files.Details.Toggle"),
@@ -694,7 +779,7 @@ public sealed partial class FilesNativeBrowserSurface
             "DetailsColumn" or "DetailsRow" or "DetailsWidth" or "DetailsMaxHeight" or "DetailsPadding" or "DetailsGap" or
             "HasSelection" or "DetailsShown" or
             "ListView" or "GridView" or "CanChangeView" or "CanToggleDetails" or "DetailsToggleLabel" or "WideColumns" or "AvailabilityHeadingVisible" or
-            "ShowOrganisationTabs" or "OrganisationTabLabel" or "OrganisationSpecialisedSelected" or "OrganisationContentsSelected" or "CanSwitchOrganisationTab" or "ContentsVisible" or "ListHeaderVisible" or "OrganisationSpecialisedVisible" or "ShowAddStage" or "CanAddOrganisationStage" or "ShowMoveStage" or "CanMoveOrganisationItem" or "ShowSmartControls" or "CanAddSmartRule" or "CanPinSmartItem" or "CanUnpinSmartItem" or
+            "ShowOrganisationTabs" or "OrganisationTabLabel" or "OrganisationSpecialisedSelected" or "OrganisationContentsSelected" or "CanSwitchOrganisationTab" or "ContentsVisible" or "ListHeaderVisible" or "OrganisationSpecialisedVisible" or "ShowAddStage" or "CanAddOrganisationStage" or "ShowMoveStage" or "CanMoveOrganisationItem" or "ShowSmartControls" or "CanAddSmartRule" or "CanPinSmartItem" or "CanUnpinSmartItem" or "ShowStashNavigator" or "CanStashPrevious" or "CanStashNext" or
             "ItemColumns" or "ItemCountLabel" or "EmptyFolder" or "EmptyTitle" or "EmptyMessage" or "UnavailableFolder" or
             "NameEditorVisible" or "CanShowNameEditor" or "CanCancelName" or "CanBeginRename" or "NameEditorHint" or "ReviewVisible" or
             "CreateAccessibleName" or "RenameAccessibleName" or "TrashAccessibleName" or "RestoreAccessibleName" or
