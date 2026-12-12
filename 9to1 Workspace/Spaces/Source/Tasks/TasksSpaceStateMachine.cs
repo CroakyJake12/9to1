@@ -94,6 +94,31 @@ public static class TasksSpaceStateMachine
         };
     }
 
+    public static TasksAgentJob ExpireApproval(TasksAgentJob job, Guid approvalId, string reason, DateTimeOffset now)
+    {
+        RequireState(job, TasksAgentJobState.WaitingForApproval, "expire approval for");
+        var approval = job.Approvals.FirstOrDefault(item => item.Id == approvalId)
+            ?? throw new KeyNotFoundException("Approval was not found on this job.");
+        if (approval.State != TasksApprovalState.Pending)
+            throw new InvalidOperationException("Only a pending approval can be expired.");
+        var validatedReason = RequiredText(reason, nameof(reason), 500);
+        var approvals = job.Approvals.Select(item => item.Id == approval.Id
+            ? item with
+            {
+                State = TasksApprovalState.Expired,
+                DecidedAt = now,
+                DecisionReason = validatedReason,
+            }
+            : item).ToArray();
+        return job with
+        {
+            State = TasksAgentJobState.Blocked,
+            ProgressLabel = "Blocked because approval expired",
+            Approvals = approvals,
+            UpdatedAt = now,
+        };
+    }
+
     public static TasksAgentJob Complete(
         TasksAgentJob job,
         IReadOnlyList<TasksJobOutput> finalOutputs,
@@ -120,11 +145,13 @@ public static class TasksSpaceStateMachine
     public static TasksAgentJob Fail(TasksAgentJob job, string error, DateTimeOffset now)
     {
         RequireNonTerminal(job, "fail");
+        var approvals = SettlePendingApprovals(job.Approvals, "Job failed before approval was decided.", now);
         return job with
         {
             State = TasksAgentJobState.Failed,
             ProgressLabel = "Needs attention",
             Error = RequiredText(error, nameof(error), 1000),
+            Approvals = approvals,
             UpdatedAt = now,
             CompletedAt = now,
         };
@@ -133,10 +160,12 @@ public static class TasksSpaceStateMachine
     public static TasksAgentJob Cancel(TasksAgentJob job, DateTimeOffset now)
     {
         RequireNonTerminal(job, "cancel");
+        var approvals = SettlePendingApprovals(job.Approvals, "Job cancelled before approval was decided.", now);
         return job with
         {
             State = TasksAgentJobState.Cancelled,
             ProgressLabel = "Cancelled",
+            Approvals = approvals,
             UpdatedAt = now,
             CompletedAt = now,
         };
@@ -168,6 +197,18 @@ public static class TasksSpaceStateMachine
         var trimmed = value.Trim();
         if (trimmed.Length > maximumLength) throw new ArgumentException($"Value must be at most {maximumLength} characters.", parameterName);
         return trimmed;
+    }
+
+    private static TasksApproval[] SettlePendingApprovals(IReadOnlyList<TasksApproval> approvals, string reason, DateTimeOffset now)
+    {
+        return approvals.Select(item => item.State == TasksApprovalState.Pending
+            ? item with
+            {
+                State = TasksApprovalState.Expired,
+                DecidedAt = now,
+                DecisionReason = reason,
+            }
+            : item).ToArray();
     }
 
     private static void EnsureUniqueOutputs(
