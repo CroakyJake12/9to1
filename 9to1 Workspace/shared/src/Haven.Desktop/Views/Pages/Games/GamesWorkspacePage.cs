@@ -289,6 +289,12 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             if (_runner.IsRunning) return ToggleEnginePauseAsync();
             action = "run-engine";
         }
+        // These toolbar actions are aliases for an existing action. Rewrite
+        // at entry: the previous nested ActAsync dispatch from inside
+        // RunActionAsync returned immediately on _busy and silently did
+        // nothing (entity-delete never deleted, strip-folder never toggled).
+        if (action == "entity-delete") action = "delete-scene-leaf";
+        else if (action == "strip-folder") action = "asset-drawer-toggle";
         if ((action is "stop-preview" or "preview-restart") && _ownedRunCancellation is not null)
         {
             _leavePreviewAfterEngine = action == "stop-preview";

@@ -1152,7 +1152,11 @@ internal sealed partial class GamesWorkspacePage
                 break;
             }
             case "entity-delete":
-                await ActAsync("delete-scene-leaf"); break;
+                // Entry rewrites this to delete-scene-leaf; apply inline here
+                // too so a nested dispatch can never silently no-op on _busy.
+                ApplyPlainSceneLeafAction(CapturePlainSceneLeafAction()
+                    ?? throw new InvalidOperationException("Select an eligible scene entity first."), null, token);
+                break;
             case "entity-overflow":
                 ShowEntityOverflowMenu(); break;
             case "update-saved-hud":
@@ -1204,7 +1208,11 @@ internal sealed partial class GamesWorkspacePage
                 PersistLayoutPreference();
                 break;
             case "strip-folder":
-                await ActAsync("asset-drawer-toggle"); break;
+                // Entry rewrites this to asset-drawer-toggle; toggle inline
+                // here too so a nested dispatch can never silently no-op.
+                _showAssetDrawer = !_showAssetDrawer; PersistLayoutPreference(); Present();
+                if (_showAssetDrawer) await RefreshAssetTilesAsync(token);
+                break;
             case "snap-toggle":
             {
                 var snap = _sceneViewport.SnapSettings;

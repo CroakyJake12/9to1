@@ -6,6 +6,7 @@ using System.Text.Json;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.VisualTree;
 using CakeOS.Cui.Runtime;
@@ -33,9 +34,24 @@ public sealed class GamesWorkspaceTests
         public MountedPage(Control page)
         {
             _window = new Window { Content = page, Width = 1180, Height = 800 };
-            _window.Show(); _window.UpdateLayout();
+            _window.Show();
+            // Hit testing follows the active headless window; activation also
+            // lets render-dependent engine authoring sync settle (mirrors
+            // GamesWorkspaceSprintTests.Mount).
+            _window.Activate();
+            UpdateLayout();
         }
-        public void UpdateLayout() { Avalonia.Threading.Dispatcher.UIThread.RunJobs(); _window.UpdateLayout(); }
+        public void UpdateLayout()
+        {
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            _window.UpdateLayout();
+            // Paint this window's frame, then run the jobs it queued, so
+            // render-dependent engine authoring sync can settle (mirrors
+            // GamesWorkspaceSprintTests.Mount.Refresh).
+            _window.CaptureRenderedFrame()?.Dispose();
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            _window.UpdateLayout();
+        }
         public void Dispose() => _window.Close();
     }
     private sealed class Paths(string root) : IAppPaths
@@ -855,6 +871,88 @@ public sealed class GamesWorkspaceTests
             Select("Door/Entity");
             Assert.True(Delete().IsEnabled,
                 "Delete stayed disabled for a plain leaf entity.");
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [AvaloniaFact]
+    public async Task Entity_delete_action_removes_the_selected_plain_leaf()
+    {
+        // Regression: the toolbar's entity-delete case used to dispatch a
+        // nested ActAsync("delete-scene-leaf") from inside RunActionAsync,
+        // which returned immediately on _busy and silently did nothing.
+        var root = Path.Combine(Path.GetTempPath(), "9to1-games-delete-leaf-" + Guid.NewGuid().ToString("N"));
+        var project = Path.Combine(root, "project");
+        Directory.CreateDirectory(Path.Combine(project, "scenes"));
+        File.WriteAllText(Path.Combine(project, "project.godot"), "config_version=5\n[application]\nconfig/name=\"Delete leaf\"\nrun/main_scene=\"res://scenes/main.tscn\"\n");
+        const string sceneText = "[gd_scene format=3]\n\n[node name=\"Main\" type=\"Node2D\"]\n\n[node name=\"Crate\" type=\"Node2D\" parent=\".\"]\nposition = Vector2(4, 5)\n";
+        File.WriteAllText(Path.Combine(project, "scenes", "main.tscn"), sceneText);
+        var paths = new Paths(Path.Combine(root, "profile"));
+        var token = TestContext.Current.CancellationToken;
+        try
+        {
+            using var page = new GamesWorkspacePage(paths, "test", _ => Task.CompletedTask, token);
+            using var mounted = new MountedPage(page);
+            await page.InitializeAsync(token);
+            await page.OpenProjectAsync(project, token);
+            await page.ActAsync("scene");
+            mounted.UpdateLayout();
+            var pageType = typeof(GamesWorkspacePage);
+            pageType.GetField("_selectedSceneNode", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(page, "Crate");
+            await page.ActAsync("entity-delete");
+            await page.ActAsync("source-pane");
+            mounted.UpdateLayout();
+            var source = page.GetVisualDescendants().OfType<TextBox>().Single(c => c.Name == "games-source").Text;
+            Assert.DoesNotContain("Crate", source);
+            Assert.True(page.HasDirtySource);
+
+            // Discard the draft so Dispose settles immediately; save
+            // persistence itself is covered by the save-scene tests.
+            // Reload is two-stage: the first arms the discard, the second does it.
+            await page.ActAsync("reload");
+            await page.ActAsync("reload");
+            for (var pass = 0; pass < 600 && page.HasActiveWork; pass++)
+            {
+                mounted.UpdateLayout();
+                await Task.Delay(10, token);
+            }
+            mounted.UpdateLayout();
+            Assert.False(page.HasActiveWork, "The Games action did not settle.");
+            Assert.False(page.HasDirtySource);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [AvaloniaFact]
+    public async Task Strip_folder_action_toggles_the_asset_drawer()
+    {
+        // Regression: strip-folder used to dispatch a nested
+        // ActAsync("asset-drawer-toggle") from inside RunActionAsync,
+        // which returned immediately on _busy and silently did nothing.
+        var root = Path.Combine(Path.GetTempPath(), "9to1-games-strip-folder-" + Guid.NewGuid().ToString("N"));
+        var project = Path.Combine(root, "project");
+        Directory.CreateDirectory(project);
+        File.WriteAllText(Path.Combine(project, "project.godot"), "config_version=5\n");
+        var paths = new Paths(Path.Combine(root, "profile"));
+        var token = TestContext.Current.CancellationToken;
+        try
+        {
+            using var page = new GamesWorkspacePage(paths, "test", _ => Task.CompletedTask, token);
+            using var mounted = new MountedPage(page);
+            await page.InitializeAsync(token);
+            await page.OpenProjectAsync(project, token);
+            mounted.UpdateLayout();
+            var drawerField = typeof(GamesWorkspacePage).GetField("_showAssetDrawer", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            var before = (bool)drawerField.GetValue(page)!;
+            await page.ActAsync("strip-folder");
+            mounted.UpdateLayout();
+            Assert.NotEqual(before, (bool)drawerField.GetValue(page)!);
+            for (var pass = 0; pass < 600 && page.HasActiveWork; pass++)
+            {
+                mounted.UpdateLayout();
+                await Task.Delay(10, token);
+            }
+            Assert.False(page.HasActiveWork, "The Games action did not settle.");
         }
         finally { Directory.Delete(root, true); }
     }
