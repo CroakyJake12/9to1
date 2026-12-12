@@ -120,6 +120,38 @@ public sealed class DataChartInsertionTests
     }
 
     [AvaloniaFact]
+    public async Task Chart_draft_actions_stay_inside_the_pane_at_900px_height()
+    {
+        var workbook = CreateWorkbook("Sales workbook");
+        var repository = new MemoryRepository(workbook);
+        using var page = new DataPage(new HavenEventBus(), repository, new UnusedFormats(), new UnusedQueries());
+        await page.InitializeAsync(TestContext.Current.CancellationToken);
+        var window = new Avalonia.Controls.Window { Width = 1400, Height = 900, Content = page };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            Grid(page).SelectRange(0, 0, 2, 1);
+            Activate(page, "Data.Chart.Create");
+            window.UpdateLayout();
+
+            var host = Element<Container>(page, "Data.Chart.Host");
+            var insert = Command(page, "Data.Chart.Insert");
+            Assert.True(insert.Bounds.Bottom <= host.Bounds.Bottom + .01,
+                $"Insert chart bottom {insert.Bounds.Bottom} below pane host bottom {host.Bounds.Bottom} (host {host.Bounds}, insert {insert.Bounds})");
+            Assert.True(insert.Bounds.Bottom <= 900 + .01,
+                $"Insert chart bottom {insert.Bounds.Bottom} below the 900px window");
+            Assert.True(Command(page, "Data.Chart.Cancel").Bounds.Bottom <= host.Bounds.Bottom + .01,
+                $"Cancel bottom {Command(page, "Data.Chart.Cancel").Bounds.Bottom} below pane host bottom {host.Bounds.Bottom}");
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
     public async Task Chart_insert_waits_for_a_captured_save_and_keeps_the_review_pending()
     {
         var token = TestContext.Current.CancellationToken;
