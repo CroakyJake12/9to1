@@ -210,11 +210,14 @@ public sealed class BrowseNativeWindow : Window
 
     private void OnKeyDownTunnel(object? sender, KeyEventArgs args)
     {
+        if (args.Key == Key.Tab)
+            System.IO.File.AppendAllText("/tmp/opencode/ctrltabdiag.log", $"TUNNEL key={args.Key} mods={args.KeyModifiers} handled={args.Handled} initReady={_initialization is { IsCompletedSuccessfully: true } && _initialization.Result.State == CuiSceneAvailabilityState.Ready}\n");
         if (args.Handled || args.Key != Key.Tab || !args.KeyModifiers.HasFlag(KeyModifiers.Control) ||
             args.KeyModifiers.HasFlag(KeyModifiers.Alt) ||
             _originalClose is not null || _initialization is not { IsCompletedSuccessfully: true } ||
             _initialization.Result.State != CuiSceneAvailabilityState.Ready) return;
         var command = args.KeyModifiers.HasFlag(KeyModifiers.Shift) ? "9to1.Browse.PreviousTab" : "9to1.Browse.NextTab";
+        System.IO.File.AppendAllText("/tmp/opencode/ctrltabdiag.log", $"TUNNELCMD {command} available={_workspace.IsActionAvailable(command)}\n");
         if (_workspace.IsActionAvailable(command) != true) return;
         args.Handled = true;
         _ = DispatchKeyboardCommandAsync(command);
