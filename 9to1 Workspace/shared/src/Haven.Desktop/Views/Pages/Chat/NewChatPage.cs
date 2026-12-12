@@ -1526,7 +1526,7 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
                 HavenMode.Tasks,
                 ConversationKind.Task,
                 "New task",
-                _conversation.ContainerId,
+                null,
                 null,
                 false,
                 false,
