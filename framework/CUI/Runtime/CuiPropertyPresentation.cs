@@ -231,7 +231,7 @@ public static class CuiPropertyPresentation
             // keeps its authored background and uses the shared derived wash plus focus/selection
             // border cue. Observe selection resources on every control; hover/pressed brushes remain
             // interactive-control-only so quiet containers do not paint unwanted hover islands.
-            Watch("CuiSelectionBrush", null); Watch("CuiMenuSelectionBrush", null); Watch("CuiSelectionIndicatorBrush", null);
+            Watch("CuiSelectionBrush", null); Watch("CuiSelectionForegroundBrush", null); Watch("CuiMenuSelectionBrush", null); Watch("CuiSelectionIndicatorBrush", null);
             if (!interactive) return;
             Set("FocusAdorner", new FuncTemplate<Control>(() =>
             {
@@ -566,7 +566,13 @@ public static class CuiPropertyPresentation
                     State("Foreground", "CuiNavigationSelectionForegroundBrush");
                 }
                 else if (_control is not MenuItem)
+                {
                     State("Background", _control is ListBoxItem ? "CuiMenuSelectionBrush" : "CuiSelectionBrush");
+                    // The selection fill can be dark (e.g. Bubble Light AccentSoft);
+                    // pair it with the contrast-ensured selection ink, not plain text.
+                    if (_control is Button)
+                        State("Foreground", "CuiSelectionForegroundBrush");
+                }
                 if (!_compoundFocus) State("BorderColor", "CuiSelectionIndicatorBrush");
             }
             if (!rail && !_compoundFocus && !_chromeless && _control is Button { IsPressed: true })

@@ -405,6 +405,13 @@ public static class CuiThemeResourceApplier
         resources["CuiSpinnerButtonHeight"] = 17d * settings.DisplayScale;
         resources["CuiShellBrush"] = new SolidColorBrush(palette.TideBase);
         resources["CuiSelectionBrush"] = new SolidColorBrush(palette.AccentSoft);
+        // Selected-toggle foreground ink, contrast-ensured against the actual
+        // (possibly translucent) selection fill composited over the panel.
+        // AccentSoft can be a dark surface hue (e.g. Bubble Light) where the
+        // plain text ink would be unreadable.
+        resources["CuiSelectionForegroundBrush"] = new SolidColorBrush(
+            CuiContrast.EnsureForegroundContrast(palette.Text,
+                Blend(palette.Panel, palette.AccentSoft, palette.AccentSoft.A / 255d), 4.5));
         resources["CuiSelectionIndicatorBrush"] = new SolidColorBrush(palette.Accent);
         resources["CuiSelectionIndicatorRadius"] = new CornerRadius(2);
         CuiPresetSurfaceResources.Apply(resources, palette, settings);
