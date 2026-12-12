@@ -118,6 +118,9 @@ public sealed class PresentPageTests
             var end = new HavenPoint(start.X + 32, start.Y + 18);
 
             router.PointerPressed(start);
+            router.PointerReleased(start);
+            window.UpdateLayout();
+            router.PointerPressed(start);
             router.PointerMoved(end);
             Assert.True(router.PointerReleased(end));
             var moved = page.Editor.Document.Slides[0].Elements.Single(element => element.Id == shapeId);
