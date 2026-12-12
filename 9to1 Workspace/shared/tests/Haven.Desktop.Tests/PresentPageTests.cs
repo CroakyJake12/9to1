@@ -114,12 +114,19 @@ public sealed class PresentPageTests
                 command.Geometry.Path.Figures.SelectMany(figure => figure.Segments).Any(segment => segment is HavenCubicBezierSegment));
             var beforeX = shape.X;
             var shapeId = shape.Id;
-            var start = new HavenPoint(geometry.Rect.X + 10, geometry.Rect.Y + geometry.Rect.Height / 2);
+            // Drawing commands inside the paper transform use document pixels.
+            // The input router takes coordinates in the mounted scene.
+            var canvas = page.Route.SlideCanvas;
+            HavenPoint ToScene(double x, double y)
+            {
+                var paper = canvas.PaperBounds;
+                return new(canvas.Bounds.X + paper.X + x * paper.Width / (document.SlideSize.WidthInches * 96),
+                    canvas.Bounds.Y + paper.Y + y * paper.Height / (document.SlideSize.HeightInches * 96));
+            }
+            var start = ToScene(geometry.Rect.X + geometry.Rect.Width / 2, geometry.Rect.Y + geometry.Rect.Height / 2);
             var end = new HavenPoint(start.X + 32, start.Y + 18);
 
-            router.PointerPressed(start);
-            router.PointerReleased(start);
-            window.UpdateLayout();
+            Assert.Same(canvas, router.HitTest(start));
             router.PointerPressed(start);
             router.PointerMoved(end);
             Assert.True(router.PointerReleased(end));
@@ -131,6 +138,10 @@ public sealed class PresentPageTests
             Assert.Equal(beforeX, restored.X, 8);
 
             window.UpdateLayout();
+            var editPoints = page.SceneRoot.DescendantsAndSelf().Single(element => element.Name == "Present.Context.Shape.EditPoints");
+            Click(router, editPoints);
+            window.UpdateLayout();
+            Assert.Equal(shapeId, canvas.VectorPointEditingElementId);
             var restoredVector = restored.VectorShape!;
             var nodeBefore = restoredVector.Paths[0].Subpaths[0].Nodes[0];
             var handleCommands = new HavenSceneRenderer().Render(page.SceneRoot)
@@ -139,7 +150,8 @@ public sealed class PresentPageTests
                 .ToArray();
             Assert.NotEmpty(handleCommands);
             var nodeHandle = handleCommands[0];
-            var nodeStart = new HavenPoint(nodeHandle.Rect.X + 4, nodeHandle.Rect.Y + 4);
+            var nodeStart = ToScene(nodeHandle.Rect.X + 4, nodeHandle.Rect.Y + 4);
+            Assert.Same(canvas, router.HitTest(nodeStart));
             var nodeEnd = new HavenPoint(nodeStart.X + 18, nodeStart.Y + 12);
             router.PointerPressed(nodeStart);
             router.PointerMoved(nodeEnd);
