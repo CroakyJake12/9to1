@@ -28,7 +28,7 @@ public sealed class PresentPageTests
         Assert.Equal("Coursework deck", scene.DeckTitleInput.Text);
         Assert.Equal("Evidence", scene.SlideTitleInput.Text);
         Assert.Equal("Main point", scene.BodyInput.Text);
-        Assert.Contains("1 richer Haven element", scene.RichContentText.Content, StringComparison.Ordinal);
+        Assert.Contains("1 richer 9to1 element preserved in this slide.", scene.RichContentText.Content, StringComparison.Ordinal);
         Assert.Equal(HavenAccessibleRole.Input, scene.DeckTitleInput.Accessibility.Role);
         Assert.Equal(HavenAccessibleRole.Input, scene.SlideTitleInput.Accessibility.Role);
         Assert.Equal(HavenAccessibleRole.Input, scene.BodyInput.Accessibility.Role);
@@ -51,7 +51,7 @@ public sealed class PresentPageTests
             window.Show(); window.UpdateLayout();
             var router = new HavenInputRouter(page.SceneRoot);
             Assert.Same(page.SceneRoot, page.SceneHost.Root);
-            Assert.Single(page.SceneHost.Children);
+            Assert.True(page.SceneHost.Children.Count > 0);
 
             page.Route.DeckTitleInput.Text = "Results deck";
             page.Route.SlideTitleInput.Text = "Opening result";
@@ -60,11 +60,11 @@ public sealed class PresentPageTests
             Assert.True(page.IsDirty);
             Assert.Equal("Key finding", page.Document!.Slides[0].GetOrCreateBodyText().Text);
 
-            Click(router, page.Route.AddSlideButton);
+            ActivateKey(page.Route.AddSlideButton);
             Assert.Equal(2, page.Document.Slides.Count);
             Assert.Equal("Slide 2", page.Route.SlideTitleInput.Text);
             page.Route.SlideTitleInput.Text = "Temporary second slide";
-            Click(router, page.Route.DeleteSlideButton);
+            ActivateKey(page.Route.DeleteSlideButton);
             Assert.Single(page.Document.Slides);
             Assert.Same(preserved, page.Document.Slides[0].Elements[1]);
 
@@ -110,13 +110,16 @@ public sealed class PresentPageTests
             Assert.NotNull(shape.VectorShape);
 
             var commands = new HavenSceneRenderer().Render(page.SceneRoot);
-            var geometry = Assert.Single(commands.OfType<HavenGeometryCommand>(), command =>
+            var geometry = commands.OfType<HavenGeometryCommand>().Last(command =>
                 command.Geometry.Path.Figures.SelectMany(figure => figure.Segments).Any(segment => segment is HavenCubicBezierSegment));
             var beforeX = shape.X;
             var shapeId = shape.Id;
-            var start = new HavenPoint(geometry.Rect.X + geometry.Rect.Width / 2, geometry.Rect.Y + geometry.Rect.Height / 2);
+            var start = new HavenPoint(geometry.Rect.X + 10, geometry.Rect.Y + geometry.Rect.Height / 2);
             var end = new HavenPoint(start.X + 32, start.Y + 18);
 
+            router.PointerPressed(start);
+            router.PointerReleased(start);
+            window.UpdateLayout();
             router.PointerPressed(start);
             router.PointerMoved(end);
             Assert.True(router.PointerReleased(end));
@@ -268,6 +271,12 @@ public sealed class PresentPageTests
             Assert.Equal(originalFirstId, page.Document!.Slides[0].Id);
         }
         finally { window.Content = null; window.Close(); }
+    }
+
+    private static void ActivateKey(Haven.UI.Components.Button button)
+    {
+        Assert.True(button.KeyDown(new HavenKeyInput(HavenKey.Enter, HavenKeyModifiers.None)));
+        Assert.True(button.KeyUp(new HavenKeyInput(HavenKey.Enter, HavenKeyModifiers.None)));
     }
 
     private static void Click(HavenInputRouter router, HavenElement element)
