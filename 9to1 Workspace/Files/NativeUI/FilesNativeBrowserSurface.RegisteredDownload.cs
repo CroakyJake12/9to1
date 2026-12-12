@@ -269,6 +269,7 @@ public sealed partial class FilesNativeBrowserSurface
         registry.BindAuthoredControl("files-search-input", _ => _search);
         registry.BindAuthoredControl("files-displayed-sort", _ => _sort);
         registry.BindAuthoredControl("files-name-input", _ => _editName);
+        registry.BindAuthoredControl("files-pipeline-host", _ => _pipelineHost);
         BindOriginalShareScopeControls(registry);
         return new CuiSceneHost(registry);
     }

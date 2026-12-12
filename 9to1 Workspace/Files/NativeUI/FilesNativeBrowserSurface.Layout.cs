@@ -19,6 +19,73 @@ public sealed partial class FilesNativeBrowserSurface
     private bool _gridView;
     private bool _detailsVisible = true;
     private bool _nameEditorVisible;
+    private string _organisationTab = "Contents";
+    private FilesNativeBrowserPage? _organisationTabPage;
+
+    private readonly CuiContainerControl _pipelineHost = new("Vertical Stack");
+    private string? _pipelineViewSignature;
+
+    // Spec s6.B.a.iii.1: an organisation folder carries its specialised view on a
+    // labelled tab beside Contents. Pipeline defaults to its specialised tab;
+    // other types default to Contents until their specialised geometry lands.
+    private bool OrganisationSpecialisedSelected => _page?.Organisation is not null &&
+        (ReferenceEquals(_organisationTabPage, _page)
+            ? _organisationTab == "Specialised"
+            : _page.Organisation.Type == FilesOrganisation.PipelineType);
+    private bool ContentsVisible => _page?.Organisation is null || !OrganisationSpecialisedSelected;
+    private bool OrganisationPipelineVisible => _page?.Organisation?.Type == FilesOrganisation.PipelineType && OrganisationSpecialisedSelected;
+
+    // The specialised Pipeline view is built into the bound host control: a
+    // nested Repeat inside the (initially hidden) pipeline container is not
+    // realised by the loader, whereas authored sections render reliably here.
+    // Rebuilt only when the page organisation/items signature changes.
+    private void RefreshPipelineView()
+    {
+        if (!OrganisationPipelineVisible) return;
+        var organisation = _page!.Organisation!;
+        var signature = organisation.Id + "|" + _page!.StoreRevision + "|" + string.Join(",",
+            _page.Items.Select(item => item.Id.Value.ToString("D") + ":" +
+                (_page.ItemSections?.TryGetValue(item.Id.Value.ToString("D"), out var placed) == true
+                    ? placed : organisation.SectionNameForItem(item.Id.Value.ToString("D")))));
+        if (_pipelineViewSignature == signature) return;
+        _pipelineViewSignature = signature;
+        foreach (var child in _pipelineHost.AuthoredChildren.ToArray()) _pipelineHost.RemoveChild(child);
+        var page = _page;
+        foreach (var section in organisation.Sections.OrderBy(section => section.Order))
+        {
+            _pipelineHost.AddChild(new TextBlock { Text = section.Name, FontWeight = FontWeight.SemiBold });
+            var items = page.Items.Where(item =>
+                (page.ItemSections is not null &&
+                    page.ItemSections.TryGetValue(item.Id.Value.ToString("D"), out var placed)
+                    ? placed : organisation.SectionNameForItem(item.Id.Value.ToString("D"))) == section.Name).ToArray();
+            if (items.Length == 0)
+            {
+                var empty = new TextBlock { Text = "No items yet" };
+                if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
+                    empty.Foreground = brush;
+                _pipelineHost.AddChild(empty);
+                continue;
+            }
+            foreach (var item in items)
+            {
+                var captured = item;
+                var button = new Button
+                {
+                    Name = "files-pipeline-item",
+                    Content = item.Name,
+                    HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left
+                };
+                button.Click += (_, _) =>
+                {
+                    if (!OriginalAlive() || !ReferenceEquals(_page, page) ||
+                        !page.Items.Any(candidate => ReferenceEquals(candidate, captured))) return;
+                    _items.SelectedItem = captured;
+                    Changed();
+                };
+                _pipelineHost.AddChild(button);
+            }
+        }
+    }
     private (bool Grid, bool Wide, bool Stacked)? _publishedRowLayout;
     private readonly Dictionary<ListBoxItem, FileItemPaint> _fileItemPaint = [];
 
@@ -122,6 +189,7 @@ public sealed partial class FilesNativeBrowserSurface
     private void UpdateFilesPresentation()
     {
         if (!OriginalAlive()) return;
+        RefreshPipelineView();
         if (_items.ItemsPanelRoot is WrapPanel panel)
         {
             var width = ItemViewportWidth;
@@ -179,7 +247,8 @@ public sealed partial class FilesNativeBrowserSurface
     private static bool IsPresentationCommand(string command) => command is
         "9to1.Files.View.List" or "9to1.Files.View.Grid" or "9to1.Files.Details.Toggle" or
         "9to1.Files.Name.Show" or "9to1.Files.Name.Cancel" or "9to1.Files.Name.Rename" or
-        "9to1.Files.ItemActions" or "9to1.Files.Locations";
+        "9to1.Files.ItemActions" or "9to1.Files.Locations" or
+        "9to1.Files.OrganisationTab.Specialised" or "9to1.Files.OrganisationTab.Contents";
 
     private bool PresentationActionAvailable(string command) => Available && (command switch
     {
@@ -191,6 +260,8 @@ public sealed partial class FilesNativeBrowserSurface
             ? _pendingMutation is null && _page is { IsTrash: false } && HasCurrentSelection
             : CanBeginLocalRename(),
         "9to1.Files.ItemActions" or "9to1.Files.Locations" => _page is not null,
+        "9to1.Files.OrganisationTab.Specialised" or "9to1.Files.OrganisationTab.Contents" =>
+            _page?.Organisation is not null && _pendingMutation is null,
         _ => false
     });
 
@@ -224,6 +295,11 @@ public sealed partial class FilesNativeBrowserSurface
                 OpenOwnedMenu("files-item-actions"); break;
             case "9to1.Files.Locations":
                 OpenOwnedMenu("files-compact-locations"); break;
+            case "9to1.Files.OrganisationTab.Specialised":
+                _organisationTab = "Specialised"; _organisationTabPage = _page; break;
+            case "9to1.Files.OrganisationTab.Contents":
+                _organisationTab = "Contents"; _organisationTabPage = _page; break;
+
         }
         Changed();
         RequireOriginalAlive(token);
@@ -285,6 +361,15 @@ public sealed partial class FilesNativeBrowserSurface
             "DetailsShown" => DetailsShown,
             "ListView" => !_gridView,
             "GridView" => _gridView,
+            "ShowOrganisationTabs" => _page?.Organisation is not null,
+            "OrganisationTabLabel" => _page?.Organisation?.Type ?? "",
+            "OrganisationSpecialisedSelected" => OrganisationSpecialisedSelected,
+            "OrganisationContentsSelected" => _page?.Organisation is not null && !OrganisationSpecialisedSelected,
+            "CanSwitchOrganisationTab" => PresentationActionAvailable("9to1.Files.OrganisationTab.Contents"),
+            "ContentsVisible" => ContentsVisible,
+            "ListHeaderVisible" => ContentsVisible && !_gridView,
+            "OrganisationPipelineVisible" => OrganisationPipelineVisible,
+
             "CanChangeView" => Available && _page is not null,
             "CanToggleDetails" => PresentationActionAvailable("9to1.Files.Details.Toggle"),
             "DetailsToggleLabel" => DetailsShown ? "Hide details" : "Details",
@@ -292,7 +377,7 @@ public sealed partial class FilesNativeBrowserSurface
             "AvailabilityHeadingVisible" => !StackedItemAvailability,
             "ItemColumns" => ListItemColumns,
             "ItemCountLabel" => _page is { } page ? $"{page.Items.Count} items" + (HasCurrentSelection ? " · 1 selected" : "") : "",
-            "EmptyFolder" => !_busy && _page is { Items.Count: 0 },
+            "EmptyFolder" => ContentsVisible && !_busy && _page is { Items.Count: 0 },
             "EmptyTitle" => _page?.IsTrash == true ? "Trash is empty"
                 : _page?.PageKind == "Recent" ? "No recent items" : _page?.PageKind == "Favourites" ? "No favourites yet"
                 : _query.Length > 0 ? "No matching items" : "This folder is empty",
@@ -301,7 +386,7 @@ public sealed partial class FilesNativeBrowserSurface
                 : _page?.PageKind == "Favourites" && _query.Length == 0 ? "Select an item and choose Add to favourites to pin it here."
                 : _query.Length > 0
                 ? "Try another name or clear the search to see this folder." : "Create a folder or open another location.",
-            "UnavailableFolder" => !_busy && _initialized && _page is null,
+            "UnavailableFolder" => ContentsVisible && !_busy && _initialized && _page is null,
             "NameEditorVisible" => _nameEditorVisible || _localRenameDraft is not null || !string.IsNullOrWhiteSpace(_editName.Text),
             "CanShowNameEditor" => PresentationActionAvailable("9to1.Files.Name.Show"),
             "CanCancelName" => PresentationActionAvailable("9to1.Files.Name.Cancel"),
@@ -342,6 +427,7 @@ public sealed partial class FilesNativeBrowserSurface
             "DetailsColumn" or "DetailsRow" or "DetailsWidth" or "DetailsMaxHeight" or "DetailsPadding" or "DetailsGap" or
             "HasSelection" or "DetailsShown" or
             "ListView" or "GridView" or "CanChangeView" or "CanToggleDetails" or "DetailsToggleLabel" or "WideColumns" or "AvailabilityHeadingVisible" or
+            "ShowOrganisationTabs" or "OrganisationTabLabel" or "OrganisationSpecialisedSelected" or "OrganisationContentsSelected" or "CanSwitchOrganisationTab" or "ContentsVisible" or "ListHeaderVisible" or "OrganisationPipelineVisible" or
             "ItemColumns" or "ItemCountLabel" or "EmptyFolder" or "EmptyTitle" or "EmptyMessage" or "UnavailableFolder" or
             "NameEditorVisible" or "CanShowNameEditor" or "CanCancelName" or "CanBeginRename" or "NameEditorHint" or "ReviewVisible" or
             "CreateAccessibleName" or "RenameAccessibleName" or "TrashAccessibleName" or "RestoreAccessibleName" or

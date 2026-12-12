@@ -485,6 +485,21 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
     };
     public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
     {
+        if (command == "9to1.Files.OrganisationSelectItem")
+        {
+            Dispatcher.UIThread.VerifyAccess(); cancellationToken.ThrowIfCancellationRequested();
+            if (!Available || _pendingMutation is not null || _page?.Organisation is null ||
+                parameter is not string itemId || !Guid.TryParseExact(itemId, "D", out var itemGuid) ||
+                _page.Items.FirstOrDefault(item => item.Id.Value == itemGuid) is not { } selectedItem)
+                throw new UnauthorizedAccessException("Choose an item issued by the current Files organisation page.");
+            return new(TrackOriginalAsync(() =>
+            {
+                _organisationTab = "Specialised"; _organisationTabPage = _page;
+                _items.SelectedItem = selectedItem;
+                Changed();
+                return Task.CompletedTask;
+            }));
+        }
         if (IsPresentationCommand(command))
         {
             if (parameter is not null) throw new ArgumentException("Files presentation commands retain the current selection.");

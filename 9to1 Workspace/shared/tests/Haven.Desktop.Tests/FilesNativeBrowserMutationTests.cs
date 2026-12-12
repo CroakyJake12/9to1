@@ -900,6 +900,71 @@ public sealed partial class FilesNativeBrowserMutationTests
     }
 
     [AvaloniaFact]
+    public async Task Pipeline_folder_shows_specialised_tab_beside_contents_and_groups_items_by_stage()
+    {
+        // Spec s6.B.a.iii.1: a specialised organisation view has its own labelled
+        // tab beside Contents. Opening a Pipeline folder previously showed only
+        // the ordinary Contents list with no Pipeline tab at all.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var name = await ShowNativeNameEditorAsync(view, window, token);
+            name.Text = "QA Pipeline";
+            await view.DispatchAsync("9to1.Files.CreatePipeline", null, token);
+            var pipeline = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            list.SelectedItem = pipeline;
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+
+            Assert.True(view.TryGetValue("ShowOrganisationTabs", out var showTabs));
+            Assert.True(Assert.IsType<bool>(showTabs));
+            Assert.True(view.TryGetValue("OrganisationTabLabel", out var tabLabel));
+            Assert.Equal("Pipeline", Assert.IsType<string>(tabLabel));
+            Assert.True(view.TryGetValue("OrganisationPipelineVisible", out var pipelineVisible));
+            Assert.True(Assert.IsType<bool>(pipelineVisible));
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.Text == "Stage 1" && text.IsEffectivelyVisible);
+
+            // A child created inside the pipeline appears under its stage, and
+            // Contents remains available beside the specialised tab.
+            var childName = await ShowNativeNameEditorAsync(view, window, token);
+            childName.Text = "Pipeline child";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            var child = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            window.UpdateLayout();
+            Assert.Contains(view.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "files-pipeline-item" && Equals(button.Content, "Pipeline child") && button.IsEffectivelyVisible);
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
+            Assert.True(view.TryGetValue("ContentsVisible", out var contentsVisible));
+            Assert.True(Assert.IsType<bool>(contentsVisible));
+            Assert.True(view.TryGetValue("OrganisationPipelineVisible", out pipelineVisible));
+            Assert.False(Assert.IsType<bool>(pipelineVisible));
+            Assert.Equal("Pipeline child", Assert.Single(list.Items.Cast<HostedItemMetadata>()).Name);
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            Assert.True(view.TryGetValue("OrganisationPipelineVisible", out pipelineVisible));
+            Assert.True(Assert.IsType<bool>(pipelineVisible));
+            await view.DispatchAsync("9to1.Files.OrganisationSelectItem", child.Id.Value.ToString("D"), token);
+            Assert.Same(child, list.SelectedItem);
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task Actions_button_opens_menu_and_move_to_trash_applies()
     {
         // Regression (native QA): the Actions button was authored as a MenuItem

@@ -8,6 +8,7 @@
     <Action name="PreviewSelectedText" command="9to1.Files.Preview" />
     <Action name="CloseSelectedTextPreview" command="9to1.Files.Preview.Close" />
     <Action name="OpenSidebarFolder" command="9to1.Files.OpenSidebarFolder" parameter="{Binding folder}" />
+    <Action name="OpenOrganisationItem" command="9to1.Files.OrganisationSelectItem" parameter="{Binding pipelineRow.id}" />
   </Actions>
   <Page OwnsBackdrop="True">
     <Container id="files-browser-shell" Type="Grid" RowSizes="1fr Auto" Background="{Resource CuiWorkspaceBrush}" AccessibleName="Files browser">
@@ -98,7 +99,7 @@
             <Button id="files-toggle-details" CornerRadius="8" Chromeless="True" Content="{Binding DetailsToggleLabel}" Action="9to1.Files.Details.Toggle" Interactive="{Binding CanToggleDetails}" />
           </Container>
           <Container id="files-content-layout" Row="3" Type="Grid" ColumnSizes="{Binding BodyColumns}" RowSizes="{Binding BodyRows}">
-            <Container id="files-main" Column="0" Type="Grid" RowSizes="Auto Auto Auto 1fr Auto" MinWidth="180" ClipToBounds="True">
+            <Container id="files-main" Column="0" Type="Grid" RowSizes="Auto Auto Auto Auto 1fr Auto" MinWidth="180" ClipToBounds="True">
               <Container id="files-name-editor" Row="0" Type="Vertical Stack" IsVisible="{Binding NameEditorVisible}" CellGap="10" Padding="18 14" Margin="22 8 22 0" CornerRadius="10" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiPanelBrush}">
                 <Text id="files-name-hint" Text="{Binding NameEditorHint}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                 <Container id="files-name-editor-controls" Type="Wrap" CellGap="8">
@@ -127,24 +128,19 @@
                   <Button id="files-retry-audit" content="Retry audit" action="9to1.Files.RetryAudit" accessible-name="Retry Home audit without repeating the Files change" Interactive="{Binding CanRetryAudit}" />
                 </Container>
               </Container>
-              <Container id="files-list-header" Row="2" Type="Grid" ColumnSizes="{Binding ItemColumns}" IsVisible="{Binding ListView}" Height="42" Padding="38 0 58 0" CellGap="12" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
+                            <Container id="files-organisation-tabs" Row="2" Type="Horizontal Stack" CellGap="8" Padding="22 6" IsVisible="{Binding ShowOrganisationTabs}" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
+                <Button id="files-organisation-tab" Content="{Binding OrganisationTabLabel}" Action="9to1.Files.OrganisationTab.Specialised" Selected="{Binding OrganisationSpecialisedSelected}" Interactive="{Binding CanSwitchOrganisationTab}" />
+                <Button id="files-contents-tab" Content="Contents" Action="9to1.Files.OrganisationTab.Contents" Selected="{Binding OrganisationContentsSelected}" Interactive="{Binding CanSwitchOrganisationTab}" />
+              </Container>
+<Container id="files-list-header" Row="3" Type="Grid" ColumnSizes="{Binding ItemColumns}" IsVisible="{Binding ListHeaderVisible}" Height="42" Padding="38 0 58 0" CellGap="12" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
                 <Text id="files-name-heading" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" Text="Name" VerticalAlignment="Center" FontWeight="SemiBold" />
                 <Text id="files-modified-heading" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" Column="1" Text="Modified" IsVisible="{Binding WideColumns}" VerticalAlignment="Center" />
                 <Text id="files-size-heading" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" Column="2" Text="Size" IsVisible="{Binding WideColumns}" VerticalAlignment="Center" />
                 <Text id="files-availability-heading" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" Column="3" Text="Availability" IsVisible="{Binding AvailabilityHeadingVisible}" VerticalAlignment="Center" />
               </Container>
-              <Input id="files-canonical-list" Type="List" Row="3" AccessibleName="Canonical Files items" BorderWidth="0" Margin="{Binding ListMargin}" Background="Transparent" />
-              <Container id="files-empty-state" Row="3" Type="Vertical Stack" IsVisible="{Binding EmptyFolder}" CellGap="10" Padding="28" HorizontalAlignment="Center" VerticalAlignment="Center">
-                <Text id="files-empty-title" Text="{Binding EmptyTitle}" FontWeight="SemiBold" FontSize="18" TextWrapping="Wrap" />
-                <Text id="files-empty-message" Text="{Binding EmptyMessage}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-              </Container>
-              <Container id="files-unavailable-state" Row="3" Type="Vertical Stack" IsVisible="{Binding UnavailableFolder}" CellGap="10" Padding="28" HorizontalAlignment="Center" VerticalAlignment="Center">
-                <Text id="files-unavailable-title" Text="This location is unavailable" FontWeight="SemiBold" FontSize="18" />
-                <Text id="files-unavailable-message" Text="{Binding Status}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
-              </Container>
-              <Container id="files-list-footer" Row="4" Type="Wrap" CellGap="14" Padding="22 10">
-                <Text id="files-item-count" Text="{Binding ItemCountLabel}" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
-                <Button id="files-next" Content="Load more items" Action="9to1.Files.More" Interactive="{Binding CanMore}" IsVisible="{Binding CanMore}" />
+              <Input id="files-canonical-list" Type="List" Row="4" AccessibleName="Canonical Files items" BorderWidth="0" Margin="{Binding ListMargin}" Background="Transparent" IsVisible="{Binding ContentsVisible}" />
+              <Container id="files-pipeline-view" Row="4" Type="Vertical Stack" CellGap="4" Padding="22 12" IsVisible="{Binding OrganisationPipelineVisible}" VerticalScrolling="True" HorizontalScrolling="False">
+                <Container id="files-pipeline-host" Type="Vertical Stack" CellGap="4" />
               </Container>
             </Container>
             <Container id="files-details-pane" MaxHeight="{Binding DetailsMaxHeight}" Column="{Binding DetailsColumn}" Row="{Binding DetailsRow}" Width="{Binding DetailsWidth}" IsVisible="{Binding DetailsShown}" Type="Grid" RowSizes="Auto Auto Auto 1fr" CellGap="{Binding DetailsGap}" Padding="{Binding DetailsPadding}" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderThickness="1 0 0 0" AccessibleName="Selected item details">
