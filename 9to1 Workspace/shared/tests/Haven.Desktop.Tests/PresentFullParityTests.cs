@@ -270,7 +270,7 @@ public sealed class PresentFullParityTests
             window.UpdateLayout();
             host.InvalidateMeasure();
             window.UpdateLayout();
-            foreach (var name in new[] { "Present.Design.Background.Dark", "Present.Transition.StopPreview" })
+            foreach (var name in new[] { "Present.Design.Background.Dark", "Present.Transition.StopPreview", "Present.Design.Size.Keep" })
             {
                 var button = scene.AdvancedPanel.DescendantsAndSelf().OfType<HavenButton>()
                     .Single(candidate => candidate.Name == name);

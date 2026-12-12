@@ -71,6 +71,7 @@ internal sealed partial class PresentHavenScene
         DesignPlaybackControls.Add(ThemeSelect);
         DesignPlaybackControls.Add(SlideSizeSelect);
         var customSizeRow = NewToolbar("Present.Design.CustomSize", 0);
+        customSizeRow.Layout = HavenLayout.Wrap;
         SlideSizeWidthInput = NewInspectorInput("Present.Design.Size.Width", "Custom slide width in inches", "Width (in)");
         SlideSizeHeightInput = NewInspectorInput("Present.Design.Size.Height", "Custom slide height in inches", "Height (in)");
         customSizeRow.Add(SlideSizeWidthInput);
@@ -150,6 +151,7 @@ internal sealed partial class PresentHavenScene
         DesignPlaybackControls.Add(AnimationEffectSelect);
         DesignPlaybackControls.Add(AnimationTriggerSelect);
         var animationActions = NewToolbar("Present.Animation.Actions", 0);
+        animationActions.Layout = HavenLayout.Wrap;
         AddAnimationButton = NewButton("Present.Animation.Add", "Add animation");
         RemoveAnimationButton = NewButton("Present.Animation.Remove", "Remove animations");
         animationActions.Add(AddAnimationButton);
@@ -172,6 +174,7 @@ internal sealed partial class PresentHavenScene
         mediaToggles.Add(MediaLoopToggle);
         DesignPlaybackControls.Add(mediaToggles);
         var trim = NewToolbar("Present.Media.Trim", 0);
+        trim.Layout = HavenLayout.Wrap;
         MediaStartInput = NewInspectorInput("Present.Media.Start", "Media start time in seconds", "Start s");
         MediaEndInput = NewInspectorInput("Present.Media.End", "Media end time in seconds", "End s");
         trim.Add(MediaStartInput); trim.Add(MediaEndInput); DesignPlaybackControls.Add(trim);
