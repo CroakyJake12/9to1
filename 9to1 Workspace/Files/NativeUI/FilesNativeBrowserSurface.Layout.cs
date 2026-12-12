@@ -98,8 +98,27 @@ public sealed partial class FilesNativeBrowserSurface
                 summaryText.Foreground = brush;
             _organisationHost.AddChild(summaryText);
         }
+        // Spec s6.B.a.iv.6: Pipeline stages display as columns (one per stage,
+        // wrapping when the viewport cannot fit them side by side). Other types
+        // keep the vertical section list.
+        var isPipeline = organisation.Type == FilesOrganisation.PipelineType;
+        CuiContainerControl? pipelineColumns = null;
+        if (isPipeline)
+        {
+            pipelineColumns = new CuiContainerControl("Wrap");
+            pipelineColumns.SetCellGap(16);
+            _organisationHost.AddChild(pipelineColumns);
+        }
         foreach (var section in organisation.Sections.OrderBy(section => section.Order))
         {
+            CuiContainerControl target;
+            if (isPipeline)
+            {
+                target = new CuiContainerControl("Vertical Stack") { Width = 220 };
+                target.SetCellGap(4);
+                pipelineColumns!.AddChild(target);
+            }
+            else target = _organisationHost;
             var items = page.Items.Where(item =>
                 (page.ItemSections is not null &&
                     page.ItemSections.TryGetValue(item.Id.Value.ToString("D"), out var placed)
@@ -107,16 +126,16 @@ public sealed partial class FilesNativeBrowserSurface
             // Spec s6.B.a.iv.6: Pipeline stages display with item counts. The
             // count is the actual grouped item count on this page, never a
             // separately maintained tally that could drift from membership.
-            var heading = organisation.Type == FilesOrganisation.PipelineType
+            var heading = isPipeline
                 ? $"{section.Name} · {items.Length}"
                 : section.Name;
-            _organisationHost.AddChild(new TextBlock { Text = heading, FontWeight = FontWeight.SemiBold });
+            target.AddChild(new TextBlock { Text = heading, FontWeight = FontWeight.SemiBold });
             if (items.Length == 0)
             {
                 var empty = new TextBlock { Text = "No items yet" };
                 if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
                     empty.Foreground = brush;
-                _organisationHost.AddChild(empty);
+                target.AddChild(empty);
                 continue;
             }
             foreach (var item in items)
@@ -135,7 +154,7 @@ public sealed partial class FilesNativeBrowserSurface
                     _items.SelectedItem = captured;
                     Changed();
                 };
-                _organisationHost.AddChild(button);
+                target.AddChild(button);
             }
         }
     }
