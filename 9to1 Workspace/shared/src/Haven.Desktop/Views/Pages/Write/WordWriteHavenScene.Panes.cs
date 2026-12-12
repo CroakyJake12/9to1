@@ -1153,7 +1153,7 @@ internal sealed partial class WordWriteHavenScene
             pageRow.Add(thumbnail);
         }
         RightPaneBody.Add(pageRow);
-        RightPaneBody.Add(Caption("Destination: system print host. On this platform the print service currently requires Windows; attempting to print reports the actual failure and keeps these settings."));
+        RightPaneBody.Add(Caption("Destination: system print host. Printing uses the document's page setup above; any failure is reported here and these settings are kept."));
         var copies = Field("Write.Print.Copies", "Copies", "1");
         copies.Text = "1";
         RightPaneBody.Add(copies);

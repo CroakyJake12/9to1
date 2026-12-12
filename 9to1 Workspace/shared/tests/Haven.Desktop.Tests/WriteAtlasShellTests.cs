@@ -151,6 +151,30 @@ public sealed class WriteAtlasShellTests
     }
 
     [AvaloniaFact]
+    public void Print_pane_destination_copy_matches_linux_print_behaviour()
+    {
+        var (scene, window, _) = Show(TwoSectionDocument());
+        try
+        {
+            scene.OpenRightPane(WriteRightPaneMode.Print);
+            window.UpdateLayout();
+            var destination = scene.RightPaneBody.DescendantsAndSelf().OfType<Haven.UI.Components.Text>()
+                .Select(text => text.Content?.ToString() ?? string.Empty)
+                .Single(content => content.Contains("Destination:", StringComparison.Ordinal));
+            // Linux printing works via the system print host (verified
+            // natively); the pane must not claim it requires Windows.
+            Assert.DoesNotContain("requires Windows", destination, StringComparison.Ordinal);
+            Assert.Contains("system print host", destination, StringComparison.Ordinal);
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+            scene.Dispose();
+        }
+    }
+
+    [AvaloniaFact]
     public void Views_menu_switches_layout_mode_and_toggles_the_sections_pane()
     {
         var (scene, window, router) = Show(TwoSectionDocument());
