@@ -81,10 +81,10 @@ internal sealed partial class GamesWorkspacePage
     internal bool IsComponentDialogOpen => _showComponentDialog;
     private bool _showComponentDialog;
     private bool _showAssetDrawer = true;
-    // 150 (was 190): with the scene toolbar, status bar and shell chrome the
+    // 132 (was 190): with the scene toolbar, status bar and shell chrome the
     // 190px default drawer pushed the status row below the window bottom
     // on a 900px-tall surface, clipping tile labels and status text.
-    private double _hierarchyWidth = 248, _inspectorWidth = 320, _assetDrawerHeight = 150;
+    private double _hierarchyWidth = 248, _inspectorWidth = 320, _assetDrawerHeight = 132;
     private readonly DispatcherTimer _liveTimer = new() { Interval = TimeSpan.FromMilliseconds(280) };
     private bool _showOutliner = true, _showDetails = true;
     private bool _detailsExplicit, _treeExplicit;
