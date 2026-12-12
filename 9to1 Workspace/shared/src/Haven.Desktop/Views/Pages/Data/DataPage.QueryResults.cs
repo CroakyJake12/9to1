@@ -80,6 +80,7 @@ public sealed partial class DataPage
             ObjectDisposedException.ThrowIf(_disposed, this);
             var message = "Query did not complete: " + QueryMessage(error);
             _route.SetStatus(message + (previous is null ? " No successful result has been returned yet." : " The previous successful result is retained with its original source identity."));
+            ScrollEditorToDeferred(_route.ResultsText);
             _bus.Fire("Data.Query.PreviewFailed");
             if (previous is not null)
                 await PresentQuerySnapshotAsync(previous, message + " Showing the previous successful execution; these rows are not a new result.");
@@ -96,6 +97,7 @@ public sealed partial class DataPage
         if (ReferenceEquals(Workbook, workbook) && selectedQuery is not null && selectedQuery.Id == queryId && selectedQuery.Sql == sql)
         {
             _lastQueryResult = result; _route.SetQueryResult(result);
+            ScrollEditorToDeferred(_route.ResultsText);
         }
         _route.SetStatus($"Read-only local preview returned {result.Rows.Count} row(s){(result.Truncated ? " (truncated; total matching rows unknown)" : "")}. Results retain the executed query and source snapshot.");
         _bus.Fire("Data.Query.Previewed");
