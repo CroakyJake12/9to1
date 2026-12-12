@@ -65,7 +65,7 @@ internal sealed class ChatSpaceComposerSource : IChatComposerSource
         {
             var result = !Snapshot.IsLoading && !Snapshot.IsSafetyLocked
                 && HasPendingMessage && (!IsSending || ((IChatComposerSource)this).CanQueue);
-            System.Diagnostics.Trace.TraceError(
+            System.Console.Error.WriteLine(
                 $"[QA-TRACE] CanSubmit={result} loading={Snapshot.IsLoading} locked={Snapshot.IsSafetyLocked} pending={HasPendingMessage} sending={IsSending} draftLen={Draft?.Length}");
             return result;
         }
