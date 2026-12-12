@@ -733,7 +733,6 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
             if (_freezeWatchdogArmed?.Invoke() != true || _onFreezeWedged is null || _disposed || _display == 0)
             { _frozenReadings = 0; return; }
             var status = XGrabPointer(_display, _host, true, 0, 0, 0, 0, 0, 0);
-            Console.WriteLine($"[QA] Probe status={status} scoreBefore={_frozenReadings} host=0x{_host:X}");
             if (status == 0 /* GrabSuccess */)
             {
                 XUngrabPointer(_display, 0);
@@ -745,7 +744,6 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
                 _frozenReadings, status is 1 or 4);
             if (!GodotEmbeddedGameHost.ShouldStopForPointerFreeze(true, _frozenReadings)) return;
             _frozenReadings = 0;
-            Console.WriteLine("[QA] Probe FIRE");
             _onFreezeWedged();
         }
 
