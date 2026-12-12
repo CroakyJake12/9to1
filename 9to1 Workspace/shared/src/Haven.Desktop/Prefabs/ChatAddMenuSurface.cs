@@ -456,11 +456,16 @@ internal sealed partial class ChatAddMenuSurface : IDisposable
             AddResultRow(files, AddMenu.AddMenuAction.File, null);
         }
 
+        // One visible row per label: the same name can arrive from several catalogues
+        // (e.g. an instruction and an app both named "Build") and identical rows are
+        // indistinguishable to the user. Keep the highest-scored row per name.
+        var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Files" };
         foreach (var candidate in candidates
                      .OrderByDescending(item => item.Score)
                      .ThenBy(item => item.Name, StringComparer.OrdinalIgnoreCase)
                      .Take(30))
         {
+            if (!seenNames.Add(candidate.Name)) continue;
             var button = MenuButton(candidate.Name, 260, IconFor(candidate.Action));
             button.Accessibility.Description = candidate.Action == AddMenu.AddMenuAction.Assistant
                 ? AssistantDescription(candidate.Description)

@@ -366,6 +366,23 @@ public sealed partial class ChatAddMenuAtlasTests
         Assert.Equal(0, owner.Sends);
     }
 
+    [AvaloniaFact]
+    public async Task Mention_search_lists_each_label_once_across_catalogues()
+    {
+        await using var rig = await Rig.CreateAsync(900, 760, "Professional", _token);
+        try
+        {
+            var now = new DateTimeOffset(2026, 11, 27, 0, 0, 0, TimeSpan.Zero);
+            var skill = new PromptDefinition(Guid.NewGuid(), "Build", "Build skill", "skills", "Use examples", false, true, true, now);
+            var app = new ModeDefinition(Guid.NewGuid(), "build", "Build", "Reopen saved development projects", "apps", HavenMode.Chat, "[]", "[]", "[]", "[]", "", ModeSource.BuiltIn, ModeInstallState.BuiltIn, "9to1", "1", "[]", now, now);
+            rig.Scene.SetCatalogue([], [], [skill], [app]);
+            rig.Scene.ShowMentionSearch("Bu");
+            await rig.SettleAsync();
+            Assert.Single(Results(rig.Scene), item => item.Content == "Build");
+        }
+        catch (Exception error) { rig.PrimaryFailure = error; throw; }
+    }
+
     [Fact]
     public void Query_range_requires_the_exact_surrounding_text_and_never_treats_reference_markers_as_query()
     {
