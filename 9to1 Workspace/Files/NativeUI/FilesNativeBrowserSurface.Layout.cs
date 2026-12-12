@@ -162,6 +162,58 @@ public sealed partial class FilesNativeBrowserSurface
                 summaryText.Foreground = brush;
             _organisationHost.AddChild(summaryText);
         }
+        // Spec s6.B.a.iv.3: Tree presents its groups and connections in a
+        // visual hierarchy with an ordinary Contents alternative. Each group
+        // heading carries its displayed count, and each child is drawn under a
+        // connector from its group. Nested organisations retain their types
+        // (labelled from the issued page), while ordinary folders show their
+        // kind. Connection authoring (add/move/connect with cycle rejection)
+        // has no metadata model yet and remains later work.
+        if (organisation.Type == FilesOrganisation.TreeType)
+        {
+            foreach (var section in organisation.Sections.OrderBy(section => section.Order))
+            {
+                var items = page.Items.Where(item =>
+                    (page.ItemSections is not null &&
+                        page.ItemSections.TryGetValue(item.Id.Value.ToString("D"), out var placed)
+                        ? placed : organisation.SectionNameForItem(item.Id.Value.ToString("D"))) == section.Name).ToArray();
+                _organisationHost.AddChild(new TextBlock
+                {
+                    Text = $"{section.Name} · {items.Length}",
+                    FontWeight = FontWeight.SemiBold
+                });
+                if (items.Length == 0)
+                {
+                    var empty = new TextBlock { Text = "No items yet" };
+                    if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
+                        empty.Foreground = brush;
+                    _organisationHost.AddChild(empty);
+                    continue;
+                }
+                foreach (var item in items)
+                {
+                    var row = new CuiContainerControl("Horizontal Stack");
+                    row.SetCellGap(8);
+                    _organisationHost.AddChild(row);
+                    var connector = new TextBlock { Text = "└─" };
+                    if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
+                        connector.Foreground = brush;
+                    row.AddChild(connector);
+                    AddOrganisationItemButton(row, item, page);
+                    var label = new TextBlock
+                    {
+                        Text = page.ItemOrganisationTypes is not null
+                            && page.ItemOrganisationTypes.TryGetValue(item.Id.Value.ToString("D"), out var orgType)
+                            ? $"Organisation: {orgType}"
+                            : $"Type: {KindLabel(item)}"
+                    };
+                    if (this.TryFindResource("CuiTextSoftBrush", out var labelMuted) && labelMuted is Avalonia.Media.IBrush labelBrush)
+                        label.Foreground = labelBrush;
+                    row.AddChild(label);
+                }
+            }
+            return;
+        }
         // Spec s6.B.a.iv.2: Project groups appearances into named sections
         // (with an Unsectioned area) whose headings carry collapse actions
         // and actual item counts. Collapsing hides a section's appearances

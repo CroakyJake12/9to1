@@ -1017,7 +1017,7 @@ public sealed partial class FilesNativeBrowserMutationTests
             Assert.False(Assert.IsType<bool>(contentsVisible));
             window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
             Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(),
-                text => text.Text == "Root" && text.IsEffectivelyVisible);
+                text => text.Text == "Root · 1" && text.IsEffectivelyVisible);
             Assert.Contains(view.GetVisualDescendants().OfType<Button>(),
                 button => button.Name == "files-organisation-item" && Equals(button.Content, "Tree child") && button.IsEffectivelyVisible);
 
@@ -1790,6 +1790,64 @@ public sealed partial class FilesNativeBrowserMutationTests
             await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
             await view.DispatchAsync("9to1.Files.OrganisationSelectItem", child.Id.Value.ToString("D"), token);
             Assert.Same(child, list.SelectedItem);
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Tree_specialised_view_labels_nested_organisations_under_connector()
+    {
+        // Spec s6.B.a.iv.3: Tree presents its groups and connections in a
+        // visual hierarchy, and nested organisations retain their types. A
+        // Timeline created inside a Tree is labelled as a Timeline
+        // organisation under its Root connector, while an ordinary folder
+        // child shows its kind; Contents keeps the same membership.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var name = await ShowNativeNameEditorAsync(view, window, token);
+            name.Text = "QA Tree";
+            await view.DispatchAsync("9to1.Files.CreateTree", null, token);
+            var tree = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            list.SelectedItem = tree;
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+
+            var nestedName = await ShowNativeNameEditorAsync(view, window, token);
+            nestedName.Text = "Nested timeline";
+            await view.DispatchAsync("9to1.Files.CreateTimeline", null, token);
+            var plainName = await ShowNativeNameEditorAsync(view, window, token);
+            plainName.Text = "Plain child";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            Assert.Equal(2, list.Items.Cast<HostedItemMetadata>().Count());
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            var texts = view.GetVisualDescendants().OfType<TextBlock>()
+                .Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
+            Assert.Contains("Root · 2", texts);
+            Assert.Contains("└─", texts);
+            Assert.Contains("Organisation: Timeline", texts);
+            Assert.Contains("Type: Folder", texts);
+            Assert.Contains(view.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "files-organisation-item" && Equals(button.Content, "Nested timeline") && button.IsEffectivelyVisible);
+            Assert.Contains(view.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "files-organisation-item" && Equals(button.Content, "Plain child") && button.IsEffectivelyVisible);
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
+            Assert.Equal(2, list.Items.Cast<HostedItemMetadata>().Count());
         }
         finally { await view.CloseAndDrainAsync(); window.Close(); }
     }
