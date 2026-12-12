@@ -228,6 +228,15 @@ public sealed partial class WriteDocumentEditor
         SetDocumentCaret(block.Id, end ? EditableText(block).Length : 0, extendSelection);
     }
 
+    /// <summary>Ctrl+Home/End: caret to the first/last text block of the document (not just the current block).</summary>
+    public void MoveDocumentCaretToDocumentBoundary(bool end, bool extendSelection = false)
+    {
+        var blocks = TextBlocks();
+        if (blocks.Count == 0) return;
+        var block = end ? blocks[^1] : blocks[0];
+        SetDocumentCaret(block.Id, end ? EditableText(block).Length : 0, extendSelection);
+    }
+
     private bool TryOrderedSelection(out WriteDocumentPosition start, out WriteDocumentPosition end)
     {
         start = end = default;

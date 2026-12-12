@@ -250,6 +250,28 @@ public sealed class WriteDirectAuthoringTests
         Assert.Equal(0, restoredMedia.CropLeft);
     }
 
+    [Fact]
+    public void Document_boundary_moves_caret_to_document_start_and_end_not_block_boundary()
+    {
+        var document = NotesDocument.Create("Boundary");
+        var page = document.Sections[0].Pages[0];
+        page.Blocks.Clear();
+        var first = NotesBlock.CreateParagraph("first text"); first.Order = 0; page.Blocks.Add(first);
+        var last = NotesBlock.CreateParagraph("last text here"); last.Order = 1; page.Blocks.Add(last);
+        var editor = new WriteDocumentEditor(document);
+        editor.SetDocumentCaret(first.Id, 3);
+        editor.MoveDocumentCaretToDocumentBoundary(true);
+        Assert.Equal(last.Id, editor.DocumentCaret.BlockId);
+        Assert.Equal("last text here".Length, editor.DocumentCaret.Offset);
+        editor.MoveDocumentCaretToDocumentBoundary(false);
+        Assert.Equal(first.Id, editor.DocumentCaret.BlockId);
+        Assert.Equal(0, editor.DocumentCaret.Offset);
+        editor.SetDocumentCaret(last.Id, 2);
+        editor.MoveDocumentCaretToBoundary(true);
+        Assert.Equal(last.Id, editor.DocumentCaret.BlockId);
+        Assert.Equal("last text here".Length, editor.DocumentCaret.Offset);
+    }
+
     [AvaloniaFact]
     public void Retained_document_surface_lays_out_more_than_thirty_pages_without_block_controls()
     {
