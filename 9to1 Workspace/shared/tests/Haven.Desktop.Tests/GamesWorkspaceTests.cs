@@ -957,6 +957,55 @@ public sealed class GamesWorkspaceTests
         finally { Directory.Delete(root, true); }
     }
 
+    [AvaloniaFact]
+    public async Task Dirty_draft_play_refusal_is_presented_in_run_output()
+    {
+        // Regression: a run-engine refusal (unsaved draft) only reached the
+        // bottom status label, which sits below the asset drawer and is
+        // clipped at short window heights - Play looked dead. The refusal
+        // must land in the run output with the output pane shown.
+        var root = Path.Combine(Path.GetTempPath(), "9to1-games-dirty-play-" + Guid.NewGuid().ToString("N"));
+        var project = Path.Combine(root, "project");
+        Directory.CreateDirectory(Path.Combine(project, "scenes"));
+        File.WriteAllText(Path.Combine(project, "project.godot"), "config_version=5\n[application]\nconfig/name=\"Dirty play\"\nrun/main_scene=\"res://scenes/main.tscn\"\n");
+        File.WriteAllText(Path.Combine(project, "scenes", "main.tscn"),
+            "[gd_scene format=3]\n\n[node name=\"Main\" type=\"Node2D\"]\n");
+        var paths = new Paths(Path.Combine(root, "profile"));
+        var token = TestContext.Current.CancellationToken;
+        try
+        {
+            using var page = new GamesWorkspacePage(paths, "test", _ => Task.CompletedTask, token);
+            using var mounted = new MountedPage(page);
+            await page.InitializeAsync(token);
+            await page.OpenProjectAsync(project, token);
+            await page.ActAsync("scene");
+            await page.ActAsync("source-pane");
+            mounted.UpdateLayout();
+            var source = page.GetVisualDescendants().OfType<TextBox>().Single(c => c.Name == "games-source");
+            source.Text += "; unsaved edit\n";
+            Assert.True(page.HasDirtySource);
+            await page.ActAsync("run-engine");
+            mounted.UpdateLayout();
+            var output = page.GetVisualDescendants().OfType<TextBox>().Single(c => c.Name == "games-output");
+            Assert.Contains("Save the current draft", output.Text);
+            Assert.True(output.IsEffectivelyVisible, "The output pane holding the refusal is not visible.");
+            var summary = page.GetVisualDescendants().OfType<TextBlock>().Single(c => c.Name == "games-diagnostic-summary");
+            Assert.Contains("Save the current draft", summary.Text);
+
+            // Discard via two-stage reload so Dispose settles cleanly.
+            await page.ActAsync("reload");
+            await page.ActAsync("reload");
+            for (var pass = 0; pass < 600 && page.HasActiveWork; pass++)
+            {
+                mounted.UpdateLayout();
+                await Task.Delay(10, token);
+            }
+            Assert.False(page.HasActiveWork, "The Games action did not settle.");
+            Assert.False(page.HasDirtySource);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
     private sealed class UnstartedFactory : IBrowseAppContentFactory
     { public IBrowseAppContentSession CreateSession(BrowseAppContentRequest request) => throw new InvalidOperationException("Registration must not start a session."); }
 }

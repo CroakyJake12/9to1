@@ -796,6 +796,20 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 // behind the modal, so reporting only there looked like a dead
                 // button. Both places carry the same honest message.
                 Label("status", e.Message);
+                // Run refusals (unsaved draft, C# build failure, missing engine)
+                // also belong in the always-visible run output: the status row
+                // alone is easy to miss below the asset drawer, and the output
+                // pane otherwise stays empty for exactly the failures the owner
+                // needs to read. Compiler output already presented by
+                // PresentCsharpBuild is kept; the refusal line is appended.
+                if (action is "run-engine" or "check")
+                {
+                    _showOutput = true;
+                    var current = Input("output").Text ?? "";
+                    if (!current.Contains(e.Message, StringComparison.Ordinal))
+                        Input("output").Text = current.Length == 0 ? e.Message : current + Environment.NewLine + e.Message;
+                    Label("diagnostic-summary", e.Message);
+                }
                 if (_showNewProject) { NewProjectNotice(e.Message); FocusNewProjectName(); }
                 else if (_showContentsCreate) { ContentsNotice(e.Message); FocusContentsPath(); }
                 else if (_showSceneCreation) { SceneCreateNotice(e.Message); FocusSceneCreatePath(); }
