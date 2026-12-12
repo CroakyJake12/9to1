@@ -250,7 +250,11 @@ public sealed partial class HomeNativeApprovalWindowOwner(
                     OriginalWarningPresentationSource = originalPresentation,
                     OriginalOwnerAdmissionCurrent = () => !_retiring
                 };
-                var window = review.Window = new Window { Title = "Home permissions", Width = 900, Height = 700 };
+                var window = review.Window = new Window
+                {
+                    Title = "Home permissions", Width = 900, Height = 700,
+                    WindowStartupLocation = WindowStartupLocation.CenterScreen
+                };
                 review.Closing = (_, args) =>
                 {
                     args.Cancel = true;
