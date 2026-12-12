@@ -658,17 +658,17 @@ public sealed partial class FilesNativeBrowserSurface
         }
         // Spec s6.B.a.iv.5: Timeline arranges appearances by the selected date
         // source instead of by section. Created/Modified read the item's own
-        // timestamps; Assigned reads the local placement dates saved on the
-        // organisation (all-day local dates, shown as such); Deadline has no
-        // item metadata yet, so for that source every appearance is undated
-        // and stays reachable in the Undated tray rather than acquiring an
-        // invented date. Dates are grouped by local day and each appearance
+        // timestamps; Assigned and Deadline read the local dates saved on
+        // the organisation (all-day local dates, shown as such); appearances
+        // without the selected source's date stay reachable in the Undated
+        // tray rather than acquiring an invented date. Dates are grouped by local day and each appearance
         // shows its full local time with its UTC offset, keeping timezone
         // semantics visible.
         if (organisation.Type == FilesOrganisation.TimelineType)
         {
             var dateSource = FilesNativeBrowserService.TimelineDateSourceOf(organisation);
             var assignedDates = FilesNativeBrowserService.TimelineAssignedDates(organisation);
+            var deadlineDates = FilesNativeBrowserService.TimelineDeadlineDates(organisation);
             DateTimeOffset AssignedOffset(DateOnly date)
             {
                 var local = date.ToDateTime(TimeOnly.MinValue);
@@ -681,6 +681,8 @@ public sealed partial class FilesNativeBrowserSurface
                 "Created" => item.CreatedAt == default ? null : item.CreatedAt,
                 "Assigned" => assignedDates.TryGetValue(item.Id.Value.ToString("D"), out var assignedDate)
                     ? AssignedOffset(assignedDate) : null,
+                "Deadline" => deadlineDates.TryGetValue(item.Id.Value.ToString("D"), out var deadlineDate)
+                    ? AssignedOffset(deadlineDate) : null,
                 _ => null
             };
             var dated = page.Items
@@ -713,7 +715,7 @@ public sealed partial class FilesNativeBrowserSurface
                     {
                         // Assigned dates are all-day local placements, so their
                         // semantics stay visible instead of a midnight time.
-                        Text = dateSource == "Assigned"
+                        Text = dateSource is "Assigned" or "Deadline"
                             ? entry.Date!.Value.ToLocalTime()
                                 .ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) + " · all-day local"
                             : entry.Date!.Value.ToLocalTime()
@@ -1130,6 +1132,7 @@ public sealed partial class FilesNativeBrowserSurface
             "ShowTimelineControls" => OrganisationSpecialisedVisible && _page?.Organisation?.Type == FilesOrganisation.TimelineType,
             "CanSetTimelineDateSource" => IsActionAvailable("9to1.Files.SetTimelineDateSource") == true,
             "CanSetTimelineAssignedDate" => IsActionAvailable("9to1.Files.SetTimelineAssignedDate") == true,
+            "CanSetTimelineDeadlineDate" => IsActionAvailable("9to1.Files.SetTimelineDeadlineDate") == true,
             "CanPinSmartItem" => IsActionAvailable("9to1.Files.PinSmartItem") == true,
             "CanUnpinSmartItem" => IsActionAvailable("9to1.Files.UnpinSmartItem") == true,
             "ShowStashNavigator" => OrganisationSpecialisedVisible && _page?.Organisation?.Type == FilesOrganisation.StashType,
@@ -1204,7 +1207,7 @@ public sealed partial class FilesNativeBrowserSurface
             "DetailsColumn" or "DetailsRow" or "DetailsWidth" or "DetailsMaxHeight" or "DetailsPadding" or "DetailsGap" or
             "HasSelection" or "DetailsShown" or
             "ListView" or "GridView" or "CanChangeView" or "CanToggleDetails" or "DetailsToggleLabel" or "WideColumns" or "AvailabilityHeadingVisible" or
-            "ShowOrganisationTabs" or "OrganisationTabLabel" or "OrganisationSpecialisedSelected" or "OrganisationContentsSelected" or "CanSwitchOrganisationTab" or "ContentsVisible" or "ListHeaderVisible" or "OrganisationSpecialisedVisible" or "ShowAddStage" or "ShowAddRow" or "ShowRenameSection" or "CanRenameOrganisationSection" or "CanRemoveOrganisationSection" or "ShowProjectSort" or "CanSortSectionByName" or "CanSortSectionByModified" or "CanAddMatrixColumn" or "CanAssignMatrixColumn" or "CanRemoveMatrixColumn" or "CanAddOrganisationStage" or "ShowMoveStage" or "CanMoveOrganisationItem" or "ShowSmartControls" or "CanAddSmartRule" or "CanRemoveSmartRule" or "CanSetSmartMode" or "ShowCatalogueControls" or "CanAddCatalogueField" or "CanSetCatalogueLocalValue" or "ShowTimelineControls" or "CanSetTimelineDateSource" or "CanSetTimelineAssignedDate" or "CanPinSmartItem" or "CanUnpinSmartItem" or "ShowStashNavigator" or "CanStashPrevious" or "CanStashNext" or "CanMoveStashEntryUp" or "CanMoveStashEntryDown" or "CanToggleStashReviewed" or "StashReviewedToggleLabel" or "ShowSheetControls" or "CanSheetZoomIn" or "CanSheetZoomOut" or "CanSetSheetOpeningPolicy" or "CanRemoveSheetAppearance" or
+            "ShowOrganisationTabs" or "OrganisationTabLabel" or "OrganisationSpecialisedSelected" or "OrganisationContentsSelected" or "CanSwitchOrganisationTab" or "ContentsVisible" or "ListHeaderVisible" or "OrganisationSpecialisedVisible" or "ShowAddStage" or "ShowAddRow" or "ShowRenameSection" or "CanRenameOrganisationSection" or "CanRemoveOrganisationSection" or "ShowProjectSort" or "CanSortSectionByName" or "CanSortSectionByModified" or "CanAddMatrixColumn" or "CanAssignMatrixColumn" or "CanRemoveMatrixColumn" or "CanAddOrganisationStage" or "ShowMoveStage" or "CanMoveOrganisationItem" or "ShowSmartControls" or "CanAddSmartRule" or "CanRemoveSmartRule" or "CanSetSmartMode" or "ShowCatalogueControls" or "CanAddCatalogueField" or "CanSetCatalogueLocalValue" or "ShowTimelineControls" or "CanSetTimelineDateSource" or "CanSetTimelineAssignedDate" or "CanSetTimelineDeadlineDate" or "CanPinSmartItem" or "CanUnpinSmartItem" or "ShowStashNavigator" or "CanStashPrevious" or "CanStashNext" or "CanMoveStashEntryUp" or "CanMoveStashEntryDown" or "CanToggleStashReviewed" or "StashReviewedToggleLabel" or "ShowSheetControls" or "CanSheetZoomIn" or "CanSheetZoomOut" or "CanSetSheetOpeningPolicy" or "CanRemoveSheetAppearance" or
             "ItemColumns" or "ItemCountLabel" or "EmptyFolder" or "EmptyTitle" or "EmptyMessage" or "UnavailableFolder" or
             "NameEditorVisible" or "CanShowNameEditor" or "CanCancelName" or "CanBeginRename" or "NameEditorHint" or "ReviewVisible" or
             "CreateAccessibleName" or "RenameAccessibleName" or "TrashAccessibleName" or "RestoreAccessibleName" or
