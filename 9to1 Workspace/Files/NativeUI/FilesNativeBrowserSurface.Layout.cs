@@ -103,6 +103,60 @@ public sealed partial class FilesNativeBrowserSurface
                 summaryText.Foreground = brush;
             _organisationHost.AddChild(summaryText);
         }
+        // Spec s6.B.a.iv.8:
+        // Catalogue presents entries as a configurable list of typed fields.
+        // The configured fields (summary above) are rendered per entry from the
+        // retained item metadata; the entry button already carries the Name
+        // field, so the remaining fields form one muted line per entry. A
+        // configured field with no metadata source is shown as not available
+        // rather than given an invented value.
+        if (organisation.Type == FilesOrganisation.CatalogueType)
+        {
+            var fields = organisation.Setting("fields")
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (fields.Length == 0) fields = ["Name", "Type", "Modified"];
+            _organisationHost.AddChild(new TextBlock { Text = $"Entries · {page.Items.Count}", FontWeight = FontWeight.SemiBold });
+            if (page.Items.Count == 0)
+            {
+                var empty = new TextBlock { Text = "No items yet" };
+                if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
+                    empty.Foreground = brush;
+                _organisationHost.AddChild(empty);
+                return;
+            }
+            foreach (var item in page.Items)
+            {
+                AddOrganisationItemButton(_organisationHost, item, page);
+                var segments = new List<string>();
+                foreach (var field in fields)
+                {
+                    switch (field.ToLowerInvariant())
+                    {
+                        case "name": break; // carried by the entry button itself
+                        case "type": segments.Add($"Type: {KindLabel(item)}"); break;
+                        case "modified":
+                            segments.Add($"Modified: {item.ModifiedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm zzz", System.Globalization.CultureInfo.InvariantCulture)}");
+                            break;
+                        case "created":
+                            segments.Add($"Created: {item.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm zzz", System.Globalization.CultureInfo.InvariantCulture)}");
+                            break;
+                        case "size":
+                            segments.Add(item.SizeBytes is { } size
+                                ? $"Size: {size.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} bytes"
+                                : "Size: Not reported");
+                            break;
+                        case "availability": segments.Add($"Availability: {AvailabilityLabel(item.Availability)}"); break;
+                        default: segments.Add($"{field}: Not available"); break;
+                    }
+                }
+                if (segments.Count == 0) continue;
+                var line = new TextBlock { Text = string.Join(" · ", segments) };
+                if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
+                    line.Foreground = brush;
+                _organisationHost.AddChild(line);
+            }
+            return;
+        }
         // Spec s6.B.a.iv.4: Smart shows its saved source locations (summary
         // above) and All/Any query rules above the results, and every result
         // explains why it matches. Rules are name terms evaluated against the

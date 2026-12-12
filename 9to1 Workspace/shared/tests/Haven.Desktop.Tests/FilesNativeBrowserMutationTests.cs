@@ -1330,6 +1330,122 @@ public sealed partial class FilesNativeBrowserMutationTests
     }
 
     [AvaloniaFact]
+    public async Task Catalogue_specialised_view_shows_typed_field_values_per_entry()
+    {
+        // Spec s6.B.a.iv.8: Catalogue presents entries as a configurable list
+        // of typed fields. With the default fields (Name,Type,Modified) each
+        // entry shows its actual Type and Modified values from item metadata,
+        // not just the field names in the summary line.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var name = await ShowNativeNameEditorAsync(view, window, token);
+            name.Text = "QA Catalogue";
+            await view.DispatchAsync("9to1.Files.CreateCatalogue", null, token);
+            var catalogue = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            list.SelectedItem = catalogue;
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+
+            var childName = await ShowNativeNameEditorAsync(view, window, token);
+            childName.Text = "Catalogue entry";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            var child = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            var texts = view.GetVisualDescendants().OfType<TextBlock>()
+                .Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
+            Assert.Contains("Fields: Name,Type,Modified", texts);
+            Assert.Contains("Entries · 1", texts);
+            Assert.DoesNotContain("Unsectioned", texts);
+            var stamp = child.ModifiedAt.ToLocalTime()
+                .ToString("yyyy-MM-dd HH:mm zzz", CultureInfo.InvariantCulture);
+            Assert.Contains($"Type: Folder · Modified: {stamp}", texts);
+            Assert.Contains(view.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "files-organisation-item" && Equals(button.Content, "Catalogue entry") && button.IsEffectivelyVisible);
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
+            Assert.Equal("Catalogue entry", Assert.Single(list.Items.Cast<HostedItemMetadata>()).Name);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationSelectItem", child.Id.Value.ToString("D"), token);
+            Assert.Same(child, list.SelectedItem);
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Catalogue_unknown_configured_field_is_shown_not_available_not_invented()
+    {
+        // Spec s6.B.a.iv.8: configured fields without a metadata source (here a
+        // Rating field, which has no local catalogue value storage yet) are
+        // labelled not available per entry instead of showing invented values,
+        // while known fields (Size) still show their actual metadata state.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var name = await ShowNativeNameEditorAsync(view, window, token);
+            name.Text = "QA Rated Catalogue";
+            await view.DispatchAsync("9to1.Files.CreateCatalogue", null, token);
+            var catalogue = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+
+            var store = new FilesOrganisationStore(Path.Combine(h.Workspace.Configuration.RootDirectory,
+                LocalWorkspaceFolders.MetadataFolderName, "organisations.json"));
+            var organisation = await store.GetByFolderAsync(catalogue.Id.Value.ToString("D"), token);
+            Assert.NotNull(organisation);
+            Assert.NotNull(await store.UpdateAsync(
+                organisation with { Settings = "fields=Name,Size,Rating" }, token));
+
+            list.SelectedItem = catalogue;
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var childName = await ShowNativeNameEditorAsync(view, window, token);
+            childName.Text = "Rated entry";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            var child = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            var texts = view.GetVisualDescendants().OfType<TextBlock>()
+                .Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
+            Assert.Contains("Fields: Name,Size,Rating", texts);
+            Assert.Contains("Entries · 1", texts);
+            var expectedSize = child.SizeBytes is { } size
+                ? $"Size: {size.ToString("N0", CultureInfo.InvariantCulture)} bytes"
+                : "Size: Not reported";
+            Assert.Contains($"{expectedSize} · Rating: Not available", texts);
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
+            Assert.Equal("Rated entry", Assert.Single(list.Items.Cast<HostedItemMetadata>()).Name);
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task Pipeline_add_stage_appends_reviewed_stage_and_keeps_contents()
     {
         // Spec s6.B.a.iv.6: Pipeline has an Add stage action. Adding a stage is a
