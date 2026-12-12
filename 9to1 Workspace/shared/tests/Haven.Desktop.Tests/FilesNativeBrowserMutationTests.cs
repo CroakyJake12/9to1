@@ -2080,6 +2080,78 @@ public sealed partial class FilesNativeBrowserMutationTests
     }
 
     [AvaloniaFact]
+    public async Task Stash_reorder_moves_entry_and_preserves_open_entry_identity()
+    {
+        // Spec s6.B.a.iv.9: reordering a Stash sequence preserves the
+        // currently open entry identity. Moving Alpha down one place makes
+        // Bravo first and Alpha second, and selecting Alpha again shows the
+        // reader on Alpha at its new position (not reset to the first entry).
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var name = await ShowNativeNameEditorAsync(view, window, token);
+            name.Text = "QA Stash";
+            await view.DispatchAsync("9to1.Files.CreateStash", null, token);
+            var stash = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            list.SelectedItem = stash;
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+
+            var bravoName = await ShowNativeNameEditorAsync(view, window, token);
+            bravoName.Text = "Bravo stash entry";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            var alphaName = await ShowNativeNameEditorAsync(view, window, token);
+            alphaName.Text = "Alpha stash entry";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            var alpha = list.Items.Cast<HostedItemMetadata>().Single(item => item.Name == "Alpha stash entry");
+            Assert.Equal(2, list.Items.Cast<HostedItemMetadata>().Count());
+
+            string[] ButtonOrder()
+            {
+                window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                return view.GetVisualDescendants().OfType<Button>()
+                    .Where(button => button.Name == "files-organisation-item" && button.IsEffectivelyVisible)
+                    .Select(button => button.Content?.ToString() ?? "").ToArray();
+            }
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            Assert.Equal(["Alpha stash entry", "Bravo stash entry"], ButtonOrder());
+
+            await view.DispatchAsync("9to1.Files.OrganisationSelectItem", alpha.Id.Value.ToString("D"), token);
+            await view.DispatchAsync("9to1.Files.ReorderStashItemDown", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            Assert.Equal(["Bravo stash entry", "Alpha stash entry"], ButtonOrder());
+
+            var reloadedAlpha = list.Items.Cast<HostedItemMetadata>().Single(item => item.Name == "Alpha stash entry");
+            await view.DispatchAsync("9to1.Files.OrganisationSelectItem", reloadedAlpha.Id.Value.ToString("D"), token);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            var texts = view.GetVisualDescendants().OfType<TextBlock>()
+                .Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
+            Assert.Contains("Reader · 2 of 2: Alpha stash entry", texts);
+
+            await view.DispatchAsync("9to1.Files.ReorderStashItemUp", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            Assert.Equal(["Alpha stash entry", "Bravo stash entry"], ButtonOrder());
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
+            Assert.Equal(2, list.Items.Cast<HostedItemMetadata>().Count());
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task Pipeline_add_stage_appends_reviewed_stage_and_keeps_contents()
     {
         // Spec s6.B.a.iv.6: Pipeline has an Add stage action. Adding a stage is a

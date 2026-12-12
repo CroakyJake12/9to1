@@ -98,6 +98,21 @@ public sealed partial class FilesNativeBrowserSurface
         return previous ? index > 0 : index < _page.Items.Count - 1;
     }
 
+    // Stash reorder availability (Spec s6.B.a.iv.9): the selected entry can
+    // move one place while it is not already at that end of the sequence.
+    private bool CanReorderStash(bool up)
+    {
+        if (_page?.Organisation?.Type != FilesOrganisation.StashType || _page.Items.Count < 2) return false;
+        var selected = SelectedPresentationItem;
+        if (selected is null) return false;
+        for (var i = 0; i < _page.Items.Count; i++)
+        {
+            if (!ReferenceEquals(_page.Items[i], selected)) continue;
+            return up ? i > 0 : i < _page.Items.Count - 1;
+        }
+        return false;
+    }
+
     private void MoveStashReader(int delta)
     {
         if (_page is null) return;
@@ -990,6 +1005,8 @@ public sealed partial class FilesNativeBrowserSurface
             "ShowStashNavigator" => OrganisationSpecialisedVisible && _page?.Organisation?.Type == FilesOrganisation.StashType,
             "CanStashPrevious" => PresentationActionAvailable("9to1.Files.StashPrevious"),
             "CanStashNext" => PresentationActionAvailable("9to1.Files.StashNext"),
+            "CanMoveStashEntryUp" => IsActionAvailable("9to1.Files.ReorderStashItemUp") == true,
+            "CanMoveStashEntryDown" => IsActionAvailable("9to1.Files.ReorderStashItemDown") == true,
             "ShowSheetControls" => OrganisationSpecialisedVisible && _page?.Organisation?.Type == FilesOrganisation.SheetType,
             "CanSheetZoomIn" => PresentationActionAvailable("9to1.Files.SheetZoomIn"),
             "CanSheetZoomOut" => PresentationActionAvailable("9to1.Files.SheetZoomOut"),
@@ -1052,7 +1069,7 @@ public sealed partial class FilesNativeBrowserSurface
             "DetailsColumn" or "DetailsRow" or "DetailsWidth" or "DetailsMaxHeight" or "DetailsPadding" or "DetailsGap" or
             "HasSelection" or "DetailsShown" or
             "ListView" or "GridView" or "CanChangeView" or "CanToggleDetails" or "DetailsToggleLabel" or "WideColumns" or "AvailabilityHeadingVisible" or
-            "ShowOrganisationTabs" or "OrganisationTabLabel" or "OrganisationSpecialisedSelected" or "OrganisationContentsSelected" or "CanSwitchOrganisationTab" or "ContentsVisible" or "ListHeaderVisible" or "OrganisationSpecialisedVisible" or "ShowAddStage" or "ShowAddRow" or "CanAddOrganisationStage" or "ShowMoveStage" or "CanMoveOrganisationItem" or "ShowSmartControls" or "CanAddSmartRule" or "CanRemoveSmartRule" or "CanSetSmartMode" or "ShowCatalogueControls" or "CanAddCatalogueField" or "ShowTimelineControls" or "CanSetTimelineDateSource" or "CanSetTimelineAssignedDate" or "CanPinSmartItem" or "CanUnpinSmartItem" or "ShowStashNavigator" or "CanStashPrevious" or "CanStashNext" or "ShowSheetControls" or "CanSheetZoomIn" or "CanSheetZoomOut" or "CanSetSheetOpeningPolicy" or
+            "ShowOrganisationTabs" or "OrganisationTabLabel" or "OrganisationSpecialisedSelected" or "OrganisationContentsSelected" or "CanSwitchOrganisationTab" or "ContentsVisible" or "ListHeaderVisible" or "OrganisationSpecialisedVisible" or "ShowAddStage" or "ShowAddRow" or "CanAddOrganisationStage" or "ShowMoveStage" or "CanMoveOrganisationItem" or "ShowSmartControls" or "CanAddSmartRule" or "CanRemoveSmartRule" or "CanSetSmartMode" or "ShowCatalogueControls" or "CanAddCatalogueField" or "ShowTimelineControls" or "CanSetTimelineDateSource" or "CanSetTimelineAssignedDate" or "CanPinSmartItem" or "CanUnpinSmartItem" or "ShowStashNavigator" or "CanStashPrevious" or "CanStashNext" or "CanMoveStashEntryUp" or "CanMoveStashEntryDown" or "ShowSheetControls" or "CanSheetZoomIn" or "CanSheetZoomOut" or "CanSetSheetOpeningPolicy" or
             "ItemColumns" or "ItemCountLabel" or "EmptyFolder" or "EmptyTitle" or "EmptyMessage" or "UnavailableFolder" or
             "NameEditorVisible" or "CanShowNameEditor" or "CanCancelName" or "CanBeginRename" or "NameEditorHint" or "ReviewVisible" or
             "CreateAccessibleName" or "RenameAccessibleName" or "TrashAccessibleName" or "RestoreAccessibleName" or

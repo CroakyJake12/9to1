@@ -147,6 +147,7 @@ public sealed partial class FilesNativeBrowserService
             "SetTimelineAssignedDate" => $"Assign date {Name}",
             "AddCatalogueField" => $"Add field: {Name}",
             "SetSheetOpeningPolicy" => $"Set opening policy: {Name}",
+            "ReorderStashItem" => $"Reorder entry {Name}",
             "PinSmartItem" => $"Pin item: {Name}",
             "UnpinSmartItem" => $"Unpin item: {Name}",
             "Delete" => $"Move to Trash: {Name}. Contents remain recoverable.",
@@ -188,7 +189,7 @@ public sealed partial class FilesNativeBrowserService
         await start.ConfigureAwait(false);
         ArgumentNullException.ThrowIfNull(lifetime);
         var broker = _mutationBroker ?? throw new NotSupportedException("Home-reviewed Files editing is not configured.");
-        if (operation is not ("CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" or "Delete" or "Restore" or "Copy" or "Purge" or "AddOrganisationSection" or "MoveOrganisationItem" or "AddSmartRule" or "RemoveSmartRule" or "SetSmartMode" or "SetTimelineDateSource" or "SetTimelineAssignedDate" or "AddCatalogueField" or "SetSheetOpeningPolicy" or "PinSmartItem" or "UnpinSmartItem") || string.IsNullOrWhiteSpace(name)
+        if (operation is not ("CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" or "Delete" or "Restore" or "Copy" or "Purge" or "AddOrganisationSection" or "MoveOrganisationItem" or "AddSmartRule" or "RemoveSmartRule" or "SetSmartMode" or "SetTimelineDateSource" or "SetTimelineAssignedDate" or "AddCatalogueField" or "SetSheetOpeningPolicy" or "ReorderStashItem" or "PinSmartItem" or "UnpinSmartItem") || string.IsNullOrWhiteSpace(name)
             || operation is "CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" && (name.Length > 255 || name is "." or ".."
                 || name.Any(character => char.IsControl(character) || "/\\<>:\"|?*".Contains(character)))
             || string.IsNullOrWhiteSpace(sessionId) || sessionId.Length > 256)
@@ -211,6 +212,9 @@ public sealed partial class FilesNativeBrowserService
             throw new ArgumentException(fieldError);
         if (operation == "SetSheetOpeningPolicy" && !SheetOpeningPolicies.Contains(name.Trim(), StringComparer.OrdinalIgnoreCase))
             throw new ArgumentException("Choose the Pop-up or Owning app opening policy.");
+        if (operation == "ReorderStashItem" && !name.Trim().Equals("up", StringComparison.OrdinalIgnoreCase)
+                && !name.Trim().Equals("down", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Choose the up or down reorder direction.");
         if (operation == "SetTimelineAssignedDate" && !DateOnly.TryParseExact(name.Trim(),
                 "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _))
             throw new ArgumentException("Enter the assigned date as yyyy-MM-dd.");
@@ -222,7 +226,30 @@ public sealed partial class FilesNativeBrowserService
         var workspace = original.Workspace;
         HostedItemMetadata scopeItem;
         var parents = new List<FilesItemRevisionPrecondition>();
-        if (operation == "SetSheetOpeningPolicy")
+        if (operation == "ReorderStashItem")
+        {
+            // Reviewed mutation (Spec s6.B.a.iv.9): moves the selected entry
+            // one place up/down in the Stash sequence. The organisation folder
+            // revision is the precondition; the item itself is untouched.
+            if (row is null || !page.Items.Any(item => ReferenceEquals(item, row)) || row.CurrentRevisionId is null
+                || page.ParentID is not { } reorderParentId || page.Organisation is not { } reorderOrganisation
+                || reorderOrganisation.Type != FilesOrganisation.StashType
+                || reorderOrganisation.FolderId != reorderParentId.ToString("D"))
+                throw new InvalidOperationException("Select an entry in this Stash before reordering it.");
+            var sequenceIds = page.Items.Select(item => item.Id.Value.ToString("D")).ToArray();
+            var reorderIndex = Array.IndexOf(sequenceIds, row.Id.Value.ToString("D"));
+            var direction = name.Trim().ToLowerInvariant();
+            if (direction == "up" && reorderIndex <= 0)
+                throw new InvalidOperationException($"‘{row.Name}’ is already the first entry in this Stash.");
+            if (direction == "down" && reorderIndex >= sequenceIds.Length - 1)
+                throw new InvalidOperationException($"‘{row.Name}’ is already the last entry in this Stash.");
+            var reorderParent = await workspace.Provider.GetForOriginalStoreAsync(page.StoreID, new(reorderParentId), token).ConfigureAwait(false);
+            if (!reorderParent.IsSuccess || reorderParent.Value is not { Kind: HostedItemKind.Folder, CurrentRevisionId: not null })
+                throw new InvalidOperationException("The original Stash organisation folder is unavailable.");
+            scopeItem = row;
+            parents.Add(new(reorderParent.Value.Id, reorderParent.Value.CurrentRevisionId));
+        }
+        else if (operation == "SetSheetOpeningPolicy")
         {
             // Metadata-only reviewed mutation (Spec s6.B.a.v.3): the Sheet
             // organisation folder is the scope and its current revision the
@@ -478,6 +505,7 @@ public sealed partial class FilesNativeBrowserService
             "SetTimelineDateSource" => $"Switch Timeline organisation ‘{scopeItem.Name}’ date source to {TimelineDateSources.First(source => source.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase))}. Appearances will then be arranged by that source; undated items stay in the tray.",
             "AddCatalogueField" => $"Add field ‘{name.Trim()}’ to catalogue ‘{scopeItem.Name}’. Entries will show it from its mapped source property where one applies.",
             "SetSheetOpeningPolicy" => $"Switch Sheet organisation ‘{scopeItem.Name}’ file-opening policy to {SheetOpeningPolicies.First(policy => policy.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase))}. This changes the Sheet default; a one-off open in an owning app does not.",
+            "ReorderStashItem" => $"Move ‘{scopeItem.Name}’ {name.Trim().ToLowerInvariant()} in Stash organisation ‘{page.FolderTitle}’. The open entry stays on the same item.",
             "SetTimelineAssignedDate" => $"Assign local date ‘{name.Trim()}’ to ‘{scopeItem.Name}’ in Timeline organisation ‘{page.FolderTitle}’. This changes only the local Assigned placement; the item's own Created/Modified dates are unchanged.",
             "PinSmartItem" => $"Pin ‘{scopeItem.Name}’ in Smart organisation ‘{page.FolderTitle}’. A pinned item stays listed even when it does not match the rules, labelled as pinned.",
             "UnpinSmartItem" => $"Unpin ‘{scopeItem.Name}’ in Smart organisation ‘{page.FolderTitle}’. A dynamic match returns while the rules still match.",
@@ -558,6 +586,8 @@ public sealed partial class FilesNativeBrowserService
                 ? SetSmartModeAsync(original, token)
                 : original.OriginalOperation.Operation == "AddCatalogueField"
                 ? AddCatalogueFieldAsync(original, token)
+                : original.OriginalOperation.Operation == "ReorderStashItem"
+                ? ReorderStashItemAsync(original, token)
                 : original.OriginalOperation.Operation == "SetSheetOpeningPolicy"
                 ? SetSheetOpeningPolicyAsync(original, token)
                 : original.OriginalOperation.Operation == "SetTimelineDateSource"
@@ -969,6 +999,46 @@ public sealed partial class FilesNativeBrowserService
             Settings = WithOrganisationSetting(organisation, "fields",
                 string.Join(",", existingTokens.Append(canonicalToken)))
         };
+        await store.UpdateAsync(updated, token).ConfigureAwait(false);
+        return FilesResult<FilesOperation>.Success(
+            original.OriginalOperation with { State = FilesOperationState.Committed });
+    }
+
+    /// <summary>Moves one Stash entry one place in the sequence under the SAME
+    /// claimed fence (Spec s6.B.a.iv.9). The issued page sequence is
+    /// materialized as explicit entry orders (entries that did not exist yet
+    /// are created in the Stash section; unrelated entries are preserved), so
+    /// reordering also fixes the order of never-entered items. The selected
+    /// item's identity is untouched, preserving the open reader entry.</summary>
+    private async Task<FilesResult<FilesOperation>> ReorderStashItemAsync(PreparedMutation original, CancellationToken token)
+    {
+        var folderId = original.Page.ParentID?.ToString("D")
+            ?? throw new InvalidOperationException("The Stash organisation folder is unavailable. Refresh this folder.");
+        var itemId = original.OriginalOperation.ItemId.Value.ToString("D");
+        var store = OrganisationStoreFor(original.Workspace);
+        var organisation = (await store.ListAsync(token).ConfigureAwait(false))
+            .SingleOrDefault(candidate => candidate.FolderId == folderId)
+            ?? throw new InvalidOperationException("The Stash organisation no longer exists. Refresh this folder.");
+        if (organisation.Type != FilesOrganisation.StashType)
+            throw new InvalidOperationException("This organisation is not a Stash organisation. Refresh this folder.");
+        var section = organisation.Sections.OrderBy(candidate => candidate.Order).FirstOrDefault()
+            ?? throw new InvalidOperationException("This Stash has no section to place entries in. Refresh this folder.");
+        var sequence = original.Page.Items.Select(item => item.Id.Value.ToString("D")).ToList();
+        var index = sequence.IndexOf(itemId);
+        if (index < 0)
+            throw new InvalidOperationException("This entry is no longer in the Stash sequence. Refresh and try again.");
+        var direction = original.Name.Trim().ToLowerInvariant();
+        var target = direction == "up" ? index - 1 : index + 1;
+        if (target < 0 || target >= sequence.Count)
+            throw new InvalidOperationException("This entry is already at that end of the Stash sequence. Refresh and try again.");
+        (sequence[index], sequence[target]) = (sequence[target], sequence[index]);
+        var existingByItem = organisation.Entries.ToDictionary(entry => entry.ItemId);
+        var materialized = sequence.Select((id, position) => existingByItem.TryGetValue(id, out var existing)
+                ? existing with { SectionId = section.Id, Order = position }
+                : new FilesOrganisationEntry(Guid.NewGuid().ToString("D"), id, section.Id, position))
+            .ToList();
+        var preserved = organisation.Entries.Where(entry => !sequence.Contains(entry.ItemId)).ToArray();
+        var updated = organisation with { Entries = [.. materialized, .. preserved] };
         await store.UpdateAsync(updated, token).ConfigureAwait(false);
         return FilesResult<FilesOperation>.Success(
             original.OriginalOperation with { State = FilesOperationState.Committed });

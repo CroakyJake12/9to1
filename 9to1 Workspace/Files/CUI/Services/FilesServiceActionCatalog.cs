@@ -28,6 +28,7 @@ public static class FilesServiceActionCatalog
 		Mutate("SetTimelineAssignedDate", "timeline organisation folder ID, item ID, assigned date and expected revisions", "local timeline assigned date saved", "timeline assigned dates"),
 		Mutate("AddCatalogueField", "catalogue organisation folder ID, field definition and expected revision", "catalogue field appended", "catalogue fields"),
 		Mutate("SetSheetOpeningPolicy", "sheet organisation folder ID, target opening policy and expected revision", "sheet opening policy switched", "sheet opening policy"),
+		Mutate("ReorderStashItem", "stash organisation folder ID, item ID, direction and expected revisions", "stash entry reordered", "stash organisation entries"),
 		Mutate("PinSmartItem", "smart organisation folder ID, item ID and expected revisions", "item pinned in smart organisation", "smart organisation pins"),
 		Mutate("UnpinSmartItem", "smart organisation folder ID, item ID and expected revisions", "item unpinned in smart organisation", "smart organisation pins"),
 
