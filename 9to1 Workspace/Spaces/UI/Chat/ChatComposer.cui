@@ -62,7 +62,7 @@
       <Input id="composer-input" Type="Text" AcceptsReturn="True" SubmitAction="composer.submit" Value="{Binding Composer.Draft}"
              IsEnabled="{Binding Composer.CanEditDraft}"
              placeholdertext="{Binding Composer.Placeholder}" embedded-input="true" BorderWidth="0"
-             background="Transparent" Padding="{Binding Composer.DraftPadding}" FontSize="15" FontWeight="650" TextWrapping="Wrap" MinHeight="{Binding Composer.DraftMinimumHeight}" MaxHeight="220" accessible-name="Message" />
+             background="Transparent" Padding="{Binding Composer.DraftPadding}" FontSize="15" FontWeight="650" TextWrapping="Wrap" MinHeight="{Binding Composer.DraftMinimumHeight}" MaxHeight="176" accessible-name="Message" />
       <Container id="chips-row" Type="Wrap" CellGap="4" MaxHeight="84" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding Composer.HasChips}">
         <Repeat Source="{Binding Composer.Chips}" As="chip" Key="{Binding chip.Id}">
           <Container Type="Horizontal Stack" CellGap="6" padding="7 3" background="{Resource CuiAccentSoftBrush}" CornerRadius="9">

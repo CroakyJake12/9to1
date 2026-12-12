@@ -2,6 +2,9 @@ using System.ComponentModel;
 using System.Globalization;
 using Avalonia;
 using Avalonia.Automation;
+using Avalonia.Animation;
+using Avalonia.Animation.Easings;
+using Avalonia.Media;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -278,11 +281,11 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
             case "Composer.HasActionShelf": value = EligibleShelfActions().Count > 0; return true;
             case "Composer.EditorRows": value = IsLayoutExpanded ? "Auto Auto" : "Auto"; return true;
             // Atlas compact grid / expanded vertical editor geometry. Keep one input alive.
-            case "Composer.SurfacePadding": value = _narrow ? new Thickness(12, 10) : IsLayoutExpanded ? new Thickness(16, 14, 16, 12) : new Thickness(16, 10); return true;
+            case "Composer.SurfacePadding": value = _narrow ? new Thickness(12, 10) : IsLayoutExpanded ? new Thickness(16, 8, 16, 8) : new Thickness(16, 10); return true;
             case "Composer.SurfaceRadius": value = new CornerRadius(IsLayoutExpanded ? 24 : 27); return true;
-            case "Composer.DraftPadding": value = IsLayoutExpanded ? new Thickness(3, 0, 3, 10) : new Thickness(4); return true;
-            case "Composer.DraftMinimumHeight": value = IsLayoutExpanded ? 44d : 32d; return true;
-            case "Composer.EditorGap": value = _narrow ? 4d : IsLayoutExpanded ? 15d : 6d; return true;
+            case "Composer.DraftPadding": value = IsLayoutExpanded ? new Thickness(3, 1, 3, 3) : new Thickness(4); return true;
+            case "Composer.DraftMinimumHeight": value = 32d; return true;
+            case "Composer.EditorGap": value = _narrow ? 4d : IsLayoutExpanded ? 5d : 6d; return true;
             case "Composer.ControlGap": value = _narrow ? 0d : 6d; return true;
             case "Composer.Draft":
                 value = _source.Draft;
@@ -895,6 +898,7 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
 {
     private readonly CuiSceneHost _host;
     private readonly Panel _optionsSlot = new();
+    private readonly ScaleTransform _composerResize = new(1, 1);
     private Popup? _optionsPopup;
     internal Popup? OptionsPopup => _optionsPopup;
     private readonly ChatComposerBindings _bindings;
@@ -949,6 +953,8 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
         HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch;
         VerticalAlignment = Avalonia.Layout.VerticalAlignment.Stretch;
         SizeChanged += OnComposerSizeChanged;
+        RenderTransformOrigin = new RelativePoint(.5, 1, RelativeUnit.Relative);
+        RenderTransform = _composerResize;
         Content = _host;
         _input = new CuiComposerInputPort(() => FindComposerTextBox(), focused => _bindings.IsFocused = focused);
         _bindings.OpenLinkFormatting = OpenLinkFormattingAsync;
@@ -967,8 +973,28 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
 
     private void OnComposerSizeChanged(object? sender, SizeChangedEventArgs args)
     {
-        if (!_closing) _bindings.SetViewportWidth(args.NewSize.Width);
+        if (_closing) return;
+        _bindings.SetViewportWidth(args.NewSize.Width);
+        // Only animate the visual presentation; CUI remains the sole layout owner.
+        // No input reparenting, focus change, or measured-size feedback.
+        var scale = ComposerResizeStart(args.PreviousSize.Height, args.NewSize.Height,
+            Haven.Desktop.Services.MotionPreferencesService.Current.ReduceAnimations ||
+            this.TryFindResource("CuiReduceMotion", out var reduced) && reduced is true ||
+            this.TryFindResource("CuiHighContrast", out var contrast) && contrast is true ||
+            this.TryFindResource("CuiMotionDurationScale", out var motionScale) && motionScale is double durationScale && durationScale <= 0);
+        _composerResize.Transitions = null;
+        _composerResize.ScaleY = scale;
+        if (scale == 1 || !this.IsAttachedToVisualTree()) { _composerResize.ScaleY = 1; return; }
+        _composerResize.Transitions = new Transitions
+        {
+            new DoubleTransition { Property = ScaleTransform.ScaleYProperty, Duration = TimeSpan.FromMilliseconds(140), Easing = new CubicEaseOut() }
+        };
+        _composerResize.ScaleY = 1;
     }
+
+    internal static double ComposerResizeStart(double before, double after, bool reduceMotion) =>
+        reduceMotion || !double.IsFinite(before) || !double.IsFinite(after) || before <= 0 || after <= 0 || Math.Abs(before - after) < 3
+            ? 1 : Math.Clamp(before / after, .88, 1.12);
 
     /// <summary>Idempotent guarded initialization: the real scene show plus real input wiring.
     /// Faults/cancellation reach this same task; readiness is never claimed before the input is
@@ -1088,6 +1114,8 @@ public sealed partial class ChatComposerCuiView : ContentControl, IDisposable, I
             {
                 _input.Detach();
                 SizeChanged -= OnComposerSizeChanged;
+                _composerResize.Transitions = null;
+                _composerResize.ScaleY = 1;
             }).GetTask().ConfigureAwait(false);
         }
 

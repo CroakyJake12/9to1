@@ -33,16 +33,27 @@ public sealed class ChatComposerActionShelfTests
         Assert.Equal(32d, Assert.IsType<double>(height));
         source.Draft = "Preserve my original draft";
         Assert.True(bindings.TryGetValue("Composer.SurfacePadding", out padding));
-        Assert.Equal(new Thickness(16, 14, 16, 12), Assert.IsType<Thickness>(padding));
+        Assert.Equal(new Thickness(16, 8, 16, 8), Assert.IsType<Thickness>(padding));
         Assert.True(bindings.TryGetValue("Composer.SurfaceRadius", out radius));
         Assert.Equal(new CornerRadius(24), Assert.IsType<CornerRadius>(radius));
         Assert.True(bindings.TryGetValue("Composer.DraftMinimumHeight", out height));
-        Assert.Equal(44d, Assert.IsType<double>(height));
+        Assert.Equal(32d, Assert.IsType<double>(height));
         bindings.SetViewportWidth(360);
         Assert.True(bindings.TryGetValue("Composer.SurfacePadding", out padding));
         Assert.Equal(new Thickness(12, 10), Assert.IsType<Thickness>(padding));
         Assert.Equal("Preserve my original draft", source.Draft);
         Assert.Equal(0, source.Mutations);
+    }
+
+    [Theory]
+    [InlineData(60, 110, false, .88)]
+    [InlineData(110, 60, false, 1.12)]
+    [InlineData(60, 110, true, 1)]
+    [InlineData(0, 110, false, 1)]
+    [InlineData(60, 61, false, 1)]
+    public void Composer_resize_motion_is_bounded_and_respects_reduced_motion(double before, double after, bool reduced, double expected)
+    {
+        Assert.Equal(expected, ChatComposerCuiView.ComposerResizeStart(before, after, reduced), 5);
     }
 
     [Theory]
