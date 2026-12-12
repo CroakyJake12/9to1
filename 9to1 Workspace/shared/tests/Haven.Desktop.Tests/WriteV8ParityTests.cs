@@ -679,6 +679,8 @@ public sealed class WriteV8ParityTests
             // instead of claiming a Windows-only print service.
             Assert.Contains(scene.RightPaneBody.DescendantsAndSelf().OfType<Haven.UI.Components.Text>().Select(text => text.Content?.ToString()),
                 text => text?.Contains("system print host", StringComparison.Ordinal) == true);
+            Assert.Contains(scene.RightPaneBody.DescendantsAndSelf().OfType<Haven.UI.Components.Text>().Select(text => text.Content?.ToString()),
+                text => text?.Contains("printed pagination follows the page setup", StringComparison.Ordinal) == true);
         }
         finally
         {
