@@ -95,6 +95,41 @@ public sealed class HavenUiDrawingTests
     }
 
     [Fact]
+    public void Games_gamepad_icon_key_resolves_to_its_own_geometry_not_the_unknown_fallback()
+    {
+        // Regression (native QA): the Home Apps Games tile rendered the boxed-X
+        // unknown fallback because the registered "gamepad" icon key had no
+        // entry in the canonical catalog, making Games the only tile with the
+        // fallback mark while every sibling tile showed real artwork.
+        var gamepad = HavenIconCatalog.Resolve("gamepad");
+        var fallback = HavenIconCatalog.Resolve("not-registered");
+        Assert.Equal(new HavenRect(0, 0, 24, 24), gamepad.ViewBox);
+        Assert.NotEqual(GeometrySignature("not-registered"), GeometrySignature("gamepad"));
+        // Body plus D-pad cross plus two action buttons, all inside the view box.
+        Assert.Equal(5, gamepad.Path.Figures.Count);
+        Assert.True(gamepad.Path.Figures[0].Closed);
+        Assert.All(gamepad.Path.Figures, figure =>
+        {
+            Assert.InRange(figure.Start.X, 0, 24);
+            Assert.InRange(figure.Start.Y, 0, 24);
+            Assert.All(figure.Segments, segment =>
+            {
+                var end = segment switch
+                {
+                    HavenLineSegment line => line.End,
+                    HavenQuadraticBezierSegment quad => quad.End,
+                    HavenCubicBezierSegment cubic => cubic.End,
+                    HavenArcSegment arc => arc.End,
+                    _ => figure.Start
+                };
+                Assert.InRange(end.X, 0, 24);
+                Assert.InRange(end.Y, 0, 24);
+            });
+        });
+        Assert.NotEmpty(fallback.Path.Figures);
+    }
+
+    [Fact]
     public void Board_editor_icon_keys_have_distinct_geometry_and_filled_controls_are_closed()
     {
         var distinctKeys = new[]

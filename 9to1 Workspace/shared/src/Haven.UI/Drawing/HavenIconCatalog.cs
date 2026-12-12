@@ -159,6 +159,11 @@ public static class HavenIconCatalog
         "data" => Geometry(Arc((5, 6), (19, 6), (7, 3)), Arc((19, 6), (5, 6), (7, 3)), Line((5, 6), (5, 18)), Arc((5, 18), (19, 18), (7, 3)), Line((19, 18), (19, 6))),
         "vision" => Geometry(Arc((3, 12), (21, 12), (10, 7)), Arc((21, 12), (3, 12), (10, 7)), Circle(12, 12, 3)),
         "play" => Geometry(new HavenPathFigure(new HavenPoint(8, 5), [new HavenLineSegment(new HavenPoint(19, 12)), new HavenLineSegment(new HavenPoint(8, 19))], true)),
+        // The Games app's registered icon key. Without this entry the key fell
+        // through to the boxed-X unknown fallback on the Home Apps tile, so the
+        // implemented Games app was the only tile showing the fallback mark.
+        "gamepad" => Geometry(RoundedBox(2.5, 7, 19, 10.5, 5), Line((7, 10.5), (7, 14.5)),
+            Line((5, 12.5), (9, 12.5)), Circle(15.5, 11, 1.1), Circle(18, 13.5, 1.1)),
         "pause" => Geometry(Line((9, 5), (9, 19)), Line((15, 5), (15, 19))),
         "stop" => Geometry(new HavenPathFigure(new HavenPoint(6, 6), [new HavenLineSegment(new HavenPoint(18, 6)), new HavenLineSegment(new HavenPoint(18, 18)), new HavenLineSegment(new HavenPoint(6, 18))], true)),
         "scale" => Geometry(RoundedBox(3, 3, 12, 12, 2), Line((15, 9), (21, 9)), Line((21, 9), (21, 15)), Line((9, 15), (9, 21)), Line((9, 21), (15, 21))),
