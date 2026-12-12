@@ -48,6 +48,20 @@ class GuardCommandIdentityTests(unittest.TestCase):
             with self.subTest(args=args):
                 self.assertIsNone(guard_config_path([b'/usr/bin/python3', *args]))
 
+    def test_detached_authority_accepts_only_unbound_or_vfio_states(self):
+        from unittest.mock import patch
+
+        for driver, expected in ((None, True), ('vfio-pci', True), ('nvidia', False)):
+            with self.subTest(driver=driver):
+                with patch.object(
+                    recovery, 'authority', return_value={'ok': True, 'driver': driver}
+                ):
+                    self.assertEqual(recovery.detached_authority_ok(), expected)
+        with patch.object(
+            recovery, 'authority', return_value={'ok': False, 'driver': None}
+        ):
+            self.assertFalse(recovery.detached_authority_ok())
+
     def test_v100_only_policy_requires_one_approved_rule(self):
         rule = {
             'id': 'v100', 'stop_c': 68, 'warn_c': 60, 'power_limit_w': 165,

@@ -587,6 +587,17 @@ def v100_only_guard_policy_ok(cfg):
         return False
 
 
+def detached_authority_ok():
+    """Physically detached for cold boot: authority-owned, bound only to vfio-pci or unbound.
+
+    boot_guest attaches through the authority after starting the VM, and the
+    authority attach accepts both the unbound and vfio-pci-bound states; any
+    other driver (e.g. nvidia) means another owner holds the device.
+    """
+    auth = authority("status")
+    return auth.get("ok") is True and auth.get("driver") in (None, "vfio-pci")
+
+
 def v100_only_detached_status_ok(status, now):
     """Fresh halted status: V100 physically detached (stopped, no telemetry) under the live guard."""
     try:
@@ -640,7 +651,7 @@ def detached_guard_ready(directory):
         status = json.loads(GUARD.read_text())
         need(
             v100_only_detached_status_ok(status, time.time())
-            and authority("status").get("driver") is None,
+            and detached_authority_ok(),
             "Handoff requires a halted, physically detached V100 with no telemetry",
         )
         combined = json.loads(combined_path.read_text())
@@ -680,7 +691,7 @@ def detached_guard_ready(directory):
         and detached["telemetry_ok"] is False
         and detached["reading_full"] is None
         and status["halted"] is True
-        and authority("status").get("driver") is None,
+        and detached_authority_ok(),
         "Handoff requires an idle, cool RTX and a halted, physically detached V100 with no telemetry",
     )
     return pid, min(60, rtx["warn_c"] - (rtx["clear_c"] if live["warned"] else 0)), False
