@@ -1773,6 +1773,20 @@ public sealed partial class FilesNativeBrowserMutationTests
             await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
             Assert.Contains("Opening policy: Pop-up", Texts());
 
+            // Spec s6.B.a.v.4/iii.2: Remove appearance (reviewed mutation)
+            // deletes only the Sheet placement; the original item remains
+            // in Contents untouched.
+            var appearanceChild = list.Items.Cast<HostedItemMetadata>().Single(item => item.Name == "Sheet entry");
+            await view.DispatchAsync("9to1.Files.OrganisationSelectItem", appearanceChild.Id.Value.ToString("D"), token);
+            Assert.Contains("Remove appearance removes only this placement; the original is preserved.", Texts());
+            await view.DispatchAsync("9to1.Files.RemoveSheetAppearance", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            texts = Texts();
+            Assert.Contains("Appearances · 0", texts);
+            Assert.Contains("No items yet", texts);
+            Assert.DoesNotContain(view.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "files-organisation-item" && Equals(button.Content, "Sheet entry") && button.IsEffectivelyVisible);
+
             await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
             Assert.Equal("Sheet entry", Assert.Single(list.Items.Cast<HostedItemMetadata>()).Name);
         }

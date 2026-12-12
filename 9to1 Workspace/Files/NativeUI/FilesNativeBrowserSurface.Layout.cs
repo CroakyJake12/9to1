@@ -302,16 +302,21 @@ public sealed partial class FilesNativeBrowserSurface
         if (organisation.Type == FilesOrganisation.SheetType)
         {
             var policy = FilesNativeBrowserService.SheetOpeningPolicyOf(organisation);
+            // Spec s6.B.a.v.4/iii.2: a removed appearance deletes only its
+            // Sheet placement; the original stays in Contents untouched.
+            var removedAppearances = FilesNativeBrowserService.SheetRemovedAppearanceIds(organisation);
+            var appearances = page.Items.Where(item =>
+                !removedAppearances.Contains(item.Id.Value.ToString("D"))).ToArray();
             _organisationHost.AddChild(new TextBlock
             {
-                Text = $"Appearances · {page.Items.Count}",
+                Text = $"Appearances · {appearances.Length}",
                 FontWeight = FontWeight.SemiBold
             });
             var zoomText = new TextBlock { Text = $"Zoom: {SheetZoomSteps[_sheetZoomIndex].Percent}%" };
             if (this.TryFindResource("CuiTextSoftBrush", out var zoomMuted) && zoomMuted is Avalonia.Media.IBrush zoomBrush)
                 zoomText.Foreground = zoomBrush;
             _organisationHost.AddChild(zoomText);
-            if (page.Items.Count == 0)
+            if (appearances.Length == 0)
             {
                 var empty = new TextBlock { Text = "No items yet" };
                 if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
@@ -322,7 +327,7 @@ public sealed partial class FilesNativeBrowserSurface
             var blocks = new CuiContainerControl("Wrap");
             blocks.SetCellGap(12);
             _organisationHost.AddChild(blocks);
-            foreach (var item in page.Items)
+            foreach (var item in appearances)
             {
                 var block = new CuiContainerControl("Vertical Stack") { Width = SheetZoomSteps[_sheetZoomIndex].Width };
                 block.SetCellGap(4);
@@ -349,7 +354,8 @@ public sealed partial class FilesNativeBrowserSurface
                 $"Original location: {page.FolderTitle}",
                 $"Opening policy: {policy}",
                 $"Type: {KindLabel(selected)}",
-                "Geometry: not placed yet"
+                "Geometry: not placed yet",
+                "Remove appearance removes only this placement; the original is preserved."
             })
             {
                 var inspectorText = new TextBlock { Text = line };
@@ -1131,6 +1137,7 @@ public sealed partial class FilesNativeBrowserSurface
             "CanSheetZoomIn" => PresentationActionAvailable("9to1.Files.SheetZoomIn"),
             "CanSheetZoomOut" => PresentationActionAvailable("9to1.Files.SheetZoomOut"),
             "CanSetSheetOpeningPolicy" => IsActionAvailable("9to1.Files.SetSheetOpeningPolicy") == true,
+            "CanRemoveSheetAppearance" => IsActionAvailable("9to1.Files.RemoveSheetAppearance") == true,
 
             "CanChangeView" => Available && _page is not null,
             "CanToggleDetails" => PresentationActionAvailable("9to1.Files.Details.Toggle"),
@@ -1189,7 +1196,7 @@ public sealed partial class FilesNativeBrowserSurface
             "DetailsColumn" or "DetailsRow" or "DetailsWidth" or "DetailsMaxHeight" or "DetailsPadding" or "DetailsGap" or
             "HasSelection" or "DetailsShown" or
             "ListView" or "GridView" or "CanChangeView" or "CanToggleDetails" or "DetailsToggleLabel" or "WideColumns" or "AvailabilityHeadingVisible" or
-            "ShowOrganisationTabs" or "OrganisationTabLabel" or "OrganisationSpecialisedSelected" or "OrganisationContentsSelected" or "CanSwitchOrganisationTab" or "ContentsVisible" or "ListHeaderVisible" or "OrganisationSpecialisedVisible" or "ShowAddStage" or "ShowAddRow" or "ShowRenameSection" or "CanRenameOrganisationSection" or "CanRemoveOrganisationSection" or "ShowProjectSort" or "CanSortSectionByName" or "CanSortSectionByModified" or "CanAddMatrixColumn" or "CanAssignMatrixColumn" or "CanRemoveMatrixColumn" or "CanAddOrganisationStage" or "ShowMoveStage" or "CanMoveOrganisationItem" or "ShowSmartControls" or "CanAddSmartRule" or "CanRemoveSmartRule" or "CanSetSmartMode" or "ShowCatalogueControls" or "CanAddCatalogueField" or "ShowTimelineControls" or "CanSetTimelineDateSource" or "CanSetTimelineAssignedDate" or "CanPinSmartItem" or "CanUnpinSmartItem" or "ShowStashNavigator" or "CanStashPrevious" or "CanStashNext" or "CanMoveStashEntryUp" or "CanMoveStashEntryDown" or "CanToggleStashReviewed" or "StashReviewedToggleLabel" or "ShowSheetControls" or "CanSheetZoomIn" or "CanSheetZoomOut" or "CanSetSheetOpeningPolicy" or
+            "ShowOrganisationTabs" or "OrganisationTabLabel" or "OrganisationSpecialisedSelected" or "OrganisationContentsSelected" or "CanSwitchOrganisationTab" or "ContentsVisible" or "ListHeaderVisible" or "OrganisationSpecialisedVisible" or "ShowAddStage" or "ShowAddRow" or "ShowRenameSection" or "CanRenameOrganisationSection" or "CanRemoveOrganisationSection" or "ShowProjectSort" or "CanSortSectionByName" or "CanSortSectionByModified" or "CanAddMatrixColumn" or "CanAssignMatrixColumn" or "CanRemoveMatrixColumn" or "CanAddOrganisationStage" or "ShowMoveStage" or "CanMoveOrganisationItem" or "ShowSmartControls" or "CanAddSmartRule" or "CanRemoveSmartRule" or "CanSetSmartMode" or "ShowCatalogueControls" or "CanAddCatalogueField" or "ShowTimelineControls" or "CanSetTimelineDateSource" or "CanSetTimelineAssignedDate" or "CanPinSmartItem" or "CanUnpinSmartItem" or "ShowStashNavigator" or "CanStashPrevious" or "CanStashNext" or "CanMoveStashEntryUp" or "CanMoveStashEntryDown" or "CanToggleStashReviewed" or "StashReviewedToggleLabel" or "ShowSheetControls" or "CanSheetZoomIn" or "CanSheetZoomOut" or "CanSetSheetOpeningPolicy" or "CanRemoveSheetAppearance" or
             "ItemColumns" or "ItemCountLabel" or "EmptyFolder" or "EmptyTitle" or "EmptyMessage" or "UnavailableFolder" or
             "NameEditorVisible" or "CanShowNameEditor" or "CanCancelName" or "CanBeginRename" or "NameEditorHint" or "ReviewVisible" or
             "CreateAccessibleName" or "RenameAccessibleName" or "TrashAccessibleName" or "RestoreAccessibleName" or

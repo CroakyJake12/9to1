@@ -170,6 +170,7 @@
                 <Button id="files-sheet-zoom-out" Content="Zoom out" Action="9to1.Files.SheetZoomOut" AccessibleName="Zoom the sheet appearances out" Interactive="{Binding CanSheetZoomOut}" IsVisible="{Binding ShowSheetControls}" HorizontalAlignment="Left" />
                 <Button id="files-sheet-zoom-in" Content="Zoom in" Action="9to1.Files.SheetZoomIn" AccessibleName="Zoom the sheet appearances in" Interactive="{Binding CanSheetZoomIn}" IsVisible="{Binding ShowSheetControls}" HorizontalAlignment="Left" />
                 <Button id="files-set-sheet-policy" Content="Switch opening policy" Action="9to1.Files.SetSheetOpeningPolicy" AccessibleName="Switch this sheet between Pop-up and Owning app file-opening policy" Interactive="{Binding CanSetSheetOpeningPolicy}" IsVisible="{Binding ShowSheetControls}" HorizontalAlignment="Left" />
+                <Button id="files-remove-sheet-appearance" Content="Remove appearance" Action="9to1.Files.RemoveSheetAppearance" AccessibleName="Remove only this Sheet placement of the selected item; the original is preserved" Interactive="{Binding CanRemoveSheetAppearance}" IsVisible="{Binding ShowSheetControls}" HorizontalAlignment="Left" />
                 <Container id="files-organisation-host" Type="Vertical Stack" CellGap="4" />
               </Container>
             </Container>

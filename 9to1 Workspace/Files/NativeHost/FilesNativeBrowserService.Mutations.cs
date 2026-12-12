@@ -147,6 +147,7 @@ public sealed partial class FilesNativeBrowserService
             "SetTimelineAssignedDate" => $"Assign date {Name}",
             "AddCatalogueField" => $"Add field: {Name}",
             "SetSheetOpeningPolicy" => $"Set opening policy: {Name}",
+            "RemoveSheetAppearance" => $"Remove appearance: {Name}",
             "ReorderStashItem" => $"Reorder entry {Name}",
             "RenameOrganisationSection" => $"Rename section to: {Name}",
             "AddMatrixColumn" => $"Add column: {Name}",
@@ -195,7 +196,7 @@ public sealed partial class FilesNativeBrowserService
         await start.ConfigureAwait(false);
         ArgumentNullException.ThrowIfNull(lifetime);
         var broker = _mutationBroker ?? throw new NotSupportedException("Home-reviewed Files editing is not configured.");
-        if (operation is not ("CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" or "Delete" or "Restore" or "Copy" or "Purge" or "AddOrganisationSection" or "MoveOrganisationItem" or "AddSmartRule" or "RemoveSmartRule" or "SetSmartMode" or "SetTimelineDateSource" or "SetTimelineAssignedDate" or "AddCatalogueField" or "SetSheetOpeningPolicy" or "ReorderStashItem" or "RenameOrganisationSection" or "AddMatrixColumn" or "AssignMatrixColumn" or "RemoveMatrixColumn" or "RemoveOrganisationSection" or "SortOrganisationSectionItems" or "PinSmartItem" or "UnpinSmartItem") || string.IsNullOrWhiteSpace(name)
+        if (operation is not ("CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" or "Delete" or "Restore" or "Copy" or "Purge" or "AddOrganisationSection" or "MoveOrganisationItem" or "AddSmartRule" or "RemoveSmartRule" or "SetSmartMode" or "SetTimelineDateSource" or "SetTimelineAssignedDate" or "AddCatalogueField" or "SetSheetOpeningPolicy" or "RemoveSheetAppearance" or "ReorderStashItem" or "RenameOrganisationSection" or "AddMatrixColumn" or "AssignMatrixColumn" or "RemoveMatrixColumn" or "RemoveOrganisationSection" or "SortOrganisationSectionItems" or "PinSmartItem" or "UnpinSmartItem") || string.IsNullOrWhiteSpace(name)
             || operation is "CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" && (name.Length > 255 || name is "." or ".."
                 || name.Any(character => char.IsControl(character) || "/\\<>:\"|?*".Contains(character)))
             || string.IsNullOrWhiteSpace(sessionId) || sessionId.Length > 256)
@@ -536,6 +537,25 @@ public sealed partial class FilesNativeBrowserService
             scopeItem = row;
             parents.Add(new(pinParent.Value.Id, pinParent.Value.CurrentRevisionId));
         }
+        else if (operation == "RemoveSheetAppearance")
+        {
+            // Reviewed mutation (Spec s6.B.a.v.4/iii.2): removing a Sheet
+            // appearance deletes only that placement (recorded in the Sheet
+            // settings); the original item and Contents membership are
+            // untouched - a distinct operation from deleting the source.
+            if (row is null || !page.Items.Any(item => ReferenceEquals(item, row)) || row.CurrentRevisionId is null
+                || page.ParentID is not { } sheetParentId || page.Organisation is not { } sheetOrganisation
+                || sheetOrganisation.Type != FilesOrganisation.SheetType
+                || sheetOrganisation.FolderId != sheetParentId.ToString("D") || name != row.Name)
+                throw new InvalidOperationException("Select an appearance in this Sheet before removing it.");
+            if (SheetRemovedAppearanceIds(sheetOrganisation).Contains(row.Id.Value.ToString("D")))
+                throw new InvalidOperationException($"‘{row.Name}’ has no appearance left to remove in this Sheet.");
+            var sheetParent = await workspace.Provider.GetForOriginalStoreAsync(page.StoreID, new(sheetParentId), token).ConfigureAwait(false);
+            if (!sheetParent.IsSuccess || sheetParent.Value is not { Kind: HostedItemKind.Folder, CurrentRevisionId: not null })
+                throw new InvalidOperationException("The original Sheet organisation folder is unavailable.");
+            scopeItem = row;
+            parents.Add(new(sheetParent.Value.Id, sheetParent.Value.CurrentRevisionId));
+        }
         else if (operation == "MoveOrganisationItem")
         {
             // The selected item is the scope; the organisation folder revision is
@@ -650,6 +670,7 @@ public sealed partial class FilesNativeBrowserService
             "SetTimelineDateSource" => $"Switch Timeline organisation ‘{scopeItem.Name}’ date source to {TimelineDateSources.First(source => source.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase))}. Appearances will then be arranged by that source; undated items stay in the tray.",
             "AddCatalogueField" => $"Add field ‘{name.Trim()}’ to catalogue ‘{scopeItem.Name}’. Entries will show it from its mapped source property where one applies.",
             "SetSheetOpeningPolicy" => $"Switch Sheet organisation ‘{scopeItem.Name}’ file-opening policy to {SheetOpeningPolicies.First(policy => policy.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase))}. This changes the Sheet default; a one-off open in an owning app does not.",
+            "RemoveSheetAppearance" => $"Remove appearance ‘{scopeItem.Name}’ from Sheet ‘{page.FolderTitle}’. Only this Sheet placement is removed; the original item is preserved.",
             "ReorderStashItem" => $"Move ‘{scopeItem.Name}’ {name.Trim().ToLowerInvariant()} in Stash organisation ‘{page.FolderTitle}’. The open entry stays on the same item.",
             "RenameOrganisationSection" => $"Rename section ‘{renameFromSection}’ to ‘{name.Trim()}’ in organisation ‘{page.FolderTitle}’. Section membership is preserved.",
             "RemoveOrganisationSection" => $"Remove section ‘{renameFromSection}’ from organisation ‘{page.FolderTitle}’, reassigning its items to ‘{removeReassignTo}’. The items themselves are preserved.",
@@ -753,6 +774,8 @@ public sealed partial class FilesNativeBrowserService
                 ? ReorderStashItemAsync(original, token)
                 : original.OriginalOperation.Operation == "SetSheetOpeningPolicy"
                 ? SetSheetOpeningPolicyAsync(original, token)
+                : original.OriginalOperation.Operation == "RemoveSheetAppearance"
+                ? RemoveSheetAppearanceAsync(original, token)
                 : original.OriginalOperation.Operation == "SetTimelineDateSource"
                 ? SetTimelineDateSourceAsync(original, token)
                 : original.OriginalOperation.Operation == "SetTimelineAssignedDate"
@@ -941,6 +964,14 @@ public sealed partial class FilesNativeBrowserService
     /// <summary>The other Sheet opening policy, for the Switch control.</summary>
     public static string NextSheetOpeningPolicy(FilesOrganisation organisation) =>
         SheetOpeningPolicyOf(organisation) == "Owning app" ? "Pop-up" : "Owning app";
+
+    /// <summary>Item IDs whose Sheet appearance placement was removed (Spec
+    /// s6.B.a.v.4/s6.B.a.iii.2), saved in Settings removedAppearances.
+    /// Removing a placement never deletes the original item.</summary>
+    public static HashSet<string> SheetRemovedAppearanceIds(FilesOrganisation organisation) =>
+        new(organisation.Setting("removedAppearances")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+            StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Configured Matrix column names (Settings columns, comma-separated).</summary>
     public static string[] MatrixColumns(FilesOrganisation organisation) =>
@@ -1560,6 +1591,33 @@ public sealed partial class FilesNativeBrowserService
         var updated = organisation with
         {
             Settings = WithOrganisationSetting(organisation, "pins", string.Join(",", pins))
+        };
+        await store.UpdateAsync(updated, token).ConfigureAwait(false);
+        return FilesResult<FilesOperation>.Success(
+            original.OriginalOperation with { State = FilesOperationState.Committed });
+    }
+
+    /// <summary>Removes one Sheet appearance placement under the SAME claimed
+    /// fence (Spec s6.B.a.v.4/iii.2). Only the removedAppearances setting
+    /// changes; the original item, its contents and Contents membership are
+    /// untouched.</summary>
+    private async Task<FilesResult<FilesOperation>> RemoveSheetAppearanceAsync(PreparedMutation original, CancellationToken token)
+    {
+        var folderId = original.Page.ParentID?.ToString("D")
+            ?? throw new InvalidOperationException("The Sheet organisation folder is unavailable. Refresh this folder.");
+        var itemId = original.OriginalOperation.ItemId.Value.ToString("D");
+        var store = OrganisationStoreFor(original.Workspace);
+        var organisation = (await store.ListAsync(token).ConfigureAwait(false))
+            .SingleOrDefault(candidate => candidate.FolderId == folderId)
+            ?? throw new InvalidOperationException("The Sheet organisation no longer exists. Refresh this folder.");
+        if (organisation.Type != FilesOrganisation.SheetType)
+            throw new InvalidOperationException("This organisation is not a Sheet organisation. Refresh this folder.");
+        var removed = SheetRemovedAppearanceIds(organisation);
+        if (!removed.Add(itemId))
+            throw new InvalidOperationException("This appearance was already removed from the Sheet. Refresh and try again.");
+        var updated = organisation with
+        {
+            Settings = WithOrganisationSetting(organisation, "removedAppearances", string.Join(",", removed))
         };
         await store.UpdateAsync(updated, token).ConfigureAwait(false);
         return FilesResult<FilesOperation>.Success(
