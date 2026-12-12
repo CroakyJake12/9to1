@@ -47,7 +47,7 @@
 
       <ContentControl x:Name="NativeSidebarHost"
                       Grid.Column="0"
-                      Width="330"
+                      Width="268"
                       IsVisible="False" />
 
       <hui:HavenAdaptiveSurface x:Name="ContentArea"
