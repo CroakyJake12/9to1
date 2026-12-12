@@ -151,6 +151,7 @@ public sealed partial class FilesNativeBrowserService
             "RenameOrganisationSection" => $"Rename section to: {Name}",
             "AddMatrixColumn" => $"Add column: {Name}",
             "AssignMatrixColumn" => $"Assign column {Name}",
+            "RemoveOrganisationSection" => $"Remove section: {Name}",
             "PinSmartItem" => $"Pin item: {Name}",
             "UnpinSmartItem" => $"Unpin item: {Name}",
             "Delete" => $"Move to Trash: {Name}. Contents remain recoverable.",
@@ -192,7 +193,7 @@ public sealed partial class FilesNativeBrowserService
         await start.ConfigureAwait(false);
         ArgumentNullException.ThrowIfNull(lifetime);
         var broker = _mutationBroker ?? throw new NotSupportedException("Home-reviewed Files editing is not configured.");
-        if (operation is not ("CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" or "Delete" or "Restore" or "Copy" or "Purge" or "AddOrganisationSection" or "MoveOrganisationItem" or "AddSmartRule" or "RemoveSmartRule" or "SetSmartMode" or "SetTimelineDateSource" or "SetTimelineAssignedDate" or "AddCatalogueField" or "SetSheetOpeningPolicy" or "ReorderStashItem" or "RenameOrganisationSection" or "AddMatrixColumn" or "AssignMatrixColumn" or "PinSmartItem" or "UnpinSmartItem") || string.IsNullOrWhiteSpace(name)
+        if (operation is not ("CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" or "Delete" or "Restore" or "Copy" or "Purge" or "AddOrganisationSection" or "MoveOrganisationItem" or "AddSmartRule" or "RemoveSmartRule" or "SetSmartMode" or "SetTimelineDateSource" or "SetTimelineAssignedDate" or "AddCatalogueField" or "SetSheetOpeningPolicy" or "ReorderStashItem" or "RenameOrganisationSection" or "AddMatrixColumn" or "AssignMatrixColumn" or "RemoveOrganisationSection" or "PinSmartItem" or "UnpinSmartItem") || string.IsNullOrWhiteSpace(name)
             || operation is "CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" && (name.Length > 255 || name is "." or ".."
                 || name.Any(character => char.IsControl(character) || "/\\<>:\"|?*".Contains(character)))
             || string.IsNullOrWhiteSpace(sessionId) || sessionId.Length > 256)
@@ -232,6 +233,7 @@ public sealed partial class FilesNativeBrowserService
         var workspace = original.Workspace;
         HostedItemMetadata scopeItem;
         string? renameFromSection = null;
+        string? removeReassignTo = null;
         var parents = new List<FilesItemRevisionPrecondition>();
         if (operation == "AddMatrixColumn")
         {
@@ -268,6 +270,32 @@ public sealed partial class FilesNativeBrowserService
                 throw new InvalidOperationException("The original Matrix organisation folder is unavailable.");
             scopeItem = row;
             parents.Add(new(assignColumnParent.Value.Id, assignColumnParent.Value.CurrentRevisionId));
+        }
+        else if (operation == "RemoveOrganisationSection")
+        {
+            // Reviewed mutation (Spec s6.B.a.iv.2/.iv.11): removes the section
+            // holding the selected item in a Project or Matrix organisation,
+            // reassigning its entries to the first remaining section. The
+            // last remaining section cannot be removed.
+            if (row is null || !page.Items.Any(item => ReferenceEquals(item, row)) || row.CurrentRevisionId is null
+                || page.ParentID is not { } removeParentId || page.Organisation is not { } removeOrganisation
+                || (removeOrganisation.Type != FilesOrganisation.ProjectType
+                    && removeOrganisation.Type != FilesOrganisation.MatrixType)
+                || removeOrganisation.FolderId != removeParentId.ToString("D"))
+                throw new InvalidOperationException("Select an item in a Project or Matrix organisation before removing its section.");
+            if (removeOrganisation.Sections.Count < 2)
+                throw new InvalidOperationException("This organisation has only one section; it cannot be removed.");
+            renameFromSection = page.ItemSections is not null
+                && page.ItemSections.TryGetValue(row.Id.Value.ToString("D"), out var placedRemove)
+                ? placedRemove : removeOrganisation.SectionNameForItem(row.Id.Value.ToString("D"));
+            removeReassignTo = removeOrganisation.Sections
+                .Where(section => !section.Name.Equals(renameFromSection, StringComparison.OrdinalIgnoreCase))
+                .OrderBy(section => section.Order).First().Name;
+            var removeParent = await workspace.Provider.GetForOriginalStoreAsync(page.StoreID, new(removeParentId), token).ConfigureAwait(false);
+            if (!removeParent.IsSuccess || removeParent.Value is not { Kind: HostedItemKind.Folder, CurrentRevisionId: not null })
+                throw new InvalidOperationException("The original organisation folder is unavailable.");
+            scopeItem = row;
+            parents.Add(new(removeParent.Value.Id, removeParent.Value.CurrentRevisionId));
         }
         else if (operation == "RenameOrganisationSection")
         {
@@ -577,6 +605,7 @@ public sealed partial class FilesNativeBrowserService
             "SetSheetOpeningPolicy" => $"Switch Sheet organisation ‘{scopeItem.Name}’ file-opening policy to {SheetOpeningPolicies.First(policy => policy.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase))}. This changes the Sheet default; a one-off open in an owning app does not.",
             "ReorderStashItem" => $"Move ‘{scopeItem.Name}’ {name.Trim().ToLowerInvariant()} in Stash organisation ‘{page.FolderTitle}’. The open entry stays on the same item.",
             "RenameOrganisationSection" => $"Rename section ‘{renameFromSection}’ to ‘{name.Trim()}’ in organisation ‘{page.FolderTitle}’. Section membership is preserved.",
+            "RemoveOrganisationSection" => $"Remove section ‘{renameFromSection}’ from organisation ‘{page.FolderTitle}’, reassigning its items to ‘{removeReassignTo}’. The items themselves are preserved.",
             "AddMatrixColumn" => $"Add column ‘{name.Trim()}’ to Matrix organisation ‘{scopeItem.Name}’. Existing cell assignments are preserved.",
             "AssignMatrixColumn" => $"Assign ‘{scopeItem.Name}’ to column ‘{MatrixColumns(page.Organisation!).First(column => column.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase))}’ in Matrix organisation ‘{page.FolderTitle}’. Its row membership is unchanged.",
             "SetTimelineAssignedDate" => $"Assign local date ‘{name.Trim()}’ to ‘{scopeItem.Name}’ in Timeline organisation ‘{page.FolderTitle}’. This changes only the local Assigned placement; the item's own Created/Modified dates are unchanged.",
@@ -663,6 +692,8 @@ public sealed partial class FilesNativeBrowserService
                 ? AddMatrixColumnAsync(original, token)
                 : original.OriginalOperation.Operation == "AssignMatrixColumn"
                 ? AssignMatrixColumnAsync(original, token)
+                : original.OriginalOperation.Operation == "RemoveOrganisationSection"
+                ? RemoveOrganisationSectionAsync(original, token)
                 : original.OriginalOperation.Operation == "RenameOrganisationSection"
                 ? RenameOrganisationSectionAsync(original, token)
                 : original.OriginalOperation.Operation == "ReorderStashItem"
@@ -1157,6 +1188,47 @@ public sealed partial class FilesNativeBrowserService
         var updated = organisation with
         {
             Settings = WithOrganisationSetting(organisation, "cellColumns", EncodeMatrixCellColumns(assignments))
+        };
+        await store.UpdateAsync(updated, token).ConfigureAwait(false);
+        return FilesResult<FilesOperation>.Success(
+            original.OriginalOperation with { State = FilesOperationState.Committed });
+    }
+
+    /// <summary>Removes the section holding one item under the SAME claimed
+    /// fence (Spec s6.B.a.iv.2/.iv.11), reassigning its entries to the first
+    /// remaining section (appended after that section's existing entries).
+    /// Items and their contents are preserved; only the section goes away.</summary>
+    private async Task<FilesResult<FilesOperation>> RemoveOrganisationSectionAsync(PreparedMutation original, CancellationToken token)
+    {
+        var folderId = original.Page.ParentID?.ToString("D")
+            ?? throw new InvalidOperationException("The organisation folder is unavailable. Refresh this folder.");
+        var itemId = original.OriginalOperation.ItemId.Value.ToString("D");
+        var store = OrganisationStoreFor(original.Workspace);
+        var organisation = (await store.ListAsync(token).ConfigureAwait(false))
+            .SingleOrDefault(candidate => candidate.FolderId == folderId)
+            ?? throw new InvalidOperationException("The organisation no longer exists. Refresh this folder.");
+        if (organisation.Type != FilesOrganisation.ProjectType && organisation.Type != FilesOrganisation.MatrixType)
+            throw new InvalidOperationException("Only Project and Matrix sections can be removed here. Refresh this folder.");
+        if (organisation.Sections.Count < 2)
+            throw new InvalidOperationException("This organisation has only one section; it cannot be removed. Refresh and try again.");
+        var entry = organisation.Entries.FirstOrDefault(candidate => candidate.ItemId == itemId);
+        var removed = entry is not null
+            ? organisation.Sections.FirstOrDefault(candidate => candidate.Id == entry.SectionId)
+            : null;
+        removed ??= organisation.Sections.OrderBy(candidate => candidate.Order).First();
+        var target = organisation.Sections
+            .Where(candidate => candidate.Id != removed.Id)
+            .OrderBy(candidate => candidate.Order).First();
+        var targetMaxOrder = organisation.Entries
+            .Where(candidate => candidate.SectionId == target.Id)
+            .Select(candidate => candidate.Order).DefaultIfEmpty(-1).Max();
+        var nextOrder = targetMaxOrder + 1;
+        var updated = organisation with
+        {
+            Sections = organisation.Sections.Where(candidate => candidate.Id != removed.Id).ToList(),
+            Entries = organisation.Entries.Select(candidate => candidate.SectionId == removed.Id
+                ? candidate with { SectionId = target.Id, Order = nextOrder++ }
+                : candidate).ToList()
         };
         await store.UpdateAsync(updated, token).ConfigureAwait(false);
         return FilesResult<FilesOperation>.Success(

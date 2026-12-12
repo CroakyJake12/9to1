@@ -2307,6 +2307,64 @@ public sealed partial class FilesNativeBrowserMutationTests
     }
 
     [AvaloniaFact]
+    public async Task Matrix_remove_section_reassigns_its_items_to_first_remaining_row()
+    {
+        // Spec s6.B.a.iv.11: deleting a Matrix axis reviews reassignment.
+        // Removing the selected item's row reassigns its entries to the
+        // first remaining row; the item and Contents membership survive.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var name = await ShowNativeNameEditorAsync(view, window, token);
+            name.Text = "QA Matrix";
+            await view.DispatchAsync("9to1.Files.CreateMatrix", null, token);
+            var matrix = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            list.SelectedItem = matrix;
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+
+            var childName = await ShowNativeNameEditorAsync(view, window, token);
+            childName.Text = "Matrix entry";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            var child = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            await view.DispatchAsync("9to1.Files.AddOrganisationSection", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            var reloadedChild = list.Items.Cast<HostedItemMetadata>().Single(item => item.Name == "Matrix entry");
+            await view.DispatchAsync("9to1.Files.OrganisationSelectItem", reloadedChild.Id.Value.ToString("D"), token);
+            await view.DispatchAsync("9to1.Files.RemoveOrganisationSection", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            var texts = view.GetVisualDescendants().OfType<TextBlock>()
+                .Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
+            Assert.Contains("Rows: Row 2", texts);
+            Assert.Contains("Row 2 · 1", texts);
+            Assert.DoesNotContain("Row 1 · 1", texts);
+            Assert.Contains(view.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "files-organisation-item" && Equals(button.Content, "Matrix entry") && button.IsEffectivelyVisible);
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
+            var surviving = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            Assert.Equal("Matrix entry", surviving.Name);
+            Assert.Equal(child.Id, surviving.Id);
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task Pipeline_add_stage_appends_reviewed_stage_and_keeps_contents()
     {
         // Spec s6.B.a.iv.6: Pipeline has an Add stage action. Adding a stage is a
