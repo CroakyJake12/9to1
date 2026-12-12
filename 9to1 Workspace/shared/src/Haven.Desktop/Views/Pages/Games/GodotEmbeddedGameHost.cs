@@ -90,16 +90,17 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
     /// window and its poll forwards it through the same shortcut path.</summary>
     internal bool MaximisedEscapeGrabArmed { get; set; }
 
-    internal const int PointerFreezeScoreToStop = 12;
+    internal const int PointerFreezeScoreToStop = 40;
 
     /// <summary>Score one probe: a grab failure (Frozen 4 from the wedged
     /// engine grab, or AlreadyGrabbed 1 from a sync grab held outright)
     /// adds 1; a successful probe grab (the engine thawed) subtracts 2,
-    /// floored at 0. A wedge fails most probes and climbs to the threshold
-    /// despite brief thaws; live drags fail only during their ~1s holds
-    /// (observed peak 4) and decay between gestures. The reported button
-    /// mask cannot discriminate — while frozen it keeps reporting the
-    /// pressed button whose release was lost.</summary>
+    /// floored at 0. The threshold is ~10s of sustained failure: the engine
+    /// grabs sync during drags, resizes and post-restart publish settles for
+    /// seconds at a time (all observed), but a lost release never thaws, so
+    /// only a true wedge stays above it. The reported button mask cannot
+    /// discriminate — while frozen it keeps reporting the pressed button
+    /// whose release was lost.</summary>
     internal static int NextPointerFreezeScore(int score, bool grabbedByOther) =>
         grabbedByOther ? score + 1 : Math.Max(0, score - 2);
 
