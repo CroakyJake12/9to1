@@ -5,6 +5,10 @@
 - Tests:
   - Haven.Core.Tests ChatSessionToolLoopTests: 38 passed, 0 failed
   - Haven.Application.Tests Chat filter: 188 passed, 0 failed
+  - Haven.Application.Tests full run: 813 passed, 4 failed, 9 skipped (4 failures are pre-existing unrelated MultimodalSessionStoreTests requiring atomic metadata storage)
+- Continuation semantics:
+  - Goal turns leave the canonical task suspended/resumable instead of completed.
+  - Existing tool checkpoint continuation and explicit Stop paths remain available.
 - Limitations:
   - Haven.Desktop.Tests could not be built due to pre-existing Avalonia build-task environment failure.
   - Goal UI and independent blocker review surfaces remain owned by other lanes.
