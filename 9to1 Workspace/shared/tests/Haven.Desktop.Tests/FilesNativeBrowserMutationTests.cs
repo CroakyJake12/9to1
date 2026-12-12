@@ -936,7 +936,7 @@ public sealed partial class FilesNativeBrowserMutationTests
             Assert.True(Assert.IsType<bool>(pipelineVisible));
             window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
             Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(),
-                text => text.Text == "Stage 1" && text.IsEffectivelyVisible);
+                text => text.Text == "Stage 1 · 0" && text.IsEffectivelyVisible);
 
             // A child created inside the pipeline appears under its stage, and
             // Contents remains available beside the specialised tab.
@@ -947,6 +947,8 @@ public sealed partial class FilesNativeBrowserMutationTests
             window.UpdateLayout();
             Assert.Contains(view.GetVisualDescendants().OfType<Button>(),
                 button => button.Name == "files-organisation-item" && Equals(button.Content, "Pipeline child") && button.IsEffectivelyVisible);
+            Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.Text == "Stage 1 · 1" && text.IsEffectivelyVisible);
 
             await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
             Assert.True(view.TryGetValue("ContentsVisible", out var contentsVisible));

@@ -74,11 +74,17 @@ public sealed partial class FilesNativeBrowserSurface
         }
         foreach (var section in organisation.Sections.OrderBy(section => section.Order))
         {
-            _organisationHost.AddChild(new TextBlock { Text = section.Name, FontWeight = FontWeight.SemiBold });
             var items = page.Items.Where(item =>
                 (page.ItemSections is not null &&
                     page.ItemSections.TryGetValue(item.Id.Value.ToString("D"), out var placed)
                     ? placed : organisation.SectionNameForItem(item.Id.Value.ToString("D"))) == section.Name).ToArray();
+            // Spec s6.B.a.iv.6: Pipeline stages display with item counts. The
+            // count is the actual grouped item count on this page, never a
+            // separately maintained tally that could drift from membership.
+            var heading = organisation.Type == FilesOrganisation.PipelineType
+                ? $"{section.Name} · {items.Length}"
+                : section.Name;
+            _organisationHost.AddChild(new TextBlock { Text = heading, FontWeight = FontWeight.SemiBold });
             if (items.Length == 0)
             {
                 var empty = new TextBlock { Text = "No items yet" };
