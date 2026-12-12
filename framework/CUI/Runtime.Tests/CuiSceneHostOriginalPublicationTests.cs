@@ -1143,6 +1143,25 @@ public sealed class CuiSceneHostOriginalPublicationTests
         Assert.Empty(remaining);
     }
 
+    [Fact]
+    public async Task Guarded_show_on_host_inside_detached_page_succeeds()
+    {
+        await RunAsync(async rig =>
+        {
+            // Production shape: the workbench page hosts the CuiSceneHost as its
+            // Content and activates (ShowAsync) before the page itself is
+            // published into any logical tree. The guarded publish must not
+            // require a logical root.
+            var page = new UserControl { Content = rig.Host };
+            Task<CuiSceneAvailability>? show = null;
+            await rig.Ui(() => show = rig.Track(rig.Host.ShowAsync(Scene() with { IsPublicationCurrent = () => true })));
+            var availability = await show!;
+            Assert.Equal(CuiSceneAvailabilityState.Ready, availability.State);
+            Assert.NotNull(rig.Host.Content);
+            _ = page;
+        });
+    }
+
     private static async Task RunAsync(Func<OriginalRig, Task> body, CuiControlRegistry? registry = null)
     {
         HeadlessUnitTestSession? session = null;
