@@ -90,16 +90,20 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
     /// window and its poll forwards it through the same shortcut path.</summary>
     internal bool MaximisedEscapeGrabArmed { get; set; }
 
-    internal const int PointerFreezeReadingsToStop = 12;
+    internal const int PointerFreezeScoreToStop = 12;
 
-    /// <summary>Stop only a grab failure sustained across every probe for
-    /// ~3 seconds. A live drag cannot do that: a healthy engine thaws its
-    /// sync grab between event batches, so probes keep succeeding and reset
-    /// the count. The reported button mask cannot discriminate here — while
-    /// frozen it keeps reporting the pressed button whose release was lost.</summary>
-    internal static bool ShouldStopForPointerFreeze(bool armed, bool grabbedByOther, int consecutiveGrabbedReadings) =>
-        armed && grabbedByOther
-        && consecutiveGrabbedReadings >= PointerFreezeReadingsToStop;
+    /// <summary>Score one probe: a grab failure adds 1, a successful probe
+    /// grab (the engine thawed) subtracts 2, floored at 0. A wedged grab
+    /// fails nearly every probe and climbs to the threshold even if the
+    /// engine thaws briefly now and then; a live drag thaws between event
+    /// batches far more often than it fails, so its score stays near zero.
+    /// The reported button mask cannot discriminate — while frozen it keeps
+    /// reporting the pressed button whose release was lost.</summary>
+    internal static int NextPointerFreezeScore(int score, bool grabbedByOther) =>
+        grabbedByOther ? score + 1 : Math.Max(0, score - 2);
+
+    internal static bool ShouldStopForPointerFreeze(bool armed, int freezeScore) =>
+        armed && freezeScore >= PointerFreezeScoreToStop;
 
     public GodotEmbeddedWindow? EmbeddedWindow
     {
@@ -718,12 +722,12 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
         }
 
         /// <summary>Probe for a pointer grab wedged by the engine process. The
-        /// probe grab is instant and holds no event mask. A sustained failure
-        /// means the release was lost and every later pointer event app-wide
-        /// is starved: stop the wedged renderer through the same
-        /// StopRequested route a failed resize uses, and let the page restart
-        /// it. Live drags thaw between event batches, so their probes keep
-        /// succeeding and reset the count.</summary>
+        /// probe grab is instant and holds no event mask. Failures score +1
+        /// and successful thaws score −2 (see
+        /// <see cref="GodotEmbeddedGameHost.NextPointerFreezeScore"/>); at the
+        /// threshold the release is lost and every later pointer event
+        /// app-wide is starved, so stop the wedged renderer through the same
+        /// StopRequested route a failed resize uses and let the page restart it.</summary>
         private void ProbePointerFreeze()
         {
             if (_freezeWatchdogArmed?.Invoke() != true || _onFreezeWedged is null || _disposed || _display == 0)
@@ -733,15 +737,12 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
             {
                 XUngrabPointer(_display, 0);
                 XSync(_display, false);
-                _frozenReadings = 0;
-                return;
             }
             // GrabFrozen (4) is reported for the engine's frozen passive grab;
-            // AlreadyGrabbed (1) for a sync grab held outright. Either one,
-            // sustained across every probe, means pointer events are wedged.
-            if (status is not (1 or 4)
-                || !GodotEmbeddedGameHost.ShouldStopForPointerFreeze(true, true, ++_frozenReadings))
-                return;
+            // AlreadyGrabbed (1) for a sync grab held outright.
+            _frozenReadings = GodotEmbeddedGameHost.NextPointerFreezeScore(
+                _frozenReadings, status is 1 or 4);
+            if (!GodotEmbeddedGameHost.ShouldStopForPointerFreeze(true, _frozenReadings)) return;
             _frozenReadings = 0;
             _onFreezeWedged();
         }
