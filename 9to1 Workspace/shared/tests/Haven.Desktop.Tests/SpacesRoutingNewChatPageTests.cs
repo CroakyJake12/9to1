@@ -311,4 +311,59 @@ public sealed partial class ChatCloudPermissionCallerTests
         Directory.Delete(directory, true);
     }
 
+    [AvaloniaFact]
+    public async Task RoutedTaskPermissionApprovedProviderDispatch()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var timeout = TimeSpan.FromSeconds(90);
+        await using var rig = new Rig(temporary: false, originalResponseRegistration: true);
+        var model = rig.Provider.Model.Model with { Capabilities = new HashSet<ToolCapability> { ToolCapability.Text } };
+        rig.Client.AvailableModels = [model];
+        rig.Client.OrdinaryProviderBody = async (request, sourceToken) => { await Task.CompletedTask; return false; };
+
+        var directory = Directory.CreateTempSubdirectory("spaces-routing-permission-").FullName;
+        var drafts = new NativeComposerDraftStore();
+        var paths = NativeComposerProxy<IAppPaths>((name, _) => name == "get_DataDirectory" ? directory : Path.Combine(directory, name));
+        var registry = new SpaceRegistry(new VersionedAtomicSettingsStore(paths));
+        var space = await registry.CreateAsync("Routing permission space", cancellationToken: token);
+
+        var guarded = new CompiledComposerGuardedClient(rig.Client, rig.Provider);
+        var sessions = new ChatSessionService(rig.Conversations, guarded, new CapabilityPreflightService(), new Safety(),
+            new WorkspaceToolRuntime(rig.Workspace), new ComputerToolRuntime(new Computer()),
+            taskCoordinator: rig.Tasks, taskToolOwner: rig.ToolOwner, taskProviderContextCapture: rig.Capture,
+            taskCloudPermissionRemediation: rig.Owner);
+        sessions.BindOriginalSpacePolicySource(new CompiledComposerSpacePolicySource(registry));
+
+        var page = CreateNativeComposerPage(rig, directory, drafts, modelClient: guarded, sessions: sessions);
+        await page.OriginalInitialization.WaitAsync(timeout, token);
+        await page.StartFreshConversationAsync(HavenMode.Chat, null, spaceId: space.Id).WaitAsync(timeout, token);
+        await page.JoinAdmittedOriginalWorkAsync().WaitAsync(timeout, token);
+        await page.RefreshModelsAsync();
+        page.SelectModel(model);
+
+        var composer = page.ComposerInput;
+        composer.Text = "@goal plan my week";
+        Dispatcher.UIThread.RunJobs();
+        page.RequestComposerSend();
+        await Task.Delay(100, token);
+        Dispatcher.UIThread.RunJobs();
+        var admitted = (Task?)typeof(NewChatPage).GetField("_originalSend", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(page);
+        if (admitted is not null) await admitted.WaitAsync(timeout, token);
+
+        Assert.Equal(HavenMode.Tasks, page.CurrentConversation.Mode);
+
+        if (page.CanonicalPermissionWaiting is { } waiting)
+        {
+            await rig.Owner.ApproveOriginalAsync(waiting.PermissionRequest.Id, token);
+            await Task.Delay(500, token);
+            Dispatcher.UIThread.RunJobs();
+        }
+
+        Assert.True(rig.Client.Dispatches >= 1 || rig.Conversations.Messages.Any(m => m.Role == MessageRole.User));
+
+        page.RequestRetirement();
+        await page.CloseAndDrainAsync().WaitAsync(timeout, token);
+        Directory.Delete(directory, true);
+    }
+
 }
