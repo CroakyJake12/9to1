@@ -244,14 +244,14 @@ public sealed class WritePageTests
             window.Show();
             window.UpdateLayout();
             var router = new HavenInputRouter(writePage.SceneRoot);
-            Click(router, writePage.Route.ReviewTab);
+            writePage.Route.OpenFindForm();
             window.UpdateLayout();
 
             var findInput = Assert.IsType<Input>(writePage.SceneRoot.DescendantsAndSelf()
-                .Single(element => element.Name == "Write.Review.Find"));
+                .Single(element => element.Name == "Write.Form.FindText"));
             findInput.Text = "needle";
             var findNext = writePage.SceneRoot.DescendantsAndSelf()
-                .Single(element => element.Name == "Write.Review.FindNext");
+                .Single(element => element.Name == "Write.FindReplace.Next");
 
             Click(router, findNext);
             window.UpdateLayout();
@@ -268,7 +268,7 @@ public sealed class WritePageTests
             Assert.Contains("Match 1 of 2", writePage.Route.StatusText.Content, StringComparison.Ordinal);
 
             findInput = Assert.IsType<Input>(writePage.SceneRoot.DescendantsAndSelf()
-                .Single(element => element.Name == "Write.Review.Find"));
+                .Single(element => element.Name == "Write.Form.FindText"));
             findInput.Text = "missing text";
             Click(router, findNext);
             window.UpdateLayout();
@@ -300,14 +300,14 @@ public sealed class WritePageTests
             window.Show();
             window.UpdateLayout();
             var router = new HavenInputRouter(writePage.SceneRoot);
-            Click(router, writePage.Route.ReviewTab);
+            writePage.Route.OpenFindForm();
             window.UpdateLayout();
 
             var findInput = Assert.IsType<Input>(writePage.SceneRoot.DescendantsAndSelf()
-                .Single(element => element.Name == "Write.Review.Find"));
+                .Single(element => element.Name == "Write.Form.FindText"));
             findInput.Text = "needle";
             var findNext = writePage.SceneRoot.DescendantsAndSelf()
-                .Single(element => element.Name == "Write.Review.FindNext");
+                .Single(element => element.Name == "Write.FindReplace.Next");
             var findInvoked = false;
             findNext.Invoked += (_, _) => findInvoked = true;
             Click(router, findNext);
@@ -317,10 +317,10 @@ public sealed class WritePageTests
             Assert.Equal("needle", writePage.Route.DocumentSurface.SelectedText);
 
             findInput = Assert.IsType<Input>(writePage.SceneRoot.DescendantsAndSelf()
-                .Single(element => element.Name == "Write.Review.Find"));
+                .Single(element => element.Name == "Write.Form.FindText"));
             findInput.Text = "not present";
             var noMatchNext = writePage.SceneRoot.DescendantsAndSelf()
-                .Single(element => element.Name == "Write.Review.FindNext");
+                .Single(element => element.Name == "Write.FindReplace.Next");
             var noMatchInvoked = false;
             noMatchNext.Invoked += (_, _) => noMatchInvoked = true;
             Click(router, noMatchNext);
@@ -376,16 +376,16 @@ public sealed class WritePageTests
             window.Show();
             window.UpdateLayout();
             var router = new HavenInputRouter(writePage.SceneRoot);
-            Click(router, writePage.Route.ReviewTab);
+            writePage.Route.OpenFindForm();
             window.UpdateLayout();
 
             var findInput = Assert.IsType<Input>(writePage.SceneRoot.DescendantsAndSelf()
-                .Single(element => element.Name == "Write.Review.Find"));
+                .Single(element => element.Name == "Write.Form.FindText"));
             findInput.Text = "needle";
             var findNext = writePage.SceneRoot.DescendantsAndSelf()
-                .Single(element => element.Name == "Write.Review.FindNext");
+                .Single(element => element.Name == "Write.FindReplace.Next");
             var findPrevious = writePage.SceneRoot.DescendantsAndSelf()
-                .Single(element => element.Name == "Write.Review.FindPrevious");
+                .Single(element => element.Name == "Write.FindReplace.Previous");
 
             Click(router, findNext);
             window.UpdateLayout();
