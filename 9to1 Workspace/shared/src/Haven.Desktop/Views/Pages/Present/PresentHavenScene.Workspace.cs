@@ -1586,8 +1586,10 @@ internal sealed partial class PresentHavenScene
         compareRow.SetValue(HavenProperties.Gap, HavenLength.Px(4));
         _variantSourceSelect = new Select { Name = "Present.Variants.Source" };
         _variantSourceSelect.Accessibility.AccessibleName = "Bring changes from variant";
+        _variantSourceSelect.SetValue(HavenProperties.Width, HavenLength.Px(150));
         _variantTargetSelect = new Select { Name = "Present.Variants.Target" };
         _variantTargetSelect.Accessibility.AccessibleName = "Into variant";
+        _variantTargetSelect.SetValue(HavenProperties.Width, HavenLength.Px(150));
         compareRow.Add(_variantSourceSelect);
         compareRow.Add(_variantTargetSelect);
         compareRow.Add(ActionButton("Present.Variants.Compare", "Compare", ButtonVariant.Secondary, () =>
@@ -1674,11 +1676,22 @@ internal sealed partial class PresentHavenScene
             _variantBranchesContainer.Add(button);
         }
         var names = document.Variants.Where(variant => !variant.Archived).Select(variant => variant.Name).ToArray();
-        if (_variantSourceSelect is not null) { _variantSourceSelect.Items = names; _variantSourceSelect.SelectedIndex = -1; }
+        var activeIndex = Array.IndexOf(_variantIds, document.ActiveVariantId);
+        if (_variantSourceSelect is not null)
+        {
+            _variantSourceSelect.Items = names;
+            // Default the source to the first non-active branch so Compare is
+            // usable immediately; keep a still-valid user choice otherwise.
+            if (_variantSourceSelect.SelectedIndex < 0 || _variantSourceSelect.SelectedIndex >= names.Length
+                || _variantSourceSelect.SelectedIndex == activeIndex)
+            {
+                var sourceIndex = Array.FindIndex(_variantIds, id => id != document.ActiveVariantId);
+                _variantSourceSelect.SelectedIndex = sourceIndex;
+            }
+        }
         if (_variantTargetSelect is not null)
         {
             _variantTargetSelect.Items = names;
-            var activeIndex = Array.IndexOf(_variantIds, document.ActiveVariantId);
             _variantTargetSelect.SelectedIndex = activeIndex;
         }
         if (_variantDiffsContainer is null) return;

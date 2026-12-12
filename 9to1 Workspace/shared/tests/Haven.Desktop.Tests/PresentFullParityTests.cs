@@ -286,6 +286,38 @@ public sealed class PresentFullParityTests
     }
 
     [AvaloniaFact]
+    public void Variants_compare_defaults_to_a_valid_source_branch()
+    {
+        var scene = new PresentHavenScene();
+        var document = PresentDocument.Create("Variants deck");
+        var editor = new PresentEditor(document);
+        editor.CreateVariant("Alt branch");
+        scene.SetDocument(document, 0, 1, 0);
+        scene.SetWorkspaceDocument(document, 0);
+        var host = new HavenSceneControl { Root = scene.Root };
+        var window = new Window { Width = 1400, Height = 900, Content = host };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            scene.SetVariantsVisible(true);
+            window.UpdateLayout();
+            var source = scene.VariantsPanel.DescendantsAndSelf().OfType<Select>()
+                .Single(select => select.Name == "Present.Variants.Source");
+            var target = scene.VariantsPanel.DescendantsAndSelf().OfType<Select>()
+                .Single(select => select.Name == "Present.Variants.Target");
+            Assert.True(source.SelectedIndex >= 0,
+                $"Source branch stays unselected (index {source.SelectedIndex}); Compare can never run.");
+            Assert.NotEqual(target.SelectedIndex, source.SelectedIndex);
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
     public void Editor_object_toolbar_buttons_do_not_overlap()
     {
         var scene = new PresentHavenScene();
