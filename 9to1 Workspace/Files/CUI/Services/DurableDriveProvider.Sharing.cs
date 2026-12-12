@@ -230,6 +230,12 @@ public sealed partial class DurableDriveProvider
     private HostedItemMetadata ProjectSharingMetadata(State state, HostedItemMetadata metadata)
     {
         ValidateSharingRecords(state);
+        // This provider is the local durable drive: it has no remote sync, so a
+        // persisted Synced state (folders created before this normalization) must
+        // not be presented to the user as cloud-synced. Local items are always
+        // on this device.
+        if (metadata.Availability == SyncAvailability.Synced)
+            metadata = metadata with { Availability = SyncAvailability.AlwaysAvailable };
         var now = _shareClock.GetUtcNow();
         var seen = new HashSet<HostedItemId>();
         var current = metadata;
