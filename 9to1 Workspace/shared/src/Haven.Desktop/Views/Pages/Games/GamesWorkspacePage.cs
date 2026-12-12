@@ -242,7 +242,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 }
                 var restoredView = (_preferences.Projects ?? []).FirstOrDefault(x => x.Root == root)?.View;
                 if ((restoredView is "3d" or "2d" or "ui") && _sceneDocument is not null)
-                    await ShowSceneViewAsync(restoredView, token);
+                    await ShowSceneViewAsync("auto", token);
                 else if (restoredView is "assets" or "settings" or "development")
                 {
                     SetWorkspaceView(restoredView);
@@ -382,8 +382,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                     DismissSceneCreationForDestination("projects"); SetWorkspaceView("projects"); break;
                 case "scene":
                     DismissSceneCreationForDestination("scene");
-                    await ShowSceneViewAsync(_lastSceneView == GamesSceneViewKind.Hud ? "ui"
-                    : _lastSceneView == GamesSceneViewKind.Top2D ? "2d" : "3d", token); break;
+                    await ShowSceneViewAsync("auto", token); break;
                 case "assets": case "contents":
                     DismissSceneCreationForDestination("assets"); SetWorkspaceView("assets");
                     ScheduleChangedContentsListing();
@@ -414,8 +413,12 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                     break;
                 case "toggle-output": case "output-toggle": case "output-toggle-source":
                     _showOutput = !_showOutput; break;
-                case "projection-perspective": _sceneViewport.Orthographic = false; PresentAuthoring(); break;
-                case "projection-orthographic": _sceneViewport.Orthographic = true; PresentAuthoring(); break;
+                case "projection-perspective":
+                case "projection-orthographic":
+                    _topProjection = false;
+                    _sceneViewport.Orthographic = action == "projection-orthographic";
+                    PresentAuthoring();
+                    break;
                 case "picture-refresh":
                 {
                     var project = Project();
@@ -450,6 +453,14 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                     else Label("status", "This project has no export_presets.cfg. Export settings appear after the game engine creates the file.");
                     break;
                 case "development": SetWorkspaceView("development"); await RememberSceneSelectionAsync(); break;
+                case "2d" when _activeView == "3d" && IsSceneSource && SceneViewFromDefinition() == "3d":
+                    // Top is an X/Z projection. Keep 3D tools and the original scene.
+                    _topProjection = true;
+                    PresentAuthoring();
+                    _sceneViewport.FitToScene();
+                    break;
+                case "3d" when _activeView == "ui" && IsSceneSource:
+                    await ShowSceneViewAsync(SceneViewFromDefinition(), token); break;
                 case "3d": case "2d": case "ui":
                     await ShowSceneViewAsync(action, token); break;
                 case "editor": await ShowSceneViewAsync("return", token); break;

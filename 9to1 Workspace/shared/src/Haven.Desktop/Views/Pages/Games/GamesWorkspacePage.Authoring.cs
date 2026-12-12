@@ -136,6 +136,7 @@ internal sealed partial class GamesWorkspacePage
     }
     private bool _presentingAuthoring;
     private GamesSceneViewKind _lastSceneView = GamesSceneViewKind.Perspective3D;
+    private bool _topProjection;
     private GodotSceneDocument? _previewDocument;
     private bool _leavePreviewAfterEngine;
     private string _hudCanvasDescription = "1152 × 648 preview canvas";
@@ -145,7 +146,7 @@ internal sealed partial class GamesWorkspacePage
     private bool IsPreview => _activeView == "preview";
     private GamesSceneViewKind EffectiveSceneView => IsPreview ? _sceneViewport.ViewKind
         : _activeView == "ui" ? GamesSceneViewKind.Hud
-        : _activeView == "2d" ? GamesSceneViewKind.Top2D
+        : _activeView == "2d" || (_activeView == "3d" && _topProjection) ? GamesSceneViewKind.Top2D
         : _activeView == "development" ? _sceneViewport.ViewKind : GamesSceneViewKind.Perspective3D;
     private bool IsSceneSource => _sceneDocument is not null && _source?.RelativePath == _sceneDocument.SceneRelativePath;
     private NumericUpDown Number(string key) => (NumericUpDown)_controls[key];
@@ -849,6 +850,7 @@ internal sealed partial class GamesWorkspacePage
         if (_activeView != view)
         {
             CancelUiPaletteDrag(); _pendingUiDrop = null;
+            _topProjection = false;
             if (view == "ui" && _sceneViewport.Tool is (GamesSceneTool.Pan or GamesSceneTool.Rotate or GamesSceneTool.Scale))
                 _sceneViewport.Tool = GamesSceneTool.Select;
             if (view is "2d" or "3d")
@@ -888,6 +890,16 @@ internal sealed partial class GamesWorkspacePage
     private void ShowSceneDestination() => SetWorkspaceView(
         _lastSceneView == GamesSceneViewKind.Hud ? "ui"
         : _lastSceneView == GamesSceneViewKind.Top2D ? "2d" : "3d");
+
+    private string SceneViewFromDefinition() =>
+        _sceneDocument?.Nodes.FirstOrDefault()?.TransformKind switch
+        {
+            GodotSceneTransformKind.Canvas2D => "2d",
+            GodotSceneTransformKind.Spatial3D => "3d",
+            GodotSceneTransformKind.Control => "ui",
+            _ => _sceneDocument?.Nodes.Any(x => x.TransformKind == GodotSceneTransformKind.Canvas2D) == true
+                && !_sceneDocument.Nodes.Any(x => x.TransformKind == GodotSceneTransformKind.Spatial3D) ? "2d" : "3d"
+        };
 
     private async Task ShowSceneViewAsync(string view, CancellationToken token, bool startRenderer = true, Action? validateContext = null)
     {
@@ -934,15 +946,13 @@ internal sealed partial class GamesWorkspacePage
         UpdateAuthoringDocument();
         if (view is "auto" or "return")
         {
-            var rememberedView = (_preferences.Projects ?? []).FirstOrDefault(x => x.Root == project.Root)?.View;
-            view = rememberedView is "3d" or "2d" or "ui" ? rememberedView :
-                _sceneDocument?.Nodes.FirstOrDefault()?.TransformKind switch
-                {
-                    GodotSceneTransformKind.Canvas2D => "2d",
-                    GodotSceneTransformKind.Control => "ui",
-                    _ => _sceneDocument?.Nodes.Any(x => x.TransformKind == GodotSceneTransformKind.Canvas2D) == true
-                        && !_sceneDocument.Nodes.Any(x => x.TransformKind == GodotSceneTransformKind.Spatial3D) ? "2d" : "3d"
-                };
+            var remembered = (_preferences.Projects ?? []).FirstOrDefault(x =>
+                x.Root == project.Root && x.Scene == _sceneDocument?.SceneRelativePath);
+            // A HUD is an editing surface, not the dimension of the scene.
+            // Never inherit a different document's camera or let an old view
+            // hide the nodes after the scene definition has changed.
+            view = remembered?.View == "ui" ? "ui" : SceneViewFromDefinition();
+            _topProjection = false;
         }
         SetWorkspaceView(view);
         _lastSceneView = view == "ui" ? GamesSceneViewKind.Hud : view == "2d" ? GamesSceneViewKind.Top2D : GamesSceneViewKind.Perspective3D;
@@ -1045,7 +1055,8 @@ internal sealed partial class GamesWorkspacePage
                 if (Select("scene-picker").SelectedItem is SceneChoice choice)
                 {
                     if (TryOpenLevelDocument(choice.RelativePath)) break;
-                    await OpenSourceAsync(choice.RelativePath, token); await ShowSceneViewAsync(_activeView == "ui" ? "ui" : _activeView == "2d" ? "2d" : "3d", token);
+                    await OpenSourceAsync(choice.RelativePath, token);
+                    await ShowSceneViewAsync(_activeView == "ui" ? "ui" : "auto", token);
                 }
                 else Label("status", "Choose a scene from the scene list, then open it.");
                 break;
@@ -1712,7 +1723,8 @@ internal sealed partial class GamesWorkspacePage
         _sceneViewport.Nodes = document is null ? [] : BuildViewportNodes(document, IsPreview);
         _sceneViewport.SelectedPath = IsPreview ? null : _selectedSceneNode;
         PresentMoveSpaceVisibility(SelectedSceneNode());
-        var projection = EffectiveSceneView == GamesSceneViewKind.Perspective3D
+        var projection = _activeView == "3d" && _topProjection ? " · top X/Z"
+            : EffectiveSceneView == GamesSceneViewKind.Perspective3D
             ? _sceneViewport.Orthographic ? " · orthographic" : " · perspective" : "";
         Label("viewport-mode", (IsPreview ? (_enginePreview
                 ? _runner.IsRunning ? (_runner.IsPaused ? "Paused · engine" : "Playing · engine") : "Starting · engine"
@@ -1965,6 +1977,8 @@ internal sealed partial class GamesWorkspacePage
         _bindings.Set("Games.EngineTwoD", _activeView == "2d" && _authoringVisible);
         var hud = _activeView == "ui";
         _bindings.Set("Games.Hud", hud);
+        _bindings.Set("Games.ReturnToScene", hud && SceneViewFromDefinition() != "ui");
+        _bindings.Set("Games.TopProjection", _activeView == "3d" && _topProjection);
         _bindings.Set("Games.WorldTransformTools", !hud);
         _bindings.Set("Games.SelectToolTip", hud ? "Select a UI element" : "Select (Q)");
         _bindings.Set("Games.MoveToolTip", hud ? "Move the selected UI element" : "Move (W)");
@@ -2055,8 +2069,8 @@ internal sealed partial class GamesWorkspacePage
         var ready = _initialized && !_busy && !_loadingProject && !_retiring;
         foreach (var action in AuthoringActions.Where(x => x is not ("apply-transform" or "apply-hud" or "apply-property" or "apply-viewport" or "entity-source" or "add-component" or "assign-asset" or "attach-script" or "projection-perspective" or "projection-orthographic")))
             Enabled(action, ready && (action != "save-scene" || IsSceneSource && HasDirtySource && !IsPreview));
-        Enabled("projection-perspective", ready && EffectiveSceneView == GamesSceneViewKind.Perspective3D && _sceneViewport.Orthographic);
-        Enabled("projection-orthographic", ready && EffectiveSceneView == GamesSceneViewKind.Perspective3D && !_sceneViewport.Orthographic);
+        Enabled("projection-perspective", ready && _activeView == "3d" && (_topProjection || _sceneViewport.Orthographic));
+        Enabled("projection-orthographic", ready && _activeView == "3d" && (_topProjection || !_sceneViewport.Orthographic));
         PresentScenePicker();
         var assets = _project?.Files.Where(x => x.Kind is GodotFileKind.Asset or GodotFileKind.Resource or GodotFileKind.Script
             && (_contentsBrowser?.ShowGenerated == true || !IsGeneratedContentsFile(x))).Select(x => new FileChoice(x)).ToArray() ?? [];

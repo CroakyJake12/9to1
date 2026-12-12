@@ -823,11 +823,7 @@ internal sealed partial class GamesWorkspacePage
                 DemandSaved();
                 var project = Project();
                 var relative = UniqueContentsPath("new_prefab", ".tscn", underscore: true);
-                await EnsureProjectDirectoryAsync(project.Root, Path.GetDirectoryName(relative), token);
-                var text = PrefabTemplateText(Path.GetFileNameWithoutExtension(relative));
-                await FileOperations().CreateSourceAsync(project.Root, relative, text, token);
-                await RefreshFilesAsync(token);
-                await OpenSourceAsync(relative, token);
+                await CreatePrefabAsync(project, relative, token);
                 Label("status", "Created prefab " + relative + " in " + project.Name
                     + ". Drag it into a scene to place a copy of its entities.");
                 break;
@@ -866,14 +862,9 @@ internal sealed partial class GamesWorkspacePage
                 DemandSaved();
                 var project = Project();
                 var relative = NewPrefabPath(NewPath());
-                await EnsureProjectDirectoryAsync(project.Root, Path.GetDirectoryName(relative), token);
-                var text = PrefabTemplateText(Path.GetFileNameWithoutExtension(relative));
-                await FileOperations().CreateSourceAsync(project.Root, relative, text, token);
-                await RefreshFilesAsync(token);
-                await OpenSourceAsync(relative, token);
+                await CreatePrefabAsync(project, relative, token);
                 Input("new-path").Text = "";
-                ContentsNotice("Created prefab " + relative + ". Drag it into a scene to place a copy of its entities.");
-                FocusContentsPath();
+                CloseContentsCreate();
                 Label("status", "Created prefab " + relative + " in " + project.Name
                     + ". Open it to edit its entities; placing it copies them into the scene.");
                 break;
@@ -1011,6 +1002,19 @@ internal sealed partial class GamesWorkspacePage
         if (GodotGameplayScript.IsDefinition(path))
             throw new InvalidDataException(GodotGameplayScript.UnsupportedLanguage + " Name a .cs file for a new gameplay script.");
         throw new InvalidDataException("New script creates C# .cs source. Enter a script name, or use New scene or New material for another file type.");
+    }
+
+    private async Task CreatePrefabAsync(GodotProjectSnapshot project, string relative, CancellationToken token)
+    {
+        await EnsureProjectDirectoryAsync(project.Root, Path.GetDirectoryName(relative), token);
+        var text = PrefabTemplateText(Path.GetFileNameWithoutExtension(relative));
+        await FileOperations().CreateSourceAsync(project.Root, relative, text, token);
+        _signalListingChange?.Invoke(project.Root);
+        await RefreshFilesAsync(token);
+        // Creation selects an asset. Opening its source here would replace the
+        // current scene and take the document tab's exclusive recovery lease.
+        RememberSceneLevel(_project, relative, text);
+        SetContentsSelection(relative);
     }
 
     /// <summary>A bare prefab name goes to the prefabs folder; an explicit

@@ -425,6 +425,99 @@ public sealed class GamesWorkspaceTests
         finally { Directory.Delete(root, true); }
     }
 
+    [AvaloniaFact]
+    public async Task Prefab_creation_leaves_the_document_lease_for_the_scene_tab()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("9to1-games-prefab-tab-").FullName;
+        var project = Directory.CreateDirectory(Path.Combine(root, "project")).FullName;
+        var paths = new Paths(Path.Combine(root, "prefs"));
+        try
+        {
+            File.WriteAllText(Path.Combine(project, "project.godot"), "config_version=5\n");
+            string? opened = null;
+            using var manager = new GamesWorkspacePage(paths, "test", _ => Task.CompletedTask, token,
+                navigate: (address, _) => { opened = address; return true; });
+            using var mount = new MountedPage(manager);
+            await manager.InitializeAsync(token);
+            await manager.OpenProjectAsync(project, token);
+            await manager.ActAsync("contents-add");
+            mount.UpdateLayout();
+            manager.GetVisualDescendants().OfType<TextBox>().Single(c => c.Name == "games-new-path").Text = "Spinner";
+            await manager.ActAsync("new-prefab");
+            mount.UpdateLayout();
+
+            const string relative = "prefabs/Spinner.tscn";
+            var address = GamesLevelDocumentRoute.For(project, relative);
+            var prefab = File.ReadAllText(Path.Combine(project, relative));
+            Assert.True(GodotLevelStyle.IsPrefab(GodotSceneDocument.Parse(project, relative, prefab)));
+            await manager.ActAsync("open-file");
+            Assert.Equal(address.Value, opened);
+
+            using var editor = new GamesWorkspacePage(paths, "test", _ => Task.CompletedTask, token,
+                levelDocument: GamesLevelDocumentRoute.Parse(address));
+            using var editorMount = new MountedPage(editor);
+            await editor.InitializeAsync(token);
+            await editor.ActAsync("source-pane");
+            editorMount.UpdateLayout();
+            Assert.Equal(prefab, editor.GetVisualDescendants().OfType<TextBox>().Single(c => c.Name == "games-source").Text);
+            Assert.False(editor.HasDirtySource);
+            Assert.False(manager.HasDirtySource);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [AvaloniaFact]
+    public async Task Scene_document_uses_its_own_dimension_after_another_scene()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("9to1-games-dimension-").FullName;
+        var project = Directory.CreateDirectory(Path.Combine(root, "project")).FullName;
+        var paths = new Paths(Path.Combine(root, "prefs"));
+        try
+        {
+            File.WriteAllText(Path.Combine(project, "project.godot"), "config_version=5\n");
+            File.WriteAllText(Path.Combine(project, "world.tscn"), "[gd_scene format=3]\n\n[node name=\"World\" type=\"Node3D\"]\n");
+            File.WriteAllText(Path.Combine(project, "map.tscn"), "[gd_scene format=3]\n\n[node name=\"Map\" type=\"Node2D\"]\n");
+            using var manager = new GamesWorkspacePage(paths, "test", _ => Task.CompletedTask, token);
+            using var mount = new MountedPage(manager);
+            await manager.InitializeAsync(token);
+            await manager.OpenProjectAsync(project, token);
+
+            async Task CheckView(string relative, GamesSceneViewKind expected)
+            {
+                var route = GamesLevelDocumentRoute.Parse(GamesLevelDocumentRoute.For(project, relative));
+                using var editor = new GamesWorkspacePage(paths, "test", _ => Task.CompletedTask, token, levelDocument: route);
+                using var editorMount = new MountedPage(editor);
+                await editor.InitializeAsync(token);
+                editorMount.UpdateLayout();
+                Assert.Equal(expected, editor.GetVisualDescendants().OfType<GamesSceneViewport>().Single().ViewKind);
+                var buttons = editor.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible);
+                Assert.DoesNotContain(buttons, button => button.Name == "games-3d");
+                if (expected == GamesSceneViewKind.Top2D)
+                {
+                    Assert.DoesNotContain(buttons, button => button.Name is "games-2d" or "games-projection-perspective"
+                        or "games-projection-orthographic");
+                    return;
+                }
+                // The original top camera stays available in 3D without switching dimensions.
+                var top = Assert.Single(buttons, button => button.Name == "games-2d");
+                Assert.Equal("Top projection", AutomationProperties.GetName(top));
+                await editor.ActAsync("2d");
+                editorMount.UpdateLayout();
+                Assert.Contains(buttons, button => button.Name == "games-projection-perspective" && button.IsEffectivelyEnabled);
+                await editor.ActAsync("projection-perspective");
+                editorMount.UpdateLayout();
+                Assert.Equal(expected, editor.GetVisualDescendants().OfType<GamesSceneViewport>().Single().ViewKind);
+            }
+
+            await CheckView("world.tscn", GamesSceneViewKind.Perspective3D);
+            await CheckView("map.tscn", GamesSceneViewKind.Top2D);
+            await CheckView("world.tscn", GamesSceneViewKind.Perspective3D);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
     public static bool IsQualifiedHudFixturePlatform => OperatingSystem.IsLinux()
         && System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.X64;
 
