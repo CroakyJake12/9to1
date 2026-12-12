@@ -18,6 +18,12 @@ public static class CardRecoveryQueries
     public static CardRecoveryPage GetPage(CardSet set, int offset, int limit,
         long? expectedSetRevision = null)
     {
+        return GetPage(set, offset, limit, null, expectedSetRevision);
+    }
+
+    public static CardRecoveryPage GetPage(CardSet set, int offset, int limit,
+        string? searchQuery, long? expectedSetRevision = null)
+    {
         CardSetOperations.Validate(set);
         if (offset < 0 || limit is < 1 or > 100)
             throw new CardOperationException(CardFailureCode.InvalidPage,
@@ -26,6 +32,9 @@ public static class CardRecoveryQueries
             throw new CardOperationException(CardFailureCode.RevisionConflict,
                 "Recovery membership changed. Refresh against the latest saved set.");
 
+        bool hasSearch = !string.IsNullOrWhiteSpace(searchQuery);
+        string? trimmedQuery = hasSearch ? searchQuery!.Trim() : null;
+
         // Only examine the requested range and a single look-ahead entry.
         var window = new List<CardRecoveryItem>(limit + 1);
         int deletedSeen = 0;
@@ -33,6 +42,14 @@ public static class CardRecoveryQueries
         {
             CardEntry card = set.Cards[i];
             if (!card.IsDeleted) continue;
+
+            if (hasSearch)
+            {
+                bool matches = card.Front.SearchText.Contains(trimmedQuery!, StringComparison.OrdinalIgnoreCase)
+                    || card.Back.SearchText.Contains(trimmedQuery!, StringComparison.OrdinalIgnoreCase);
+                if (!matches) continue;
+            }
+
             if (deletedSeen++ < offset) continue;
             window.Add(new CardRecoveryItem(card.CardId, card.Revision, i,
                 card.Front.SearchText, card.Back.SearchText));

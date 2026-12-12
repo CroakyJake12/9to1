@@ -99,4 +99,80 @@ public sealed class CardRecoveryQueriesTests
             CardRecoveryQueries.GetPage(newer, 0, 1, page.SetRevision));
         Assert.Equal(CardFailureCode.RevisionConflict, error.Code);
     }
+
+    [Fact]
+    public void SearchQueryFiltersCaseInsensitivelyOnFrontAndBack()
+    {
+        CardSet set = WithDeletedCards(7);
+        // WithDeletedCards deletes even-indexed cards (0, 2, 4, 6)
+        // Front.SearchText = "Question 0", "Question 2", "Question 4", "Question 6"
+        // Back.SearchText = "Answer 0", "Answer 2", "Answer 4", "Answer 6"
+        // Search for "question 2" (lowercase) should match "Question 2" on front
+        CardRecoveryPage page = CardRecoveryQueries.GetPage(set, 0, 10, "question 2");
+        Assert.Single(page.Items);
+        Assert.Equal(2, page.Items[0].OriginalMembershipPosition);
+        Assert.Equal("Question 2", page.Items[0].FrontPreview);
+
+        // Search for "ANSWER 4" (uppercase) should match "Answer 4" on back
+        page = CardRecoveryQueries.GetPage(set, 0, 10, "ANSWER 4");
+        Assert.Single(page.Items);
+        Assert.Equal(4, page.Items[0].OriginalMembershipPosition);
+        Assert.Equal("Answer 4", page.Items[0].BackPreview);
+    }
+
+    [Fact]
+    public void SearchQueryPreservesOriginalMembershipPosition()
+    {
+        CardSet set = WithDeletedCards(7);
+        // Search for "question" should match all deleted cards (0, 2, 4, 6)
+        CardRecoveryPage page = CardRecoveryQueries.GetPage(set, 0, 10, "question");
+        Assert.Equal(4, page.Items.Count);
+        Assert.Equal(new[] { 0, 2, 4, 6 }, page.Items.Select(item => item.OriginalMembershipPosition));
+    }
+
+    [Fact]
+    public void SearchQueryBoundedPaginationWithHasMore()
+    {
+        CardSet set = WithDeletedCards(7);
+        // Search for "question" matches 4 cards (0, 2, 4, 6)
+        // Request limit=2, should get first 2 with HasMore=true
+        CardRecoveryPage page = CardRecoveryQueries.GetPage(set, 0, 2, "question");
+        Assert.Equal(2, page.Items.Count);
+        Assert.True(page.HasMore);
+        Assert.Equal(new[] { 0, 2 }, page.Items.Select(item => item.OriginalMembershipPosition));
+
+        // Request next page
+        page = CardRecoveryQueries.GetPage(set, 2, 2, "question");
+        Assert.Equal(2, page.Items.Count);
+        Assert.False(page.HasMore);
+        Assert.Equal(new[] { 4, 6 }, page.Items.Select(item => item.OriginalMembershipPosition));
+    }
+
+    [Fact]
+    public void NullOrWhitespaceSearchQueryReturnsAllDeletedTombstones()
+    {
+        CardSet set = WithDeletedCards(7);
+        // Null searchQuery should return all deleted cards
+        CardRecoveryPage nullPage = CardRecoveryQueries.GetPage(set, 0, 10, null);
+        Assert.Equal(4, nullPage.Items.Count);
+
+        // Whitespace searchQuery should also return all deleted cards
+        CardRecoveryPage whitespacePage = CardRecoveryQueries.GetPage(set, 0, 10, "   ");
+        Assert.Equal(4, whitespacePage.Items.Count);
+
+        // Should match the original overload behavior
+        CardRecoveryPage originalPage = CardRecoveryQueries.GetPage(set, 0, 10);
+        Assert.Equal(originalPage.Items.Select(i => i.CardId), nullPage.Items.Select(i => i.CardId));
+    }
+
+    [Fact]
+    public void SearchQueryRevisionConflictThrows()
+    {
+        CardSet set = WithDeletedCards(3);
+        CardSet newer = CardSetOperations.RenameSet(set, "Changed",
+            set.Revision, CardInteractionMode.Edit);
+        CardOperationException error = Assert.Throws<CardOperationException>(() =>
+            CardRecoveryQueries.GetPage(newer, 0, 10, "question", set.Revision));
+        Assert.Equal(CardFailureCode.RevisionConflict, error.Code);
+    }
 }

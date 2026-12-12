@@ -131,6 +131,44 @@ public sealed class CardReviewQueriesTests
     }
 
     [Fact]
+    public void UndefinedRatingThrowsInvalidState()
+    {
+        CardSet set = ThreeCards();
+        Guid cardId = set.Cards[0].CardId;
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        // Cast an out-of-range integer to CardReviewRating to simulate undefined value.
+        CardReviewRating undefinedRating = (CardReviewRating)999;
+        CardReviewRecord[] rows =
+        [
+            new("alice", cardId, set.SetId, null, undefinedRating, "CardsReview", now),
+        ];
+
+        CardOperationException error = Assert.Throws<CardOperationException>(() =>
+            CardReviewQueries.GetPage(set, rows, "alice",
+                CardReviewQueueMode.All, 0, 10));
+        Assert.Equal(CardFailureCode.InvalidState, error.Code);
+    }
+
+    [Fact]
+    public void EqualTimestampsLastRecordInSequenceOrderWins()
+    {
+        CardSet set = ThreeCards();
+        Guid cardId = set.Cards[0].CardId;
+        DateTimeOffset sameTime = DateTimeOffset.Parse("2026-10-08T14:00:00+00:00");
+        CardReviewRecord[] rows =
+        [
+            new("alice", cardId, set.SetId, null, CardReviewRating.Red, "CardsReview", sameTime),
+            new("alice", cardId, set.SetId, null, CardReviewRating.Amber, "CardsReview", sameTime),
+            new("alice", cardId, set.SetId, null, CardReviewRating.Green, "CardsReview", sameTime),
+        ];
+
+        CardReviewPage page = CardReviewQueries.GetPage(set, rows, "alice",
+            CardReviewQueueMode.All, 0, 10);
+        // The last record in sequence order (Green) should win.
+        Assert.Equal(CardReviewRating.Green, page.Cards[0].Rating);
+    }
+
+    [Fact]
     public void CardPagingRefusesMixingTwoDifferentSetRevisions()
     {
         CardSet old = ThreeCards();
