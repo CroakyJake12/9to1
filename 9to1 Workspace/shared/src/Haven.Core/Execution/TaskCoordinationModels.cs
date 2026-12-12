@@ -181,9 +181,34 @@ public sealed record TaskExecutionSnapshot(
     public IReadOnlyList<TaskRunDelegationIntent> Delegations { get; init; } = [];
     public TaskRunParentDelegation? ParentDelegation { get; init; }
     public TaskRunParentQueuedFollowUp? ParentQueuedFollowUp { get; init; }
+    /// <summary>Verified completion evidence for a Goal task. A turn ending or slice boundary never supplies this.</summary>
+    public string? GoalCompletionEvidence { get; init; }
+    /// <summary>Independent blocker review for a Goal task. The working agent cannot approve its own incomplete stop.</summary>
+    public GoalBlockerReview? GoalBlockerReview { get; init; }
     /// <summary>Direct user Stop fence for the pending/active follow-up chain.</summary>
     public DateTimeOffset? QueueStopRequestedAt { get; init; }
 }
+
+/// <summary>Independent blocker review result for a Goal task.</summary>
+public enum GoalBlockerReviewFinding
+{
+    Ambiguity = 0,
+    RecoverableError = 1,
+    FailedFirstApproach = 2,
+    GenuineBlocker = 3
+}
+
+/// <summary>Saved review evidence. The working agent cannot approve its own incomplete stop.</summary>
+public sealed record GoalBlockerReview(
+    Guid ReviewId,
+    string WorkingAgent,
+    string ReviewerAgent,
+    string Blocker,
+    string AttemptedApproaches,
+    GoalBlockerReviewFinding Finding,
+    string? ReviewerEvidence,
+    DateTimeOffset RequestedAt,
+    DateTimeOffset? CompletedAt);
 
 public sealed record FollowUpDecision(
     TaskFollowUpMode Mode,
