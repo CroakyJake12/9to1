@@ -40,11 +40,11 @@ public static class CuiThemeCatalog
     [
         new(
             CuiTheme.Glow, "Glow",
-            "Tidal gradients and soft glow accents.",
+            "One continuous ambient field of accent-derived illumination.",
             1.0, 1.0, 1.0, 1.0, 1.0, 1.0),
         new(
             CuiTheme.Bubble, "Bubble",
-            "Soft glassy surfaces, atmospheric tint and gentle bloom.",
+            "Softly raised matte panels; quiet creamy light material.",
             1.4, 1.25, 1.0, 1.15, 1.35, 0.8, 1.08, 1.02, 1.08, 1.3),
         new(
             CuiTheme.Retro, "Retro",
@@ -64,20 +64,20 @@ public static class CuiThemeCatalog
             1.2, 0.95, 1.2, 0.8, 0.55, 0.65, 1.0, 1.0, 0.9, 0.8),
         new(CuiTheme.FrostedGlass, "Frosted Glass", "Translucent frosted surfaces and soft light.",
             2.2, 1.75, 1.4, 1, .65, .6),
-        new(CuiTheme.Metallic, "Metallic", "Brushed tonal surfaces and precise metallic highlights.",
+        new(CuiTheme.Metallic, "Metallic", "Cool satin titanium and gunmetal with restrained warm oxidation detail.",
             .6, .75, .8, .75, .75, 1.1),
-        new(CuiTheme.Western, "Western", "Warm parchment tones and crafted borders.",
+        new(CuiTheme.Western, "Western", "Saddle-leather surfaces with copper and aged-brass detail.",
             .45, .65, .6, .9, .65, 1.15)
     ];
 
-    // Atlas v6 keeps these persisted identities loadable, but does not offer
-    // unfinished material directions as new selections in the theme gallery.
+    // Specification V8 s2.C.a.ii.1: the picker shows all nine built-ins in this
+    // order. (The stale V6 rule that hid Metallic and Western is superseded.)
     public static IReadOnlyList<CuiThemeExpression> Visible { get; } =
-        All.Where(theme => theme.Theme is not (CuiTheme.Metallic or CuiTheme.Western))
-            .OrderBy(theme => theme.Theme switch
+        All.OrderBy(theme => theme.Theme switch
             {
                 CuiTheme.Professional => 0, CuiTheme.Glow => 1, CuiTheme.Playful => 2,
-                CuiTheme.FrostedGlass => 3, CuiTheme.Bubble => 4, CuiTheme.Retro => 5, _ => 6
+                CuiTheme.FrostedGlass => 3, CuiTheme.Bubble => 4, CuiTheme.Metallic => 5,
+                CuiTheme.Retro => 6, CuiTheme.Western => 7, _ => 8
             }).ToArray();
 
     /// <summary>

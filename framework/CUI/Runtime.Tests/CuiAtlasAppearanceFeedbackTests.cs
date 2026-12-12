@@ -33,9 +33,10 @@ public sealed class CuiAtlasAppearanceFeedbackTests
     }
 
     [Fact]
-    public void Atlas_gallery_has_seven_choices_without_retiring_saved_materials()
+    public void Atlas_gallery_has_nine_choices_without_retiring_saved_materials()
     {
-        Assert.Equal(new[] { "Professional", "Glow", "Playful", "Frosted Glass", "Bubble", "Retro", "Comic" },
+        // Specification V8 s2.C.a.ii.1 lists all nine built-ins in this order.
+        Assert.Equal(new[] { "Professional", "Glow", "Playful", "Frosted Glass", "Bubble", "Metallic", "Retro", "Western", "Comic" },
             CuiThemeCatalog.Visible.Select(theme => theme.DisplayName));
         Assert.Equal(CuiTheme.Metallic, CuiThemeCatalog.Parse("Metallic"));
         Assert.Equal(CuiTheme.Western, CuiThemeCatalog.Parse("Western"));

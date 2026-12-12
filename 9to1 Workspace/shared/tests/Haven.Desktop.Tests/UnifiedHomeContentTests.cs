@@ -483,7 +483,7 @@ public sealed partial class UnifiedHomeContentTests
             Assert.False(SettingsCategorySelected(appearance));
             var cards = fragment.GetVisualDescendants().OfType<Button>()
                 .Where(button => button.Name == "home-theme-option").ToArray();
-            Assert.Equal(new[] { "Professional", "Glow", "Playful", "Frosted Glass", "Bubble", "Retro", "Comic" },
+            Assert.Equal(new[] { "Professional", "Glow", "Playful", "Frosted Glass", "Bubble", "Metallic", "Retro", "Western", "Comic" },
                 cards.Select(AutomationProperties.GetName));
             var themeGrid = SettingsControl<CuiContainerControl>(fragment, "home-theme-grid");
             var columns = Math.Max(1, (int)Math.Floor((themeGrid.Bounds.Width + 16) / 236));
