@@ -30,7 +30,9 @@ public sealed class WriteRibbonLayoutTests
 
             Assert.Equal(new HavenElement[] { scene.Header, scene.Ribbon }, scene.Chrome.Children);
             Assert.Equal(new HavenElement[] { scene.Chrome, scene.Scroller, scene.StatusBar }, scene.Root.Children);
-            var names = scene.RibbonContent.DescendantsAndSelf().OfType<HavenButton>().Select(button => button.Name).ToList();
+            // Style and Link are Select/Input controls, not buttons: match by
+            // element name across the ribbon subtree.
+            var names = scene.RibbonContent.DescendantsAndSelf().Select(element => element.Name).ToList();
             Assert.Contains("Write.Toolbar.Insert", names);
             Assert.Contains("Write.Home.Style", names);
             Assert.Contains("Write.Home.Bold", names);
