@@ -58,6 +58,7 @@
     <Compile Include="AssemblyInfo.cs;TestAppBuilder.cs;AuthoredCuiControls.cs" />
     <Compile Include="MailDraftRecoveryPolicyTests.cs;MailComposeSendCustodyTests.cs;FileMailDraftStoreTests.cs" />
     <Compile Include="OriginalNativeDevelopmentCompositionTests.cs;SpaceLayoutEditorAdapterTests.cs" />
+    <Compile Include="DulcheProviderSettingsTests.cs" />
     <Compile Include="SpaceTasksDashboardOriginalWorkTests.cs;SpaceTasksDashboardCuiTests.cs" />
     <Compile Include="SpacesAtlasHostRoutingTests.cs" />
     <Compile Include="SpaceGraphContextPickerTests.cs;SpaceGraphTextNormalizationTests.cs;BoardsSectionIconSuggestionServiceTests.cs" />
