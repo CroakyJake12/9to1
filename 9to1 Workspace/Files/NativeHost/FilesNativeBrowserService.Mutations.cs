@@ -141,6 +141,7 @@ public sealed partial class FilesNativeBrowserService
             "AddOrganisationSection" => $"Add section: {Name}",
             "MoveOrganisationItem" => $"Move to section: {Name}",
             "AddSmartRule" => $"Add rule ‘{Name}’",
+            "SetSmartMode" => $"Set rules mode: {Name}",
             "PinSmartItem" => $"Pin item: {Name}",
             "UnpinSmartItem" => $"Unpin item: {Name}",
             "Delete" => $"Move to Trash: {Name}. Contents remain recoverable.",
@@ -182,7 +183,7 @@ public sealed partial class FilesNativeBrowserService
         await start.ConfigureAwait(false);
         ArgumentNullException.ThrowIfNull(lifetime);
         var broker = _mutationBroker ?? throw new NotSupportedException("Home-reviewed Files editing is not configured.");
-        if (operation is not ("CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" or "Delete" or "Restore" or "Copy" or "Purge" or "AddOrganisationSection" or "MoveOrganisationItem" or "AddSmartRule" or "PinSmartItem" or "UnpinSmartItem") || string.IsNullOrWhiteSpace(name)
+        if (operation is not ("CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" or "Delete" or "Restore" or "Copy" or "Purge" or "AddOrganisationSection" or "MoveOrganisationItem" or "AddSmartRule" or "SetSmartMode" or "PinSmartItem" or "UnpinSmartItem") || string.IsNullOrWhiteSpace(name)
             || operation is "CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" && (name.Length > 255 || name is "." or ".."
                 || name.Any(character => char.IsControl(character) || "/\\<>:\"|?*".Contains(character)))
             || string.IsNullOrWhiteSpace(sessionId) || sessionId.Length > 256)
@@ -195,7 +196,10 @@ public sealed partial class FilesNativeBrowserService
         // refused rather than silently corrupting neighbouring settings.
         if (operation == "AddSmartRule" && (name.Trim().Length is 0 or > 100
                 || name.Any(character => char.IsControl(character) || ",;=".Contains(character))))
-            throw new ArgumentException("Choose a single bounded rule term without ',', ';' or '='.");
+            throw new ArgumentException("Choose a single bounded rule term without separators.");
+        if (operation == "SetSmartMode" && !name.Equals("All", StringComparison.OrdinalIgnoreCase)
+                && !name.Equals("Any", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Choose the All or Any rules mode.");
         if (!lifetime() || !_originalPages.TryGetValue(page, out var original) || original.Actor != actor)
             throw new UnauthorizedAccessException("Retain the SAME original displayed Files page and actor.");
         if (page.IsTrash != (operation is "Restore" or "Purge"))
@@ -204,7 +208,23 @@ public sealed partial class FilesNativeBrowserService
         var workspace = original.Workspace;
         HostedItemMetadata scopeItem;
         var parents = new List<FilesItemRevisionPrecondition>();
-        if (operation == "AddSmartRule")
+        if (operation == "SetSmartMode")
+        {
+            // Metadata-only reviewed mutation (Spec s6.B.a.iv.4): the Smart
+            // organisation folder is the scope and its current revision the
+            // precondition; switching to the already-current mode is refused.
+            if (row is not null || page.ParentID is not { } modeParentId || page.Organisation is not { } modeOrganisation
+                || modeOrganisation.Type != FilesOrganisation.SmartType
+                || modeOrganisation.FolderId != modeParentId.ToString("D"))
+                throw new InvalidOperationException("Open a Smart organisation folder before switching its rules mode.");
+            if (SmartModeOf(modeOrganisation).Equals(name, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"This Smart organisation already uses the {SmartModeOf(modeOrganisation)} rules mode.");
+            var modeParent = await workspace.Provider.GetForOriginalStoreAsync(page.StoreID, new(modeParentId), token).ConfigureAwait(false);
+            scopeItem = modeParent.IsSuccess && modeParent.Value is { Kind: HostedItemKind.Folder, CurrentRevisionId: not null }
+                ? modeParent.Value : throw new InvalidOperationException("The original Smart organisation folder is unavailable.");
+            parents.Add(new(scopeItem.Id, scopeItem.CurrentRevisionId));
+        }
+        else if (operation == "AddSmartRule")
         {
             // Metadata-only reviewed mutation (Spec s6.B.a.iv.4): the Smart
             // organisation folder is the scope and its current revision the
@@ -352,6 +372,7 @@ public sealed partial class FilesNativeBrowserService
             "AddOrganisationSection" => $"Add section ‘{name}’ to organisation ‘{scopeItem.Name}’.",
             "MoveOrganisationItem" => $"Move ‘{scopeItem.Name}’ to section ‘{name}’.",
             "AddSmartRule" => $"Add rule ‘{name.Trim()}’ to Smart organisation ‘{scopeItem.Name}’. Results matching the rules will explain why they match.",
+            "SetSmartMode" => $"Switch Smart organisation ‘{scopeItem.Name}’ rules mode to {SmartModeOfName(name)}. Every result will then explain its match under {SmartModeOfName(name)}.",
             "PinSmartItem" => $"Pin ‘{scopeItem.Name}’ in Smart organisation ‘{page.FolderTitle}’. A pinned item stays listed even when it does not match the rules, labelled as pinned.",
             "UnpinSmartItem" => $"Unpin ‘{scopeItem.Name}’ in Smart organisation ‘{page.FolderTitle}’. A dynamic match returns while the rules still match.",
             "Delete" => $"Move ‘{scopeItem.Name}’ to Trash. Its contents are retained for recovery; no files are permanently removed.",
@@ -425,6 +446,8 @@ public sealed partial class FilesNativeBrowserService
                 ? MoveOrganisationItemAsync(original, token)
                 : original.OriginalOperation.Operation == "AddSmartRule"
                 ? AddSmartRuleAsync(original, token)
+                : original.OriginalOperation.Operation == "SetSmartMode"
+                ? SetSmartModeAsync(original, token)
                 : original.OriginalOperation.Operation is "PinSmartItem" or "UnpinSmartItem"
                 ? SetSmartPinAsync(original, original.OriginalOperation.Operation == "PinSmartItem", token)
                 : original.Workspace.Provider.CommitNativeBrowserStructureAsync(original.OriginalOperation,
@@ -548,6 +571,13 @@ public sealed partial class FilesNativeBrowserService
             original.OriginalOperation with { State = FilesOperationState.Committed });
     }
 
+    /// <summary>Canonical Smart rules mode ("All" unless the saved mode is Any).</summary>
+    public static string SmartModeOf(FilesOrganisation organisation) =>
+        organisation.Setting("mode").Equals("Any", StringComparison.OrdinalIgnoreCase) ? "Any" : "All";
+
+    private static string SmartModeOfName(string name) =>
+        name.Equals("Any", StringComparison.OrdinalIgnoreCase) ? "Any" : "All";
+
     /// <summary>Comma-separated Smart rule terms saved in the organisation Settings.</summary>
     public static string[] SmartRuleTerms(FilesOrganisation organisation) =>
         organisation.Setting("query").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -591,6 +621,30 @@ public sealed partial class FilesNativeBrowserService
         {
             Settings = WithOrganisationSetting(organisation, "query",
                 string.Join(",", SmartRuleTerms(organisation).Append(term)))
+        };
+        await store.UpdateAsync(updated, token).ConfigureAwait(false);
+        return FilesResult<FilesOperation>.Success(
+            original.OriginalOperation with { State = FilesOperationState.Committed });
+    }
+
+    /// <summary>Switches a Smart organisation's All/Any rules mode under the SAME
+    /// claimed fence (Spec s6.B.a.iv.4). Only the mode setting changes; the saved
+    /// query, sources and pins are preserved verbatim.</summary>
+    private async Task<FilesResult<FilesOperation>> SetSmartModeAsync(PreparedMutation original, CancellationToken token)
+    {
+        var folderId = original.OriginalOperation.ItemId.Value.ToString("D");
+        var store = OrganisationStoreFor(original.Workspace);
+        var organisation = (await store.ListAsync(token).ConfigureAwait(false))
+            .SingleOrDefault(candidate => candidate.FolderId == folderId)
+            ?? throw new InvalidOperationException("The Smart organisation no longer exists. Refresh this folder.");
+        if (organisation.Type != FilesOrganisation.SmartType)
+            throw new InvalidOperationException("This organisation is not a Smart organisation. Refresh this folder.");
+        var target = SmartModeOfName(original.Name);
+        if (SmartModeOf(organisation).Equals(target, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException($"This Smart organisation already uses the {target} rules mode. Refresh and try again.");
+        var updated = organisation with
+        {
+            Settings = WithOrganisationSetting(organisation, "mode", target)
         };
         await store.UpdateAsync(updated, token).ConfigureAwait(false);
         return FilesResult<FilesOperation>.Success(

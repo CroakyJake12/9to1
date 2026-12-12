@@ -371,7 +371,7 @@ public sealed partial class FilesNativeBrowserSurface
         // non-match is labelled as not matching rather than hidden.
         if (organisation.Type == FilesOrganisation.SmartType)
         {
-            var mode = organisation.Setting("mode").Equals("Any", StringComparison.OrdinalIgnoreCase) ? "Any" : "All";
+            var mode = FilesNativeBrowserService.SmartModeOf(organisation);
             var terms = FilesNativeBrowserService.SmartRuleTerms(organisation);
             var pins = FilesNativeBrowserService.SmartPinIds(organisation);
             _organisationHost.AddChild(new TextBlock { Text = $"Mode: {mode}", FontWeight = FontWeight.SemiBold });
@@ -854,6 +854,7 @@ public sealed partial class FilesNativeBrowserSurface
             "CanMoveOrganisationItem" => IsActionAvailable("9to1.Files.MoveOrganisationItem") == true,
             "ShowSmartControls" => OrganisationSpecialisedVisible && _page?.Organisation?.Type == FilesOrganisation.SmartType,
             "CanAddSmartRule" => IsActionAvailable("9to1.Files.AddSmartRule") == true,
+            "CanSetSmartMode" => IsActionAvailable("9to1.Files.SetSmartMode") == true,
             "CanPinSmartItem" => IsActionAvailable("9to1.Files.PinSmartItem") == true,
             "CanUnpinSmartItem" => IsActionAvailable("9to1.Files.UnpinSmartItem") == true,
             "ShowStashNavigator" => OrganisationSpecialisedVisible && _page?.Organisation?.Type == FilesOrganisation.StashType,
@@ -920,7 +921,7 @@ public sealed partial class FilesNativeBrowserSurface
             "DetailsColumn" or "DetailsRow" or "DetailsWidth" or "DetailsMaxHeight" or "DetailsPadding" or "DetailsGap" or
             "HasSelection" or "DetailsShown" or
             "ListView" or "GridView" or "CanChangeView" or "CanToggleDetails" or "DetailsToggleLabel" or "WideColumns" or "AvailabilityHeadingVisible" or
-            "ShowOrganisationTabs" or "OrganisationTabLabel" or "OrganisationSpecialisedSelected" or "OrganisationContentsSelected" or "CanSwitchOrganisationTab" or "ContentsVisible" or "ListHeaderVisible" or "OrganisationSpecialisedVisible" or "ShowAddStage" or "CanAddOrganisationStage" or "ShowMoveStage" or "CanMoveOrganisationItem" or "ShowSmartControls" or "CanAddSmartRule" or "CanPinSmartItem" or "CanUnpinSmartItem" or "ShowStashNavigator" or "CanStashPrevious" or "CanStashNext" or "ShowSheetControls" or "CanSheetZoomIn" or "CanSheetZoomOut" or
+            "ShowOrganisationTabs" or "OrganisationTabLabel" or "OrganisationSpecialisedSelected" or "OrganisationContentsSelected" or "CanSwitchOrganisationTab" or "ContentsVisible" or "ListHeaderVisible" or "OrganisationSpecialisedVisible" or "ShowAddStage" or "CanAddOrganisationStage" or "ShowMoveStage" or "CanMoveOrganisationItem" or "ShowSmartControls" or "CanAddSmartRule" or "CanSetSmartMode" or "CanPinSmartItem" or "CanUnpinSmartItem" or "ShowStashNavigator" or "CanStashPrevious" or "CanStashNext" or "ShowSheetControls" or "CanSheetZoomIn" or "CanSheetZoomOut" or
             "ItemColumns" or "ItemCountLabel" or "EmptyFolder" or "EmptyTitle" or "EmptyMessage" or "UnavailableFolder" or
             "NameEditorVisible" or "CanShowNameEditor" or "CanCancelName" or "CanBeginRename" or "NameEditorHint" or "ReviewVisible" or
             "CreateAccessibleName" or "RenameAccessibleName" or "TrashAccessibleName" or "RestoreAccessibleName" or

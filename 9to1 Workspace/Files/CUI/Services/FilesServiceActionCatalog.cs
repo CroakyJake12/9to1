@@ -22,6 +22,7 @@ public static class FilesServiceActionCatalog
 		Mutate("AddOrganisationSection", "organisation folder ID, section name and expected revision", "organisation section appended", "organisation sections"),
 		Mutate("MoveOrganisationItem", "organisation folder ID, item ID, destination section name and expected revisions", "organisation entry moved to section", "organisation entries"),
 		Mutate("AddSmartRule", "smart organisation folder ID, rule term and expected revision", "smart query rule appended", "smart organisation rules"),
+		Mutate("SetSmartMode", "smart organisation folder ID, target mode and expected revision", "smart rules mode switched", "smart organisation mode"),
 		Mutate("PinSmartItem", "smart organisation folder ID, item ID and expected revisions", "item pinned in smart organisation", "smart organisation pins"),
 		Mutate("UnpinSmartItem", "smart organisation folder ID, item ID and expected revisions", "item unpinned in smart organisation", "smart organisation pins"),
 

@@ -1323,6 +1323,20 @@ public sealed partial class FilesNativeBrowserMutationTests
                 .Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
             Assert.Contains("Pinned · Matches: name contains 'alpha'", texts);
 
+            // Switch mode (reviewed mutation) back to All: the same saved
+            // rules now require every term, so neither single-term entry
+            // matches any more and the pinned entry is labelled accordingly.
+            await view.DispatchAsync("9to1.Files.SetSmartMode", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            texts = view.GetVisualDescendants().OfType<TextBlock>()
+                .Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
+            Assert.Contains("Mode: All", texts);
+            Assert.Contains("Rules (All): alpha, beta", texts);
+            Assert.Contains("Pinned · does not match the rules", texts);
+            Assert.Contains("Does not match the rules", texts);
+            Assert.DoesNotContain("Matches: name contains 'beta'", texts);
+
             await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
             Assert.Equal(3, list.Items.Cast<HostedItemMetadata>().Count());
         }
