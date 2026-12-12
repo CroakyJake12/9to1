@@ -45,7 +45,7 @@ public sealed class PresentPageTests
         var exporter = new FakePresentExporter();
         using var page = new PresentPage(new HavenEventBus(), repository, exporter);
         await page.InitializeAsync();
-        var window = new Window { Width = 1200, Height = 850, Content = page };
+        var window = new Window { Width = 1200, Height = 1200, Content = page };
         try
         {
             window.Show(); window.UpdateLayout();
@@ -136,7 +136,7 @@ public sealed class PresentPageTests
             Assert.NotNull(shape.VectorShape);
 
             var commands = new HavenSceneRenderer().Render(page.SceneRoot);
-            var geometry = commands.OfType<HavenGeometryCommand>().First(command =>
+            var geometry = commands.OfType<HavenGeometryCommand>().Last(command =>
                 command.Geometry.Path.Figures.SelectMany(figure => figure.Segments).Any(segment => segment is HavenCubicBezierSegment));
             var beforeX = shape.X;
             var shapeId = shape.Id;
