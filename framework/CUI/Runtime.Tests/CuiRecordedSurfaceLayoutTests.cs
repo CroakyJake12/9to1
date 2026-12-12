@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Xml.Linq;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Media;
 using Avalonia.Headless;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -101,7 +102,10 @@ public sealed class CuiRecordedSurfaceLayoutTests
                 Conversation("one", "First saved chat", "Updated 10:00"),
                 Conversation("two", "Second saved chat", "Updated 09:00")
             });
-            using var loader = new CuiControlLoader();
+            var registry = new CuiControlRegistry();
+            registry.RegisterImageSourceResolver((_, _) => new DrawingImage(new GeometryDrawing
+                { Geometry = new RectangleGeometry(new Rect(0, 0, 16, 16)), Brush = Brushes.White }));
+            using var loader = new CuiControlLoader(registry);
             loader.SetBindingContext(state);
             var loaded = loader.LoadMarkup(markup, "actual-spaces-history-branch.cui");
             Assert.DoesNotContain(loaded.Diagnostics, diagnostic => diagnostic.Severity == CuiDiagnosticSeverity.Error);
