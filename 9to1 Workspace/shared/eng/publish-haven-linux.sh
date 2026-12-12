@@ -124,6 +124,14 @@ if [[ "$rid" == "linux-x64" ]]; then
     fi
     bash "$toplevel/eng/development/operation-live-pilot.sh" stage-chromium "$publish_dir" "$chromium_runtime_manifest"
     chromium_manifest_sha_value="$(sha256sum <"$publish_dir/engines/chromium/runtime-manifest.json" | cut -d' ' -f1)"
+    if [[ "${HAVEN_REQUIRE_CHROMIUM:-}" == "1" && ! -f "$publish_dir/engines/chromium/chrome-linux64/chrome-sandbox" ]]; then
+      # The retained Chrome-for-Testing archive has no sandbox helper; on hosts
+      # restricting unprivileged user namespaces it aborts ("No usable
+      # sandbox!"). A release bundle must ship the vendor helper (root-owned
+      # 4755 via the root packager, as in the ARM pipeline) - never --no-sandbox.
+      printf 'Staged Chromium bundle declares no chrome-sandbox helper; HAVEN_REQUIRE_CHROMIUM=1 refuses a bundle that cannot start sandboxed on user-namespace-restricted hosts.\n' >&2
+      exit 65
+    fi
   elif [[ "${HAVEN_REQUIRE_CHROMIUM:-}" == "1" ]]; then
     printf 'HAVEN_REQUIRE_CHROMIUM=1 but HAVEN_CHROMIUM_RUNTIME_DIR is unset; refusing to package without the verified Chromium browser bundle.\n' >&2
     exit 65

@@ -171,15 +171,26 @@ def write_bundled_chromium(root: Path, tamper: bool = False) -> None:
         data = data + b"x"
         binary.write_bytes(data)
         os.chmod(binary, 0o755)
+    sandbox = engine / "chrome-linux64" / "chrome-sandbox"
+    write_fake_elf(sandbox, 62)
+    os.chmod(sandbox, 0o4755)
+    sandbox_data = sandbox.read_bytes()
+    entries = [{
+        "path": "chrome-linux64/chrome",
+        "bytes": len(data) if not tamper else len(data) - 1,
+        "sha256": hashlib.sha256(data if not tamper else data[:-1]).hexdigest(),
+    }]
+    if not tamper or True:
+        entries.append({
+            "path": "chrome-linux64/chrome-sandbox",
+            "bytes": len(sandbox_data),
+            "sha256": hashlib.sha256(sandbox_data).hexdigest(),
+        })
     manifest = {
         "schema": "9to1.chromium-explicit-runtime/v1",
         "platform": "linux-x64",
         "binary": "chrome-linux64/chrome",
-        "files": [{
-            "path": "chrome-linux64/chrome",
-            "bytes": len(data) if not tamper else len(data) - 1,
-            "sha256": hashlib.sha256(data if not tamper else data[:-1]).hexdigest(),
-        }],
+        "files": entries,
     }
     (engine / "runtime-manifest.json").write_text(json.dumps(manifest))
 
@@ -218,6 +229,23 @@ class BundledChromiumInventoryTests(unittest.TestCase):
             self.assertTrue(report["releaseAccepted"], report)
             by_name = {c["name"]: c for c in report["checks"]}
             self.assertEqual(by_name["engines/chromium"]["status"], "ok")
+
+    def test_x64_package_without_sandbox_helper_is_rejected(self) -> None:
+        import hashlib
+        import json
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_complete_x64_core(root)
+            write_bundled_chromium(root)
+            engine = root / "engines" / "chromium"
+            manifest = json.loads((engine / "runtime-manifest.json").read_text())
+            manifest["files"] = [f for f in manifest["files"] if not f["path"].endswith("chrome-sandbox")]
+            (engine / "runtime-manifest.json").write_text(json.dumps(manifest))
+            (engine / "chrome-linux64" / "chrome-sandbox").unlink()
+            report = inv.audit_package(root, "linux-x64")
+            self.assertFalse(report["releaseAccepted"])
+            by_name = {c["name"]: c for c in report["checks"]}
+            self.assertIn("chrome-sandbox", by_name["engines/chromium"]["remediation"])
 
     def test_x64_package_with_tampered_chromium_bundle_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

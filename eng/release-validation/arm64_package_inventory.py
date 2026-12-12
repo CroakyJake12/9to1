@@ -287,6 +287,16 @@ def _check_bundled_chromium(root: Path, target_rid: str) -> ArtifactCheck:
                 raise ValueError(f"payload sha256 mismatch: {rel}")
         if "chrome-linux64/chrome" not in declared:
             raise ValueError("manifest does not declare the browser binary")
+        # A bundle with no sandbox helper can only start where unprivileged user
+        # namespaces are permitted; on Ubuntu 24.04+ (apparmor_restrict_
+        # unprivileged_userns=1) it aborts with "No usable sandbox!". Ship the
+        # vendor chrome-sandbox (root-owned 4755 from the root packager, as in
+        # the ARM pipeline) instead of weakening the sandbox with --no-sandbox.
+        if "chrome-linux64/chrome-sandbox" not in declared:
+            raise ValueError(
+                "manifest does not declare chrome-sandbox; a helper-less bundle "
+                "cannot start sandboxed where unprivileged user namespaces are "
+                "restricted (Ubuntu 24.04+)")
         bin_root = engine_dir / "chrome-linux64"
         for candidate in bin_root.rglob("*"):
             if candidate.is_symlink():

@@ -102,6 +102,34 @@ not provide an installed or usable embedded engine.
 There is no maintained Gecko factory, real Gecko page-render evidence or Gecko
 build/update/rollback qualification in this checkout.
 
+Linux x64 Chromium packaging (2026-12-12): the canonical publisher
+(`9to1 Workspace/shared/eng/publish-haven-linux.sh`) can stage the verified
+pinned runtime at `engines/chromium/` beside the application, and
+`ChromiumRuntimeResolver` resolves it relative to the real application
+directory (explicit environment override first, then the packaged bundle,
+then the ARM stage, then installed candidates). A user-namespace-restricted
+host (Ubuntu 24.04+, `apparmor_restrict_unprivileged_userns=1`) additionally
+needs the vendor `chrome-sandbox` helper: the retained Chrome-for-Testing
+156 archive declares none and aborts with "No usable sandbox!" there, while a
+diagnostic `--no-sandbox` run renders correctly (diagnostic only; never
+shipped). Release qualification therefore requires a sandbox-helper bundle
+staged root-owned 4755 by the root packager, mirroring the ARM pipeline in
+`.github/scripts/native16-arm64/chromium-native/`; `HAVEN_REQUIRE_CHROMIUM=1`
+and the platform-package inventory gate fail explicitly until that bundle
+exists. Sandboxed native render on this host remains blocked on that
+privileged staging step.
+
+Gecko build investigation (2026-12-12): the pinned donor checkout restores
+cleanly at `5836a062726f715fda621338a17b51aff30d0a8c` (shallow submodule,
+`mach` present), but this host has neither `rustc` nor `clang`; `mach
+bootstrap` would install system packages (root apt) and download Mozilla
+toolchains, and a full Gecko build additionally needs guarded admission far
+beyond the shared-host memory floor while other lanes are active. The honest
+unsupported path remains in force: the Linux factory refuses Gecko explicitly
+with no silent Chromium/WebKit fallback, and Browse retains tab identity,
+bookmarks and settings. Gecko stays unsupported until a reviewed,
+resource-guarded pinned build produces a real in-app renderer.
+
 The standalone Windows executable has a CUI setup/recovery path. Its normal
 Browse startup requires authentic installed Home/root/profile readiness and
 services. Injected readiness in tests cannot supply that authority. The actual
