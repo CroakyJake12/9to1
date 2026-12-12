@@ -418,9 +418,7 @@ public sealed partial class FilesNativeBrowserSurface
         // rather than given an invented value.
         if (organisation.Type == FilesOrganisation.CatalogueType)
         {
-            var fields = organisation.Setting("fields")
-                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            if (fields.Length == 0) fields = ["Name", "Type", "Modified"];
+            var fieldDefinitions = FilesNativeBrowserService.CatalogueFieldDefinitions(organisation);
             _organisationHost.AddChild(new TextBlock { Text = $"Entries · {page.Items.Count}", FontWeight = FontWeight.SemiBold });
             if (page.Items.Count == 0)
             {
@@ -434,26 +432,24 @@ public sealed partial class FilesNativeBrowserSurface
             {
                 AddOrganisationItemButton(_organisationHost, item, page);
                 var segments = new List<string>();
-                foreach (var field in fields)
+                foreach (var field in fieldDefinitions)
                 {
-                    switch (field.ToLowerInvariant())
+                    // The label is the field's display name; the value comes
+                    // from its mapped source property. The default Name field
+                    // is carried by the entry button itself and not repeated.
+                    string? value = field.Source.ToLowerInvariant() switch
                     {
-                        case "name": break; // carried by the entry button itself
-                        case "type": segments.Add($"Type: {KindLabel(item)}"); break;
-                        case "modified":
-                            segments.Add($"Modified: {item.ModifiedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm zzz", System.Globalization.CultureInfo.InvariantCulture)}");
-                            break;
-                        case "created":
-                            segments.Add($"Created: {item.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm zzz", System.Globalization.CultureInfo.InvariantCulture)}");
-                            break;
-                        case "size":
-                            segments.Add(item.SizeBytes is { } size
-                                ? $"Size: {size.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} bytes"
-                                : "Size: Not reported");
-                            break;
-                        case "availability": segments.Add($"Availability: {AvailabilityLabel(item.Availability)}"); break;
-                        default: segments.Add($"{field}: Not available"); break;
-                    }
+                        "name" => field.Display.Equals("Name", StringComparison.OrdinalIgnoreCase) ? null : item.Name,
+                        "type" => KindLabel(item),
+                        "modified" => item.ModifiedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm zzz", System.Globalization.CultureInfo.InvariantCulture),
+                        "created" => item.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm zzz", System.Globalization.CultureInfo.InvariantCulture),
+                        "size" => item.SizeBytes is { } size
+                            ? $"{size.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} bytes"
+                            : "Not reported",
+                        "availability" => AvailabilityLabel(item.Availability),
+                        _ => "Not available"
+                    };
+                    if (value is not null) segments.Add($"{field.Display}: {value}");
                 }
                 if (segments.Count == 0) continue;
                 var line = new TextBlock { Text = string.Join(" · ", segments) };
@@ -972,6 +968,8 @@ public sealed partial class FilesNativeBrowserSurface
             "CanAddSmartRule" => IsActionAvailable("9to1.Files.AddSmartRule") == true,
             "CanRemoveSmartRule" => IsActionAvailable("9to1.Files.RemoveSmartRule") == true,
             "CanSetSmartMode" => IsActionAvailable("9to1.Files.SetSmartMode") == true,
+            "ShowCatalogueControls" => OrganisationSpecialisedVisible && _page?.Organisation?.Type == FilesOrganisation.CatalogueType,
+            "CanAddCatalogueField" => IsActionAvailable("9to1.Files.AddCatalogueField") == true,
             "ShowTimelineControls" => OrganisationSpecialisedVisible && _page?.Organisation?.Type == FilesOrganisation.TimelineType,
             "CanSetTimelineDateSource" => IsActionAvailable("9to1.Files.SetTimelineDateSource") == true,
             "CanSetTimelineAssignedDate" => IsActionAvailable("9to1.Files.SetTimelineAssignedDate") == true,
@@ -1041,7 +1039,7 @@ public sealed partial class FilesNativeBrowserSurface
             "DetailsColumn" or "DetailsRow" or "DetailsWidth" or "DetailsMaxHeight" or "DetailsPadding" or "DetailsGap" or
             "HasSelection" or "DetailsShown" or
             "ListView" or "GridView" or "CanChangeView" or "CanToggleDetails" or "DetailsToggleLabel" or "WideColumns" or "AvailabilityHeadingVisible" or
-            "ShowOrganisationTabs" or "OrganisationTabLabel" or "OrganisationSpecialisedSelected" or "OrganisationContentsSelected" or "CanSwitchOrganisationTab" or "ContentsVisible" or "ListHeaderVisible" or "OrganisationSpecialisedVisible" or "ShowAddStage" or "CanAddOrganisationStage" or "ShowMoveStage" or "CanMoveOrganisationItem" or "ShowSmartControls" or "CanAddSmartRule" or "CanRemoveSmartRule" or "CanSetSmartMode" or "ShowTimelineControls" or "CanSetTimelineDateSource" or "CanSetTimelineAssignedDate" or "CanPinSmartItem" or "CanUnpinSmartItem" or "ShowStashNavigator" or "CanStashPrevious" or "CanStashNext" or "ShowSheetControls" or "CanSheetZoomIn" or "CanSheetZoomOut" or
+            "ShowOrganisationTabs" or "OrganisationTabLabel" or "OrganisationSpecialisedSelected" or "OrganisationContentsSelected" or "CanSwitchOrganisationTab" or "ContentsVisible" or "ListHeaderVisible" or "OrganisationSpecialisedVisible" or "ShowAddStage" or "CanAddOrganisationStage" or "ShowMoveStage" or "CanMoveOrganisationItem" or "ShowSmartControls" or "CanAddSmartRule" or "CanRemoveSmartRule" or "CanSetSmartMode" or "ShowCatalogueControls" or "CanAddCatalogueField" or "ShowTimelineControls" or "CanSetTimelineDateSource" or "CanSetTimelineAssignedDate" or "CanPinSmartItem" or "CanUnpinSmartItem" or "ShowStashNavigator" or "CanStashPrevious" or "CanStashNext" or "ShowSheetControls" or "CanSheetZoomIn" or "CanSheetZoomOut" or
             "ItemColumns" or "ItemCountLabel" or "EmptyFolder" or "EmptyTitle" or "EmptyMessage" or "UnavailableFolder" or
             "NameEditorVisible" or "CanShowNameEditor" or "CanCancelName" or "CanBeginRename" or "NameEditorHint" or "ReviewVisible" or
             "CreateAccessibleName" or "RenameAccessibleName" or "TrashAccessibleName" or "RestoreAccessibleName" or

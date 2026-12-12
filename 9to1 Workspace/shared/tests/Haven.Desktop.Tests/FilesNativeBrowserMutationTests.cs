@@ -1945,6 +1945,72 @@ public sealed partial class FilesNativeBrowserMutationTests
     }
 
     [AvaloniaFact]
+    public async Task Catalogue_add_field_with_source_mapping_shows_mapped_values()
+    {
+        // Spec s6.B.a.iv.8: Add field names its type and any source-property
+        // mapping. A date field mapped to Modified then shows the entry's
+        // actual Modified value under the new field's name, while a plain
+        // text field with no metadata source shows as not available.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var name = await ShowNativeNameEditorAsync(view, window, token);
+            name.Text = "QA Catalogue";
+            await view.DispatchAsync("9to1.Files.CreateCatalogue", null, token);
+            var catalogue = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            list.SelectedItem = catalogue;
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+
+            var childName = await ShowNativeNameEditorAsync(view, window, token);
+            childName.Text = "Catalogue entry";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            var child = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            var stamp = child.ModifiedAt.ToLocalTime()
+                .ToString("yyyy-MM-dd HH:mm zzz", CultureInfo.InvariantCulture);
+
+            string?[] Texts()
+            {
+                window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                return view.GetVisualDescendants().OfType<TextBlock>()
+                    .Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
+            }
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            var fieldBox = await ShowNativeNameEditorAsync(view, window, token);
+            fieldBox.Text = "Edited:date=Modified";
+            await view.DispatchAsync("9to1.Files.AddCatalogueField", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            var texts = Texts();
+            Assert.Contains("Fields: Name,Type,Modified,Edited:date=Modified", texts);
+            Assert.Contains($"Type: Folder · Modified: {stamp} · Edited: {stamp}", texts);
+
+            var plainBox = await ShowNativeNameEditorAsync(view, window, token);
+            plainBox.Text = "Rating";
+            await view.DispatchAsync("9to1.Files.AddCatalogueField", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            texts = Texts();
+            Assert.Contains($"Type: Folder · Modified: {stamp} · Edited: {stamp} · Rating: Not available", texts);
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
+            Assert.Equal("Catalogue entry", Assert.Single(list.Items.Cast<HostedItemMetadata>()).Name);
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task Pipeline_add_stage_appends_reviewed_stage_and_keeps_contents()
     {
         // Spec s6.B.a.iv.6: Pipeline has an Add stage action. Adding a stage is a

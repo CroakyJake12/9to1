@@ -145,6 +145,7 @@ public sealed partial class FilesNativeBrowserService
             "SetSmartMode" => $"Set rules mode: {Name}",
             "SetTimelineDateSource" => $"Set date source: {Name}",
             "SetTimelineAssignedDate" => $"Assign date {Name}",
+            "AddCatalogueField" => $"Add field: {Name}",
             "PinSmartItem" => $"Pin item: {Name}",
             "UnpinSmartItem" => $"Unpin item: {Name}",
             "Delete" => $"Move to Trash: {Name}. Contents remain recoverable.",
@@ -186,7 +187,7 @@ public sealed partial class FilesNativeBrowserService
         await start.ConfigureAwait(false);
         ArgumentNullException.ThrowIfNull(lifetime);
         var broker = _mutationBroker ?? throw new NotSupportedException("Home-reviewed Files editing is not configured.");
-        if (operation is not ("CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" or "Delete" or "Restore" or "Copy" or "Purge" or "AddOrganisationSection" or "MoveOrganisationItem" or "AddSmartRule" or "RemoveSmartRule" or "SetSmartMode" or "SetTimelineDateSource" or "SetTimelineAssignedDate" or "PinSmartItem" or "UnpinSmartItem") || string.IsNullOrWhiteSpace(name)
+        if (operation is not ("CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" or "Delete" or "Restore" or "Copy" or "Purge" or "AddOrganisationSection" or "MoveOrganisationItem" or "AddSmartRule" or "RemoveSmartRule" or "SetSmartMode" or "SetTimelineDateSource" or "SetTimelineAssignedDate" or "AddCatalogueField" or "PinSmartItem" or "UnpinSmartItem") || string.IsNullOrWhiteSpace(name)
             || operation is "CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" && (name.Length > 255 || name is "." or ".."
                 || name.Any(character => char.IsControl(character) || "/\\<>:\"|?*".Contains(character)))
             || string.IsNullOrWhiteSpace(sessionId) || sessionId.Length > 256)
@@ -205,6 +206,8 @@ public sealed partial class FilesNativeBrowserService
             throw new ArgumentException("Choose the All or Any rules mode.");
         if (operation == "SetTimelineDateSource" && !TimelineDateSources.Contains(name.Trim(), StringComparer.OrdinalIgnoreCase))
             throw new ArgumentException("Choose a supported Timeline date source.");
+        if (operation == "AddCatalogueField" && !TryParseCatalogueField(name, out _, out _, out _, out var fieldError))
+            throw new ArgumentException(fieldError);
         if (operation == "SetTimelineAssignedDate" && !DateOnly.TryParseExact(name.Trim(),
                 "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _))
             throw new ArgumentException("Enter the assigned date as yyyy-MM-dd.");
@@ -216,7 +219,25 @@ public sealed partial class FilesNativeBrowserService
         var workspace = original.Workspace;
         HostedItemMetadata scopeItem;
         var parents = new List<FilesItemRevisionPrecondition>();
-        if (operation == "SetTimelineDateSource")
+        if (operation == "AddCatalogueField")
+        {
+            // Metadata-only reviewed mutation (Spec s6.B.a.iv.8): the Catalogue
+            // organisation folder is the scope and its current revision the
+            // precondition; the field display name must not already exist.
+            if (row is not null || page.ParentID is not { } fieldParentId || page.Organisation is not { } fieldOrganisation
+                || fieldOrganisation.Type != FilesOrganisation.CatalogueType
+                || fieldOrganisation.FolderId != fieldParentId.ToString("D"))
+                throw new InvalidOperationException("Open a Catalogue organisation folder before adding a field.");
+            TryParseCatalogueField(name, out var display, out _, out _, out _);
+            if (CatalogueFieldDefinitions(fieldOrganisation).Any(existing =>
+                    existing.Display.Equals(display, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException($"‘{display}’ is already a field of this catalogue. Choose another field name.");
+            var fieldParent = await workspace.Provider.GetForOriginalStoreAsync(page.StoreID, new(fieldParentId), token).ConfigureAwait(false);
+            scopeItem = fieldParent.IsSuccess && fieldParent.Value is { Kind: HostedItemKind.Folder, CurrentRevisionId: not null }
+                ? fieldParent.Value : throw new InvalidOperationException("The original Catalogue organisation folder is unavailable.");
+            parents.Add(new(scopeItem.Id, scopeItem.CurrentRevisionId));
+        }
+        else if (operation == "SetTimelineDateSource")
         {
             // Metadata-only reviewed mutation (Spec s6.B.a.iv.5): the Timeline
             // organisation folder is the scope and its current revision the
@@ -434,6 +455,7 @@ public sealed partial class FilesNativeBrowserService
             "RemoveSmartRule" => $"Remove rule ‘{name.Trim()}’ from Smart organisation ‘{scopeItem.Name}’. Results will then be explained under the remaining rules.",
             "SetSmartMode" => $"Switch Smart organisation ‘{scopeItem.Name}’ rules mode to {SmartModeOfName(name)}. Every result will then explain its match under {SmartModeOfName(name)}.",
             "SetTimelineDateSource" => $"Switch Timeline organisation ‘{scopeItem.Name}’ date source to {TimelineDateSources.First(source => source.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase))}. Appearances will then be arranged by that source; undated items stay in the tray.",
+            "AddCatalogueField" => $"Add field ‘{name.Trim()}’ to catalogue ‘{scopeItem.Name}’. Entries will show it from its mapped source property where one applies.",
             "SetTimelineAssignedDate" => $"Assign local date ‘{name.Trim()}’ to ‘{scopeItem.Name}’ in Timeline organisation ‘{page.FolderTitle}’. This changes only the local Assigned placement; the item's own Created/Modified dates are unchanged.",
             "PinSmartItem" => $"Pin ‘{scopeItem.Name}’ in Smart organisation ‘{page.FolderTitle}’. A pinned item stays listed even when it does not match the rules, labelled as pinned.",
             "UnpinSmartItem" => $"Unpin ‘{scopeItem.Name}’ in Smart organisation ‘{page.FolderTitle}’. A dynamic match returns while the rules still match.",
@@ -512,6 +534,8 @@ public sealed partial class FilesNativeBrowserService
                 ? RemoveSmartRuleAsync(original, token)
                 : original.OriginalOperation.Operation == "SetSmartMode"
                 ? SetSmartModeAsync(original, token)
+                : original.OriginalOperation.Operation == "AddCatalogueField"
+                ? AddCatalogueFieldAsync(original, token)
                 : original.OriginalOperation.Operation == "SetTimelineDateSource"
                 ? SetTimelineDateSourceAsync(original, token)
                 : original.OriginalOperation.Operation == "SetTimelineAssignedDate"
@@ -688,6 +712,98 @@ public sealed partial class FilesNativeBrowserService
         return dates;
     }
 
+    /// <summary>Source properties a Catalogue field may map to (Spec
+    /// s6.B.a.iv.8: Add field names its type and any source-property mapping).</summary>
+    public static readonly string[] CatalogueSourceProperties =
+        ["Name", "Type", "Created", "Modified", "Size", "Availability"];
+
+    /// <summary>Parses one saved Catalogue field token: DisplayName, or
+    /// DisplayName:type, or DisplayName:type=SourceProperty. Plain legacy
+    /// tokens are text fields sourced from their own name. Lenient: used for
+    /// display, where unknown sources render as not available.</summary>
+    public static (string Display, string Type, string Source)[] CatalogueFieldDefinitions(FilesOrganisation organisation)
+    {
+        var tokens = organisation.Setting("fields")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (tokens.Length == 0) tokens = ["Name", "Type", "Modified"];
+        return tokens.Select(token =>
+        {
+            var parts = token.Split(':', 2);
+            var display = parts[0].Trim();
+            var type = "text";
+            var source = display;
+            if (parts.Length == 2)
+            {
+                var typeParts = parts[1].Split('=', 2);
+                if (typeParts[0].Trim().Length > 0) type = typeParts[0].Trim().ToLowerInvariant();
+                if (typeParts.Length == 2 && typeParts[1].Trim().Length > 0) source = typeParts[1].Trim();
+            }
+            return (Display: display, Type: type, Source: source);
+        }).ToArray();
+    }
+
+    /// <summary>Strictly parses user-entered Catalogue field text
+    /// (Name, Name:type, or Name:type=SourceProperty) for AddCatalogueField.
+    /// Date fields must map to Created/Modified and number fields to Size, so
+    /// an incompatible typed field is refused at review instead of being
+    /// silently converted later.</summary>
+    private static bool TryParseCatalogueField(string text, out string display, out string type,
+        out string canonicalToken, out string error)
+    {
+        display = ""; type = "text"; canonicalToken = ""; error = "";
+        var input = text.Trim();
+        if (input.Length is 0 or > 80 || input.Any(character => char.IsControl(character)))
+        {
+            error = "Enter one field as Name, Name:type, or Name:type=SourceProperty.";
+            return false;
+        }
+        var parts = input.Split(':', 2);
+        display = parts[0].Trim();
+        if (display.Length is 0 or > 40 || display.Any(character => ",;=".Contains(character)))
+        {
+            error = "Choose a field name of at most 40 characters without ',', ';' or '='.";
+            return false;
+        }
+        string? mapping = null;
+        if (parts.Length == 2)
+        {
+            var typeParts = parts[1].Split('=', 2);
+            type = typeParts[0].Trim().ToLowerInvariant();
+            if (typeParts.Length == 2 && typeParts[1].Trim().Length > 0) mapping = typeParts[1].Trim();
+        }
+        if (type is not ("text" or "number" or "date"))
+        {
+            error = "Choose a field type of text, number or date.";
+            return false;
+        }
+        string? canonicalMapping = null;
+        if (mapping is not null)
+        {
+            canonicalMapping = CatalogueSourceProperties.FirstOrDefault(source =>
+                source.Equals(mapping, StringComparison.OrdinalIgnoreCase));
+            if (canonicalMapping is null)
+            {
+                error = $"Unknown source property ‘{mapping}’. Use one of: {string.Join(", ", CatalogueSourceProperties)}.";
+                return false;
+            }
+        }
+        var effectiveSource = canonicalMapping ?? display;
+        if (type == "date" && effectiveSource is not ("Created" or "Modified")
+            && !effectiveSource.Equals("Created", StringComparison.OrdinalIgnoreCase)
+            && !effectiveSource.Equals("Modified", StringComparison.OrdinalIgnoreCase))
+        {
+            error = "A date field must map to Created or Modified, e.g. Edited:date=Modified.";
+            return false;
+        }
+        if (type == "number" && !effectiveSource.Equals("Size", StringComparison.OrdinalIgnoreCase))
+        {
+            error = "A number field must map to Size, e.g. Bytes:number=Size.";
+            return false;
+        }
+        canonicalToken = mapping is null ? $"{display}:{type}" : $"{display}:{type}={canonicalMapping}";
+        return true;
+    }
+
     private static string EncodeTimelineAssignedDates(IReadOnlyDictionary<string, DateOnly> dates) =>
         string.Join(",", dates.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
             .Select(pair => $"{pair.Key}={pair.Value.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)}"));
@@ -785,6 +901,36 @@ public sealed partial class FilesNativeBrowserService
         var updated = organisation with
         {
             Settings = WithOrganisationSetting(organisation, "query", string.Join(",", remaining))
+        };
+        await store.UpdateAsync(updated, token).ConfigureAwait(false);
+        return FilesResult<FilesOperation>.Success(
+            original.OriginalOperation with { State = FilesOperationState.Committed });
+    }
+
+    /// <summary>Appends one typed field definition to a Catalogue organisation
+    /// under the SAME claimed fence (Spec s6.B.a.iv.8). Re-reads the
+    /// organisation inside the fence window so a field added since review is
+    /// a structured refusal, never a silent overwrite.</summary>
+    private async Task<FilesResult<FilesOperation>> AddCatalogueFieldAsync(PreparedMutation original, CancellationToken token)
+    {
+        var folderId = original.OriginalOperation.ItemId.Value.ToString("D");
+        var store = OrganisationStoreFor(original.Workspace);
+        var organisation = (await store.ListAsync(token).ConfigureAwait(false))
+            .SingleOrDefault(candidate => candidate.FolderId == folderId)
+            ?? throw new InvalidOperationException("The Catalogue organisation no longer exists. Refresh this folder.");
+        if (organisation.Type != FilesOrganisation.CatalogueType)
+            throw new InvalidOperationException("This organisation is not a Catalogue organisation. Refresh this folder.");
+        if (!TryParseCatalogueField(original.Name, out var display, out _, out var canonicalToken, out var error))
+            throw new InvalidOperationException(error);
+        if (CatalogueFieldDefinitions(organisation).Any(existing =>
+                existing.Display.Equals(display, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException($"‘{display}’ is already a field of this catalogue. Refresh and try again.");
+        var existingTokens = organisation.Setting("fields")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries).Select(token => token.Trim()).ToArray();
+        var updated = organisation with
+        {
+            Settings = WithOrganisationSetting(organisation, "fields",
+                string.Join(",", existingTokens.Append(canonicalToken)))
         };
         await store.UpdateAsync(updated, token).ConfigureAwait(false);
         return FilesResult<FilesOperation>.Success(
