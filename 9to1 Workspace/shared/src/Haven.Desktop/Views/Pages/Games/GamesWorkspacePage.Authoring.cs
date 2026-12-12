@@ -839,10 +839,12 @@ internal sealed partial class GamesWorkspacePage
         // the panel and outside its own trigger closes it (the press still
         // reaches its target). Presses on the live engine surface arrive as
         // proposals instead and dismiss in ReceiveEngineProposal.
-        var cameraPanel = AuthoredControl("games-camera-settings-panel");
         this.AddHandler(InputElement.PointerPressedEvent, (_, args) =>
         {
             if (!_cameraSettingsVisible || args.Source is not Visual source) return;
+            // Resolve lazily: the panel starts invisible and unrealized, so
+            // a wire-time lookup finds nothing.
+            var cameraPanel = AuthoredControl("games-camera-settings-panel");
             if (cameraPanel is not null && (ReferenceEquals(source, cameraPanel) || cameraPanel.IsVisualAncestorOf(source))) return;
             if (_controls.TryGetValue("camera-settings", out var trigger)
                 && (ReferenceEquals(source, trigger) || trigger.IsVisualAncestorOf(source))) return;
