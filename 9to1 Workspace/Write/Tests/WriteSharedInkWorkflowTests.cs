@@ -160,15 +160,15 @@ public sealed class WriteSharedInkWorkflowTests
         var bundle = Bundle(engine, editor, drawing.Id);
         Assert.True(editor.AppendSharedInk(editor.CaptureSharedInk(drawing.Id)!, bundle,
             source => CanvasSharedInkStrokeFactory.CaptureBundle(engine, Context(editor), source)));
-        await repository.SaveAsync(document, "Save real shared drawing", default);
-        var loaded = await new NotesRepository(paths, new NotesDocumentValidator(), new ProductionDiagnostics(paths)).LoadAsync(document.Id, default);
+        await repository.SaveAsync(document, "Save real shared drawing", TestContext.Current.CancellationToken);
+        var loaded = await new NotesRepository(paths, new NotesDocumentValidator(), new ProductionDiagnostics(paths)).LoadAsync(document.Id, TestContext.Current.CancellationToken);
         Assert.NotNull(loaded);
         Assert.True(JsonElement.DeepEquals(bundle, Assert.Single(loaded.Sections.SelectMany(section => section.Pages)
             .SelectMany(page => page.Blocks).Single(block => block.Id == drawing.Id).SharedProductivityBundles!)));
         var packages = new WriteNativeDocumentPackageStore();
         var path = Path.Combine(paths.DataDirectory, "drawing.9to1w");
-        Assert.True((await packages.SaveAsync(loaded, path)).IsSuccess);
-        var opened = await packages.OpenAsync(path);
+        Assert.True((await packages.SaveAsync(loaded, path, TestContext.Current.CancellationToken)).IsSuccess);
+        var opened = await packages.OpenAsync(path, TestContext.Current.CancellationToken);
         Assert.True(opened.IsSuccess);
         Assert.Equal(document.Id, opened.Value!.Id);
         Assert.True(JsonElement.DeepEquals(bundle, Assert.Single(opened.Value.Sections.SelectMany(section => section.Pages)
@@ -181,28 +181,28 @@ public sealed class WriteSharedInkWorkflowTests
         using var paths = new WriteInkPaths();
         var repository = new NotesRepository(paths, new NotesDocumentValidator(), new ProductionDiagnostics(paths));
         var document = NotesDocument.Create("Undo persisted ink");
-        await repository.SaveAsync(document, "Seed canonical revision", default);
+        await repository.SaveAsync(document, "Seed canonical revision", TestContext.Current.CancellationToken);
         var editor = new WriteDocumentEditor(document);
         var drawing = editor.InsertSharedInk();
-        await repository.SaveAsync(document, "Save blank drawing", default);
+        await repository.SaveAsync(document, "Save blank drawing", TestContext.Current.CancellationToken);
         var engine = Engine();
         var bundle = Bundle(engine, editor, drawing.Id);
         Assert.True(editor.AppendSharedInk(editor.CaptureSharedInk(drawing.Id)!, bundle,
             source => CanvasSharedInkStrokeFactory.CaptureBundle(engine, Context(editor), source)));
-        await repository.SaveAsync(document, "Save stroke", default);
+        await repository.SaveAsync(document, "Save stroke", TestContext.Current.CancellationToken);
         var savedVersion = document.Version;
         Assert.True(editor.Undo());
         Assert.Equal(savedVersion, document.Version);
         Assert.Empty(editor.Blocks().Single(block => block.Id == drawing.Id).SharedProductivityBundles!);
-        await repository.SaveAsync(document, "Save drawing undo", default);
-        var reopened = await repository.LoadAsync(document.Id, default);
+        await repository.SaveAsync(document, "Save drawing undo", TestContext.Current.CancellationToken);
+        var reopened = await repository.LoadAsync(document.Id, TestContext.Current.CancellationToken);
         Assert.Equal(savedVersion + 1, reopened!.Version);
         Assert.Empty(reopened.Sections.SelectMany(section => section.Pages).SelectMany(page => page.Blocks)
             .Single(block => block.Id == drawing.Id).SharedProductivityBundles!);
         Assert.True(editor.Redo());
         Assert.Equal(savedVersion + 1, document.Version);
-        await repository.SaveAsync(document, "Save drawing redo", default);
-        var redone = await repository.LoadAsync(document.Id, default);
+        await repository.SaveAsync(document, "Save drawing redo", TestContext.Current.CancellationToken);
+        var redone = await repository.LoadAsync(document.Id, TestContext.Current.CancellationToken);
         Assert.Equal(savedVersion + 2, redone!.Version);
         Assert.True(JsonElement.DeepEquals(bundle, Assert.Single(redone.Sections.SelectMany(section => section.Pages)
             .SelectMany(page => page.Blocks).Single(block => block.Id == drawing.Id).SharedProductivityBundles!)));
@@ -216,17 +216,17 @@ public sealed class WriteSharedInkWorkflowTests
         var validator = new NotesDocumentValidator();
         var repository = new NotesRepository(paths, validator, diagnostics);
         var document = NotesDocument.Create("No invented pen");
-        await repository.SaveAsync(document, "Seed", default);
+        await repository.SaveAsync(document, "Seed", TestContext.Current.CancellationToken);
         await using var page = new WritePage(new HavenEventBus(), repository,
             new NotesImportExportService(validator, diagnostics), initialDocumentId: document.Id);
-        await page.InitializeAsync();
+        await page.InitializeAsync(TestContext.Current.CancellationToken);
         var scene = Assert.IsType<HavenSceneControl>(page.Content);
-        var insert = Assert.Single(scene.Root!.DescendantsAndSelf().OfType<Button>(), value => value.Name == "Write.Tab.Insert");
+        var insert = Assert.Single(scene.Root!.DescendantsAndSelf().OfType<Button>(), value => value.Name == "Write.Toolbar.Insert");
         var router = new HavenInputRouter(scene.Root);
         router.Focus(insert);
         Assert.True(router.KeyDown(HavenKey.Enter));
         Assert.True(router.KeyUp(HavenKey.Enter));
-        var drawing = Assert.Single(scene.Root.DescendantsAndSelf().OfType<Button>(), value => value.Name == "Write.Insert.Drawing");
+        var drawing = Assert.Single(scene.Root.DescendantsAndSelf().OfType<Button>(), value => value.Name == "Write.Toolbar.Pen");
         Assert.False(drawing.GetValue(HavenProperties.Enabled));
         Assert.Contains("unavailable", drawing.Accessibility.Description ?? string.Empty, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain(page.Document!.Sections.SelectMany(section => section.Pages).SelectMany(value => value.Blocks),
@@ -242,9 +242,9 @@ public sealed class WriteSharedInkWorkflowTests
         var validator = new NotesDocumentValidator();
         var repository = new NotesRepository(paths, validator, diagnostics);
         var document = NotesDocument.Create("Standalone shared engine");
-        await repository.SaveAsync(document, "Seed", default);
+        await repository.SaveAsync(document, "Seed", TestContext.Current.CancellationToken);
         await using var host = WriteAppHost.Create(repository, new NotesImportExportService(validator, diagnostics), document.Id);
-        await host.InitializeAsync();
+        await host.InitializeAsync(TestContext.Current.CancellationToken);
         Assert.True(host.Page.SharedDrawingCompatibility!.Compatible);
         Assert.Empty(host.Page.SharedDrawingCompatibility.UnsupportedRequiredTypes);
         Assert.DoesNotContain(host.Document!.Sections.SelectMany(section => section.Pages).SelectMany(page => page.Blocks),
@@ -261,19 +261,19 @@ public sealed class WriteSharedInkWorkflowTests
         var validator = new NotesDocumentValidator();
         var repository = new NotesRepository(paths, validator, diagnostics);
         var document = NotesDocument.Create("Actual borrowed registry");
-        await repository.SaveAsync(document, "Seed", default);
+        await repository.SaveAsync(document, "Seed", TestContext.Current.CancellationToken);
         var supplied = new HomeProductivityEngine(); // No drawing handler was registered by its owner.
         await using (var host = WriteAppHost.Create(repository, new NotesImportExportService(validator, diagnostics),
             document.Id, null, null, null, null, null, supplied))
         {
-            await host.InitializeAsync();
+            await host.InitializeAsync(TestContext.Current.CancellationToken);
             Assert.False(host.Page.SharedDrawingCompatibility!.Compatible);
             Assert.Contains("drawing.ink", host.Page.SharedDrawingCompatibility.UnsupportedRequiredTypes);
             var scene = Assert.IsType<HavenSceneControl>(host.Page.Content);
-            var insert = Assert.Single(scene.Root!.DescendantsAndSelf().OfType<Button>(), button => button.Name == "Write.Tab.Insert");
+            var insert = Assert.Single(scene.Root!.DescendantsAndSelf().OfType<Button>(), button => button.Name == "Write.Toolbar.Insert");
             var router = new HavenInputRouter(scene.Root);
             router.Focus(insert); router.KeyDown(HavenKey.Enter); router.KeyUp(HavenKey.Enter);
-            Assert.False(Assert.Single(scene.Root.DescendantsAndSelf().OfType<Button>(), button => button.Name == "Write.Insert.Drawing")
+            Assert.False(Assert.Single(scene.Root.DescendantsAndSelf().OfType<Button>(), button => button.Name == "Write.Toolbar.Pen")
                 .GetValue(HavenProperties.Enabled));
             // A later owner registration is observed on that same engine, not a copied fallback.
             supplied.RegisterObjectHandler(new CanvasInkObjectHandler());
@@ -292,7 +292,7 @@ public sealed class WriteSharedInkWorkflowTests
         var first = HorizontalBundle(engine, editor, drawing.Id, 40); var second = HorizontalBundle(engine, editor, drawing.Id, 220);
         foreach (var bundle in new[] { first, second })
             Assert.True(editor.AppendSharedInk(editor.CaptureSharedInk(drawing.Id)!, bundle, source => CanvasSharedInkStrokeFactory.CaptureBundle(engine, Context(editor), source)));
-        await repository.SaveAsync(editor.Document, "Seed erasure", default);
+        await repository.SaveAsync(editor.Document, "Seed erasure", TestContext.Current.CancellationToken);
         var expected = editor.CaptureSharedInk(drawing.Id)!;
         var erased = CanvasSharedInkStrokeFactory.CaptureWholeErase(engine,
             new(Context(editor), drawing.Id, "exact original", expected.Bundles), [new(100, 20, .5), new(100, 60, .5)], 20);
@@ -300,13 +300,13 @@ public sealed class WriteSharedInkWorkflowTests
         Assert.True(editor.ReplaceSharedInk(expected, erased.ReplacementBundles!, values => values));
         Assert.True(JsonElement.DeepEquals(second, Assert.Single(editor.Blocks().Single(block => block.Id == drawing.Id).SharedProductivityBundles!)));
         Assert.True(editor.Undo()); Assert.Equal(2, editor.Blocks().Single(block => block.Id == drawing.Id).SharedProductivityBundles!.Count);
-        Assert.True(editor.Redo()); await repository.SaveAsync(editor.Document, "Save erasure after redo", default);
-        var reopened = Assert.IsType<NotesDocument>(await repository.LoadAsync(editor.Document.Id, default));
+        Assert.True(editor.Redo()); await repository.SaveAsync(editor.Document, "Save erasure after redo", TestContext.Current.CancellationToken);
+        var reopened = Assert.IsType<NotesDocument>(await repository.LoadAsync(editor.Document.Id, TestContext.Current.CancellationToken));
         Assert.True(JsonElement.DeepEquals(second, Assert.Single(reopened.Sections.SelectMany(section => section.Pages).SelectMany(page => page.Blocks)
             .Single(block => block.Id == drawing.Id).SharedProductivityBundles!)));
         var packages = new WriteNativeDocumentPackageStore(); var path = Path.Combine(paths.DataDirectory, "erased.9to1w");
-        Assert.True((await packages.SaveAsync(reopened, path)).IsSuccess);
-        var package = await packages.OpenAsync(path); Assert.True(package.IsSuccess);
+        Assert.True((await packages.SaveAsync(reopened, path, TestContext.Current.CancellationToken)).IsSuccess);
+        var package = await packages.OpenAsync(path, TestContext.Current.CancellationToken); Assert.True(package.IsSuccess);
         Assert.Equal(editor.Document.Id, package.Value!.Id);
         Assert.True(JsonElement.DeepEquals(second, Assert.Single(package.Value.Sections.SelectMany(section => section.Pages).SelectMany(page => page.Blocks)
             .Single(block => block.Id == drawing.Id).SharedProductivityBundles!)));
@@ -352,10 +352,10 @@ public sealed class WriteSharedInkWorkflowTests
         var firstId = engine.ParseBundle(first.GetRawText()).Objects[0].ObjectId;
         foreach (var bundle in new[] { first, second })
             Assert.True(seed.AppendSharedInk(seed.CaptureSharedInk(drawing.Id)!, bundle, value => CanvasSharedInkStrokeFactory.CaptureBundle(engine, Context(seed), value)));
-        await repository.SaveAsync(seed.Document, "Seed original UI drawing", default);
+        await repository.SaveAsync(seed.Document, "Seed original UI drawing", TestContext.Current.CancellationToken);
         using var bus = new HavenEventBus();
         await using var page = new WritePage(engine, bus, repository, new NotesImportExportService(validator, diagnostics), initialDocumentId: seed.Document.Id);
-        await page.InitializeAsync();
+        await page.InitializeAsync(TestContext.Current.CancellationToken);
         var window = new Avalonia.Controls.Window { Content = page, Width = 1400, Height = 1200 };
         try
         {
@@ -388,7 +388,7 @@ public sealed class WriteSharedInkWorkflowTests
             Assert.Equal(before - 1, surviving.Count);
             Assert.DoesNotContain(surviving.SelectMany(bundle => engine.ParseBundle(bundle.GetRawText()).Objects), value => value.ObjectId == firstId);
             Assert.Contains(surviving, bundle => JsonElement.DeepEquals(second, bundle)); Assert.False(page.IsDirty);
-            var reopened = Assert.IsType<NotesDocument>(await repository.LoadAsync(seed.Document.Id, default));
+            var reopened = Assert.IsType<NotesDocument>(await repository.LoadAsync(seed.Document.Id, TestContext.Current.CancellationToken));
             Assert.Equal(surviving.Count, reopened.Sections.SelectMany(section => section.Pages).SelectMany(value => value.Blocks)
                 .Single(block => block.Id == drawing.Id).SharedProductivityBundles!.Count);
             Assert.True(await page.PrepareToCloseAsync());
