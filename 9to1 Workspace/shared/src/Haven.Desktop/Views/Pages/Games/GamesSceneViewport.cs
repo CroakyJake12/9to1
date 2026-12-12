@@ -547,7 +547,8 @@ internal sealed class GamesSceneViewport : Control
                 var scene = SceneNodes().Select(PreviewNode).Select(n =>
                     (Node: n, Depth: Project(n.WorldPosition, n.Is2D, out _, out var d) ? d : double.PositiveInfinity))
                     .OrderByDescending(n => n.Depth).ToArray();
-                foreach (var entry in scene) DrawNode(context, entry.Node, ink, accent, scene.Length <= 40);
+                var labelAnchors = new List<Point>();
+                foreach (var entry in scene) DrawNode(context, entry.Node, ink, accent, scene.Length <= 40, labelAnchors);
             }
             if (ViewKind == GamesSceneViewKind.Hud || ShowHudOverlay) DrawHud(context, ink, accent, background);
             if (AssetPlacementPoint is { } placement && area.Contains(placement))
@@ -584,7 +585,9 @@ internal sealed class GamesSceneViewport : Control
                 : "Click / arrows: select · Wheel: zoom · Middle drag: pan · F: frame"
         });
         if (_omitted > 0) hint = $"{_omitted} invalid/over-limit nodes omitted. " + hint;
-        DrawText(context, hint, new(14, Math.Max(0, Bounds.Height - 24)), ink, 11, Math.Max(0, Bounds.Width - 28));
+        // Start clear of the host's left-edge affordance pill, which otherwise
+        // covers the hint's first glyph ("lick / arrows select").
+        DrawText(context, hint, new(24, Math.Max(0, Bounds.Height - 24)), ink, 11, Math.Max(0, Bounds.Width - 38));
     }
 
     /// <summary>The actual scene editing surface: a host-provided Background
@@ -655,7 +658,25 @@ internal sealed class GamesSceneViewport : Control
         if (Project(a, is2D, out var start, out _) && Project(b, is2D, out var end, out _)) context.DrawLine(pen, start, end);
     }
 
-    private void DrawNode(DrawingContext context, GamesViewportNode node, IBrush ink, IBrush accent, bool labels)
+    /// <summary>Node labels whose origins coincide (a parent and child both at
+    /// the world origin, the common prefab/scene-root case) must not draw on
+    /// top of each other into unreadable overprint. Each colliding label is
+    /// staggered one text line down until its anchor is clear of the labels
+    /// already drawn this frame.</summary>
+    internal static Point ResolveNodeLabelAnchor(Point desired, IReadOnlyList<Point> occupied)
+    {
+        var candidate = desired;
+        for (var shift = 0; shift < 8; shift++)
+        {
+            if (!occupied.Any(taken => Math.Abs(candidate.X - taken.X) < 180 && Math.Abs(candidate.Y - taken.Y) < 15))
+                return candidate;
+            candidate = new Point(candidate.X, candidate.Y + 15);
+        }
+        return candidate;
+    }
+
+    private void DrawNode(DrawingContext context, GamesViewportNode node, IBrush ink, IBrush accent, bool labels,
+        List<Point>? labelAnchors = null)
     {
         var selected = node.NodePath == SelectedPath;
         var brush = selected ? accent : ink;
@@ -672,8 +693,16 @@ internal sealed class GamesSceneViewport : Control
             context.DrawLine(pen, new(origin.X, origin.Y - 6), new(origin.X, origin.Y + 6));
         }
         if (selected || labels)
+        {
+            var anchor = new Point(origin.X + 9, origin.Y - 19);
+            if (labelAnchors is not null)
+            {
+                anchor = ResolveNodeLabelAnchor(anchor, labelAnchors);
+                labelAnchors.Add(anchor);
+            }
             DrawText(context, $"{node.Name} · {DisplayType(node.Type)}" + (edges.Length == 0 ? " · origin" : ""),
-                new(origin.X + 9, origin.Y - 19), brush, selected ? 12 : 11, Math.Max(0, DrawingArea.Right - origin.X - 12));
+                anchor, brush, selected ? 12 : 11, Math.Max(0, DrawingArea.Right - origin.X - 12));
+        }
     }
 
     private void DrawHud(DrawingContext context, IBrush ink, IBrush accent, IBrush background)
