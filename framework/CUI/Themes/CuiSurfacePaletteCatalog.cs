@@ -169,7 +169,11 @@ public static class CuiSurfacePaletteCatalog
         // V7.7.2 resolves the default Games action colour independently of its
         // material, including Professional. Explicit global/per-app overrides still win.
         var professionalGames = theme == CuiTheme.Professional && atlasApp?.AppId == "app.games";
-        if (theme == CuiTheme.Glow || professionalGames)
+        // The Frosted Glass / Metallic / Western presets keep the Atlas app
+        // anchors (their design contract, CuiPresetSurfaceTests): switching
+        // material must not change an app's default accent identity.
+        var presetUsesAtlasAnchors = theme is CuiTheme.FrostedGlass or CuiTheme.Metallic or CuiTheme.Western;
+        if (theme == CuiTheme.Glow || professionalGames || presetUsesAtlasAnchors)
             appColour = atlasApp?.Colour ?? appColour;
         // Professional has no app-specific default accent for unknown/no-app surfaces;
         // use the existing canonical blue anchors instead of the legacy surface hue
