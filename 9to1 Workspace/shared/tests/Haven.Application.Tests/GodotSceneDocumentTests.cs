@@ -85,6 +85,105 @@ public sealed class GodotSceneDocumentTests
             scene.DeleteSceneLeaf(CreatedWorldScene, entity));
     }
 
+    private const string ReparentScene = "[gd_scene format=3]\n\n"
+        + "[node name=\"World\" type=\"Node2D\"]\n"
+        + "metadata/_9to1_level = true\n"
+        + "metadata/_9to1_lighting_style = \"in_world\"\n\n"
+        + "[node name=\"ParentBox\" type=\"Node2D\" parent=\".\"]\n\n"
+        + "[node name=\"Leaf\" type=\"Node2D\" parent=\"ParentBox\"]\n"
+        + "position = Vector2(4, 5)\n\n"
+        + "[node name=\"GrandLeaf\" type=\"Node\" parent=\"ParentBox/Leaf\"]\n\n"
+        + "[node name=\"Other\" type=\"Node2D\" parent=\".\"]\n";
+
+    [Fact]
+    public void Plain_subtree_reparent_rewrites_parents_and_moves_its_sections_after_the_new_parent()
+    {
+        var scene = Parse(ReparentScene);
+        var leaf = scene.GetNode("ParentBox/Leaf").Identity;
+        Assert.True(scene.CanReparentSceneNode("ParentBox/Leaf", "."));
+        Assert.True(scene.CanReparentSceneNodeToAnyParent("ParentBox/Leaf"));
+        Assert.False(scene.CanReparentSceneNode(".", "ParentBox"));
+        Assert.False(scene.CanReparentSceneNode("ParentBox/Leaf", "ParentBox/Leaf"));
+        Assert.False(scene.CanReparentSceneNode("ParentBox/Leaf", "ParentBox/Leaf/GrandLeaf"));
+        Assert.False(scene.CanReparentSceneNode("ParentBox/Leaf", "Missing"));
+
+        var changed = scene.ReparentSceneNode(ReparentScene, leaf, ".");
+        var parsed = Parse(changed);
+        Assert.Equal([".", "Leaf", "Leaf/GrandLeaf", "Other", "ParentBox"],
+            parsed.Nodes.Select(n => n.NodePath).OrderBy(x => x, StringComparer.Ordinal));
+        Assert.Equal(".", parsed.GetNode("Leaf").Parent);
+        Assert.Equal("Leaf", parsed.GetNode("Leaf/GrandLeaf").Parent);
+        // Godot requires a parent section before its children: Leaf's block
+        // now sits immediately after the World root block, before ParentBox.
+        Assert.True(changed.IndexOf("name=\"Leaf\"", StringComparison.Ordinal)
+            < changed.IndexOf("name=\"ParentBox\"", StringComparison.Ordinal));
+        Assert.Throws<IOException>(() => scene.ReparentSceneNode(ReparentScene + "\n", leaf, "."));
+    }
+
+    [Fact]
+    public void Plain_subtree_reorder_swaps_adjacent_sibling_blocks_and_round_trips()
+    {
+        var scene = Parse(ReparentScene);
+        var parentBox = scene.GetNode("ParentBox").Identity;
+        var other = scene.GetNode("Other").Identity;
+        Assert.True(scene.CanReorderSceneNode("ParentBox", 1));
+        Assert.False(scene.CanReorderSceneNode("ParentBox", -1));
+        Assert.True(scene.CanReorderSceneNode("Other", -1));
+        Assert.False(scene.CanReorderSceneNode("Other", 1));
+        Assert.False(scene.CanReorderSceneNode("ParentBox/Leaf", 1));
+        Assert.False(scene.CanReorderSceneNode(".", 1));
+        Assert.False(scene.CanReorderSceneNode("ParentBox", 0));
+        Assert.False(scene.CanReorderSceneNode("ParentBox", 2));
+
+        var swapped = scene.ReorderSceneNode(ReparentScene, parentBox, 1);
+        var parsed = Parse(swapped);
+        Assert.Equal(["Other", "ParentBox"],
+            parsed.Nodes.Where(n => n.Parent == ".").Select(n => n.Name).ToList());
+        Assert.Equal("ParentBox", parsed.GetNode("ParentBox/Leaf").Parent);
+        Assert.Equal(new[] { ".", "ParentBox", "ParentBox/Leaf", "ParentBox/Leaf/GrandLeaf", "Other" }
+            .OrderBy(x => x, StringComparer.Ordinal),
+            parsed.Nodes.Select(n => n.NodePath).OrderBy(x => x, StringComparer.Ordinal));
+        Assert.True(swapped.IndexOf("name=\"Other\"", StringComparison.Ordinal)
+            < swapped.IndexOf("name=\"ParentBox\"", StringComparison.Ordinal));
+        Assert.Equal(ReparentScene, parsed.ReorderSceneNode(swapped, parsed.GetNode("ParentBox").Identity, -1));
+        Assert.Throws<IOException>(() => scene.ReorderSceneNode(ReparentScene + "\n", other, -1));
+        Assert.Throws<InvalidDataException>(() => scene.ReorderSceneNode(ReparentScene, parentBox, -1));
+    }
+
+    [Fact]
+    public void Reorder_refuses_a_scripted_scene()
+    {
+        var scene = Parse(ExportScene + "[node name=\"Crate\" type=\"Node2D\" parent=\".\"]\n");
+        Assert.False(scene.CanReorderSceneNode("Crate", 1));
+        Assert.False(scene.CanReorderSceneNode("Crate", -1));
+    }
+
+    [Fact]
+    public void Reorder_swaps_siblings_in_a_scripted_scene_without_touching_scripts()
+    {
+        // Block swapping only trades the two subtrees' bytes, so a scripted
+        // root (where transform edits already work) reorders safely too.
+        var source = ExportScene
+            + "[node name=\"Crate\" type=\"Node2D\" parent=\".\"]\n\n"
+            + "[node name=\"Ball\" type=\"Node2D\" parent=\".\"]\n";
+        var scene = Parse(source);
+        if (!scene.IsEditable) return;
+        var crate = scene.GetNode("Crate").Identity;
+        Assert.True(scene.CanReorderSceneNode("Crate", 1));
+        var swapped = scene.ReorderSceneNode(source, crate, 1);
+        Assert.Equal(["Ball", "Crate"],
+            Parse(swapped).Nodes.Where(n => n.Parent == ".").Select(n => n.Name).ToList());
+        Assert.Contains("script = ExtResource(\"1\")", swapped);
+    }
+
+    [Fact]
+    public void Reparent_refuses_a_scripted_scene()
+    {
+        var scene = Parse(ExportScene + "[node name=\"Crate\" type=\"Node2D\" parent=\".\"]\n");
+        Assert.False(scene.CanReparentSceneNode("Crate", "."));
+        Assert.False(scene.CanReparentSceneNodeToAnyParent("Crate"));
+    }
+
     [Theory]
     [InlineData("metadata/_9to1_level = true", "metadata/_9to1_level = false")]
     [InlineData("metadata/_9to1_lighting_style = \"in_world\"", "metadata/_9to1_lighting_style = \"lit\"")]

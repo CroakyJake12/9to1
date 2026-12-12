@@ -72,6 +72,27 @@ public sealed class GamesSceneTreePopupTests
     }
 
     [AvaloniaFact]
+    public void A_failed_native_open_latches_and_leaves_the_host_docked()
+    {
+        // Regression: over the embedded engine child the native popup surface
+        // can refuse to open. The host must stay in its dock cell (usable
+        // docked tree) instead of being stranded inside the popup frame.
+        var (window, dock, host, header, anchor) = Build();
+        using var popup = new GamesSceneTreePopup(host, header, anchor, () => false, _ => { });
+        typeof(GamesSceneTreePopup)
+            .GetField("_openFailed", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .SetValue(popup, true);
+
+        popup.Show("left", 240);
+
+        Assert.True(popup.OpenFailed);
+        Assert.False(popup.IsOpen);
+        Assert.Same(dock, host.Parent);
+        Assert.Contains(host, dock.Children);
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public void Showing_hosts_the_same_authored_tree_and_dismissing_restores_its_cell()
     {
         var (window, dock, host, header, anchor) = Build();

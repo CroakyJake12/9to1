@@ -277,7 +277,10 @@ internal sealed partial class GamesWorkspacePage
                 createdFiles.Add((relative, created.Sha256));
             }
             await CreateInitial(NewProjectScene, sceneText);
-            await CreateInitial(NewProjectScript, GodotGameplayScript.Template(NewProjectScript));
+            // The starter script derives from the main scene root's type so
+            // owner code written in it can use the chosen dimension's APIs.
+            await CreateInitial(NewProjectScript,
+                GodotGameplayScript.Template(NewProjectScript, dimensionView == "3d" ? "Node3D" : "Node2D"));
             await CreateInitial(NewProjectHud, NewProjectHudText(projectName));
             scaffoldComplete = true;
         }

@@ -224,7 +224,8 @@ internal sealed partial class GamesWorkspacePage
     }
 
     private MenuItem? _hierarchyMenuAdd, _hierarchyMenuBranch, _hierarchyMenuSource,
-        _hierarchyMenuDuplicate, _hierarchyMenuCopy, _hierarchyMenuDelete, _hierarchyMenuRename, _hierarchyMenuEmpty;
+        _hierarchyMenuDuplicate, _hierarchyMenuCopy, _hierarchyMenuDelete, _hierarchyMenuRename, _hierarchyMenuMove, _hierarchyMenuEmpty,
+        _hierarchyMenuMoveUp, _hierarchyMenuMoveDown;
 
     /// <summary>One contextual command's outline icon, drawn from the same
     /// canonical catalog as the toolbar and the hierarchy rows. Without it the
@@ -365,11 +366,19 @@ internal sealed partial class GamesWorkspacePage
         delete.Click += async (_, _) => await ActAsync("delete-scene-leaf");
         var rename = new HavenMenuItem { Header = "Rename entity…", Icon = GamesMenuIcon("pen", list), IsVisible = false };
         rename.Click += async (_, _) => await ActAsync("rename-scene-leaf");
+        var move = new HavenMenuItem { Header = "Move to parent…", Icon = GamesMenuIcon("move", list), IsVisible = false };
+        move.Click += async (_, _) => await ActAsync("reparent-scene-node");
+        var moveUp = new HavenMenuItem { Header = "Move up", Icon = GamesMenuIcon("move", list), IsVisible = false };
+        moveUp.Click += async (_, _) => await ActAsync("reorder-scene-node-up");
+        var moveDown = new HavenMenuItem { Header = "Move down", Icon = GamesMenuIcon("move", list), IsVisible = false };
+        moveDown.Click += async (_, _) => await ActAsync("reorder-scene-node-down");
         _hierarchyMenuRename = rename;
         _hierarchyMenuDelete = delete;
+        _hierarchyMenuMove = move;
+        _hierarchyMenuMoveUp = moveUp; _hierarchyMenuMoveDown = moveDown;
         _hierarchyMenuEmpty = empty; _hierarchyMenuAdd = add; _hierarchyMenuBranch = branch;
         _hierarchyMenuSource = source; _hierarchyMenuDuplicate = duplicate; _hierarchyMenuCopy = copy;
-        menu.ItemsSource = new Control[] { empty, add, new Separator(), branch, source, new Separator(), duplicate, rename, copy, delete };
+        menu.ItemsSource = new Control[] { empty, add, new Separator(), branch, source, new Separator(), duplicate, rename, move, moveUp, moveDown, copy, delete };
         CompactMenu(menu);
         menu.Resources["CuiPopupShadowMargin"] = default(Thickness);
         menu.Resources["CuiPopupShadow"] = default(BoxShadows);
@@ -389,7 +398,9 @@ internal sealed partial class GamesWorkspacePage
         if (_hierarchyMenuAdd is not { } add || _hierarchyMenuEmpty is not { } empty
             || _hierarchyMenuBranch is not { } branch || _hierarchyMenuSource is not { } source
             || _hierarchyMenuDuplicate is not { } duplicate || _hierarchyMenuCopy is not { } copy
-            || _hierarchyMenuDelete is not { } delete || _hierarchyMenuRename is not { } rename) return;
+            || _hierarchyMenuDelete is not { } delete || _hierarchyMenuRename is not { } rename
+            || _hierarchyMenuMove is not { } move
+            || _hierarchyMenuMoveUp is not { } moveUp || _hierarchyMenuMoveDown is not { } moveDown) return;
         var selected = SelectedSceneNode();
         var ready = _initialized && !_busy && !_loadingProject && !_retiring && !IsPreview
             && IsSceneSource && _sceneDocument is not null;
@@ -413,6 +424,17 @@ internal sealed partial class GamesWorkspacePage
         var canChangeLeaf = editable && _sceneDocument!.CanChangePlainSceneLeaf(selected!.NodePath);
         delete.IsVisible = delete.IsEnabled = canChangeLeaf;
         rename.IsVisible = rename.IsEnabled = canChangeLeaf;
+        var canReparent = editable && selected is not null
+            && _sceneDocument!.CanReparentSceneNodeToAnyParent(selected.NodePath);
+        move.IsVisible = move.IsEnabled = canReparent;
+        // Boundary moves are absent, not disabled, matching this menu's
+        // contract (a leaf offers no branch command rather than a dead one).
+        var canMoveUp = editable && selected is not null
+            && _sceneDocument!.CanReorderSceneNode(selected.NodePath, -1);
+        moveUp.IsVisible = moveUp.IsEnabled = canMoveUp;
+        var canMoveDown = editable && selected is not null
+            && _sceneDocument!.CanReorderSceneNode(selected.NodePath, 1);
+        moveDown.IsVisible = moveDown.IsEnabled = canMoveDown;
         copy.IsVisible = selected is not null;
         copy.IsEnabled = selected is not null;
         // The canonical glyphs are resolved here as well as at construction: the

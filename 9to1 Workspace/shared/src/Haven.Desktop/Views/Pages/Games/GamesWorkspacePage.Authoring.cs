@@ -81,7 +81,12 @@ internal sealed partial class GamesWorkspacePage
     internal bool IsComponentDialogOpen => _showComponentDialog;
     private bool _showComponentDialog;
     private bool _showAssetDrawer = true;
-    private double _hierarchyWidth = 248, _inspectorWidth = 320, _assetDrawerHeight = 190;
+    // 150 (was 190): with the scene toolbar, status bar and shell chrome the
+    // 190px default drawer pushed the status row below the window bottom
+    // on a 900px-tall surface, clipping tile labels and status text. The
+    // drawer container also caps at this via MaxHeight (see GamesWorkspace.cui)
+    // so it self-sizes to its content instead of forcing the full height.
+    private double _hierarchyWidth = 248, _inspectorWidth = 320, _assetDrawerHeight = 150;
     private readonly DispatcherTimer _liveTimer = new() { Interval = TimeSpan.FromMilliseconds(280) };
     private bool _showOutliner = true, _showDetails = true;
     private bool _detailsExplicit, _treeExplicit;
@@ -176,9 +181,45 @@ internal sealed partial class GamesWorkspacePage
     /// projected bounds inside the workspace, following camera moves via
     /// the viewport ViewChanged event. Hidden when no valid position or
     /// no visible selection exists.</summary>
+    /// <summary>Every distinct instance of one entity-toolbar action: the
+    /// wired control plus any realized visual copy under its authored name.
+    /// The bound toolbar container realizes lazily, and setting only the
+    /// wired instance left the visible button with stale enablement.</summary>
+    private IEnumerable<Control> EntityActionButtons(string controlKey, string authoredName)
+    {
+        var seen = new HashSet<Control>(ReferenceEqualityComparer.Instance);
+        if (_controls.TryGetValue(controlKey, out var wired) && seen.Add(wired)) yield return wired;
+        foreach (var realized in this.GetVisualDescendants().OfType<Control>()
+            .Where(c => c.Name == authoredName))
+            if (seen.Add(realized)) yield return realized;
+    }
+
     private void PresentEntityToolbar()
     {
         var selected = SelectedSceneNode();
+        // Action enablement reflects the selection even before the toolbar
+        // container realizes or a placement spot is found: an enabled Delete
+        // the certified leaf route will refuse is a fake control. The bound
+        // toolbar container realizes lazily, so the wired control and the
+        // realized visual button can be different instances; set both.
+        var readyNow = _initialized && !_busy && !_loadingProject && !_retiring && !IsPreview
+            && IsSceneSource && _sceneDocument is not null;
+        var editableNow = readyNow && selected?.IsEditable == true;
+        var canDeleteLeaf = editableNow && selected is not null
+            && _sceneDocument!.CanChangePlainSceneLeaf(selected.NodePath);
+        foreach (var deleteNow in EntityActionButtons("entity-delete", "games-entity-delete"))
+        {
+            CuiPropertyPresentation.Set(deleteNow, "IsEnabled", canDeleteLeaf,
+                CuiPropertyLevel.Instance, "Games", order: 2);
+            ToolTip.SetTip(deleteNow, canDeleteLeaf ? "Delete entity"
+                : "Only a plain leaf entity without children can be deleted here");
+        }
+        foreach (var copyNow in EntityActionButtons("entity-copy", "games-entity-copy"))
+            CuiPropertyPresentation.Set(copyNow, "IsEnabled", readyNow && selected is not null,
+                CuiPropertyLevel.Instance, "Games", order: 2);
+        foreach (var propertiesNow in EntityActionButtons("entity-properties", "games-entity-properties"))
+            CuiPropertyPresentation.Set(propertiesNow, "IsEnabled", selected is not null,
+                CuiPropertyLevel.Instance, "Games", order: 2);
         var hasBounds = _sceneViewport.TryGetSelectedBounds(out var bounds);
         // Set the binding before locating the control: an invisible bound
         // container is not realized until shown, so the finder can only
@@ -245,12 +286,6 @@ internal sealed partial class GamesWorkspacePage
         if (chosen is { } spot)
             CuiPropertyPresentation.Set(toolbar, "Margin", new Thickness(spot.X, spot.Y, 0, 0),
                 CuiPropertyLevel.Instance, "Games entity toolbar", order: 3);
-        var ready = _initialized && !_busy && !_loadingProject && !_retiring && !IsPreview
-            && IsSceneSource && _sceneDocument is not null;
-        var editable = ready && selected?.IsEditable == true;
-        if (_controls.TryGetValue("entity-delete", out var delete)) delete.IsEnabled = editable;
-        if (_controls.TryGetValue("entity-copy", out var copy)) copy.IsEnabled = ready && selected is not null;
-        if (_controls.TryGetValue("entity-properties", out var properties)) properties.IsEnabled = selected is not null;
     }
 
     /// <summary>Retry entity-toolbar presentation after the next layout
@@ -417,7 +452,18 @@ internal sealed partial class GamesWorkspacePage
             {
                 var pinned = _contentsPinned.Contains(tile.RelativePath, StringComparer.OrdinalIgnoreCase);
                 button.DataContext = tile;
-                button.Content = tile.Name + (pinned ? " ★" : "");
+                // A bare string clips mid-word in the 52px slot ("DoorEn…"
+                // with no ellipsis). Trim with an ellipsis instead; the full
+                // path already rides on the tooltip below.
+                var label = tile.Name + (pinned ? " ★" : "");
+                if (button.Content is TextBlock slotLabel) slotLabel.Text = label;
+                else button.Content = new TextBlock
+                {
+                    Text = label, TextTrimming = TextTrimming.CharacterEllipsis,
+                    TextWrapping = TextWrapping.NoWrap,
+                    HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+                    VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
+                };
                 button.IsEnabled = IsPlaceableAsset(tile.RelativePath);
                 ToolTip.SetTip(button, tile.RelativePath);
                 AutomationProperties.SetName(button, (pinned ? "Pinned asset " : "Recent asset ") + tile.Name);
@@ -797,6 +843,18 @@ internal sealed partial class GamesWorkspacePage
                 QueueEngineAuthoringUpdate();
             }
         };
+        // Keyboard equivalents for the hierarchy context menu, which is
+        // otherwise pointer-only: F2 renames and Delete removes the selected
+        // plain leaf through the same certified actions the menu dispatches.
+        Select("authoring-nodes").KeyDown += async (_, e) =>
+        {
+            if (e.Key == Key.F2) { e.Handled = true; await ActAsync("rename-scene-leaf"); }
+            else if (e.Key == Key.Delete) { e.Handled = true; await ActAsync("delete-scene-leaf"); }
+            else if (e.KeyModifiers.HasFlag(KeyModifiers.Alt) && e.Key == Key.Up)
+            { e.Handled = true; await ActAsync("reorder-scene-node-up"); }
+            else if (e.KeyModifiers.HasFlag(KeyModifiers.Alt) && e.Key == Key.Down)
+            { e.Handled = true; await ActAsync("reorder-scene-node-down"); }
+        };
         Select("component-property").SelectionChanged += (_, _) =>
         {
             if (Select("component-property").SelectedItem is PropertyChoice choice)
@@ -829,7 +887,11 @@ internal sealed partial class GamesWorkspacePage
         // While the native game child owns X focus, F5/F6/Escape never reach
         // this page as Avalonia keys; the host's passive X grab forwards them.
         _embeddedHost.EditorKeyRequested += async (_, shortcut) =>
-        { await HandleEditorShortcutAsync(shortcut.Key, shortcut.Shift); };
+        {
+            if (shortcut.Key == Key.M && shortcut.Shift && shortcut.Control)
+            { await ActAsync("viewport-maximise"); return; }
+            await HandleEditorShortcutAsync(shortcut.Key, shortcut.Shift);
+        };
         _runner.StateChanged += OnEngineStateChanged;
         _sceneViewport.HudCanvasSize = new Size(1152, 648);
         PresentAuthoring();
@@ -1043,6 +1105,11 @@ internal sealed partial class GamesWorkspacePage
                     _showOutliner = false; _showDetails = false; _showAssetDrawer = false;
                     Label("status", "Viewport maximised. Toggle again to restore the editor panels.");
                 }
+                // Present rebuilds the authored controls and drops the button's
+                // keyboard focus, after which Escape/Ctrl+Shift+M never reach
+                // the page. Refocus the toggle through the pending-focus path
+                // so the advertised exit shortcuts keep working.
+                FocusWhenAvailable("viewport-maximise", () => !_disposed && !_retiring);
                 break;
             case "asset-refresh":
                 DemandSaved(); await RefreshFilesAsync(token); await RefreshAssetTilesAsync(token); break;
@@ -1122,7 +1189,11 @@ internal sealed partial class GamesWorkspacePage
                 break;
             }
             case "entity-delete":
-                await ActAsync("delete-scene-leaf"); break;
+                // Entry rewrites this to delete-scene-leaf; apply inline here
+                // too so a nested dispatch can never silently no-op on _busy.
+                ApplyPlainSceneLeafAction(CapturePlainSceneLeafAction()
+                    ?? throw new InvalidOperationException("Select an eligible scene entity first."), null, token);
+                break;
             case "entity-overflow":
                 ShowEntityOverflowMenu(); break;
             case "update-saved-hud":
@@ -1174,7 +1245,11 @@ internal sealed partial class GamesWorkspacePage
                 PersistLayoutPreference();
                 break;
             case "strip-folder":
-                await ActAsync("asset-drawer-toggle"); break;
+                // Entry rewrites this to asset-drawer-toggle; toggle inline
+                // here too so a nested dispatch can never silently no-op.
+                _showAssetDrawer = !_showAssetDrawer; PersistLayoutPreference(); Present();
+                if (_showAssetDrawer) await RefreshAssetTilesAsync(token);
+                break;
             case "snap-toggle":
             {
                 var snap = _sceneViewport.SnapSettings;
@@ -1464,6 +1539,65 @@ internal sealed partial class GamesWorkspacePage
         Label("status", newName is null
             ? "Removed " + node.Name + " from the scene draft. Undo restores it. Save scene publishes the change."
             : "Renamed " + node.Name + " to " + newName + " in the scene draft. Save scene publishes the change.");
+    }
+
+    private sealed record SceneReparentAction(GodotSceneDocument Document, GodotSceneDocumentNode Node, long Revision);
+
+    private SceneReparentAction? CaptureSceneReparentAction()
+    {
+        var document = _sceneDocument;
+        var node = SelectedSceneNode();
+        return document is not null && node is not null && !IsPreview && IsSceneSource
+            && document.CanReparentSceneNodeToAnyParent(node.NodePath)
+            ? new(document, node, _sourceRevision) : null;
+    }
+
+    private void ApplySceneReparentAction(SceneReparentAction captured, string newParentPath, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (_disposed || _retiring || IsPreview || !IsSceneSource || _sourceRevision != captured.Revision
+            || !ReferenceEquals(_sceneDocument, captured.Document) || SelectedSceneNode()?.Identity != captured.Node.Identity)
+            throw new InvalidOperationException("The scene or selection changed. No changes were made.");
+        var previous = Input("source").Text ?? "";
+        var node = captured.Node;
+        var next = captured.Document.ReparentSceneNode(previous, node.Identity, newParentPath);
+        if (next == previous) return;
+        PushUndo(previous);
+        Input("source").Text = next;
+        _selectedSceneNode = newParentPath == "." ? node.Name : newParentPath + "/" + node.Name;
+        _inspectorIdentity = null;
+        UpdateAuthoringDocument(); PresentAuthoring(); PresentSource();
+        Label("status", "Moved " + node.Name + " under " + newParentPath
+            + " in the scene draft. Undo restores it. Save scene publishes the change.");
+    }
+
+    private sealed record SceneReorderAction(GodotSceneDocument Document, GodotSceneDocumentNode Node, long Revision, int Delta);
+
+    private SceneReorderAction? CaptureSceneReorderAction(int delta)
+    {
+        var document = _sceneDocument;
+        var node = SelectedSceneNode();
+        return document is not null && node is not null && !IsPreview && IsSceneSource
+            && document.CanReorderSceneNode(node.NodePath, delta)
+            ? new(document, node, _sourceRevision, delta) : null;
+    }
+
+    private void ApplySceneReorderAction(SceneReorderAction captured, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (_disposed || _retiring || IsPreview || !IsSceneSource || _sourceRevision != captured.Revision
+            || !ReferenceEquals(_sceneDocument, captured.Document) || SelectedSceneNode()?.Identity != captured.Node.Identity)
+            throw new InvalidOperationException("The scene or selection changed. No changes were made.");
+        var previous = Input("source").Text ?? "";
+        var node = captured.Node;
+        var next = captured.Document.ReorderSceneNode(previous, node.Identity, captured.Delta);
+        if (next == previous) return;
+        PushUndo(previous);
+        Input("source").Text = next;
+        _inspectorIdentity = null;
+        UpdateAuthoringDocument(); PresentAuthoring(); PresentSource();
+        Label("status", "Moved " + node.Name + (captured.Delta < 0 ? " up" : " down")
+            + " among its siblings in the scene draft. Undo restores it. Save scene publishes the change.");
     }
 
     private void ApplyTransform(Vector3 position, Vector3 rotation, Vector3 scale, string? coalesceKey = null)
@@ -1971,6 +2105,10 @@ internal sealed partial class GamesWorkspacePage
         UpdateHierarchyContextMenu();
         _bindings.Set("Games.EnginePreview", _enginePreview);
         _bindings.Set("Games.EngineSurface", _enginePreview || _authoringVisible);
+        // The freeze watchdog may only stop the authoring renderer, never a
+        // Play run (whose pointer capture can be legitimate gameplay input).
+        _embeddedHost.PointerFreezeWatchdogArmed = _authoringBridge is not null && !_enginePreview;
+        _embeddedHost.MaximisedEscapeGrabArmed = _maximisedViewport && _authoringBridge is not null && !_enginePreview;
         _bindings.Set("Games.DataViewport", !_enginePreview && !_authoringVisible);
         _bindings.Set("Games.ThreeD", _activeView == "3d");
         _bindings.Set("Games.TwoD", _activeView == "2d");
@@ -2067,7 +2205,10 @@ internal sealed partial class GamesWorkspacePage
         Label("scene-state", IsSceneSource && HasDirtySource ? "Unsaved" : "Saved scene source");
         Label("hierarchy-title", _activeView == "ui" ? "Elements" : "Scene Tree");
         var ready = _initialized && !_busy && !_loadingProject && !_retiring;
-        foreach (var action in AuthoringActions.Where(x => x is not ("apply-transform" or "apply-hud" or "apply-property" or "apply-viewport" or "entity-source" or "add-component" or "assign-asset" or "attach-script" or "projection-perspective" or "projection-orthographic")))
+        // Entity-toolbar actions are selection-gated by PresentEntityToolbar
+        // (delete only for a certifiable plain leaf); the generic ready loop
+        // must not re-enable them behind that gate.
+        foreach (var action in AuthoringActions.Where(x => x is not ("apply-transform" or "apply-hud" or "apply-property" or "apply-viewport" or "entity-source" or "add-component" or "assign-asset" or "attach-script" or "projection-perspective" or "projection-orthographic" or "entity-delete" or "entity-copy" or "entity-properties")))
             Enabled(action, ready && (action != "save-scene" || IsSceneSource && HasDirtySource && !IsPreview));
         Enabled("projection-perspective", ready && _activeView == "3d" && (_topProjection || _sceneViewport.Orthographic));
         Enabled("projection-orthographic", ready && _activeView == "3d" && (_topProjection || !_sceneViewport.Orthographic));
@@ -2158,6 +2299,16 @@ internal sealed partial class GamesWorkspacePage
         if (_sceneTreePopup is null) return;
         if (floating) _sceneTreePopup.Show(_treeSide, _hierarchyWidth);
         else _sceneTreePopup.Dismiss();
+        if (floating && _sceneTreePopup.OpenFailed)
+        {
+            // The native popup surface refused to open over the embedded
+            // child. The popup restored the authored host to its dock cell;
+            // present docked instead of leaving the hierarchy column empty
+            // for a panel nobody can see.
+            floating = false;
+            _bindings.Set("Games.SceneTreeFloating", false);
+            Label("status", "The floating Scene Tree could not open over the game viewport; it stays docked beside it instead.");
+        }
         if (floating == _treeFloating) return;
         _treeFloating = floating;
         LayoutAuthoring(IsNarrowLayout);

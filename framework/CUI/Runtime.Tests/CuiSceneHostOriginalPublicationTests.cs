@@ -1143,6 +1143,47 @@ public sealed class CuiSceneHostOriginalPublicationTests
         Assert.Empty(remaining);
     }
 
+    [Fact]
+    public async Task Guarded_show_and_publish_with_ai_bar_wrapper_reparent_succeeds()
+    {
+        await RunAsync(async rig =>
+        {
+            // Production shape: the workbench page hosts the CuiSceneHost as its
+            // Content and activates (ShowAsync) before the page itself is
+            // published into any logical tree. The guarded publish must not
+            // require a logical root. BindSharedAiBar then reparents the host
+            // into a Grid wrapper with a second CuiSceneHost overlay: Content
+            // must switch FIRST (clearing the host's logical parent) and the
+            // host added to the wrapper afterwards — adding it while still the
+            // page's logical child leaves it parentless and throws
+            // AttachedToLogicalTreeCore at publish attach.
+            var page = new UserControl { Content = rig.Host };
+            var aiBarHost = new CuiSceneHost();
+            var wrapper = new Grid();
+            page.Content = wrapper;
+            wrapper.Children.Add(rig.Host);
+            wrapper.Children.Add(new Border { Child = aiBarHost });
+            Task<CuiSceneAvailability>? show = null;
+            await rig.Ui(() => show = rig.Track(rig.Host.ShowAsync(Scene() with { IsPublicationCurrent = () => true })));
+            var availability = await show!;
+            Assert.Equal(CuiSceneAvailabilityState.Ready, availability.State);
+            Assert.NotNull(rig.Host.Content);
+            Task<CuiSceneAvailability>? aiShow = null;
+            await rig.Ui(() => aiShow = rig.Track(aiBarHost.ShowAsync(Scene() with { IsPublicationCurrent = () => true })));
+            await aiShow!;
+            // Production publish: the shell then attaches the page under its
+            // view host (BuildBrowseAppContentSession.PublishWorkbench).
+            await rig.Ui(() =>
+            {
+                var view = new ContentControl();
+                var window = new Window { Content = view, Width = 400, Height = 300 };
+                window.Show();
+                try { view.Content = page; }
+                finally { window.Close(); }
+            });
+        });
+    }
+
     private static async Task RunAsync(Func<OriginalRig, Task> body, CuiControlRegistry? registry = null)
     {
         HeadlessUnitTestSession? session = null;

@@ -61,4 +61,33 @@ public sealed partial class GamesNativeAuthoringTests
         Assert.True(runBounds.Width > 0 && stopBounds.Width > 0,
             "The footer actions collapsed instead of keeping their painted labels.");
     }
+
+    [AvaloniaFact]
+    public async Task Footer_fits_the_window_bottom_at_shelled_height()
+    {
+        // The native shell hosts this page below its tab/address chrome, so
+        // the page gets roughly 790 DIP of a 900 DIP window. The footer
+        // (status text included) must end inside the window there, not
+        // below it where only text tops peek out (native regression).
+        using var rig = new Rig();
+        await using var host = new Mounted(rig, 1180, height: 790);
+        await host.Open(rig);
+        await host.Act("contents");
+        var files = host.Page.GetVisualDescendants().OfType<SelectingItemsControl>()
+            .Single(control => control.Name == "games-files");
+        files.SelectedItem = files.Items.Cast<object>()
+            .Single(item => item.ToString()!.Contains("level.tscn", StringComparison.Ordinal));
+        await host.Act("open-file");
+        await host.Act("3d");
+        host.Refresh();
+
+        var bar = host.Get<Control>("auto-591");
+        var status = host.Get<TextBlock>("status");
+        Assert.True(bar.IsEffectivelyVisible, "The footer is not visible at 790 DIP height.");
+        Assert.True(status.IsEffectivelyVisible, "The operation status is not visible at 790 DIP height.");
+        var barBottom = bar.TranslatePoint(new Point(0, bar.Bounds.Height), host.Window)?.Y
+            ?? throw new InvalidOperationException("The footer left the native CUI layout.");
+        Assert.True(barBottom <= host.Window.Bounds.Height + .5,
+            $"The footer bottom {barBottom:0} exceeds the window height {host.Window.Bounds.Height:0} at 790 DIP: status text is clipped below the window.");
+    }
 }

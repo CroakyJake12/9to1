@@ -27,6 +27,40 @@ public sealed class GamesNativeHostClipTests
     }
 
     [Fact]
+    public void PointerFreezeWatchdogStopsOnlyASustainedGrab()
+    {
+        // A renderer whose lost release left its GrabModeSync pointer grab
+        // frozen starves every later pointer event app-wide. Failures score
+        // +1 and successful thaws −2: a wedged grab climbs to the threshold
+        // even with brief thaws, while a live drag (thawing between event
+        // batches) stays near zero. The reported button mask cannot
+        // discriminate because a frozen grab keeps reporting the pressed
+        // button whose release was lost.
+        var score = 0;
+        for (var i = 0; i < GodotEmbeddedGameHost.PointerFreezeScoreToStop - 1; i++)
+            score = GodotEmbeddedGameHost.NextPointerFreezeScore(score, grabbedByOther: true);
+        Assert.False(GodotEmbeddedGameHost.ShouldStopForPointerFreeze(armed: true, score));
+        score = GodotEmbeddedGameHost.NextPointerFreezeScore(score, grabbedByOther: true);
+        Assert.True(GodotEmbeddedGameHost.ShouldStopForPointerFreeze(armed: true, score));
+        Assert.False(GodotEmbeddedGameHost.ShouldStopForPointerFreeze(armed: false, score));
+
+        // Live drags fail only during their ~1s holds and decay between
+        // gestures: observed peaks stay far below the threshold.
+        var drag = 0;
+        for (var i = 0; i < 200; i++)
+        {
+            drag = GodotEmbeddedGameHost.NextPointerFreezeScore(drag, grabbedByOther: i % 4 == 0);
+            Assert.False(GodotEmbeddedGameHost.ShouldStopForPointerFreeze(armed: true, drag));
+        }
+        Assert.Equal(0, drag);
+        // Mostly-failing wedges reach it despite occasional thaws.
+        var wedged = 0;
+        for (var i = 0; i < 200 && !GodotEmbeddedGameHost.ShouldStopForPointerFreeze(armed: true, wedged); i++)
+            wedged = GodotEmbeddedGameHost.NextPointerFreezeScore(wedged, grabbedByOther: i % 8 != 7);
+        Assert.True(GodotEmbeddedGameHost.ShouldStopForPointerFreeze(armed: true, wedged));
+    }
+
+    [Fact]
     public void PointerInputUsesShapeInputAndPaintClippingIsADifferentKind()
     {
         // X11/extensions/shapeconst.h. ShapeClip=1 clips paint only, so using

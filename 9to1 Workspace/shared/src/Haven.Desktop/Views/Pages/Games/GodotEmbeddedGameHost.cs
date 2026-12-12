@@ -14,10 +14,11 @@ namespace Haven.Desktop.Views.Pages.Games;
 
 /// <summary>An editor shortcut captured from the embedded host's own X
 /// connection (see GodotEmbeddedGameHost.EditorKeyRequested).</summary>
-internal sealed class EditorKeyShortcutEventArgs(Key key, bool shift) : EventArgs
+internal sealed class EditorKeyShortcutEventArgs(Key key, bool shift, bool control = false) : EventArgs
 {
     public Key Key { get; } = key;
     public bool Shift { get; } = shift;
+    public bool Control { get; } = control;
 }
 
 /// <summary>Reasons a CUI surface cannot be drawn over the raised native game
@@ -72,6 +73,39 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
     internal bool IsSurfaceShapeUnavailable => _shapeUnavailable;
     public bool IsReady => EmbeddedWindow is not null;
     public bool HasAttachedGame => _run?.Attachment?.IsAttached == true;
+
+    /// <summary>Armed by the Games page only while the authoring renderer (not a
+    /// Play run) owns the surface. The engine grabs the pointer with
+    /// GrabModeSync on viewport input; a lost release can leave that grab
+    /// frozen, which starves every later pointer event in the app. The
+    /// attachment's key poll then probes the grab state and stops the wedged
+    /// renderer through StopRequested so the page can restart it.</summary>
+    internal bool PointerFreezeWatchdogArmed { get; set; }
+
+    /// <summary>While the viewport is maximised, Escape must exit it no matter
+    /// where X focus sits. The holder grab only fires for focus inside the
+    /// embedded subtree; with Avalonia focus (or none) Escape is lost before
+    /// the page. Armed by the Games page only in the maximised authoring
+    /// state, the attachment additionally grabs Escape on the top-level
+    /// window and its poll forwards it through the same shortcut path.</summary>
+    internal bool MaximisedEscapeGrabArmed { get; set; }
+
+    internal const int PointerFreezeScoreToStop = 40;
+
+    /// <summary>Score one probe: a grab failure (Frozen 4 from the wedged
+    /// engine grab, or AlreadyGrabbed 1 from a sync grab held outright)
+    /// adds 1; a successful probe grab (the engine thawed) subtracts 2,
+    /// floored at 0. The threshold is ~10s of sustained failure: the engine
+    /// grabs sync during drags, resizes and post-restart publish settles for
+    /// seconds at a time (all observed), but a lost release never thaws, so
+    /// only a true wedge stays above it. The reported button mask cannot
+    /// discriminate — while frozen it keeps reporting the pressed button
+    /// whose release was lost.</summary>
+    internal static int NextPointerFreezeScore(int score, bool grabbedByOther) =>
+        grabbedByOther ? score + 1 : Math.Max(0, score - 2);
+
+    internal static bool ShouldStopForPointerFreeze(bool armed, int freezeScore) =>
+        armed && freezeScore >= PointerFreezeScoreToStop;
 
     public GodotEmbeddedWindow? EmbeddedWindow
     {
@@ -143,7 +177,11 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
         if (lease.Attachment is not null) throw new InvalidOperationException("The owned game already has an attachment attempt.");
         var target = EmbeddedWindow ?? throw new InvalidOperationException("The native game viewport is no longer available.");
         lease.Attachment = new X11Attachment(process, target.Handle,
-            shortcut => EditorKeyRequested?.Invoke(this, shortcut));
+            shortcut => EditorKeyRequested?.Invoke(this, shortcut),
+            () => PointerFreezeWatchdogArmed,
+            () => StopRequested?.Invoke(this, EventArgs.Empty),
+            () => MaximisedEscapeGrabArmed,
+            () => TopLevel.GetTopLevel(this)?.TryGetPlatformHandle()?.Handle ?? 0);
         while (true)
         {
             token.ThrowIfCancellationRequested();
@@ -468,6 +506,13 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
         private nint _display, _pidAtom, _child;
         private bool _editorKeysGrabbed, _disposed;
         private readonly Dictionary<int, Key> _grabbedKeycodes = [];
+        private readonly Func<bool>? _freezeWatchdogArmed;
+        private readonly Action? _onFreezeWedged;
+        private readonly Func<bool>? _escapeGrabArmed;
+        private readonly Func<nint>? _topWindowProvider;
+        private int _maximiseKeycode, _escapeKeycode, _probeTick, _frozenReadings;
+        private bool _topEscapeGrabbed;
+        private nint _topWindow;
         private readonly byte[] _eventBuffer = new byte[256];
         private DispatcherTimer? _keyTimer;
         private nint _previousErrorHandler;
@@ -489,10 +534,14 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
         }
 
         internal X11Attachment(GodotOwnedProcess identity, nint host,
-            Action<EditorKeyShortcutEventArgs>? onEditorKey = null)
+            Action<EditorKeyShortcutEventArgs>? onEditorKey = null,
+            Func<bool>? freezeWatchdogArmed = null, Action? onFreezeWedged = null,
+            Func<bool>? escapeGrabArmed = null, Func<nint>? topWindowProvider = null)
         {
             if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException("Native game attachment currently requires X11.");
             _identity = identity; _host = host; _onEditorKey = onEditorKey;
+            _freezeWatchdogArmed = freezeWatchdogArmed; _onFreezeWedged = onFreezeWedged;
+            _escapeGrabArmed = escapeGrabArmed; _topWindowProvider = topWindowProvider;
             _errorHandler = (display, errorEvent) =>
             {
                 if (display == _display || _previousErrorHandler == 0) return 0;
@@ -587,6 +636,15 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
                 if (keycode == 0) continue;
                 XGrabKey(_display, keycode, 32768 /* AnyModifier */, _host, true, 0, 0);
                 _grabbedKeycodes[keycode] = key;
+                if (key == Key.Escape) _escapeKeycode = keycode;
+            }
+            // The maximise toggle advertises Ctrl+Shift+M; grab M with exactly
+            // those modifiers so plain gameplay M typing is untouched.
+            var maximisedKeycode = XKeysymToKeycode(_display, 0x6D /* m */);
+            if (maximisedKeycode != 0 && !_grabbedKeycodes.ContainsKey(maximisedKeycode))
+            {
+                XGrabKey(_display, maximisedKeycode, 5 /* ShiftMask|ControlMask */, _host, true, 0, 0);
+                _maximiseKeycode = maximisedKeycode;
             }
             XSync(_display, false);
             _editorKeysGrabbed = true;
@@ -601,23 +659,118 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
         /// <summary>Drain grabbed KeyPress events from this connection.
         /// XKeyEvent layout (LP64, Xlib.h): type@0, state@80, keycode@84;
         /// KeyPress is event type 2. Runs only on the UI thread.</summary>
+        /// <summary>Grab Escape on the top-level window only while the page
+        /// arms it (maximised authoring). The same connection already holds
+        /// the holder grab, so the server delivers a grabbed Escape once and
+        /// the poll forwards it exactly once. Released as soon as the page
+        /// disarms, so no other surface loses Escape to this attachment.</summary>
+        private void ManageMaximisedEscapeGrab()
+        {
+            var want = _escapeGrabArmed?.Invoke() == true && _escapeKeycode != 0 && _onEditorKey is not null;
+            if (want && !_topEscapeGrabbed)
+            {
+                _topWindow = _topWindowProvider?.Invoke() ?? 0;
+                if (_topWindow == 0) _topWindow = TopLevelWindow();
+                if (_topWindow != 0)
+                {
+                    XGrabKey(_display, _escapeKeycode, 32768 /* AnyModifier */, _topWindow, true, 0, 0);
+                    XSync(_display, false);
+                    _topEscapeGrabbed = true;
+                }
+            }
+            else if (!want && _topEscapeGrabbed)
+            {
+                XUngrabKey(_display, _escapeKeycode, 32768 /* AnyModifier */, _topWindow);
+                XSync(_display, false);
+                _topEscapeGrabbed = false;
+                _topWindow = 0;
+            }
+        }
+
+        private nint TopLevelWindow()
+        {
+            var root = XDefaultRootWindow(_display);
+            var window = _host;
+            for (var depth = 0; window != 0 && depth < 8; depth++)
+            {
+                var parent = Parent(window);
+                if (parent == 0 || parent == root) return parent == root ? window : 0;
+                window = parent;
+            }
+            return 0;
+        }
+
         private void PollEditorKeys()
         {
+            if (_disposed || _display == 0) return;
+            ManageMaximisedEscapeGrab();
+            if (++_probeTick % 5 == 0) ProbePointerFreeze();
             if (_disposed || _display == 0) return;
             while (XPending(_display) > 0)
             {
                 XNextEvent(_display, _eventBuffer);
                 if (BitConverter.ToInt32(_eventBuffer, 0) != 2 /* KeyPress */) continue;
                 var keycode = BitConverter.ToUInt32(_eventBuffer, 84);
+                var state = BitConverter.ToUInt32(_eventBuffer, 80);
+                var shift = (state & 1) != 0 /* ShiftMask */;
+                var control = (state & 4) != 0 /* ControlMask */;
+                if ((int)keycode == _maximiseKeycode && _maximiseKeycode != 0 && control && shift)
+                {
+                    _onEditorKey?.Invoke(new EditorKeyShortcutEventArgs(Key.M, true, true));
+                    if (_disposed || _display == 0) return;
+                    continue;
+                }
                 if (!_grabbedKeycodes.TryGetValue((int)keycode, out var key)) continue;
-                var shift = (BitConverter.ToUInt32(_eventBuffer, 80) & 1) != 0 /* ShiftMask */;
-                _onEditorKey?.Invoke(new EditorKeyShortcutEventArgs(key, shift));
+                _onEditorKey?.Invoke(new EditorKeyShortcutEventArgs(key, shift, control));
                 if (_disposed || _display == 0) return;
             }
         }
 
+        /// <summary>Probe for a pointer grab wedged by the engine process. The
+        /// probe grab is instant and holds no event mask. Failures score +1
+        /// and successful thaws score −1 (see
+        /// <see cref="GodotEmbeddedGameHost.NextPointerFreezeScore"/>); at the
+        /// threshold the release is lost and every later pointer event
+        /// app-wide is starved, so stop the wedged renderer through the same
+        /// StopRequested route a failed resize uses and let the page restart it.
+        /// Each probe uses a fresh X connection on the root window: grabbing
+        /// from this long-lived attachment connection spuriously succeeds
+        /// during a real engine wedge (observed live), and the holder handle
+        /// captured at attach time can go stale when the holder is recreated.</summary>
+        private void ProbePointerFreeze()
+        {
+            if (_freezeWatchdogArmed?.Invoke() != true || _onFreezeWedged is null || _disposed || _display == 0)
+            { _frozenReadings = 0; return; }
+            var probeDisplay = XOpenDisplay(0);
+            if (probeDisplay == 0)
+            { _frozenReadings = GodotEmbeddedGameHost.NextPointerFreezeScore(_frozenReadings, false); return; }
+            try
+            {
+                var status = XGrabPointer(probeDisplay, XDefaultRootWindow(probeDisplay), true, 0, 0, 0, 0, 0, 0);
+                if (status == 0 /* GrabSuccess */)
+                {
+                    XUngrabPointer(probeDisplay, 0);
+                    XSync(probeDisplay, false);
+                }
+                // GrabFrozen (4) is reported for the engine's wedged passive
+                // grab; AlreadyGrabbed (1) for a sync grab held outright.
+                _frozenReadings = GodotEmbeddedGameHost.NextPointerFreezeScore(
+                    _frozenReadings, status is 1 or 4);
+            }
+            finally { XCloseDisplay(probeDisplay); }
+            if (!GodotEmbeddedGameHost.ShouldStopForPointerFreeze(true, _frozenReadings)) return;
+            _frozenReadings = 0;
+            _onFreezeWedged();
+        }
+
         private void UngrabEditorKeys()
         {
+            if (_topEscapeGrabbed && _display != 0 && _topWindow != 0 && _escapeKeycode != 0)
+            {
+                XUngrabKey(_display, _escapeKeycode, 32768 /* AnyModifier */, _topWindow);
+                _topEscapeGrabbed = false;
+                _topWindow = 0;
+            }
             _keyTimer?.Stop();
             _keyTimer = null;
             if (!_editorKeysGrabbed || _display == 0) return;
@@ -712,6 +865,9 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
         [DllImport("libX11.so.6")] private static extern int XKeysymToKeycode(nint display, nint keysym);
         [DllImport("libX11.so.6")] private static extern int XGrabKey(nint display, int keycode, uint modifiers, nint grabWindow,
             bool ownerEvents, int pointerMode, int keyboardMode);
+        [DllImport("libX11.so.6")] private static extern int XGrabPointer(nint display, nint grabWindow,
+            bool ownerEvents, uint eventMask, int pointerMode, int keyboardMode, nint confineTo, nint cursor, nint time);
+        [DllImport("libX11.so.6")] private static extern int XUngrabPointer(nint display, nint time);
         [DllImport("libX11.so.6")] private static extern int XUngrabKey(nint display, int keycode, uint modifiers, nint grabWindow);
         [DllImport("libX11.so.6")] private static extern int XPending(nint display);
         [DllImport("libX11.so.6")] private static extern int XNextEvent(nint display, byte[] eventBuffer);

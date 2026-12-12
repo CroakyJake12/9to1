@@ -289,6 +289,12 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
             if (_runner.IsRunning) return ToggleEnginePauseAsync();
             action = "run-engine";
         }
+        // These toolbar actions are aliases for an existing action. Rewrite
+        // at entry: the previous nested ActAsync dispatch from inside
+        // RunActionAsync returned immediately on _busy and silently did
+        // nothing (entity-delete never deleted, strip-folder never toggled).
+        if (action == "entity-delete") action = "delete-scene-leaf";
+        else if (action == "strip-folder") action = "asset-drawer-toggle";
         if ((action is "stop-preview" or "preview-restart") && _ownedRunCancellation is not null)
         {
             _leavePreviewAfterEngine = action == "stop-preview";
@@ -315,6 +321,9 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         }
         if (_busy || _loadingProject) return Task.CompletedTask;
         var leafAction = action is "rename-scene-leaf" or "delete-scene-leaf" ? CapturePlainSceneLeafAction() : null;
+        var reparentAction = action == "reparent-scene-node" ? CaptureSceneReparentAction() : null;
+        var reorderAction = action == "reorder-scene-node-up" ? CaptureSceneReorderAction(-1)
+            : action == "reorder-scene-node-down" ? CaptureSceneReorderAction(1) : null;
         var sceneCopy = action == "copy-saved-scene" ? CaptureSavedSceneCopy() : null;
         var assetCopy = action == "copy-project-asset" ? CaptureProjectAssetCopy() : null;
         var exportAction = action is "inspect-csharp-exports" or "apply-csharp-export" ? CaptureCsharpExportAction(action) : null;
@@ -325,10 +334,10 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         var projectTask = CaptureProjectTaskAction(action);
         _busy = true; Present();
         var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _action = RunActionAsync(action, start.Task, sceneCreation, graphAction, graphAttachment, projectTask, leafAction, sceneCopy, assetCopy, exportAction, newProject); start.SetResult(); return _action;
+        _action = RunActionAsync(action, start.Task, sceneCreation, graphAction, graphAttachment, projectTask, leafAction, sceneCopy, assetCopy, exportAction, newProject, reparentAction, reorderAction); start.SetResult(); return _action;
     }
     private async Task RunActionAsync(string action, Task start, SceneCreationRequest? sceneCreation, GraphActionRequest? graphAction, GraphAttachmentRequest? graphAttachment,
-        ProjectTaskAction? projectTask, PlainSceneLeafAction? leafAction, SavedSceneCopyRequest? sceneCopy, ProjectAssetCopyRequest? assetCopy, CsharpExportAction? exportAction, NewProjectRequest? newProject)
+        ProjectTaskAction? projectTask, PlainSceneLeafAction? leafAction, SavedSceneCopyRequest? sceneCopy, ProjectAssetCopyRequest? assetCopy, CsharpExportAction? exportAction, NewProjectRequest? newProject, SceneReparentAction? reparentAction = null, SceneReorderAction? reorderAction = null)
     {
         var mountedScene = action == "authoring-mounted" ? _sceneDocument : null;
         var mountedRevision = _sourceRevision;
@@ -355,6 +364,16 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                     if (action == "delete-scene-leaf") ApplyPlainSceneLeafAction(leafAction, null, token);
                     else if (await PromptSceneNameAsync("Rename entity", "Entity name", "Rename", leafAction.Node.Name, token) is { } name)
                         ApplyPlainSceneLeafAction(leafAction, name, token);
+                    break;
+                case "reparent-scene-node":
+                    if (reparentAction is null) throw new InvalidOperationException("Select an eligible scene entity first.");
+                    if (await PromptSceneNameAsync("Move entity", "New parent path (for example . for the scene root)", "Move", reparentAction.Node.Parent ?? ".", token) is { } parentPath
+                        && parentPath.Length > 0)
+                        ApplySceneReparentAction(reparentAction, parentPath, token);
+                    break;
+                case "reorder-scene-node-up": case "reorder-scene-node-down":
+                    if (reorderAction is null) throw new InvalidOperationException("Select an eligible scene entity first.");
+                    ApplySceneReorderAction(reorderAction, token);
                     break;
                 case "authoring-mounted":
                     token.ThrowIfCancellationRequested();
@@ -790,6 +809,18 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 // behind the modal, so reporting only there looked like a dead
                 // button. Both places carry the same honest message.
                 Label("status", e.Message);
+                // Run refusals (unsaved draft, C# build failure, missing engine)
+                // also belong in the diagnostic summary with the output pane
+                // shown: the status row alone is easy to miss below the asset
+                // drawer, and the pane otherwise stays closed for exactly the
+                // failures the owner needs to read. The run output text itself
+                // is left untouched - it remains evidence of an actual run or
+                // compiler invocation, never of a refusal that prevented both.
+                if (action is "run-engine" or "check")
+                {
+                    _showOutput = true;
+                    Label("diagnostic-summary", e.Message);
+                }
                 if (_showNewProject) { NewProjectNotice(e.Message); FocusNewProjectName(); }
                 else if (_showContentsCreate) { ContentsNotice(e.Message); FocusContentsPath(); }
                 else if (_showSceneCreation) { SceneCreateNotice(e.Message); FocusSceneCreatePath(); }
