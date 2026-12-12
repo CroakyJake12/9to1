@@ -176,9 +176,45 @@ internal sealed partial class GamesWorkspacePage
     /// projected bounds inside the workspace, following camera moves via
     /// the viewport ViewChanged event. Hidden when no valid position or
     /// no visible selection exists.</summary>
+    /// <summary>Every distinct instance of one entity-toolbar action: the
+    /// wired control plus any realized visual copy under its authored name.
+    /// The bound toolbar container realizes lazily, and setting only the
+    /// wired instance left the visible button with stale enablement.</summary>
+    private IEnumerable<Control> EntityActionButtons(string controlKey, string authoredName)
+    {
+        var seen = new HashSet<Control>(ReferenceEqualityComparer.Instance);
+        if (_controls.TryGetValue(controlKey, out var wired) && seen.Add(wired)) yield return wired;
+        foreach (var realized in this.GetVisualDescendants().OfType<Control>()
+            .Where(c => c.Name == authoredName))
+            if (seen.Add(realized)) yield return realized;
+    }
+
     private void PresentEntityToolbar()
     {
         var selected = SelectedSceneNode();
+        // Action enablement reflects the selection even before the toolbar
+        // container realizes or a placement spot is found: an enabled Delete
+        // the certified leaf route will refuse is a fake control. The bound
+        // toolbar container realizes lazily, so the wired control and the
+        // realized visual button can be different instances; set both.
+        var readyNow = _initialized && !_busy && !_loadingProject && !_retiring && !IsPreview
+            && IsSceneSource && _sceneDocument is not null;
+        var editableNow = readyNow && selected?.IsEditable == true;
+        var canDeleteLeaf = editableNow && selected is not null
+            && _sceneDocument!.CanChangePlainSceneLeaf(selected.NodePath);
+        foreach (var deleteNow in EntityActionButtons("entity-delete", "games-entity-delete"))
+        {
+            CuiPropertyPresentation.Set(deleteNow, "IsEnabled", canDeleteLeaf,
+                CuiPropertyLevel.Instance, "Games", order: 2);
+            ToolTip.SetTip(deleteNow, canDeleteLeaf ? "Delete entity"
+                : "Only a plain leaf entity without children can be deleted here");
+        }
+        foreach (var copyNow in EntityActionButtons("entity-copy", "games-entity-copy"))
+            CuiPropertyPresentation.Set(copyNow, "IsEnabled", readyNow && selected is not null,
+                CuiPropertyLevel.Instance, "Games", order: 2);
+        foreach (var propertiesNow in EntityActionButtons("entity-properties", "games-entity-properties"))
+            CuiPropertyPresentation.Set(propertiesNow, "IsEnabled", selected is not null,
+                CuiPropertyLevel.Instance, "Games", order: 2);
         var hasBounds = _sceneViewport.TryGetSelectedBounds(out var bounds);
         // Set the binding before locating the control: an invisible bound
         // container is not realized until shown, so the finder can only
@@ -245,12 +281,6 @@ internal sealed partial class GamesWorkspacePage
         if (chosen is { } spot)
             CuiPropertyPresentation.Set(toolbar, "Margin", new Thickness(spot.X, spot.Y, 0, 0),
                 CuiPropertyLevel.Instance, "Games entity toolbar", order: 3);
-        var ready = _initialized && !_busy && !_loadingProject && !_retiring && !IsPreview
-            && IsSceneSource && _sceneDocument is not null;
-        var editable = ready && selected?.IsEditable == true;
-        if (_controls.TryGetValue("entity-delete", out var delete)) delete.IsEnabled = editable;
-        if (_controls.TryGetValue("entity-copy", out var copy)) copy.IsEnabled = ready && selected is not null;
-        if (_controls.TryGetValue("entity-properties", out var properties)) properties.IsEnabled = selected is not null;
     }
 
     /// <summary>Retry entity-toolbar presentation after the next layout
@@ -2067,7 +2097,10 @@ internal sealed partial class GamesWorkspacePage
         Label("scene-state", IsSceneSource && HasDirtySource ? "Unsaved" : "Saved scene source");
         Label("hierarchy-title", _activeView == "ui" ? "Elements" : "Scene Tree");
         var ready = _initialized && !_busy && !_loadingProject && !_retiring;
-        foreach (var action in AuthoringActions.Where(x => x is not ("apply-transform" or "apply-hud" or "apply-property" or "apply-viewport" or "entity-source" or "add-component" or "assign-asset" or "attach-script" or "projection-perspective" or "projection-orthographic")))
+        // Entity-toolbar actions are selection-gated by PresentEntityToolbar
+        // (delete only for a certifiable plain leaf); the generic ready loop
+        // must not re-enable them behind that gate.
+        foreach (var action in AuthoringActions.Where(x => x is not ("apply-transform" or "apply-hud" or "apply-property" or "apply-viewport" or "entity-source" or "add-component" or "assign-asset" or "attach-script" or "projection-perspective" or "projection-orthographic" or "entity-delete" or "entity-copy" or "entity-properties")))
             Enabled(action, ready && (action != "save-scene" || IsSceneSource && HasDirtySource && !IsPreview));
         Enabled("projection-perspective", ready && _activeView == "3d" && (_topProjection || _sceneViewport.Orthographic));
         Enabled("projection-orthographic", ready && _activeView == "3d" && (_topProjection || !_sceneViewport.Orthographic));

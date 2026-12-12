@@ -812,6 +812,53 @@ public sealed class GamesWorkspaceTests
         finally { Directory.Delete(root, true); }
     }
 
+    [AvaloniaFact]
+    public async Task Entity_delete_button_is_enabled_only_for_a_plain_leaf_entity()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "9to1-games-delete-gate-" + Guid.NewGuid().ToString("N"));
+        var project = Path.Combine(root, "project");
+        Directory.CreateDirectory(Path.Combine(project, "scenes"));
+        File.WriteAllText(Path.Combine(project, "project.godot"), "config_version=5\n[application]\nconfig/name=\"Delete gate\"\nrun/main_scene=\"res://scenes/main.tscn\"\n");
+        File.WriteAllText(Path.Combine(project, "scenes", "main.tscn"),
+            "[gd_scene format=3]\n\n[node name=\"Main\" type=\"Node3D\"]\n\n[node name=\"Door\" type=\"Node3D\" parent=\".\"]\nposition = Vector3(1, 0, 2)\n\n[node name=\"Entity\" type=\"Node\" parent=\"Door\"]\n");
+        var paths = new Paths(Path.Combine(root, "profile"));
+        var token = TestContext.Current.CancellationToken;
+        try
+        {
+            using var page = new GamesWorkspacePage(paths, "test", _ => Task.CompletedTask, token);
+            using var mounted = new MountedPage(page);
+            await page.InitializeAsync(token);
+            await page.OpenProjectAsync(project, token);
+            await page.ActAsync("scene");
+            mounted.UpdateLayout();
+            var pageType = typeof(GamesWorkspacePage);
+            var viewport = (GamesSceneViewport)pageType.GetField("_sceneViewport", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(page)!;
+            Button Delete() => page.GetVisualDescendants().OfType<Button>()
+                .Single(c => c.Name == "games-entity-delete");
+            void Select(string path)
+            {
+                pageType.GetField("_selectedSceneNode", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(page, path);
+                viewport.SelectedPath = path;
+                pageType.GetMethod("PresentEntityToolbar", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(page, null);
+                mounted.UpdateLayout();
+                pageType.GetMethod("PresentEntityToolbar", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(page, null);
+                mounted.UpdateLayout();
+            }
+
+            // A parent with children is outside the certified plain-leaf
+            // deletion route: the button must not present as a working
+            // control (native regression: Delete entity silently no-oped).
+            Select("Door");
+            Assert.False(Delete().IsEnabled,
+                "Delete was enabled for a non-leaf entity the delete route must refuse.");
+            // Its plain leaf child is exactly what the certified route accepts.
+            Select("Door/Entity");
+            Assert.True(Delete().IsEnabled,
+                "Delete stayed disabled for a plain leaf entity.");
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
     private sealed class UnstartedFactory : IBrowseAppContentFactory
     { public IBrowseAppContentSession CreateSession(BrowseAppContentRequest request) => throw new InvalidOperationException("Registration must not start a session."); }
 }
