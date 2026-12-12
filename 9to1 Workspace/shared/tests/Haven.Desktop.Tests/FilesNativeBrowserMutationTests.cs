@@ -2365,6 +2365,103 @@ public sealed partial class FilesNativeBrowserMutationTests
     }
 
     [AvaloniaFact]
+    public async Task Project_section_sort_reorders_items_by_name_then_newest()
+    {
+        // Spec s6.B.a.iv.2: Project section headings carry applicable sort
+        // actions. Sorting the selected item's section (reviewed mutation)
+        // materializes explicit entry orders: by name A-Z, or by newest
+        // modified first; items and Contents membership are preserved.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var name = await ShowNativeNameEditorAsync(view, window, token);
+            name.Text = "QA Project";
+            await view.DispatchAsync("9to1.Files.CreateProject", null, token);
+            var project = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            list.SelectedItem = project;
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+
+            var zebraName = await ShowNativeNameEditorAsync(view, window, token);
+            zebraName.Text = "Zebra entry";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            var alphaName = await ShowNativeNameEditorAsync(view, window, token);
+            alphaName.Text = "Alpha entry";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+
+            // Fixture: explicit entry orders reversed against name order, so
+            // the specialised view starts Zebra-first by authored order.
+            var store = new FilesOrganisationStore(Path.Combine(h.Workspace.Configuration.RootDirectory,
+                LocalWorkspaceFolders.MetadataFolderName, "organisations.json"));
+            var organisation = await store.GetByFolderAsync(project.Id.Value.ToString("D"), token);
+            Assert.NotNull(organisation);
+            var sectionId = Assert.Single(organisation!.Sections).Id;
+            var seeded = organisation with
+            {
+                Entries =
+                [
+                    new(Guid.NewGuid().ToString("D"),
+                        list.Items.Cast<HostedItemMetadata>().Single(item => item.Name == "Zebra entry").Id.Value.ToString("D"),
+                        sectionId, 0),
+                    new(Guid.NewGuid().ToString("D"),
+                        list.Items.Cast<HostedItemMetadata>().Single(item => item.Name == "Alpha entry").Id.Value.ToString("D"),
+                        sectionId, 1)
+                ]
+            };
+            Assert.NotNull(await store.UpdateAsync(seeded, token));
+            // Re-list through navigation so the seeded entry orders apply
+            // (Refresh only revalidates the retained page).
+            await view.DispatchAsync("9to1.Files.Up", null, token);
+            var projectAgain = list.Items.Cast<HostedItemMetadata>().Single(item => item.Name == "QA Project");
+            list.SelectedItem = projectAgain;
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+
+            string[] ButtonOrder()
+            {
+                window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                return view.GetVisualDescendants().OfType<Button>()
+                    .Where(button => button.Name == "files-organisation-item" && button.IsEffectivelyVisible)
+                    .Select(button => button.Content?.ToString() ?? "").ToArray();
+            }
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            Assert.Equal(["Zebra entry", "Alpha entry"], ButtonOrder());
+
+            var zebra = list.Items.Cast<HostedItemMetadata>().Single(item => item.Name == "Zebra entry");
+            await view.DispatchAsync("9to1.Files.OrganisationSelectItem", zebra.Id.Value.ToString("D"), token);
+            await view.DispatchAsync("9to1.Files.SortOrganisationSectionByName", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            Assert.Equal(["Alpha entry", "Zebra entry"], ButtonOrder());
+
+            var alpha = list.Items.Cast<HostedItemMetadata>().Single(item => item.Name == "Alpha entry");
+            await view.DispatchAsync("9to1.Files.OrganisationSelectItem", alpha.Id.Value.ToString("D"), token);
+            await view.DispatchAsync("9to1.Files.SortOrganisationSectionByModified", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            var expectedNewest = list.Items.Cast<HostedItemMetadata>()
+                .OrderByDescending(item => item.ModifiedAt)
+                .ThenBy(item => item.Name, StringComparer.OrdinalIgnoreCase)
+                .Select(item => item.Name).ToArray();
+            Assert.Equal(expectedNewest, ButtonOrder());
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
+            Assert.Equal(2, list.Items.Cast<HostedItemMetadata>().Count());
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task Pipeline_add_stage_appends_reviewed_stage_and_keeps_contents()
     {
         // Spec s6.B.a.iv.6: Pipeline has an Add stage action. Adding a stage is a
