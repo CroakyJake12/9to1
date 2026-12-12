@@ -59,17 +59,8 @@ internal sealed class ChatSpaceComposerSource : IChatComposerSource
     // selected: the controller owns the specific, draft-retaining explanation ("Choose an
     // available model before sending."). Gating Enter on CanSend here made the shared view
     // throw instead, and the CUI loader masks that message behind a generic failure line.
-    public bool CanSubmit
-    {
-        get
-        {
-            var result = !Snapshot.IsLoading && !Snapshot.IsSafetyLocked
-                && HasPendingMessage && (!IsSending || ((IChatComposerSource)this).CanQueue);
-            System.Console.Error.WriteLine(
-                $"[QA-TRACE] CanSubmit={result} loading={Snapshot.IsLoading} locked={Snapshot.IsSafetyLocked} pending={HasPendingMessage} sending={IsSending} draftLen={Draft?.Length}");
-            return result;
-        }
-    }
+    public bool CanSubmit => !Snapshot.IsLoading && !Snapshot.IsSafetyLocked
+        && HasPendingMessage && (!IsSending || ((IChatComposerSource)this).CanQueue);
     public bool IsEditing => Snapshot.Composer.IsEditing;
 
     public IReadOnlyList<ChatComposerChip> Chips =>

@@ -58,7 +58,12 @@ internal sealed partial class ChatHavenScene
         public bool CanResume => ActiveTask?.CanResume == true;
         public bool HasSendModePreference => ActiveTask?.HasSendModePreference == true;
         public TaskFollowUpMode? PreferredSendMode => ActiveTask?.PreferredSendMode;
-        public bool CanSubmit => ActiveTask is { } task ? task.CanSubmit : CanSend || CanQueue;
+        // Enter must reach the send owner even when CanSend is false solely because no model
+        // is available: the owner publishes its model-gate status and retains the draft.
+        // Gating Enter on CanSend here made the shared view throw instead, and the CUI loader
+        // masks that message behind a generic failure line.
+        public bool CanSubmit => ActiveTask is { } task ? task.CanSubmit : CanSend || CanQueue
+            || (!_scene._safetyLocked && !string.IsNullOrWhiteSpace(_scene.Input.Text));
         public ValueTask SetPreferredSendMode(TaskFollowUpMode mode) => ActiveTask is { } task ? task.SetPreferredSendMode(mode) :
             ValueTask.FromException(new InvalidOperationException("This conversation has no active task preference owner."));
         public ValueTask Queue() => ActiveTask is { } task ? task.Queue() : _scene.HandleComposerSendAsync();
