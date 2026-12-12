@@ -1729,6 +1729,72 @@ public sealed partial class FilesNativeBrowserMutationTests
     }
 
     [AvaloniaFact]
+    public async Task Project_folder_shows_collapsible_sections_with_item_counts()
+    {
+        // Spec s6.B.a.iv.2: Project groups appearances into named sections
+        // with an Unsectioned area, and section headings carry collapse
+        // actions. Collapsing a heading hides only that section's
+        // appearances in the specialised view; Contents membership is intact.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var name = await ShowNativeNameEditorAsync(view, window, token);
+            name.Text = "QA Project";
+            await view.DispatchAsync("9to1.Files.CreateProject", null, token);
+            var project = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            list.SelectedItem = project;
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+
+            var childName = await ShowNativeNameEditorAsync(view, window, token);
+            childName.Text = "Project entry";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            var child = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+
+            Button Heading()
+            {
+                window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                return view.GetVisualDescendants().OfType<Button>()
+                    .Single(button => button.Name == "files-project-section" && button.IsEffectivelyVisible);
+            }
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            Assert.Equal("Unsectioned · 1", Heading().Content?.ToString());
+            Assert.Contains(view.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "files-organisation-item" && Equals(button.Content, "Project entry") && button.IsEffectivelyVisible);
+
+            Heading().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal("Unsectioned · 1 · collapsed", Heading().Content?.ToString());
+            Assert.DoesNotContain(view.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "files-organisation-item" && Equals(button.Content, "Project entry") && button.IsEffectivelyVisible);
+
+            Heading().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal("Unsectioned · 1", Heading().Content?.ToString());
+            Assert.Contains(view.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "files-organisation-item" && Equals(button.Content, "Project entry") && button.IsEffectivelyVisible);
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
+            Assert.Equal("Project entry", Assert.Single(list.Items.Cast<HostedItemMetadata>()).Name);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationSelectItem", child.Id.Value.ToString("D"), token);
+            Assert.Same(child, list.SelectedItem);
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task Pipeline_add_stage_appends_reviewed_stage_and_keeps_contents()
     {
         // Spec s6.B.a.iv.6: Pipeline has an Add stage action. Adding a stage is a

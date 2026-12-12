@@ -101,6 +101,11 @@ public sealed partial class FilesNativeBrowserSurface
         [(160, 80), (200, 100), (260, 130), (340, 170)];
     private int _sheetZoomIndex = 1;
 
+    // Project section collapse (Spec s6.B.a.iv.2) is personal view state for
+    // this session (s6.B.a.iii.4: expanded groups belong to the individual
+    // user); it never rewrites the shared organisation record.
+    private readonly HashSet<string> _collapsedProjectSections = new(StringComparer.Ordinal);
+
     private bool CanZoomSheet(bool inward) =>
         OrganisationSpecialisedVisible && _page?.Organisation?.Type == FilesOrganisation.SheetType
         && (inward ? _sheetZoomIndex < SheetZoomSteps.Length - 1 : _sheetZoomIndex > 0);
@@ -128,6 +133,8 @@ public sealed partial class FilesNativeBrowserSurface
                 : organisation.Type == FilesOrganisation.SheetType
                 ? "|sheetzoom=" + _sheetZoomIndex + "|selected=" + (_items.SelectedItem is HostedItemMetadata selectedSheet
                     ? selectedSheet.Id.Value.ToString("D") : "")
+                : organisation.Type == FilesOrganisation.ProjectType
+                ? "|collapsed=" + string.Join(",", _collapsedProjectSections.OrderBy(id => id, StringComparer.Ordinal))
                 : "");
         if (_organisationViewSignature == signature) return;
         _organisationViewSignature = signature;
@@ -154,6 +161,47 @@ public sealed partial class FilesNativeBrowserSurface
             if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
                 summaryText.Foreground = brush;
             _organisationHost.AddChild(summaryText);
+        }
+        // Spec s6.B.a.iv.2: Project groups appearances into named sections
+        // (with an Unsectioned area) whose headings carry collapse actions
+        // and actual item counts. Collapsing hides a section's appearances
+        // in this view only; Contents membership is unchanged.
+        if (organisation.Type == FilesOrganisation.ProjectType)
+        {
+            foreach (var section in organisation.Sections.OrderBy(section => section.Order))
+            {
+                var items = page.Items.Where(item =>
+                    (page.ItemSections is not null &&
+                        page.ItemSections.TryGetValue(item.Id.Value.ToString("D"), out var placed)
+                        ? placed : organisation.SectionNameForItem(item.Id.Value.ToString("D"))) == section.Name).ToArray();
+                var capturedSection = section;
+                var collapsed = _collapsedProjectSections.Contains(section.Id);
+                var heading = new Button
+                {
+                    Name = "files-project-section",
+                    Content = collapsed ? $"{section.Name} · {items.Length} · collapsed" : $"{section.Name} · {items.Length}",
+                    HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left
+                };
+                heading.Click += (_, _) =>
+                {
+                    if (!OriginalAlive() || !ReferenceEquals(_page, page)) return;
+                    if (!_collapsedProjectSections.Remove(capturedSection.Id))
+                        _collapsedProjectSections.Add(capturedSection.Id);
+                    Changed();
+                };
+                _organisationHost.AddChild(heading);
+                if (collapsed) continue;
+                if (items.Length == 0)
+                {
+                    var empty = new TextBlock { Text = "No items yet" };
+                    if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
+                        empty.Foreground = brush;
+                    _organisationHost.AddChild(empty);
+                    continue;
+                }
+                foreach (var item in items) AddOrganisationItemButton(_organisationHost, item, page);
+            }
+            return;
         }
         // Spec s6.B.a.v.1/.v.4: Sheet shows its appearances as blocks with an
         // outline and a selection inspector, plus readable zoom controls.
