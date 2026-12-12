@@ -123,6 +123,10 @@ class Controller:
             target=self._monitor, name="dulche-monitor", daemon=True
         )
         self.monitor.start()
+        from aggregate_speed import AggregateSpeed
+        self.aggregate_speed = AggregateSpeed()
+        self.speed_monitor = threading.Thread(target=self._speed_monitor, name="dulche-speed", daemon=True)
+        self.speed_monitor.start()
         if closing:
             threading.Thread(
                 target=self._end_lifecycle, args=(closing,), daemon=True
@@ -1844,6 +1848,25 @@ class Controller:
                         self.healthy_since = now
                         break
 
+    def get_aggregate_speed(self):
+        return self.aggregate_speed.get_aggregate_speed()
+
+    def _speed_monitor(self):
+        while not self.finished.is_set():
+            with self.lock:
+                loaded = [mid for mid, row in self.cache.items() if row.get("state") == "loaded"]
+            readings = {}
+            sample = getattr(self.engines, "native_speed_sample", None)
+            if sample:
+                for mid in loaded:
+                    try:
+                        readings[mid] = sample(mid)
+                    except Exception:
+                        # Missing data is explicit; never misreport a failed probe as zero.
+                        pass
+            self.aggregate_speed.sample(loaded, readings)
+            self.finished.wait(2)
+
     def _monitor(self):
         while not self.finished.is_set():
             try:
@@ -1872,6 +1895,7 @@ class Controller:
         self.inference.close()
         self.finished.set()
         self.monitor.join(timeout=8)
+        self.speed_monitor.join(timeout=4)
         self.swarm.close()
         self.procedures.close()
         self.jobs.shutdown()

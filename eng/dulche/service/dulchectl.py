@@ -34,6 +34,7 @@ def main():
     p.add_argument("--timeout", type=float, default=900)
     sub = p.add_subparsers(dest="action", required=True)
     sub.add_parser("status")
+    sub.add_parser("speed", help="Read native rolling aggregate inference speed")
     sub.add_parser("stop-all")
     sub.add_parser("allow-new")
     sub.add_parser("stop").add_argument("id")
@@ -51,6 +52,9 @@ def main():
         path = a.path
         method = a.method
         body = json.loads(sys.stdin.read() if a.json == "-" else a.json)
+    elif a.action == "speed":
+        method = "GET"
+        path = "/v1/inference/speed"
     elif a.action == "status":
         method = "GET"
         path = "/v1/status"

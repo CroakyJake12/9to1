@@ -858,6 +858,23 @@ class EngineManager:
             return managed.status(model_id)
         return self._observe(self._spec(model_id))[0]
 
+    def native_speed_sample(self, model_id):
+        # Only an owned, identified native endpoint may contribute metrics.
+        if model_id != BASALT:
+            return None
+        spec = self._spec(model_id)
+        unit = _unit(self._name(model_id))
+        record = self._record(model_id)
+        connection = self._connection(spec, unit, load_json(record) if record.exists() else {}, include_external=False)
+        if not connection:
+            return None
+        port, key, _owner, pid = connection
+        metrics = _payload(port, "/metrics", key=key, timeout=1)
+        gaps, totals, live, engine = (metrics.get(k) or {} for k in ("gaps", "totals", "live", "engine"))
+        return {"pid": pid, "engine_start": gaps.get("engine_start"), "decode_tokens": gaps.get("decode_tokens"), "decode_busy_s": gaps.get("decode_busy_s"),
+                "written": totals.get("written"), "active_slots": (live.get("slots") or {}).get("active"),
+                "expert_cache_mib": engine.get("expert_cache_mib"), "ram_experts_mib": engine.get("ram_experts_mib")}
+
     def benchmark_observation(self, model_id):
         """Explicit diagnostic observation; never auto-loads or claims legacy provenance."""
         managed = self._managed_serving()
