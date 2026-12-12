@@ -321,6 +321,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         }
         if (_busy || _loadingProject) return Task.CompletedTask;
         var leafAction = action is "rename-scene-leaf" or "delete-scene-leaf" ? CapturePlainSceneLeafAction() : null;
+        var reparentAction = action == "reparent-scene-node" ? CaptureSceneReparentAction() : null;
         var sceneCopy = action == "copy-saved-scene" ? CaptureSavedSceneCopy() : null;
         var assetCopy = action == "copy-project-asset" ? CaptureProjectAssetCopy() : null;
         var exportAction = action is "inspect-csharp-exports" or "apply-csharp-export" ? CaptureCsharpExportAction(action) : null;
@@ -331,10 +332,10 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
         var projectTask = CaptureProjectTaskAction(action);
         _busy = true; Present();
         var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _action = RunActionAsync(action, start.Task, sceneCreation, graphAction, graphAttachment, projectTask, leafAction, sceneCopy, assetCopy, exportAction, newProject); start.SetResult(); return _action;
+        _action = RunActionAsync(action, start.Task, sceneCreation, graphAction, graphAttachment, projectTask, leafAction, sceneCopy, assetCopy, exportAction, newProject, reparentAction); start.SetResult(); return _action;
     }
     private async Task RunActionAsync(string action, Task start, SceneCreationRequest? sceneCreation, GraphActionRequest? graphAction, GraphAttachmentRequest? graphAttachment,
-        ProjectTaskAction? projectTask, PlainSceneLeafAction? leafAction, SavedSceneCopyRequest? sceneCopy, ProjectAssetCopyRequest? assetCopy, CsharpExportAction? exportAction, NewProjectRequest? newProject)
+        ProjectTaskAction? projectTask, PlainSceneLeafAction? leafAction, SavedSceneCopyRequest? sceneCopy, ProjectAssetCopyRequest? assetCopy, CsharpExportAction? exportAction, NewProjectRequest? newProject, SceneReparentAction? reparentAction = null)
     {
         var mountedScene = action == "authoring-mounted" ? _sceneDocument : null;
         var mountedRevision = _sourceRevision;
@@ -361,6 +362,12 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                     if (action == "delete-scene-leaf") ApplyPlainSceneLeafAction(leafAction, null, token);
                     else if (await PromptSceneNameAsync("Rename entity", "Entity name", "Rename", leafAction.Node.Name, token) is { } name)
                         ApplyPlainSceneLeafAction(leafAction, name, token);
+                    break;
+                case "reparent-scene-node":
+                    if (reparentAction is null) throw new InvalidOperationException("Select an eligible scene entity first.");
+                    if (await PromptSceneNameAsync("Move entity", "New parent path (for example . for the scene root)", "Move", reparentAction.Node.Parent ?? ".", token) is { } parentPath
+                        && parentPath.Length > 0)
+                        ApplySceneReparentAction(reparentAction, parentPath, token);
                     break;
                 case "authoring-mounted":
                     token.ThrowIfCancellationRequested();

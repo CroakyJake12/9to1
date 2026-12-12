@@ -85,6 +85,49 @@ public sealed class GodotSceneDocumentTests
             scene.DeleteSceneLeaf(CreatedWorldScene, entity));
     }
 
+    private const string ReparentScene = "[gd_scene format=3]\n\n"
+        + "[node name=\"World\" type=\"Node2D\"]\n"
+        + "metadata/_9to1_level = true\n"
+        + "metadata/_9to1_lighting_style = \"in_world\"\n\n"
+        + "[node name=\"ParentBox\" type=\"Node2D\" parent=\".\"]\n\n"
+        + "[node name=\"Leaf\" type=\"Node2D\" parent=\"ParentBox\"]\n"
+        + "position = Vector2(4, 5)\n\n"
+        + "[node name=\"GrandLeaf\" type=\"Node\" parent=\"ParentBox/Leaf\"]\n\n"
+        + "[node name=\"Other\" type=\"Node2D\" parent=\".\"]\n";
+
+    [Fact]
+    public void Plain_subtree_reparent_rewrites_parents_and_moves_its_sections_after_the_new_parent()
+    {
+        var scene = Parse(ReparentScene);
+        var leaf = scene.GetNode("ParentBox/Leaf").Identity;
+        Assert.True(scene.CanReparentSceneNode("ParentBox/Leaf", "."));
+        Assert.True(scene.CanReparentSceneNodeToAnyParent("ParentBox/Leaf"));
+        Assert.False(scene.CanReparentSceneNode(".", "ParentBox"));
+        Assert.False(scene.CanReparentSceneNode("ParentBox/Leaf", "ParentBox/Leaf"));
+        Assert.False(scene.CanReparentSceneNode("ParentBox/Leaf", "ParentBox/Leaf/GrandLeaf"));
+        Assert.False(scene.CanReparentSceneNode("ParentBox/Leaf", "Missing"));
+
+        var changed = scene.ReparentSceneNode(ReparentScene, leaf, ".");
+        var parsed = Parse(changed);
+        Assert.Equal([".", "Leaf", "Leaf/GrandLeaf", "Other", "ParentBox"],
+            parsed.Nodes.Select(n => n.NodePath).OrderBy(x => x, StringComparer.Ordinal));
+        Assert.Equal(".", parsed.GetNode("Leaf").Parent);
+        Assert.Equal("Leaf", parsed.GetNode("Leaf/GrandLeaf").Parent);
+        // Godot requires a parent section before its children: Leaf's block
+        // now sits immediately after the World root block, before ParentBox.
+        Assert.True(changed.IndexOf("name=\"Leaf\"", StringComparison.Ordinal)
+            < changed.IndexOf("name=\"ParentBox\"", StringComparison.Ordinal));
+        Assert.Throws<IOException>(() => scene.ReparentSceneNode(ReparentScene + "\n", leaf, "."));
+    }
+
+    [Fact]
+    public void Reparent_refuses_a_scripted_scene()
+    {
+        var scene = Parse(ExportScene + "[node name=\"Crate\" type=\"Node2D\" parent=\".\"]\n");
+        Assert.False(scene.CanReparentSceneNode("Crate", "."));
+        Assert.False(scene.CanReparentSceneNodeToAnyParent("Crate"));
+    }
+
     [Theory]
     [InlineData("metadata/_9to1_level = true", "metadata/_9to1_level = false")]
     [InlineData("metadata/_9to1_lighting_style = \"in_world\"", "metadata/_9to1_lighting_style = \"lit\"")]

@@ -56,9 +56,26 @@ public sealed partial class GodotSceneDocument
         if (!IsEditable || node is not { Parent: not null, IsEditable: true } || Warnings.Count != 0
             || Nodes.Any(other => other.Parent == path || other.NodePath.StartsWith(path + "/", StringComparison.Ordinal)))
             return false;
-        // Certify only a plain, transform-only local scene. Refuse resources,
-        // instances, connections, scripts, path-looking strings and all unknown
-        // metadata, rather than guessing what runtime references may exist.
+        if (!CertifyPlainTransformScene()) return false;
+        var section = _nodeSections[path];
+        // Preserve standalone trivia and refuse selected inline comments.
+        var header = SourceText[section.Header.Start..section.Header.ContentEnd];
+        if (header.Contains(';') || !header.TrimEnd().EndsWith(']')) return false;
+        foreach (var property in section.Properties)
+        {
+            var end = property.ValueSpan.End;
+            while (end < SourceText.Length && SourceText[end] is not ('\r' or '\n'))
+                if (!char.IsWhiteSpace(SourceText[end++])) return false;
+        }
+        return true;
+    }
+
+    /// <summary>Certifies only a plain, transform-only local scene. Refuses
+    /// resources, instances, connections, scripts, path-looking strings and
+    /// all unknown metadata, rather than guessing what runtime references may
+    /// exist. Shared by leaf rename/delete and subtree reparenting.</summary>
+    private bool CertifyPlainTransformScene()
+    {
         if (Nodes.Any(other => other.Type is not ("Node" or "Node2D" or "Node3D"))) return false;
         var root = _nodeSections[Nodes.Single(other => other.Parent is null).NodePath];
         var levelMetadata = new HashSet<string>(StringComparer.Ordinal);
@@ -82,16 +99,6 @@ public sealed partial class GodotSceneDocument
                 if (!ReferenceEquals(part, root) || !IsExactDefaultRootMetadata(property)
                     || !levelMetadata.Add(property.Name)) return false;
             }
-        }
-        var section = _nodeSections[path];
-        // Preserve standalone trivia and refuse selected inline comments.
-        var header = SourceText[section.Header.Start..section.Header.ContentEnd];
-        if (header.Contains(';') || !header.TrimEnd().EndsWith(']')) return false;
-        foreach (var property in section.Properties)
-        {
-            var end = property.ValueSpan.End;
-            while (end < SourceText.Length && SourceText[end] is not ('\r' or '\n'))
-                if (!char.IsWhiteSpace(SourceText[end++])) return false;
         }
         return true;
     }

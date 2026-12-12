@@ -1517,6 +1517,36 @@ internal sealed partial class GamesWorkspacePage
             : "Renamed " + node.Name + " to " + newName + " in the scene draft. Save scene publishes the change.");
     }
 
+    private sealed record SceneReparentAction(GodotSceneDocument Document, GodotSceneDocumentNode Node, long Revision);
+
+    private SceneReparentAction? CaptureSceneReparentAction()
+    {
+        var document = _sceneDocument;
+        var node = SelectedSceneNode();
+        return document is not null && node is not null && !IsPreview && IsSceneSource
+            && document.CanReparentSceneNodeToAnyParent(node.NodePath)
+            ? new(document, node, _sourceRevision) : null;
+    }
+
+    private void ApplySceneReparentAction(SceneReparentAction captured, string newParentPath, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (_disposed || _retiring || IsPreview || !IsSceneSource || _sourceRevision != captured.Revision
+            || !ReferenceEquals(_sceneDocument, captured.Document) || SelectedSceneNode()?.Identity != captured.Node.Identity)
+            throw new InvalidOperationException("The scene or selection changed. No changes were made.");
+        var previous = Input("source").Text ?? "";
+        var node = captured.Node;
+        var next = captured.Document.ReparentSceneNode(previous, node.Identity, newParentPath);
+        if (next == previous) return;
+        PushUndo(previous);
+        Input("source").Text = next;
+        _selectedSceneNode = newParentPath == "." ? node.Name : newParentPath + "/" + node.Name;
+        _inspectorIdentity = null;
+        UpdateAuthoringDocument(); PresentAuthoring(); PresentSource();
+        Label("status", "Moved " + node.Name + " under " + newParentPath
+            + " in the scene draft. Undo restores it. Save scene publishes the change.");
+    }
+
     private void ApplyTransform(Vector3 position, Vector3 rotation, Vector3 scale, string? coalesceKey = null)
     {
         var selected = DemandEditableSceneNode();
