@@ -142,6 +142,57 @@ public sealed partial class FilesNativeBrowserSurface
                 summaryText.Foreground = brush;
             _organisationHost.AddChild(summaryText);
         }
+        // Spec s6.B.a.iv.11: Matrix displays stable row and column axes with
+        // appearances in their cells, counting the actual displayed items.
+        // Rows are the organisation sections (entries place items in rows);
+        // columns come from the saved columns setting (summary above). Entry
+        // metadata carries no column assignment, so with exactly one column
+        // every appearance in a row is in that sole cell, and with several
+        // columns the appearance is honestly shown as not assigned rather
+        // than being placed by an invented rule.
+        if (organisation.Type == FilesOrganisation.MatrixType)
+        {
+            var columns = organisation.Setting("columns")
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var rowSections = organisation.Sections.OrderBy(section => section.Order).ToArray();
+            _organisationHost.AddChild(new TextBlock
+            {
+                Text = $"Rows: {string.Join(", ", rowSections.Select(section => section.Name))}",
+                FontWeight = FontWeight.SemiBold
+            });
+            foreach (var section in rowSections)
+            {
+                var items = page.Items.Where(item =>
+                    (page.ItemSections is not null &&
+                        page.ItemSections.TryGetValue(item.Id.Value.ToString("D"), out var placed)
+                        ? placed : organisation.SectionNameForItem(item.Id.Value.ToString("D"))) == section.Name).ToArray();
+                _organisationHost.AddChild(new TextBlock
+                {
+                    Text = $"{section.Name} · {items.Length}",
+                    FontWeight = FontWeight.SemiBold
+                });
+                if (items.Length == 0)
+                {
+                    var empty = new TextBlock { Text = "No items yet" };
+                    if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
+                        empty.Foreground = brush;
+                    _organisationHost.AddChild(empty);
+                    continue;
+                }
+                foreach (var item in items)
+                {
+                    AddOrganisationItemButton(_organisationHost, item, page);
+                    var columnText = new TextBlock
+                    {
+                        Text = columns.Length == 1 ? $"Column: {columns[0]}" : "Column: not assigned"
+                    };
+                    if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
+                        columnText.Foreground = brush;
+                    _organisationHost.AddChild(columnText);
+                }
+            }
+            return;
+        }
         // Spec s6.B.a.iv.9: Stash keeps an ordered sequence of separate sources
         // with a reader and item navigator. The sequence is the issued page
         // order (entry order from the organisation, then name). The reader
