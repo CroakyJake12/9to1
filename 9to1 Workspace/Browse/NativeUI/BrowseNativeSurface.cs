@@ -92,7 +92,7 @@ public sealed class BrowseNativeWindow : Window
         Content = _scene; Title = "9to1 Haven"; Width = 1180; Height = 800; MinWidth = 360; MinHeight = 520;
         Closing += OnClosing; KeyDown += OnKeyDown;
         // Ctrl+Tab must be claimed in the tunnel phase: Avalonia focus navigation
-        // consumes Tab before the bubble-phase KeyDown handler can cycle tabs.
+        // consumes Tab in its bubble-phase KeyDown handler on the TopLevel.
         AddHandler(KeyDownEvent, OnKeyDownTunnel, RoutingStrategies.Tunnel);
     }
     public Task<CuiSceneAvailability> InitializeAsync(CancellationToken token = default)
