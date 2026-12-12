@@ -725,15 +725,12 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
         /// uses, and let the page restart it.</summary>
         private void ProbePointerFreeze()
         {
-            var armed = _freezeWatchdogArmed?.Invoke();
-            if (armed != true || _onFreezeWedged is null || _disposed || _display == 0)
-            { Console.WriteLine($"[QA] Probe skip armed={armed} wedgedCb={_onFreezeWedged is not null} disposed={_disposed} display={_display}"); _frozenReadings = 0; return; }
-            var queried = XQueryPointer(_display, _host, out _, out _, out _, out _, out _, out _, out var mask);
-            Console.WriteLine($"[QA] Probe armed queried={queried} mask=0x{mask:X}");
-            if (!queried || (mask & PointerButtonMask) != 0)
+            if (_freezeWatchdogArmed?.Invoke() != true || _onFreezeWedged is null || _disposed || _display == 0)
+            { _frozenReadings = 0; return; }
+            if (!XQueryPointer(_display, _host, out _, out _, out _, out _, out _, out _, out var mask)
+                || (mask & PointerButtonMask) != 0)
             { _frozenReadings = 0; return; }
             var status = XGrabPointer(_display, _host, true, 0, 0, 0, 0, 0, 0);
-            Console.WriteLine($"[QA] Probe grab status={status} readings={_frozenReadings}");
             if (status == 0 /* GrabSuccess */)
             {
                 XUngrabPointer(_display, 0);
