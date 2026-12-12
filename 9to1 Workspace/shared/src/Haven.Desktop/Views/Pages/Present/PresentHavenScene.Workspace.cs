@@ -1386,6 +1386,11 @@ internal sealed partial class PresentHavenScene
     private void BuildExportPanel()
     {
         ExportPanel = OverlayPanel("Present.ExportPanel", 230);
+        // A long compatibility report must not push Export… below the
+        // viewport: cap the panel and scroll its content (same pattern as
+        // AdvancedPanel).
+        ExportPanel.SetValue(HavenProperties.MaxHeight, HavenLength.Px(720));
+        ExportPanel.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll);
         var heading = new Container { Name = "Present.Export.Header", Layout = HavenLayout.Grid, Columns = "1fr Auto", Rows = "Auto" };
         var title = new HavenText("Export presentation") { Level = TextLevel.H4 };
         title.SetValue(HavenProperties.FontSize, 15d);

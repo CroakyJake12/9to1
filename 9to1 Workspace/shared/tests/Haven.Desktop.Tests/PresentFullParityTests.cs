@@ -181,6 +181,44 @@ public sealed class PresentFullParityTests
     }
 
     [AvaloniaFact]
+    public void Export_panel_stays_inside_the_host_with_a_long_compatibility_report()
+    {
+        var scene = new PresentHavenScene();
+        var document = TwoSlideDeck();
+        scene.SetDocument(document, 0, 1, 0);
+        scene.SetWorkspaceDocument(document, 0);
+        var host = new HavenSceneControl { Root = scene.Root };
+        var window = new Window { Width = 1400, Height = 900, Content = host };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            scene.SetExportPanelVisible(true);
+            // A multi-warning report (table/chart/layout classes) previously
+            // grew the overlay panel past the viewport bottom, leaving the
+            // Export… action unreachable.
+            scene.SetExportCompatibilityText(
+                "Compatibility warnings for .pptx (export continues):\n" +
+                string.Join("\n", Enumerable.Range(1, 40).Select(i => $"• Warning number {i}: an object class is represented by explanatory text and is not preserved.")));
+            window.UpdateLayout();
+            host.InvalidateMeasure();
+            window.UpdateLayout();
+            Assert.True(scene.ExportPanel.Bounds.Height > 0,
+                $"ExportPanel height {scene.ExportPanel.Bounds.Height}");
+            Assert.True(scene.ExportPanel.Bounds.Bottom <= 900.01,
+                $"ExportPanel bottom {scene.ExportPanel.Bounds.Bottom} outside 900px host (panel height {scene.ExportPanel.Bounds.Height})");
+            Assert.Contains(scene.ExportPanel.DescendantsAndSelf().OfType<HavenButton>(),
+                button => button.Name == "Present.Export.Run");
+            Assert.Equal(HavenOverflow.Scroll, scene.ExportPanel.GetValue(HavenProperties.Overflow));
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
     public void Editor_object_toolbar_buttons_do_not_overlap()
     {
         var scene = new PresentHavenScene();
