@@ -11,6 +11,10 @@ internal sealed partial class WordWriteHavenScene
     internal event EventHandler? DrawingRequested;
     internal event EventHandler? PresentationChanged;
     private bool _sharedInkConfigured;
+    /// <summary>The ribbon Pen button from the latest RebuildRibbon, kept so
+    /// RefreshCommands can re-assert its configured Enabled state after
+    /// SetBusy blanket-enables every button (see WordWriteHavenScene.SetBusy).</summary>
+    internal Haven.UI.Components.Button? PenButton { get; private set; }
     internal Container DrawingToolsHost { get; } = CreateDrawingToolsHost();
     private static Container CreateDrawingToolsHost()
     {

@@ -294,7 +294,7 @@ else _statsDebouncer.Schedule(() => OwnOriginalCallback(UpdateStats));
 if (_rightPaneMode != WriteRightPaneMode.None) RebuildRightPane();
 RefreshCommands(); DocumentChanged?.Invoke(this, EventArgs.Empty); PresentationChanged?.Invoke(this, EventArgs.Empty); }
     private void RebuildAll() { RebuildRibbon(); RebuildDocument(); RebuildSectionsPane(); RebuildRightPane(); UpdateStats(); RefreshCommands(); PresentationChanged?.Invoke(this, EventArgs.Empty); }
-    private void RefreshCommands() { if (_pendingCompact is not null) ApplyPaneLayout(); if (_editor is null) return; UndoButton.SetValue(HavenProperties.Enabled, _editor.CanUndo); RedoButton.SetValue(HavenProperties.Enabled, _editor.CanRedo); ReviewButton.Content = _rightPaneMode == WriteRightPaneMode.Review ? "Review open" : "Review"; ReviewButton.Variant = _rightPaneMode == WriteRightPaneMode.Review ? ButtonVariant.Primary : ButtonVariant.Ghost; UpdatePagePosition(); ApplyEditModeGating(); }
+    private void RefreshCommands() { if (_pendingCompact is not null) ApplyPaneLayout(); if (_editor is null) return; UndoButton.SetValue(HavenProperties.Enabled, _editor.CanUndo); RedoButton.SetValue(HavenProperties.Enabled, _editor.CanRedo); PenButton?.SetValue(HavenProperties.Enabled, _sharedInkConfigured); ReviewButton.Content = _rightPaneMode == WriteRightPaneMode.Review ? "Review open" : "Review"; ReviewButton.Variant = _rightPaneMode == WriteRightPaneMode.Review ? ButtonVariant.Primary : ButtonVariant.Ghost; UpdatePagePosition(); ApplyEditModeGating(); }
     /// <summary>Builds the single-row Atlas toolbar (s8.B.b.iii.1). Undo/Redo/Save lead, Insert
     /// and Pen follow at the left, then the shared formatting controls, contextual
     /// authoring for the selected block, and shared-ink tools when present. Properties,
@@ -321,6 +321,7 @@ RefreshCommands(); DocumentChanged?.Invoke(this, EventArgs.Empty); PresentationC
             else SetStatus("Shared drawing is unavailable because a compatible Home drawing engine is not connected.");
         });
         RibbonContent.Add(pen);
+        PenButton = pen;
         HomeModern();
         AddSharedInkControls();
         RefreshCommands();
