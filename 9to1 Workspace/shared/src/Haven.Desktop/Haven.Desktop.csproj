@@ -213,4 +213,19 @@
   <PropertyGroup Condition="'$(EnableOperationLiveDevelopment)' == 'true'">
     <DefineConstants>$(DefineConstants);HAVEN_OPERATION_LIVE</DefineConstants>
   </PropertyGroup>
+  <!-- The maintained Canvas Rnote donor library (x86-64 Linux) must ship with
+       the host: RnoteCanvasEngine P/Invokes "cakeos_canvas_rnote_poc" by name.
+       It is published at the app root (not runtimes/...) because .NET's native
+       probing only searches runtimes/<rid>/native for assets registered in
+       deps.json; a loose publish-root copy is probed by name variation.
+       Without this asset the packaged app fails to start Canvas ("could not
+       finish starting") on every launch. Placed on the publish-root project
+       because Content items in the referenced Canvas library do not flow
+       into the publish output. -->
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'linux-x64' and Exists('..\..\..\Canvas\rnote-poc\target\release\libcakeos_canvas_rnote_poc.so')">
+    <Content Include="..\..\..\Canvas\rnote-poc\target\release\libcakeos_canvas_rnote_poc.so">
+      <Link>libcakeos_canvas_rnote_poc.so</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
 </Project>

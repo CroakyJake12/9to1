@@ -6,6 +6,7 @@ using System.Text.Json;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.VisualTree;
 using CakeOS.Cui.Runtime;
@@ -33,9 +34,24 @@ public sealed class GamesWorkspaceTests
         public MountedPage(Control page)
         {
             _window = new Window { Content = page, Width = 1180, Height = 800 };
-            _window.Show(); _window.UpdateLayout();
+            _window.Show();
+            // Hit testing follows the active headless window; activation also
+            // lets render-dependent engine authoring sync settle (mirrors
+            // GamesWorkspaceSprintTests.Mount).
+            _window.Activate();
+            UpdateLayout();
         }
-        public void UpdateLayout() { Avalonia.Threading.Dispatcher.UIThread.RunJobs(); _window.UpdateLayout(); }
+        public void UpdateLayout()
+        {
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            _window.UpdateLayout();
+            // Paint this window's frame, then run the jobs it queued, so
+            // render-dependent engine authoring sync can settle (mirrors
+            // GamesWorkspaceSprintTests.Mount.Refresh).
+            _window.CaptureRenderedFrame()?.Dispose();
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            _window.UpdateLayout();
+        }
         public void Dispose() => _window.Close();
     }
     private sealed class Paths(string root) : IAppPaths
@@ -425,6 +441,99 @@ public sealed class GamesWorkspaceTests
         finally { Directory.Delete(root, true); }
     }
 
+    [AvaloniaFact]
+    public async Task Prefab_creation_leaves_the_document_lease_for_the_scene_tab()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("9to1-games-prefab-tab-").FullName;
+        var project = Directory.CreateDirectory(Path.Combine(root, "project")).FullName;
+        var paths = new Paths(Path.Combine(root, "prefs"));
+        try
+        {
+            File.WriteAllText(Path.Combine(project, "project.godot"), "config_version=5\n");
+            string? opened = null;
+            using var manager = new GamesWorkspacePage(paths, "test", _ => Task.CompletedTask, token,
+                navigate: (address, _) => { opened = address; return true; });
+            using var mount = new MountedPage(manager);
+            await manager.InitializeAsync(token);
+            await manager.OpenProjectAsync(project, token);
+            await manager.ActAsync("contents-add");
+            mount.UpdateLayout();
+            manager.GetVisualDescendants().OfType<TextBox>().Single(c => c.Name == "games-new-path").Text = "Spinner";
+            await manager.ActAsync("new-prefab");
+            mount.UpdateLayout();
+
+            const string relative = "prefabs/Spinner.tscn";
+            var address = GamesLevelDocumentRoute.For(project, relative);
+            var prefab = File.ReadAllText(Path.Combine(project, relative));
+            Assert.True(GodotLevelStyle.IsPrefab(GodotSceneDocument.Parse(project, relative, prefab)));
+            await manager.ActAsync("open-file");
+            Assert.Equal(address.Value, opened);
+
+            using var editor = new GamesWorkspacePage(paths, "test", _ => Task.CompletedTask, token,
+                levelDocument: GamesLevelDocumentRoute.Parse(address));
+            using var editorMount = new MountedPage(editor);
+            await editor.InitializeAsync(token);
+            await editor.ActAsync("source-pane");
+            editorMount.UpdateLayout();
+            Assert.Equal(prefab, editor.GetVisualDescendants().OfType<TextBox>().Single(c => c.Name == "games-source").Text);
+            Assert.False(editor.HasDirtySource);
+            Assert.False(manager.HasDirtySource);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [AvaloniaFact]
+    public async Task Scene_document_uses_its_own_dimension_after_another_scene()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("9to1-games-dimension-").FullName;
+        var project = Directory.CreateDirectory(Path.Combine(root, "project")).FullName;
+        var paths = new Paths(Path.Combine(root, "prefs"));
+        try
+        {
+            File.WriteAllText(Path.Combine(project, "project.godot"), "config_version=5\n");
+            File.WriteAllText(Path.Combine(project, "world.tscn"), "[gd_scene format=3]\n\n[node name=\"World\" type=\"Node3D\"]\n");
+            File.WriteAllText(Path.Combine(project, "map.tscn"), "[gd_scene format=3]\n\n[node name=\"Map\" type=\"Node2D\"]\n");
+            using var manager = new GamesWorkspacePage(paths, "test", _ => Task.CompletedTask, token);
+            using var mount = new MountedPage(manager);
+            await manager.InitializeAsync(token);
+            await manager.OpenProjectAsync(project, token);
+
+            async Task CheckView(string relative, GamesSceneViewKind expected)
+            {
+                var route = GamesLevelDocumentRoute.Parse(GamesLevelDocumentRoute.For(project, relative));
+                using var editor = new GamesWorkspacePage(paths, "test", _ => Task.CompletedTask, token, levelDocument: route);
+                using var editorMount = new MountedPage(editor);
+                await editor.InitializeAsync(token);
+                editorMount.UpdateLayout();
+                Assert.Equal(expected, editor.GetVisualDescendants().OfType<GamesSceneViewport>().Single().ViewKind);
+                var buttons = editor.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible);
+                Assert.DoesNotContain(buttons, button => button.Name == "games-3d");
+                if (expected == GamesSceneViewKind.Top2D)
+                {
+                    Assert.DoesNotContain(buttons, button => button.Name is "games-2d" or "games-projection-perspective"
+                        or "games-projection-orthographic");
+                    return;
+                }
+                // The original top camera stays available in 3D without switching dimensions.
+                var top = Assert.Single(buttons, button => button.Name == "games-2d");
+                Assert.Equal("Top projection", AutomationProperties.GetName(top));
+                await editor.ActAsync("2d");
+                editorMount.UpdateLayout();
+                Assert.Contains(buttons, button => button.Name == "games-projection-perspective" && button.IsEffectivelyEnabled);
+                await editor.ActAsync("projection-perspective");
+                editorMount.UpdateLayout();
+                Assert.Equal(expected, editor.GetVisualDescendants().OfType<GamesSceneViewport>().Single().ViewKind);
+            }
+
+            await CheckView("world.tscn", GamesSceneViewKind.Perspective3D);
+            await CheckView("map.tscn", GamesSceneViewKind.Top2D);
+            await CheckView("world.tscn", GamesSceneViewKind.Perspective3D);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
     public static bool IsQualifiedHudFixturePlatform => OperatingSystem.IsLinux()
         && System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.X64;
 
@@ -715,6 +824,239 @@ public sealed class GamesWorkspaceTests
             Assert.True(toolbar.IsEffectivelyVisible,
                 $"Entity toolbar margin={toolbar.Margin} bounds={toolbar.Bounds}");
             Assert.True(toolbar.Margin.Left >= 0 && toolbar.Margin.Top >= 0);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [AvaloniaFact]
+    public async Task Entity_delete_button_is_enabled_only_for_a_plain_leaf_entity()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "9to1-games-delete-gate-" + Guid.NewGuid().ToString("N"));
+        var project = Path.Combine(root, "project");
+        Directory.CreateDirectory(Path.Combine(project, "scenes"));
+        File.WriteAllText(Path.Combine(project, "project.godot"), "config_version=5\n[application]\nconfig/name=\"Delete gate\"\nrun/main_scene=\"res://scenes/main.tscn\"\n");
+        File.WriteAllText(Path.Combine(project, "scenes", "main.tscn"),
+            "[gd_scene format=3]\n\n[node name=\"Main\" type=\"Node3D\"]\n\n[node name=\"Door\" type=\"Node3D\" parent=\".\"]\nposition = Vector3(1, 0, 2)\n\n[node name=\"Entity\" type=\"Node\" parent=\"Door\"]\n");
+        var paths = new Paths(Path.Combine(root, "profile"));
+        var token = TestContext.Current.CancellationToken;
+        try
+        {
+            using var page = new GamesWorkspacePage(paths, "test", _ => Task.CompletedTask, token);
+            using var mounted = new MountedPage(page);
+            await page.InitializeAsync(token);
+            await page.OpenProjectAsync(project, token);
+            await page.ActAsync("scene");
+            mounted.UpdateLayout();
+            var pageType = typeof(GamesWorkspacePage);
+            var viewport = (GamesSceneViewport)pageType.GetField("_sceneViewport", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(page)!;
+            Button Delete() => page.GetVisualDescendants().OfType<Button>()
+                .Single(c => c.Name == "games-entity-delete");
+            void Select(string path)
+            {
+                pageType.GetField("_selectedSceneNode", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(page, path);
+                viewport.SelectedPath = path;
+                pageType.GetMethod("PresentEntityToolbar", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(page, null);
+                mounted.UpdateLayout();
+                pageType.GetMethod("PresentEntityToolbar", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(page, null);
+                mounted.UpdateLayout();
+            }
+
+            // A parent with children is outside the certified plain-leaf
+            // deletion route: the button must not present as a working
+            // control (native regression: Delete entity silently no-oped).
+            Select("Door");
+            Assert.False(Delete().IsEnabled,
+                "Delete was enabled for a non-leaf entity the delete route must refuse.");
+            // Its plain leaf child is exactly what the certified route accepts.
+            Select("Door/Entity");
+            Assert.True(Delete().IsEnabled,
+                "Delete stayed disabled for a plain leaf entity.");
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [AvaloniaFact]
+    public async Task Entity_delete_action_removes_the_selected_plain_leaf()
+    {
+        // Regression: the toolbar's entity-delete case used to dispatch a
+        // nested ActAsync("delete-scene-leaf") from inside RunActionAsync,
+        // which returned immediately on _busy and silently did nothing.
+        var root = Path.Combine(Path.GetTempPath(), "9to1-games-delete-leaf-" + Guid.NewGuid().ToString("N"));
+        var project = Path.Combine(root, "project");
+        Directory.CreateDirectory(Path.Combine(project, "scenes"));
+        File.WriteAllText(Path.Combine(project, "project.godot"), "config_version=5\n[application]\nconfig/name=\"Delete leaf\"\nrun/main_scene=\"res://scenes/main.tscn\"\n");
+        const string sceneText = "[gd_scene format=3]\n\n[node name=\"Main\" type=\"Node2D\"]\n\n[node name=\"Crate\" type=\"Node2D\" parent=\".\"]\nposition = Vector2(4, 5)\n";
+        File.WriteAllText(Path.Combine(project, "scenes", "main.tscn"), sceneText);
+        var paths = new Paths(Path.Combine(root, "profile"));
+        var token = TestContext.Current.CancellationToken;
+        try
+        {
+            using var page = new GamesWorkspacePage(paths, "test", _ => Task.CompletedTask, token);
+            using var mounted = new MountedPage(page);
+            await page.InitializeAsync(token);
+            await page.OpenProjectAsync(project, token);
+            await page.ActAsync("scene");
+            mounted.UpdateLayout();
+            var pageType = typeof(GamesWorkspacePage);
+            pageType.GetField("_selectedSceneNode", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(page, "Crate");
+            await page.ActAsync("entity-delete");
+            await page.ActAsync("source-pane");
+            mounted.UpdateLayout();
+            var source = page.GetVisualDescendants().OfType<TextBox>().Single(c => c.Name == "games-source").Text;
+            Assert.DoesNotContain("Crate", source);
+            Assert.True(page.HasDirtySource);
+
+            // Discard the draft so Dispose settles immediately; save
+            // persistence itself is covered by the save-scene tests.
+            // Reload is two-stage: the first arms the discard, the second does it.
+            await page.ActAsync("reload");
+            await page.ActAsync("reload");
+            for (var pass = 0; pass < 600 && page.HasActiveWork; pass++)
+            {
+                mounted.UpdateLayout();
+                await Task.Delay(10, token);
+            }
+            mounted.UpdateLayout();
+            Assert.False(page.HasActiveWork, "The Games action did not settle.");
+            Assert.False(page.HasDirtySource);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [AvaloniaFact]
+    public async Task Hierarchy_delete_key_removes_the_selected_plain_leaf()
+    {
+        // Regression: rename/delete existed only on the hierarchy context
+        // menu (pointer-only). With the tree focused, Delete must dispatch
+        // the same certified delete-scene-leaf action as the menu/button.
+        var root = Path.Combine(Path.GetTempPath(), "9to1-games-tree-delete-" + Guid.NewGuid().ToString("N"));
+        var project = Path.Combine(root, "project");
+        Directory.CreateDirectory(Path.Combine(project, "scenes"));
+        File.WriteAllText(Path.Combine(project, "project.godot"), "config_version=5\n[application]\nconfig/name=\"Tree delete\"\nrun/main_scene=\"res://scenes/main.tscn\"\n");
+        File.WriteAllText(Path.Combine(project, "scenes", "main.tscn"),
+            "[gd_scene format=3]\n\n[node name=\"Main\" type=\"Node2D\"]\n\n[node name=\"Crate\" type=\"Node2D\" parent=\".\"]\nposition = Vector2(4, 5)\n");
+        var paths = new Paths(Path.Combine(root, "profile"));
+        var token = TestContext.Current.CancellationToken;
+        try
+        {
+            using var page = new GamesWorkspacePage(paths, "test", _ => Task.CompletedTask, token);
+            using var mounted = new MountedPage(page);
+            await page.InitializeAsync(token);
+            await page.OpenProjectAsync(project, token);
+            await page.ActAsync("scene");
+            mounted.UpdateLayout();
+            var pageType = typeof(GamesWorkspacePage);
+            pageType.GetField("_selectedSceneNode", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(page, "Crate");
+            var nodes = page.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.SelectingItemsControl>()
+                .Single(c => c.Name == "games-authoring-nodes");
+            nodes.RaiseEvent(new Avalonia.Input.KeyEventArgs
+            {
+                RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent,
+                Key = Avalonia.Input.Key.Delete,
+            });
+            for (var pass = 0; pass < 600 && page.HasActiveWork; pass++)
+            {
+                mounted.UpdateLayout();
+                await Task.Delay(10, token);
+            }
+            await page.ActAsync("source-pane");
+            mounted.UpdateLayout();
+            var source = page.GetVisualDescendants().OfType<TextBox>().Single(c => c.Name == "games-source").Text;
+            Assert.DoesNotContain("Crate", source);
+            Assert.True(page.HasDirtySource);
+
+            await page.ActAsync("reload");
+            await page.ActAsync("reload");
+            for (var pass = 0; pass < 600 && page.HasActiveWork; pass++)
+            {
+                mounted.UpdateLayout();
+                await Task.Delay(10, token);
+            }
+            Assert.False(page.HasActiveWork, "The Games action did not settle.");
+            Assert.False(page.HasDirtySource);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [AvaloniaFact]
+    public async Task Strip_folder_action_toggles_the_asset_drawer()
+    {
+        // Regression: strip-folder used to dispatch a nested
+        // ActAsync("asset-drawer-toggle") from inside RunActionAsync,
+        // which returned immediately on _busy and silently did nothing.
+        var root = Path.Combine(Path.GetTempPath(), "9to1-games-strip-folder-" + Guid.NewGuid().ToString("N"));
+        var project = Path.Combine(root, "project");
+        Directory.CreateDirectory(project);
+        File.WriteAllText(Path.Combine(project, "project.godot"), "config_version=5\n");
+        var paths = new Paths(Path.Combine(root, "profile"));
+        var token = TestContext.Current.CancellationToken;
+        try
+        {
+            using var page = new GamesWorkspacePage(paths, "test", _ => Task.CompletedTask, token);
+            using var mounted = new MountedPage(page);
+            await page.InitializeAsync(token);
+            await page.OpenProjectAsync(project, token);
+            mounted.UpdateLayout();
+            var drawerField = typeof(GamesWorkspacePage).GetField("_showAssetDrawer", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            var before = (bool)drawerField.GetValue(page)!;
+            await page.ActAsync("strip-folder");
+            mounted.UpdateLayout();
+            Assert.NotEqual(before, (bool)drawerField.GetValue(page)!);
+            for (var pass = 0; pass < 600 && page.HasActiveWork; pass++)
+            {
+                mounted.UpdateLayout();
+                await Task.Delay(10, token);
+            }
+            Assert.False(page.HasActiveWork, "The Games action did not settle.");
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [AvaloniaFact]
+    public async Task Dirty_draft_play_refusal_is_presented_in_run_output()
+    {
+        // Regression: a run-engine refusal (unsaved draft) only reached the
+        // bottom status label, which sits below the asset drawer and is
+        // clipped at short window heights - Play looked dead. The refusal
+        // must land in the run output with the output pane shown.
+        var root = Path.Combine(Path.GetTempPath(), "9to1-games-dirty-play-" + Guid.NewGuid().ToString("N"));
+        var project = Path.Combine(root, "project");
+        Directory.CreateDirectory(Path.Combine(project, "scenes"));
+        File.WriteAllText(Path.Combine(project, "project.godot"), "config_version=5\n[application]\nconfig/name=\"Dirty play\"\nrun/main_scene=\"res://scenes/main.tscn\"\n");
+        File.WriteAllText(Path.Combine(project, "scenes", "main.tscn"),
+            "[gd_scene format=3]\n\n[node name=\"Main\" type=\"Node2D\"]\n");
+        var paths = new Paths(Path.Combine(root, "profile"));
+        var token = TestContext.Current.CancellationToken;
+        try
+        {
+            using var page = new GamesWorkspacePage(paths, "test", _ => Task.CompletedTask, token);
+            using var mounted = new MountedPage(page);
+            await page.InitializeAsync(token);
+            await page.OpenProjectAsync(project, token);
+            await page.ActAsync("scene");
+            await page.ActAsync("source-pane");
+            mounted.UpdateLayout();
+            var source = page.GetVisualDescendants().OfType<TextBox>().Single(c => c.Name == "games-source");
+            source.Text += "; unsaved edit\n";
+            Assert.True(page.HasDirtySource);
+            await page.ActAsync("run-engine");
+            mounted.UpdateLayout();
+            var output = page.GetVisualDescendants().OfType<TextBox>().Single(c => c.Name == "games-output");
+            Assert.True(output.IsEffectivelyVisible, "The output pane holding the refusal is not visible.");
+            Assert.DoesNotContain("Save the current draft", output.Text);
+            var summary = page.GetVisualDescendants().OfType<TextBlock>().Single(c => c.Name == "games-diagnostic-summary");
+            Assert.Contains("Save the current draft", summary.Text);
+
+            // Discard via two-stage reload so Dispose settles cleanly.
+            await page.ActAsync("reload");
+            await page.ActAsync("reload");
+            for (var pass = 0; pass < 600 && page.HasActiveWork; pass++)
+            {
+                mounted.UpdateLayout();
+                await Task.Delay(10, token);
+            }
+            Assert.False(page.HasActiveWork, "The Games action did not settle.");
+            Assert.False(page.HasDirtySource);
         }
         finally { Directory.Delete(root, true); }
     }

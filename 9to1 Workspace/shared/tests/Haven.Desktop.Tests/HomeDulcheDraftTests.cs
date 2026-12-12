@@ -4,7 +4,9 @@ using System.Text.Json.Nodes;
 using System.Threading.Channels;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.VisualTree;
 using Haven.Desktop.Services;
+using Haven.Desktop.Views.Pages.Home;
 using HavenOS.Home.Discover;
 using Xunit;
 using DiscoverView = Haven.Desktop.Views.Pages.Home.HomeDiscoverPage;
@@ -148,6 +150,45 @@ public sealed partial class HomeDulcheIntegrationTests
             Assert.False(handler.Commands.Reader.TryRead(out _));
         }
         finally { await page.CloseAndDrainAsync(); window.Content = null; window.Close(); root.Delete(true); }
+    }
+
+    [AvaloniaFact]
+    public async Task Dulche_provider_settings_report_unavailable_instead_of_checking_forever_when_the_local_service_is_down()
+    {
+        // Regression (native QA): with no local Dulche service, Settings >
+        // Providers stayed on "Checking local service…" indefinitely with a
+        // blank Base URL, because the refresh transport failure was only
+        // written to the result line at the foot of the page. The state line
+        // must settle on a truthful unavailable message.
+        var root = Directory.CreateTempSubdirectory("dulche-provider-down-");
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(20));
+        using var handler = new UnavailableServiceHandler();
+        var settings = new HomeDulcheExternalSettings(
+            new DulcheLocalClient(new UserPreferencesService(new Paths(root.FullName)), handler),
+            (body, token) => body(token));
+        var window = new Window { Width = 1100, Height = 850, Content = settings };
+        try
+        {
+            window.Show();
+            TextBlock State() => settings.GetVisualDescendants().OfType<TextBlock>()
+                .Single(control => control.Name == "provider-state");
+            settings.Activate();
+            var deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(5);
+            while (State().Text == "Checking local service…" && DateTimeOffset.UtcNow < deadline)
+                await Task.Delay(10, timeout.Token);
+            Assert.Equal("Local service unavailable", State().Text);
+            var baseUrl = Assert.Single(settings.GetVisualDescendants().OfType<TextBlock>(),
+                control => control.Name == "provider-base");
+            Assert.Equal("No endpoint reported", baseUrl.Text);
+        }
+        finally { window.Close(); settings.Dispose(); root.Delete(true); }
+    }
+
+    private sealed class UnavailableServiceHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
+            throw new HttpRequestException("No local Dulche socket exists in this fixture.");
     }
 
     private static async Task SelectDraftModelAsync(DiscoverView page, int index, string name, CancellationToken token)

@@ -488,6 +488,7 @@ internal sealed partial class PresentHavenScene
         StructuredEditor.Add(tableRow);
         TableDataInput = new Input { Name = "Present.Table.Data", Multiline = true, Placeholder = "Cell | Cell\nCell | Cell" };
         TableDataInput.Accessibility.AccessibleName = "Table cell data";
+        TableDataInput.SetValue(HavenProperties.Height, HavenLength.Px(110));
         TableDataInput.SetValue(HavenProperties.MinHeight, HavenLength.Px(110));
         StructuredEditor.Add(TableDataInput);
         StructuredEditor.Add(ActionButton("Present.Table.ApplyData", "Apply table data", ButtonVariant.Tertiary, () => TableDataRequested?.Invoke(TableDataInput.Text)));
@@ -501,6 +502,7 @@ internal sealed partial class PresentHavenScene
         StructuredEditor.Add(chartTypes);
         ChartDataInput = new Input { Name = "Present.Chart.Data", Multiline = true, Placeholder = "Category, value\nCategory, value" };
         ChartDataInput.Accessibility.AccessibleName = "Chart data";
+        ChartDataInput.SetValue(HavenProperties.Height, HavenLength.Px(110));
         ChartDataInput.SetValue(HavenProperties.MinHeight, HavenLength.Px(110));
         StructuredEditor.Add(ChartDataInput);
         StructuredEditor.Add(ActionButton("Present.Chart.ApplyData", "Apply chart data", ButtonVariant.Tertiary, () => ChartDataRequested?.Invoke(ChartDataInput.Text)));
@@ -1386,6 +1388,11 @@ internal sealed partial class PresentHavenScene
     private void BuildExportPanel()
     {
         ExportPanel = OverlayPanel("Present.ExportPanel", 230);
+        // A long compatibility report must not push Export… below the
+        // viewport: cap the panel and scroll its content (same pattern as
+        // AdvancedPanel).
+        ExportPanel.SetValue(HavenProperties.MaxHeight, HavenLength.Px(720));
+        ExportPanel.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll);
         var heading = new Container { Name = "Present.Export.Header", Layout = HavenLayout.Grid, Columns = "1fr Auto", Rows = "Auto" };
         var title = new HavenText("Export presentation") { Level = TextLevel.H4 };
         title.SetValue(HavenProperties.FontSize, 15d);
@@ -1542,6 +1549,10 @@ internal sealed partial class PresentHavenScene
     {
         VariantsPanel = OverlayPanel("Present.VariantsPanel", 220);
         VariantsPanel.SetValue(HavenProperties.Width, HavenLength.Px(380));
+        // A long diff list must not push Preview/Commit merge below the
+        // viewport: cap the panel and scroll its content (ExportPanel pattern).
+        VariantsPanel.SetValue(HavenProperties.MaxHeight, HavenLength.Px(720));
+        VariantsPanel.SetValue(HavenProperties.Overflow, HavenOverflow.Scroll);
         var heading = new Container { Name = "Present.Variants.Header", Layout = HavenLayout.Grid, Columns = "1fr Auto", Rows = "Auto" };
         var title = new HavenText("Variants") { Level = TextLevel.H4 };
         title.SetValue(HavenProperties.FontSize, 15d);
@@ -1579,8 +1590,10 @@ internal sealed partial class PresentHavenScene
         compareRow.SetValue(HavenProperties.Gap, HavenLength.Px(4));
         _variantSourceSelect = new Select { Name = "Present.Variants.Source" };
         _variantSourceSelect.Accessibility.AccessibleName = "Bring changes from variant";
+        _variantSourceSelect.SetValue(HavenProperties.Width, HavenLength.Px(150));
         _variantTargetSelect = new Select { Name = "Present.Variants.Target" };
         _variantTargetSelect.Accessibility.AccessibleName = "Into variant";
+        _variantTargetSelect.SetValue(HavenProperties.Width, HavenLength.Px(150));
         compareRow.Add(_variantSourceSelect);
         compareRow.Add(_variantTargetSelect);
         compareRow.Add(ActionButton("Present.Variants.Compare", "Compare", ButtonVariant.Secondary, () =>
@@ -1650,6 +1663,15 @@ internal sealed partial class PresentHavenScene
     {
         if (_variantBranchesContainer is null || document is null) return;
         document.Normalize();
+        // Open/Duplicate/Archive act on the selected branch row. Default the
+        // selection to the active branch so those actions work on a freshly
+        // opened panel instead of silently doing nothing; keep a still-valid
+        // user choice, and recover when the selected branch was archived away.
+        if (_selectedVariantId is not { } selectedVariant
+            || !document.Variants.Any(variant => !variant.Archived && variant.Id == selectedVariant))
+        {
+            _selectedVariantId = document.ActiveVariantId;
+        }
         _variantIds = document.Variants.Where(variant => !variant.Archived).Select(variant => variant.Id).ToArray();
         foreach (var child in _variantBranchesContainer.Children.ToArray()) _variantBranchesContainer.Remove(child);
         foreach (var variant in document.Variants.Where(item => !item.Archived))
@@ -1667,11 +1689,22 @@ internal sealed partial class PresentHavenScene
             _variantBranchesContainer.Add(button);
         }
         var names = document.Variants.Where(variant => !variant.Archived).Select(variant => variant.Name).ToArray();
-        if (_variantSourceSelect is not null) { _variantSourceSelect.Items = names; _variantSourceSelect.SelectedIndex = -1; }
+        var activeIndex = Array.IndexOf(_variantIds, document.ActiveVariantId);
+        if (_variantSourceSelect is not null)
+        {
+            _variantSourceSelect.Items = names;
+            // Default the source to the first non-active branch so Compare is
+            // usable immediately; keep a still-valid user choice otherwise.
+            if (_variantSourceSelect.SelectedIndex < 0 || _variantSourceSelect.SelectedIndex >= names.Length
+                || _variantSourceSelect.SelectedIndex == activeIndex)
+            {
+                var sourceIndex = Array.FindIndex(_variantIds, id => id != document.ActiveVariantId);
+                _variantSourceSelect.SelectedIndex = sourceIndex;
+            }
+        }
         if (_variantTargetSelect is not null)
         {
             _variantTargetSelect.Items = names;
-            var activeIndex = Array.IndexOf(_variantIds, document.ActiveVariantId);
             _variantTargetSelect.SelectedIndex = activeIndex;
         }
         if (_variantDiffsContainer is null) return;

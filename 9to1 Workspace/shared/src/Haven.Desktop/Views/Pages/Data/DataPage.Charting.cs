@@ -37,7 +37,7 @@ public sealed partial class DataPage
         if (_chartCard is not null) return;
 
         _chartCard = RecoveredCard("Data.Chart.Editor");
-        _chartCard.SetValue(HavenProperties.Padding, HavenThickness.Parse("22px 28px"));
+        _chartCard.SetValue(HavenProperties.Padding, HavenThickness.Parse("14px 20px"));
         _chartCard.SetValue(HavenProperties.Gap, HavenLength.Px(10));
         _chartHeading = new HavenText("Chart") { Name = "Data.Chart.Heading", Level = TextLevel.H2 }; _chartCard.Add(_chartHeading);
         _chartContext = new HavenText("") { Name = "Data.Chart.Context" }; _chartCard.Add(_chartContext);
@@ -58,7 +58,7 @@ public sealed partial class DataPage
         _chartXAxisInput = RecoveredInput("Data.Chart.XAxis", "X axis title", "");
         _chartYAxisInput = RecoveredInput("Data.Chart.YAxis", "Y axis title", "");
         var fields = new Container { Name = "Data.Chart.Fields", Layout = HavenLayout.Vertical };
-        fields.SetValue(HavenProperties.Gap, HavenLength.Px(6));
+        fields.SetValue(HavenProperties.Gap, HavenLength.Px(3));
         foreach (var input in new[] { _chartTitleInput, _chartRangeInput, _chartCategoryInput, _chartSeriesInput, _chartXAxisInput, _chartYAxisInput })
         {
             var field = new Container { Name = input.Name + ".Field", Layout = HavenLayout.Grid, Columns = "145px 1fr", Rows = "Auto" };
@@ -69,13 +69,19 @@ public sealed partial class DataPage
             field.Add(label); field.Add(input); fields.Add(field);
         }
         _chartCard.Add(fields);
-        _chartHost = new Container { Name = "Data.Chart.SurfaceHost", Layout = HavenLayout.Grid }; _chartHost.SetValue(HavenProperties.MinHeight, HavenLength.Px(280)); _chartCard.Add(_chartHost);
-        _chartReviewStatus = new HavenText("") { Name = "Data.Chart.ReviewStatus" }; _chartCard.Add(_chartReviewStatus);
+        // Draft actions sit above the preview: at 900px window heights the
+        // preview (and the pane's own wheel-scroll) could push Cancel/Close/
+        // Insert below the fold, making chart insertion pointer-unreachable.
+        // The preview is live feedback and tolerates being last/lowest.
         _chartDraftActions = RecoveredToolbar("Data.Chart.DraftActions");
         _chartDraftActions.Add(RecoveredButton("Data.Chart.Cancel", "Cancel", CancelChartDraft));
-        _chartDraftActions.Add(RecoveredButton("Data.Chart.Close", "Close preview", CancelChartDraft));
+        _chartDraftActions.Add(RecoveredButton("Data.Chart.Close", "Close", CancelChartDraft));
         _chartInsertButton = RecoveredButton("Data.Chart.Insert", "Insert chart", InsertChartDraft);
         _chartInsertButton.Variant = ButtonVariant.Primary; _chartDraftActions.Add(_chartInsertButton); _chartCard.Add(_chartDraftActions);
+        _chartReviewStatus = new HavenText("") { Name = "Data.Chart.ReviewStatus" }; _chartCard.Add(_chartReviewStatus);
+        // Bounded preview height (see actions note above); the chart
+        // letterboxes into these bounds.
+        _chartHost = new Container { Name = "Data.Chart.SurfaceHost", Layout = HavenLayout.Grid }; _chartHost.SetValue(HavenProperties.Height, HavenLength.Px(160)); _chartCard.Add(_chartHost);
         // s5.B.d.iii.1: the Insert chart panel is a right-side panel beside the
         // workbook (which stays visible), not a card in the editor scroll flow.
         _chartCard.SetValue(HavenProperties.Width, HavenLength.Px(380));

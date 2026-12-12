@@ -495,7 +495,7 @@ public sealed class GamesWorkspaceSprintTests
         var scene = File.ReadAllText(Path.Combine(root, "scenes", "main.tscn"));
         Assert.Contains("[node name=\"Main\" type=\"Node2D\"]", scene);
         var script = File.ReadAllText(Path.Combine(root, "scripts", "Main.cs"));
-        Assert.Contains("public partial class Main : Node", script);
+        Assert.Contains("public partial class Main : Node2D", script);
         var hud = File.ReadAllText(Path.Combine(root, "Hud", "main.cui"));
         // The shared UI editor's static preview requires exactly one
         // top-level Page (DEVCP003); a bare Container root must never regress.
@@ -538,6 +538,8 @@ public sealed class GamesWorkspaceSprintTests
         Assert.Contains("run/main_scene=\"res://scenes/main.tscn\"",
             File.ReadAllText(Path.Combine(root, "project.godot")));
         Assert.True(File.Exists(Path.Combine(root, "scripts", "Main.cs")));
+        Assert.Contains("public partial class Main : Node3D",
+            File.ReadAllText(Path.Combine(root, "scripts", "Main.cs")));
         Assert.True(File.Exists(Path.Combine(root, "Hud", "main.cui")));
     }
 
@@ -1549,7 +1551,9 @@ public sealed class GamesWorkspaceSprintTests
             Assert.IsType<Image>(item.Icon);
         }
         var creation = Named(contents, "New").ItemsSource!.Cast<object>().OfType<MenuItem>().ToArray();
-        Assert.Equal(5, creation.Length);
+        // Folder, C# script, Material, Prefab, Visual script and Scene: the
+        // same six creation commands as the Add to Contents dialog.
+        Assert.Equal(6, creation.Length);
         foreach (var item in creation) Assert.IsType<Image>(item.Icon);
     }
 

@@ -478,13 +478,13 @@ public sealed partial class HomeModelPickerCuiControllerTests
         await controller.OpenAsync("User", "chat");
         surface.SetSettingsOpen(true);
 
-        Assert.Equal("chat.active", Value<string>(surface, "SettingsRouteId"));
-        Assert.Equal("Active route: chat.active", Value<string>(surface, "SettingsRouteState"));
+        Assert.Equal("Chat route", Value<string>(surface, "SettingsRouteId"));
+        Assert.Equal("Active route: Chat route", Value<string>(surface, "SettingsRouteState"));
         var switched = await controller.ExecuteAsync(new(HomeModelPickerAction.SelectCompactRole, Category: "voice"));
         Assert.True(switched.Succeeded);
         Assert.Equal("voice", surface.Category);
         Assert.Equal("voice", surface.CompactRole);
-        Assert.Equal("voice.active", Value<string>(surface, "SettingsRouteId"));
+        Assert.Equal("Voice route", Value<string>(surface, "SettingsRouteId"));
         Assert.Null(provider.LastEdit);
 
         // An unsaved route draft still gates a role switch; settings never silently

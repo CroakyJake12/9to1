@@ -88,6 +88,47 @@ public sealed class NativeChatSidebarNewChatTests
         Assert.StartsWith("Current Study", row.GetComponent<Haven.UI.Components.Button>("Open").Content);
     }
 
+    [AvaloniaFact]
+    public async Task Row_more_button_opens_the_manage_popup_at_its_own_bounds()
+    {
+        var repo = new RegionConversationRepository();
+        repo.Result.TrySetResult([MakeConversation(HavenMode.Chat, "Probe Chat")]);
+        using var sidebar = new NativeChatSidebar(repo, new EmptyContainerRepository(),
+            _ => Task.CompletedTask, (_, _) => Task.CompletedTask, _ => Task.CompletedTask);
+        var window = new Window { Width = 420, Height = 700, Content = sidebar };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            for (var attempt = 0; attempt < 500 && sidebar.Scene.PinnedRows.Items.Count == 0 && sidebar.Scene.ChatRows.Items.Count == 0; attempt++)
+                await Task.Delay(10);
+            window.UpdateLayout();
+            var item = (sidebar.Scene.PinnedRows.Items.Count > 0 ? sidebar.Scene.PinnedRows.Items : sidebar.Scene.ChatRows.Items).First();
+            var more = item.GetComponent<Haven.UI.Components.Button>("More");
+            var open = item.GetComponent<Haven.UI.Components.Button>("Open");
+            Assert.True(more.Bounds.Width > 0 && more.Bounds.Height > 0,
+                $"More bounds {more.Bounds.X},{more.Bounds.Y} {more.Bounds.Width}x{more.Bounds.Height}; Open bounds {open.Bounds.X},{open.Bounds.Y} {open.Bounds.Width}x{open.Bounds.Height}");
+            var router = new HavenInputRouter(sidebar.Scene.Root);
+            var point = new HavenPoint(more.Bounds.X + more.Bounds.Width / 2, more.Bounds.Y + more.Bounds.Height / 2);
+            router.PointerPressed(point);
+            Assert.True(router.PointerReleased(point));
+            await Task.Delay(200);
+            Assert.True(sidebar.Scene.Root.Children.OfType<Haven.UI.Components.PopupMenu>().Any(),
+                $"No popup after clicking More center {point}; More bounds {more.Bounds.X},{more.Bounds.Y} {more.Bounds.Width}x{more.Bounds.Height}; Open bounds {open.Bounds.X},{open.Bounds.Y} {open.Bounds.Width}x{open.Bounds.Height}");
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+        }
+    }
+
+    private sealed class RegionConversationRepository : EmptyConversationRepository
+    {
+        internal readonly TaskCompletionSource<IReadOnlyList<Conversation>> Result = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public override Task<IReadOnlyList<Conversation>> GetRecentAsync(HavenMode? mode, int limit, CancellationToken cancellationToken) => Result.Task;
+    }
+
     private static Conversation MakeConversation(HavenMode mode, string title) =>
         new(Guid.NewGuid(), mode, mode == HavenMode.Chat ? ConversationKind.Chat : ConversationKind.QuickChat,
             title, null, null, true, false, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);

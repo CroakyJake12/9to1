@@ -142,9 +142,12 @@
             </Button>
           </Container>
         </Container>
-        <!-- This retained backdrop is also the owner of the user's independent New Tab background. -->
+        <!-- Paint the workspace shell separately so its curved seam never intercepts rail or content input.
+             This retained backdrop is also the owner of the user's independent New Tab background. -->
+        <Container id="home-canvas-backing" Column="1" Type="Overlay" IsHitTestVisible="False"
+                   IsVisible="{Binding rail.customCanvas}" Background="{Resource CuiPanelBrush}" />
         <Container id="home-canvas" Column="1" Type="Overlay" IsHitTestVisible="False"
-                   IsVisible="{Binding rail.customCanvas}" Background="{Resource CuiWorkspaceBrush}" />
+                   IsVisible="{Binding rail.customCanvas}" Background="{Resource CuiWorkspaceBrush}" CornerRadius="16 0 0 0" />
         <Container id="home-main" Column="1" Type="Grid" RowSizes="Auto Auto 1fr Auto" CellGap="{Binding rail.pageGap}" Padding="{Binding rail.pagePadding}">
           <Text id="home-heading" Text="Apps" FontSize="24" FontRole="SectionTitle" Foreground="{Resource CuiTextBrush}" />
           <Container id="home-search-row" Row="2" Type="Vertical Stack" CellGap="0" IsVisible="False"
@@ -172,9 +175,10 @@
                 <Text id="home-newtab-time" FontSize="58" FontWeight="750" TextAlignment="Center" TextWrapping="Wrap" Foreground="{Resource CuiTextBrush}" />
                 <Text id="home-newtab-date" FontSize="14" FontWeight="600" TextAlignment="Center" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
               </Container>
-              <Container id="home-search-entry" Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="16" Padding="22 10 12 10"
+              <Container id="home-search-entry" Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="{Binding newTab.searchGap, fallback=16}" Padding="22 10 12 10"
                          MinHeight="68" Background="{Resource CuiPanelBrush}" CornerRadius="21">
-                <Image Source="icon:search" Width="23" Height="23" VerticalAlignment="Center" IsHitTestVisible="False" />
+                <Image Source="icon:search" Width="23" Height="23" VerticalAlignment="Center" IsHitTestVisible="False"
+                       IsVisible="{Binding newTab.showActionLabels, fallback=false}" />
                 <Input id="home-search" Column="1" Type="Text" PlaceholderText="Search apps or enter an address" AccessibleName="New Tab search or prompt"
                        MinWidth="0" MinHeight="44" CornerRadius="18" BorderWidth="0" Background="{Resource CuiTransparentBrush}" VerticalContentAlignment="Center" />
                 <Button id="home-submit" Column="2" Action="home.submit" Content="→" AccessibleName="Go" Tooltip="Submit New Tab search"
@@ -211,9 +215,9 @@
                             AccessibleDescription="{Binding shortcut.HelpText}"
                             AutomationId="{Binding shortcut.AutomationId}"
                             MinHeight="{Binding newTab.shortcut.TileHeight, fallback=80}" IsEnabled="{Binding shortcut.CanOpen}"
-                            HorizontalContentAlignment="Stretch" Padding="10 12" Background="{Resource CuiPanelBrush}"
+                            HorizontalContentAlignment="Stretch" Padding="10 3" Background="{Resource CuiPanelBrush}"
                             BorderWidth="0" CornerRadius="15">
-                      <Container Type="Vertical Stack" CellGap="10" HorizontalAlignment="Stretch">
+                      <Container Type="Vertical Stack" CellGap="4" HorizontalAlignment="Stretch">
                         <Image id="home-newtab-shortcut-tile-icon" Source="{Binding shortcut.Icon}" Width="34" Height="34" HorizontalAlignment="Center" />
                         <Text Text="{Binding shortcut.Label}" FontWeight="750" TextWrapping="Wrap"
                               TextAlignment="Center" VerticalAlignment="Center" />

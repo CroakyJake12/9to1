@@ -59,7 +59,9 @@ public sealed partial class UnifiedHomeContentTests
 
             var query = AppsControl<TextBox>(page, "home-app-search");
             query.Text = "Boards"; await page.WhenActionsIdleAsync(); AppsLayout(window);
-            Assert.Single(page.GetVisualDescendants().OfType<Button>(), button => button.Name == "home-app-tile");
+            // Search includes registered descriptions: Canvas ("...study boards")
+            // matches alongside Boards, as in Shared_Home_renders_canonical_apps.
+            Assert.Equal(2, page.GetVisualDescendants().OfType<Button>().Count(button => button.Name == "home-app-tile"));
             source.Change(themeName == "Glow" ? "Professional" : "Glow"); AppsLayout(window);
             Assert.Equal("Boards", query.Text);
             AssertAppsSelectedFillAndContrast(selected);
@@ -142,7 +144,7 @@ public sealed partial class UnifiedHomeContentTests
             var missing = Assert.Single(page.GetVisualDescendants().OfType<Button>(), button =>
                 button.Name == "home-app-tile" && AutomationProperties.GetName(button) == "Unavailable: Train");
             Assert.False(missing.IsEffectivelyEnabled);
-            Assert.Contains("not installed", Assert.IsType<string>(ToolTip.GetTip(missing)), StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("not been implemented", Assert.IsType<string>(ToolTip.GetTip(missing)), StringComparison.OrdinalIgnoreCase);
             await page.DispatchAsync("home.open-app", "train");
             Assert.Empty(launches);
             await page.DispatchAsync("home.app-filter", "pinned"); AppsLayout(window);

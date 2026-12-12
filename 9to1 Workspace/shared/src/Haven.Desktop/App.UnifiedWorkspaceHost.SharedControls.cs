@@ -448,6 +448,11 @@ public sealed partial class App
                 shell.SetModelPicker(modelPicker);
                 shell.HasOpenPanel = true;
             }
+            // Opening the picker by pointer or keyboard must land focus inside it;
+            // leaving focus on the trigger made the first Tab escape to shell chrome
+            // and Escape miss the panel entirely. Mirror ShowModelPickerView.
+            if (modelPicker is not null)
+                FocusModelPickerControl(root, "compact-model-main-role");
             return true;
         }
 

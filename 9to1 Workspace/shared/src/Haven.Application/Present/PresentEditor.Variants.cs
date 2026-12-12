@@ -202,7 +202,9 @@ public sealed partial class PresentEditor
             else
                 target.Slides = working;
             target.Revision++;
-            Document.Version++;
+            // Document.Version is owned by the repository save path (it must
+            // equal the persisted revision at save time); do not bump it here
+            // or the next save fails its revision check.
             EnsureSelectionIsValid();
         });
         return true;

@@ -813,6 +813,1684 @@ public sealed partial class FilesNativeBrowserMutationTests
     }
 
     [AvaloniaFact]
+    public async Task Rename_with_presenter_applies_and_stays_in_the_folder()
+    {
+        // Regression (native QA): with a presenter, Rename went
+        // prepare -> present -> applyInlineFolder, then the post-apply
+        // RequireRetainedPage revalidated the pre-review rename draft/selection
+        // after the commit had legitimately consumed it, throwing
+        // "rename draft changed before review" and dumping the user at an
+        // unavailable location even though the rename had committed.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        var itemId = await CreateReviewedFolder(h, h.Parent.Value, "Rename me", token);
+        var presentations = 0;
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                presentations++;
+                var pending = Assert.Single((await h.Permissions.GetSnapshotAsync(cancellationToken: cancellation)).PendingRequests);
+                Assert.Equal(requestId, pending.RequestId);
+                Assert.Equal("9to1.Files.Rename", pending.Scope.ActionName);
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 720, Height = 640 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            list.SelectedItem = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            var name = await ShowNativeNameEditorAsync(view, window, token);
+            name.Text = "Renamed via presenter";
+            await view.DispatchAsync("9to1.Files.Rename", null, token);
+            Assert.Equal(1, presentations);
+            Assert.Equal("Renamed via presenter", (await h.Workspace.Provider.GetAsync(itemId, token)).Value!.Name);
+            Assert.Equal("Renamed via presenter", Assert.Single(list.Items.Cast<HostedItemMetadata>()).Name);
+            Assert.False(view.IsActionAvailable("9to1.Files.Apply"));
+            Assert.True(view.TryGetValue("Status", out var status));
+            Assert.DoesNotContain("draft changed", Assert.IsType<string>(status), StringComparison.OrdinalIgnoreCase);
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Move_with_presenter_applies_to_the_destination_folder()
+    {
+        // Regression (native QA): Paste (move) prepared a PendingApproval but
+        // never presented the Home decision (unlike create/rename/delete), so the
+        // inline Apply button could never claim it and the move silently did
+        // nothing. The presenter must be invoked and the move applied inline.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        var itemId = await CreateReviewedFolder(h, h.Parent.Value, "Move me", token);
+        var destinationId = await CreateReviewedFolder(h, h.Parent.Value, "Destination", token);
+        var presentations = 0;
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                presentations++;
+                var pending = Assert.Single((await h.Permissions.GetSnapshotAsync(cancellationToken: cancellation)).PendingRequests);
+                Assert.Equal(requestId, pending.RequestId);
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == itemId);
+            await view.DispatchAsync("9to1.Files.ChooseMove", null, token);
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == destinationId);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            await view.DispatchAsync("9to1.Files.Move", null, token);
+            Assert.Equal(1, presentations);
+            Assert.Equal(destinationId, (await h.Workspace.Provider.GetAsync(itemId, token)).Value!.ParentId);
+            Assert.Equal("Move me", Assert.Single(list.Items.Cast<HostedItemMetadata>()).Name);
+            Assert.False(view.IsActionAvailable("9to1.Files.Apply"));
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Pipeline_folder_shows_specialised_tab_beside_contents_and_groups_items_by_stage()
+    {
+        // Spec s6.B.a.iii.1: a specialised organisation view has its own labelled
+        // tab beside Contents. Opening a Pipeline folder previously showed only
+        // the ordinary Contents list with no Pipeline tab at all.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var name = await ShowNativeNameEditorAsync(view, window, token);
+            name.Text = "QA Pipeline";
+            await view.DispatchAsync("9to1.Files.CreatePipeline", null, token);
+            var pipeline = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            list.SelectedItem = pipeline;
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+
+            Assert.True(view.TryGetValue("ShowOrganisationTabs", out var showTabs));
+            Assert.True(Assert.IsType<bool>(showTabs));
+            Assert.True(view.TryGetValue("OrganisationTabLabel", out var tabLabel));
+            Assert.Equal("Pipeline", Assert.IsType<string>(tabLabel));
+            Assert.True(view.TryGetValue("OrganisationSpecialisedVisible", out var pipelineVisible));
+            Assert.True(Assert.IsType<bool>(pipelineVisible));
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.Text == "Stage 1 · 0" && text.IsEffectivelyVisible);
+
+            // A child created inside the pipeline appears under its stage, and
+            // Contents remains available beside the specialised tab.
+            var childName = await ShowNativeNameEditorAsync(view, window, token);
+            childName.Text = "Pipeline child";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            var child = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            window.UpdateLayout();
+            Assert.Contains(view.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "files-organisation-item" && Equals(button.Content, "Pipeline child") && button.IsEffectivelyVisible);
+            Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.Text == "Stage 1 · 1" && text.IsEffectivelyVisible);
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
+            Assert.True(view.TryGetValue("ContentsVisible", out var contentsVisible));
+            Assert.True(Assert.IsType<bool>(contentsVisible));
+            Assert.True(view.TryGetValue("OrganisationSpecialisedVisible", out pipelineVisible));
+            Assert.False(Assert.IsType<bool>(pipelineVisible));
+            Assert.Equal("Pipeline child", Assert.Single(list.Items.Cast<HostedItemMetadata>()).Name);
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            Assert.True(view.TryGetValue("OrganisationSpecialisedVisible", out pipelineVisible));
+            Assert.True(Assert.IsType<bool>(pipelineVisible));
+            await view.DispatchAsync("9to1.Files.OrganisationSelectItem", child.Id.Value.ToString("D"), token);
+            Assert.Same(child, list.SelectedItem);
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Tree_folder_specialised_tab_shows_its_group_not_a_blank_view()
+    {
+        // Spec s6.B.a.iii.1/.5: selecting a non-Pipeline organisation's labelled
+        // tab previously hid Contents and showed a blank void, because only the
+        // Pipeline specialised container was ever made visible. Every type now
+        // renders its persisted sections (Tree: Root) with items grouped under
+        // them, and Contents remains one click away without losing membership.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var name = await ShowNativeNameEditorAsync(view, window, token);
+            name.Text = "QA Tree";
+            await view.DispatchAsync("9to1.Files.CreateTree", null, token);
+            var tree = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            list.SelectedItem = tree;
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+
+            Assert.True(view.TryGetValue("OrganisationTabLabel", out var tabLabel));
+            Assert.Equal("Tree", Assert.IsType<string>(tabLabel));
+            // Non-Pipeline types default to Contents; the specialised tab is opt-in.
+            Assert.True(view.TryGetValue("ContentsVisible", out var contentsVisible));
+            Assert.True(Assert.IsType<bool>(contentsVisible));
+            Assert.True(view.TryGetValue("OrganisationSpecialisedVisible", out var specialisedVisible));
+            Assert.False(Assert.IsType<bool>(specialisedVisible));
+
+            var childName = await ShowNativeNameEditorAsync(view, window, token);
+            childName.Text = "Tree child";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            var child = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            Assert.True(view.TryGetValue("OrganisationSpecialisedVisible", out specialisedVisible));
+            Assert.True(Assert.IsType<bool>(specialisedVisible));
+            Assert.True(view.TryGetValue("ContentsVisible", out contentsVisible));
+            Assert.False(Assert.IsType<bool>(contentsVisible));
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.Text == "Root · 1" && text.IsEffectivelyVisible);
+            Assert.Contains(view.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "files-organisation-item" && Equals(button.Content, "Tree child") && button.IsEffectivelyVisible);
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
+            Assert.True(view.TryGetValue("ContentsVisible", out contentsVisible));
+            Assert.True(Assert.IsType<bool>(contentsVisible));
+            Assert.Equal("Tree child", Assert.Single(list.Items.Cast<HostedItemMetadata>()).Name);
+            await view.DispatchAsync("9to1.Files.OrganisationSelectItem", child.Id.Value.ToString("D"), token);
+            Assert.Same(child, list.SelectedItem);
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Timeline_specialised_view_arranges_items_by_created_date_not_name()
+    {
+        // Spec s6.B.a.iv.5: Timeline arranges appearances by the selected date
+        // source (Created by default) with timezone semantics visible, instead
+        // of the generic section list. Creating "Zulu" before "Alpha" must show
+        // Zulu first under their local creation day, each with its local time
+        // and UTC offset, and Contents must keep ordinary membership.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var name = await ShowNativeNameEditorAsync(view, window, token);
+            name.Text = "QA Timeline";
+            await view.DispatchAsync("9to1.Files.CreateTimeline", null, token);
+            var timeline = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            list.SelectedItem = timeline;
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+
+            Assert.True(view.TryGetValue("OrganisationTabLabel", out var tabLabel));
+            Assert.Equal("Timeline", Assert.IsType<string>(tabLabel));
+
+            var zuluName = await ShowNativeNameEditorAsync(view, window, token);
+            zuluName.Text = "Zulu timeline child";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            var alphaName = await ShowNativeNameEditorAsync(view, window, token);
+            alphaName.Text = "Alpha timeline child";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            var items = list.Items.Cast<HostedItemMetadata>().ToArray();
+            Assert.Equal(2, items.Length);
+            var zulu = items.Single(item => item.Name == "Zulu timeline child");
+            var alpha = items.Single(item => item.Name == "Alpha timeline child");
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+
+            var texts = view.GetVisualDescendants().OfType<TextBlock>()
+                .Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
+            Assert.Contains(texts, text => text is not null && text.StartsWith("Date source: Created · Local time (", StringComparison.Ordinal));
+            var day = zulu.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            Assert.Contains($"{day} · 2", texts);
+            Assert.DoesNotContain("Unsectioned", texts);
+            foreach (var child in new[] { zulu, alpha })
+            {
+                var stamp = child.CreatedAt.ToLocalTime()
+                    .ToString("yyyy-MM-dd HH:mm zzz", CultureInfo.InvariantCulture);
+                Assert.Contains(stamp, texts);
+            }
+            var expectedOrder = new[] { zulu, alpha }
+                .OrderBy(item => item.CreatedAt).ThenBy(item => item.Name, StringComparer.OrdinalIgnoreCase)
+                .Select(item => item.Name).ToArray();
+            var buttonOrder = view.GetVisualDescendants().OfType<Button>()
+                .Where(button => button.Name == "files-organisation-item" && button.IsEffectivelyVisible)
+                .Select(button => button.Content?.ToString()).ToArray();
+            Assert.Equal(expectedOrder, buttonOrder);
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
+            Assert.Equal(2, list.Items.Cast<HostedItemMetadata>().Count());
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationSelectItem", zulu.Id.Value.ToString("D"), token);
+            Assert.Same(zulu, list.SelectedItem);
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Timeline_with_deadline_date_source_keeps_undated_items_in_tray()
+    {
+        // Spec s6.B.a.iv.5: undated items remain in a reachable tray. Files item
+        // metadata has no Deadline field, so a Deadline-sourced Timeline must
+        // show its appearances under "Undated" with no invented date, while
+        // Contents keeps the same membership.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var name = await ShowNativeNameEditorAsync(view, window, token);
+            name.Text = "QA Deadline Timeline";
+            await view.DispatchAsync("9to1.Files.CreateTimeline", null, token);
+            var timeline = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+
+            var store = new FilesOrganisationStore(Path.Combine(h.Workspace.Configuration.RootDirectory,
+                LocalWorkspaceFolders.MetadataFolderName, "organisations.json"));
+            var organisation = await store.GetByFolderAsync(timeline.Id.Value.ToString("D"), token);
+            Assert.NotNull(organisation);
+            Assert.NotNull(await store.UpdateAsync(organisation with { Settings = "dateSource=Deadline" }, token));
+
+            list.SelectedItem = timeline;
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var childName = await ShowNativeNameEditorAsync(view, window, token);
+            childName.Text = "Undated timeline child";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            Assert.Single(list.Items.Cast<HostedItemMetadata>());
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            var texts = view.GetVisualDescendants().OfType<TextBlock>()
+                .Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
+            Assert.Contains(texts, text => text is not null && text.StartsWith("Date source: Deadline · Local time (", StringComparison.Ordinal));
+            Assert.Contains("Undated · 1", texts);
+            Assert.Contains("No deadline date", texts);
+            Assert.DoesNotContain(texts, text => text is { Length: > 0 } value && char.IsDigit(value[0]));
+            Assert.Contains(view.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "files-organisation-item" && Equals(button.Content, "Undated timeline child") && button.IsEffectivelyVisible);
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
+            Assert.Equal("Undated timeline child", Assert.Single(list.Items.Cast<HostedItemMetadata>()).Name);
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Smart_specialised_view_shows_source_rules_match_reasons_and_pins()
+    {
+        // Spec s6.B.a.iv.4: Smart shows its saved source locations and All/Any
+        // query rules above the results, with Add rule and manual-pin controls,
+        // and results explain why they match. A pinned non-match remains
+        // labelled as pinned while Contents keeps the same membership.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var name = await ShowNativeNameEditorAsync(view, window, token);
+            name.Text = "QA Smart";
+            await view.DispatchAsync("9to1.Files.CreateSmart", null, token);
+            var smart = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            list.SelectedItem = smart;
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+
+            var alphaName = await ShowNativeNameEditorAsync(view, window, token);
+            alphaName.Text = "Alpha smart child";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            var betaName = await ShowNativeNameEditorAsync(view, window, token);
+            betaName.Text = "Beta smart child";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            Assert.Equal(2, list.Items.Cast<HostedItemMetadata>().Count());
+
+            string?[] Texts()
+            {
+                window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                return view.GetVisualDescendants().OfType<TextBlock>()
+                    .Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
+            }
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            var texts = Texts();
+            Assert.Contains("Source: QA Smart", texts);
+            Assert.Contains("Mode: All", texts);
+            Assert.Contains("No rules yet", texts);
+            Assert.Contains("Results · 2", texts);
+            Assert.Contains("Matches · no rules", texts);
+            Assert.DoesNotContain("Unsectioned", texts);
+
+            var rule = await ShowNativeNameEditorAsync(view, window, token);
+            rule.Text = "alpha";
+            await view.DispatchAsync("9to1.Files.AddSmartRule", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            texts = Texts();
+            Assert.Contains("Rules (All): alpha", texts);
+            Assert.Contains("Matches: name contains 'alpha'", texts);
+            Assert.Contains("Does not match the rules", texts);
+
+            var rule2 = await ShowNativeNameEditorAsync(view, window, token);
+            rule2.Text = "child";
+            await view.DispatchAsync("9to1.Files.AddSmartRule", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            texts = Texts();
+            Assert.Contains("Rules (All): alpha, child", texts);
+            Assert.Contains("Matches: name contains 'alpha' and name contains 'child'", texts);
+
+            var beta = list.Items.Cast<HostedItemMetadata>().Single(item => item.Name == "Beta smart child");
+            await view.DispatchAsync("9to1.Files.OrganisationSelectItem", beta.Id.Value.ToString("D"), token);
+            await view.DispatchAsync("9to1.Files.PinSmartItem", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            texts = Texts();
+            Assert.Contains("Pinned · does not match the rules", texts);
+            Assert.Contains("Matches: name contains 'alpha' and name contains 'child'", texts);
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
+            Assert.Equal(2, list.Items.Cast<HostedItemMetadata>().Count());
+
+            var betaAgain = list.Items.Cast<HostedItemMetadata>().Single(item => item.Name == "Beta smart child");
+            await view.DispatchAsync("9to1.Files.OrganisationSelectItem", betaAgain.Id.Value.ToString("D"), token);
+            await view.DispatchAsync("9to1.Files.UnpinSmartItem", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            texts = Texts();
+            Assert.DoesNotContain("Pinned · does not match the rules", texts);
+            Assert.Contains("Does not match the rules", texts);
+
+            // Removing the remaining rules (reviewed mutation) recomputes every
+            // reason: with no rules left, both entries match vacuously.
+            var removeAlpha = await ShowNativeNameEditorAsync(view, window, token);
+            removeAlpha.Text = "child";
+            await view.DispatchAsync("9to1.Files.RemoveSmartRule", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            texts = Texts();
+            Assert.Contains("Rules (All): alpha", texts);
+            Assert.Contains("Matches: name contains 'alpha'", texts);
+
+            var removeBeta = await ShowNativeNameEditorAsync(view, window, token);
+            removeBeta.Text = "alpha";
+            await view.DispatchAsync("9to1.Files.RemoveSmartRule", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            texts = Texts();
+            Assert.Contains("No rules yet", texts);
+            Assert.Contains("Matches · no rules", texts);
+            Assert.DoesNotContain("Does not match the rules", texts);
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Smart_any_mode_matches_any_rule_and_labels_pinned_match()
+    {
+        // Spec s6.B.a.iv.4 (Any): with mode=Any a result matching one rule
+        // explains that rule, a pinned match is labelled pinned, and a
+        // non-match is labelled rather than hidden.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var name = await ShowNativeNameEditorAsync(view, window, token);
+            name.Text = "QA Any Smart";
+            await view.DispatchAsync("9to1.Files.CreateSmart", null, token);
+            var smart = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+
+            var store = new FilesOrganisationStore(Path.Combine(h.Workspace.Configuration.RootDirectory,
+                LocalWorkspaceFolders.MetadataFolderName, "organisations.json"));
+            var organisation = await store.GetByFolderAsync(smart.Id.Value.ToString("D"), token);
+            Assert.NotNull(organisation);
+            Assert.NotNull(await store.UpdateAsync(
+                organisation with { Settings = "mode=Any;query=alpha,beta" }, token));
+
+            list.SelectedItem = smart;
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            foreach (var childText in new[] { "Alpha smart child", "Beta smart child", "Gamma smart child" })
+            {
+                var childName = await ShowNativeNameEditorAsync(view, window, token);
+                childName.Text = childText;
+                await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            }
+            Assert.Equal(3, list.Items.Cast<HostedItemMetadata>().Count());
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            var texts = view.GetVisualDescendants().OfType<TextBlock>()
+                .Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
+            Assert.Contains("Source: QA Any Smart", texts);
+            Assert.Contains("Mode: Any", texts);
+            Assert.Contains("Rules (Any): alpha, beta", texts);
+            Assert.Contains("Matches: name contains 'alpha'", texts);
+            Assert.Contains("Matches: name contains 'beta'", texts);
+            Assert.Contains("Does not match the rules", texts);
+
+            var alpha = list.Items.Cast<HostedItemMetadata>().Single(item => item.Name == "Alpha smart child");
+            await view.DispatchAsync("9to1.Files.OrganisationSelectItem", alpha.Id.Value.ToString("D"), token);
+            await view.DispatchAsync("9to1.Files.PinSmartItem", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            texts = view.GetVisualDescendants().OfType<TextBlock>()
+                .Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
+            Assert.Contains("Pinned · Matches: name contains 'alpha'", texts);
+
+            // Switch mode (reviewed mutation) back to All: the same saved
+            // rules now require every term, so neither single-term entry
+            // matches any more and the pinned entry is labelled accordingly.
+            await view.DispatchAsync("9to1.Files.SetSmartMode", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            texts = view.GetVisualDescendants().OfType<TextBlock>()
+                .Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
+            Assert.Contains("Mode: All", texts);
+            Assert.Contains("Rules (All): alpha, beta", texts);
+            Assert.Contains("Pinned · does not match the rules", texts);
+            Assert.Contains("Does not match the rules", texts);
+            Assert.DoesNotContain("Matches: name contains 'beta'", texts);
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
+            Assert.Equal(3, list.Items.Cast<HostedItemMetadata>().Count());
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Catalogue_specialised_view_shows_typed_field_values_per_entry()
+    {
+        // Spec s6.B.a.iv.8: Catalogue presents entries as a configurable list
+        // of typed fields. With the default fields (Name,Type,Modified) each
+        // entry shows its actual Type and Modified values from item metadata,
+        // not just the field names in the summary line.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var name = await ShowNativeNameEditorAsync(view, window, token);
+            name.Text = "QA Catalogue";
+            await view.DispatchAsync("9to1.Files.CreateCatalogue", null, token);
+            var catalogue = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            list.SelectedItem = catalogue;
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+
+            var childName = await ShowNativeNameEditorAsync(view, window, token);
+            childName.Text = "Catalogue entry";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            var child = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            var texts = view.GetVisualDescendants().OfType<TextBlock>()
+                .Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
+            Assert.Contains("Fields: Name,Type,Modified", texts);
+            Assert.Contains("Entries · 1", texts);
+            Assert.DoesNotContain("Unsectioned", texts);
+            var stamp = child.ModifiedAt.ToLocalTime()
+                .ToString("yyyy-MM-dd HH:mm zzz", CultureInfo.InvariantCulture);
+            Assert.Contains($"Type: Folder · Modified: {stamp}", texts);
+            Assert.Contains(view.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "files-organisation-item" && Equals(button.Content, "Catalogue entry") && button.IsEffectivelyVisible);
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
+            Assert.Equal("Catalogue entry", Assert.Single(list.Items.Cast<HostedItemMetadata>()).Name);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationSelectItem", child.Id.Value.ToString("D"), token);
+            Assert.Same(child, list.SelectedItem);
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Catalogue_unknown_configured_field_is_shown_not_available_not_invented()
+    {
+        // Spec s6.B.a.iv.8: configured fields without a metadata source (here a
+        // Rating field, which has no local catalogue value storage yet) are
+        // labelled not available per entry instead of showing invented values,
+        // while known fields (Size) still show their actual metadata state.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var name = await ShowNativeNameEditorAsync(view, window, token);
+            name.Text = "QA Rated Catalogue";
+            await view.DispatchAsync("9to1.Files.CreateCatalogue", null, token);
+            var catalogue = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+
+            var store = new FilesOrganisationStore(Path.Combine(h.Workspace.Configuration.RootDirectory,
+                LocalWorkspaceFolders.MetadataFolderName, "organisations.json"));
+            var organisation = await store.GetByFolderAsync(catalogue.Id.Value.ToString("D"), token);
+            Assert.NotNull(organisation);
+            Assert.NotNull(await store.UpdateAsync(
+                organisation with { Settings = "fields=Name,Size,Rating" }, token));
+
+            list.SelectedItem = catalogue;
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var childName = await ShowNativeNameEditorAsync(view, window, token);
+            childName.Text = "Rated entry";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            var child = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            var texts = view.GetVisualDescendants().OfType<TextBlock>()
+                .Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
+            Assert.Contains("Fields: Name,Size,Rating", texts);
+            Assert.Contains("Entries · 1", texts);
+            var expectedSize = child.SizeBytes is { } size
+                ? $"Size: {size.ToString("N0", CultureInfo.InvariantCulture)} bytes"
+                : "Size: Not reported";
+            Assert.Contains($"{expectedSize} · Rating: Not available", texts);
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
+            Assert.Equal("Rated entry", Assert.Single(list.Items.Cast<HostedItemMetadata>()).Name);
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Stash_specialised_view_shows_reader_and_navigator_moves_selection()
+    {
+        // Spec s6.B.a.iv.9: Stash keeps an ordered sequence of separate sources
+        // with a reader and item navigator. The reader heading follows the
+        // current selection along the sequence, Previous/Next move that same
+        // retained selection (clamped at both ends), and Contents keeps the
+        // same membership.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var name = await ShowNativeNameEditorAsync(view, window, token);
+            name.Text = "QA Stash";
+            await view.DispatchAsync("9to1.Files.CreateStash", null, token);
+            var stash = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            list.SelectedItem = stash;
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+
+            var bravoName = await ShowNativeNameEditorAsync(view, window, token);
+            bravoName.Text = "Bravo stash entry";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            var alphaName = await ShowNativeNameEditorAsync(view, window, token);
+            alphaName.Text = "Alpha stash entry";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            var sequence = list.Items.Cast<HostedItemMetadata>().ToArray();
+            Assert.Equal(2, sequence.Length);
+            var alpha = sequence.Single(item => item.Name == "Alpha stash entry");
+            var bravo = sequence.Single(item => item.Name == "Bravo stash entry");
+
+            string?[] Texts()
+            {
+                window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                return view.GetVisualDescendants().OfType<TextBlock>()
+                    .Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
+            }
+
+            // Start from a known selection so the reader position is exact
+            // regardless of which entry creation left selected.
+            await view.DispatchAsync("9to1.Files.OrganisationSelectItem", alpha.Id.Value.ToString("D"), token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            var texts = Texts();
+            Assert.Contains("Reader · 1 of 2: Alpha stash entry", texts);
+            var stamp = alpha.ModifiedAt.ToLocalTime()
+                .ToString("yyyy-MM-dd HH:mm zzz", CultureInfo.InvariantCulture);
+            Assert.Contains($"Type: Folder · Modified: {stamp}", texts);
+            Assert.Contains("Sequence · 2", texts);
+            Assert.DoesNotContain("Unsectioned", texts);
+            Assert.Contains(view.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "files-organisation-item" && Equals(button.Content, "Bravo stash entry") && button.IsEffectivelyVisible);
+
+            await view.DispatchAsync("9to1.Files.StashNext", null, token);
+            Assert.Same(bravo, list.SelectedItem);
+            Assert.Contains("Reader · 2 of 2: Bravo stash entry", Texts());
+
+            // Next at the end of the sequence is a no-op, never a wrap or loss.
+            await view.DispatchAsync("9to1.Files.StashNext", null, token);
+            Assert.Same(bravo, list.SelectedItem);
+
+            await view.DispatchAsync("9to1.Files.StashPrevious", null, token);
+            Assert.Same(alpha, list.SelectedItem);
+            Assert.Contains("Reader · 1 of 2: Alpha stash entry", Texts());
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
+            Assert.Equal(2, list.Items.Cast<HostedItemMetadata>().Count());
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Matrix_specialised_view_shows_axes_row_counts_and_single_column_cell()
+    {
+        // Spec s6.B.a.iv.11: Matrix displays stable row and column axes with
+        // appearances in their cells and counts the actual displayed items.
+        // With the default single column, an entry in Row 1 is in that column's
+        // cell; the row heading carries the displayed count.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var name = await ShowNativeNameEditorAsync(view, window, token);
+            name.Text = "QA Matrix";
+            await view.DispatchAsync("9to1.Files.CreateMatrix", null, token);
+            var matrix = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            list.SelectedItem = matrix;
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+
+            var childName = await ShowNativeNameEditorAsync(view, window, token);
+            childName.Text = "Matrix entry";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            var child = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            var texts = view.GetVisualDescendants().OfType<TextBlock>()
+                .Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
+            Assert.Contains("Columns: Column 1", texts);
+            Assert.Contains("Rows: Row 1", texts);
+            Assert.Contains("Row 1 · 1", texts);
+            Assert.Contains("Column: Column 1", texts);
+            Assert.Contains(view.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "files-organisation-item" && Equals(button.Content, "Matrix entry") && button.IsEffectivelyVisible);
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
+            Assert.Equal("Matrix entry", Assert.Single(list.Items.Cast<HostedItemMetadata>()).Name);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationSelectItem", child.Id.Value.ToString("D"), token);
+            Assert.Same(child, list.SelectedItem);
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Matrix_with_multiple_columns_shows_unassigned_column_honestly()
+    {
+        // Spec s6.B.a.iv.11: entry metadata carries no column assignment, so
+        // with several configured columns an appearance must not be placed in
+        // a cell by an invented rule; it is shown as not assigned.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var name = await ShowNativeNameEditorAsync(view, window, token);
+            name.Text = "QA Wide Matrix";
+            await view.DispatchAsync("9to1.Files.CreateMatrix", null, token);
+            var matrix = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+
+            var store = new FilesOrganisationStore(Path.Combine(h.Workspace.Configuration.RootDirectory,
+                LocalWorkspaceFolders.MetadataFolderName, "organisations.json"));
+            var organisation = await store.GetByFolderAsync(matrix.Id.Value.ToString("D"), token);
+            Assert.NotNull(organisation);
+            Assert.NotNull(await store.UpdateAsync(
+                organisation with { Settings = "columns=Column 1,Column 2" }, token));
+
+            list.SelectedItem = matrix;
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var childName = await ShowNativeNameEditorAsync(view, window, token);
+            childName.Text = "Wide matrix entry";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            Assert.Single(list.Items.Cast<HostedItemMetadata>());
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            var texts = view.GetVisualDescendants().OfType<TextBlock>()
+                .Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
+            Assert.Contains("Columns: Column 1,Column 2", texts);
+            Assert.Contains("Row 1 · 1", texts);
+            Assert.Contains("Column: not assigned", texts);
+            Assert.DoesNotContain("Column: Column 1", texts);
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
+            Assert.Equal("Wide matrix entry", Assert.Single(list.Items.Cast<HostedItemMetadata>()).Name);
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Sheet_specialised_view_shows_appearances_inspector_and_zoom()
+    {
+        // Spec s6.B.a.v.1/.v.4: Sheet shows its appearances with readable zoom
+        // controls, and selecting an appearance (without opening it) fills an
+        // inspector with source name, original location, opening policy and
+        // type. Free geometry has no saved storage yet, so the inspector
+        // states it is not placed instead of inventing coordinates.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var name = await ShowNativeNameEditorAsync(view, window, token);
+            name.Text = "QA Sheet";
+            await view.DispatchAsync("9to1.Files.CreateSheet", null, token);
+            var sheet = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            list.SelectedItem = sheet;
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+
+            var childName = await ShowNativeNameEditorAsync(view, window, token);
+            childName.Text = "Sheet entry";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            var child = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+
+            string?[] Texts()
+            {
+                window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                return view.GetVisualDescendants().OfType<TextBlock>()
+                    .Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
+            }
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            var texts = Texts();
+            Assert.Contains("Opening policy: Pop-up", texts);
+            Assert.Contains("Appearances · 1", texts);
+            Assert.Contains("Zoom: 100%", texts);
+            Assert.Contains("Type: Folder", texts);
+            Assert.Contains(view.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "files-organisation-item" && Equals(button.Content, "Sheet entry") && button.IsEffectivelyVisible);
+            Assert.DoesNotContain("Unsectioned", texts);
+
+            await view.DispatchAsync("9to1.Files.OrganisationSelectItem", child.Id.Value.ToString("D"), token);
+            texts = Texts();
+            Assert.Contains("Inspector", texts);
+            Assert.Contains("Source: Sheet entry", texts);
+            Assert.Contains("Original location: QA Sheet", texts);
+            Assert.Contains("Geometry: not placed yet", texts);
+
+            await view.DispatchAsync("9to1.Files.SheetZoomIn", null, token);
+            Assert.Contains("Zoom: 130%", Texts());
+            var block = view.GetVisualDescendants().OfType<Button>()
+                .Single(button => button.Name == "files-organisation-item")
+                .GetVisualAncestors().OfType<CuiContainerControl>().FirstOrDefault();
+            Assert.NotNull(block);
+            Assert.Equal(260, block!.Width);
+
+            await view.DispatchAsync("9to1.Files.SheetZoomOut", null, token);
+            Assert.Contains("Zoom: 100%", Texts());
+
+            // Spec s6.B.a.v.3: the Sheet default opening policy switches
+            // between Pop-up and Owning app through a reviewed mutation,
+            // visible in both the summary and the inspector.
+            await view.DispatchAsync("9to1.Files.SetSheetOpeningPolicy", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            var sheetChild = list.Items.Cast<HostedItemMetadata>().Single(item => item.Name == "Sheet entry");
+            await view.DispatchAsync("9to1.Files.OrganisationSelectItem", sheetChild.Id.Value.ToString("D"), token);
+            texts = Texts();
+            Assert.Contains("Opening policy: Owning app", texts);
+            Assert.Contains("Appearances · 1", texts);
+
+            await view.DispatchAsync("9to1.Files.SetSheetOpeningPolicy", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            Assert.Contains("Opening policy: Pop-up", Texts());
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
+            Assert.Equal("Sheet entry", Assert.Single(list.Items.Cast<HostedItemMetadata>()).Name);
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Project_folder_shows_collapsible_sections_with_item_counts()
+    {
+        // Spec s6.B.a.iv.2: Project groups appearances into named sections
+        // with an Unsectioned area, and section headings carry collapse
+        // actions. Collapsing a heading hides only that section's
+        // appearances in the specialised view; Contents membership is intact.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var name = await ShowNativeNameEditorAsync(view, window, token);
+            name.Text = "QA Project";
+            await view.DispatchAsync("9to1.Files.CreateProject", null, token);
+            var project = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            list.SelectedItem = project;
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+
+            var childName = await ShowNativeNameEditorAsync(view, window, token);
+            childName.Text = "Project entry";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            var child = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+
+            Button Heading()
+            {
+                window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                return view.GetVisualDescendants().OfType<Button>()
+                    .Single(button => button.Name == "files-project-section" && button.IsEffectivelyVisible);
+            }
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            Assert.Equal("Unsectioned · 1", Heading().Content?.ToString());
+            Assert.Contains(view.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "files-organisation-item" && Equals(button.Content, "Project entry") && button.IsEffectivelyVisible);
+
+            Heading().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal("Unsectioned · 1 · collapsed", Heading().Content?.ToString());
+            Assert.DoesNotContain(view.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "files-organisation-item" && Equals(button.Content, "Project entry") && button.IsEffectivelyVisible);
+
+            Heading().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal("Unsectioned · 1", Heading().Content?.ToString());
+            Assert.Contains(view.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "files-organisation-item" && Equals(button.Content, "Project entry") && button.IsEffectivelyVisible);
+
+            // Rename the selected item's section (iv.2 heading action): the
+            // Unsectioned heading becomes the new name with its count intact.
+            await view.DispatchAsync("9to1.Files.OrganisationSelectItem", child.Id.Value.ToString("D"), token);
+            var renameBox = await ShowNativeNameEditorAsync(view, window, token);
+            renameBox.Text = "Main section";
+            await view.DispatchAsync("9to1.Files.RenameOrganisationSection", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            Assert.Equal("Main section · 1", Heading().Content?.ToString());
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
+            Assert.Equal("Project entry", Assert.Single(list.Items.Cast<HostedItemMetadata>()).Name);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            var reloadedChild = list.Items.Cast<HostedItemMetadata>().Single(item => item.Name == "Project entry");
+            await view.DispatchAsync("9to1.Files.OrganisationSelectItem", reloadedChild.Id.Value.ToString("D"), token);
+            Assert.Same(reloadedChild, list.SelectedItem);
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Tree_specialised_view_labels_nested_organisations_under_connector()
+    {
+        // Spec s6.B.a.iv.3: Tree presents its groups and connections in a
+        // visual hierarchy, and nested organisations retain their types. A
+        // Timeline created inside a Tree is labelled as a Timeline
+        // organisation under its Root connector, while an ordinary folder
+        // child shows its kind; Contents keeps the same membership.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var name = await ShowNativeNameEditorAsync(view, window, token);
+            name.Text = "QA Tree";
+            await view.DispatchAsync("9to1.Files.CreateTree", null, token);
+            var tree = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            list.SelectedItem = tree;
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+
+            var nestedName = await ShowNativeNameEditorAsync(view, window, token);
+            nestedName.Text = "Nested timeline";
+            await view.DispatchAsync("9to1.Files.CreateTimeline", null, token);
+            var plainName = await ShowNativeNameEditorAsync(view, window, token);
+            plainName.Text = "Plain child";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            Assert.Equal(2, list.Items.Cast<HostedItemMetadata>().Count());
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            var texts = view.GetVisualDescendants().OfType<TextBlock>()
+                .Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
+            Assert.Contains("Root · 2", texts);
+            Assert.Contains("└─", texts);
+            Assert.Contains("Organisation: Timeline", texts);
+            Assert.Contains("Type: Folder", texts);
+            Assert.Contains(view.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "files-organisation-item" && Equals(button.Content, "Nested timeline") && button.IsEffectivelyVisible);
+            Assert.Contains(view.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "files-organisation-item" && Equals(button.Content, "Plain child") && button.IsEffectivelyVisible);
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
+            Assert.Equal(2, list.Items.Cast<HostedItemMetadata>().Count());
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Timeline_assigned_dates_arrange_by_local_date_and_tray_the_rest()
+    {
+        // Spec s6.B.a.iv.5: under the Assigned date source, appearances are
+        // arranged by their locally assigned all-day dates (set through the
+        // reviewed SetTimelineAssignedDate mutation — the keyboard equivalent
+        // of drag-under-Assigned), source-derived dates are untouched, and
+        // unassigned items remain in the Undated tray.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var name = await ShowNativeNameEditorAsync(view, window, token);
+            name.Text = "QA Timeline";
+            await view.DispatchAsync("9to1.Files.CreateTimeline", null, token);
+            var timeline = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            list.SelectedItem = timeline;
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+
+            var alphaName = await ShowNativeNameEditorAsync(view, window, token);
+            alphaName.Text = "Alpha timeline child";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            var bravoName = await ShowNativeNameEditorAsync(view, window, token);
+            bravoName.Text = "Bravo timeline child";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            var alpha = list.Items.Cast<HostedItemMetadata>().Single(item => item.Name == "Alpha timeline child");
+            Assert.Equal(2, list.Items.Cast<HostedItemMetadata>().Count());
+
+            await view.DispatchAsync("9to1.Files.OrganisationSelectItem", alpha.Id.Value.ToString("D"), token);
+            var dateBox = await ShowNativeNameEditorAsync(view, window, token);
+            dateBox.Text = "2026-01-15";
+            await view.DispatchAsync("9to1.Files.SetTimelineAssignedDate", null, token);
+
+            // Switch date source Created -> Modified -> Assigned.
+            await view.DispatchAsync("9to1.Files.SetTimelineDateSource", null, token);
+            await view.DispatchAsync("9to1.Files.SetTimelineDateSource", null, token);
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            var texts = view.GetVisualDescendants().OfType<TextBlock>()
+                .Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
+            Assert.Contains(texts, text => text is not null && text.StartsWith("Date source: Assigned · Local time (", StringComparison.Ordinal));
+            Assert.Contains("2026-01-15 · 1", texts);
+            Assert.Contains("2026-01-15 · all-day local", texts);
+            Assert.Contains("Undated · 1", texts);
+            Assert.Contains("No assigned date", texts);
+            Assert.Contains(view.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "files-organisation-item" && Equals(button.Content, "Alpha timeline child") && button.IsEffectivelyVisible);
+            Assert.Contains(view.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "files-organisation-item" && Equals(button.Content, "Bravo timeline child") && button.IsEffectivelyVisible);
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
+            Assert.Equal(2, list.Items.Cast<HostedItemMetadata>().Count());
+            // Assigning never rewrote the item's own source-derived dates.
+            var reloadedAlpha = list.Items.Cast<HostedItemMetadata>().Single(item => item.Name == "Alpha timeline child");
+            Assert.Equal(alpha.CreatedAt, reloadedAlpha.CreatedAt);
+            Assert.Equal(alpha.ModifiedAt, reloadedAlpha.ModifiedAt);
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Catalogue_add_field_with_source_mapping_shows_mapped_values()
+    {
+        // Spec s6.B.a.iv.8: Add field names its type and any source-property
+        // mapping. A date field mapped to Modified then shows the entry's
+        // actual Modified value under the new field's name, while a plain
+        // text field with no metadata source shows as not available.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var name = await ShowNativeNameEditorAsync(view, window, token);
+            name.Text = "QA Catalogue";
+            await view.DispatchAsync("9to1.Files.CreateCatalogue", null, token);
+            var catalogue = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            list.SelectedItem = catalogue;
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+
+            var childName = await ShowNativeNameEditorAsync(view, window, token);
+            childName.Text = "Catalogue entry";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            var child = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            var stamp = child.ModifiedAt.ToLocalTime()
+                .ToString("yyyy-MM-dd HH:mm zzz", CultureInfo.InvariantCulture);
+
+            string?[] Texts()
+            {
+                window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                return view.GetVisualDescendants().OfType<TextBlock>()
+                    .Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
+            }
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            var fieldBox = await ShowNativeNameEditorAsync(view, window, token);
+            fieldBox.Text = "Edited:date=Modified";
+            await view.DispatchAsync("9to1.Files.AddCatalogueField", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            var texts = Texts();
+            Assert.Contains("Fields: Name,Type,Modified,Edited:date=Modified", texts);
+            Assert.Contains($"Type: Folder · Modified: {stamp} · Edited: {stamp}", texts);
+
+            var plainBox = await ShowNativeNameEditorAsync(view, window, token);
+            plainBox.Text = "Rating";
+            await view.DispatchAsync("9to1.Files.AddCatalogueField", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            texts = Texts();
+            Assert.Contains($"Type: Folder · Modified: {stamp} · Edited: {stamp} · Rating: Not available", texts);
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
+            Assert.Equal("Catalogue entry", Assert.Single(list.Items.Cast<HostedItemMetadata>()).Name);
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Matrix_add_row_appends_reviewed_row_and_keeps_existing_cells()
+    {
+        // Spec s6.B.a.iv.11: Matrix has stable row axes. Add row reuses the
+        // reviewed AddOrganisationSection mutation (generated Row N name shown
+        // in the Home review): the new row appears with its displayed count,
+        // existing row membership is preserved, and Contents is unchanged.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var name = await ShowNativeNameEditorAsync(view, window, token);
+            name.Text = "QA Matrix";
+            await view.DispatchAsync("9to1.Files.CreateMatrix", null, token);
+            var matrix = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            list.SelectedItem = matrix;
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+
+            var childName = await ShowNativeNameEditorAsync(view, window, token);
+            childName.Text = "Matrix entry";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            Assert.Single(list.Items.Cast<HostedItemMetadata>());
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            await view.DispatchAsync("9to1.Files.AddOrganisationSection", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            var texts = view.GetVisualDescendants().OfType<TextBlock>()
+                .Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
+            Assert.Contains("Rows: Row 1, Row 2", texts);
+            Assert.Contains("Row 1 · 1", texts);
+            Assert.Contains("Row 2 · 0", texts);
+            Assert.Contains("Column: Column 1", texts);
+            Assert.Contains(view.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "files-organisation-item" && Equals(button.Content, "Matrix entry") && button.IsEffectivelyVisible);
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
+            Assert.Equal("Matrix entry", Assert.Single(list.Items.Cast<HostedItemMetadata>()).Name);
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Stash_reorder_moves_entry_and_preserves_open_entry_identity()
+    {
+        // Spec s6.B.a.iv.9: reordering a Stash sequence preserves the
+        // currently open entry identity. Moving Alpha down one place makes
+        // Bravo first and Alpha second, and selecting Alpha again shows the
+        // reader on Alpha at its new position (not reset to the first entry).
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var name = await ShowNativeNameEditorAsync(view, window, token);
+            name.Text = "QA Stash";
+            await view.DispatchAsync("9to1.Files.CreateStash", null, token);
+            var stash = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            list.SelectedItem = stash;
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+
+            var bravoName = await ShowNativeNameEditorAsync(view, window, token);
+            bravoName.Text = "Bravo stash entry";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            var alphaName = await ShowNativeNameEditorAsync(view, window, token);
+            alphaName.Text = "Alpha stash entry";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            var alpha = list.Items.Cast<HostedItemMetadata>().Single(item => item.Name == "Alpha stash entry");
+            Assert.Equal(2, list.Items.Cast<HostedItemMetadata>().Count());
+
+            string[] ButtonOrder()
+            {
+                window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                return view.GetVisualDescendants().OfType<Button>()
+                    .Where(button => button.Name == "files-organisation-item" && button.IsEffectivelyVisible)
+                    .Select(button => button.Content?.ToString() ?? "").ToArray();
+            }
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            Assert.Equal(["Alpha stash entry", "Bravo stash entry"], ButtonOrder());
+
+            await view.DispatchAsync("9to1.Files.OrganisationSelectItem", alpha.Id.Value.ToString("D"), token);
+            await view.DispatchAsync("9to1.Files.ReorderStashItemDown", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            Assert.Equal(["Bravo stash entry", "Alpha stash entry"], ButtonOrder());
+
+            // No re-selection: the committed reorder itself must preserve the
+            // open entry, so the reader still sits on Alpha at its new place.
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            var texts = view.GetVisualDescendants().OfType<TextBlock>()
+                .Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
+            Assert.Contains("Reader · 2 of 2: Alpha stash entry", texts);
+
+            await view.DispatchAsync("9to1.Files.ReorderStashItemUp", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            Assert.Equal(["Alpha stash entry", "Bravo stash entry"], ButtonOrder());
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
+            Assert.Equal(2, list.Items.Cast<HostedItemMetadata>().Count());
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Matrix_rename_section_renames_the_selected_items_row()
+    {
+        // Spec s6.B.a.iv.11: Matrix row axes are stable; renaming the row
+        // holding the selected item (reviewed mutation, name from the name
+        // box) changes only its display name — membership and the other row
+        // are preserved, and Contents is unchanged.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var name = await ShowNativeNameEditorAsync(view, window, token);
+            name.Text = "QA Matrix";
+            await view.DispatchAsync("9to1.Files.CreateMatrix", null, token);
+            var matrix = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            list.SelectedItem = matrix;
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+
+            var childName = await ShowNativeNameEditorAsync(view, window, token);
+            childName.Text = "Matrix entry";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            var child = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationSelectItem", child.Id.Value.ToString("D"), token);
+            var renameBox = await ShowNativeNameEditorAsync(view, window, token);
+            renameBox.Text = "Top row";
+            await view.DispatchAsync("9to1.Files.RenameOrganisationSection", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            var texts = view.GetVisualDescendants().OfType<TextBlock>()
+                .Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
+            Assert.Contains("Rows: Top row", texts);
+            Assert.Contains("Top row · 1", texts);
+            Assert.Contains("Column: Column 1", texts);
+            Assert.Contains(view.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "files-organisation-item" && Equals(button.Content, "Matrix entry") && button.IsEffectivelyVisible);
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
+            Assert.Equal("Matrix entry", Assert.Single(list.Items.Cast<HostedItemMetadata>()).Name);
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Matrix_add_column_and_assign_cell_places_entry_in_its_column()
+    {
+        // Spec s6.B.a.iv.11: Matrix displays stable row and column axes with
+        // appearances in their cells. Adding a column (reviewed mutation)
+        // makes the entry honestly unassigned until it is assigned to that
+        // column (reviewed mutation), after which its cell shows the column.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var name = await ShowNativeNameEditorAsync(view, window, token);
+            name.Text = "QA Matrix";
+            await view.DispatchAsync("9to1.Files.CreateMatrix", null, token);
+            var matrix = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            list.SelectedItem = matrix;
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+
+            var childName = await ShowNativeNameEditorAsync(view, window, token);
+            childName.Text = "Matrix entry";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            var child = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+
+            string?[] Texts()
+            {
+                window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                return view.GetVisualDescendants().OfType<TextBlock>()
+                    .Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
+            }
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            Assert.Contains("Columns: Column 1", Texts());
+            Assert.Contains("Column: Column 1", Texts());
+
+            var columnBox = await ShowNativeNameEditorAsync(view, window, token);
+            columnBox.Text = "Column 2";
+            await view.DispatchAsync("9to1.Files.AddMatrixColumn", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            var texts = Texts();
+            Assert.Contains("Columns: Column 1,Column 2", texts);
+            Assert.Contains("Column: not assigned", texts);
+
+            var reloadedChild = list.Items.Cast<HostedItemMetadata>().Single(item => item.Name == "Matrix entry");
+            await view.DispatchAsync("9to1.Files.OrganisationSelectItem", reloadedChild.Id.Value.ToString("D"), token);
+            var assignBox = await ShowNativeNameEditorAsync(view, window, token);
+            assignBox.Text = "Column 2";
+            await view.DispatchAsync("9to1.Files.AssignMatrixColumn", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            texts = Texts();
+            Assert.Contains("Column: Column 2", texts);
+            Assert.DoesNotContain("Column: not assigned", texts);
+            Assert.Contains("Row 1 · 1", texts);
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
+            Assert.Equal("Matrix entry", Assert.Single(list.Items.Cast<HostedItemMetadata>()).Name);
+            Assert.Equal(child.Id, list.Items.Cast<HostedItemMetadata>().Single().Id);
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Pipeline_add_stage_appends_reviewed_stage_and_keeps_contents()
+    {
+        // Spec s6.B.a.iv.6: Pipeline has an Add stage action. Adding a stage is a
+        // reviewed organisation mutation (same presenter/capability/fence path as
+        // folder creation): the new stage appears in the specialised view with its
+        // count, existing items keep their stage placement, and Contents is
+        // unchanged by the metadata-only addition.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var name = await ShowNativeNameEditorAsync(view, window, token);
+            name.Text = "QA Pipeline Stages";
+            await view.DispatchAsync("9to1.Files.CreatePipeline", null, token);
+            var pipeline = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            list.SelectedItem = pipeline;
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var childName = await ShowNativeNameEditorAsync(view, window, token);
+            childName.Text = "Stage child";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            Assert.Single(list.Items.Cast<HostedItemMetadata>());
+
+            await view.DispatchAsync("9to1.Files.AddOrganisationSection", null, token);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.Text == "Stage 1 · 1" && text.IsEffectivelyVisible);
+            Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.Text == "Stage 2 · 0" && text.IsEffectivelyVisible);
+
+            await view.DispatchAsync("9to1.Files.AddOrganisationSection", null, token);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.Text == "Stage 3 · 0" && text.IsEffectivelyVisible);
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
+            Assert.Equal("Stage child", Assert.Single(list.Items.Cast<HostedItemMetadata>()).Name);
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.Text == "Stage 2 · 0" && text.IsEffectivelyVisible);
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Pipeline_move_to_next_stage_moves_selected_item_and_keeps_contents()
+    {
+        // Spec s6.B.a.iv.6: keyboard Move to stage provides the same transition as
+        // dragging. Moving is a reviewed organisation mutation: counts update in
+        // both stages, the item's identity/contents are untouched, Contents shows
+        // the same single item, and moving from the last stage is unavailable.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var name = await ShowNativeNameEditorAsync(view, window, token);
+            name.Text = "QA Pipeline Move";
+            await view.DispatchAsync("9to1.Files.CreatePipeline", null, token);
+            var pipeline = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            list.SelectedItem = pipeline;
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var childName = await ShowNativeNameEditorAsync(view, window, token);
+            childName.Text = "Travelling child";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            await view.DispatchAsync("9to1.Files.AddOrganisationSection", null, token);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            var child = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            await view.DispatchAsync("9to1.Files.OrganisationSelectItem", child.Id.Value.ToString("D"), token);
+            Assert.Same(child, list.SelectedItem);
+
+            await view.DispatchAsync("9to1.Files.MoveOrganisationItem", null, token);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.Text == "Stage 1 · 0" && text.IsEffectivelyVisible);
+            Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.Text == "Stage 2 · 1" && text.IsEffectivelyVisible);
+            Assert.Contains(view.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "files-organisation-item" && Equals(button.Content, "Travelling child") && button.IsEffectivelyVisible);
+            Assert.False(view.IsActionAvailable("9to1.Files.MoveOrganisationItem") == true);
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
+            Assert.Equal("Travelling child", Assert.Single(list.Items.Cast<HostedItemMetadata>()).Name);
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Empty_folder_shows_its_empty_state_title_and_message()
+    {
+        // Regression (native QA): an empty folder rendered a blank list body
+        // with no explanation, even though EmptyFolder/EmptyTitle/EmptyMessage
+        // bindings existed — no CUI element ever rendered them. The empty
+        // state must show, and must disappear once the folder has an item.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var name = await ShowNativeNameEditorAsync(view, window, token);
+            name.Text = "Empty QA";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            var folder = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            list.SelectedItem = folder;
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            Assert.True(view.TryGetValue("EmptyFolder", out var empty));
+            Assert.True(Assert.IsType<bool>(empty));
+            Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.Name == "files-empty-title" && text.Text == "This folder is empty" && text.IsEffectivelyVisible);
+            Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.Name == "files-empty-message" && text.IsEffectivelyVisible);
+
+            var childName = await ShowNativeNameEditorAsync(view, window, token);
+            childName.Text = "Now one";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            Assert.True(view.TryGetValue("EmptyFolder", out empty));
+            Assert.False(Assert.IsType<bool>(empty));
+            Assert.DoesNotContain(view.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.Name == "files-empty-title" && text.IsEffectivelyVisible);
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Actions_button_opens_menu_and_move_to_trash_applies()
+    {
+        // Regression (native QA): the Actions button was authored as a MenuItem
+        // with direct child buttons and never opened its menu in the real app,
+        // leaving Delete/Move/Duplicate unreachable from the command bar. It now
+        // uses the proven owned ContextMenu pattern (as in Home Apps filters).
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        var itemId = await CreateReviewedFolder(h, h.Parent.Value, "Delete via Actions", token);
+        var presentations = 0;
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                presentations++;
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            list.SelectedItem = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            var actions = Assert.Single(view.GetVisualDescendants().OfType<Button>(), button => button.Name == "files-item-actions");
+            Assert.NotNull(actions.ContextMenu);
+            var point = actions.TranslatePoint(new Avalonia.Point(actions.Bounds.Width / 2, actions.Bounds.Height / 2), window);
+            Assert.NotNull(point);
+            window.MouseMove(point.Value); window.MouseDown(point.Value, MouseButton.Left); window.MouseUp(point.Value, MouseButton.Left);
+            await AwaitNativeRoleStateAsync(window, () => actions.ContextMenu?.IsOpen == true, token);
+            var trash = Assert.Single(actions.ContextMenu!.Items.OfType<MenuItem>(), item => Equals(item.Header, "Move to Trash"));
+            Assert.True(trash.IsEffectivelyEnabled);
+            trash.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            await AwaitNativeRoleStateAsync(window, () => list.Items.Cast<HostedItemMetadata>().All(item => item.Id != itemId), token);
+            Assert.Equal(1, presentations);
+            Assert.False(view.IsActionAvailable("9to1.Files.Apply"));
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task Native_controls_stage_Home_review_then_publish_observed_folder_and_preserve_protected_roots()
     {
         var token = TestContext.Current.CancellationToken;

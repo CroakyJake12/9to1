@@ -71,6 +71,7 @@ internal sealed partial class PresentHavenScene
         DesignPlaybackControls.Add(ThemeSelect);
         DesignPlaybackControls.Add(SlideSizeSelect);
         var customSizeRow = NewToolbar("Present.Design.CustomSize", 0);
+        customSizeRow.Layout = HavenLayout.Wrap;
         SlideSizeWidthInput = NewInspectorInput("Present.Design.Size.Width", "Custom slide width in inches", "Width (in)");
         SlideSizeHeightInput = NewInspectorInput("Present.Design.Size.Height", "Custom slide height in inches", "Height (in)");
         customSizeRow.Add(SlideSizeWidthInput);
@@ -95,6 +96,9 @@ internal sealed partial class PresentHavenScene
         DesignPlaybackControls.Add(LayoutSelect);
 
         var backgrounds = NewToolbar("Present.Design.Background", 0);
+        // Wrap so all four presets stay reachable inside the docked panel
+        // instead of scrolling off its right edge.
+        backgrounds.Layout = HavenLayout.Wrap;
         backgrounds.Accessibility.AccessibleName = "Slide background presets";
         foreach (var preset in new[] { ("Theme", string.Empty), ("White", "#FFFFFF"), ("Warm", "#FFF7ED"), ("Dark", "#111827") })
         {
@@ -123,6 +127,7 @@ internal sealed partial class PresentHavenScene
         DesignPlaybackControls.Add(TransitionDirectionSelect);
         DesignPlaybackControls.Add(TransitionDurationInput);
         var transitionActions = NewToolbar("Present.Transition.Actions", 0);
+        transitionActions.Layout = HavenLayout.Wrap;
         TransitionPreviewButton = NewButton("Present.Transition.Preview", "Preview transition");
         TransitionPreviewButton.Accessibility.AccessibleName = "Preview transition on stage";
         var stopPreview = NewButton("Present.Transition.StopPreview", "Stop preview");
@@ -146,6 +151,7 @@ internal sealed partial class PresentHavenScene
         DesignPlaybackControls.Add(AnimationEffectSelect);
         DesignPlaybackControls.Add(AnimationTriggerSelect);
         var animationActions = NewToolbar("Present.Animation.Actions", 0);
+        animationActions.Layout = HavenLayout.Wrap;
         AddAnimationButton = NewButton("Present.Animation.Add", "Add animation");
         RemoveAnimationButton = NewButton("Present.Animation.Remove", "Remove animations");
         animationActions.Add(AddAnimationButton);
@@ -153,7 +159,7 @@ internal sealed partial class PresentHavenScene
         DesignPlaybackControls.Add(animationActions);
 
         DesignPlaybackControls.Add(Caption("Accessibility & media"));
-        AlternativeTextInput = new Input { Name = "Present.Accessibility.AltText", Placeholder = "Describe selected visualâ€¦" };
+        AlternativeTextInput = new Input { Name = "Present.Accessibility.AltText", Placeholder = "Describe selected visual\u2026" };
         AlternativeTextInput.Accessibility.AccessibleName = "Alternative text for selected visual";
         AlternativeTextInput.SetValue(HavenProperties.Width, HavenLength.Percent(100));
         AlternativeTextInput.SetValue(HavenProperties.MinHeight, HavenLength.Px(40));
@@ -168,6 +174,7 @@ internal sealed partial class PresentHavenScene
         mediaToggles.Add(MediaLoopToggle);
         DesignPlaybackControls.Add(mediaToggles);
         var trim = NewToolbar("Present.Media.Trim", 0);
+        trim.Layout = HavenLayout.Wrap;
         MediaStartInput = NewInspectorInput("Present.Media.Start", "Media start time in seconds", "Start s");
         MediaEndInput = NewInspectorInput("Present.Media.End", "Media end time in seconds", "End s");
         trim.Add(MediaStartInput); trim.Add(MediaEndInput); DesignPlaybackControls.Add(trim);

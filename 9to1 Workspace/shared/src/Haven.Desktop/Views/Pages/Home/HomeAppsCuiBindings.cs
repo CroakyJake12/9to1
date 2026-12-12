@@ -311,7 +311,7 @@ public sealed class HomeAppsCuiBindings : ICuiWritableBindingContext, ICuiAction
     private HomeAppsViewState? _hubsPresentationState;
     private HomeHubsPresentation? _hubsPresentation;
     private CornerRadius _cardRadius = new(16);
-    private CornerRadius _rowRadius = new(25);
+    private CornerRadius _rowRadius = new(11);
     private CornerRadius _buttonRadius = new(14);
 
     public HomeAppsCuiBindings(
@@ -381,7 +381,7 @@ public sealed class HomeAppsCuiBindings : ICuiWritableBindingContext, ICuiAction
         };
         var row = expression?.Theme switch
         {
-            CuiTheme.Glow => new CornerRadius(999), CuiTheme.Professional => new CornerRadius(25),
+            CuiTheme.Glow => new CornerRadius(999), CuiTheme.Professional => new CornerRadius(11),
             _ => controlRadius ?? new CornerRadius(Math.Round(CuiThemeExpression.BaseControlRadius * fallback.ControlRadiusScale))
         };
         var button = expression?.Theme switch
@@ -484,7 +484,7 @@ public sealed class HomeAppsCuiBindings : ICuiWritableBindingContext, ICuiAction
             "apps.hasPinned" => Presentation.HasPinned,
             "apps.hasResults" => Presentation.HasApps,
             "apps.hasNoResults" => !Presentation.HasApps,
-            "apps.resultCount" => Presentation.CountLabel,
+            "apps.resultCount" => snapshot.CountLabel,
             "apps.resultEmptyTitle" => Presentation.EmptyTitle,
             "apps.resultEmptyDetail" => Presentation.EmptyDetail,
             "apps.catalogueColumns" => Presentation.CatalogueGridColumns,

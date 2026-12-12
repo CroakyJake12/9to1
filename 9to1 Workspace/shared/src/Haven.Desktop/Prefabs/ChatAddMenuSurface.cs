@@ -332,7 +332,7 @@ internal sealed partial class ChatAddMenuSurface : IDisposable
             case AddMenu.AddMenuAction.Capability:
                 AddCatalogRows(AddMenu.AddMenuAction.Capability, _capabilities.Where(item => Matches(item.Name, item.Description, query)), item => item.Name, item => item.Description);
                 if (UsesAttachCategories)
-                    AddCatalogRows(AddMenu.AddMenuAction.App, _apps.Where(item => Matches(item.Name, item.Description, query)), item => item.Name, item => item.Description);
+                    AddCatalogRows(AddMenu.AddMenuAction.App, _apps.Where(item => !CapabilityNames.Contains(item.Name) && Matches(item.Name, item.Description, query)), item => item.Name, item => item.Description);
                 break;
             case AddMenu.AddMenuAction.Instruction:
                 AddCatalogRows(AddMenu.AddMenuAction.Instruction, _instructions.Where(item => Matches(item.Name, item.Description, query)), item => item.Name, item => item.Description);
@@ -415,6 +415,12 @@ internal sealed partial class ChatAddMenuSurface : IDisposable
         AddResultRow(button, AddMenu.AddMenuAction.Assistant, OpenAssistantsRequest.Instance);
     }
 
+    // Names exposed as attachable capabilities; the same apps also arrive as modes and
+    // must not be listed a second time in merged catalogues.
+    private HashSet<string> CapabilityNames => _capabilities
+        .Select(item => item.Name)
+        .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
     private void RebuildMentionSearch(string query)
     {
         var candidates = new List<(AddMenu.AddMenuAction Action, object Item, string Name, string Description, int Score)>();
@@ -436,7 +442,11 @@ internal sealed partial class ChatAddMenuSurface : IDisposable
             item => item.Configuration.Name, item => item.Configuration.Description);
         AddCandidates(AddMenu.AddMenuAction.Capability, _capabilities, item => item.Name, item => item.Description);
         AddCandidates(AddMenu.AddMenuAction.Instruction, _instructions, item => item.Name, item => item.Description);
-        AddCandidates(AddMenu.AddMenuAction.App, _apps, item => item.Name, item => item.Description);
+        // Capabilities are discovered per app, so the same app also appears as a mode:
+        // listing both shows two identical rows (e.g. two "Build" entries). The merged
+        // catalogue keeps the capability row and drops the duplicate app row.
+        AddCandidates(AddMenu.AddMenuAction.App, _apps.Where(item => !CapabilityNames.Contains(item.Name)),
+            item => item.Name, item => item.Description);
 
         if (SearchScore("Files", "Attach files from this device", query) >= 0)
         {
@@ -446,11 +456,16 @@ internal sealed partial class ChatAddMenuSurface : IDisposable
             AddResultRow(files, AddMenu.AddMenuAction.File, null);
         }
 
+        // One visible row per label: the same name can arrive from several catalogues
+        // (e.g. an instruction and an app both named "Build") and identical rows are
+        // indistinguishable to the user. Keep the highest-scored row per name.
+        var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Files" };
         foreach (var candidate in candidates
                      .OrderByDescending(item => item.Score)
                      .ThenBy(item => item.Name, StringComparer.OrdinalIgnoreCase)
                      .Take(30))
         {
+            if (!seenNames.Add(candidate.Name)) continue;
             var button = MenuButton(candidate.Name, 260, IconFor(candidate.Action));
             button.Accessibility.Description = candidate.Action == AddMenu.AddMenuAction.Assistant
                 ? AssistantDescription(candidate.Description)

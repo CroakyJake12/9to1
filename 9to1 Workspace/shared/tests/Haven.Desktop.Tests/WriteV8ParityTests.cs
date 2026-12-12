@@ -674,8 +674,13 @@ public sealed class WriteV8ParityTests
             // Print preview pane opens with honest platform destination text.
             scene.OpenRightPane(WriteRightPaneMode.Print);
             window.UpdateLayout();
+            // Linux printing goes through the system print host (verified
+            // natively); the pane must describe that destination truthfully
+            // instead of claiming a Windows-only print service.
             Assert.Contains(scene.RightPaneBody.DescendantsAndSelf().OfType<Haven.UI.Components.Text>().Select(text => text.Content?.ToString()),
-                text => text?.Contains("requires Windows", StringComparison.Ordinal) == true);
+                text => text?.Contains("system print host", StringComparison.Ordinal) == true);
+            Assert.Contains(scene.RightPaneBody.DescendantsAndSelf().OfType<Haven.UI.Components.Text>().Select(text => text.Content?.ToString()),
+                text => text?.Contains("printed pagination follows the page setup", StringComparison.Ordinal) == true);
         }
         finally
         {

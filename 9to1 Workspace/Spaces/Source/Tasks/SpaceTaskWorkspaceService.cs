@@ -395,7 +395,10 @@ public sealed partial class SpaceTaskWorkspaceService(
         if (acquisitionFailure is null)
         {
             if (terminalFailure is null) return result;
-            if (actual!.Exception is { } group) throw group;
+            // A single-cause fault surfaces as its actual exception (await already
+            // unwraps it into terminalFailure); only genuine multi-cause faults
+            // retain the task's AggregateException group intact.
+            if (actual!.Exception is { InnerExceptions.Count: > 1 } group) throw group;
             ExceptionDispatchInfo.Capture(terminalFailure).Throw(); // Actual canceled Task remains canceled.
         }
         // The scope may fail AFTER the callback captured a real Task. Always

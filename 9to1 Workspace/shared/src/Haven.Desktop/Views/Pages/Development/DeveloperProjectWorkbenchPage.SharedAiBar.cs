@@ -56,9 +56,17 @@ public sealed partial class DeveloperProjectWorkbenchPage
             _aiBarOverlay = new Border { Child = _aiBarHost, CornerRadius = new CornerRadius(12), ClipToBounds = true };
             AutomationProperties.SetAutomationId(_aiBarOverlay, "dev-shared-ai-bar-overlay");
             AutomationProperties.SetName(_aiBarOverlay, "Shared AI assistant");
-            _aiBarWrapper = new Grid { Children = { _host, _aiBarOverlay } };
+            // Switch Content BEFORE adding the host to the wrapper: Avalonia
+            // only sets a logical parent when it is null, so adding the host
+            // to the wrapper while it is still this page's logical child and
+            // then switching Content would clear its parent (removal from the
+            // old parent) and leave the wrapper's child parentless — which
+            // throws on logical attach when the page is published.
+            _aiBarWrapper = new Grid();
             AutomationProperties.SetAutomationId(_aiBarWrapper, "dev-workbench-with-ai-bar");
             Content = _aiBarWrapper;
+            _aiBarWrapper.Children.Add(_host);
+            _aiBarWrapper.Children.Add(_aiBarOverlay);
             ApplyAiBarPlacementLocked();
         }
     }

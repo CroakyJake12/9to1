@@ -60,6 +60,22 @@ public sealed class GamesSceneViewportTests
         }
     }
 
+    [Fact]
+    public void Coincident_node_labels_stagger_instead_of_overprinting()
+    {
+        // A prefab root and its child entity both sit at the world origin, so
+        // both labels anchor at the same screen point. The second must move
+        // one line down, the third another, while a distant label stays put.
+        var first = GamesSceneViewport.ResolveNodeLabelAnchor(new Point(100, 80), []);
+        Assert.Equal(new Point(100, 80), first);
+        var second = GamesSceneViewport.ResolveNodeLabelAnchor(new Point(100, 80), [first]);
+        Assert.Equal(new Point(100, 95), second);
+        var third = GamesSceneViewport.ResolveNodeLabelAnchor(new Point(100, 80), [first, second]);
+        Assert.Equal(new Point(100, 110), third);
+        Assert.Equal(new Point(400, 80),
+            GamesSceneViewport.ResolveNodeLabelAnchor(new Point(400, 80), [first, second, third]));
+    }
+
     private static GamesViewportNode Node(string path, Vector3 position, Matrix4x4? parent = null)
     {
         var parentWorld = parent ?? Matrix4x4.Identity;

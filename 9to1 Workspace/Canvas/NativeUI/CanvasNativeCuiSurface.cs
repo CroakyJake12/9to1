@@ -66,7 +66,13 @@ public sealed class CanvasNativeCuiSurface(Func<CancellationToken, Task<CanvasRn
                         ? new(true, "Capture native pen input, then review the exact stroke in Home.")
                         : tool==CanvasPrimaryTool.Eraser && _available && eraser is not null && _ink?.HasSubmittedStroke!=true && _eraser?.HasSubmittedOperation!=true && _selection?.HasSubmittedOperation!=true
                             ? eraser.Capability(_document,_tools?.EraserOptions ?? new())
-                        : CanvasToolCapability.Unavailable(_eraser?.Status ?? _ink?.Status ?? "This native tool has no current owning input operation."),
+                        : CanvasToolCapability.Unavailable(tool switch
+                            {
+                                CanvasPrimaryTool.Insert => "Inserting Text, Shapes, Media or Tables is not yet admitted by the native Canvas host.",
+                                CanvasPrimaryTool.Tools => "Specialised tools (Measure distance, Straightedge, Colour picker, Fill closed shape) are not yet admitted by the native Canvas host.",
+                                CanvasPrimaryTool.Eraser => _eraser?.Status ?? _ink?.Status ?? "The native eraser operation is unavailable.",
+                                _ => _eraser?.Status ?? _ink?.Status ?? "This native tool has no current owning input operation.",
+                            }),
                 selection => _viewport.PanWithPrimaryButton = selection.Tool == CanvasPrimaryTool.Pan,
                 eraserCapability: options => _available && eraser is not null && _ink?.HasSubmittedStroke!=true && _eraser?.HasSubmittedOperation!=true && _selection?.HasSubmittedOperation!=true
                     ? eraser.Capability(_document,options) : CanvasToolCapability.Unavailable("Finish the current request or reopen this Canvas."));

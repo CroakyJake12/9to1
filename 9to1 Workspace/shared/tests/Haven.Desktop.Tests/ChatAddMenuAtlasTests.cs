@@ -185,6 +185,33 @@ public sealed partial class ChatAddMenuAtlasTests
     }
 
     [AvaloniaFact]
+    public async Task Merged_plugins_and_apps_catalogue_lists_an_appbacked_capability_once()
+    {
+        await using var rig = await Rig.CreateAsync(720, 650, "Professional", _token);
+        try
+        {
+            var now = new DateTimeOffset(2026, 11, 27, 0, 0, 0, TimeSpan.Zero);
+            var capability = new CapabilityDefinition(Guid.NewGuid(), "build.fixture", "Build", "Build projects", "apps", "file", "Use attachments", "fixture", "[]",
+                CapabilityPlatform.All, CapabilityRiskClass.ReadOnly, CapabilityAvailability.Available, "[]", "fixture-provider", true, true, true, true, now);
+            var app = new ModeDefinition(Guid.NewGuid(), "build", "Build", "Reopen saved development projects", "apps", HavenMode.Chat, "[]", "[]", "[]", "[]", "", ModeSource.BuiltIn, ModeInstallState.BuiltIn, "9to1", "1", "[]", now, now);
+            rig.Scene.SetCatalogue([], [capability], [], [app]);
+            var selected = new List<AddMenuSelection>();
+            rig.Scene.CatalogItemSelected += (_, selection) => selected.Add(selection);
+            rig.Scene.ShowAddMenu();
+            await rig.SettleAsync();
+            rig.Click(rig.Scene.AddMenuPrefab.GetComponent<HavenButton>("Capabilities"));
+            await rig.SettleAsync();
+
+            var row = Assert.Single(Results(rig.Scene), item => item.Content == "Build");
+            rig.Click(row);
+            await rig.SettleAsync();
+            Assert.Same(capability, Assert.Single(selected).Item);
+            Assert.Equal(AddMenu.AddMenuAction.Capability, selected[0].Kind);
+        }
+        catch (Exception error) { rig.PrimaryFailure = error; throw; }
+    }
+
+    [AvaloniaFact]
     public async Task Files_expands_before_the_existing_chooser_action_and_category_keyboard_keeps_search_caret()
     {
         await using var rig = await Rig.CreateAsync(400, 600, "Glow", _token);
@@ -444,6 +471,25 @@ public sealed partial class ChatAddMenuAtlasTests
             Assert.Equal(7, rig.Scene.Input.CaretIndex);
         }
         catch (Exception error) { rig.PrimaryFailure = error; throw; }
+    }
+
+    [Fact]
+    public void Chat_space_enter_submit_reaches_the_controller_when_no_model_is_selected()
+    {
+        // With a draft but no selected model, the send button stays unavailable (CanSend),
+        // yet Enter must still submit so the controller can publish its specific
+        // draft-retaining explanation instead of the shared view's generic failure.
+        var state = HavenOS.Apps.Spaces.Chat.ChatSpaceViewState.Empty;
+        state = state with { Composer = state.Composer with { Draft = "Hello QA first send test" } };
+        var source = new ChatSpaceComposerSource(() => state,
+            (command, parameter, token) => ValueTask.CompletedTask);
+        Assert.False(source.CanSend);
+        Assert.True(source.CanSubmit);
+
+        var emptyState = state with { Composer = state.Composer with { Draft = string.Empty } };
+        var emptySource = new ChatSpaceComposerSource(() => emptyState,
+            (command, parameter, token) => ValueTask.CompletedTask);
+        Assert.False(emptySource.CanSubmit);
     }
 
     [AvaloniaFact]

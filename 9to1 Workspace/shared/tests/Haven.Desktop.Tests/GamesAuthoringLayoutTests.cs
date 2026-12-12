@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using Haven.Desktop.Views.Pages.Games;
 
@@ -266,5 +267,26 @@ public sealed partial class GamesNativeAuthoringTests
             .Select(text => text.Text).ToArray();
         Assert.Contains("Player", labels);
         Assert.Contains("Entity (3D)", labels);
+    }
+
+    [AvaloniaFact]
+    public async Task Strip_slot_labels_trim_with_ellipsis_instead_of_clipping_mid_word()
+    {
+        using var rig = new Rig();
+        await using var host = new Mounted(rig, 1180);
+        await host.Open(rig); await host.Select("Player");
+        var pinned = (System.Collections.Generic.List<string>)host.Field("_contentsPinned")!;
+        pinned.Clear();
+        pinned.Add("level.tscn");
+        typeof(GamesWorkspacePage)
+            .GetMethod("PresentContentsStrip", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .Invoke(host.Page, null);
+        host.Refresh();
+        var slot = host.Get<Button>("strip-slot-0");
+        var label = Assert.IsType<TextBlock>(slot.Content);
+        Assert.Equal(TextTrimming.CharacterEllipsis, label.TextTrimming);
+        Assert.Equal(TextWrapping.NoWrap, label.TextWrapping);
+        Assert.Contains("level.tscn", label.Text);
+        Assert.Contains("★", label.Text);
     }
 }

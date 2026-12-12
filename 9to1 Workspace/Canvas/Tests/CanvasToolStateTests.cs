@@ -32,7 +32,14 @@ public sealed class CanvasToolStateTests
         Assert.Throws<InvalidOperationException>(() => workspace.DispatchAsync("9to1.Canvas.Tool.pan", null));
         Assert.Equal(CanvasPrimaryTool.Pen, tools.Selected);
         Assert.False(workspace.IsActionAvailable("9to1.Canvas.Tool.eraser"));
-        Assert.Throws<NotSupportedException>(() => workspace.DispatchAsync("9to1.Canvas.Tool.eraser", null));
+        // Unavailable tool press: selection and document stay untouched (the
+        // fail-closed invariant above), but the reason is reported through
+        // ToolCapabilityStatus instead of an exception the CUI host retains
+        // invisibly — the press must give visible feedback.
+        await workspace.DispatchAsync("9to1.Canvas.Tool.eraser", null);
+        Assert.Equal(CanvasPrimaryTool.Pen, tools.Selected);
+        Assert.True(workspace.TryGetValue("ToolCapabilityStatus", out var toolStatus));
+        Assert.Equal("Owning native adapter is unavailable", toolStatus as string);
         Assert.Equal(bytes, CanvasArtifactCodec.Serialize(artifact));
     }
 

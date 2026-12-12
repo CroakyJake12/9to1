@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
@@ -170,6 +171,28 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
     internal HavenSceneControl SceneHost => Scene;
     internal Haven.UI.Components.Page SceneRoot => _route.Root;
 
+    // Anchored forms promise an Escape path identical to Cancel (document
+    // unchanged). Focus sits in a form field, so the key reaches us on the
+    // Avalonia bubble path; dismiss focus-independently like PresentPage.
+    // Ctrl+F likewise reaches us here when focus is on toolbar chrome, where
+    // the document-surface shortcut never fires.
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape && _route.FormIsOpen)
+        {
+            _route.CancelForm();
+            e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.F && e.KeyModifiers.HasFlag(KeyModifiers.Control) && !_route.FormIsOpen)
+        {
+            _route.RequestFindForm();
+            e.Handled = true;
+            return;
+        }
+        base.OnKeyDown(e);
+    }
+
     public Task InitializeAsync(CancellationToken cancellationToken = default) =>
         RunOriginalAsync(() => InitializeCoreAsync(cancellationToken));
 
@@ -223,7 +246,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
             _initialized = false;
             _originalInitializationFailure = ex;
             _work.Executing!.Retain(ex);
-            Publish(() => _route.SetStatus("Couldnâ€™t open local documents: " + ex.Message));
+            Publish(() => _route.SetStatus("Couldn\u2019t open local documents: " + ex.Message));
         }
         finally
         {
@@ -1349,7 +1372,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         catch (Exception ex)
         {
             _work.Executing?.Retain(ex);
-            Publish(() => _route.SetStatus("Couldnâ€™t export this document: " + ex.Message));
+            Publish(() => _route.SetStatus("Couldn\u2019t export this document: " + ex.Message));
             return false;
         }
     }
@@ -1359,7 +1382,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         var top = TopLevel.GetTopLevel(this);
         if (top?.StorageProvider is null)
         {
-            Publish(() => _route.SetStatus("Import isnâ€™t available from this platform surface."));
+            Publish(() => _route.SetStatus("Import isn\u2019t available from this platform surface."));
             return;
         }
 
@@ -1410,7 +1433,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         var top = TopLevel.GetTopLevel(this);
         if (top?.StorageProvider is null)
         {
-            Publish(() => _route.SetStatus("Export isnâ€™t available from this platform surface."));
+            Publish(() => _route.SetStatus("Export isn\u2019t available from this platform surface."));
             return;
         }
 
@@ -1832,7 +1855,7 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
         catch (Exception ex)
         {
             _work.Executing?.Retain(ex);
-            Publish(() => _route.SetStatus($"Couldnâ€™t {description}: {ex.Message}"));
+            Publish(() => _route.SetStatus($"Couldn\u2019t {description}: {ex.Message}"));
         }
         finally
         {

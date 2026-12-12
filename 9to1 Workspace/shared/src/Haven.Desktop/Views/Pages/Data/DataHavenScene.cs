@@ -196,7 +196,7 @@ internal sealed class DataHavenScene : IDisposable
     public Input WorkbookTitleInput { get; } public HavenText PositionText { get; } public HavenText StatusText { get; } public HavenText SavingStateText { get; }
     public HavenButton PreviousWorkbookButton { get; } public HavenButton NextWorkbookButton { get; } public HavenButton NewWorkbookButton { get; } public HavenButton SaveButton { get; } public HavenButton ImportButton { get; } public HavenButton ExportButton { get; }
     public Input SheetNameInput { get; private set; } = null!; public Container GridHost { get; private set; } = null!; public HavenText GridWindowText { get; private set; } = null!;
-    public Container SharedInkHost { get; private set; } = null!;
+    public HavenElement SharedInkHost { get; private set; } = null!;
     public HavenText DrawingSummaryText { get; private set; } = null!; public HavenButton AddShapeButton { get; private set; } = null!; public HavenButton PreviousDrawingButton { get; private set; } = null!; public HavenButton NextDrawingButton { get; private set; } = null!; public HavenButton RotateDrawingButton { get; private set; } = null!; public HavenButton DeleteDrawingButton { get; private set; } = null!;
     public HavenButton AddSheetButton { get; private set; } = null!; public HavenButton DeleteSheetButton { get; private set; } = null!; public HavenButton PreviousRowsButton { get; private set; } = null!; public HavenButton NextRowsButton { get; private set; } = null!; public HavenButton PreviousColumnsButton { get; private set; } = null!; public HavenButton NextColumnsButton { get; private set; } = null!;
     public HavenText SelectedCellText { get; private set; } = null!; public HavenText FormulaStatusText { get; private set; } = null!; public Input CellValueInput { get; private set; } = null!; public Input CellFormulaInput { get; private set; } = null!;
@@ -332,7 +332,9 @@ internal sealed class DataHavenScene : IDisposable
         var drawings = NewCard("Data.Drawings"); drawings.Add(new HavenText("Sheet drawings") { Level = TextLevel.H2 }); DrawingSummaryText = Caption("No drawing objects on this sheet."); DrawingSummaryText.Name = "Data.Drawings.Summary"; drawings.Add(DrawingSummaryText);
         var drawingActions = NewToolbar("Data.Drawings.Actions", 0); AddShapeButton = NewButton("Data.Drawings.AddShape", "Add custom shape"); PreviousDrawingButton = NewButton("Data.Drawings.Previous", "Previous shape"); NextDrawingButton = NewButton("Data.Drawings.Next", "Next shape"); RotateDrawingButton = NewButton("Data.Drawings.Rotate", "Rotate +15°"); DeleteDrawingButton = NewButton("Data.Drawings.Delete", "Delete shape"); DeleteDrawingButton.Variant = ButtonVariant.Danger; foreach (var button in new[] { AddShapeButton, PreviousDrawingButton, NextDrawingButton, RotateDrawingButton, DeleteDrawingButton }) drawingActions.Add(button); drawings.Add(drawingActions);
         // The typed native slot mounts the canonical DataSharedInk.cui pane; app UI is authored there.
-        SharedInkHost = new Container { Name = "Data.SharedInk.Host" }; SharedInkHost.SetValue(HavenProperties.Width, HavenLength.Percent(100)); SharedInkHost.SetValue(HavenProperties.Height, HavenLength.Px(640)); SharedInkHost.SetValue(HavenProperties.Clip, true); drawings.Add(SharedInkHost); Editor.Add(drawings);
+        // NativeHost (not Container): HavenSceneControl only realizes registered
+        // native controls for NativeHost/Video/Web elements.
+        SharedInkHost = new Haven.UI.Components.NativeHost { Name = "Data.SharedInk.Host" }; SharedInkHost.SetValue(HavenProperties.Width, HavenLength.Percent(100)); SharedInkHost.SetValue(HavenProperties.Height, HavenLength.Px(640)); SharedInkHost.SetValue(HavenProperties.Clip, true); drawings.Add(SharedInkHost); Editor.Add(drawings);
 
         var cellEditor = NewCard("Data.Cell.Editor"); SelectedCellText = new HavenText { Name = "Data.Cell.Selected", Level = TextLevel.Caption }; cellEditor.Add(SelectedCellText);
         cellEditor.Add(Caption("Cell value")); CellValueInput = NewInput("Data.Cell.Value", "Selected cell value", "Value"); cellEditor.Add(CellValueInput);
@@ -429,7 +431,34 @@ internal sealed class DataHavenScene : IDisposable
     private void OnWorkbookTitleInvalidated(object? sender, EventArgs e) { if (_suppressChanges || WorkbookTitleInput.Text == _workbookTitle) return; _workbookTitle = WorkbookTitleInput.Text; WorkbookTitleChanged?.Invoke(_workbookTitle); }
     private void OnSheetNameInvalidated(object? sender, EventArgs e) { if (_suppressChanges || SheetNameInput.Text == _sheetName) return; _sheetName = SheetNameInput.Text; SheetNameChanged?.Invoke(_sheetName); }
     private void OnCellValueInvalidated(object? sender, EventArgs e) { if (_suppressChanges || CellValueInput.Text == _cellValue) return; _cellValue = CellValueInput.Text; CellValueChanged?.Invoke(_cellValue); }
-    private void OnCellFormulaInvalidated(object? sender, EventArgs e) { if (_suppressChanges || CellFormulaInput.Text == _cellFormula) return; _cellFormula = CellFormulaInput.Text; CellFormulaChanged?.Invoke(_cellFormula); }
+    // The formula bar stages its edit like the Functions draft editor: typing
+    // must not mutate (or autosave) the workbook per keystroke. Enter commits
+    // through CommitCellFormulaEdit; Escape cancels through
+    // CancelCellFormulaEdit. _cellFormula always holds the committed formula.
+    private void OnCellFormulaInvalidated(object? sender, EventArgs e)
+    {
+        if (_suppressChanges || CellFormulaInput.Text == _cellFormula) return;
+        FormulaStatusText.Content = "Editing formula — Enter commits, Escape cancels.";
+    }
+
+    public bool HasCellFormulaDraft => CellFormulaInput is not null && !_suppressChanges && CellFormulaInput.Text != _cellFormula;
+
+    public void CommitCellFormulaEdit()
+    {
+        if (_suppressChanges || CellFormulaInput is null) return;
+        var draft = CellFormulaInput.Text;
+        if (draft == _cellFormula) return;
+        _cellFormula = draft;
+        CellFormulaChanged?.Invoke(draft);
+    }
+
+    public void CancelCellFormulaEdit()
+    {
+        if (CellFormulaInput is null) return;
+        _suppressChanges = true;
+        try { CellFormulaInput.Text = _cellFormula; }
+        finally { _suppressChanges = false; }
+    }
     private void OnQueryNameInvalidated(object? sender, EventArgs e) { if (_suppressChanges || QueryNameInput.Text == _queryName) return; _queryName = QueryNameInput.Text; QueryNameChanged?.Invoke(_queryName); }
     private void OnSqlInvalidated(object? sender, EventArgs e) { if (_suppressChanges || SqlInput.Text == _querySql) return; _querySql = SqlInput.Text; SetQuerySafety(_querySql); SqlChanged?.Invoke(_querySql); }
     private void OnVisualSourceInvalidated(object? sender, EventArgs e) { Emit(VisualSourceInput, ref _visualSource, VisualSourceChanged); }

@@ -433,7 +433,7 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
         }
         else if (documentPath is not null)
             throw new InvalidOperationException("This Build host cannot open a Haven source tab.");
-        await BindSharedAiBarIfAvailableAsync(page, token).ConfigureAwait(false);
+        await BindSharedAiBarIfAvailableAsync(page, token);
         await page.ActivateAsync(token);
         if (documentPath is not null)
         {
@@ -650,7 +650,7 @@ internal sealed partial class BuildBrowseAppContentSession : IBrowseNativeAppCon
         if (documentPath is null && _gitEnrollment is { } enrollment)
             await page.BindOriginalGitEnrollmentAsync(enrollment.Owner, enrollment.Present,
                 next => PublishOriginalGitEnrollmentAddress(page, resolved.Reference, next), token);
-        await BindSharedAiBarIfAvailableAsync(page, token).ConfigureAwait(false);
+        await BindSharedAiBarIfAvailableAsync(page, token);
         await page.ActivateAsync(token);
         DemandCurrentProjectOpen(openGeneration, token);
         if (documentPath is not null)

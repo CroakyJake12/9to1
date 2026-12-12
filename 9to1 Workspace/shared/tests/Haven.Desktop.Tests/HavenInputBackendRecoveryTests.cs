@@ -20,9 +20,18 @@ public sealed class HavenInputBackendRecoveryTests
         Assert.True(modifiers.Alt);
         Assert.True(modifiers.Meta);
         Assert.Equal(HavenKey.A, HavenSceneControl.MapInputKey(Key.A));
+        Assert.Equal(HavenKey.B, HavenSceneControl.MapInputKey(Key.B));
         Assert.Equal(HavenKey.C, HavenSceneControl.MapInputKey(Key.C));
         Assert.Equal(HavenKey.D, HavenSceneControl.MapInputKey(Key.D));
         Assert.Equal(HavenKey.F, HavenSceneControl.MapInputKey(Key.F));
+        Assert.Equal(HavenKey.I, HavenSceneControl.MapInputKey(Key.I));
+        Assert.Equal(HavenKey.K, HavenSceneControl.MapInputKey(Key.K));
+        Assert.Equal(HavenKey.N, HavenSceneControl.MapInputKey(Key.N));
+        // Regression (native QA): Key.S was unmapped (Unknown), so Ctrl+S in
+        // hosted Write never reached WriteDocumentSurface's save shortcut even
+        // though the button-driven save worked.
+        Assert.Equal(HavenKey.S, HavenSceneControl.MapInputKey(Key.S));
+        Assert.Equal(HavenKey.U, HavenSceneControl.MapInputKey(Key.U));
         Assert.Equal(HavenKey.V, HavenSceneControl.MapInputKey(Key.V));
         Assert.Equal(HavenKey.X, HavenSceneControl.MapInputKey(Key.X));
         Assert.Equal(HavenKey.Y, HavenSceneControl.MapInputKey(Key.Y));

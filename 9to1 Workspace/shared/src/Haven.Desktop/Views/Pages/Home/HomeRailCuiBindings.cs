@@ -44,6 +44,7 @@ internal sealed class HomeRailCuiBindings : ICuiWritableBindingContext, INotifyP
         UpdateRailDimensions();
         _values.Set("newTab.contentPadding", _showLabels ? "30 26 30 38" : "18 22 18 32");
         _values.Set("newTab.showActionLabels", width >= 470);
+        _values.Set("newTab.searchGap", width >= 470 ? 16d : 8d);
     }
 
     private void UpdateRailDimensions()

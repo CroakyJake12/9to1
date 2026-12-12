@@ -59,8 +59,14 @@ internal sealed partial class PresentHavenScene
         PresenterHost.SetValue(HavenProperties.Gap, HavenLength.Px(8));
         PresenterHost.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
         PresenterHost.SetValue(HavenProperties.PointerEvents, HavenPointerEvents.ChildrenOnly);
+        // Leaf canvases measure to the full available height, inflating the
+        // fraction rows; Responsive constrains those tracks to the host so
+        // the transport row and side notes stay inside the presenter surface.
+        PresenterHost.SetValue(HavenProperties.Responsive, true);
 
         var header = new Container { Name = "Present.Playback.Header", Layout = HavenLayout.Grid, Columns = "1fr Auto Auto", Rows = "Auto" };
+        // Span both host columns so connection state + End sit at the far right.
+        header.SetValue(HavenProperties.ColumnSpan, 2);
         header.SetValue(HavenProperties.Height, HavenLength.Px(48));
         header.SetValue(HavenProperties.MinHeight, HavenLength.Px(48));
         PresenterTitleText = new HavenText("Private display") { Name = "Present.Playback.Title", Level = TextLevel.H4 };
@@ -77,17 +83,19 @@ internal sealed partial class PresentHavenScene
         header.Add(PresenterExitButton);
         PresenterHost.Add(header);
 
-        var left = new Container { Name = "Present.Playback.Main", Layout = HavenLayout.Grid, Columns = "1fr", Rows = "1fr Auto" };
+        // Overlay, not Grid: the leaf canvas measures to the full available
+        // size, which inflated a grid fraction row past the host and pushed
+        // the transport below the visible surface. In an Overlay the canvas
+        // fills the arranged cell exactly and the transport docks at bottom.
+        var left = new Container { Name = "Present.Playback.Main", Layout = HavenLayout.Overlay };
         left.SetValue(HavenProperties.Row, 1);
-        PresenterCanvas = new PresentSlideCanvas { Name = "Present.Playback.Canvas", ShowEditorFrame = false };
-        PresenterCanvas.SetValue(HavenProperties.Row, 0);
-        PresenterCanvas.SetValue(HavenProperties.Width, HavenLength.Percent(100));
+        PresenterCanvas = new PresentSlideCanvas { Name = "Present.Playback.Canvas", ShowEditorFrame = false, IsPresenterSurface = true };
         PresenterCanvas.SetValue(HavenProperties.MinHeight, HavenLength.Px(280));
         PresenterCanvas.SetValue(HavenProperties.PointerEvents, HavenPointerEvents.None);
         left.Add(PresenterCanvas);
 
         var controls = NewToolbar("Present.Playback.Controls", 1);
-        controls.SetValue(HavenProperties.Row, 1);
+        controls.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.End);
         controls.SetValue(HavenProperties.Height, HavenLength.Px(48));
         controls.SetValue(HavenProperties.MinHeight, HavenLength.Px(48));
         PresenterPreviousButton = NewButton("Present.Playback.Previous", "Previous slide");
@@ -118,17 +126,27 @@ internal sealed partial class PresentHavenScene
         left.Add(controls);
         PresenterHost.Add(left);
 
-        var side = new Container { Name = "Present.Playback.Side", Layout = HavenLayout.Grid, Columns = "1fr", Rows = "Auto 1fr Auto Auto Auto" };
+        var side = new Container { Name = "Present.Playback.Side", Layout = HavenLayout.Grid, Columns = "1fr", Rows = "Auto Auto Auto Auto Auto" };
         side.SetValue(HavenProperties.Row, 1);
         side.SetValue(HavenProperties.Column, 1);
+        // Explicit width matches the 300px host track: without it this 1fr-grid
+        // container desires the full available width, EnsureSpans then expands
+        // the fixed track to full width and starves the audience column to 0.
+        side.SetValue(HavenProperties.Width, HavenLength.Px(300));
+        side.SetValue(HavenProperties.Responsive, true);
         side.SetValue(HavenProperties.Gap, HavenLength.Px(8));
         var nextLabel = new HavenText("Next slide") { Name = "Present.Playback.NextLabel", Level = TextLevel.Caption };
         nextLabel.SetValue(HavenProperties.FontWeight, 650);
         side.Add(nextLabel);
         PresenterNextCanvas = new PresentSlideCanvas { Name = "Present.Playback.NextCanvas", ShowEditorFrame = false };
         PresenterNextCanvas.SetValue(HavenProperties.Row, 1);
-        PresenterNextCanvas.SetValue(HavenProperties.Width, HavenLength.Percent(100));
-        PresenterNextCanvas.SetValue(HavenProperties.MinHeight, HavenLength.Px(140));
+        // Explicit preview size: a leaf canvas with no size measures to the
+        // full available width/height, which would inflate the side column's
+        // desired size and (via EnsureSpans) expand the fixed 300px track to
+        // full width, starving the audience column to zero. The canvas
+        // letterboxes the slide into these bounds.
+        PresenterNextCanvas.SetValue(HavenProperties.Width, HavenLength.Px(300));
+        PresenterNextCanvas.SetValue(HavenProperties.Height, HavenLength.Px(180));
         PresenterNextCanvas.SetValue(HavenProperties.PointerEvents, HavenPointerEvents.None);
         side.Add(PresenterNextCanvas);
         var notesLabel = new HavenText("Slide Notes") { Name = "Present.Playback.NotesLabel", Level = TextLevel.Caption };
@@ -153,6 +171,7 @@ internal sealed partial class PresentHavenScene
         privacy.SetValue(HavenProperties.Foreground, "TextSecondary");
         PresenterHost.Add(privacy);
 
+        PresenterCanvas.PresenterEscapeRequested += (_, _) => PlaybackExitRequested?.Invoke(this, EventArgs.Empty);
         PresenterPreviousButton.Invoked += (_, _) => PlaybackPreviousRequested?.Invoke(this, EventArgs.Empty);
         PresenterAdvanceButton.Invoked += (_, _) => PlaybackAdvanceRequested?.Invoke(this, EventArgs.Empty);
         PresenterExitButton.Invoked += (_, _) => PlaybackExitRequested?.Invoke(this, EventArgs.Empty);

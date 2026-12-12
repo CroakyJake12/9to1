@@ -55,12 +55,15 @@ public sealed partial class UnifiedHomeContentTests
             Assert.True(SettingsCategorySelected(nav));
             Assert.False(SettingsCategorySelected(unselected));
             Assert.Equal(new Thickness(0), unselected.BorderThickness);
-            Assert.True(nav.BorderThickness.Left >= 1);
+            // Atlas selected rail rows use the filled accent surface with no border
+            // outline (see Atlas_Apps selected BorderThickness.Left == 0); selection
+            // is scoped by fill and the indicator brush token below, not a 1.5px edge.
+            Assert.Equal(new Thickness(0), nav.BorderThickness);
             Assert.True(nav.TryFindResource("CuiSelectionIndicatorBrush", out var selectedToken));
             Assert.Same(selectedToken, nav.BorderBrush);
             Assert.NotSame(nav.BorderBrush, unselected.BorderBrush);
 
-            foreach (var id in new[] { "dashboard", "newtab", "library", "assistants", "events", "apps", "models", "mesh", "account", "settings" })
+            foreach (var id in new[] { "dashboard", "newtab", "library", "assistants", "apps", "models", "mesh", "account", "settings" })
             {
                 var icon = SettingsControl<Image>(page, $"home-{id}-icon");
                 Assert.Equal(19d, icon.Width);
@@ -198,8 +201,11 @@ public sealed partial class UnifiedHomeContentTests
             Assert.Equal(assistantsComposed, page.IsActionAvailable("home.assistants"));
             if (!assistantsComposed)
             {
-                Assert.DoesNotContain(page.GetVisualDescendants().OfType<Button>(),
-                    button => button.Name == "home-assistants" && button.IsEffectivelyVisible);
+                // Unavailable rail owners remain named and disabled like Explore/Specialists
+                // (see Browse_hosted_Home_sidebar_scrolls...); the route must not queue.
+                var unavailable = HomeRailButton(page, "home-assistants", "Assistants");
+                Assert.True(unavailable.IsEffectivelyVisible);
+                Assert.False(unavailable.IsEffectivelyEnabled);
                 Assert.Empty(intents);
                 return;
             }

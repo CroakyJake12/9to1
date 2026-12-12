@@ -455,6 +455,68 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             && _localRenameDraft is null && _page?.ParentID is not null && !string.IsNullOrWhiteSpace(_editName.Text),
         "9to1.Files.CreateSheet" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
             && _localRenameDraft is null && _page?.ParentID is not null && !string.IsNullOrWhiteSpace(_editName.Text),
+        "9to1.Files.AddOrganisationSection" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
+            && (_page?.Organisation?.Type == FilesOrganisation.PipelineType
+                || _page?.Organisation?.Type == FilesOrganisation.MatrixType) && _page.ParentID is not null,
+        "9to1.Files.MoveOrganisationItem" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
+            && _page?.Organisation?.Type == FilesOrganisation.PipelineType && _page.ParentID is not null
+            && _items.SelectedItem is HostedItemMetadata moveRow && _page.Items.Any(item => ReferenceEquals(item, moveRow))
+            && NextOrganisationSectionName(_page.Organisation, moveRow) is not null,
+        // Spec s6.B.a.iv.4: Add rule takes its term from the name box (typed in
+        // the specialised view); Pin/Unpin act on the retained selection only.
+        "9to1.Files.AddSmartRule" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
+            && _localRenameDraft is null && _page?.Organisation?.Type == FilesOrganisation.SmartType
+            && _page.ParentID is not null && !string.IsNullOrWhiteSpace(_editName.Text),
+        "9to1.Files.RemoveSmartRule" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
+            && _localRenameDraft is null && _page?.Organisation?.Type == FilesOrganisation.SmartType
+            && _page.ParentID is not null && !string.IsNullOrWhiteSpace(_editName.Text)
+            && FilesNativeBrowserService.SmartRuleTerms(_page.Organisation)
+                .Any(term => term.Equals(_editName.Text.Trim(), StringComparison.OrdinalIgnoreCase)),
+        "9to1.Files.SetSmartMode" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
+            && _page?.Organisation?.Type == FilesOrganisation.SmartType && _page.ParentID is not null,
+        "9to1.Files.SetSheetOpeningPolicy" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
+            && _page?.Organisation?.Type == FilesOrganisation.SheetType && _page.ParentID is not null,
+        "9to1.Files.AddMatrixColumn" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
+            && _localRenameDraft is null && _page?.Organisation?.Type == FilesOrganisation.MatrixType
+            && _page.ParentID is not null && !string.IsNullOrWhiteSpace(_editName.Text),
+        "9to1.Files.AssignMatrixColumn" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
+            && _localRenameDraft is null && _page?.Organisation?.Type == FilesOrganisation.MatrixType
+            && _page.ParentID is not null && !string.IsNullOrWhiteSpace(_editName.Text)
+            && _items.SelectedItem is HostedItemMetadata assignColumnRow && _page.Items.Any(item => ReferenceEquals(item, assignColumnRow)),
+        "9to1.Files.RenameOrganisationSection" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
+            && _localRenameDraft is null
+            && (_page?.Organisation?.Type == FilesOrganisation.ProjectType
+                || _page?.Organisation?.Type == FilesOrganisation.MatrixType)
+            && _page.ParentID is not null && !string.IsNullOrWhiteSpace(_editName.Text)
+            && _items.SelectedItem is HostedItemMetadata renameRow && _page.Items.Any(item => ReferenceEquals(item, renameRow)),
+        "9to1.Files.ReorderStashItemUp" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
+            && _page?.Organisation?.Type == FilesOrganisation.StashType && _page.ParentID is not null
+            && CanReorderStash(up: true),
+        "9to1.Files.ReorderStashItemDown" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
+            && _page?.Organisation?.Type == FilesOrganisation.StashType && _page.ParentID is not null
+            && CanReorderStash(up: false),
+        "9to1.Files.AddCatalogueField" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
+            && _localRenameDraft is null && _page?.Organisation?.Type == FilesOrganisation.CatalogueType
+            && _page.ParentID is not null && !string.IsNullOrWhiteSpace(_editName.Text),
+        // Spec s6.B.a.iv.5: date-source switching cycles Created/Modified/
+        // Assigned/Deadline; assigning takes its yyyy-MM-dd date from the name
+        // box for the selected item (keyboard equivalent of drag-under-Assigned).
+        "9to1.Files.SetTimelineDateSource" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
+            && _page?.Organisation?.Type == FilesOrganisation.TimelineType && _page.ParentID is not null,
+        "9to1.Files.SetTimelineAssignedDate" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
+            && _localRenameDraft is null && _page?.Organisation?.Type == FilesOrganisation.TimelineType
+            && _page.ParentID is not null
+            && _items.SelectedItem is HostedItemMetadata assignRow && _page.Items.Any(item => ReferenceEquals(item, assignRow))
+            && DateOnly.TryParseExact(_editName.Text?.Trim() ?? "", "yyyy-MM-dd",
+                System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _),
+        "9to1.Files.PinSmartItem" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
+            && _page?.Organisation?.Type == FilesOrganisation.SmartType && _page.ParentID is not null
+            && _items.SelectedItem is HostedItemMetadata pinRow && _page.Items.Any(item => ReferenceEquals(item, pinRow))
+            && !FilesNativeBrowserService.SmartPinIds(_page.Organisation).Contains(pinRow.Id.Value.ToString("D")),
+        "9to1.Files.UnpinSmartItem" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
+            && _page?.Organisation?.Type == FilesOrganisation.SmartType && _page.ParentID is not null
+            && _items.SelectedItem is HostedItemMetadata unpinRow && _page.Items.Any(item => ReferenceEquals(item, unpinRow))
+            && FilesNativeBrowserService.SmartPinIds(_page.Organisation).Contains(unpinRow.Id.Value.ToString("D")),
 
         "9to1.Files.Rename" => Available && _pendingMutation is null && !string.IsNullOrWhiteSpace(_editName.Text)
             && _page is { } page && _items.SelectedItem is HostedItemMetadata row && _browser.CanRenameNativeSelection(page, row)
@@ -485,6 +547,21 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
     };
     public ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
     {
+        if (command == "9to1.Files.OrganisationSelectItem")
+        {
+            Dispatcher.UIThread.VerifyAccess(); cancellationToken.ThrowIfCancellationRequested();
+            if (!Available || _pendingMutation is not null || _page?.Organisation is null ||
+                parameter is not string itemId || !Guid.TryParseExact(itemId, "D", out var itemGuid) ||
+                _page.Items.FirstOrDefault(item => item.Id.Value == itemGuid) is not { } selectedItem)
+                throw new UnauthorizedAccessException("Choose an item issued by the current Files organisation page.");
+            return new(TrackOriginalAsync(() =>
+            {
+                _organisationTab = "Specialised"; _organisationTabPage = _page;
+                _items.SelectedItem = selectedItem;
+                Changed();
+                return Task.CompletedTask;
+            }));
+        }
         if (IsPresentationCommand(command))
         {
             if (parameter is not null) throw new ArgumentException("Files presentation commands retain the current selection.");
@@ -542,6 +619,9 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         var originalMove = _moveSource;
         string? completedMessage = null;
         var applyInlineFolder = false;
+        var renameCommitted = false;
+        var moveCommitted = false;
+        var stashReorderCommitted = false;
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, _lifetime.Token);
         await _operations.WaitAsync(linked.Token);
         Exception? handled = null;
@@ -593,8 +673,29 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
                 _pendingMutation = await _browser.PrepareNativeMoveAsync(originalMove!.Page, originalMove.Item,
                     originalPage!, _originalActor, OriginalAlive, _mutationSession, linked.Token);
                 RequireRetainedPage();
-                _status = "Review this move in Home, then choose Apply.";
-                return;
+                _status = _pendingMutation.Approval.IsAllowed ? "Ready to apply this change."
+                    : _pendingMutation.Approval.State == HomePermissionRequestState.PendingApproval
+                        ? "Review this move in Home, then choose Apply." : _pendingMutation.Approval.Message;
+                // Present the Home decision for the prepared move, exactly like the
+                // mutation commands below: without this, Paste (move) left a
+                // PendingApproval with no visible decision surface and the inline
+                // Apply button could never claim it.
+                if (_presentCreateFolderReview is null) return;
+                var originalMoveMutation = _pendingMutation;
+                if (originalMoveMutation.Approval.State == HomePermissionRequestState.PendingApproval)
+                {
+                    await _presentCreateFolderReview(originalMoveMutation.Approval.RequestId, linked.Token);
+                    RequireRetainedPage();
+                    if (!ReferenceEquals(_pendingMutation, originalMoveMutation))
+                        throw new InvalidOperationException("The original Files move request changed during review.");
+                }
+                else if (!originalMoveMutation.Approval.IsAllowed)
+                {
+                    _browser.RetireNativeMutationReview(originalMoveMutation);
+                    _pendingMutation = null;
+                    return;
+                }
+                applyInlineFolder = true;
             }
             if (command == "9to1.Files.ToggleFavourite")
             {
@@ -606,12 +707,22 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
                     ? $"Added ‘{selection.Name}’ to favourites."
                     : $"Removed ‘{selection.Name}’ from favourites.";
             }
-            if (command is "9to1.Files.CreateFolder" or "9to1.Files.CreateProject" or "9to1.Files.CreateTree" or "9to1.Files.CreateSmart" or "9to1.Files.CreateTimeline" or "9to1.Files.CreatePipeline" or "9to1.Files.CreateCatalogue" or "9to1.Files.CreateStash" or "9to1.Files.CreateMatrix" or "9to1.Files.CreateSheet" or "9to1.Files.Rename" or "9to1.Files.Delete" or "9to1.Files.Restore" or "9to1.Files.Duplicate" or "9to1.Files.Purge")
+            if (command is "9to1.Files.CreateFolder" or "9to1.Files.CreateProject" or "9to1.Files.CreateTree" or "9to1.Files.CreateSmart" or "9to1.Files.CreateTimeline" or "9to1.Files.CreatePipeline" or "9to1.Files.CreateCatalogue" or "9to1.Files.CreateStash" or "9to1.Files.CreateMatrix" or "9to1.Files.CreateSheet" or "9to1.Files.AddOrganisationSection" or "9to1.Files.MoveOrganisationItem" or "9to1.Files.AddSmartRule" or "9to1.Files.RemoveSmartRule" or "9to1.Files.SetSmartMode" or "9to1.Files.SetTimelineDateSource" or "9to1.Files.SetTimelineAssignedDate" or "9to1.Files.AddCatalogueField" or "9to1.Files.SetSheetOpeningPolicy" or "9to1.Files.ReorderStashItemUp" or "9to1.Files.ReorderStashItemDown" or "9to1.Files.RenameOrganisationSection" or "9to1.Files.AddMatrixColumn" or "9to1.Files.AssignMatrixColumn" or "9to1.Files.PinSmartItem" or "9to1.Files.UnpinSmartItem" or "9to1.Files.Rename" or "9to1.Files.Delete" or "9to1.Files.Restore" or "9to1.Files.Duplicate" or "9to1.Files.Purge")
             {
                 _pendingMutation = await _browser.PrepareNativeMutationAsync(originalPage!,
-                    command is "9to1.Files.CreateFolder" or "9to1.Files.CreateProject" or "9to1.Files.CreateTree" or "9to1.Files.CreateSmart" or "9to1.Files.CreateTimeline" or "9to1.Files.CreatePipeline" or "9to1.Files.CreateCatalogue" or "9to1.Files.CreateStash" or "9to1.Files.CreateMatrix" or "9to1.Files.CreateSheet" ? null : originalSelection, _originalActor,
-                    command == "9to1.Files.Duplicate" ? "Copy" : command == "9to1.Files.Purge" ? "Purge" : command["9to1.Files.".Length..],
-                    command is "9to1.Files.Delete" or "9to1.Files.Restore" or "9to1.Files.Purge" or "9to1.Files.Duplicate" ? originalSelection!.Name : originalName.Trim(),
+                    command is "9to1.Files.CreateFolder" or "9to1.Files.CreateProject" or "9to1.Files.CreateTree" or "9to1.Files.CreateSmart" or "9to1.Files.CreateTimeline" or "9to1.Files.CreatePipeline" or "9to1.Files.CreateCatalogue" or "9to1.Files.CreateStash" or "9to1.Files.CreateMatrix" or "9to1.Files.CreateSheet" or "9to1.Files.AddOrganisationSection" or "9to1.Files.AddSmartRule" or "9to1.Files.RemoveSmartRule" or "9to1.Files.SetSmartMode" or "9to1.Files.SetTimelineDateSource" or "9to1.Files.AddCatalogueField" or "9to1.Files.SetSheetOpeningPolicy" or "9to1.Files.AddMatrixColumn" ? null : originalSelection, _originalActor,
+                    command is "9to1.Files.ReorderStashItemUp" or "9to1.Files.ReorderStashItemDown" ? "ReorderStashItem"
+                        : command == "9to1.Files.Duplicate" ? "Copy" : command == "9to1.Files.Purge" ? "Purge" : command["9to1.Files.".Length..],
+                    command == "9to1.Files.AddOrganisationSection" ? (originalPage!.Organisation!.Type == FilesOrganisation.MatrixType
+                        ? NextMatrixRowName(originalPage.Organisation!)
+                        : NextOrganisationStageName(originalPage.Organisation!))
+                        : command == "9to1.Files.MoveOrganisationItem" ? NextOrganisationSectionName(originalPage!.Organisation!, originalSelection!)!
+                        : command == "9to1.Files.SetSmartMode" ? (FilesNativeBrowserService.SmartModeOf(originalPage!.Organisation!) == "Any" ? "All" : "Any")
+                        : command is "9to1.Files.ReorderStashItemUp" or "9to1.Files.ReorderStashItemDown"
+                            ? (command.EndsWith("Up", StringComparison.Ordinal) ? "up" : "down")
+                        : command == "9to1.Files.SetTimelineDateSource" ? FilesNativeBrowserService.NextTimelineDateSource(originalPage!.Organisation!)
+                        : command == "9to1.Files.SetSheetOpeningPolicy" ? FilesNativeBrowserService.NextSheetOpeningPolicy(originalPage!.Organisation!)
+                        : command is "9to1.Files.Delete" or "9to1.Files.Restore" or "9to1.Files.Purge" or "9to1.Files.Duplicate" or "9to1.Files.PinSmartItem" or "9to1.Files.UnpinSmartItem" ? originalSelection!.Name : originalName.Trim(),
                     OriginalAlive, _mutationSession, linked.Token);
                 RequireRetainedPage();
                 _status = _pendingMutation.Approval.IsAllowed ? "Ready to apply this change."
@@ -656,7 +767,11 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             if (command == "9to1.Files.Apply" || applyInlineFolder)
             {
                 var outcome = await _browser.ApplyNativeMutationAsync(_pendingMutation!, linked.Token);
-                RequireRetainedPage(); _status = outcome.Message;
+                // A successful apply intentionally consumes the rename draft (and may
+                // refresh the selection/text), so the pre-review draft identity check
+                // must not run after the commit: it previously threw after a committed
+                // rename and dumped the user at an unavailable location.
+                RequireRetainedPage(afterApply: true); _status = outcome.Message;
                 if (outcome.AwaitingHomeReview)
                 {
                     if (applyInlineFolder)
@@ -674,9 +789,18 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
                 if (ReferenceEquals(_moveSource, originalMove) && originalMove is { } cut &&
                     outcome.Operation is { IsSuccess: true, Value: { Operation: "Move", State: FilesOperationState.Committed } committed } &&
                     committed.ItemId == cut.Item.Id)
+                {
+                    // A committed move intentionally consumes the cut source; the
+                    // pre-review cut identity check must not run again afterwards.
+                    moveCommitted = true;
                     SetCutSource(null);
+                }
                 if (outcome.AuditRecorded) _pendingMutation = null;
                 completedMessage = outcome.Message;
+                if (command == "9to1.Files.Rename") renameCommitted = true;
+                if (command is "9to1.Files.ReorderStashItemUp" or "9to1.Files.ReorderStashItemDown"
+                    && outcome.Operation is { IsSuccess: true, Value: { State: FilesOperationState.Committed } })
+                    stashReorderCommitted = true;
                 _localRenameDraft = null; _editName.Text = "";
             }
             var index = _historyIndex; var destination = _history[index];
@@ -741,6 +865,11 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             RequireOriginalAlive(linked.Token);
             ApplyDisplayedNameSort();
             RequireOriginalAlive(linked.Token);
+            // Spec s6.B.a.iv.9: reordering preserves the currently open entry,
+            // so a committed reorder restores the moved item's selection on
+            // the reloaded page instead of falling back to the first entry.
+            if (stashReorderCommitted && originalSelection is { } stashSelection)
+                _items.SelectedItem = page.Items.FirstOrDefault(item => item.Id == stashSelection.Id);
             _status = completedMessage ?? $"{page.Items.Count} items";
         }
         catch (Exception error)
@@ -784,17 +913,22 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             }
             ThrowOriginalFailures(originalFailures, "Original Files action and cleanup failed.");
         }
-        void RequireRetainedPage()
+        void RequireRetainedPage(bool afterApply = false)
         {
             RequireOriginalAlive(linked.Token);
+            // After a committed rename the selected item legitimately carries the new
+            // name/revision, so neither selection identity nor draft identity may be
+            // revalidated against the pre-review snapshot.
+            var skipRenameChecks = (afterApply || renameCommitted) && command == "9to1.Files.Rename";
             if (!ReferenceEquals(_page, originalPage) || _historyIndex != originalHistoryIndex ||
+                (!skipRenameChecks &&
                 (command is "9to1.Files.Open" or "9to1.Files.OpenStacks" or "9to1.Files.Preview" or "9to1.Files.Rename" or "9to1.Files.Delete" or "9to1.Files.Restore" or "9to1.Files.Duplicate" or "9to1.Files.Purge" or "9to1.Files.ChooseMove" or "9to1.Files.TechnicalDetails")
-                    && _items.SelectedItem as HostedItemMetadata != originalSelection)
+                    && _items.SelectedItem as HostedItemMetadata != originalSelection))
                 throw new InvalidOperationException("The original Files selection changed before navigation.");
-            if (command == "9to1.Files.Rename" && (!ReferenceEquals(_localRenameDraft, originalRename) ||
+            if (!skipRenameChecks && command == "9to1.Files.Rename" && (!ReferenceEquals(_localRenameDraft, originalRename) ||
                 !string.Equals(_editName.Text, originalName, StringComparison.Ordinal)))
                 throw new InvalidOperationException("The original Files rename draft changed before review.");
-            if (command == "9to1.Files.Move" && (!ReferenceEquals(_moveSource, originalMove) ||
+            if (!moveCommitted && command == "9to1.Files.Move" && (!ReferenceEquals(_moveSource, originalMove) ||
                 originalMove is null || originalMove.ExpiresAt <= DateTimeOffset.UtcNow))
                 throw new InvalidOperationException("The original Files cut item changed or expired.");
         }

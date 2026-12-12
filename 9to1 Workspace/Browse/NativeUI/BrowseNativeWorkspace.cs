@@ -388,6 +388,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             "9to1.Browse.Recover" => tab.EngineState == BrowseEngineState.Crashed,
             "9to1.Browse.FirefoxTab" or "9to1.Browse.ChromiumTab" or "9to1.Browse.ResetTabEngine" => tab.Address.IsWeb,
             "9to1.Browse.ReopenClosedTab" => _chrome.CanReopenClosedTab,
+            "9to1.Browse.NextTab" or "9to1.Browse.PreviousTab" => _snapshot.Tabs.Count > 1,
             "9to1.Browse.RemoveBookmark" => _snapshot.Bookmarks.Count > 0,
             "9to1.Browse.RemoveHistoryEntry" => _snapshot.History.Count > 0,
             "9to1.Browse.ResetHistoryQuery" => _historyQuery.Length > 0,
@@ -589,6 +590,21 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                 case "9to1.Browse.ReopenClosedTab":
                     tabTransition = await Operation(() => _chrome.ReopenClosedTabAsync(token));
                     _addressDraft = false; break;
+                case "9to1.Browse.NextTab":
+                case "9to1.Browse.PreviousTab":
+                    {
+                        var cycleTabs = _chrome.State.Tabs;
+                        var currentIndex = -1;
+                        for (var tabIndex = 0; tabIndex < cycleTabs.Count; tabIndex++)
+                            if (cycleTabs[tabIndex].Id == _chrome.State.SelectedTabId) { currentIndex = tabIndex; break; }
+                        if (currentIndex >= 0 && cycleTabs.Count > 1)
+                        {
+                            var nextIndex = (currentIndex + (command == "9to1.Browse.NextTab" ? 1 : -1) + cycleTabs.Count) % cycleTabs.Count;
+                            await Operation(() => _chrome.SelectTabAsync(cycleTabs[nextIndex].Id, token));
+                            _addressDraft = false;
+                        }
+                    }
+                    break;
                 case "9to1.Browse.ToggleSplitView": await Operation(() => _chrome.ToggleSplitViewAsync(token)); break;
                 case "9to1.Browse.ToggleSplitOrientation": await Operation(() => _chrome.ToggleSplitOrientationAsync(token)); break;
                 case "9to1.Browse.WidenPrimaryPane": await Operation(() => _chrome.AdjustPrimaryPaneAsync(1, token)); break;

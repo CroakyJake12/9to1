@@ -517,7 +517,7 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
                     // Retain invalid text so it can be corrected. Rejecting it here would leave
                     // an older valid name and its reviewed creation target armed behind the form.
                     _templateProjectName = text ?? string.Empty;
-                    if (_setupDraftName.Length == 0 && _editingSetupDraftId is null) _setupDraftName = _templateProjectName;
+                    if (!_setupDraftNameEdited && _editingSetupDraftId is null) _setupDraftName = _templateProjectName;
                     DeriveTemplateFolderLocked();
                     _templateProjectStatus = SafeProjectName(_templateProjectName) ? ""
                         : "Use a single folder-style project name (no path characters, up to 120 characters).";
@@ -943,6 +943,21 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
     private static string TemplateSummary(DeveloperProjectTemplateOption option)
     {
         var template = option.Template;
+        if (template.ProviderId == "9to1.starters")
+        {
+            var description = template.TemplateId switch
+            {
+                "blank" => "Start with a README and add your own files.",
+                "start-ai" => "Save a project brief for an AI-assisted task.",
+                "csharp-console" => "Create a .NET console app with a C# entry point.",
+                "csharp-cui" => "Build a C# app with a visually editable CUI page.",
+                "python" => "Start with a Python script in main.py.",
+                "website-html" => "Create a web page with HTML and CSS.",
+                "godot-game" => "Open a 2D scene in Games and add C# gameplay.",
+                _ => template.DisplayName
+            };
+            return option.CanCreate ? description : description + " Required tools unavailable.";
+        }
         var metadata = new List<string> { "Provider " + template.ProviderId, "Project type " + template.ProjectTypeId };
         if (template.TargetRuntimes is { Count: > 0 }) metadata.Add("Runtime " + string.Join(", ", template.TargetRuntimes));
         if (template.Platforms.Count > 0) metadata.Add("Platform " + string.Join(", ", template.Platforms));
@@ -1050,6 +1065,7 @@ public sealed partial class DeveloperSavedProjectsPage : UserControl, IActivatab
         var option = _templateOptions.SingleOrDefault(IsSelectedTemplate);
         return option is null ? _selectedTemplateId.Length == 0 ? "No project template selected."
                 : "Saved template unavailable: " + _selectedTemplateProviderId + " / " + _selectedTemplateId + ". Choose an installed template before review."
+            : option.Template.ProviderId == "9to1.starters" ? option.Template.DisplayName
             : option.Template.DisplayName + " · provider " + option.Template.ProviderId +
               (option.CanCreate ? " · ready" : " · required toolchain unavailable");
     }

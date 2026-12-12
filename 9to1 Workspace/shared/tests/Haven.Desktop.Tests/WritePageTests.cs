@@ -244,14 +244,14 @@ public sealed class WritePageTests
             window.Show();
             window.UpdateLayout();
             var router = new HavenInputRouter(writePage.SceneRoot);
-            Click(router, writePage.Route.ReviewTab);
+            writePage.Route.OpenFindForm();
             window.UpdateLayout();
 
             var findInput = Assert.IsType<Input>(writePage.SceneRoot.DescendantsAndSelf()
-                .Single(element => element.Name == "Write.Review.Find"));
+                .Single(element => element.Name == "Write.Form.FindText"));
             findInput.Text = "needle";
             var findNext = writePage.SceneRoot.DescendantsAndSelf()
-                .Single(element => element.Name == "Write.Review.FindNext");
+                .Single(element => element.Name == "Write.FindReplace.Next");
 
             Click(router, findNext);
             window.UpdateLayout();
@@ -268,7 +268,7 @@ public sealed class WritePageTests
             Assert.Contains("Match 1 of 2", writePage.Route.StatusText.Content, StringComparison.Ordinal);
 
             findInput = Assert.IsType<Input>(writePage.SceneRoot.DescendantsAndSelf()
-                .Single(element => element.Name == "Write.Review.Find"));
+                .Single(element => element.Name == "Write.Form.FindText"));
             findInput.Text = "missing text";
             Click(router, findNext);
             window.UpdateLayout();
@@ -276,6 +276,65 @@ public sealed class WritePageTests
             Assert.Contains("No matches", writePage.Route.StatusText.Content, StringComparison.Ordinal);
             Assert.False(writePage.IsDirty);
             Assert.Equal(0, repository.SaveCalls);
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Write_escape_dismisses_the_first_save_form_without_saving()
+    {
+        var document = NotesDocument.Create("Escape form");
+        var repository = new FakeNotesRepository(document);
+        using var writePage = new WritePage(new HavenEventBus(), repository, new FakeNotesFormats(), initialDocumentId: document.Id);
+        await writePage.InitializeAsync();
+        var window = new Window { Width = 1400, Height = 900, Content = writePage };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            writePage.Route.ShowFirstSaveForm();
+            window.UpdateLayout();
+            Assert.True(writePage.Route.FormIsOpen);
+            writePage.RaiseEvent(new Avalonia.Input.KeyEventArgs
+            {
+                RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent,
+                Key = Avalonia.Input.Key.Escape,
+            });
+            Assert.False(writePage.Route.FormIsOpen);
+            Assert.Equal(0, repository.SaveCalls);
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Write_ctrl_f_opens_find_from_page_key_path_without_document_focus()
+    {
+        var document = NotesDocument.Create("Ctrl F focus");
+        var repository = new FakeNotesRepository(document);
+        using var writePage = new WritePage(new HavenEventBus(), repository, new FakeNotesFormats(), initialDocumentId: document.Id);
+        await writePage.InitializeAsync();
+        var window = new Window { Width = 1400, Height = 900, Content = writePage };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            Assert.False(writePage.Route.FormIsOpen);
+            writePage.RaiseEvent(new Avalonia.Input.KeyEventArgs
+            {
+                RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent,
+                Key = Avalonia.Input.Key.F,
+                KeyModifiers = Avalonia.Input.KeyModifiers.Control,
+            });
+            Assert.True(writePage.Route.FormIsOpen);
+            Assert.Contains(writePage.SceneRoot.DescendantsAndSelf(), element => element.Name == "Write.Form.FindText");
         }
         finally
         {
@@ -300,14 +359,14 @@ public sealed class WritePageTests
             window.Show();
             window.UpdateLayout();
             var router = new HavenInputRouter(writePage.SceneRoot);
-            Click(router, writePage.Route.ReviewTab);
+            writePage.Route.OpenFindForm();
             window.UpdateLayout();
 
             var findInput = Assert.IsType<Input>(writePage.SceneRoot.DescendantsAndSelf()
-                .Single(element => element.Name == "Write.Review.Find"));
+                .Single(element => element.Name == "Write.Form.FindText"));
             findInput.Text = "needle";
             var findNext = writePage.SceneRoot.DescendantsAndSelf()
-                .Single(element => element.Name == "Write.Review.FindNext");
+                .Single(element => element.Name == "Write.FindReplace.Next");
             var findInvoked = false;
             findNext.Invoked += (_, _) => findInvoked = true;
             Click(router, findNext);
@@ -317,10 +376,10 @@ public sealed class WritePageTests
             Assert.Equal("needle", writePage.Route.DocumentSurface.SelectedText);
 
             findInput = Assert.IsType<Input>(writePage.SceneRoot.DescendantsAndSelf()
-                .Single(element => element.Name == "Write.Review.Find"));
+                .Single(element => element.Name == "Write.Form.FindText"));
             findInput.Text = "not present";
             var noMatchNext = writePage.SceneRoot.DescendantsAndSelf()
-                .Single(element => element.Name == "Write.Review.FindNext");
+                .Single(element => element.Name == "Write.FindReplace.Next");
             var noMatchInvoked = false;
             noMatchNext.Invoked += (_, _) => noMatchInvoked = true;
             Click(router, noMatchNext);
@@ -376,16 +435,16 @@ public sealed class WritePageTests
             window.Show();
             window.UpdateLayout();
             var router = new HavenInputRouter(writePage.SceneRoot);
-            Click(router, writePage.Route.ReviewTab);
+            writePage.Route.OpenFindForm();
             window.UpdateLayout();
 
             var findInput = Assert.IsType<Input>(writePage.SceneRoot.DescendantsAndSelf()
-                .Single(element => element.Name == "Write.Review.Find"));
+                .Single(element => element.Name == "Write.Form.FindText"));
             findInput.Text = "needle";
             var findNext = writePage.SceneRoot.DescendantsAndSelf()
-                .Single(element => element.Name == "Write.Review.FindNext");
+                .Single(element => element.Name == "Write.FindReplace.Next");
             var findPrevious = writePage.SceneRoot.DescendantsAndSelf()
-                .Single(element => element.Name == "Write.Review.FindPrevious");
+                .Single(element => element.Name == "Write.FindReplace.Previous");
 
             Click(router, findNext);
             window.UpdateLayout();

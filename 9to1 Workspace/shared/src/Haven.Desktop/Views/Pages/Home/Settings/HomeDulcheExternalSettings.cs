@@ -71,7 +71,23 @@ internal sealed class HomeDulcheExternalSettings : UserControl, IDisposable
     }
     private async Task RefreshAsync(long view,CancellationToken token)
     {
-        var state=await _api.GetAsync("external",token);
+        JsonNode state;
+        try { state=await _api.GetAsync("external",token); }
+        catch(Exception failure) when(failure is IOException or HttpRequestException or OperationCanceledException)
+        {
+            // A missing local service must settle the state line instead of
+            // leaving the authored "Checking local service…" on screen forever
+            // (the failure was previously only written to the result line at
+            // the foot of the page, which the user never sees).
+            if (!_active || view!=_view)return;
+            _enabled=false;_base=null;_config=null;
+            Set(_controls["enable"],"Content","Enable");
+            Set(_controls["state"],"Text","Local service unavailable");
+            Set(_controls["base"],"Text","No endpoint reported");
+            ((TextBox)_controls["config"]).Text="";
+            Models.ItemsSource=Array.Empty<string>();Clients.ItemsSource=Array.Empty<Client>();
+            return;
+        }
         if (!_active || view!=_view)return;
         _enabled=state["enabled"]?.GetValue<bool>()==true;
         var listening=state["listening"]?.GetValue<bool>()==true;
@@ -140,7 +156,15 @@ internal sealed class HomeDulcheExternalSettings : UserControl, IDisposable
                     await RefreshAsync(view,token);if(_active && view==_view)Message(result);
                 }
                 catch(Exception error) when(error is IOException or HttpRequestException or OperationCanceledException or InvalidOperationException)
-                { if(_active && view==_view)Message(error.Message); }
+                {
+                    if(!_active || view!=_view)return;
+                    Message(error.Message);
+                    // A failed refresh must not leave the endpoint stuck on its initial
+                    // "Checking local service…" text: the detail below the fold is not
+                    // a substitute for the state line itself.
+                    if(action=="refresh")
+                        Set(_controls["state"],"Text","Local service unavailable. Use Refresh to try again.");
+                }
             },_lifetime.Token);
         }
         catch(ObjectDisposedException) when(_lifetime.IsCancellationRequested) { }

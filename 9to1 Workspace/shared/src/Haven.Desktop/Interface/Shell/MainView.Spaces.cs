@@ -46,7 +46,22 @@ public sealed partial class MainView
         if (space.Id == SpaceRegistry.AgentSpaceId)
         {
 #if !ANDROID
-            await OpenOriginalRegisteredAssistantsAsync();
+            try
+            {
+                await OpenOriginalRegisteredAssistantsAsync();
+            }
+            catch (Exception exception) when (exception is InvalidOperationException or UnauthorizedAccessException
+                || (exception is AggregateException aggregate && aggregate.InnerExceptions.All(
+                    inner => inner is InvalidOperationException or UnauthorizedAccessException)))
+            {
+                // The original Assistants route needs the actual Avalonia App owners,
+                // which this CUI host does not always compose. Fail loudly (the rail
+                // path otherwise swallowed this into an invisible generic failure and
+                // the destination looked dead) and rethrow so scope rollback and the
+                // caller's status reporting still run.
+                _notifications.Show("Assistants unavailable", "The Assistants workspace could not be opened in this host. Your existing data is preserved.", ToastKind.Warning, TimeSpan.FromSeconds(6));
+                throw;
+            }
 #else
             _notifications.Show("Assistants setup required", "This host has no configured Assistant owner. Your existing data is preserved.", ToastKind.Warning, TimeSpan.FromSeconds(6));
 #endif

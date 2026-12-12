@@ -624,7 +624,6 @@ public static class CuiPropertyPresentation
             _applying = true;
             try
             {
-                if(_nativeFences.Remove(property,out var previous))previous.Dispose();
                 // Native priority is only the final renderer transport. It never
                 // selects a CUI winner. Editable input representations stay local.
                 // Range endpoints participate in native coercion together. The
@@ -635,7 +634,16 @@ public static class CuiPropertyPresentation
                 var rangeEndpoint = _control is RangeBase && property.Name is "Minimum" or "Maximum";
                 var priority=property.IsDirect||IsInputRepresentation(property)||rangeEndpoint?BindingPriority.LocalValue:BindingPriority.Animation;
                 var fence=_control.SetValue(property,value,priority);
-                if(fence is not null)_nativeFences[property]=fence;
+                if(fence is not null)
+                {
+                    // Set the replacement fence before disposing the previous one:
+                    // disposing first exposes a transient default (null) effective
+                    // value, which template bindings publish and can complete from,
+                    // leaving e.g. a button frame permanently background-less and
+                    // therefore unhit-testable in the centre after hover/press.
+                    if(_nativeFences.TryGetValue(property,out var previous))previous.Dispose();
+                    _nativeFences[property]=fence;
+                }
             }
             finally { _applying = false; }
             // The backend raises its effective input-state notification inside

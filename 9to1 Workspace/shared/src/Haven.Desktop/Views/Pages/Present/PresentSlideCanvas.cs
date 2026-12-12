@@ -54,6 +54,13 @@ internal sealed partial class PresentSlideCanvas : HavenElement, IHavenDrawComma
     private double _viewScale = 1;
     internal double? ManualScale { get; set; }
     internal bool ShowEditorFrame { get; init; } = true;
+
+    /// <summary>True only for the private presenter audience canvas: Escape
+    /// raises <see cref="PresenterEscapeRequested"/> so the scene can end the
+    /// presentation (s8.B.c.vi) instead of clearing editor selection.</summary>
+    internal bool IsPresenterSurface { get; init; }
+
+    public event EventHandler? PresenterEscapeRequested;
     internal HavenRect PaperBounds => SlideRectLocal();
     // Prepared resource lookup only. Home/Rnote rendering and all ownership checks happen before paint.
     internal Func<PresentDocument, PresentElement, string?>? SharedObjectImageSource { get; set; }
