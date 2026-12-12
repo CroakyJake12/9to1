@@ -452,7 +452,18 @@ internal sealed partial class GamesWorkspacePage
             {
                 var pinned = _contentsPinned.Contains(tile.RelativePath, StringComparer.OrdinalIgnoreCase);
                 button.DataContext = tile;
-                button.Content = tile.Name + (pinned ? " ★" : "");
+                // A bare string clips mid-word in the 52px slot ("DoorEn…"
+                // with no ellipsis). Trim with an ellipsis instead; the full
+                // path already rides on the tooltip below.
+                var label = tile.Name + (pinned ? " ★" : "");
+                if (button.Content is TextBlock slotLabel) slotLabel.Text = label;
+                else button.Content = new TextBlock
+                {
+                    Text = label, TextTrimming = TextTrimming.CharacterEllipsis,
+                    TextWrapping = TextWrapping.NoWrap,
+                    HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+                    VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
+                };
                 button.IsEnabled = IsPlaceableAsset(tile.RelativePath);
                 ToolTip.SetTip(button, tile.RelativePath);
                 AutomationProperties.SetName(button, (pinned ? "Pinned asset " : "Recent asset ") + tile.Name);
