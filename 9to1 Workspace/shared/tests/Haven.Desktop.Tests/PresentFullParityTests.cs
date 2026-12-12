@@ -219,6 +219,41 @@ public sealed class PresentFullParityTests
     }
 
     [AvaloniaFact]
+    public void Structured_editor_controls_fit_inside_the_pane_for_a_table()
+    {
+        var scene = new PresentHavenScene();
+        var document = PresentDocument.Create("Structured pane deck");
+        var editor = new PresentEditor(document);
+        var table = editor.AddTable(document.Slides[0].Id, 3, 3);
+        scene.SetDocument(document, 0, 1, 0);
+        scene.SetWorkspaceDocument(document, 0);
+        scene.SetWorkspaceSelection(document, 0, [table.Id]);
+        var host = new HavenSceneControl { Root = scene.Root };
+        var window = new Window { Width = 1400, Height = 900, Content = host };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            host.InvalidateMeasure();
+            window.UpdateLayout();
+            Assert.Equal(HavenVisibility.Visible, scene.StructuredEditor.GetValue(HavenProperties.Visibility));
+            Assert.True(scene.TableDataInput.Bounds.Height >= 100,
+                $"TableDataInput height {scene.TableDataInput.Bounds.Height} (editor {scene.StructuredEditor.Bounds.Width}x{scene.StructuredEditor.Bounds.Height})");
+            Assert.True(scene.TableDataInput.Bounds.Right <= scene.StructuredEditor.Bounds.Right + .01,
+                $"TableDataInput right {scene.TableDataInput.Bounds.Right} outside editor right {scene.StructuredEditor.Bounds.Right}");
+            var applySize = scene.StructuredEditor.DescendantsAndSelf().OfType<HavenButton>()
+                .Single(button => button.Name == "Present.Table.ApplySize");
+            Assert.True(applySize.Bounds.Width > 0 && applySize.Bounds.Right <= scene.StructuredEditor.Bounds.Right + .01,
+                $"Apply size button bounds {applySize.Bounds} outside editor right {scene.StructuredEditor.Bounds.Right}");
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
     public void Editor_object_toolbar_buttons_do_not_overlap()
     {
         var scene = new PresentHavenScene();

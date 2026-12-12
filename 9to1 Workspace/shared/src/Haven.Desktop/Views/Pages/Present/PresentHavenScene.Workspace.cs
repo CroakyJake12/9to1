@@ -488,6 +488,7 @@ internal sealed partial class PresentHavenScene
         StructuredEditor.Add(tableRow);
         TableDataInput = new Input { Name = "Present.Table.Data", Multiline = true, Placeholder = "Cell | Cell\nCell | Cell" };
         TableDataInput.Accessibility.AccessibleName = "Table cell data";
+        TableDataInput.SetValue(HavenProperties.Height, HavenLength.Px(110));
         TableDataInput.SetValue(HavenProperties.MinHeight, HavenLength.Px(110));
         StructuredEditor.Add(TableDataInput);
         StructuredEditor.Add(ActionButton("Present.Table.ApplyData", "Apply table data", ButtonVariant.Tertiary, () => TableDataRequested?.Invoke(TableDataInput.Text)));
@@ -501,6 +502,7 @@ internal sealed partial class PresentHavenScene
         StructuredEditor.Add(chartTypes);
         ChartDataInput = new Input { Name = "Present.Chart.Data", Multiline = true, Placeholder = "Category, value\nCategory, value" };
         ChartDataInput.Accessibility.AccessibleName = "Chart data";
+        ChartDataInput.SetValue(HavenProperties.Height, HavenLength.Px(110));
         ChartDataInput.SetValue(HavenProperties.MinHeight, HavenLength.Px(110));
         StructuredEditor.Add(ChartDataInput);
         StructuredEditor.Add(ActionButton("Present.Chart.ApplyData", "Apply chart data", ButtonVariant.Tertiary, () => ChartDataRequested?.Invoke(ChartDataInput.Text)));
