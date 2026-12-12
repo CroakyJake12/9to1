@@ -29,7 +29,7 @@ from .read_limits import FingerprintCapacityExceeded
 
 _SHA = re.compile(r"[0-9a-f]{64}")
 _SUPPORTED = {GGMLQuantizationType[name] for name in
-              ("F32", "F16", "BF16", "IQ3_S", "IQ4_XS", "IQ4_NL", "Q8_0", "Q6_K")}
+              ("F32", "F16", "BF16", "IQ3_S", "IQ4_XS", "IQ4_NL", "Q8_0", "Q6_K", "Q4_K", "Q5_0")}
 _MAX_BOUND = 1024 * 1024 * 1024
 _MAX_FINGERPRINTS = 1024 * 1024
 

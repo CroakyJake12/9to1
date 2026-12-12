@@ -144,7 +144,7 @@ class PagedLinear(nn.Module):
     """A bias-free matrix projection decoded in bounded output-row chunks."""
 
     def __init__(self, store, name, *, expert=None, device="cpu",
-                 dtype=torch.float32, chunk_rows=256):
+                 dtype=torch.float32, chunk_rows=256, row_start=0, row_count=None):
         super().__init__()
         if type(name) is not str or not name:
             raise ValueError("Paged linear requires a tensor name.")
@@ -166,10 +166,17 @@ class PagedLinear(nn.Module):
             if expert is not None:
                 raise ValueError("An ordinary matrix cannot select an expert ID.")
             self.out_features, self.in_features = shape
+        total_rows = self.out_features
+        if row_count is None:
+            row_count = total_rows - row_start
+        if (type(row_start) is not int or type(row_count) is not int
+                or row_start < 0 or row_count <= 0 or row_start + row_count > total_rows):
+            raise ValueError("Paged linear row range is outside the matrix")
+        self.out_features = row_count
         refs = []
         for start in range(0, self.out_features, chunk_rows):
             count = min(chunk_rows, self.out_features - start)
-            ref = store.matrix_ref(name, expert=expert, row_start=start, row_count=count)
+            ref = store.matrix_ref(name, expert=expert, row_start=row_start + start, row_count=count)
             if _shape(ref) != (count, self.in_features):
                 raise ValueError("The store changed a matrix chunk's declared shape.")
             refs.append(ref)

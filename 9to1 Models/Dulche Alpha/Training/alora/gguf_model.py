@@ -33,7 +33,7 @@ from .compute import (check_compute, compute_scope, current_compute_callback,
                       reference_kernel_policy, validate_cuda_admission)
 
 _MAX_RESIDENT_BYTES = 512 * 1024 * 1024
-_QTYPES = {"F32", "F16", "BF16", "IQ3_S", "IQ4_XS", "IQ4_NL", "Q8_0", "Q6_K"}
+_QTYPES = {"F32", "F16", "BF16", "IQ3_S", "IQ4_XS", "IQ4_NL", "Q8_0", "Q6_K", "Q4_K", "Q5_0"}
 _TEXT_KEYS = frozenset("""
 attention_bias attention_dropout bos_token_id dtype eos_token_id
 full_attention_interval hc_count hc_lowrank head_dim heads_per_ngram hidden_act
@@ -88,7 +88,7 @@ def _configuration(config_dict):
     supplied = copy.deepcopy(config_dict)
     _canonical(supplied)
     if "text_config" in supplied:
-        if set(supplied) - _TOP_KEYS or supplied.get("model_type") != "qwen4_exp":
+        if set(supplied) - _TOP_KEYS or supplied.get("model_type") not in ("qwen4_exp", "qwen4_moe"):
             raise ValueError("Unknown or unsupported outer Qwen4Exp configuration")
         if supplied.get("tie_word_embeddings", False) is not False:
             raise ValueError("Tied output embeddings are outside this loader")
@@ -97,8 +97,10 @@ def _configuration(config_dict):
         raw = supplied
     if type(raw) is not dict or set(raw) - _TEXT_KEYS:
         raise ValueError("Unknown text configuration fields")
-    if raw.get("model_type", "qwen4_exp_text") != "qwen4_exp_text":
-        raise ValueError("Expected the exact Qwen4Exp text architecture")
+    outer_alias = "text_config" in supplied and supplied.get("model_type") == "qwen4_moe"
+    expected_text = "qwen4_moe_text" if outer_alias else "qwen4_exp_text"
+    if raw.get("model_type", "qwen4_exp_text") != expected_text:
+        raise ValueError("Expected the matching Qwen4 text architecture")
     for key in ("num_hidden_layers", "hidden_size", "num_experts", "vocab_size"):
         if type(raw.get(key)) is not int or raw[key] <= 0:
             raise ValueError("The source must explicitly specify positive model dimensions")
@@ -118,6 +120,10 @@ def _configuration(config_dict):
             or rope.get("mrope_interleaved", True) is not True):
         raise ValueError("Unsupported rotary configuration")
     raw = copy.deepcopy(raw)
+    # Alias only the native configuration constructor; keep the original
+    # supplied configuration intact for provenance and checkpoint identity.
+    if outer_alias:
+        raw["model_type"] = "qwen4_exp_text"
     config = Qwen4ExpTextConfig(**raw)
     config._attn_implementation = "eager"
     config._experts_implementation = "eager"
@@ -454,6 +460,21 @@ def load_text_model(store, config_dict, *, selections=None, rank=8, alpha=16,
         source(name, native(target + ".weight"))
         linear_specs.append((target, name, input_order, output_order))
 
+    fused_specs = []
+    available_names = set(store.tensor_names)
+
+    def fused(name, parts):
+        # Converter/serving graph stores contiguous row concatenations. Keep
+        # original tensor identity and page each disjoint range directly.
+        shapes = [native(target + ".weight") for target, _ in parts]
+        if any(len(shape) != 2 or shape[1] != shapes[0][1] for shape in shapes):
+            raise ValueError("Inconsistent fused projection axes")
+        source(name, (sum(shape[0] for shape in shapes), shapes[0][1]))
+        start = 0
+        for (target, order), shape in zip(parts, shapes):
+            fused_specs.append((target, name, start, shape[0], order))
+            start += shape[0]
+
     def resident(target, name, transform="direct", source_shape=None):
         shape = native(target)
         source(name, shape if source_shape is None else source_shape)
@@ -489,6 +510,11 @@ def load_text_model(store, config_dict, *, selections=None, rank=8, alpha=16,
                 name = gg + "hc_" + family + "_" + part + ".weight"
                 if part == "norm":
                     resident(target + ".weight", name, "minus_one")
+                elif part in ("down", "inject") and gg + "hc_" + family + "_down_inject.weight" in available_names:
+                    if part == "down":
+                        fused(gg + "hc_" + family + "_down_inject.weight", [
+                            (base + "." + attr + ".input_mix_weight_down", None),
+                            (base + "." + attr + ".block_inject_weight", None)])
                 else:
                     linear(target, name)
         resident(base + ".mlp.gate.weight", gg + "ffn_gate_inp.weight")
@@ -513,10 +539,18 @@ def load_text_model(store, config_dict, *, selections=None, rank=8, alpha=16,
 
         if kind == "linear_attention":
             prefix = base + ".linear_attn."
-            linear(prefix + "in_proj_qkv", gg + "attn_qkv.weight", output_order=qkv_inverse)
-            linear(prefix + "in_proj_z", gg + "attn_gate.weight", output_order=inverse_order)
-            linear(prefix + "in_proj_a", gg + "ssm_alpha.weight", output_order=head_inverse)
-            linear(prefix + "in_proj_b", gg + "ssm_beta.weight", output_order=head_inverse)
+            if gg + "attn_qkv_gate.weight" in available_names:
+                fused(gg + "attn_qkv_gate.weight", [(prefix + "in_proj_qkv", qkv_inverse),
+                                                       (prefix + "in_proj_z", inverse_order)])
+            else:
+                linear(prefix + "in_proj_qkv", gg + "attn_qkv.weight", output_order=qkv_inverse)
+                linear(prefix + "in_proj_z", gg + "attn_gate.weight", output_order=inverse_order)
+            if gg + "ssm_beta_alpha.weight" in available_names:
+                fused(gg + "ssm_beta_alpha.weight", [(prefix + "in_proj_b", head_inverse),
+                                                        (prefix + "in_proj_a", head_inverse)])
+            else:
+                linear(prefix + "in_proj_a", gg + "ssm_alpha.weight", output_order=head_inverse)
+                linear(prefix + "in_proj_b", gg + "ssm_beta.weight", output_order=head_inverse)
             linear(prefix + "out_proj", gg + "ssm_out.weight", input_order=order)
             resident(prefix + "norm.weight", gg + "ssm_norm.weight")
             resident(prefix + "A_log", gg + "ssm_a", "a_log")
@@ -593,6 +627,12 @@ def load_text_model(store, config_dict, *, selections=None, rank=8, alpha=16,
         projection = paged(name)
         if input_order is not None or output_order is not None:
             projection = _ReorderedLinear(projection, input_order=input_order, output_order=output_order)
+        _replace(model, target, projection)
+    for target, name, start, count, order in fused_specs:
+        projection = PagedLinear(store, name, device=device, dtype=dtype,
+                                 chunk_rows=chunk_rows, row_start=start, row_count=count)
+        if order is not None:
+            projection = _ReorderedLinear(projection, output_order=order)
         _replace(model, target, projection)
     for target, query_name, key_name in qsa_specs:
         _replace(model, target, _ConcatenatedLinear(paged(query_name), paged(key_name)))
