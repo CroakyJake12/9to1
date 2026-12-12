@@ -103,8 +103,11 @@ internal sealed partial class GamesWorkspacePage
         return slash <= 0 ? "/" : relative[..slash];
     }
 
+    // Prefab .tscn templates are placeable (their entities are copied in);
+    // an ordinary scene dropped this way is refused at the drop with a
+    // message to open it instead, never silently instanced.
     private static bool IsPlaceableAsset(string relative) => Path.GetExtension(relative).ToLowerInvariant()
-        is ".png" or ".jpg" or ".jpeg" or ".webp" or GodotGameplayScript.Extension or GodotGameplayScript.DefinitionExtension;
+        is ".png" or ".jpg" or ".jpeg" or ".webp" or ".tscn" or GodotGameplayScript.Extension or GodotGameplayScript.DefinitionExtension;
 
     private sealed record FolderChoice(string? Path, string Label)
     { public override string ToString() => Label; }
