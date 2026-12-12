@@ -518,18 +518,29 @@ public sealed partial class FilesNativeBrowserSurface
         }
         // Spec s6.B.a.iv.5: Timeline arranges appearances by the selected date
         // source instead of by section. Created/Modified read the item's own
-        // timestamps; Deadline/Assigned have no item metadata field yet, so
-        // every appearance is undated for those sources and stays reachable in
-        // the Undated tray rather than acquiring an invented date. Dates are
-        // grouped by local day and each appearance shows its full local time
-        // with its UTC offset, keeping timezone semantics visible.
+        // timestamps; Assigned reads the local placement dates saved on the
+        // organisation (all-day local dates, shown as such); Deadline has no
+        // item metadata yet, so for that source every appearance is undated
+        // and stays reachable in the Undated tray rather than acquiring an
+        // invented date. Dates are grouped by local day and each appearance
+        // shows its full local time with its UTC offset, keeping timezone
+        // semantics visible.
         if (organisation.Type == FilesOrganisation.TimelineType)
         {
-            var dateSource = organisation.Setting("dateSource") is { Length: > 0 } source ? source : "Created";
+            var dateSource = FilesNativeBrowserService.TimelineDateSourceOf(organisation);
+            var assignedDates = FilesNativeBrowserService.TimelineAssignedDates(organisation);
+            DateTimeOffset AssignedOffset(DateOnly date)
+            {
+                var local = date.ToDateTime(TimeOnly.MinValue);
+                return new DateTimeOffset(DateTime.SpecifyKind(local, DateTimeKind.Unspecified),
+                    TimeZoneInfo.Local.GetUtcOffset(local));
+            }
             DateTimeOffset? DateFor(HostedItemMetadata item) => dateSource switch
             {
                 "Modified" => item.ModifiedAt == default ? null : item.ModifiedAt,
                 "Created" => item.CreatedAt == default ? null : item.CreatedAt,
+                "Assigned" => assignedDates.TryGetValue(item.Id.Value.ToString("D"), out var assignedDate)
+                    ? AssignedOffset(assignedDate) : null,
                 _ => null
             };
             var dated = page.Items
@@ -560,8 +571,13 @@ public sealed partial class FilesNativeBrowserSurface
                     AddOrganisationItemButton(_organisationHost, entry.Item, page);
                     var dateText = new TextBlock
                     {
-                        Text = entry.Date!.Value.ToLocalTime()
-                            .ToString("yyyy-MM-dd HH:mm zzz", System.Globalization.CultureInfo.InvariantCulture)
+                        // Assigned dates are all-day local placements, so their
+                        // semantics stay visible instead of a midnight time.
+                        Text = dateSource == "Assigned"
+                            ? entry.Date!.Value.ToLocalTime()
+                                .ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) + " · all-day local"
+                            : entry.Date!.Value.ToLocalTime()
+                                .ToString("yyyy-MM-dd HH:mm zzz", System.Globalization.CultureInfo.InvariantCulture)
                     };
                     if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
                         dateText.Foreground = brush;
@@ -955,6 +971,9 @@ public sealed partial class FilesNativeBrowserSurface
             "ShowSmartControls" => OrganisationSpecialisedVisible && _page?.Organisation?.Type == FilesOrganisation.SmartType,
             "CanAddSmartRule" => IsActionAvailable("9to1.Files.AddSmartRule") == true,
             "CanSetSmartMode" => IsActionAvailable("9to1.Files.SetSmartMode") == true,
+            "ShowTimelineControls" => OrganisationSpecialisedVisible && _page?.Organisation?.Type == FilesOrganisation.TimelineType,
+            "CanSetTimelineDateSource" => IsActionAvailable("9to1.Files.SetTimelineDateSource") == true,
+            "CanSetTimelineAssignedDate" => IsActionAvailable("9to1.Files.SetTimelineAssignedDate") == true,
             "CanPinSmartItem" => IsActionAvailable("9to1.Files.PinSmartItem") == true,
             "CanUnpinSmartItem" => IsActionAvailable("9to1.Files.UnpinSmartItem") == true,
             "ShowStashNavigator" => OrganisationSpecialisedVisible && _page?.Organisation?.Type == FilesOrganisation.StashType,
@@ -1021,7 +1040,7 @@ public sealed partial class FilesNativeBrowserSurface
             "DetailsColumn" or "DetailsRow" or "DetailsWidth" or "DetailsMaxHeight" or "DetailsPadding" or "DetailsGap" or
             "HasSelection" or "DetailsShown" or
             "ListView" or "GridView" or "CanChangeView" or "CanToggleDetails" or "DetailsToggleLabel" or "WideColumns" or "AvailabilityHeadingVisible" or
-            "ShowOrganisationTabs" or "OrganisationTabLabel" or "OrganisationSpecialisedSelected" or "OrganisationContentsSelected" or "CanSwitchOrganisationTab" or "ContentsVisible" or "ListHeaderVisible" or "OrganisationSpecialisedVisible" or "ShowAddStage" or "CanAddOrganisationStage" or "ShowMoveStage" or "CanMoveOrganisationItem" or "ShowSmartControls" or "CanAddSmartRule" or "CanSetSmartMode" or "CanPinSmartItem" or "CanUnpinSmartItem" or "ShowStashNavigator" or "CanStashPrevious" or "CanStashNext" or "ShowSheetControls" or "CanSheetZoomIn" or "CanSheetZoomOut" or
+            "ShowOrganisationTabs" or "OrganisationTabLabel" or "OrganisationSpecialisedSelected" or "OrganisationContentsSelected" or "CanSwitchOrganisationTab" or "ContentsVisible" or "ListHeaderVisible" or "OrganisationSpecialisedVisible" or "ShowAddStage" or "CanAddOrganisationStage" or "ShowMoveStage" or "CanMoveOrganisationItem" or "ShowSmartControls" or "CanAddSmartRule" or "CanSetSmartMode" or "ShowTimelineControls" or "CanSetTimelineDateSource" or "CanSetTimelineAssignedDate" or "CanPinSmartItem" or "CanUnpinSmartItem" or "ShowStashNavigator" or "CanStashPrevious" or "CanStashNext" or "ShowSheetControls" or "CanSheetZoomIn" or "CanSheetZoomOut" or
             "ItemColumns" or "ItemCountLabel" or "EmptyFolder" or "EmptyTitle" or "EmptyMessage" or "UnavailableFolder" or
             "NameEditorVisible" or "CanShowNameEditor" or "CanCancelName" or "CanBeginRename" or "NameEditorHint" or "ReviewVisible" or
             "CreateAccessibleName" or "RenameAccessibleName" or "TrashAccessibleName" or "RestoreAccessibleName" or

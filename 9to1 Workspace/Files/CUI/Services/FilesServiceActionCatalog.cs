@@ -23,6 +23,8 @@ public static class FilesServiceActionCatalog
 		Mutate("MoveOrganisationItem", "organisation folder ID, item ID, destination section name and expected revisions", "organisation entry moved to section", "organisation entries"),
 		Mutate("AddSmartRule", "smart organisation folder ID, rule term and expected revision", "smart query rule appended", "smart organisation rules"),
 		Mutate("SetSmartMode", "smart organisation folder ID, target mode and expected revision", "smart rules mode switched", "smart organisation mode"),
+		Mutate("SetTimelineDateSource", "timeline organisation folder ID, target date source and expected revision", "timeline date source switched", "timeline date source"),
+		Mutate("SetTimelineAssignedDate", "timeline organisation folder ID, item ID, assigned date and expected revisions", "local timeline assigned date saved", "timeline assigned dates"),
 		Mutate("PinSmartItem", "smart organisation folder ID, item ID and expected revisions", "item pinned in smart organisation", "smart organisation pins"),
 		Mutate("UnpinSmartItem", "smart organisation folder ID, item ID and expected revisions", "item unpinned in smart organisation", "smart organisation pins"),
 

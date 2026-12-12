@@ -142,6 +142,8 @@ public sealed partial class FilesNativeBrowserService
             "MoveOrganisationItem" => $"Move to section: {Name}",
             "AddSmartRule" => $"Add rule ‘{Name}’",
             "SetSmartMode" => $"Set rules mode: {Name}",
+            "SetTimelineDateSource" => $"Set date source: {Name}",
+            "SetTimelineAssignedDate" => $"Assign date {Name}",
             "PinSmartItem" => $"Pin item: {Name}",
             "UnpinSmartItem" => $"Unpin item: {Name}",
             "Delete" => $"Move to Trash: {Name}. Contents remain recoverable.",
@@ -183,7 +185,7 @@ public sealed partial class FilesNativeBrowserService
         await start.ConfigureAwait(false);
         ArgumentNullException.ThrowIfNull(lifetime);
         var broker = _mutationBroker ?? throw new NotSupportedException("Home-reviewed Files editing is not configured.");
-        if (operation is not ("CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" or "Delete" or "Restore" or "Copy" or "Purge" or "AddOrganisationSection" or "MoveOrganisationItem" or "AddSmartRule" or "SetSmartMode" or "PinSmartItem" or "UnpinSmartItem") || string.IsNullOrWhiteSpace(name)
+        if (operation is not ("CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" or "Delete" or "Restore" or "Copy" or "Purge" or "AddOrganisationSection" or "MoveOrganisationItem" or "AddSmartRule" or "SetSmartMode" or "SetTimelineDateSource" or "SetTimelineAssignedDate" or "PinSmartItem" or "UnpinSmartItem") || string.IsNullOrWhiteSpace(name)
             || operation is "CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" && (name.Length > 255 || name is "." or ".."
                 || name.Any(character => char.IsControl(character) || "/\\<>:\"|?*".Contains(character)))
             || string.IsNullOrWhiteSpace(sessionId) || sessionId.Length > 256)
@@ -200,6 +202,11 @@ public sealed partial class FilesNativeBrowserService
         if (operation == "SetSmartMode" && !name.Equals("All", StringComparison.OrdinalIgnoreCase)
                 && !name.Equals("Any", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Choose the All or Any rules mode.");
+        if (operation == "SetTimelineDateSource" && !TimelineDateSources.Contains(name.Trim(), StringComparer.OrdinalIgnoreCase))
+            throw new ArgumentException("Choose a supported Timeline date source.");
+        if (operation == "SetTimelineAssignedDate" && !DateOnly.TryParseExact(name.Trim(),
+                "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _))
+            throw new ArgumentException("Enter the assigned date as yyyy-MM-dd.");
         if (!lifetime() || !_originalPages.TryGetValue(page, out var original) || original.Actor != actor)
             throw new UnauthorizedAccessException("Retain the SAME original displayed Files page and actor.");
         if (page.IsTrash != (operation is "Restore" or "Purge"))
@@ -208,7 +215,41 @@ public sealed partial class FilesNativeBrowserService
         var workspace = original.Workspace;
         HostedItemMetadata scopeItem;
         var parents = new List<FilesItemRevisionPrecondition>();
-        if (operation == "SetSmartMode")
+        if (operation == "SetTimelineDateSource")
+        {
+            // Metadata-only reviewed mutation (Spec s6.B.a.iv.5): the Timeline
+            // organisation folder is the scope and its current revision the
+            // precondition; switching to the already-current source is refused.
+            if (row is not null || page.ParentID is not { } sourceParentId || page.Organisation is not { } sourceOrganisation
+                || sourceOrganisation.Type != FilesOrganisation.TimelineType
+                || sourceOrganisation.FolderId != sourceParentId.ToString("D"))
+                throw new InvalidOperationException("Open a Timeline organisation folder before switching its date source.");
+            var targetSource = TimelineDateSources.First(source =>
+                source.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (TimelineDateSourceOf(sourceOrganisation) == targetSource)
+                throw new InvalidOperationException($"This Timeline already uses the {targetSource} date source.");
+            var sourceParent = await workspace.Provider.GetForOriginalStoreAsync(page.StoreID, new(sourceParentId), token).ConfigureAwait(false);
+            scopeItem = sourceParent.IsSuccess && sourceParent.Value is { Kind: HostedItemKind.Folder, CurrentRevisionId: not null }
+                ? sourceParent.Value : throw new InvalidOperationException("The original Timeline organisation folder is unavailable.");
+            parents.Add(new(scopeItem.Id, scopeItem.CurrentRevisionId));
+        }
+        else if (operation == "SetTimelineAssignedDate")
+        {
+            // The selected item gets a local Assigned date (Spec s6.B.a.iv.5);
+            // its source-derived Created/Modified metadata is never rewritten.
+            // The organisation folder revision is the precondition.
+            if (row is null || !page.Items.Any(item => ReferenceEquals(item, row)) || row.CurrentRevisionId is null
+                || page.ParentID is not { } assignParentId || page.Organisation is not { } assignOrganisation
+                || assignOrganisation.Type != FilesOrganisation.TimelineType
+                || assignOrganisation.FolderId != assignParentId.ToString("D"))
+                throw new InvalidOperationException("Select an item in this Timeline before assigning its date.");
+            var assignParent = await workspace.Provider.GetForOriginalStoreAsync(page.StoreID, new(assignParentId), token).ConfigureAwait(false);
+            if (!assignParent.IsSuccess || assignParent.Value is not { Kind: HostedItemKind.Folder, CurrentRevisionId: not null })
+                throw new InvalidOperationException("The original Timeline organisation folder is unavailable.");
+            scopeItem = row;
+            parents.Add(new(assignParent.Value.Id, assignParent.Value.CurrentRevisionId));
+        }
+        else if (operation == "SetSmartMode")
         {
             // Metadata-only reviewed mutation (Spec s6.B.a.iv.4): the Smart
             // organisation folder is the scope and its current revision the
@@ -373,6 +414,8 @@ public sealed partial class FilesNativeBrowserService
             "MoveOrganisationItem" => $"Move ‘{scopeItem.Name}’ to section ‘{name}’.",
             "AddSmartRule" => $"Add rule ‘{name.Trim()}’ to Smart organisation ‘{scopeItem.Name}’. Results matching the rules will explain why they match.",
             "SetSmartMode" => $"Switch Smart organisation ‘{scopeItem.Name}’ rules mode to {SmartModeOfName(name)}. Every result will then explain its match under {SmartModeOfName(name)}.",
+            "SetTimelineDateSource" => $"Switch Timeline organisation ‘{scopeItem.Name}’ date source to {TimelineDateSources.First(source => source.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase))}. Appearances will then be arranged by that source; undated items stay in the tray.",
+            "SetTimelineAssignedDate" => $"Assign local date ‘{name.Trim()}’ to ‘{scopeItem.Name}’ in Timeline organisation ‘{page.FolderTitle}’. This changes only the local Assigned placement; the item's own Created/Modified dates are unchanged.",
             "PinSmartItem" => $"Pin ‘{scopeItem.Name}’ in Smart organisation ‘{page.FolderTitle}’. A pinned item stays listed even when it does not match the rules, labelled as pinned.",
             "UnpinSmartItem" => $"Unpin ‘{scopeItem.Name}’ in Smart organisation ‘{page.FolderTitle}’. A dynamic match returns while the rules still match.",
             "Delete" => $"Move ‘{scopeItem.Name}’ to Trash. Its contents are retained for recovery; no files are permanently removed.",
@@ -448,6 +491,10 @@ public sealed partial class FilesNativeBrowserService
                 ? AddSmartRuleAsync(original, token)
                 : original.OriginalOperation.Operation == "SetSmartMode"
                 ? SetSmartModeAsync(original, token)
+                : original.OriginalOperation.Operation == "SetTimelineDateSource"
+                ? SetTimelineDateSourceAsync(original, token)
+                : original.OriginalOperation.Operation == "SetTimelineAssignedDate"
+                ? SetTimelineAssignedDateAsync(original, token)
                 : original.OriginalOperation.Operation is "PinSmartItem" or "UnpinSmartItem"
                 ? SetSmartPinAsync(original, original.OriginalOperation.Operation == "PinSmartItem", token)
                 : original.Workspace.Provider.CommitNativeBrowserStructureAsync(original.OriginalOperation,
@@ -578,6 +625,52 @@ public sealed partial class FilesNativeBrowserService
     private static string SmartModeOfName(string name) =>
         name.Equals("Any", StringComparison.OrdinalIgnoreCase) ? "Any" : "All";
 
+    /// <summary>Timeline date sources in Switch-date-source cycle order (Spec
+    /// s6.B.a.iv.5). Deadline has no item metadata yet, so under Deadline every
+    /// appearance is undated and lands in the tray.</summary>
+    public static readonly string[] TimelineDateSources = ["Created", "Modified", "Assigned", "Deadline"];
+
+    /// <summary>Canonical Timeline date source (Created unless the saved source
+    /// is Modified, Assigned or Deadline).</summary>
+    public static string TimelineDateSourceOf(FilesOrganisation organisation)
+    {
+        var saved = organisation.Setting("dateSource");
+        return TimelineDateSources.FirstOrDefault(source =>
+            source.Equals(saved, StringComparison.OrdinalIgnoreCase)) ?? "Created";
+    }
+
+    /// <summary>Next date source in the Switch cycle after the saved source.</summary>
+    public static string NextTimelineDateSource(FilesOrganisation organisation)
+    {
+        var current = TimelineDateSourceOf(organisation);
+        var index = Array.FindIndex(TimelineDateSources, source => source == current);
+        return TimelineDateSources[(index + 1) % TimelineDateSources.Length];
+    }
+
+    /// <summary>Locally assigned Timeline dates saved in the organisation
+    /// Settings as assigned=&lt;itemId&gt;=yyyy-MM-dd,... (Spec s6.B.a.iv.5:
+    /// dragging under Assigned edits the local placement date; the keyboard
+    /// equivalent here is the reviewed SetTimelineAssignedDate mutation).
+    /// Source-derived dates are never written here.</summary>
+    public static Dictionary<string, DateOnly> TimelineAssignedDates(FilesOrganisation organisation)
+    {
+        var dates = new Dictionary<string, DateOnly>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pair in organisation.Setting("assigned")
+                     .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var parts = pair.Split('=', 2);
+            if (parts.Length == 2 && DateOnly.TryParseExact(parts[1].Trim(),
+                    "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.None, out var date))
+                dates[parts[0].Trim()] = date;
+        }
+        return dates;
+    }
+
+    private static string EncodeTimelineAssignedDates(IReadOnlyDictionary<string, DateOnly> dates) =>
+        string.Join(",", dates.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(pair => $"{pair.Key}={pair.Value.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)}"));
+
     /// <summary>Comma-separated Smart rule terms saved in the organisation Settings.</summary>
     public static string[] SmartRuleTerms(FilesOrganisation organisation) =>
         organisation.Setting("query").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -645,6 +738,59 @@ public sealed partial class FilesNativeBrowserService
         var updated = organisation with
         {
             Settings = WithOrganisationSetting(organisation, "mode", target)
+        };
+        await store.UpdateAsync(updated, token).ConfigureAwait(false);
+        return FilesResult<FilesOperation>.Success(
+            original.OriginalOperation with { State = FilesOperationState.Committed });
+    }
+
+    /// <summary>Switches a Timeline organisation's date source under the SAME
+    /// claimed fence (Spec s6.B.a.iv.5). Only the dateSource setting changes;
+    /// assigned dates and every other setting are preserved verbatim.</summary>
+    private async Task<FilesResult<FilesOperation>> SetTimelineDateSourceAsync(PreparedMutation original, CancellationToken token)
+    {
+        var folderId = original.OriginalOperation.ItemId.Value.ToString("D");
+        var store = OrganisationStoreFor(original.Workspace);
+        var organisation = (await store.ListAsync(token).ConfigureAwait(false))
+            .SingleOrDefault(candidate => candidate.FolderId == folderId)
+            ?? throw new InvalidOperationException("The Timeline organisation no longer exists. Refresh this folder.");
+        if (organisation.Type != FilesOrganisation.TimelineType)
+            throw new InvalidOperationException("This organisation is not a Timeline organisation. Refresh this folder.");
+        var target = TimelineDateSources.First(source =>
+            source.Equals(original.Name.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (TimelineDateSourceOf(organisation) == target)
+            throw new InvalidOperationException($"This Timeline already uses the {target} date source. Refresh and try again.");
+        var updated = organisation with
+        {
+            Settings = WithOrganisationSetting(organisation, "dateSource", target)
+        };
+        await store.UpdateAsync(updated, token).ConfigureAwait(false);
+        return FilesResult<FilesOperation>.Success(
+            original.OriginalOperation with { State = FilesOperationState.Committed });
+    }
+
+    /// <summary>Assigns one item's local Assigned date under the SAME claimed
+    /// fence (Spec s6.B.a.iv.5). Only the organisation's assigned map changes;
+    /// the item's own metadata and contents are untouched.</summary>
+    private async Task<FilesResult<FilesOperation>> SetTimelineAssignedDateAsync(PreparedMutation original, CancellationToken token)
+    {
+        var folderId = original.Page.ParentID?.ToString("D")
+            ?? throw new InvalidOperationException("The Timeline organisation folder is unavailable. Refresh this folder.");
+        var itemId = original.OriginalOperation.ItemId.Value.ToString("D");
+        var store = OrganisationStoreFor(original.Workspace);
+        var organisation = (await store.ListAsync(token).ConfigureAwait(false))
+            .SingleOrDefault(candidate => candidate.FolderId == folderId)
+            ?? throw new InvalidOperationException("The Timeline organisation no longer exists. Refresh this folder.");
+        if (organisation.Type != FilesOrganisation.TimelineType)
+            throw new InvalidOperationException("This organisation is not a Timeline organisation. Refresh this folder.");
+        if (!DateOnly.TryParseExact(original.Name.Trim(), "yyyy-MM-dd",
+                System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var date))
+            throw new InvalidOperationException("Enter the assigned date as yyyy-MM-dd. Refresh and try again.");
+        var assigned = TimelineAssignedDates(organisation);
+        assigned[itemId] = date;
+        var updated = organisation with
+        {
+            Settings = WithOrganisationSetting(organisation, "assigned", EncodeTimelineAssignedDates(assigned))
         };
         await store.UpdateAsync(updated, token).ConfigureAwait(false);
         return FilesResult<FilesOperation>.Success(
