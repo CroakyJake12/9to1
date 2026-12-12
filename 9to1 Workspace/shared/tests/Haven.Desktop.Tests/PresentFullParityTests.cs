@@ -883,6 +883,36 @@ public sealed class PresentFullParityTests
     }
 
 
+    [AvaloniaFact]
+    public async Task Present_page_renders_local_image_asset_without_manual_source_wiring()
+    {
+        var imagePath = Path.Combine(Path.GetTempPath(), $"present-image-{Guid.NewGuid():N}.png");
+        File.WriteAllBytes(imagePath, Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII="));
+        try
+        {
+            var document = TwoSlideDeck();
+            new PresentEditor(document).AddImage(document.Slides[0].Id, imagePath, "Probe");
+            using var page = new PresentPage(new Haven.Desktop.Events.HavenEventBus(),
+                new FakeExportRepository(document), new CapturingPresentExporter());
+            await page.InitializeAsync();
+            var window = new Window { Width = 1400, Height = 900, Content = page };
+            try
+            {
+                window.Show();
+                window.UpdateLayout();
+                var commands = new HavenSceneRenderer().Render(page.SceneRoot);
+                Assert.Contains(commands, command => command is HavenImageCommand);
+            }
+            finally
+            {
+                window.Content = null;
+                window.Close();
+            }
+        }
+        finally { File.Delete(imagePath); }
+    }
+
     [Fact]
     public void Custom_slide_size_scales_or_keeps_object_inches()
     {

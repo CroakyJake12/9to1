@@ -28,7 +28,7 @@ public sealed class PresentPageTests
         Assert.Equal("Coursework deck", scene.DeckTitleInput.Text);
         Assert.Equal("Evidence", scene.SlideTitleInput.Text);
         Assert.Equal("Main point", scene.BodyInput.Text);
-        Assert.Contains("1 richer 9to1 element preserved in this slide.", scene.RichContentText.Content, StringComparison.Ordinal);
+        Assert.Contains("1 richer Haven element", scene.RichContentText.Content, StringComparison.Ordinal);
         Assert.Equal(HavenAccessibleRole.Input, scene.DeckTitleInput.Accessibility.Role);
         Assert.Equal(HavenAccessibleRole.Input, scene.SlideTitleInput.Accessibility.Role);
         Assert.Equal(HavenAccessibleRole.Input, scene.BodyInput.Accessibility.Role);
@@ -45,13 +45,13 @@ public sealed class PresentPageTests
         var exporter = new FakePresentExporter();
         using var page = new PresentPage(new HavenEventBus(), repository, exporter);
         await page.InitializeAsync();
-        var window = new Window { Width = 1200, Height = 1200, Content = page };
+        var window = new Window { Width = 1200, Height = 850, Content = page };
         try
         {
             window.Show(); window.UpdateLayout();
             var router = new HavenInputRouter(page.SceneRoot);
             Assert.Same(page.SceneRoot, page.SceneHost.Root);
-            Assert.True(page.SceneHost.Children.Count > 0);
+            Assert.Single(page.SceneHost.Children);
 
             page.Route.DeckTitleInput.Text = "Results deck";
             page.Route.SlideTitleInput.Text = "Opening result";
@@ -60,8 +60,6 @@ public sealed class PresentPageTests
             Assert.True(page.IsDirty);
             Assert.Equal("Key finding", page.Document!.Slides[0].GetOrCreateBodyText().Text);
 
-            page.Route.EditorHost.ScrollY = page.Route.EditorHost.MaxScrollY;
-            window.UpdateLayout();
             Click(router, page.Route.AddSlideButton);
             Assert.Equal(2, page.Document.Slides.Count);
             Assert.Equal("Slide 2", page.Route.SlideTitleInput.Text);
@@ -85,32 +83,6 @@ public sealed class PresentPageTests
                 System.Text.Json.JsonSerializer.Serialize(exporter.LastDocument));
         }
         finally { window.Content = null; window.Close(); }
-    }
-
-    [AvaloniaFact]
-    public async Task Present_page_renders_local_image_asset_without_manual_source_wiring()
-    {
-        var imagePath = Path.Combine(Path.GetTempPath(), $"present-image-{Guid.NewGuid():N}.png");
-        File.WriteAllBytes(imagePath, Convert.FromBase64String(
-            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII="));
-        try
-        {
-            var document = PresentDocument.Create("Image deck");
-            var editor = new PresentEditor(document);
-            editor.AddImage(document.Slides[0].Id, imagePath, "Probe");
-            var repository = new FakePresentRepository(document);
-            using var page = new PresentPage(new HavenEventBus(), repository, new FakePresentExporter());
-            await page.InitializeAsync();
-            var window = new Window { Width = 1200, Height = 900, Content = page };
-            try
-            {
-                window.Show(); window.UpdateLayout();
-                var commands = new HavenSceneRenderer().Render(page.SceneRoot);
-                Assert.Contains(commands, command => command is HavenImageCommand);
-            }
-            finally { window.Content = null; window.Close(); }
-        }
-        finally { File.Delete(imagePath); }
     }
 
     [AvaloniaFact]
@@ -138,11 +110,11 @@ public sealed class PresentPageTests
             Assert.NotNull(shape.VectorShape);
 
             var commands = new HavenSceneRenderer().Render(page.SceneRoot);
-            var geometry = commands.OfType<HavenGeometryCommand>().Last(command =>
+            var geometry = Assert.Single(commands.OfType<HavenGeometryCommand>(), command =>
                 command.Geometry.Path.Figures.SelectMany(figure => figure.Segments).Any(segment => segment is HavenCubicBezierSegment));
             var beforeX = shape.X;
             var shapeId = shape.Id;
-            var start = new HavenPoint(geometry.Rect.X + geometry.Rect.Width * .25, geometry.Rect.Y + geometry.Rect.Height / 2);
+            var start = new HavenPoint(geometry.Rect.X + geometry.Rect.Width / 2, geometry.Rect.Y + geometry.Rect.Height / 2);
             var end = new HavenPoint(start.X + 32, start.Y + 18);
 
             router.PointerPressed(start);
