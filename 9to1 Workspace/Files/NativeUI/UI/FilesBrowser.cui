@@ -139,6 +139,10 @@
                 <Text id="files-availability-heading" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" Column="3" Text="Availability" IsVisible="{Binding AvailabilityHeadingVisible}" VerticalAlignment="Center" />
               </Container>
               <Input id="files-canonical-list" Type="List" Row="4" AccessibleName="Canonical Files items" BorderWidth="0" Margin="{Binding ListMargin}" Background="Transparent" IsVisible="{Binding ContentsVisible}" />
+              <Container id="files-empty-folder" Row="4" Type="Vertical Stack" CellGap="6" Padding="38 28" IsVisible="{Binding EmptyFolder}">
+                <Text id="files-empty-title" Text="{Binding EmptyTitle}" FontWeight="SemiBold" FontSize="15" />
+                <Text id="files-empty-message" Text="{Binding EmptyMessage}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+              </Container>
               <Container id="files-organisation-view" Row="4" Type="Vertical Stack" CellGap="4" Padding="22 12" IsVisible="{Binding OrganisationSpecialisedVisible}" VerticalScrolling="True" HorizontalScrolling="False">
                 <Container id="files-organisation-host" Type="Vertical Stack" CellGap="4" />
               </Container>

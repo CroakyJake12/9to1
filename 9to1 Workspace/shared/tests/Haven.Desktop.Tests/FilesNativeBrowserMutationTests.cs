@@ -1030,6 +1030,54 @@ public sealed partial class FilesNativeBrowserMutationTests
     }
 
     [AvaloniaFact]
+    public async Task Empty_folder_shows_its_empty_state_title_and_message()
+    {
+        // Regression (native QA): an empty folder rendered a blank list body
+        // with no explanation, even though EmptyFolder/EmptyTitle/EmptyMessage
+        // bindings existed — no CUI element ever rendered them. The empty
+        // state must show, and must disappear once the folder has an item.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var name = await ShowNativeNameEditorAsync(view, window, token);
+            name.Text = "Empty QA";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            var folder = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            list.SelectedItem = folder;
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            Assert.True(view.TryGetValue("EmptyFolder", out var empty));
+            Assert.True(Assert.IsType<bool>(empty));
+            Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.Name == "files-empty-title" && text.Text == "This folder is empty" && text.IsEffectivelyVisible);
+            Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.Name == "files-empty-message" && text.IsEffectivelyVisible);
+
+            var childName = await ShowNativeNameEditorAsync(view, window, token);
+            childName.Text = "Now one";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            Assert.True(view.TryGetValue("EmptyFolder", out empty));
+            Assert.False(Assert.IsType<bool>(empty));
+            Assert.DoesNotContain(view.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.Name == "files-empty-title" && text.IsEffectivelyVisible);
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task Actions_button_opens_menu_and_move_to_trash_applies()
     {
         // Regression (native QA): the Actions button was authored as a MenuItem
