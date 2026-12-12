@@ -622,7 +622,7 @@ public sealed class CuiSceneHost : ContentControl, IDisposable
             Publish(() => Availability = availability);
             complete = true;
         }
-        catch (Exception error) { Console.WriteLine("[QA-SHOWGUARDED] " + error); AddOriginal(errors, error); }
+        catch (Exception error) { AddOriginal(errors, error); }
 
         if (!complete)
         {
