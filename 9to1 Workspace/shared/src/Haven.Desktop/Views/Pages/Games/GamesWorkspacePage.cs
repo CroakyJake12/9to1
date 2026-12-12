@@ -417,6 +417,13 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                     _showOutliner = !ShowEditorTree;
                     _treeExplicit = true;
                     _maximisedViewport = false;
+                    // A deliberate pill open presents the tree as a transient
+                    // overlay (Atlas immersive) instead of reflowing the
+                    // editor into a docked column; outside click/Escape
+                    // dismisses it, the header pin keeps it. Narrow layouts
+                    // keep the stacked docked panes. Prefs-restored initial
+                    // visibility (owner P0) is unchanged.
+                    if (_showOutliner && !IsNarrowLayout) _treeFloatTransient = true;
                     if (!_showOutliner)
                     {
                         // An explicit close clears the pin (Games V3.1 §8/D04);
@@ -492,7 +499,7 @@ internal sealed partial class GamesWorkspacePage : UserControl, IDisposable
                 case "asset-drawer-toggle": case "asset-drawer-close": case "asset-refresh": case "scene-create-close": case "output-close": case "place-asset":
                 case "viewport-maximise":
                 case "snap-toggle": case "entity-properties": case "entity-copy": case "entity-delete": case "entity-overflow":
-                case "camera-settings": case "strip-folder":
+                case "camera-settings": case "camera-close": case "strip-folder":
                 case "camera-attach-apply": case "camera-detach": case "camera-reset": case "update-saved-hud":
                     await ActAuthoringAsync(action, token); break;
                 case "apply-engine-proposal": await ApplyEngineProposalAsync(); break;

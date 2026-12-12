@@ -876,6 +876,85 @@ public sealed class GamesWorkspaceTests
     }
 
     [AvaloniaFact]
+    public async Task Camera_settings_panel_refreshes_attach_targets_and_dismisses_on_escape()
+    {
+        // Regression (Astra G-03/G-06): the editor-camera panel covered its
+        // own trigger, Escape did not dismiss it, and entities added while
+        // it stayed open never appeared in the attach-to-entity list
+        // (paths were only refreshed on toggle/reset).
+        var root = Path.Combine(Path.GetTempPath(), "9to1-games-camera-panel-" + Guid.NewGuid().ToString("N"));
+        var project = Path.Combine(root, "project");
+        Directory.CreateDirectory(Path.Combine(project, "scenes"));
+        File.WriteAllText(Path.Combine(project, "project.godot"), "config_version=5\n[application]\nconfig/name=\"Camera panel\"\nrun/main_scene=\"res://scenes/main.tscn\"\n");
+        File.WriteAllText(Path.Combine(project, "scenes", "main.tscn"),
+            "[gd_scene format=3]\n\n[node name=\"Main\" type=\"Node3D\"]\n");
+        var paths = new Paths(Path.Combine(root, "profile"));
+        var token = TestContext.Current.CancellationToken;
+        try
+        {
+            using var page = new GamesWorkspacePage(paths, "test", _ => Task.CompletedTask, token);
+            using var mounted = new MountedPage(page);
+            await page.InitializeAsync(token);
+            await page.OpenProjectAsync(project, token);
+            await page.ActAsync("scene");
+            mounted.UpdateLayout();
+            var pageType = typeof(GamesWorkspacePage);
+            bool PanelVisible() => (bool)pageType.GetField("_cameraSettingsVisible", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(page)!;
+            string[] AttachPaths() => (string[])pageType.GetField("_cameraAttachPaths", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(page)!;
+
+            await page.ActAsync("camera-settings");
+            mounted.UpdateLayout();
+            Assert.True(PanelVisible());
+            Assert.Equal(["."], AttachPaths());
+
+            // Add an entity while the panel stays open: the attach list
+            // must reflect the current document immediately.
+            await page.ActAsync("hierarchy-add");
+            mounted.UpdateLayout();
+            page.GetVisualDescendants().OfType<SelectingItemsControl>()
+                .Single(c => c.Name == "games-component-type").SelectedItem = "Node3D";
+            page.GetVisualDescendants().OfType<TextBox>()
+                .Single(c => c.Name == "games-component-name").Text = "CedarNew";
+            await page.ActAsync("add-component");
+            mounted.UpdateLayout();
+            Assert.Contains("CedarNew", AttachPaths());
+            var attachBox = page.GetVisualDescendants().OfType<ComboBox>()
+                .Single(c => Avalonia.Automation.AutomationProperties.GetName(c) == "Entity for editor camera attachment");
+            Assert.Contains(attachBox.ItemsSource!.Cast<object>(), item => item.ToString() == "CedarNew (CedarNew)");
+
+            // The panel's Close button action dismisses it too (regression:
+            // camera-close was missing from the action routing list, leaving
+            // a visible but dead button).
+            await page.ActAsync("camera-close");
+            mounted.UpdateLayout();
+            Assert.False(PanelVisible());
+            await page.ActAsync("camera-settings");
+            mounted.UpdateLayout();
+            Assert.True(PanelVisible());
+
+            // Escape closes the panel (and is reported handled) instead of
+            // falling through to maximised/preview handling.
+            var handled = await (Task<bool>)pageType.GetMethod("HandleEditorShortcutAsync", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .Invoke(page, [Avalonia.Input.Key.Escape, false])!;
+            Assert.True(handled);
+            Assert.False(PanelVisible());
+
+            // Discard the draft so Dispose settles immediately.
+            await page.ActAsync("reload");
+            await page.ActAsync("reload");
+            for (var pass = 0; pass < 600 && page.HasActiveWork; pass++)
+            {
+                mounted.UpdateLayout();
+                await Task.Delay(10, token);
+            }
+            mounted.UpdateLayout();
+            Assert.False(page.HasActiveWork, "The Games action did not settle.");
+            Assert.False(page.HasDirtySource);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [AvaloniaFact]
     public async Task Entity_delete_action_removes_the_selected_plain_leaf()
     {
         // Regression: the toolbar's entity-delete case used to dispatch a

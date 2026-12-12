@@ -91,6 +91,7 @@
                   <Container id="dev-general-starter-copy" Type="Vertical Stack" CellGap="5">
                     <Text id="dev-general-starter-title" Text="{Binding item.DisplayName}" FontSize="14" FontWeight="750" TextWrapping="Wrap" />
                     <Text id="dev-general-starter-summary" Text="{Binding item.Summary}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                    <Text id="dev-general-starter-selected" Text="{Binding item.SelectedMark}" FontSize="11" FontWeight="700" Foreground="{Resource CuiTextBrush}" />
                   </Container>
                 </Button>
               </Repeat>
@@ -107,6 +108,7 @@
                   <Container id="dev-app-starter-copy" Type="Vertical Stack" CellGap="5">
                     <Text id="dev-app-starter-title" Text="{Binding item.DisplayName}" FontSize="14" FontWeight="750" TextWrapping="Wrap" />
                     <Text id="dev-app-starter-summary" Text="{Binding item.Summary}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                    <Text id="dev-app-starter-selected" Text="{Binding item.SelectedMark}" FontSize="11" FontWeight="700" Foreground="{Resource CuiTextBrush}" />
                   </Container>
                 </Button>
               </Repeat>
@@ -120,6 +122,7 @@
                   <Container id="dev-other-starter-copy" Type="Vertical Stack" CellGap="5">
                     <Text id="dev-other-starter-title" Text="{Binding item.DisplayName}" FontSize="14" FontWeight="750" TextWrapping="Wrap" />
                     <Text id="dev-other-starter-summary" Text="{Binding item.Summary}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                    <Text id="dev-other-starter-selected" Text="{Binding item.SelectedMark}" FontSize="11" FontWeight="700" Foreground="{Resource CuiTextBrush}" />
                   </Container>
                 </Button>
               </Repeat>
@@ -166,8 +169,11 @@
             <Text Text="Template" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
             <Text text="{Binding SelectedTemplate}" accessible-name="Selected project template" text-wrapping="Wrap" />
             <Text Text="{Binding StartTemplateReadiness}" TextWrapping="Wrap" FontSize="11" text-wrapping="Wrap" />
+            <Text id="dev-setup-validation" Text="{Binding SetupValidation}" TextWrapping="Wrap" FontSize="11" FontWeight="650" role="status" accessible-name="Setup validation" />
             <Container Type="Wrap" CellGap="8" Margin="0 6 0 0">
               <Button id="dev-check-and-create" action="dev.templates.check-and-create" content="Check and create" Interactive="{Binding CanCheckAndCreate}" AccentRole="Primary" />
+              <Button id="dev-save-setup-draft" Content="{Binding SetupSaveLabel}" Action="dev.setup.save" IsEnabled="{Binding CanSaveSetupDraft}" />
+              <Button id="dev-setup-cancel" Content="Cancel" Action="dev.start.projects" IsEnabled="{Binding StartCanNavigate}" />
               <Button id="dev-review-project-template" IsVisible="{Binding StartTemplateFiltersVisible}" action="dev.templates.review" content="Review template files" Interactive="{Binding CanReviewTemplate}" />
               <Button id="dev-create-template-project" IsVisible="{Binding StartTemplateFiltersVisible}" action="dev.templates.create" content="Create reviewed project" Interactive="{Binding CanCreateTemplateProject}" AccentRole="Primary" />
             </Container>
@@ -187,7 +193,6 @@
           <Input id="dev-setup-draft-name" Type="Text" Value="{Binding SetupDraftName}" PlaceholderText="Setup draft name" AccessibleName="Setup draft name" IsEnabled="{Binding StartInputsEnabled}" MinWidth="0" MinHeight="40" />
           <Text id="dev-setup-draft-name-help" Text="Saved with your project name by default. Rename the setup only if you want a different label; saving creates no folders and starts no agent." TextWrapping="Wrap" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
           <Container id="dev-setup-draft-actions" Type="Wrap" CellGap="8">
-            <Button id="dev-save-setup-draft" Content="{Binding SetupSaveLabel}" Action="dev.setup.save" IsEnabled="{Binding CanSaveSetupDraft}" AccentRole="Primary" />
             <Button id="dev-another-setup-draft" Content="Start another draft" Action="dev.setup.new" IsEnabled="{Binding CanStartAnotherDraft}" />
           </Container>
           <Text id="dev-setup-draft-status" Text="{Binding SetupStatus}" TextWrapping="Wrap" FontSize="11" Role="status" />
