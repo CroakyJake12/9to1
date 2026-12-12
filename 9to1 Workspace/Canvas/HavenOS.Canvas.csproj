@@ -13,14 +13,4 @@
     <ProjectReference Include="..\shared\src\Haven.Application\Haven.Application.csproj" />
     <ProjectReference Include="..\shared\src\Haven.Core\Haven.Core.csproj" />
   </ItemGroup>
-  <!-- The maintained Rnote donor library (x86-64 Linux) must ship with the host:
-       RnoteCanvasEngine P/Invokes "cakeos_canvas_rnote_poc" by name, which .NET
-       resolves under runtimes/linux-x64/native. Without this asset the packaged
-       app fails to start Canvas ("could not finish starting") on every launch. -->
-  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'linux-x64' and Exists('rnote-poc\target\release\libcakeos_canvas_rnote_poc.so')">
-    <Content Include="rnote-poc\target\release\libcakeos_canvas_rnote_poc.so">
-      <Link>runtimes\linux-x64\native\libcakeos_canvas_rnote_poc.so</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </Content>
-  </ItemGroup>
 </Project>
