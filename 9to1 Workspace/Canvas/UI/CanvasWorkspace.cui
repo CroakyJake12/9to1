@@ -9,6 +9,7 @@
           <Button id="canvas-open" action="9to1.Canvas.Artifact.Open" content="Open" accessible-name="Open Canvas artifact through Files" min-height="38" corner-radius="19" padding="13,7" Interactive="{Binding CanOpen}" />
           <Button id="canvas-import" action="9to1.Canvas.Import" content="Import" accessible-name="Import Rnote or Xournal++ document" min-height="38" corner-radius="19" padding="13,7" Interactive="{Binding CanImport}" />
           <Button id="canvas-save" action="9to1.Canvas.Artifact.Save" content="Save" accessible-name="Flush Canvas revision to Files" min-height="38" corner-radius="19" padding="13,7" Interactive="{Binding CanFlush}" />
+          <Button id="canvas-export" action="9to1.Canvas.Artifact.Export" content="Export" accessible-name="Export Canvas as Rnote drawing" min-height="38" corner-radius="19" padding="13,7" Interactive="{Binding CanExport}" />
           <Button id="canvas-undo" action="9to1.Canvas.History.Undo" content="Undo" accessible-name="Undo Canvas document operation" min-height="38" corner-radius="19" padding="13,7" Interactive="{Binding CanUndo}" />
           <Button id="canvas-redo" action="9to1.Canvas.History.Redo" content="Redo" accessible-name="Redo Canvas document operation" min-height="38" corner-radius="19" padding="13,7" Interactive="{Binding CanRedo}" />
         </Container>

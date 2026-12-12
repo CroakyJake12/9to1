@@ -338,7 +338,7 @@ internal sealed class DataHavenScene : IDisposable
 
         var cellEditor = NewCard("Data.Cell.Editor"); SelectedCellText = new HavenText { Name = "Data.Cell.Selected", Level = TextLevel.Caption }; cellEditor.Add(SelectedCellText);
         cellEditor.Add(Caption("Cell value")); CellValueInput = NewInput("Data.Cell.Value", "Selected cell value", "Value"); cellEditor.Add(CellValueInput);
-        cellEditor.Add(Caption("Formula")); CellFormulaInput = NewInput("Data.Cell.Formula", "Selected cell formula", "=SUM(A1:A5)"); CellFormulaInput.SetValue(HavenProperties.FontFamily, "Code"); cellEditor.Add(CellFormulaInput);
+        cellEditor.Add(Caption("Formula")); CellFormulaInput = NewInput("Data.Cell.Formula", "Selected cell formula", ""); CellFormulaInput.SetValue(HavenProperties.FontFamily, "Code"); cellEditor.Add(CellFormulaInput);
         FormulaStatusText = Caption("No formulas in this workbook. Formula cells calculate locally as you edit."); FormulaStatusText.Name = "Data.Cell.FormulaStatus"; FormulaStatusText.Accessibility.Description = "Live calculation status for the selected spreadsheet formula."; cellEditor.Add(FormulaStatusText); Editor.Add(cellEditor);
 
         var separator = new Separator { Name = "Data.Query.Separator" }; Editor.Add(separator);

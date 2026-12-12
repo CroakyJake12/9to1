@@ -1,3 +1,4 @@
+using System.IO;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
@@ -40,7 +41,12 @@ public sealed partial class PresentPage
         _route.SlideCanvas.SharedObjectImageSource = _sharedInkResources.SourceFor;
         _route.PlaybackCanvas.SharedObjectImageSource = _sharedInkResources.SourceFor;
         _route.PresenterCanvas.SharedObjectImageSource = _sharedInkResources.SourceFor;
-        var thumbnail = new PresentSlideCanvas { SharedObjectImageSource = _sharedInkResources.SourceFor };
+        _route.PresenterNextCanvas.SharedObjectImageSource = _sharedInkResources.SourceFor;
+        _route.SlideCanvas.AssetImageSource = _sharedInkResources.AssetSourceFor;
+        _route.PlaybackCanvas.AssetImageSource = _sharedInkResources.AssetSourceFor;
+        _route.PresenterCanvas.AssetImageSource = _sharedInkResources.AssetSourceFor;
+        _route.PresenterNextCanvas.AssetImageSource = _sharedInkResources.AssetSourceFor;
+        var thumbnail = new PresentSlideCanvas { SharedObjectImageSource = _sharedInkResources.SourceFor, AssetImageSource = _sharedInkResources.AssetSourceFor };
         _route.SlideNavigator.SetPreviewRenderer(thumbnail.DrawPreview);
     }
 
@@ -274,8 +280,9 @@ public sealed partial class PresentPage
                 _retainedSharedInkRetirements.Select(failure => failure.Cause));
     }
 
-    /// <summary>Only exact in-memory session resources and the existing packaged/avatar resolver.
-    /// No file/network/data image grant and no new persistent cache or document store.</summary>
+    /// <summary>Exact in-memory session resources, the existing packaged/avatar resolver, and
+    /// Present-document local image assets (rooted existing image files only, cached in-session).
+    /// No network/data image grant and no new persistent cache or document store.</summary>
     private sealed class PresentSharedInkResources : IHavenAvaloniaImageResolver, IHavenNativeControlRegistrar
     {
         private readonly IHavenAvaloniaImageResolver _ordinary = new HavenDesktopImageResolver();
@@ -291,10 +298,41 @@ public sealed partial class PresentPage
                 !entry.Session.TryBorrowRasterImage(out _)) return null;
             return _prefix + element.Id.ToString("N");
         }
+        public string? AssetSourceFor(PresentDocument document, PresentElement element)
+            => IsLoadableLocalImage(element.AssetId) ? element.AssetId : null;
+
+        // Capability-aware local image grant for Present documents: only rooted
+        // paths to existing image files the user picked or the package codec
+        // resolved. Anything else keeps the labelled placeholder.
+        private static bool IsLoadableLocalImage(string? path) =>
+            !string.IsNullOrWhiteSpace(path) && Path.IsPathRooted(path) &&
+            Path.GetExtension(path) is ".png" or ".jpg" or ".jpeg" or ".webp" or ".gif" or ".bmp" &&
+            File.Exists(path);
+
+        private readonly Dictionary<string, IImage> _localImages = new(StringComparer.Ordinal);
+
         public bool TryResolve(string source, out IImage? image)
         {
             image = null;
-            if (!source.StartsWith("present-ink-memory:", StringComparison.Ordinal)) return _ordinary.TryResolve(source, out image);
+            if (!source.StartsWith("present-ink-memory:", StringComparison.Ordinal))
+            {
+                if (IsLoadableLocalImage(source))
+                {
+                    if (_localImages.TryGetValue(source, out var cachedLocal)) { image = cachedLocal; return true; }
+                    try
+                    {
+                        using var stream = File.OpenRead(source);
+                        image = new Avalonia.Media.Imaging.Bitmap(stream);
+                        _localImages[source] = image;
+                        return true;
+                    }
+                    catch (Exception exception) when (exception is IOException or ArgumentException or InvalidOperationException)
+                    {
+                        return false;
+                    }
+                }
+                return _ordinary.TryResolve(source, out image);
+            }
             return source.StartsWith(_prefix, StringComparison.Ordinal) && Guid.TryParseExact(source[_prefix.Length..], "N", out var id) &&
                 _entries.TryGetValue(id, out var entry) && entry.Session.TryBorrowRasterImage(out image);
         }
