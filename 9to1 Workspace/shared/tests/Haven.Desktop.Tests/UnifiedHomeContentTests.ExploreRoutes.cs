@@ -1,5 +1,7 @@
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -122,6 +124,53 @@ public sealed partial class UnifiedHomeContentTests
         }
         async Task RenderAsync()
         { await Task.WhenAll(workspace.OriginalNotifications).WaitAsync(bound); Dispatcher.UIThread.RunJobs(); window.UpdateLayout(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Explore_Enter_submits_the_brief_instead_of_inserting_a_newline()
+    {
+        // Regression (native QA): the hint promises "Enter to find an app", but
+        // pressing Enter in the real app inserted a newline into the brief and
+        // never submitted, because the composer's bubble-phase KeyDown handler
+        // runs after the TextBox itself has handled Enter. Enter must submit
+        // (and not insert a newline); Shift+Enter must still insert a newline.
+        var token = TestContext.Current.CancellationToken;
+        var modes = new Registry();
+        var planner = new ExploreRouteFailingPlanner();
+        var explore = new HomeExploreDestinationPage(modes, planner,
+            _ => Task.CompletedTask, _ => true, (_, _, _, _) => false);
+        var window = new Window { Content = explore, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await explore.ActivateAsync(token);
+            var composer = Assert.Single(explore.GetVisualDescendants().OfType<TextBox>(),
+                control => control.Name == "home-explore-composer");
+            composer.Text = "I want to make a game about a brave knight";
+            composer.Focus(); composer.CaretIndex = composer.Text.Length;
+            window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            await explore.WhenActionsIdleAsync().WaitAsync(TimeSpan.FromSeconds(20));
+            Assert.Equal(1, planner.Calls);
+            Assert.Equal("I want to make a game about a brave knight", composer.Text);
+            var status = Assert.Single(explore.GetVisualDescendants().OfType<TextBlock>(),
+                control => control.Name == "home-explore-status");
+            Assert.Equal("Choose an available model in Home before finding an app.", status.Text);
+
+            window.KeyPress(Key.Enter, RawInputModifiers.Shift, PhysicalKey.Enter, null);
+            Assert.Equal(1, planner.Calls);
+            Assert.Contains('\n', composer.Text);
+        }
+        finally { window.Close(); await explore.CloseAndDrainAsync(); }
+    }
+
+    private sealed class ExploreRouteFailingPlanner : IHomeExplorePlanner
+    {
+        internal int Calls;
+        public Task<HomeExplorePlanResult> PlanAsync(IReadOnlyList<HomeExploreTurn> conversation, IReadOnlyList<HomeAppItem> apps, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested(); ++Calls;
+            return Task.FromResult(new HomeExplorePlanResult(false, "Choose an available model in Home before finding an app."));
+        }
     }
 
     private sealed class ExploreRoutePlanner : IHomeExplorePlanner

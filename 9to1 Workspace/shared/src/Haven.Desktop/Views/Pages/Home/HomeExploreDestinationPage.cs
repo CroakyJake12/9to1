@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
 using CakeOS.Cui;
 using CakeOS.Cui.Language;
@@ -94,7 +95,11 @@ internal sealed class HomeExploreDestinationPage : UserControl, ICuiActionDispat
                 loaded.Diagnostics.Where(item => item.Severity == CuiDiagnosticSeverity.Error)
                     .Select(item => item.Code + " " + item.Message)));
         _loader.WireBindings(loaded.Root); Content = loaded.Root;
-        _composer.KeyDown += OnComposerKey; _composer.TextChanged += OnComposerText;
+        // Tunnel phase: the TextBox's own bubble-phase Enter handling inserts a
+        // newline and marks the event handled before a bubble KeyDown subscriber
+        // on the same element ever runs, so Enter-to-submit must intercept first.
+        _composer.AddHandler(InputElement.KeyDownEvent, OnComposerKey, RoutingStrategies.Tunnel);
+        _composer.TextChanged += OnComposerText;
         SizeChanged += OnViewportChanged;
         Refresh();
     }
@@ -306,7 +311,8 @@ internal sealed class HomeExploreDestinationPage : UserControl, ICuiActionDispat
     private async Task StopAsync()
     {
         _active = false; ++_generation;
-        _composer.KeyDown -= OnComposerKey; _composer.TextChanged -= OnComposerText; SizeChanged -= OnViewportChanged;
+        _composer.RemoveHandler(InputElement.KeyDownEvent, OnComposerKey);
+        _composer.TextChanged -= OnComposerText; SizeChanged -= OnViewportChanged;
         await WhenActionsIdleAsync();
         if (_preparation is { } preparation) await preparation;
         _loader.Dispose(); await _loader.WhenActionsIdleAsync(); _stopped = true;
