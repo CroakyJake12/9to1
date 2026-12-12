@@ -2,7 +2,7 @@ using System.Text.Json;
 using Haven.Application;
 using NineToOne.Cui.AI;
 
-namespace HavenOS.Apps.Dev;
+namespace Haven.Application;
 
 /// <summary>Current canonical open Build/Dev target captured by the trusted host, not model arguments.</summary>
 public sealed record DeveloperAiTarget(
