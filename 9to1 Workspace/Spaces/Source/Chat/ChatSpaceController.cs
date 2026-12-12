@@ -150,6 +150,11 @@ public sealed partial class ChatSpaceController
                     next = next with { Composer = _state.Composer with
                         { SelectedModelName = next.Composer.SelectedModelName, SelectedModelIndex = next.Composer.SelectedModelIndex,
                             IsModelSelectionExplicit = next.Composer.IsModelSelectionExplicit } };
+                // Restore any in-progress correction for this conversation on top of the
+                // saved pre-edit draft loaded above.
+                if (data is not null && _editSessions.TryGetValue(data.Conversation.Id, out var editSession))
+                    next = next with { Composer = next.Composer with
+                        { Draft = editSession.Correction, IsEditing = true, EditingMessageId = editSession.MessageId } };
                 Volatile.Write(ref _state, next);
             }
             StateChanged?.Invoke(next);
@@ -170,7 +175,14 @@ public sealed partial class ChatSpaceController
         StateChanged?.Invoke(next);
     }
     public void UpdateDraft(string? draft) => Change(state =>
-    { _composerVersion++; return state with { Composer = state.Composer with { Draft = draft ?? string.Empty } }; });
+    {
+        _composerVersion++;
+        var text = draft ?? string.Empty;
+        if (state.Composer.IsEditing && state.Conversation is { } conversation
+            && _editSessions.TryGetValue(conversation.Id, out var session))
+            _editSessions[conversation.Id] = (session.MessageId, text, session.PreEditDraft);
+        return state with { Composer = state.Composer with { Draft = text } };
+    });
     public void SelectModel(string modelName) => Change(state =>
     {
         var index = Array.FindIndex(_modelDescriptors.ToArray(), item => item.Name.Equals(modelName, StringComparison.OrdinalIgnoreCase));
@@ -240,7 +252,12 @@ public sealed partial class ChatSpaceController
         try
         {
             lock (_gate) if (!ReferenceEquals(_draftWrites[key], write)) return;
-            await _backend.SaveDraftAsync(conversationId, branchId, composer.Draft,
+            // While editing, the saved draft remains the pre-edit unsent text; the
+            // correction in progress is session state, never the persisted draft.
+            string draftText;
+            lock (_gate)
+                draftText = _editSessions.TryGetValue(conversationId, out var session) ? session.PreEditDraft : composer.Draft;
+            await _backend.SaveDraftAsync(conversationId, branchId, draftText,
                 composer.Attachments.Select(item => item.Id).ToArray(), token).ConfigureAwait(false);
         }
         finally { _draftSaveGate.Release(); }
