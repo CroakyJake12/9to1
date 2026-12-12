@@ -174,11 +174,19 @@ public sealed partial class WritePage : UserControl, IDisposable, IAsyncDisposab
     // Anchored forms promise an Escape path identical to Cancel (document
     // unchanged). Focus sits in a form field, so the key reaches us on the
     // Avalonia bubble path; dismiss focus-independently like PresentPage.
+    // Ctrl+F likewise reaches us here when focus is on toolbar chrome, where
+    // the document-surface shortcut never fires.
     protected override void OnKeyDown(KeyEventArgs e)
     {
         if (e.Key == Key.Escape && _route.FormIsOpen)
         {
             _route.CancelForm();
+            e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.F && e.KeyModifiers.HasFlag(KeyModifiers.Control) && !_route.FormIsOpen)
+        {
+            _route.RequestFindForm();
             e.Handled = true;
             return;
         }

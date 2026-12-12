@@ -315,6 +315,35 @@ public sealed class WritePageTests
     }
 
     [AvaloniaFact]
+    public async Task Write_ctrl_f_opens_find_from_page_key_path_without_document_focus()
+    {
+        var document = NotesDocument.Create("Ctrl F focus");
+        var repository = new FakeNotesRepository(document);
+        using var writePage = new WritePage(new HavenEventBus(), repository, new FakeNotesFormats(), initialDocumentId: document.Id);
+        await writePage.InitializeAsync();
+        var window = new Window { Width = 1400, Height = 900, Content = writePage };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            Assert.False(writePage.Route.FormIsOpen);
+            writePage.RaiseEvent(new Avalonia.Input.KeyEventArgs
+            {
+                RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent,
+                Key = Avalonia.Input.Key.F,
+                KeyModifiers = Avalonia.Input.KeyModifiers.Control,
+            });
+            Assert.True(writePage.Route.FormIsOpen);
+            Assert.Contains(writePage.SceneRoot.DescendantsAndSelf(), element => element.Name == "Write.Form.FindText");
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
     public async Task Write_find_reports_no_matches_and_clears_the_previous_selection()
     {
         var document = NotesDocument.Create("Find no matches");
