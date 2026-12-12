@@ -149,6 +149,17 @@ public sealed class PresentFullParityTests
                 $"NextCanvas width {scene.PresenterNextCanvas.Bounds.Width}");
             Assert.True(scene.PresenterExitButton.Bounds.Right <= scene.PresenterHost.Bounds.Right + .01,
                 $"Exit button right {scene.PresenterExitButton.Bounds.Right} outside host right {scene.PresenterHost.Bounds.Right}");
+            // Every transport action (incl. Clear ink / Save ink to slide)
+            // stays inside the audience column instead of scroll-clipping.
+            foreach (var transport in scene.PresenterHost.DescendantsAndSelf().OfType<HavenButton>()
+                         .Where(button => button.Name?.StartsWith("Present.Playback.", StringComparison.Ordinal) == true
+                             && button.Name != "Present.Playback.Exit"))
+            {
+                Assert.True(transport.Bounds.Right <= scene.PresenterCanvas.Bounds.Right + .01,
+                    $"{transport.Name} right {transport.Bounds.Right} outside audience column right {scene.PresenterCanvas.Bounds.Right} ({transport.Bounds})");
+                Assert.True(transport.Bounds.Bottom <= scene.PresenterHost.Bounds.Bottom + .01,
+                    $"{transport.Name} bottom {transport.Bounds.Bottom} outside host bottom {scene.PresenterHost.Bounds.Bottom}");
+            }
             Assert.True(scene.PresenterAdvanceButton.Bounds.Bottom <= scene.PresenterHost.Bounds.Bottom + .01,
                 $"Advance button bottom {scene.PresenterAdvanceButton.Bounds.Bottom} outside host bottom {scene.PresenterHost.Bounds.Bottom}");
             Assert.Equal("1 / 2", scene.PresenterCounterButton.Content);
