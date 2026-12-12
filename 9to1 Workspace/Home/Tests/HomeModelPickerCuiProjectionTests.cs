@@ -445,8 +445,8 @@ public sealed class HomeModelPickerCuiProjectionTests
         surface.ApplyState(State([route]));
         Assert.Equal("provider", Value<string>(surface, "SettingsModelSource"));
         Assert.Equal("Saved route preference", Value<string>(surface, "SettingsModelState"));
-        Assert.Equal("chat.active", Value<string>(surface, "SettingsRouteId"));
-        Assert.Equal("Active route: chat.active", Value<string>(surface, "SettingsRouteState"));
+        Assert.Equal("Chat route", Value<string>(surface, "SettingsRouteId"));
+        Assert.Equal("Active route: Chat route", Value<string>(surface, "SettingsRouteState"));
         Assert.False(Value<bool>(surface, "HasSettingsDraft"));
 
         surface.ApplyCatalogue(new HomeModelCataloguePage(

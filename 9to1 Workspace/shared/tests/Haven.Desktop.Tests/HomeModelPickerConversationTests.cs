@@ -302,7 +302,7 @@ public sealed class HomeModelPickerConversationTests
             var inference = ButtonAt(root, "settings-model-inference-role");
             Assert.True(inference.IsEffectivelyVisible);
             Assert.Equal("Inference", inference.Content);
-            Assert.Equal("Active route: chat.active", Find<TextBlock>(root, "settings-model-route-state").Text);
+            Assert.Equal("Active route: Chat route", Find<TextBlock>(root, "settings-model-route-state").Text);
             Assert.Equal("Unavailable", Find<TextBlock>(root, "settings-model-reasoning-value").Text);
             foreach (var control in new Control[] { surface, columns, inference,
                 Find<CuiContainerControl>(root, "settings-controls-column"), ButtonAt(root, "settings-model-voice-role") })

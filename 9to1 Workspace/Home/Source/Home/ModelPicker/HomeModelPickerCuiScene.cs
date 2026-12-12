@@ -150,13 +150,13 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
             // nothing is configured. These never invent a model or a route.
             case "SettingsModelSource": value = SettingsModelSourceValue; return true;
             case "SettingsModelState": value = SettingsModelStateValue; return true;
-            case "SettingsRouteId": value = CompactRoute?.RouteId is { Length: > 0 } routeId ? routeId : "Not configured"; return true;
+            case "SettingsRouteId": value = CompactRoute?.RouteId is { Length: > 0 } ? HumanRouteLabel : "Not configured"; return true;
             case "SettingsRouteState":
                 value = !HasSnapshot ? "No route loaded"
                     : State.PendingApprovalRequestId is not null ? "Change pending review"
                     : State.PendingAuditRequestId is not null ? "Route audit pending"
                     : State.HasUnsavedChanges ? "Draft changes not saved"
-                    : CompactRoute?.RouteId is { Length: > 0 } activeRouteId ? "Active route: " + activeRouteId
+                    : CompactRoute?.RouteId is { Length: > 0 } ? "Active route: " + HumanRouteLabel
                     : "No route configured";
                 return true;
             case "HasSettingsDraft": value = State.HasUnsavedChanges; return true;
@@ -286,6 +286,17 @@ public sealed partial class HomeModelPickerCuiSurface : ICuiBindingContext, INot
             default: return Projection.TryGetValue(path, out value);
         }
     }
+
+    // Route identities embed the profile GUID ("home.profile:{guid}:chat"); ordinary
+    // settings must show the human route purpose, never the internal identifier.
+    private string HumanRouteLabel => CompactRoute?.Category switch
+    {
+        "chat" => "Chat route",
+        "voice" => "Voice route",
+        "vision" => "Vision route",
+        "image" => "Image route",
+        _ => "Configured route",
+    };
 
     private string CompactCatalogueMessage => _catalogueReadFailed ? CatalogueStatus : !_catalogueObserved
         ? "Refresh to discover models."
