@@ -11,6 +11,8 @@ namespace CakeOS.Cui.Runtime;
 internal sealed class CuiSceneThemeBinding : IDisposable
 {
     private readonly CuiNativeScene _scene;
+    private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
+    private readonly CuiGlobalThemeSubscription<CuiSceneThemeBinding>? _globalSubscription;
     private readonly Func<bool>? _canPublish;
     private readonly Action<ResourceDictionary>? _updated;
     private CuiThemeResolution? _appliedPreference;
@@ -34,7 +36,7 @@ internal sealed class CuiSceneThemeBinding : IDisposable
         _presentationScope = _appliedPresentationScope = CuiSceneVisualResources.PresentationScope(scene);
         Resources.MergedDictionaries.Add(CreateSnapshot(_appliedPreference, _presentationScope));
         if (scene.ThemePreference is { } context) context.Changed += PreferenceChanged;
-        else CuiThemeResourceApplier.PaletteChanged += GlobalPaletteChanged;
+        else _globalSubscription = new(this, static binding => binding.GlobalPaletteChanged());
     }
 
     private ResourceDictionary CreateSnapshot(CuiThemeResolution? resolution, CuiScenePresentationScope presentation)
@@ -102,13 +104,13 @@ internal sealed class CuiSceneThemeBinding : IDisposable
                 throw;
             }
         }
-        if (Dispatcher.UIThread.CheckAccess()) Publish();
-        else Dispatcher.UIThread.Invoke(Publish);
+        if (_dispatcher.CheckAccess()) Publish();
+        else _dispatcher.Invoke(Publish);
     }
 
     private void PreferenceChanged(object? sender, EventArgs args) => SynchronizeCurrent();
 
-    private void GlobalPaletteChanged(object? sender, EventArgs args)
+    private void GlobalPaletteChanged()
     {
         Interlocked.Increment(ref _globalPaletteVersion);
         SynchronizeCurrent();
@@ -129,6 +131,6 @@ internal sealed class CuiSceneThemeBinding : IDisposable
         if (_disposed) return;
         _disposed = true;
         if (_scene.ThemePreference is { } context) context.Changed -= PreferenceChanged;
-        else CuiThemeResourceApplier.PaletteChanged -= GlobalPaletteChanged;
+        _globalSubscription?.Dispose();
     }
 }

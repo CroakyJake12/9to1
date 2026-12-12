@@ -113,39 +113,8 @@ public sealed partial class CuiControlLoader : IDisposable
     private int _currentLayer;
     private string? _currentRepeatIdentity;
     private PropertyChangedEventHandler? _bindingChangedHandler;
-    private GlobalThemeSubscription? _globalThemeSubscription;
+    private CuiGlobalThemeSubscription<CuiControlLoader>? _globalThemeSubscription;
     private Dispatcher? _themeDispatcher;
-
-    // A static publisher must not keep a retired document (or its entire native
-    // control tree) alive. A global palette belongs to the application that
-    // created the document, not a later application/dispatcher in the same host.
-    private sealed class GlobalThemeSubscription : IDisposable
-    {
-        private readonly WeakReference<CuiControlLoader> _loader;
-        private readonly WeakReference<Application>? _application;
-
-        public GlobalThemeSubscription(CuiControlLoader loader)
-        {
-            _loader = new(loader);
-            if (Application.Current is { } application) _application = new(application);
-            CuiThemeResourceApplier.PaletteChanged += Changed;
-        }
-
-        private void Changed(object? sender, EventArgs args)
-        {
-            Application? application = null;
-            if (!_loader.TryGetTarget(out var loader) || loader._disposed ||
-                (_application is not null && !_application.TryGetTarget(out application)))
-            {
-                Dispose();
-                return;
-            }
-            if (!ReferenceEquals(application, Application.Current)) return;
-            loader.ThemePreferenceChanged(sender, args);
-        }
-
-        public void Dispose() => CuiThemeResourceApplier.PaletteChanged -= Changed;
-    }
 
     public void SetThemePreferenceContext(CuiThemePreferenceContext context)
     {
@@ -4653,7 +4622,7 @@ public sealed partial class CuiControlLoader : IDisposable
         // Without an Application this is an offline document projection, not
         // an active global-theme observer. Its dispatcher may never run a loop.
         if (_themePreference is null && Application.Current is not null)
-            _globalThemeSubscription ??= new GlobalThemeSubscription(this);
+            _globalThemeSubscription ??= new(this, static loader => loader.ThemePreferenceChanged(null, EventArgs.Empty));
     }
 
     /// <summary>
