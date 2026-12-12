@@ -922,6 +922,16 @@ public sealed class GamesWorkspaceTests
                 .Single(c => Avalonia.Automation.AutomationProperties.GetName(c) == "Entity for editor camera attachment");
             Assert.Contains(attachBox.ItemsSource!.Cast<object>(), item => item.ToString() == "CedarNew (CedarNew)");
 
+            // The panel's Close button action dismisses it too (regression:
+            // camera-close was missing from the action routing list, leaving
+            // a visible but dead button).
+            await page.ActAsync("camera-close");
+            mounted.UpdateLayout();
+            Assert.False(PanelVisible());
+            await page.ActAsync("camera-settings");
+            mounted.UpdateLayout();
+            Assert.True(PanelVisible());
+
             // Escape closes the panel (and is reported handled) instead of
             // falling through to maximised/preview handling.
             var handled = await (Task<bool>)pageType.GetMethod("HandleEditorShortcutAsync", BindingFlags.NonPublic | BindingFlags.Instance)!
