@@ -589,6 +589,7 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
                 _grabbedKeycodes[keycode] = key;
             }
             XSync(_display, false);
+            Console.WriteLine($"[QA] GrabEditorKeys host=0x{_host:X} keycodes={string.Join(",", _grabbedKeycodes.Select(p => p.Key + "=" + p.Value))}");
             _editorKeysGrabbed = true;
             if (IntPtr.Size == 8)
             {
@@ -601,12 +602,15 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
         /// <summary>Drain grabbed KeyPress events from this connection.
         /// XKeyEvent layout (LP64, Xlib.h): type@0, state@80, keycode@84;
         /// KeyPress is event type 2. Runs only on the UI thread.</summary>
+        private int _pollTicks;
         private void PollEditorKeys()
         {
             if (_disposed || _display == 0) return;
+            if (++_pollTicks % 100 == 0) Console.WriteLine($"[QA] Poll tick={_pollTicks} pending={XPending(_display)}");
             while (XPending(_display) > 0)
             {
                 XNextEvent(_display, _eventBuffer);
+                Console.WriteLine($"[QA] Poll event type={BitConverter.ToInt32(_eventBuffer, 0)} rawkeycode={(BitConverter.ToInt32(_eventBuffer, 0) == 2 ? BitConverter.ToUInt32(_eventBuffer, 84).ToString() : "-")}");
                 if (BitConverter.ToInt32(_eventBuffer, 0) != 2 /* KeyPress */) continue;
                 var keycode = BitConverter.ToUInt32(_eventBuffer, 84);
                 if (!_grabbedKeycodes.TryGetValue((int)keycode, out var key)) continue;
