@@ -813,6 +813,51 @@ public sealed partial class FilesNativeBrowserMutationTests
     }
 
     [AvaloniaFact]
+    public async Task Rename_with_presenter_applies_and_stays_in_the_folder()
+    {
+        // Regression (native QA): with a presenter, Rename went
+        // prepare -> present -> applyInlineFolder, then the post-apply
+        // RequireRetainedPage revalidated the pre-review rename draft/selection
+        // after the commit had legitimately consumed it, throwing
+        // "rename draft changed before review" and dumping the user at an
+        // unavailable location even though the rename had committed.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        var itemId = await CreateReviewedFolder(h, h.Parent.Value, "Rename me", token);
+        var presentations = 0;
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                presentations++;
+                var pending = Assert.Single((await h.Permissions.GetSnapshotAsync(cancellationToken: cancellation)).PendingRequests);
+                Assert.Equal(requestId, pending.RequestId);
+                Assert.Equal("9to1.Files.Rename", pending.Scope.ActionName);
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 720, Height = 640 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            list.SelectedItem = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            var name = await ShowNativeNameEditorAsync(view, window, token);
+            name.Text = "Renamed via presenter";
+            await view.DispatchAsync("9to1.Files.Rename", null, token);
+            Assert.Equal(1, presentations);
+            Assert.Equal("Renamed via presenter", (await h.Workspace.Provider.GetAsync(itemId, token)).Value!.Name);
+            Assert.Equal("Renamed via presenter", Assert.Single(list.Items.Cast<HostedItemMetadata>()).Name);
+            Assert.False(view.IsActionAvailable("9to1.Files.Apply"));
+            Assert.True(view.TryGetValue("Status", out var status));
+            Assert.DoesNotContain("draft changed", Assert.IsType<string>(status), StringComparison.OrdinalIgnoreCase);
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task Native_controls_stage_Home_review_then_publish_observed_folder_and_preserve_protected_roots()
     {
         var token = TestContext.Current.CancellationToken;

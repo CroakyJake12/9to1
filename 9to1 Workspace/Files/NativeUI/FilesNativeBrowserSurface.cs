@@ -542,6 +542,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         var originalMove = _moveSource;
         string? completedMessage = null;
         var applyInlineFolder = false;
+        var renameCommitted = false;
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, _lifetime.Token);
         await _operations.WaitAsync(linked.Token);
         Exception? handled = null;
@@ -656,7 +657,11 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             if (command == "9to1.Files.Apply" || applyInlineFolder)
             {
                 var outcome = await _browser.ApplyNativeMutationAsync(_pendingMutation!, linked.Token);
-                RequireRetainedPage(); _status = outcome.Message;
+                // A successful apply intentionally consumes the rename draft (and may
+                // refresh the selection/text), so the pre-review draft identity check
+                // must not run after the commit: it previously threw after a committed
+                // rename and dumped the user at an unavailable location.
+                RequireRetainedPage(afterApply: true); _status = outcome.Message;
                 if (outcome.AwaitingHomeReview)
                 {
                     if (applyInlineFolder)
@@ -677,6 +682,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
                     SetCutSource(null);
                 if (outcome.AuditRecorded) _pendingMutation = null;
                 completedMessage = outcome.Message;
+                if (command == "9to1.Files.Rename") renameCommitted = true;
                 _localRenameDraft = null; _editName.Text = "";
             }
             var index = _historyIndex; var destination = _history[index];
@@ -784,14 +790,19 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             }
             ThrowOriginalFailures(originalFailures, "Original Files action and cleanup failed.");
         }
-        void RequireRetainedPage()
+        void RequireRetainedPage(bool afterApply = false)
         {
             RequireOriginalAlive(linked.Token);
+            // After a committed rename the selected item legitimately carries the new
+            // name/revision, so neither selection identity nor draft identity may be
+            // revalidated against the pre-review snapshot.
+            var skipRenameChecks = (afterApply || renameCommitted) && command == "9to1.Files.Rename";
             if (!ReferenceEquals(_page, originalPage) || _historyIndex != originalHistoryIndex ||
+                (!skipRenameChecks &&
                 (command is "9to1.Files.Open" or "9to1.Files.OpenStacks" or "9to1.Files.Preview" or "9to1.Files.Rename" or "9to1.Files.Delete" or "9to1.Files.Restore" or "9to1.Files.Duplicate" or "9to1.Files.Purge" or "9to1.Files.ChooseMove" or "9to1.Files.TechnicalDetails")
-                    && _items.SelectedItem as HostedItemMetadata != originalSelection)
+                    && _items.SelectedItem as HostedItemMetadata != originalSelection))
                 throw new InvalidOperationException("The original Files selection changed before navigation.");
-            if (command == "9to1.Files.Rename" && (!ReferenceEquals(_localRenameDraft, originalRename) ||
+            if (!skipRenameChecks && command == "9to1.Files.Rename" && (!ReferenceEquals(_localRenameDraft, originalRename) ||
                 !string.Equals(_editName.Text, originalName, StringComparison.Ordinal)))
                 throw new InvalidOperationException("The original Files rename draft changed before review.");
             if (command == "9to1.Files.Move" && (!ReferenceEquals(_moveSource, originalMove) ||
