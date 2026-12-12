@@ -75,7 +75,8 @@ public sealed partial class FilesNativeBrowserSurface
             _page!.StoreRevision + "|" + string.Join(",",
             _page.Items.Select(item => item.Id.Value.ToString("D") + ":" +
                 (_page.ItemSections?.TryGetValue(item.Id.Value.ToString("D"), out var placed) == true
-                    ? placed : organisation.SectionNameForItem(item.Id.Value.ToString("D")))));
+                    ? placed : organisation.SectionNameForItem(item.Id.Value.ToString("D"))) + ":" +
+                item.CreatedAt.Ticks + ":" + item.ModifiedAt.Ticks));
         if (_organisationViewSignature == signature) return;
         _organisationViewSignature = signature;
         foreach (var child in _organisationHost.AuthoredChildren.ToArray()) _organisationHost.RemoveChild(child);
@@ -85,7 +86,8 @@ public sealed partial class FilesNativeBrowserSurface
         var summary = organisation.Type switch
         {
             FilesOrganisation.SmartType when organisation.Setting("mode") is { Length: > 0 } mode => $"Mode: {mode}",
-            FilesOrganisation.TimelineType when organisation.Setting("dateSource") is { Length: > 0 } dateSource => $"Date source: {dateSource}",
+            // Spec s6.B.a.iv.5: timezone semantics stay visible beside the date source.
+            FilesOrganisation.TimelineType when organisation.Setting("dateSource") is { Length: > 0 } dateSource => $"Date source: {dateSource} · Local time ({DateTimeOffset.Now.ToString("zzz", System.Globalization.CultureInfo.InvariantCulture)})",
             FilesOrganisation.CatalogueType when organisation.Setting("fields") is { Length: > 0 } fields => $"Fields: {fields}",
             FilesOrganisation.MatrixType when organisation.Setting("columns") is { Length: > 0 } columns => $"Columns: {columns}",
             FilesOrganisation.SheetType when organisation.Setting("openingPolicy") is { Length: > 0 } openingPolicy => $"Opening policy: {openingPolicy}",
@@ -97,6 +99,76 @@ public sealed partial class FilesNativeBrowserSurface
             if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
                 summaryText.Foreground = brush;
             _organisationHost.AddChild(summaryText);
+        }
+        // Spec s6.B.a.iv.5: Timeline arranges appearances by the selected date
+        // source instead of by section. Created/Modified read the item's own
+        // timestamps; Deadline/Assigned have no item metadata field yet, so
+        // every appearance is undated for those sources and stays reachable in
+        // the Undated tray rather than acquiring an invented date. Dates are
+        // grouped by local day and each appearance shows its full local time
+        // with its UTC offset, keeping timezone semantics visible.
+        if (organisation.Type == FilesOrganisation.TimelineType)
+        {
+            var dateSource = organisation.Setting("dateSource") is { Length: > 0 } source ? source : "Created";
+            DateTimeOffset? DateFor(HostedItemMetadata item) => dateSource switch
+            {
+                "Modified" => item.ModifiedAt == default ? null : item.ModifiedAt,
+                "Created" => item.CreatedAt == default ? null : item.CreatedAt,
+                _ => null
+            };
+            var dated = page.Items
+                .Select(item => (Item: item, Date: DateFor(item)))
+                .Where(entry => entry.Date is not null)
+                .OrderBy(entry => entry.Date!.Value)
+                .ThenBy(entry => entry.Item.Name, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            var undated = page.Items.Where(item => DateFor(item) is null)
+                .OrderBy(item => item.Name, StringComparer.OrdinalIgnoreCase).ToArray();
+            if (dated.Length == 0 && undated.Length == 0)
+            {
+                var empty = new TextBlock { Text = "No items yet" };
+                if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
+                    empty.Foreground = brush;
+                _organisationHost.AddChild(empty);
+                return;
+            }
+            foreach (var group in dated.GroupBy(entry => entry.Date!.Value.ToLocalTime().Date))
+            {
+                _organisationHost.AddChild(new TextBlock
+                {
+                    Text = $"{group.Key.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)} · {group.Count()}",
+                    FontWeight = FontWeight.SemiBold
+                });
+                foreach (var entry in group)
+                {
+                    AddOrganisationItemButton(_organisationHost, entry.Item, page);
+                    var dateText = new TextBlock
+                    {
+                        Text = entry.Date!.Value.ToLocalTime()
+                            .ToString("yyyy-MM-dd HH:mm zzz", System.Globalization.CultureInfo.InvariantCulture)
+                    };
+                    if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
+                        dateText.Foreground = brush;
+                    _organisationHost.AddChild(dateText);
+                }
+            }
+            if (undated.Length > 0)
+            {
+                _organisationHost.AddChild(new TextBlock
+                {
+                    Text = $"Undated · {undated.Length}",
+                    FontWeight = FontWeight.SemiBold
+                });
+                foreach (var item in undated)
+                {
+                    AddOrganisationItemButton(_organisationHost, item, page);
+                    var dateText = new TextBlock { Text = $"No {dateSource.ToLowerInvariant()} date" };
+                    if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
+                        dateText.Foreground = brush;
+                    _organisationHost.AddChild(dateText);
+                }
+            }
+            return;
         }
         // Spec s6.B.a.iv.6: Pipeline stages display as columns (one per stage,
         // wrapping when the viewport cannot fit them side by side). Other types
@@ -138,26 +210,31 @@ public sealed partial class FilesNativeBrowserSurface
                 target.AddChild(empty);
                 continue;
             }
-            foreach (var item in items)
-            {
-                var captured = item;
-                var button = new Button
-                {
-                    Name = "files-organisation-item",
-                    Content = item.Name,
-                    HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left
-                };
-                button.Click += (_, _) =>
-                {
-                    if (!OriginalAlive() || !ReferenceEquals(_page, page) ||
-                        !page.Items.Any(candidate => ReferenceEquals(candidate, captured))) return;
-                    _items.SelectedItem = captured;
-                    Changed();
-                };
-                target.AddChild(button);
-            }
+            foreach (var item in items) AddOrganisationItemButton(target, item, page);
         }
     }
+    // One selectable appearance button for the specialised view. Selecting it
+    // only changes the retained Files selection on the same issued page; it
+    // never opens or mutates the item.
+    private void AddOrganisationItemButton(CuiContainerControl target, HostedItemMetadata item, FilesNativeBrowserPage page)
+    {
+        var captured = item;
+        var button = new Button
+        {
+            Name = "files-organisation-item",
+            Content = item.Name,
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left
+        };
+        button.Click += (_, _) =>
+        {
+            if (!OriginalAlive() || !ReferenceEquals(_page, page) ||
+                !page.Items.Any(candidate => ReferenceEquals(candidate, captured))) return;
+            _items.SelectedItem = captured;
+            Changed();
+        };
+        target.AddChild(button);
+    }
+
     private (bool Grid, bool Wide, bool Stacked)? _publishedRowLayout;
     private readonly Dictionary<ListBoxItem, FileItemPaint> _fileItemPaint = [];
 

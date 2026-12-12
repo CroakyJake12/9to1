@@ -1032,6 +1032,141 @@ public sealed partial class FilesNativeBrowserMutationTests
     }
 
     [AvaloniaFact]
+    public async Task Timeline_specialised_view_arranges_items_by_created_date_not_name()
+    {
+        // Spec s6.B.a.iv.5: Timeline arranges appearances by the selected date
+        // source (Created by default) with timezone semantics visible, instead
+        // of the generic section list. Creating "Zulu" before "Alpha" must show
+        // Zulu first under their local creation day, each with its local time
+        // and UTC offset, and Contents must keep ordinary membership.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var name = await ShowNativeNameEditorAsync(view, window, token);
+            name.Text = "QA Timeline";
+            await view.DispatchAsync("9to1.Files.CreateTimeline", null, token);
+            var timeline = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+            list.SelectedItem = timeline;
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+
+            Assert.True(view.TryGetValue("OrganisationTabLabel", out var tabLabel));
+            Assert.Equal("Timeline", Assert.IsType<string>(tabLabel));
+
+            var zuluName = await ShowNativeNameEditorAsync(view, window, token);
+            zuluName.Text = "Zulu timeline child";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            var alphaName = await ShowNativeNameEditorAsync(view, window, token);
+            alphaName.Text = "Alpha timeline child";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            var items = list.Items.Cast<HostedItemMetadata>().ToArray();
+            Assert.Equal(2, items.Length);
+            var zulu = items.Single(item => item.Name == "Zulu timeline child");
+            var alpha = items.Single(item => item.Name == "Alpha timeline child");
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+
+            var texts = view.GetVisualDescendants().OfType<TextBlock>()
+                .Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
+            Assert.Contains(texts, text => text is not null && text.StartsWith("Date source: Created · Local time (", StringComparison.Ordinal));
+            var day = zulu.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            Assert.Contains($"{day} · 2", texts);
+            Assert.DoesNotContain("Unsectioned", texts);
+            foreach (var child in new[] { zulu, alpha })
+            {
+                var stamp = child.CreatedAt.ToLocalTime()
+                    .ToString("yyyy-MM-dd HH:mm zzz", CultureInfo.InvariantCulture);
+                Assert.Contains(stamp, texts);
+            }
+            var expectedOrder = new[] { zulu, alpha }
+                .OrderBy(item => item.CreatedAt).ThenBy(item => item.Name, StringComparer.OrdinalIgnoreCase)
+                .Select(item => item.Name).ToArray();
+            var buttonOrder = view.GetVisualDescendants().OfType<Button>()
+                .Where(button => button.Name == "files-organisation-item" && button.IsEffectivelyVisible)
+                .Select(button => button.Content?.ToString()).ToArray();
+            Assert.Equal(expectedOrder, buttonOrder);
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
+            Assert.Equal(2, list.Items.Cast<HostedItemMetadata>().Count());
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            await view.DispatchAsync("9to1.Files.OrganisationSelectItem", zulu.Id.Value.ToString("D"), token);
+            Assert.Same(zulu, list.SelectedItem);
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Timeline_with_deadline_date_source_keeps_undated_items_in_tray()
+    {
+        // Spec s6.B.a.iv.5: undated items remain in a reachable tray. Files item
+        // metadata has no Deadline field, so a Deadline-sourced Timeline must
+        // show its appearances under "Undated" with no invented date, while
+        // Contents keeps the same membership.
+        var token = TestContext.Current.CancellationToken;
+        await using var h = await Harness.CreateAsync(token);
+        await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
+            new Readiness(), CancellationToken.None, presentCreateFolderReview: async (requestId, cancellation) =>
+            {
+                Assert.True((await h.Permissions.DecideAsync(requestId,
+                    HomeApprovalChoice.Accept, cancellationToken: cancellation)).Succeeded);
+            });
+        var window = new Window { Content = view, Width = 1000, Height = 700 };
+        window.Show();
+        try
+        {
+            await view.InitializeAsync(token); window.UpdateLayout();
+            var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+            list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var name = await ShowNativeNameEditorAsync(view, window, token);
+            name.Text = "QA Deadline Timeline";
+            await view.DispatchAsync("9to1.Files.CreateTimeline", null, token);
+            var timeline = Assert.Single(list.Items.Cast<HostedItemMetadata>());
+
+            var store = new FilesOrganisationStore(Path.Combine(h.Workspace.Configuration.RootDirectory,
+                LocalWorkspaceFolders.MetadataFolderName, "organisations.json"));
+            var organisation = await store.GetByFolderAsync(timeline.Id.Value.ToString("D"), token);
+            Assert.NotNull(organisation);
+            Assert.NotNull(await store.UpdateAsync(organisation with { Settings = "dateSource=Deadline" }, token));
+
+            list.SelectedItem = timeline;
+            await view.DispatchAsync("9to1.Files.Open", null, token);
+            var childName = await ShowNativeNameEditorAsync(view, window, token);
+            childName.Text = "Undated timeline child";
+            await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
+            Assert.Single(list.Items.Cast<HostedItemMetadata>());
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Specialised", null, token);
+            window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            var texts = view.GetVisualDescendants().OfType<TextBlock>()
+                .Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
+            Assert.Contains(texts, text => text is not null && text.StartsWith("Date source: Deadline · Local time (", StringComparison.Ordinal));
+            Assert.Contains("Undated · 1", texts);
+            Assert.Contains("No deadline date", texts);
+            Assert.DoesNotContain(texts, text => text is { Length: > 0 } value && char.IsDigit(value[0]));
+            Assert.Contains(view.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "files-organisation-item" && Equals(button.Content, "Undated timeline child") && button.IsEffectivelyVisible);
+
+            await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
+            Assert.Equal("Undated timeline child", Assert.Single(list.Items.Cast<HostedItemMetadata>()).Name);
+        }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task Pipeline_add_stage_appends_reviewed_stage_and_keeps_contents()
     {
         // Spec s6.B.a.iv.6: Pipeline has an Add stage action. Adding a stage is a
