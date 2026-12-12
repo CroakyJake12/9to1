@@ -1663,6 +1663,15 @@ internal sealed partial class PresentHavenScene
     {
         if (_variantBranchesContainer is null || document is null) return;
         document.Normalize();
+        // Open/Duplicate/Archive act on the selected branch row. Default the
+        // selection to the active branch so those actions work on a freshly
+        // opened panel instead of silently doing nothing; keep a still-valid
+        // user choice, and recover when the selected branch was archived away.
+        if (_selectedVariantId is not { } selectedVariant
+            || !document.Variants.Any(variant => !variant.Archived && variant.Id == selectedVariant))
+        {
+            _selectedVariantId = document.ActiveVariantId;
+        }
         _variantIds = document.Variants.Where(variant => !variant.Archived).Select(variant => variant.Id).ToArray();
         foreach (var child in _variantBranchesContainer.Children.ToArray()) _variantBranchesContainer.Remove(child);
         foreach (var variant in document.Variants.Where(item => !item.Archived))

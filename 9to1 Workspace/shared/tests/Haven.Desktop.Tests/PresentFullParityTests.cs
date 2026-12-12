@@ -318,6 +318,41 @@ public sealed class PresentFullParityTests
     }
 
     [AvaloniaFact]
+    public void Variants_duplicate_uses_active_branch_without_prior_row_selection()
+    {
+        var scene = new PresentHavenScene();
+        var document = PresentDocument.Create("Variants deck");
+        var editor = new PresentEditor(document);
+        editor.CreateVariant("Alt branch");
+        scene.SetDocument(document, 0, 1, 0);
+        scene.SetWorkspaceDocument(document, 0);
+        var host = new HavenSceneControl { Root = scene.Root };
+        var window = new Window { Width = 1400, Height = 900, Content = host };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            scene.SetVariantsVisible(true);
+            window.UpdateLayout();
+            Guid? duplicatedId = null;
+            scene.VariantDuplicateRequested += id => duplicatedId = id;
+            var duplicate = scene.VariantsPanel.DescendantsAndSelf().OfType<HavenButton>()
+                .Single(button => button.Name == "Present.Variants.Duplicate");
+            var router = new HavenInputRouter(scene.Root);
+            var point = new HavenPoint(duplicate.Bounds.X + duplicate.Bounds.Width / 2,
+                duplicate.Bounds.Y + duplicate.Bounds.Height / 2);
+            router.PointerPressed(point);
+            Assert.True(router.PointerReleased(point));
+            Assert.Equal(document.ActiveVariantId, duplicatedId);
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
     public void Variants_panel_stays_inside_the_host_with_a_long_diff_list()
     {
         var scene = new PresentHavenScene();
