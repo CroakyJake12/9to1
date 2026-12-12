@@ -741,15 +741,7 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
             // attempt on the stale handle errors instead of reporting the
             // engine's grab, silently decaying the score forever.
             var status = XGrabPointer(_display, XDefaultRootWindow(_display), true, 0, 0, 0, 0, 0, 0);
-            var freshDisplay = XOpenDisplay(0);
-            var freshStatus = freshDisplay != 0
-                ? XGrabPointer(freshDisplay, XDefaultRootWindow(freshDisplay), true, 0, 0, 0, 0, 0, 0) : -1;
-            if (freshDisplay != 0)
-            {
-                if (freshStatus == 0) XUngrabPointer(freshDisplay, 0);
-                XCloseDisplay(freshDisplay);
-            }
-            Console.WriteLine($"[QA] Probe status={status} fresh={freshStatus} scoreBefore={_frozenReadings} root=0x{XDefaultRootWindow(_display):X}");
+            Console.WriteLine($"[QA] Probe status={status} scoreBefore={_frozenReadings} root=0x{XDefaultRootWindow(_display):X}");
             if (status == 0 /* GrabSuccess */)
             {
                 XUngrabPointer(_display, 0);
@@ -759,6 +751,15 @@ internal sealed class GodotEmbeddedGameHost : NativeControlHost, IDisposable
             // AlreadyGrabbed (1) for a sync grab held outright.
             _frozenReadings = GodotEmbeddedGameHost.NextPointerFreezeScore(
                 _frozenReadings, status is 1 or 4);
+            var freshDisplay = XOpenDisplay(0);
+            var freshStatus = freshDisplay != 0
+                ? XGrabPointer(freshDisplay, XDefaultRootWindow(freshDisplay), true, 0, 0, 0, 0, 0, 0) : -1;
+            if (freshDisplay != 0)
+            {
+                if (freshStatus == 0) XUngrabPointer(freshDisplay, 0);
+                XCloseDisplay(freshDisplay);
+            }
+            Console.WriteLine($"[QA] ProbeFresh fresh={freshStatus} scoreNow={_frozenReadings}");
             if (!GodotEmbeddedGameHost.ShouldStopForPointerFreeze(true, _frozenReadings)) return;
             _frozenReadings = 0;
             Console.WriteLine("[QA] Probe FIRE");
