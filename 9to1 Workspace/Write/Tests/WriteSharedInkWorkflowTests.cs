@@ -364,8 +364,9 @@ public sealed class WriteSharedInkWorkflowTests
             Assert.True(input.EraserEnabled); Assert.True(input.CanDraw);
             Avalonia.Point At(double x, double y) => input.TranslatePoint(new(x / 960 * input.Bounds.Width, y / 540 * input.Bounds.Height), window)!.Value;
             // Select the real drawing using its actual input; any authored selection-dot is retained.
-            window.MouseDown(At(800, 400), Avalonia.Input.MouseButton.Left); window.MouseUp(At(800, 400), Avalonia.Input.MouseButton.Left);
+            window.MouseDown(At(100, 40), Avalonia.Input.MouseButton.Left); window.MouseUp(At(100, 40), Avalonia.Input.MouseButton.Left);
             if (input.PendingSubmission is { } selection) await selection;
+            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { }, Avalonia.Threading.DispatcherPriority.Background);
             window.UpdateLayout();
             async Task Click(string name)
             {

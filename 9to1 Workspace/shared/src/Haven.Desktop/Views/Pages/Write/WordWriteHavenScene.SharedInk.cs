@@ -15,10 +15,13 @@ internal sealed partial class WordWriteHavenScene
     /// RefreshCommands can re-assert its configured Enabled state after
     /// SetBusy blanket-enables every button (see WordWriteHavenScene.SetBusy).</summary>
     internal Haven.UI.Components.Button? PenButton { get; private set; }
-    internal Container DrawingToolsHost { get; } = CreateDrawingToolsHost();
-    private static Container CreateDrawingToolsHost()
+    internal HavenElement DrawingToolsHost { get; } = CreateDrawingToolsHost();
+    private static HavenElement CreateDrawingToolsHost()
     {
-        var host = new Container { Name = "Write.Drawing.Tools" };
+        // NativeHost (not Container): HavenSceneControl.RefreshNativeControls
+        // only realizes registered native controls for NativeHost/Video/Web
+        // elements, so a plain Container host would never show the tools.
+        var host = new Haven.UI.Components.NativeHost { Name = "Write.Drawing.Tools" };
         host.Accessibility.AccessibleName = "Shared drawing tools";
         host.SetValue(HavenProperties.Width, HavenLength.Px(800));
         host.SetValue(HavenProperties.Height, HavenLength.Px(104));
