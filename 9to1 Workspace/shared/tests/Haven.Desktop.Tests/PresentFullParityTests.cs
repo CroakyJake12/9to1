@@ -691,7 +691,11 @@ public sealed class PresentFullParityTests
         Assert.False(diff.IsConflict);
         Assert.Contains("Title changed", diff.Changes);
 
+        var versionBeforeMerge = editor.Document.Version;
         Assert.True(editor.ApplyMerge(branch.Id, mainId, [diff.SlideId]));
+        // The repository owns the version increment at save time; a merge must
+        // not bump it or the next save fails its revision check.
+        Assert.Equal(versionBeforeMerge, editor.Document.Version);
         Assert.Equal("Branch second", editor.Document.Slides[1].Title);
         Assert.Equal("Branch notes", editor.Document.Slides[1].SpeakerNotes);
     }
