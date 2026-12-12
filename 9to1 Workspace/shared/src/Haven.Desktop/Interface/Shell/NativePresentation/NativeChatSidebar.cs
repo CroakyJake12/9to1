@@ -537,7 +537,12 @@ internal sealed class NativeChatSidebar : UserControl, IDisposable
                     await ArchiveConversationAsync(chat);
                     break;
                 case ChatSidebarConversationAction.Delete:
-                    await DeleteConversationAsync(chat);
+                    // Destructive review (Specification s2.B.a.iv.7): name the exact chat
+                    // and its permanence before the final action; Cancel does nothing.
+                    _scene.ShowChoices("Delete chat",
+                    [
+                        ($"Delete \"{chat.Title}\" permanently", () => _ = DeleteConversationConfirmedAsync(chat))
+                    ]);
                     break;
             }
         }
@@ -585,7 +590,10 @@ internal sealed class NativeChatSidebar : UserControl, IDisposable
                     await ArchiveGroupAsync(group);
                     break;
                 case ChatSidebarGroupAction.Delete:
-                    await DeleteGroupAsync(group);
+                    _scene.ShowChoices("Delete group",
+                    [
+                        ($"Delete \"{group.Name}\" — its conversations stay in this Space", () => _ = DeleteGroupConfirmedAsync(group))
+                    ]);
                     break;
             }
         }
@@ -685,6 +693,24 @@ internal sealed class NativeChatSidebar : UserControl, IDisposable
     {
         await _conversations.UpsertConversationAsync(chat with { IsArchived = true, UpdatedAt = DateTimeOffset.UtcNow }, _lifetime.Token);
         await RefreshAsync();
+    }
+
+    private async Task DeleteConversationConfirmedAsync(Conversation chat)
+    {
+        try { await DeleteConversationAsync(chat); }
+        catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            if (!_disposed) _scene.SetStatus(exception.Message);
+        }
+    }
+
+    private async Task DeleteGroupConfirmedAsync(ContainerDefinition group)
+    {
+        try { await DeleteGroupAsync(group); }
+        catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            if (!_disposed) _scene.SetStatus(exception.Message);
+        }
     }
 
     private async Task DeleteConversationAsync(Conversation chat)
