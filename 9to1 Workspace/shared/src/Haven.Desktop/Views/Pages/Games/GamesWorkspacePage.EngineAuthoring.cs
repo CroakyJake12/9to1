@@ -365,7 +365,12 @@ internal sealed partial class GamesWorkspacePage
         if (proposal is GodotAuthoringPointerDownProposal)
         {
             if (_authoringPublication is { } publication && IsEnginePublicationCurrent(publication, proposal))
+            {
                 _sceneTreePopup?.OnViewportPointerDown();
+                // A press into the live engine surface is a click-away for
+                // the editor-camera panel too.
+                DismissCameraSettingsPanel();
+            }
             return; // This only updates chrome; it must not occupy an edit dispatch slot.
         }
         // An edit can immediately follow the engine's selection acknowledgement.

@@ -162,7 +162,7 @@ internal sealed partial class GamesWorkspacePage
      "apply-property", "entity-source", "apply-viewport", "run-engine", "add-component", "assign-asset", "attach-script",
      "source-pane", "toggle-outliner", "toggle-details", "selected-properties", "toggle-output", "viewport-maximise",
      "projection-perspective", "projection-orthographic", "apply-level-lighting", "setup-level-runtime", "mark-level", "snap-toggle",
-     "entity-properties", "entity-copy", "entity-delete", "entity-overflow", "camera-settings", "strip-folder",
+     "entity-properties", "entity-copy", "entity-delete", "entity-overflow", "camera-settings", "camera-close", "strip-folder",
      "camera-attach-apply", "camera-detach", "camera-reset", "update-saved-hud"];
 
     private string _snapStatus = "";
@@ -342,6 +342,45 @@ internal sealed partial class GamesWorkspacePage
         PresentCameraSettingsPanel();
     }
 
+    /// <summary>Close the editor-camera panel (Escape, click-away, or a
+    /// pointer press into the live engine viewport). The trigger button
+    /// keeps its own toggle behaviour.</summary>
+    private void DismissCameraSettingsPanel()
+    {
+        if (!_cameraSettingsVisible) return;
+        _cameraSettingsVisible = false;
+        PresentCameraSettingsPanel();
+    }
+
+    /// <summary>Refreshes the attach-to-entity choices from the CURRENT
+    /// scene document while keeping the panel open (entities added,
+    /// renamed, reparented or deleted while it is open must appear/disappear
+    /// immediately, with the current attachment preserved as the selection).</summary>
+    private void RefreshCameraAttachPaths()
+    {
+        var paths = _sceneDocument is null
+            ? []
+            : _sceneDocument.Nodes.Select(node => node.NodePath).Distinct(StringComparer.Ordinal).ToArray();
+        if (_controls.TryGetValue("camera-attach", out var attachControl) && attachControl is ComboBox attachBox)
+        {
+            var selectedPath = attachBox.SelectedIndex >= 0 && attachBox.SelectedIndex < _cameraAttachPaths.Length
+                ? _cameraAttachPaths[attachBox.SelectedIndex]
+                : _sceneViewport.FollowNodePath;
+            if (!paths.SequenceEqual(_cameraAttachPaths))
+            {
+                _cameraAttachPaths = paths;
+                attachBox.ItemsSource = paths.Select(path =>
+                {
+                    var node = _sceneDocument!.Nodes.First(candidate => candidate.NodePath == path);
+                    return $"{node.Name} ({path})";
+                }).ToArray();
+            }
+            var index = selectedPath is null ? -1 : Array.IndexOf(paths, selectedPath);
+            if (attachBox.SelectedIndex != index) attachBox.SelectedIndex = index;
+        }
+        else _cameraAttachPaths = paths;
+    }
+
     private void PresentCameraSettingsPanel()
     {
         _bindings.Set("Games.CameraSettingsVisible", _cameraSettingsVisible);
@@ -360,17 +399,7 @@ internal sealed partial class GamesWorkspacePage
             fov.Value = _sceneViewport.FieldOfViewDegrees;
             _bindings.Set("Games.CameraFovLabel", $"Field of view {fov.Value:0}\u00b0");
         }
-        var paths = (_sceneDocument?.Nodes ?? []).Select(node => node.NodePath).Distinct(StringComparer.Ordinal).ToArray();
-        _cameraAttachPaths = paths;
-        if (_controls.TryGetValue("camera-attach", out var attachControl) && attachControl is ComboBox attachBox)
-        {
-            attachBox.ItemsSource = paths.Select(path =>
-            {
-                var node = _sceneDocument!.Nodes.First(candidate => candidate.NodePath == path);
-                return $"{node.Name} ({path})";
-            }).ToArray();
-            attachBox.SelectedIndex = -1;
-        }
+        RefreshCameraAttachPaths();
         if (_controls.TryGetValue("camera-detach", out var detach))
             CuiPropertyPresentation.Set(detach, "IsVisible", _sceneViewport.FollowNodePath is not null,
                 CuiPropertyLevel.Instance, "Games camera settings", order: 3);
@@ -789,6 +818,33 @@ internal sealed partial class GamesWorkspacePage
                     PersistLayoutPreference();
                 },
                 toggle: AuthoredControl("games-outliner-toggle"), dismissed: OnSceneTreeDismissed);
+        // Every other direct child of the viewport frame is a page overlay
+        // drawn over the engine surface (transform tools, panel launchers,
+        // history/camera/preview clusters, camera panel, contents strip).
+        // The raised native child is shaped away from these bounds so they
+        // stay visible and clickable while the engine owns the frame.
+        if (viewportFrame is Panel framePanel)
+        {
+            var overlays = framePanel.Children.OfType<Control>()
+                .Where(child => !ReferenceEquals(child, _sceneViewportHost)
+                    && !ReferenceEquals(child, _embeddedHostBorder)
+                    && !ReferenceEquals(child, _sceneViewport))
+                .ToList();
+            _embeddedHost.SetOverlayControls(overlays);
+        }
+        // Click-away dismissal for the editor-camera panel: a press outside
+        // the panel and outside its own trigger closes it (the press still
+        // reaches its target). Presses on the live engine surface arrive as
+        // proposals instead and dismiss in ReceiveEngineProposal.
+        var cameraPanel = AuthoredControl("games-camera-settings-panel");
+        this.AddHandler(InputElement.PointerPressedEvent, (_, args) =>
+        {
+            if (!_cameraSettingsVisible || args.Source is not Visual source) return;
+            if (cameraPanel is not null && (ReferenceEquals(source, cameraPanel) || cameraPanel.IsVisualAncestorOf(source))) return;
+            if (_controls.TryGetValue("camera-settings", out var trigger)
+                && (ReferenceEquals(source, trigger) || trigger.IsVisualAncestorOf(source))) return;
+            DismissCameraSettingsPanel();
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         ((Button)_controls["scene-tree-pin"]).Click += (_, _) =>
         {
             _treePinned = !_treePinned;
@@ -1221,6 +1277,8 @@ internal sealed partial class GamesWorkspacePage
             }
             case "camera-settings":
                 ToggleCameraSettingsPanel(); break;
+            case "camera-close":
+                DismissCameraSettingsPanel(); break;
             case "camera-attach-apply":
                 if (_controls.TryGetValue("camera-attach", out var attachControl) && attachControl is ComboBox attachBox
                     && attachBox.SelectedIndex >= 0 && attachBox.SelectedIndex < _cameraAttachPaths.Length)
@@ -2277,6 +2335,8 @@ internal sealed partial class GamesWorkspacePage
         _bindings.Set("Games.SceneSupportTip", supportText);
         PresentContentsStrip();
         PresentSceneTree();
+        if (_cameraSettingsVisible) RefreshCameraAttachPaths();
+        _embeddedHost.RefreshOverlayShape();
     }
 
     /// <summary>Present the Scene Tree in its live-viewport form: over the embedded engine's
