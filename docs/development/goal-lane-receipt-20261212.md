@@ -22,3 +22,10 @@ EOF
   - `RequestGoalBlockerReviewAsync` requires a distinct reviewer and pauses only for a genuine blocker.
   - `ContinueGoalAsync` refuses continuation while a genuine blocker is active.
 - Tests: GoalExecutionCoordinatorTests 3 passed, 0 failed.
+
+- Resource-aware subagent integration:
+  - Added Goal subagent delegation aliases using the existing canonical `RegisterOriginalDelegationIntentAsync` owner.
+  - No fixed worker count was introduced.
+- Latest tests:
+  - GoalExecutionCoordinatorTests: 3 passed, 0 failed.
+  - ChatSessionToolLoopTests: 38 passed, 0 failed.
