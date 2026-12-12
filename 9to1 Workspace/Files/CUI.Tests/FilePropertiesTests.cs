@@ -16,8 +16,10 @@ public class FilePropertiesTests
             var owner = "props-owner";
             var provider = new DurableDriveProvider(path, location, owner);
 
-            // Create a folder
+            // Create a folder. The local durable drive has no remote sync, so its
+            // items must never claim Synced; folders are on this device.
             var folder = await CreateFolder(provider, owner, null, "PropsFolder");
+            Assert.Equal(SyncAvailability.AlwaysAvailable, folder.Availability);
 
             // Create a file with known content
             var content = "Hello, Files properties!";
@@ -45,6 +47,8 @@ public class FilePropertiesTests
             // Verify name and parent
             Assert.Equal("props.txt", metadata.Name);
             Assert.Equal(folder.Id, metadata.ParentId);
+
+            Assert.NotEqual(SyncAvailability.Synced, metadata.Availability);
 
             // Verify revision and hash
             Assert.NotNull(metadata.CurrentRevisionId);

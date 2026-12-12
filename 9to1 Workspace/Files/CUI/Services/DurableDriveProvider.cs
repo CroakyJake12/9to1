@@ -334,7 +334,7 @@ public sealed partial class DurableDriveProvider : IFilesProvider, IFilesOwningA
                     Operations = [.. state.Operations, purgeCommitted], Events = [.. state.Events, purgeChange]
                 };
             }
-            var metadata = create ? new HostedItemMetadata(operation.ItemId, Location.Id, parent, name!, HostedItemKind.Folder, null, _owner, "personal", null, now, now, revision, SyncAvailability.Synced, false, null) :
+            var metadata = create ? new HostedItemMetadata(operation.ItemId, Location.Id, parent, name!, HostedItemKind.Folder, null, _owner, "personal", null, now, now, revision, SyncAvailability.AlwaysAvailable, false, null) :
                 existing!.Metadata with { Name = name!, ParentId = parent, CurrentRevisionId = revision, ModifiedAt = now, IsShared = false };
             if (operation.Operation == "Move")
                 metadata = ProjectSharingMetadata(state with { Shares = shares }, metadata);

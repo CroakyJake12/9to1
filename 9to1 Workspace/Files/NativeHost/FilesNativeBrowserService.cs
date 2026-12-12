@@ -12,7 +12,8 @@ public sealed record FilesNativeBrowserPage(Guid StoreID, string StoreRevision, 
     IReadOnlyList<HostedItemMetadata> Items, FilesNativeBrowserCursor? Next, bool IsTrash = false,
     string FolderTitle = "Files", string PageKind = "Folder",
     IReadOnlyList<Guid>? FavouriteIds = null, FilesOrganisation? Organisation = null,
-    IReadOnlyDictionary<string, string>? ItemSections = null);
+    IReadOnlyDictionary<string, string>? ItemSections = null,
+    IReadOnlyDictionary<string, string>? ItemOrganisationTypes = null);
 
 /// <summary>Canonical metadata navigation bound to the actor captured at the original host click.
 /// Cursor revisions pin the real Files state, rather than inferring stability from names or timestamps.</summary>
@@ -145,10 +146,26 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
         }
         FilesOrganisation? organisation = null;
         IReadOnlyDictionary<string, string>? itemSections = null;
+        IReadOnlyDictionary<string, string>? itemOrganisationTypes = null;
         if (!isTrash && !isRecent && !isFavourites && parentID is { } orgParentId)
         {
             organisation = await OrganisationStoreFor(workspace)
                 .GetByFolderAsync(orgParentId.ToString("D"), token).ConfigureAwait(false);
+            if (organisation is not null)
+            {
+                // Nested organisations retain their types (s6.B.a.iv.3): label
+                // each item on this page that is itself an organisation folder
+                // by its organisation type, so specialised views (Tree first)
+                // can tell a nested organisation from an ordinary folder.
+                var allOrganisations = await OrganisationStoreFor(workspace).ListAsync(token).ConfigureAwait(false);
+                var typeByFolder = allOrganisations
+                    .Where(candidate => candidate.FolderId is not null)
+                    .ToDictionary(candidate => candidate.FolderId!, candidate => candidate.Type);
+                itemOrganisationTypes = page.Items
+                    .Where(item => typeByFolder.ContainsKey(item.Id.Value.ToString("D")))
+                    .ToDictionary(item => item.Id.Value.ToString("D"),
+                        item => typeByFolder[item.Id.Value.ToString("D")]);
+            }
             if (organisation is not null && search.Length == 0)
             {
                 var sectionRank = organisation.Sections.OrderBy(section => section.Order)
@@ -176,7 +193,7 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
             .Select(id => id.Value).ToArray();
         var issued = new FilesNativeBrowserPage(before.StoreId, before.Revision, parentID, Array.AsReadOnly(page.Items.ToArray()),
             page.NextPageToken is { } next ? new(before.StoreId, before.Revision, parentID, search, next, originalActor, isTrash) : null, isTrash, folderTitle,
-            isRecent ? "Recent" : isFavourites ? "Favourites" : "Folder", favouriteIds, organisation, itemSections);
+            isRecent ? "Recent" : isFavourites ? "Favourites" : "Folder", favouriteIds, organisation, itemSections, itemOrganisationTypes);
         _originalPages.Add(issued, new(workspace, originalActor));
         return issued;
     }

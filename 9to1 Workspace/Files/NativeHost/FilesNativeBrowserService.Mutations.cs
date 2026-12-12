@@ -138,6 +138,21 @@ public sealed partial class FilesNativeBrowserService
             "CreateMatrix" => $"New matrix: {Name}",
             "CreateSheet" => $"New sheet: {Name}",
 
+            "AddOrganisationSection" => $"Add section: {Name}",
+            "MoveOrganisationItem" => $"Move to section: {Name}",
+            "AddSmartRule" => $"Add rule ‘{Name}’",
+            "RemoveSmartRule" => $"Remove rule ‘{Name}’",
+            "SetSmartMode" => $"Set rules mode: {Name}",
+            "SetTimelineDateSource" => $"Set date source: {Name}",
+            "SetTimelineAssignedDate" => $"Assign date {Name}",
+            "AddCatalogueField" => $"Add field: {Name}",
+            "SetSheetOpeningPolicy" => $"Set opening policy: {Name}",
+            "ReorderStashItem" => $"Reorder entry {Name}",
+            "RenameOrganisationSection" => $"Rename section to: {Name}",
+            "AddMatrixColumn" => $"Add column: {Name}",
+            "AssignMatrixColumn" => $"Assign column {Name}",
+            "PinSmartItem" => $"Pin item: {Name}",
+            "UnpinSmartItem" => $"Unpin item: {Name}",
             "Delete" => $"Move to Trash: {Name}. Contents remain recoverable.",
             "Restore" => $"Restore to original folder: {Name}",
             "Move" => $"Move ‘{Name}’ to ‘{DestinationName}’",
@@ -177,11 +192,38 @@ public sealed partial class FilesNativeBrowserService
         await start.ConfigureAwait(false);
         ArgumentNullException.ThrowIfNull(lifetime);
         var broker = _mutationBroker ?? throw new NotSupportedException("Home-reviewed Files editing is not configured.");
-        if (operation is not ("CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" or "Delete" or "Restore" or "Copy" or "Purge") || string.IsNullOrWhiteSpace(name)
+        if (operation is not ("CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" or "Delete" or "Restore" or "Copy" or "Purge" or "AddOrganisationSection" or "MoveOrganisationItem" or "AddSmartRule" or "RemoveSmartRule" or "SetSmartMode" or "SetTimelineDateSource" or "SetTimelineAssignedDate" or "AddCatalogueField" or "SetSheetOpeningPolicy" or "ReorderStashItem" or "RenameOrganisationSection" or "AddMatrixColumn" or "AssignMatrixColumn" or "PinSmartItem" or "UnpinSmartItem") || string.IsNullOrWhiteSpace(name)
             || operation is "CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" && (name.Length > 255 || name is "." or ".."
                 || name.Any(character => char.IsControl(character) || "/\\<>:\"|?*".Contains(character)))
             || string.IsNullOrWhiteSpace(sessionId) || sessionId.Length > 256)
             throw new ArgumentException("Choose a supported operation and a single bounded file name.");
+        if ((operation is "AddOrganisationSection" or "MoveOrganisationItem" or "RenameOrganisationSection") && (name.Length > 255 || name is "." or ".."
+                || name.Any(character => char.IsControl(character) || "/\\<>:\"|?*".Contains(character))))
+            throw new ArgumentException("Choose a single bounded section name.");
+        // A Smart rule term is stored comma-separated inside the semicolon
+        // key=value Settings string, so the separators themselves and '=' are
+        // refused rather than silently corrupting neighbouring settings.
+        if (operation is "AddSmartRule" or "RemoveSmartRule" && (name.Trim().Length is 0 or > 100
+                || name.Any(character => char.IsControl(character) || ",;=".Contains(character))))
+            throw new ArgumentException("Choose a single bounded rule term without separators.");
+        if (operation == "SetSmartMode" && !name.Equals("All", StringComparison.OrdinalIgnoreCase)
+                && !name.Equals("Any", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Choose the All or Any rules mode.");
+        if (operation == "SetTimelineDateSource" && !TimelineDateSources.Contains(name.Trim(), StringComparer.OrdinalIgnoreCase))
+            throw new ArgumentException("Choose a supported Timeline date source.");
+        if (operation == "AddCatalogueField" && !TryParseCatalogueField(name, out _, out _, out _, out var fieldError))
+            throw new ArgumentException(fieldError);
+        if (operation == "SetSheetOpeningPolicy" && !SheetOpeningPolicies.Contains(name.Trim(), StringComparer.OrdinalIgnoreCase))
+            throw new ArgumentException("Choose the Pop-up or Owning app opening policy.");
+        if (operation == "AddMatrixColumn" && (name.Trim().Length is 0 or > 40
+                || name.Any(character => char.IsControl(character) || ",;=".Contains(character))))
+            throw new ArgumentException("Choose a single bounded column name without separators.");
+        if (operation == "ReorderStashItem" && !name.Trim().Equals("up", StringComparison.OrdinalIgnoreCase)
+                && !name.Trim().Equals("down", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Choose the up or down reorder direction.");
+        if (operation == "SetTimelineAssignedDate" && !DateOnly.TryParseExact(name.Trim(),
+                "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _))
+            throw new ArgumentException("Enter the assigned date as yyyy-MM-dd.");
         if (!lifetime() || !_originalPages.TryGetValue(page, out var original) || original.Actor != actor)
             throw new UnauthorizedAccessException("Retain the SAME original displayed Files page and actor.");
         if (page.IsTrash != (operation is "Restore" or "Purge"))
@@ -189,8 +231,272 @@ public sealed partial class FilesNativeBrowserService
         await RevalidateAsync(page, actor, token).ConfigureAwait(false);
         var workspace = original.Workspace;
         HostedItemMetadata scopeItem;
+        string? renameFromSection = null;
         var parents = new List<FilesItemRevisionPrecondition>();
-        if (operation is "CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet")
+        if (operation == "AddMatrixColumn")
+        {
+            // Metadata-only reviewed mutation (Spec s6.B.a.iv.11): the Matrix
+            // organisation folder is the scope and its revision the
+            // precondition; the column name must not already be configured.
+            if (row is not null || page.ParentID is not { } columnParentId || page.Organisation is not { } columnOrganisation
+                || columnOrganisation.Type != FilesOrganisation.MatrixType
+                || columnOrganisation.FolderId != columnParentId.ToString("D"))
+                throw new InvalidOperationException("Open a Matrix organisation folder before adding a column.");
+            var columnName = name.Trim();
+            if (MatrixColumns(columnOrganisation).Any(existing =>
+                    existing.Equals(columnName, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException($"‘{columnName}’ is already a column of this Matrix. Choose another name.");
+            var columnParent = await workspace.Provider.GetForOriginalStoreAsync(page.StoreID, new(columnParentId), token).ConfigureAwait(false);
+            scopeItem = columnParent.IsSuccess && columnParent.Value is { Kind: HostedItemKind.Folder, CurrentRevisionId: not null }
+                ? columnParent.Value : throw new InvalidOperationException("The original Matrix organisation folder is unavailable.");
+            parents.Add(new(scopeItem.Id, scopeItem.CurrentRevisionId));
+        }
+        else if (operation == "AssignMatrixColumn")
+        {
+            // The selected item is placed in a configured column cell (Spec
+            // s6.B.a.iv.11); the item itself and its row entry are untouched.
+            if (row is null || !page.Items.Any(item => ReferenceEquals(item, row)) || row.CurrentRevisionId is null
+                || page.ParentID is not { } assignColumnParentId || page.Organisation is not { } assignColumnOrganisation
+                || assignColumnOrganisation.Type != FilesOrganisation.MatrixType
+                || assignColumnOrganisation.FolderId != assignColumnParentId.ToString("D"))
+                throw new InvalidOperationException("Select an item in this Matrix before assigning its column.");
+            if (!MatrixColumns(assignColumnOrganisation).Any(column =>
+                    column.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException($"‘{name.Trim()}’ is not a column of this Matrix. Add the column first or choose another name.");
+            var assignColumnParent = await workspace.Provider.GetForOriginalStoreAsync(page.StoreID, new(assignColumnParentId), token).ConfigureAwait(false);
+            if (!assignColumnParent.IsSuccess || assignColumnParent.Value is not { Kind: HostedItemKind.Folder, CurrentRevisionId: not null })
+                throw new InvalidOperationException("The original Matrix organisation folder is unavailable.");
+            scopeItem = row;
+            parents.Add(new(assignColumnParent.Value.Id, assignColumnParent.Value.CurrentRevisionId));
+        }
+        else if (operation == "RenameOrganisationSection")
+        {
+            // Reviewed mutation (Spec s6.B.a.iv.2/.iv.11): renames the section
+            // holding the selected item in a Project or Matrix organisation.
+            // Section identity (and therefore every entry membership) is
+            // preserved; only the display name changes.
+            if (row is null || !page.Items.Any(item => ReferenceEquals(item, row)) || row.CurrentRevisionId is null
+                || page.ParentID is not { } renameParentId || page.Organisation is not { } renameOrganisation
+                || (renameOrganisation.Type != FilesOrganisation.ProjectType
+                    && renameOrganisation.Type != FilesOrganisation.MatrixType)
+                || renameOrganisation.FolderId != renameParentId.ToString("D"))
+                throw new InvalidOperationException("Select an item in a Project or Matrix organisation before renaming its section.");
+            renameFromSection = page.ItemSections is not null
+                && page.ItemSections.TryGetValue(row.Id.Value.ToString("D"), out var placedSection)
+                ? placedSection : renameOrganisation.SectionNameForItem(row.Id.Value.ToString("D"));
+            var newSectionName = name.Trim();
+            if (renameFromSection.Equals(newSectionName, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"‘{renameFromSection}’ is already this item’s section name. Choose another name.");
+            if (renameOrganisation.Sections.Any(section =>
+                    section.Name.Equals(newSectionName, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException($"‘{newSectionName}’ is already a section of this organisation. Choose another name.");
+            var renameParent = await workspace.Provider.GetForOriginalStoreAsync(page.StoreID, new(renameParentId), token).ConfigureAwait(false);
+            if (!renameParent.IsSuccess || renameParent.Value is not { Kind: HostedItemKind.Folder, CurrentRevisionId: not null })
+                throw new InvalidOperationException("The original organisation folder is unavailable.");
+            scopeItem = row;
+            parents.Add(new(renameParent.Value.Id, renameParent.Value.CurrentRevisionId));
+        }
+        else if (operation == "ReorderStashItem")
+        {
+            // Reviewed mutation (Spec s6.B.a.iv.9): moves the selected entry
+            // one place up/down in the Stash sequence. The organisation folder
+            // revision is the precondition; the item itself is untouched.
+            if (row is null || !page.Items.Any(item => ReferenceEquals(item, row)) || row.CurrentRevisionId is null
+                || page.ParentID is not { } reorderParentId || page.Organisation is not { } reorderOrganisation
+                || reorderOrganisation.Type != FilesOrganisation.StashType
+                || reorderOrganisation.FolderId != reorderParentId.ToString("D"))
+                throw new InvalidOperationException("Select an entry in this Stash before reordering it.");
+            var sequenceIds = page.Items.Select(item => item.Id.Value.ToString("D")).ToArray();
+            var reorderIndex = Array.IndexOf(sequenceIds, row.Id.Value.ToString("D"));
+            var direction = name.Trim().ToLowerInvariant();
+            if (direction == "up" && reorderIndex <= 0)
+                throw new InvalidOperationException($"‘{row.Name}’ is already the first entry in this Stash.");
+            if (direction == "down" && reorderIndex >= sequenceIds.Length - 1)
+                throw new InvalidOperationException($"‘{row.Name}’ is already the last entry in this Stash.");
+            var reorderParent = await workspace.Provider.GetForOriginalStoreAsync(page.StoreID, new(reorderParentId), token).ConfigureAwait(false);
+            if (!reorderParent.IsSuccess || reorderParent.Value is not { Kind: HostedItemKind.Folder, CurrentRevisionId: not null })
+                throw new InvalidOperationException("The original Stash organisation folder is unavailable.");
+            scopeItem = row;
+            parents.Add(new(reorderParent.Value.Id, reorderParent.Value.CurrentRevisionId));
+        }
+        else if (operation == "SetSheetOpeningPolicy")
+        {
+            // Metadata-only reviewed mutation (Spec s6.B.a.v.3): the Sheet
+            // organisation folder is the scope and its current revision the
+            // precondition; switching to the already-current policy is refused.
+            if (row is not null || page.ParentID is not { } policyParentId || page.Organisation is not { } policyOrganisation
+                || policyOrganisation.Type != FilesOrganisation.SheetType
+                || policyOrganisation.FolderId != policyParentId.ToString("D"))
+                throw new InvalidOperationException("Open a Sheet organisation folder before switching its opening policy.");
+            var targetPolicy = SheetOpeningPolicies.First(policy =>
+                policy.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (SheetOpeningPolicyOf(policyOrganisation) == targetPolicy)
+                throw new InvalidOperationException($"This Sheet already uses the {targetPolicy} opening policy.");
+            var policyParent = await workspace.Provider.GetForOriginalStoreAsync(page.StoreID, new(policyParentId), token).ConfigureAwait(false);
+            scopeItem = policyParent.IsSuccess && policyParent.Value is { Kind: HostedItemKind.Folder, CurrentRevisionId: not null }
+                ? policyParent.Value : throw new InvalidOperationException("The original Sheet organisation folder is unavailable.");
+            parents.Add(new(scopeItem.Id, scopeItem.CurrentRevisionId));
+        }
+        else if (operation == "AddCatalogueField")
+        {
+            // Metadata-only reviewed mutation (Spec s6.B.a.iv.8): the Catalogue
+            // organisation folder is the scope and its current revision the
+            // precondition; the field display name must not already exist.
+            if (row is not null || page.ParentID is not { } fieldParentId || page.Organisation is not { } fieldOrganisation
+                || fieldOrganisation.Type != FilesOrganisation.CatalogueType
+                || fieldOrganisation.FolderId != fieldParentId.ToString("D"))
+                throw new InvalidOperationException("Open a Catalogue organisation folder before adding a field.");
+            TryParseCatalogueField(name, out var display, out _, out _, out _);
+            if (CatalogueFieldDefinitions(fieldOrganisation).Any(existing =>
+                    existing.Display.Equals(display, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException($"‘{display}’ is already a field of this catalogue. Choose another field name.");
+            var fieldParent = await workspace.Provider.GetForOriginalStoreAsync(page.StoreID, new(fieldParentId), token).ConfigureAwait(false);
+            scopeItem = fieldParent.IsSuccess && fieldParent.Value is { Kind: HostedItemKind.Folder, CurrentRevisionId: not null }
+                ? fieldParent.Value : throw new InvalidOperationException("The original Catalogue organisation folder is unavailable.");
+            parents.Add(new(scopeItem.Id, scopeItem.CurrentRevisionId));
+        }
+        else if (operation == "SetTimelineDateSource")
+        {
+            // Metadata-only reviewed mutation (Spec s6.B.a.iv.5): the Timeline
+            // organisation folder is the scope and its current revision the
+            // precondition; switching to the already-current source is refused.
+            if (row is not null || page.ParentID is not { } sourceParentId || page.Organisation is not { } sourceOrganisation
+                || sourceOrganisation.Type != FilesOrganisation.TimelineType
+                || sourceOrganisation.FolderId != sourceParentId.ToString("D"))
+                throw new InvalidOperationException("Open a Timeline organisation folder before switching its date source.");
+            var targetSource = TimelineDateSources.First(source =>
+                source.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (TimelineDateSourceOf(sourceOrganisation) == targetSource)
+                throw new InvalidOperationException($"This Timeline already uses the {targetSource} date source.");
+            var sourceParent = await workspace.Provider.GetForOriginalStoreAsync(page.StoreID, new(sourceParentId), token).ConfigureAwait(false);
+            scopeItem = sourceParent.IsSuccess && sourceParent.Value is { Kind: HostedItemKind.Folder, CurrentRevisionId: not null }
+                ? sourceParent.Value : throw new InvalidOperationException("The original Timeline organisation folder is unavailable.");
+            parents.Add(new(scopeItem.Id, scopeItem.CurrentRevisionId));
+        }
+        else if (operation == "SetTimelineAssignedDate")
+        {
+            // The selected item gets a local Assigned date (Spec s6.B.a.iv.5);
+            // its source-derived Created/Modified metadata is never rewritten.
+            // The organisation folder revision is the precondition.
+            if (row is null || !page.Items.Any(item => ReferenceEquals(item, row)) || row.CurrentRevisionId is null
+                || page.ParentID is not { } assignParentId || page.Organisation is not { } assignOrganisation
+                || assignOrganisation.Type != FilesOrganisation.TimelineType
+                || assignOrganisation.FolderId != assignParentId.ToString("D"))
+                throw new InvalidOperationException("Select an item in this Timeline before assigning its date.");
+            var assignParent = await workspace.Provider.GetForOriginalStoreAsync(page.StoreID, new(assignParentId), token).ConfigureAwait(false);
+            if (!assignParent.IsSuccess || assignParent.Value is not { Kind: HostedItemKind.Folder, CurrentRevisionId: not null })
+                throw new InvalidOperationException("The original Timeline organisation folder is unavailable.");
+            scopeItem = row;
+            parents.Add(new(assignParent.Value.Id, assignParent.Value.CurrentRevisionId));
+        }
+        else if (operation == "SetSmartMode")
+        {
+            // Metadata-only reviewed mutation (Spec s6.B.a.iv.4): the Smart
+            // organisation folder is the scope and its current revision the
+            // precondition; switching to the already-current mode is refused.
+            if (row is not null || page.ParentID is not { } modeParentId || page.Organisation is not { } modeOrganisation
+                || modeOrganisation.Type != FilesOrganisation.SmartType
+                || modeOrganisation.FolderId != modeParentId.ToString("D"))
+                throw new InvalidOperationException("Open a Smart organisation folder before switching its rules mode.");
+            if (SmartModeOf(modeOrganisation).Equals(name, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"This Smart organisation already uses the {SmartModeOf(modeOrganisation)} rules mode.");
+            var modeParent = await workspace.Provider.GetForOriginalStoreAsync(page.StoreID, new(modeParentId), token).ConfigureAwait(false);
+            scopeItem = modeParent.IsSuccess && modeParent.Value is { Kind: HostedItemKind.Folder, CurrentRevisionId: not null }
+                ? modeParent.Value : throw new InvalidOperationException("The original Smart organisation folder is unavailable.");
+            parents.Add(new(scopeItem.Id, scopeItem.CurrentRevisionId));
+        }
+        else if (operation == "RemoveSmartRule")
+        {
+            // Metadata-only reviewed mutation (Spec s6.B.a.iv.4): removing a
+            // rule term from the Smart organisation; the term must be saved.
+            if (row is not null || page.ParentID is not { } removeParentId || page.Organisation is not { } removeOrganisation
+                || removeOrganisation.Type != FilesOrganisation.SmartType
+                || removeOrganisation.FolderId != removeParentId.ToString("D"))
+                throw new InvalidOperationException("Open a Smart organisation folder before removing a rule.");
+            var removeTerm = name.Trim();
+            if (!SmartRuleTerms(removeOrganisation).Any(existing =>
+                    existing.Equals(removeTerm, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException($"‘{removeTerm}’ is not a rule of this Smart organisation. Refresh and try again.");
+            var removeParent = await workspace.Provider.GetForOriginalStoreAsync(page.StoreID, new(removeParentId), token).ConfigureAwait(false);
+            scopeItem = removeParent.IsSuccess && removeParent.Value is { Kind: HostedItemKind.Folder, CurrentRevisionId: not null }
+                ? removeParent.Value : throw new InvalidOperationException("The original Smart organisation folder is unavailable.");
+            parents.Add(new(scopeItem.Id, scopeItem.CurrentRevisionId));
+        }
+        else if (operation == "AddSmartRule")
+        {
+            // Metadata-only reviewed mutation (Spec s6.B.a.iv.4): the Smart
+            // organisation folder is the scope and its current revision the
+            // precondition; the rule term must not already be saved.
+            if (row is not null || page.ParentID is not { } smartParentId || page.Organisation is not { } smartOrganisation
+                || smartOrganisation.Type != FilesOrganisation.SmartType
+                || smartOrganisation.FolderId != smartParentId.ToString("D"))
+                throw new InvalidOperationException("Open a Smart organisation folder before adding a rule.");
+            var term = name.Trim();
+            if (SmartRuleTerms(smartOrganisation).Any(existing =>
+                    existing.Equals(term, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException($"‘{term}’ is already a rule of this Smart organisation. Choose another rule.");
+            var smartParent = await workspace.Provider.GetForOriginalStoreAsync(page.StoreID, new(smartParentId), token).ConfigureAwait(false);
+            scopeItem = smartParent.IsSuccess && smartParent.Value is { Kind: HostedItemKind.Folder, CurrentRevisionId: not null }
+                ? smartParent.Value : throw new InvalidOperationException("The original Smart organisation folder is unavailable.");
+            parents.Add(new(scopeItem.Id, scopeItem.CurrentRevisionId));
+        }
+        else if (operation is "PinSmartItem" or "UnpinSmartItem")
+        {
+            // The selected item is pinned/unpinned in the Smart organisation
+            // only; the item and its contents are untouched. The organisation
+            // folder revision is the precondition, as for MoveOrganisationItem.
+            if (row is null || !page.Items.Any(item => ReferenceEquals(item, row)) || row.CurrentRevisionId is null
+                || page.ParentID is not { } pinParentId || page.Organisation is not { } pinOrganisation
+                || pinOrganisation.Type != FilesOrganisation.SmartType
+                || pinOrganisation.FolderId != pinParentId.ToString("D") || name != row.Name)
+                throw new InvalidOperationException("Select an item in this Smart organisation before pinning or unpinning it.");
+            var pinned = SmartPinIds(pinOrganisation).Contains(row.Id.Value.ToString("D"));
+            if (operation == "PinSmartItem" && pinned)
+                throw new InvalidOperationException($"‘{row.Name}’ is already pinned in this Smart organisation.");
+            if (operation == "UnpinSmartItem" && !pinned)
+                throw new InvalidOperationException($"‘{row.Name}’ is not pinned in this Smart organisation.");
+            var pinParent = await workspace.Provider.GetForOriginalStoreAsync(page.StoreID, new(pinParentId), token).ConfigureAwait(false);
+            if (!pinParent.IsSuccess || pinParent.Value is not { Kind: HostedItemKind.Folder, CurrentRevisionId: not null })
+                throw new InvalidOperationException("The original Smart organisation folder is unavailable.");
+            scopeItem = row;
+            parents.Add(new(pinParent.Value.Id, pinParent.Value.CurrentRevisionId));
+        }
+        else if (operation == "MoveOrganisationItem")
+        {
+            // The selected item is the scope; the organisation folder revision is
+            // the precondition. Destination is an existing section by exact name
+            // other than the item's current section (no-op moves are refused here).
+            if (row is null || !page.Items.Any(item => ReferenceEquals(item, row)) || row.CurrentRevisionId is null
+                || page.ParentID is not { } moveParentId || page.Organisation is not { } moveOrganisation
+                || moveOrganisation.FolderId != moveParentId.ToString("D"))
+                throw new InvalidOperationException("Select an item in this organisation before moving it between sections.");
+            if (!moveOrganisation.Sections.Any(section => section.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+                || (page.ItemSections is not null && page.ItemSections.TryGetValue(row.Id.Value.ToString("D"), out var placedHere)
+                        ? placedHere : moveOrganisation.SectionNameForItem(row.Id.Value.ToString("D")))
+                    .Equals(name, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"‘{name}’ is not another section of this organisation. Refresh and try again.");
+            var moveParent = await workspace.Provider.GetForOriginalStoreAsync(page.StoreID, new(moveParentId), token).ConfigureAwait(false);
+            if (!moveParent.IsSuccess || moveParent.Value is not { Kind: HostedItemKind.Folder, CurrentRevisionId: not null })
+                throw new InvalidOperationException("The original organisation folder is unavailable.");
+            scopeItem = row;
+            parents.Add(new(moveParent.Value.Id, moveParent.Value.CurrentRevisionId));
+        }
+        else if (operation == "AddOrganisationSection")
+        {
+            // Metadata-only reviewed mutation: the organisation folder is the scope,
+            // its current revision is the precondition, and the section name must
+            // not collide with an existing section on this page.
+            if (row is not null || page.ParentID is not { } sectionParentId || page.Organisation is not { } organisation
+                || organisation.FolderId != sectionParentId.ToString("D"))
+                throw new InvalidOperationException("Open an organisation folder before adding a section.");
+            if (organisation.Sections.Any(section => section.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException($"‘{name}’ is already a section of this organisation. Choose another name.");
+            var sectionParent = await workspace.Provider.GetForOriginalStoreAsync(page.StoreID, new(sectionParentId), token).ConfigureAwait(false);
+            scopeItem = sectionParent.IsSuccess && sectionParent.Value is { Kind: HostedItemKind.Folder, CurrentRevisionId: not null }
+                ? sectionParent.Value : throw new InvalidOperationException("The original organisation folder is unavailable.");
+            parents.Add(new(scopeItem.Id, scopeItem.CurrentRevisionId));
+        }
+        else if (operation is "CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet")
         {
             if (row is not null || page.ParentID is not { } parentId)
                 throw new InvalidOperationException("Open a folder before creating a child folder.");
@@ -261,6 +567,21 @@ public sealed partial class FilesNativeBrowserService
             "CreateStash" => $"Create stash ‘{name}’ in ‘{scopeItem.Name}’.",
             "CreateMatrix" => $"Create matrix ‘{name}’ in ‘{scopeItem.Name}’.",
             "CreateSheet" => $"Create sheet ‘{name}’ in ‘{scopeItem.Name}’.",
+            "AddOrganisationSection" => $"Add section ‘{name}’ to organisation ‘{scopeItem.Name}’.",
+            "MoveOrganisationItem" => $"Move ‘{scopeItem.Name}’ to section ‘{name}’.",
+            "AddSmartRule" => $"Add rule ‘{name.Trim()}’ to Smart organisation ‘{scopeItem.Name}’. Results matching the rules will explain why they match.",
+            "RemoveSmartRule" => $"Remove rule ‘{name.Trim()}’ from Smart organisation ‘{scopeItem.Name}’. Results will then be explained under the remaining rules.",
+            "SetSmartMode" => $"Switch Smart organisation ‘{scopeItem.Name}’ rules mode to {SmartModeOfName(name)}. Every result will then explain its match under {SmartModeOfName(name)}.",
+            "SetTimelineDateSource" => $"Switch Timeline organisation ‘{scopeItem.Name}’ date source to {TimelineDateSources.First(source => source.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase))}. Appearances will then be arranged by that source; undated items stay in the tray.",
+            "AddCatalogueField" => $"Add field ‘{name.Trim()}’ to catalogue ‘{scopeItem.Name}’. Entries will show it from its mapped source property where one applies.",
+            "SetSheetOpeningPolicy" => $"Switch Sheet organisation ‘{scopeItem.Name}’ file-opening policy to {SheetOpeningPolicies.First(policy => policy.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase))}. This changes the Sheet default; a one-off open in an owning app does not.",
+            "ReorderStashItem" => $"Move ‘{scopeItem.Name}’ {name.Trim().ToLowerInvariant()} in Stash organisation ‘{page.FolderTitle}’. The open entry stays on the same item.",
+            "RenameOrganisationSection" => $"Rename section ‘{renameFromSection}’ to ‘{name.Trim()}’ in organisation ‘{page.FolderTitle}’. Section membership is preserved.",
+            "AddMatrixColumn" => $"Add column ‘{name.Trim()}’ to Matrix organisation ‘{scopeItem.Name}’. Existing cell assignments are preserved.",
+            "AssignMatrixColumn" => $"Assign ‘{scopeItem.Name}’ to column ‘{MatrixColumns(page.Organisation!).First(column => column.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase))}’ in Matrix organisation ‘{page.FolderTitle}’. Its row membership is unchanged.",
+            "SetTimelineAssignedDate" => $"Assign local date ‘{name.Trim()}’ to ‘{scopeItem.Name}’ in Timeline organisation ‘{page.FolderTitle}’. This changes only the local Assigned placement; the item's own Created/Modified dates are unchanged.",
+            "PinSmartItem" => $"Pin ‘{scopeItem.Name}’ in Smart organisation ‘{page.FolderTitle}’. A pinned item stays listed even when it does not match the rules, labelled as pinned.",
+            "UnpinSmartItem" => $"Unpin ‘{scopeItem.Name}’ in Smart organisation ‘{page.FolderTitle}’. A dynamic match returns while the rules still match.",
             "Delete" => $"Move ‘{scopeItem.Name}’ to Trash. Its contents are retained for recovery; no files are permanently removed.",
             "Restore" => $"Restore ‘{scopeItem.Name}’ to its original parent folder.",
             "Copy" => $"Duplicate ‘{scopeItem.Name}’ as ‘{effectiveName}’ in this folder. The copy is a separate item; the original is unchanged.",
@@ -321,9 +642,42 @@ public sealed partial class FilesNativeBrowserService
             fence = await ObserveOriginalAsync(workspaces.CaptureBrowserCommitFenceAsync(original.Workspace, broker, capability,
                 Alive, token).AsTask()).ConfigureAwait(false);
             var guard = new FilesCommitAuthorityGuard(original.Actor.ActorId, fence.ValidateAsync);
-            var actual = original.Workspace.Provider.CommitNativeBrowserStructureAsync(original.OriginalOperation,
-                original.OriginalOperation.Operation is "Delete" or "Restore" or "Move" or "Purge" ? null : original.Name,
-                original.Page.StoreID, original.Page.StoreRevision, original.Parents, guard, token);
+            // AddOrganisationSection is metadata-only: it has no provider structure
+            // effect, so under the SAME Home claim and store fence it appends the
+            // section to the organisation record instead of committing a provider
+            // operation. The synthetic committed result keeps the once-only ACK
+            // and terminal audit semantics identical to provider commits.
+            var actual = original.OriginalOperation.Operation == "AddOrganisationSection"
+                ? AddOrganisationSectionAsync(original, token)
+                : original.OriginalOperation.Operation == "MoveOrganisationItem"
+                ? MoveOrganisationItemAsync(original, token)
+                : original.OriginalOperation.Operation == "AddSmartRule"
+                ? AddSmartRuleAsync(original, token)
+                : original.OriginalOperation.Operation == "RemoveSmartRule"
+                ? RemoveSmartRuleAsync(original, token)
+                : original.OriginalOperation.Operation == "SetSmartMode"
+                ? SetSmartModeAsync(original, token)
+                : original.OriginalOperation.Operation == "AddCatalogueField"
+                ? AddCatalogueFieldAsync(original, token)
+                : original.OriginalOperation.Operation == "AddMatrixColumn"
+                ? AddMatrixColumnAsync(original, token)
+                : original.OriginalOperation.Operation == "AssignMatrixColumn"
+                ? AssignMatrixColumnAsync(original, token)
+                : original.OriginalOperation.Operation == "RenameOrganisationSection"
+                ? RenameOrganisationSectionAsync(original, token)
+                : original.OriginalOperation.Operation == "ReorderStashItem"
+                ? ReorderStashItemAsync(original, token)
+                : original.OriginalOperation.Operation == "SetSheetOpeningPolicy"
+                ? SetSheetOpeningPolicyAsync(original, token)
+                : original.OriginalOperation.Operation == "SetTimelineDateSource"
+                ? SetTimelineDateSourceAsync(original, token)
+                : original.OriginalOperation.Operation == "SetTimelineAssignedDate"
+                ? SetTimelineAssignedDateAsync(original, token)
+                : original.OriginalOperation.Operation is "PinSmartItem" or "UnpinSmartItem"
+                ? SetSmartPinAsync(original, original.OriginalOperation.Operation == "PinSmartItem", token)
+                : original.Workspace.Provider.CommitNativeBrowserStructureAsync(original.OriginalOperation,
+                    original.OriginalOperation.Operation is "Delete" or "Restore" or "Move" or "Purge" ? null : original.Name,
+                    original.Page.StoreID, original.Page.StoreRevision, original.Parents, guard, token);
             try
             {
                 result = await actual.ConfigureAwait(false);
@@ -382,6 +736,613 @@ public sealed partial class FilesNativeBrowserService
         return new(result, false, recorded?.Succeeded == true,
             committed ? recorded?.Succeeded == true ? "Files updated." : "Files updated; Home audit needs Retry audit."
                 : result?.Error?.Message ?? "Inspect the original Files operation.");
+    }
+
+    /// <summary>Appends one section under the SAME claimed Home fence as provider commits.
+    /// Re-reads the organisation inside the fence window so a section added or renamed
+    /// since review is a structured refusal, never a silent overwrite.</summary>
+    private async Task<FilesResult<FilesOperation>> AddOrganisationSectionAsync(PreparedMutation original, CancellationToken token)
+    {
+        var folderId = original.OriginalOperation.ItemId.Value.ToString("D");
+        var store = OrganisationStoreFor(original.Workspace);
+        var organisation = (await store.ListAsync(token).ConfigureAwait(false))
+            .SingleOrDefault(candidate => candidate.FolderId == folderId)
+            ?? throw new InvalidOperationException("The organisation no longer exists. Refresh this folder.");
+        if (organisation.Sections.Any(section => section.Name.Equals(original.Name, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException($"‘{original.Name}’ is already a section of this organisation. Choose another name.");
+        var order = organisation.Sections.Count == 0 ? 0 : organisation.Sections.Max(section => section.Order) + 1;
+        var updated = organisation with
+        {
+            Sections = [.. organisation.Sections, new FilesOrganisationSection(Guid.NewGuid().ToString("D"), original.Name, order)]
+        };
+        await store.UpdateAsync(updated, token).ConfigureAwait(false);
+        return FilesResult<FilesOperation>.Success(
+            original.OriginalOperation with { State = FilesOperationState.Committed });
+    }
+
+    /// <summary>Moves one appearance to another existing section under the SAME claimed
+    /// fence. The entry (or a new appearance at the end of the target section) is the
+    /// only metadata change; the underlying item and its contents are untouched.</summary>
+    private async Task<FilesResult<FilesOperation>> MoveOrganisationItemAsync(PreparedMutation original, CancellationToken token)
+    {
+        var folderId = original.Page.ParentID?.ToString("D")
+            ?? throw new InvalidOperationException("The organisation folder is unavailable. Refresh this folder.");
+        var itemId = original.OriginalOperation.ItemId.Value.ToString("D");
+        var store = OrganisationStoreFor(original.Workspace);
+        var organisation = (await store.ListAsync(token).ConfigureAwait(false))
+            .SingleOrDefault(candidate => candidate.FolderId == folderId)
+            ?? throw new InvalidOperationException("The organisation no longer exists. Refresh this folder.");
+        var target = organisation.Sections.SingleOrDefault(section =>
+                section.Name.Equals(original.Name, StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidOperationException($"‘{original.Name}’ is no longer a section of this organisation. Refresh and try again.");
+        var existing = organisation.Entries.FirstOrDefault(entry => entry.ItemId == itemId);
+        var currentSection = existing is not null
+            ? organisation.Sections.FirstOrDefault(section => section.Id == existing.SectionId)?.Name
+                ?? organisation.SectionNameForItem(itemId)
+            : organisation.SectionNameForItem(itemId);
+        if (target.Name.Equals(currentSection, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException($"‘{original.Name}’ is already this item’s section. Refresh and try again.");
+        var order = organisation.Entries.Where(entry => entry.SectionId == target.Id)
+            .Select(entry => entry.Order).DefaultIfEmpty(-1).Max() + 1;
+        var moved = existing is not null
+            ? existing with { SectionId = target.Id, Order = order }
+            : new FilesOrganisationEntry(Guid.NewGuid().ToString("D"), itemId, target.Id, order);
+        var updated = organisation with
+        {
+            Entries = [.. organisation.Entries.Where(entry => entry.ItemId != itemId), moved]
+        };
+        await store.UpdateAsync(updated, token).ConfigureAwait(false);
+        return FilesResult<FilesOperation>.Success(
+            original.OriginalOperation with { State = FilesOperationState.Committed });
+    }
+
+    /// <summary>Canonical Smart rules mode ("All" unless the saved mode is Any).</summary>
+    public static string SmartModeOf(FilesOrganisation organisation) =>
+        organisation.Setting("mode").Equals("Any", StringComparison.OrdinalIgnoreCase) ? "Any" : "All";
+
+    private static string SmartModeOfName(string name) =>
+        name.Equals("Any", StringComparison.OrdinalIgnoreCase) ? "Any" : "All";
+
+    /// <summary>Timeline date sources in Switch-date-source cycle order (Spec
+    /// s6.B.a.iv.5). Deadline has no item metadata yet, so under Deadline every
+    /// appearance is undated and lands in the tray.</summary>
+    public static readonly string[] TimelineDateSources = ["Created", "Modified", "Assigned", "Deadline"];
+
+    /// <summary>Canonical Timeline date source (Created unless the saved source
+    /// is Modified, Assigned or Deadline).</summary>
+    public static string TimelineDateSourceOf(FilesOrganisation organisation)
+    {
+        var saved = organisation.Setting("dateSource");
+        return TimelineDateSources.FirstOrDefault(source =>
+            source.Equals(saved, StringComparison.OrdinalIgnoreCase)) ?? "Created";
+    }
+
+    /// <summary>Next date source in the Switch cycle after the saved source.</summary>
+    public static string NextTimelineDateSource(FilesOrganisation organisation)
+    {
+        var current = TimelineDateSourceOf(organisation);
+        var index = Array.FindIndex(TimelineDateSources, source => source == current);
+        return TimelineDateSources[(index + 1) % TimelineDateSources.Length];
+    }
+
+    /// <summary>Locally assigned Timeline dates saved in the organisation
+    /// Settings as assigned=&lt;itemId&gt;=yyyy-MM-dd,... (Spec s6.B.a.iv.5:
+    /// dragging under Assigned edits the local placement date; the keyboard
+    /// equivalent here is the reviewed SetTimelineAssignedDate mutation).
+    /// Source-derived dates are never written here.</summary>
+    public static Dictionary<string, DateOnly> TimelineAssignedDates(FilesOrganisation organisation)
+    {
+        var dates = new Dictionary<string, DateOnly>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pair in organisation.Setting("assigned")
+                     .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var parts = pair.Split('=', 2);
+            if (parts.Length == 2 && DateOnly.TryParseExact(parts[1].Trim(),
+                    "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.None, out var date))
+                dates[parts[0].Trim()] = date;
+        }
+        return dates;
+    }
+
+    /// <summary>Sheet file-opening policies (Spec s6.B.a.v.3). New Sheets
+    /// default to Pop-up; Owning app is the alternative.</summary>
+    public static readonly string[] SheetOpeningPolicies = ["Pop-up", "Owning app"];
+
+    /// <summary>Canonical Sheet opening policy (Pop-up unless saved as Owning app).</summary>
+    public static string SheetOpeningPolicyOf(FilesOrganisation organisation) =>
+        organisation.Setting("openingPolicy").Equals("Owning app", StringComparison.OrdinalIgnoreCase)
+            ? "Owning app" : "Pop-up";
+
+    /// <summary>The other Sheet opening policy, for the Switch control.</summary>
+    public static string NextSheetOpeningPolicy(FilesOrganisation organisation) =>
+        SheetOpeningPolicyOf(organisation) == "Owning app" ? "Pop-up" : "Owning app";
+
+    /// <summary>Configured Matrix column names (Settings columns, comma-separated).</summary>
+    public static string[] MatrixColumns(FilesOrganisation organisation) =>
+        organisation.Setting("columns")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    /// <summary>Per-item Matrix cell column assignments saved in the
+    /// organisation Settings as cellColumns=&lt;itemId&gt;=&lt;columnName&gt;,...
+    /// Entry metadata carries no column, so assignments live here until the
+    /// entry record itself grows a column field.</summary>
+    public static Dictionary<string, string> MatrixCellColumns(FilesOrganisation organisation)
+    {
+        var assignments = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pair in organisation.Setting("cellColumns")
+                     .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var parts = pair.Split('=', 2);
+            if (parts.Length == 2 && parts[0].Trim().Length > 0 && parts[1].Trim().Length > 0)
+                assignments[parts[0].Trim()] = parts[1].Trim();
+        }
+        return assignments;
+    }
+
+    private static string EncodeMatrixCellColumns(IReadOnlyDictionary<string, string> assignments) =>
+        string.Join(",", assignments.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(pair => $"{pair.Key}={pair.Value}"));
+
+    /// <summary>Source properties a Catalogue field may map to (Spec
+    /// s6.B.a.iv.8: Add field names its type and any source-property mapping).</summary>
+    public static readonly string[] CatalogueSourceProperties =
+        ["Name", "Type", "Created", "Modified", "Size", "Availability"];
+
+    /// <summary>Parses one saved Catalogue field token: DisplayName, or
+    /// DisplayName:type, or DisplayName:type=SourceProperty. Plain legacy
+    /// tokens are text fields sourced from their own name. Lenient: used for
+    /// display, where unknown sources render as not available.</summary>
+    public static (string Display, string Type, string Source)[] CatalogueFieldDefinitions(FilesOrganisation organisation)
+    {
+        var tokens = organisation.Setting("fields")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (tokens.Length == 0) tokens = ["Name", "Type", "Modified"];
+        return tokens.Select(token =>
+        {
+            var parts = token.Split(':', 2);
+            var display = parts[0].Trim();
+            var type = "text";
+            var source = display;
+            if (parts.Length == 2)
+            {
+                var typeParts = parts[1].Split('=', 2);
+                if (typeParts[0].Trim().Length > 0) type = typeParts[0].Trim().ToLowerInvariant();
+                if (typeParts.Length == 2 && typeParts[1].Trim().Length > 0) source = typeParts[1].Trim();
+            }
+            return (Display: display, Type: type, Source: source);
+        }).ToArray();
+    }
+
+    /// <summary>Strictly parses user-entered Catalogue field text
+    /// (Name, Name:type, or Name:type=SourceProperty) for AddCatalogueField.
+    /// Date fields must map to Created/Modified and number fields to Size, so
+    /// an incompatible typed field is refused at review instead of being
+    /// silently converted later.</summary>
+    private static bool TryParseCatalogueField(string text, out string display, out string type,
+        out string canonicalToken, out string error)
+    {
+        display = ""; type = "text"; canonicalToken = ""; error = "";
+        var input = text.Trim();
+        if (input.Length is 0 or > 80 || input.Any(character => char.IsControl(character)))
+        {
+            error = "Enter one field as Name, Name:type, or Name:type=SourceProperty.";
+            return false;
+        }
+        var parts = input.Split(':', 2);
+        display = parts[0].Trim();
+        if (display.Length is 0 or > 40 || display.Any(character => ",;=".Contains(character)))
+        {
+            error = "Choose a field name of at most 40 characters without ',', ';' or '='.";
+            return false;
+        }
+        string? mapping = null;
+        if (parts.Length == 2)
+        {
+            var typeParts = parts[1].Split('=', 2);
+            type = typeParts[0].Trim().ToLowerInvariant();
+            if (typeParts.Length == 2 && typeParts[1].Trim().Length > 0) mapping = typeParts[1].Trim();
+        }
+        if (type is not ("text" or "number" or "date"))
+        {
+            error = "Choose a field type of text, number or date.";
+            return false;
+        }
+        string? canonicalMapping = null;
+        if (mapping is not null)
+        {
+            canonicalMapping = CatalogueSourceProperties.FirstOrDefault(source =>
+                source.Equals(mapping, StringComparison.OrdinalIgnoreCase));
+            if (canonicalMapping is null)
+            {
+                error = $"Unknown source property ‘{mapping}’. Use one of: {string.Join(", ", CatalogueSourceProperties)}.";
+                return false;
+            }
+        }
+        var effectiveSource = canonicalMapping ?? display;
+        if (type == "date" && effectiveSource is not ("Created" or "Modified")
+            && !effectiveSource.Equals("Created", StringComparison.OrdinalIgnoreCase)
+            && !effectiveSource.Equals("Modified", StringComparison.OrdinalIgnoreCase))
+        {
+            error = "A date field must map to Created or Modified, e.g. Edited:date=Modified.";
+            return false;
+        }
+        if (type == "number" && !effectiveSource.Equals("Size", StringComparison.OrdinalIgnoreCase))
+        {
+            error = "A number field must map to Size, e.g. Bytes:number=Size.";
+            return false;
+        }
+        canonicalToken = mapping is null ? $"{display}:{type}" : $"{display}:{type}={canonicalMapping}";
+        return true;
+    }
+
+    private static string EncodeTimelineAssignedDates(IReadOnlyDictionary<string, DateOnly> dates) =>
+        string.Join(",", dates.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(pair => $"{pair.Key}={pair.Value.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)}"));
+
+    /// <summary>Comma-separated Smart rule terms saved in the organisation Settings.</summary>
+    public static string[] SmartRuleTerms(FilesOrganisation organisation) =>
+        organisation.Setting("query").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    /// <summary>Item IDs manually pinned in a Smart organisation (Settings pins).</summary>
+    public static HashSet<string> SmartPinIds(FilesOrganisation organisation) =>
+        organisation.Setting("pins").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Replaces one key in the bounded semicolon key=value Settings string,
+    /// preserving every other key (and unknown keys) in their saved order.</summary>
+    private static string WithOrganisationSetting(FilesOrganisation organisation, string key, string value)
+    {
+        var pairs = organisation.Settings
+            .Split(';', StringSplitOptions.RemoveEmptyEntries)
+            .Select(pair => pair.Split('=', 2))
+            .Where(parts => parts.Length == 2)
+            .Select(parts => (Key: parts[0], Value: parts[1]))
+            .ToList();
+        var index = pairs.FindIndex(pair => pair.Key == key);
+        if (index >= 0) pairs[index] = (key, value); else pairs.Add((key, value));
+        return string.Join(";", pairs.Select(pair => $"{pair.Key}={pair.Value}"));
+    }
+
+    /// <summary>Appends one rule term to a Smart organisation under the SAME claimed
+    /// fence (Spec s6.B.a.iv.4). Re-reads the organisation inside the fence window so
+    /// a rule added since review is a structured refusal, never a silent overwrite.</summary>
+    private async Task<FilesResult<FilesOperation>> AddSmartRuleAsync(PreparedMutation original, CancellationToken token)
+    {
+        var folderId = original.OriginalOperation.ItemId.Value.ToString("D");
+        var store = OrganisationStoreFor(original.Workspace);
+        var organisation = (await store.ListAsync(token).ConfigureAwait(false))
+            .SingleOrDefault(candidate => candidate.FolderId == folderId)
+            ?? throw new InvalidOperationException("The Smart organisation no longer exists. Refresh this folder.");
+        if (organisation.Type != FilesOrganisation.SmartType)
+            throw new InvalidOperationException("This organisation is not a Smart organisation. Refresh this folder.");
+        var term = original.Name.Trim();
+        if (SmartRuleTerms(organisation).Any(existing => existing.Equals(term, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException($"‘{term}’ is already a rule of this Smart organisation. Refresh and try again.");
+        var updated = organisation with
+        {
+            Settings = WithOrganisationSetting(organisation, "query",
+                string.Join(",", SmartRuleTerms(organisation).Append(term)))
+        };
+        await store.UpdateAsync(updated, token).ConfigureAwait(false);
+        return FilesResult<FilesOperation>.Success(
+            original.OriginalOperation with { State = FilesOperationState.Committed });
+    }
+
+    /// <summary>Switches a Smart organisation's All/Any rules mode under the SAME
+    /// claimed fence (Spec s6.B.a.iv.4). Only the mode setting changes; the saved
+    /// query, sources and pins are preserved verbatim.</summary>
+    private async Task<FilesResult<FilesOperation>> SetSmartModeAsync(PreparedMutation original, CancellationToken token)
+    {
+        var folderId = original.OriginalOperation.ItemId.Value.ToString("D");
+        var store = OrganisationStoreFor(original.Workspace);
+        var organisation = (await store.ListAsync(token).ConfigureAwait(false))
+            .SingleOrDefault(candidate => candidate.FolderId == folderId)
+            ?? throw new InvalidOperationException("The Smart organisation no longer exists. Refresh this folder.");
+        if (organisation.Type != FilesOrganisation.SmartType)
+            throw new InvalidOperationException("This organisation is not a Smart organisation. Refresh this folder.");
+        var target = SmartModeOfName(original.Name);
+        if (SmartModeOf(organisation).Equals(target, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException($"This Smart organisation already uses the {target} rules mode. Refresh and try again.");
+        var updated = organisation with
+        {
+            Settings = WithOrganisationSetting(organisation, "mode", target)
+        };
+        await store.UpdateAsync(updated, token).ConfigureAwait(false);
+        return FilesResult<FilesOperation>.Success(
+            original.OriginalOperation with { State = FilesOperationState.Committed });
+    }
+
+    /// <summary>Removes one rule term from a Smart organisation under the SAME
+    /// claimed fence (Spec s6.B.a.iv.4). Re-reads the organisation inside the
+    /// fence window so a term removed since review is a structured refusal.</summary>
+    private async Task<FilesResult<FilesOperation>> RemoveSmartRuleAsync(PreparedMutation original, CancellationToken token)
+    {
+        var folderId = original.OriginalOperation.ItemId.Value.ToString("D");
+        var store = OrganisationStoreFor(original.Workspace);
+        var organisation = (await store.ListAsync(token).ConfigureAwait(false))
+            .SingleOrDefault(candidate => candidate.FolderId == folderId)
+            ?? throw new InvalidOperationException("The Smart organisation no longer exists. Refresh this folder.");
+        if (organisation.Type != FilesOrganisation.SmartType)
+            throw new InvalidOperationException("This organisation is not a Smart organisation. Refresh this folder.");
+        var term = original.Name.Trim();
+        var remaining = SmartRuleTerms(organisation)
+            .Where(existing => !existing.Equals(term, StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (remaining.Length == SmartRuleTerms(organisation).Length)
+            throw new InvalidOperationException($"‘{term}’ is not a rule of this Smart organisation. Refresh and try again.");
+        var updated = organisation with
+        {
+            Settings = WithOrganisationSetting(organisation, "query", string.Join(",", remaining))
+        };
+        await store.UpdateAsync(updated, token).ConfigureAwait(false);
+        return FilesResult<FilesOperation>.Success(
+            original.OriginalOperation with { State = FilesOperationState.Committed });
+    }
+
+    /// <summary>Appends one typed field definition to a Catalogue organisation
+    /// under the SAME claimed fence (Spec s6.B.a.iv.8). Re-reads the
+    /// organisation inside the fence window so a field added since review is
+    /// a structured refusal, never a silent overwrite.</summary>
+    private async Task<FilesResult<FilesOperation>> AddCatalogueFieldAsync(PreparedMutation original, CancellationToken token)
+    {
+        var folderId = original.OriginalOperation.ItemId.Value.ToString("D");
+        var store = OrganisationStoreFor(original.Workspace);
+        var organisation = (await store.ListAsync(token).ConfigureAwait(false))
+            .SingleOrDefault(candidate => candidate.FolderId == folderId)
+            ?? throw new InvalidOperationException("The Catalogue organisation no longer exists. Refresh this folder.");
+        if (organisation.Type != FilesOrganisation.CatalogueType)
+            throw new InvalidOperationException("This organisation is not a Catalogue organisation. Refresh this folder.");
+        if (!TryParseCatalogueField(original.Name, out var display, out _, out var canonicalToken, out var error))
+            throw new InvalidOperationException(error);
+        if (CatalogueFieldDefinitions(organisation).Any(existing =>
+                existing.Display.Equals(display, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException($"‘{display}’ is already a field of this catalogue. Refresh and try again.");
+        var existingTokens = organisation.Setting("fields")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries).Select(token => token.Trim()).ToArray();
+        var updated = organisation with
+        {
+            Settings = WithOrganisationSetting(organisation, "fields",
+                string.Join(",", existingTokens.Append(canonicalToken)))
+        };
+        await store.UpdateAsync(updated, token).ConfigureAwait(false);
+        return FilesResult<FilesOperation>.Success(
+            original.OriginalOperation with { State = FilesOperationState.Committed });
+    }
+
+    /// <summary>Appends one column to a Matrix organisation under the SAME
+    /// claimed fence (Spec s6.B.a.iv.11). Existing columns, cell assignments
+    /// and entries are preserved verbatim.</summary>
+    private async Task<FilesResult<FilesOperation>> AddMatrixColumnAsync(PreparedMutation original, CancellationToken token)
+    {
+        var folderId = original.OriginalOperation.ItemId.Value.ToString("D");
+        var store = OrganisationStoreFor(original.Workspace);
+        var organisation = (await store.ListAsync(token).ConfigureAwait(false))
+            .SingleOrDefault(candidate => candidate.FolderId == folderId)
+            ?? throw new InvalidOperationException("The Matrix organisation no longer exists. Refresh this folder.");
+        if (organisation.Type != FilesOrganisation.MatrixType)
+            throw new InvalidOperationException("This organisation is not a Matrix organisation. Refresh this folder.");
+        var columnName = original.Name.Trim();
+        if (MatrixColumns(organisation).Any(existing =>
+                existing.Equals(columnName, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException($"‘{columnName}’ is already a column of this Matrix. Refresh and try again.");
+        var updated = organisation with
+        {
+            Settings = WithOrganisationSetting(organisation, "columns",
+                string.Join(",", MatrixColumns(organisation).Append(columnName)))
+        };
+        await store.UpdateAsync(updated, token).ConfigureAwait(false);
+        return FilesResult<FilesOperation>.Success(
+            original.OriginalOperation with { State = FilesOperationState.Committed });
+    }
+
+    /// <summary>Assigns one item to a configured Matrix column under the SAME
+    /// claimed fence (Spec s6.B.a.iv.11). Only the cellColumns setting
+    /// changes; the item, its row entry and contents are untouched.</summary>
+    private async Task<FilesResult<FilesOperation>> AssignMatrixColumnAsync(PreparedMutation original, CancellationToken token)
+    {
+        var folderId = original.Page.ParentID?.ToString("D")
+            ?? throw new InvalidOperationException("The Matrix organisation folder is unavailable. Refresh this folder.");
+        var itemId = original.OriginalOperation.ItemId.Value.ToString("D");
+        var store = OrganisationStoreFor(original.Workspace);
+        var organisation = (await store.ListAsync(token).ConfigureAwait(false))
+            .SingleOrDefault(candidate => candidate.FolderId == folderId)
+            ?? throw new InvalidOperationException("The Matrix organisation no longer exists. Refresh this folder.");
+        if (organisation.Type != FilesOrganisation.MatrixType)
+            throw new InvalidOperationException("This organisation is not a Matrix organisation. Refresh this folder.");
+        var column = MatrixColumns(organisation).FirstOrDefault(candidate =>
+                candidate.Equals(original.Name.Trim(), StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidOperationException($"‘{original.Name.Trim()}’ is not a column of this Matrix. Refresh and try again.");
+        var assignments = MatrixCellColumns(organisation);
+        assignments[itemId] = column;
+        var updated = organisation with
+        {
+            Settings = WithOrganisationSetting(organisation, "cellColumns", EncodeMatrixCellColumns(assignments))
+        };
+        await store.UpdateAsync(updated, token).ConfigureAwait(false);
+        return FilesResult<FilesOperation>.Success(
+            original.OriginalOperation with { State = FilesOperationState.Committed });
+    }
+
+    /// <summary>Renames the section holding one item under the SAME claimed
+    /// fence (Spec s6.B.a.iv.2/.iv.11). The section identity, order and every
+    /// entry membership are preserved; only the display name changes.</summary>
+    private async Task<FilesResult<FilesOperation>> RenameOrganisationSectionAsync(PreparedMutation original, CancellationToken token)
+    {
+        var folderId = original.Page.ParentID?.ToString("D")
+            ?? throw new InvalidOperationException("The organisation folder is unavailable. Refresh this folder.");
+        var itemId = original.OriginalOperation.ItemId.Value.ToString("D");
+        var store = OrganisationStoreFor(original.Workspace);
+        var organisation = (await store.ListAsync(token).ConfigureAwait(false))
+            .SingleOrDefault(candidate => candidate.FolderId == folderId)
+            ?? throw new InvalidOperationException("The organisation no longer exists. Refresh this folder.");
+        if (organisation.Type != FilesOrganisation.ProjectType && organisation.Type != FilesOrganisation.MatrixType)
+            throw new InvalidOperationException("Only Project and Matrix sections can be renamed here. Refresh this folder.");
+        var entry = organisation.Entries.FirstOrDefault(candidate => candidate.ItemId == itemId);
+        var section = entry is not null
+            ? organisation.Sections.FirstOrDefault(candidate => candidate.Id == entry.SectionId)
+            : null;
+        section ??= organisation.Sections.OrderBy(candidate => candidate.Order).FirstOrDefault()
+            ?? throw new InvalidOperationException("This organisation has no sections to rename. Refresh this folder.");
+        var newName = original.Name.Trim();
+        if (section.Name.Equals(newName, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException($"‘{section.Name}’ is already this section’s name. Refresh and try again.");
+        if (organisation.Sections.Any(candidate => candidate.Id != section.Id
+                && candidate.Name.Equals(newName, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException($"‘{newName}’ is already a section of this organisation. Refresh and try again.");
+        var updated = organisation with
+        {
+            Sections = organisation.Sections.Select(candidate =>
+                candidate.Id == section.Id ? candidate with { Name = newName } : candidate).ToList()
+        };
+        await store.UpdateAsync(updated, token).ConfigureAwait(false);
+        return FilesResult<FilesOperation>.Success(
+            original.OriginalOperation with { State = FilesOperationState.Committed });
+    }
+
+    /// <summary>Moves one Stash entry one place in the sequence under the SAME
+    /// claimed fence (Spec s6.B.a.iv.9). The issued page sequence is
+    /// materialized as explicit entry orders (entries that did not exist yet
+    /// are created in the Stash section; unrelated entries are preserved), so
+    /// reordering also fixes the order of never-entered items. The selected
+    /// item's identity is untouched, preserving the open reader entry.</summary>
+    private async Task<FilesResult<FilesOperation>> ReorderStashItemAsync(PreparedMutation original, CancellationToken token)
+    {
+        var folderId = original.Page.ParentID?.ToString("D")
+            ?? throw new InvalidOperationException("The Stash organisation folder is unavailable. Refresh this folder.");
+        var itemId = original.OriginalOperation.ItemId.Value.ToString("D");
+        var store = OrganisationStoreFor(original.Workspace);
+        var organisation = (await store.ListAsync(token).ConfigureAwait(false))
+            .SingleOrDefault(candidate => candidate.FolderId == folderId)
+            ?? throw new InvalidOperationException("The Stash organisation no longer exists. Refresh this folder.");
+        if (organisation.Type != FilesOrganisation.StashType)
+            throw new InvalidOperationException("This organisation is not a Stash organisation. Refresh this folder.");
+        var section = organisation.Sections.OrderBy(candidate => candidate.Order).FirstOrDefault()
+            ?? throw new InvalidOperationException("This Stash has no section to place entries in. Refresh this folder.");
+        var sequence = original.Page.Items.Select(item => item.Id.Value.ToString("D")).ToList();
+        var index = sequence.IndexOf(itemId);
+        if (index < 0)
+            throw new InvalidOperationException("This entry is no longer in the Stash sequence. Refresh and try again.");
+        var direction = original.Name.Trim().ToLowerInvariant();
+        var target = direction == "up" ? index - 1 : index + 1;
+        if (target < 0 || target >= sequence.Count)
+            throw new InvalidOperationException("This entry is already at that end of the Stash sequence. Refresh and try again.");
+        (sequence[index], sequence[target]) = (sequence[target], sequence[index]);
+        var existingByItem = organisation.Entries.ToDictionary(entry => entry.ItemId);
+        var materialized = sequence.Select((id, position) => existingByItem.TryGetValue(id, out var existing)
+                ? existing with { SectionId = section.Id, Order = position }
+                : new FilesOrganisationEntry(Guid.NewGuid().ToString("D"), id, section.Id, position))
+            .ToList();
+        var preserved = organisation.Entries.Where(entry => !sequence.Contains(entry.ItemId)).ToArray();
+        var updated = organisation with { Entries = [.. materialized, .. preserved] };
+        await store.UpdateAsync(updated, token).ConfigureAwait(false);
+        return FilesResult<FilesOperation>.Success(
+            original.OriginalOperation with { State = FilesOperationState.Committed });
+    }
+
+    /// <summary>Switches a Sheet organisation's file-opening policy under the
+    /// SAME claimed fence (Spec s6.B.a.v.3). Only the openingPolicy setting
+    /// changes; geometry and every other setting are preserved verbatim.</summary>
+    private async Task<FilesResult<FilesOperation>> SetSheetOpeningPolicyAsync(PreparedMutation original, CancellationToken token)
+    {
+        var folderId = original.OriginalOperation.ItemId.Value.ToString("D");
+        var store = OrganisationStoreFor(original.Workspace);
+        var organisation = (await store.ListAsync(token).ConfigureAwait(false))
+            .SingleOrDefault(candidate => candidate.FolderId == folderId)
+            ?? throw new InvalidOperationException("The Sheet organisation no longer exists. Refresh this folder.");
+        if (organisation.Type != FilesOrganisation.SheetType)
+            throw new InvalidOperationException("This organisation is not a Sheet organisation. Refresh this folder.");
+        var target = SheetOpeningPolicies.First(policy =>
+            policy.Equals(original.Name.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (SheetOpeningPolicyOf(organisation) == target)
+            throw new InvalidOperationException($"This Sheet already uses the {target} opening policy. Refresh and try again.");
+        var updated = organisation with
+        {
+            Settings = WithOrganisationSetting(organisation, "openingPolicy", target)
+        };
+        await store.UpdateAsync(updated, token).ConfigureAwait(false);
+        return FilesResult<FilesOperation>.Success(
+            original.OriginalOperation with { State = FilesOperationState.Committed });
+    }
+
+    /// <summary>Switches a Timeline organisation's date source under the SAME
+    /// claimed fence (Spec s6.B.a.iv.5). Only the dateSource setting changes;
+    /// assigned dates and every other setting are preserved verbatim.</summary>
+    private async Task<FilesResult<FilesOperation>> SetTimelineDateSourceAsync(PreparedMutation original, CancellationToken token)
+    {
+        var folderId = original.OriginalOperation.ItemId.Value.ToString("D");
+        var store = OrganisationStoreFor(original.Workspace);
+        var organisation = (await store.ListAsync(token).ConfigureAwait(false))
+            .SingleOrDefault(candidate => candidate.FolderId == folderId)
+            ?? throw new InvalidOperationException("The Timeline organisation no longer exists. Refresh this folder.");
+        if (organisation.Type != FilesOrganisation.TimelineType)
+            throw new InvalidOperationException("This organisation is not a Timeline organisation. Refresh this folder.");
+        var target = TimelineDateSources.First(source =>
+            source.Equals(original.Name.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (TimelineDateSourceOf(organisation) == target)
+            throw new InvalidOperationException($"This Timeline already uses the {target} date source. Refresh and try again.");
+        var updated = organisation with
+        {
+            Settings = WithOrganisationSetting(organisation, "dateSource", target)
+        };
+        await store.UpdateAsync(updated, token).ConfigureAwait(false);
+        return FilesResult<FilesOperation>.Success(
+            original.OriginalOperation with { State = FilesOperationState.Committed });
+    }
+
+    /// <summary>Assigns one item's local Assigned date under the SAME claimed
+    /// fence (Spec s6.B.a.iv.5). Only the organisation's assigned map changes;
+    /// the item's own metadata and contents are untouched.</summary>
+    private async Task<FilesResult<FilesOperation>> SetTimelineAssignedDateAsync(PreparedMutation original, CancellationToken token)
+    {
+        var folderId = original.Page.ParentID?.ToString("D")
+            ?? throw new InvalidOperationException("The Timeline organisation folder is unavailable. Refresh this folder.");
+        var itemId = original.OriginalOperation.ItemId.Value.ToString("D");
+        var store = OrganisationStoreFor(original.Workspace);
+        var organisation = (await store.ListAsync(token).ConfigureAwait(false))
+            .SingleOrDefault(candidate => candidate.FolderId == folderId)
+            ?? throw new InvalidOperationException("The Timeline organisation no longer exists. Refresh this folder.");
+        if (organisation.Type != FilesOrganisation.TimelineType)
+            throw new InvalidOperationException("This organisation is not a Timeline organisation. Refresh this folder.");
+        if (!DateOnly.TryParseExact(original.Name.Trim(), "yyyy-MM-dd",
+                System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var date))
+            throw new InvalidOperationException("Enter the assigned date as yyyy-MM-dd. Refresh and try again.");
+        var assigned = TimelineAssignedDates(organisation);
+        assigned[itemId] = date;
+        var updated = organisation with
+        {
+            Settings = WithOrganisationSetting(organisation, "assigned", EncodeTimelineAssignedDates(assigned))
+        };
+        await store.UpdateAsync(updated, token).ConfigureAwait(false);
+        return FilesResult<FilesOperation>.Success(
+            original.OriginalOperation with { State = FilesOperationState.Committed });
+    }
+
+    /// <summary>Pins or unpins one item in a Smart organisation under the SAME claimed
+    /// fence (Spec s6.B.a.iv.4). Only the pins setting changes; the item itself and
+    /// any dynamic match behaviour are untouched.</summary>
+    private async Task<FilesResult<FilesOperation>> SetSmartPinAsync(PreparedMutation original, bool pin, CancellationToken token)
+    {
+        var folderId = original.Page.ParentID?.ToString("D")
+            ?? throw new InvalidOperationException("The Smart organisation folder is unavailable. Refresh this folder.");
+        var itemId = original.OriginalOperation.ItemId.Value.ToString("D");
+        var store = OrganisationStoreFor(original.Workspace);
+        var organisation = (await store.ListAsync(token).ConfigureAwait(false))
+            .SingleOrDefault(candidate => candidate.FolderId == folderId)
+            ?? throw new InvalidOperationException("The Smart organisation no longer exists. Refresh this folder.");
+        if (organisation.Type != FilesOrganisation.SmartType)
+            throw new InvalidOperationException("This organisation is not a Smart organisation. Refresh this folder.");
+        var pins = SmartPinIds(organisation);
+        if (pin && !pins.Add(itemId))
+            throw new InvalidOperationException("This item is already pinned in this Smart organisation. Refresh and try again.");
+        if (!pin && !pins.Remove(itemId))
+            throw new InvalidOperationException("This item is not pinned in this Smart organisation. Refresh and try again.");
+        var updated = organisation with
+        {
+            Settings = WithOrganisationSetting(organisation, "pins", string.Join(",", pins))
+        };
+        await store.UpdateAsync(updated, token).ConfigureAwait(false);
+        return FilesResult<FilesOperation>.Success(
+            original.OriginalOperation with { State = FilesOperationState.Committed });
     }
 
     /// <summary>Retries only the SAME detached terminal outcome. Never prepares, claims or mutates Files again.</summary>

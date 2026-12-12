@@ -71,7 +71,23 @@ internal sealed class HomeDulcheExternalSettings : UserControl, IDisposable
     }
     private async Task RefreshAsync(long view,CancellationToken token)
     {
-        var state=await _api.GetAsync("external",token);
+        JsonNode state;
+        try { state=await _api.GetAsync("external",token); }
+        catch(Exception failure) when(failure is IOException or HttpRequestException or OperationCanceledException)
+        {
+            // A missing local service must settle the state line instead of
+            // leaving the authored "Checking local service…" on screen forever
+            // (the failure was previously only written to the result line at
+            // the foot of the page, which the user never sees).
+            if (!_active || view!=_view)return;
+            _enabled=false;_base=null;_config=null;
+            Set(_controls["enable"],"Content","Enable");
+            Set(_controls["state"],"Text","Local service unavailable");
+            Set(_controls["base"],"Text","No endpoint reported");
+            ((TextBox)_controls["config"]).Text="";
+            Models.ItemsSource=Array.Empty<string>();Clients.ItemsSource=Array.Empty<Client>();
+            return;
+        }
         if (!_active || view!=_view)return;
         _enabled=state["enabled"]?.GetValue<bool>()==true;
         var listening=state["listening"]?.GetValue<bool>()==true;

@@ -160,6 +160,25 @@ public static class HavenIconCatalog
         "data" => Geometry(Arc((5, 6), (19, 6), (7, 3)), Arc((19, 6), (5, 6), (7, 3)), Line((5, 6), (5, 18)), Arc((5, 18), (19, 18), (7, 3)), Line((19, 18), (19, 6))),
         "vision" => Geometry(Arc((3, 12), (21, 12), (10, 7)), Arc((21, 12), (3, 12), (10, 7)), Circle(12, 12, 3)),
         "play" => Geometry(new HavenPathFigure(new HavenPoint(8, 5), [new HavenLineSegment(new HavenPoint(19, 12)), new HavenLineSegment(new HavenPoint(8, 19))], true)),
+        // The Games app's registered icon key. Without this entry the key fell
+        // through to the boxed-X unknown fallback on the Home Apps tile, so the
+        // implemented Games app was the only tile showing the fallback mark.
+        "gamepad" => Geometry(RoundedBox(2.5, 7, 19, 10.5, 5), Line((7, 10.5), (7, 14.5)),
+            Line((5, 12.5), (9, 12.5)), Circle(15.5, 11, 1.1), Circle(18, 13.5, 1.1)),
+        // Catalogue keys for the not-yet-implemented Apps tiles (Train, Sculpt,
+        // Virtual Device, Connect, Projector, Story Sequences). Without entries
+        // these tiles showed the boxed-X unknown fallback in the All-apps view,
+        // indistinguishable from a missing-icon error.
+        "train" => Geometry(RoundedBox(6, 3, 12, 13, 2), Line((6, 10), (18, 10)),
+            Circle(9.5, 13.5, 1.2), Circle(14.5, 13.5, 1.2), Line((4, 21), (9, 16)), Line((20, 21), (15, 16))),
+        "box" => Geometry(Line((12, 3), (20, 7), (20, 17), (12, 21), (4, 17), (4, 7), (12, 3)),
+            Line((4, 7), (12, 11), (20, 7)), Line((12, 11), (12, 21))),
+        "monitor" => Geometry(RoundedBox(3, 4, 18, 13, 2), Line((12, 17), (12, 21)), Line((8, 21), (16, 21))),
+        "mail" => Geometry(RoundedBox(3, 5, 18, 14, 2), Line((4, 6.5), (12, 13), (20, 6.5))),
+        "projector" => Geometry(RoundedBox(3, 6, 13, 12, 2), Circle(17.5, 12, 3.2),
+            Line((19.5, 8.5), (22, 6.5)), Line((19.5, 15.5), (22, 17.5))),
+        "route" => Geometry(Circle(6.5, 17.5, 2.4), Line((8.5, 15.5), (12, 12), (12, 9.5)),
+            Line((12, 9.5), (15.5, 9.5)), Circle(17.8, 9.5, 2.4), Line((17.8, 11.9), (17.8, 18)), Line((15, 18), (20.5, 18))),
         "pause" => Geometry(Line((9, 5), (9, 19)), Line((15, 5), (15, 19))),
         "stop" => Geometry(new HavenPathFigure(new HavenPoint(6, 6), [new HavenLineSegment(new HavenPoint(18, 6)), new HavenLineSegment(new HavenPoint(18, 18)), new HavenLineSegment(new HavenPoint(6, 18))], true)),
         "scale" => Geometry(RoundedBox(3, 3, 12, 12, 2), Line((15, 9), (21, 9)), Line((21, 9), (21, 15)), Line((9, 15), (9, 21)), Line((9, 21), (15, 21))),

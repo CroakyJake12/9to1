@@ -19,6 +19,19 @@ namespace Haven.Desktop.Tests;
 /// Every original approval fixture remains unchanged.</summary>
 public sealed class HomeNativeApprovalWindowOwnerTests
 {
+    [Fact]
+    public void Approval_access_title_names_the_exact_target_app()
+    {
+        // Regression: every non-special-cased request fell back to
+        // "Allow Build access?", so a Files rename approval named Build.
+        Assert.Equal("Allow Files access?", HomeApprovalCuiSurface.AccessTitleFor("files"));
+        Assert.Equal("Allow Build access?", HomeApprovalCuiSurface.AccessTitleFor("dev"));
+        Assert.Equal("Allow Build access?", HomeApprovalCuiSurface.AccessTitleFor("build"));
+        Assert.Equal("Allow Games access?", HomeApprovalCuiSurface.AccessTitleFor("games"));
+        Assert.Equal("Allow access?", HomeApprovalCuiSurface.AccessTitleFor(null));
+        Assert.Equal("Allow access?", HomeApprovalCuiSurface.AccessTitleFor(""));
+    }
+
     [AvaloniaFact]
     public async Task Inline_Home_review_uses_the_Haven_window_and_accepts_only_the_exact_request()
     {
@@ -115,6 +128,9 @@ public sealed class HomeNativeApprovalWindowOwnerTests
             var surface = Assert.IsType<HomeApprovalCuiSurface>(owner.OriginalSurface);
             Assert.Same(surface, window.Content);
             Assert.True(window.IsVisible);
+            Assert.Equal(WindowStartupLocation.CenterScreen, window.WindowStartupLocation);
+            Assert.Single(surface.GetVisualDescendants().OfType<Button>(),
+                button => Equals(button.Content, "Close"));
             Assert.Null(surface.OriginalWarningPresentationSource);
             var accept = Assert.Single(surface.GetVisualDescendants().OfType<Button>(),
                 button => Equals(button.Content, "Accept once"));

@@ -2,9 +2,11 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using CakeOS.Cui.Runtime;
 using HavenOS.Files.NativeHost;
 
@@ -17,6 +19,681 @@ public sealed partial class FilesNativeBrowserSurface
     private bool _gridView;
     private bool _detailsVisible = true;
     private bool _nameEditorVisible;
+    private string _organisationTab = "Contents";
+    private FilesNativeBrowserPage? _organisationTabPage;
+
+    private readonly CuiContainerControl _organisationHost = new("Vertical Stack");
+    private string? _organisationViewSignature;
+
+    // Spec s6.B.a.iii.1: an organisation folder carries its specialised view on a
+    // labelled tab beside Contents. Pipeline defaults to its specialised tab;
+    // other types default to Contents. Selecting a non-Pipeline specialised tab
+    // must never hide Contents behind a blank void (s6.B.a.iii.5): every type
+    // renders its persisted sections with their items grouped under them.
+    private bool OrganisationSpecialisedSelected => _page?.Organisation is not null &&
+        (ReferenceEquals(_organisationTabPage, _page)
+            ? _organisationTab == "Specialised"
+            : _page.Organisation.Type == FilesOrganisation.PipelineType);
+    private bool ContentsVisible => _page?.Organisation is null || !OrganisationSpecialisedSelected;
+    private bool OrganisationSpecialisedVisible => _page?.Organisation is not null && OrganisationSpecialisedSelected;
+
+    // The section after the item's current section, or null when already in the
+    // last section. ItemSections (the issued page placement) wins over the
+    // organisation's first-section fallback, mirroring the specialised view.
+    private string? NextOrganisationSectionName(FilesOrganisation organisation, HostedItemMetadata item)
+    {
+        var sections = organisation.Sections.OrderBy(section => section.Order).ToArray();
+        if (sections.Length < 2) return null;
+        var current = _page?.ItemSections is not null
+            && _page.ItemSections.TryGetValue(item.Id.Value.ToString("D"), out var placed)
+            ? placed : organisation.SectionNameForItem(item.Id.Value.ToString("D"));
+        var index = Array.FindIndex(sections, section => section.Name == current);
+        return index >= 0 && index + 1 < sections.Length ? sections[index + 1].Name : null;
+    }
+
+    // Next unused "Stage N" name for the reviewed Add-stage mutation. The exact
+    // name is shown in the Home review before anything is committed.
+    private static string NextOrganisationStageName(FilesOrganisation organisation)
+    {
+        var next = organisation.Sections.Count + 1;
+        while (organisation.Sections.Any(section =>
+            section.Name.Equals($"Stage {next}", StringComparison.OrdinalIgnoreCase)))
+            next++;
+        return $"Stage {next}";
+    }
+
+    // Next unused "Row N" name for a Matrix row added through the same
+    // reviewed AddOrganisationSection mutation as Pipeline stages.
+    private static string NextMatrixRowName(FilesOrganisation organisation)
+    {
+        var next = organisation.Sections.Count + 1;
+        while (organisation.Sections.Any(section =>
+            section.Name.Equals($"Row {next}", StringComparison.OrdinalIgnoreCase)))
+            next++;
+        return $"Row {next}";
+    }
+
+    // Stash reader position (Spec s6.B.a.iv.9): the current selection when it
+    // is in this page's sequence, otherwise the organisation's saved position
+    // setting clamped into range (default 0). Selection is personal session
+    // state; the shared organisation record is never rewritten by reading.
+    private int StashReaderIndex()
+    {
+        if (_page is null || _page.Items.Count == 0) return 0;
+        if (_items.SelectedItem is HostedItemMetadata selected)
+        {
+            for (var i = 0; i < _page.Items.Count; i++)
+                if (ReferenceEquals(_page.Items[i], selected)) return i;
+        }
+        var saved = _page.Organisation?.Setting("position");
+        var position = int.TryParse(saved, out var parsed) ? parsed : 0;
+        return Math.Clamp(position, 0, _page.Items.Count - 1);
+    }
+
+    private bool CanMoveStashReader(bool previous)
+    {
+        if (!OrganisationSpecialisedVisible || _page?.Organisation?.Type != FilesOrganisation.StashType
+            || _page.Items.Count == 0) return false;
+        var index = StashReaderIndex();
+        return previous ? index > 0 : index < _page.Items.Count - 1;
+    }
+
+    // Stash reorder availability (Spec s6.B.a.iv.9): the selected entry can
+    // move one place while it is not already at that end of the sequence.
+    private bool CanReorderStash(bool up)
+    {
+        if (_page?.Organisation?.Type != FilesOrganisation.StashType || _page.Items.Count < 2) return false;
+        var selected = SelectedPresentationItem;
+        if (selected is null) return false;
+        for (var i = 0; i < _page.Items.Count; i++)
+        {
+            if (!ReferenceEquals(_page.Items[i], selected)) continue;
+            return up ? i > 0 : i < _page.Items.Count - 1;
+        }
+        return false;
+    }
+
+    private void MoveStashReader(int delta)
+    {
+        if (_page is null) return;
+        var target = StashReaderIndex() + delta;
+        if (target < 0 || target >= _page.Items.Count) return;
+        _items.SelectedItem = _page.Items[target];
+    }
+
+    // Sheet zoom steps (Spec s6.B.a.v.1 readable zoom controls): presentation
+    // only — appearance block width for this session, never saved geometry.
+    private static readonly (double Width, int Percent)[] SheetZoomSteps =
+        [(160, 80), (200, 100), (260, 130), (340, 170)];
+    private int _sheetZoomIndex = 1;
+
+    // Project section collapse (Spec s6.B.a.iv.2) is personal view state for
+    // this session (s6.B.a.iii.4: expanded groups belong to the individual
+    // user); it never rewrites the shared organisation record.
+    private readonly HashSet<string> _collapsedProjectSections = new(StringComparer.Ordinal);
+
+    private bool CanZoomSheet(bool inward) =>
+        OrganisationSpecialisedVisible && _page?.Organisation?.Type == FilesOrganisation.SheetType
+        && (inward ? _sheetZoomIndex < SheetZoomSteps.Length - 1 : _sheetZoomIndex > 0);
+
+    // The specialised view is built into the bound host control: a nested
+    // Repeat inside the (initially hidden) specialised container is not
+    // realised by the loader, whereas authored sections render reliably here.
+    // Rebuilt only when the page organisation/items signature changes.
+    private void RefreshOrganisationView()
+    {
+        if (!OrganisationSpecialisedVisible) return;
+        var organisation = _page!.Organisation!;
+        var signature = organisation.Id + "|" + organisation.Type + "|" + organisation.Settings + "|" +
+            string.Join(",", organisation.Sections.OrderBy(section => section.Order).Select(section => section.Name)) + "|" +
+            _page!.StoreRevision + "|" + string.Join(",",
+            _page.Items.Select(item => item.Id.Value.ToString("D") + ":" +
+                (_page.ItemSections?.TryGetValue(item.Id.Value.ToString("D"), out var placed) == true
+                    ? placed : organisation.SectionNameForItem(item.Id.Value.ToString("D"))) + ":" +
+                item.CreatedAt.Ticks + ":" + item.ModifiedAt.Ticks)) +
+            // The Stash reader heading follows the current selection, so its
+            // position must invalidate the cached view for Stash only.
+            (organisation.Type == FilesOrganisation.StashType
+                ? "|selected=" + (_items.SelectedItem is HostedItemMetadata selectedStash
+                    ? selectedStash.Id.Value.ToString("D") : "")
+                : organisation.Type == FilesOrganisation.SheetType
+                ? "|sheetzoom=" + _sheetZoomIndex + "|selected=" + (_items.SelectedItem is HostedItemMetadata selectedSheet
+                    ? selectedSheet.Id.Value.ToString("D") : "")
+                : organisation.Type == FilesOrganisation.ProjectType
+                ? "|collapsed=" + string.Join(",", _collapsedProjectSections.OrderBy(id => id, StringComparer.Ordinal))
+                : "");
+        if (_organisationViewSignature == signature) return;
+        _organisationViewSignature = signature;
+        foreach (var child in _organisationHost.AuthoredChildren.ToArray()) _organisationHost.RemoveChild(child);
+        var page = _page;
+        // Type-specific saved settings are part of the specialised geometry
+        // (s6.B.a.iv.4/.5/.8/.11, s6.B.a.v.3); surface the applicable one muted.
+        var summary = organisation.Type switch
+        {
+            // Spec s6.B.a.iv.4: saved source locations shown above the results.
+            // Results are this folder's membership, so an organisation with no
+            // saved sources lists this folder by its actual title.
+            FilesOrganisation.SmartType => $"Source: {(organisation.Setting("sources") is { Length: > 0 } sources ? sources : _page!.FolderTitle)}",
+            // Spec s6.B.a.iv.5: timezone semantics stay visible beside the date source.
+            FilesOrganisation.TimelineType when organisation.Setting("dateSource") is { Length: > 0 } dateSource => $"Date source: {dateSource} · Local time ({DateTimeOffset.Now.ToString("zzz", System.Globalization.CultureInfo.InvariantCulture)})",
+            FilesOrganisation.CatalogueType when organisation.Setting("fields") is { Length: > 0 } fields => $"Fields: {fields}",
+            FilesOrganisation.MatrixType when organisation.Setting("columns") is { Length: > 0 } columns => $"Columns: {columns}",
+            FilesOrganisation.SheetType when organisation.Setting("openingPolicy") is { Length: > 0 } openingPolicy => $"Opening policy: {openingPolicy}",
+            _ => null
+        };
+        if (summary is not null)
+        {
+            var summaryText = new TextBlock { Text = summary, Name = "files-organisation-summary" };
+            if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
+                summaryText.Foreground = brush;
+            _organisationHost.AddChild(summaryText);
+        }
+        // Spec s6.B.a.iv.3: Tree presents its groups and connections in a
+        // visual hierarchy with an ordinary Contents alternative. Each group
+        // heading carries its displayed count, and each child is drawn under a
+        // connector from its group. Nested organisations retain their types
+        // (labelled from the issued page), while ordinary folders show their
+        // kind. Connection authoring (add/move/connect with cycle rejection)
+        // has no metadata model yet and remains later work.
+        if (organisation.Type == FilesOrganisation.TreeType)
+        {
+            foreach (var section in organisation.Sections.OrderBy(section => section.Order))
+            {
+                var items = page.Items.Where(item =>
+                    (page.ItemSections is not null &&
+                        page.ItemSections.TryGetValue(item.Id.Value.ToString("D"), out var placed)
+                        ? placed : organisation.SectionNameForItem(item.Id.Value.ToString("D"))) == section.Name).ToArray();
+                _organisationHost.AddChild(new TextBlock
+                {
+                    Text = $"{section.Name} · {items.Length}",
+                    FontWeight = FontWeight.SemiBold
+                });
+                if (items.Length == 0)
+                {
+                    var empty = new TextBlock { Text = "No items yet" };
+                    if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
+                        empty.Foreground = brush;
+                    _organisationHost.AddChild(empty);
+                    continue;
+                }
+                foreach (var item in items)
+                {
+                    var row = new CuiContainerControl("Horizontal Stack");
+                    row.SetCellGap(8);
+                    _organisationHost.AddChild(row);
+                    var connector = new TextBlock { Text = "└─" };
+                    if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
+                        connector.Foreground = brush;
+                    row.AddChild(connector);
+                    AddOrganisationItemButton(row, item, page);
+                    var label = new TextBlock
+                    {
+                        Text = page.ItemOrganisationTypes is not null
+                            && page.ItemOrganisationTypes.TryGetValue(item.Id.Value.ToString("D"), out var orgType)
+                            ? $"Organisation: {orgType}"
+                            : $"Type: {KindLabel(item)}"
+                    };
+                    if (this.TryFindResource("CuiTextSoftBrush", out var labelMuted) && labelMuted is Avalonia.Media.IBrush labelBrush)
+                        label.Foreground = labelBrush;
+                    row.AddChild(label);
+                }
+            }
+            return;
+        }
+        // Spec s6.B.a.iv.2: Project groups appearances into named sections
+        // (with an Unsectioned area) whose headings carry collapse actions
+        // and actual item counts. Collapsing hides a section's appearances
+        // in this view only; Contents membership is unchanged.
+        if (organisation.Type == FilesOrganisation.ProjectType)
+        {
+            foreach (var section in organisation.Sections.OrderBy(section => section.Order))
+            {
+                var items = page.Items.Where(item =>
+                    (page.ItemSections is not null &&
+                        page.ItemSections.TryGetValue(item.Id.Value.ToString("D"), out var placed)
+                        ? placed : organisation.SectionNameForItem(item.Id.Value.ToString("D"))) == section.Name).ToArray();
+                var capturedSection = section;
+                var collapsed = _collapsedProjectSections.Contains(section.Id);
+                var heading = new Button
+                {
+                    Name = "files-project-section",
+                    Content = collapsed ? $"{section.Name} · {items.Length} · collapsed" : $"{section.Name} · {items.Length}",
+                    HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left
+                };
+                heading.Click += (_, _) =>
+                {
+                    if (!OriginalAlive() || !ReferenceEquals(_page, page)) return;
+                    if (!_collapsedProjectSections.Remove(capturedSection.Id))
+                        _collapsedProjectSections.Add(capturedSection.Id);
+                    Changed();
+                };
+                _organisationHost.AddChild(heading);
+                if (collapsed) continue;
+                if (items.Length == 0)
+                {
+                    var empty = new TextBlock { Text = "No items yet" };
+                    if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
+                        empty.Foreground = brush;
+                    _organisationHost.AddChild(empty);
+                    continue;
+                }
+                foreach (var item in items) AddOrganisationItemButton(_organisationHost, item, page);
+            }
+            return;
+        }
+        // Spec s6.B.a.v.1/.v.4: Sheet shows its appearances as blocks with an
+        // outline and a selection inspector, plus readable zoom controls.
+        // Appearances lay out in a wrapping row at the current zoom width;
+        // selecting a block (never opening it by itself, v.2) fills the
+        // inspector with its source name, original location, opening policy
+        // and type. Free geometry (position/size/layer) has no saved storage
+        // yet (v.5), so the inspector says so instead of inventing values.
+        if (organisation.Type == FilesOrganisation.SheetType)
+        {
+            var policy = FilesNativeBrowserService.SheetOpeningPolicyOf(organisation);
+            _organisationHost.AddChild(new TextBlock
+            {
+                Text = $"Appearances · {page.Items.Count}",
+                FontWeight = FontWeight.SemiBold
+            });
+            var zoomText = new TextBlock { Text = $"Zoom: {SheetZoomSteps[_sheetZoomIndex].Percent}%" };
+            if (this.TryFindResource("CuiTextSoftBrush", out var zoomMuted) && zoomMuted is Avalonia.Media.IBrush zoomBrush)
+                zoomText.Foreground = zoomBrush;
+            _organisationHost.AddChild(zoomText);
+            if (page.Items.Count == 0)
+            {
+                var empty = new TextBlock { Text = "No items yet" };
+                if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
+                    empty.Foreground = brush;
+                _organisationHost.AddChild(empty);
+                return;
+            }
+            var blocks = new CuiContainerControl("Wrap");
+            blocks.SetCellGap(12);
+            _organisationHost.AddChild(blocks);
+            foreach (var item in page.Items)
+            {
+                var block = new CuiContainerControl("Vertical Stack") { Width = SheetZoomSteps[_sheetZoomIndex].Width };
+                block.SetCellGap(4);
+                blocks.AddChild(block);
+                AddOrganisationItemButton(block, item, page);
+                var typeText = new TextBlock { Text = $"Type: {KindLabel(item)}" };
+                if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
+                    typeText.Foreground = brush;
+                block.AddChild(typeText);
+            }
+            _organisationHost.AddChild(new TextBlock { Text = "Inspector", FontWeight = FontWeight.SemiBold });
+            var selected = _items.SelectedItem as HostedItemMetadata;
+            if (selected is null || !page.Items.Any(item => ReferenceEquals(item, selected)))
+            {
+                var hint = new TextBlock { Text = "Select an appearance to inspect it." };
+                if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
+                    hint.Foreground = brush;
+                _organisationHost.AddChild(hint);
+                return;
+            }
+            foreach (var line in new[]
+            {
+                $"Source: {selected.Name}",
+                $"Original location: {page.FolderTitle}",
+                $"Opening policy: {policy}",
+                $"Type: {KindLabel(selected)}",
+                "Geometry: not placed yet"
+            })
+            {
+                var inspectorText = new TextBlock { Text = line };
+                if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
+                    inspectorText.Foreground = brush;
+                _organisationHost.AddChild(inspectorText);
+            }
+            return;
+        }
+        // Spec s6.B.a.iv.11: Matrix displays stable row and column axes with
+        // appearances in their cells, counting the actual displayed items.
+        // Rows are the organisation sections (entries place items in rows);
+        // columns come from the saved columns setting (summary above). Entry
+        // metadata carries no column assignment, so with exactly one column
+        // every appearance in a row is in that sole cell, and with several
+        // columns the appearance is honestly shown as not assigned rather
+        // than being placed by an invented rule.
+        if (organisation.Type == FilesOrganisation.MatrixType)
+        {
+            var columns = FilesNativeBrowserService.MatrixColumns(organisation);
+            var cellColumns = FilesNativeBrowserService.MatrixCellColumns(organisation);
+            var rowSections = organisation.Sections.OrderBy(section => section.Order).ToArray();
+            _organisationHost.AddChild(new TextBlock
+            {
+                Text = $"Rows: {string.Join(", ", rowSections.Select(section => section.Name))}",
+                FontWeight = FontWeight.SemiBold
+            });
+            foreach (var section in rowSections)
+            {
+                var items = page.Items.Where(item =>
+                    (page.ItemSections is not null &&
+                        page.ItemSections.TryGetValue(item.Id.Value.ToString("D"), out var placed)
+                        ? placed : organisation.SectionNameForItem(item.Id.Value.ToString("D"))) == section.Name).ToArray();
+                _organisationHost.AddChild(new TextBlock
+                {
+                    Text = $"{section.Name} · {items.Length}",
+                    FontWeight = FontWeight.SemiBold
+                });
+                if (items.Length == 0)
+                {
+                    var empty = new TextBlock { Text = "No items yet" };
+                    if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
+                        empty.Foreground = brush;
+                    _organisationHost.AddChild(empty);
+                    continue;
+                }
+                foreach (var item in items)
+                {
+                    AddOrganisationItemButton(_organisationHost, item, page);
+                    var columnText = new TextBlock
+                    {
+                        // With several columns the cell assignment saved for
+                        // this item wins; without one it stays not assigned.
+                        Text = columns.Length == 1 ? $"Column: {columns[0]}"
+                            : cellColumns.TryGetValue(item.Id.Value.ToString("D"), out var assignedColumn)
+                                ? $"Column: {assignedColumn}"
+                                : "Column: not assigned"
+                    };
+                    if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
+                        columnText.Foreground = brush;
+                    _organisationHost.AddChild(columnText);
+                }
+            }
+            return;
+        }
+        // Spec s6.B.a.iv.9: Stash keeps an ordered sequence of separate sources
+        // with a reader and item navigator. The sequence is the issued page
+        // order (entry order from the organisation, then name). The reader
+        // entry is the current selection, falling back to the saved position
+        // setting when nothing is selected; Previous/Next move that same
+        // retained selection, so reordering or selecting by button keeps the
+        // open entry identity instead of resetting to the first item.
+        if (organisation.Type == FilesOrganisation.StashType)
+        {
+            var sequence = page.Items.ToArray();
+            if (sequence.Length == 0)
+            {
+                var empty = new TextBlock { Text = "No items yet" };
+                if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
+                    empty.Foreground = brush;
+                _organisationHost.AddChild(empty);
+                return;
+            }
+            var currentIndex = StashReaderIndex();
+            var current = sequence[currentIndex];
+            _organisationHost.AddChild(new TextBlock
+            {
+                Text = $"Reader · {currentIndex + 1} of {sequence.Length}: {current.Name}",
+                FontWeight = FontWeight.SemiBold
+            });
+            var readerDetail = new TextBlock
+            {
+                Text = $"Type: {KindLabel(current)} · Modified: {current.ModifiedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm zzz", System.Globalization.CultureInfo.InvariantCulture)}"
+            };
+            if (this.TryFindResource("CuiTextSoftBrush", out var detailMuted) && detailMuted is Avalonia.Media.IBrush detailBrush)
+                readerDetail.Foreground = detailBrush;
+            _organisationHost.AddChild(readerDetail);
+            _organisationHost.AddChild(new TextBlock { Text = $"Sequence · {sequence.Length}", FontWeight = FontWeight.SemiBold });
+            foreach (var item in sequence) AddOrganisationItemButton(_organisationHost, item, page);
+            return;
+        }
+        // Spec s6.B.a.iv.8:
+        // Catalogue presents entries as a configurable list of typed fields.
+        // The configured fields (summary above) are rendered per entry from the
+        // retained item metadata; the entry button already carries the Name
+        // field, so the remaining fields form one muted line per entry. A
+        // configured field with no metadata source is shown as not available
+        // rather than given an invented value.
+        if (organisation.Type == FilesOrganisation.CatalogueType)
+        {
+            var fieldDefinitions = FilesNativeBrowserService.CatalogueFieldDefinitions(organisation);
+            _organisationHost.AddChild(new TextBlock { Text = $"Entries · {page.Items.Count}", FontWeight = FontWeight.SemiBold });
+            if (page.Items.Count == 0)
+            {
+                var empty = new TextBlock { Text = "No items yet" };
+                if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
+                    empty.Foreground = brush;
+                _organisationHost.AddChild(empty);
+                return;
+            }
+            foreach (var item in page.Items)
+            {
+                AddOrganisationItemButton(_organisationHost, item, page);
+                var segments = new List<string>();
+                foreach (var field in fieldDefinitions)
+                {
+                    // The label is the field's display name; the value comes
+                    // from its mapped source property. The default Name field
+                    // is carried by the entry button itself and not repeated.
+                    string? value = field.Source.ToLowerInvariant() switch
+                    {
+                        "name" => field.Display.Equals("Name", StringComparison.OrdinalIgnoreCase) ? null : item.Name,
+                        "type" => KindLabel(item),
+                        "modified" => item.ModifiedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm zzz", System.Globalization.CultureInfo.InvariantCulture),
+                        "created" => item.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm zzz", System.Globalization.CultureInfo.InvariantCulture),
+                        "size" => item.SizeBytes is { } size
+                            ? $"{size.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} bytes"
+                            : "Not reported",
+                        "availability" => AvailabilityLabel(item.Availability),
+                        _ => "Not available"
+                    };
+                    if (value is not null) segments.Add($"{field.Display}: {value}");
+                }
+                if (segments.Count == 0) continue;
+                var line = new TextBlock { Text = string.Join(" · ", segments) };
+                if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
+                    line.Foreground = brush;
+                _organisationHost.AddChild(line);
+            }
+            return;
+        }
+        // Spec s6.B.a.iv.4: Smart shows its saved source locations (summary
+        // above) and All/Any query rules above the results, and every result
+        // explains why it matches. Rules are name terms evaluated against the
+        // retained page items: All requires every term, Any requires one. A
+        // pinned non-match stays listed and is labelled as pinned; an unpinned
+        // non-match is labelled as not matching rather than hidden.
+        if (organisation.Type == FilesOrganisation.SmartType)
+        {
+            var mode = FilesNativeBrowserService.SmartModeOf(organisation);
+            var terms = FilesNativeBrowserService.SmartRuleTerms(organisation);
+            var pins = FilesNativeBrowserService.SmartPinIds(organisation);
+            _organisationHost.AddChild(new TextBlock { Text = $"Mode: {mode}", FontWeight = FontWeight.SemiBold });
+            var rulesText = new TextBlock
+            {
+                Text = terms.Length == 0 ? "No rules yet" : $"Rules ({mode}): {string.Join(", ", terms)}"
+            };
+            if (this.TryFindResource("CuiTextSoftBrush", out var rulesMuted) && rulesMuted is Avalonia.Media.IBrush rulesBrush)
+                rulesText.Foreground = rulesBrush;
+            _organisationHost.AddChild(rulesText);
+            _organisationHost.AddChild(new TextBlock { Text = $"Results · {page.Items.Count}", FontWeight = FontWeight.SemiBold });
+            if (page.Items.Count == 0)
+            {
+                var empty = new TextBlock { Text = "No items yet" };
+                if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
+                    empty.Foreground = brush;
+                _organisationHost.AddChild(empty);
+                return;
+            }
+            foreach (var item in page.Items)
+            {
+                AddOrganisationItemButton(_organisationHost, item, page);
+                var matched = terms.Where(term =>
+                    item.Name.Contains(term, StringComparison.OrdinalIgnoreCase)).ToArray();
+                var matches = terms.Length == 0
+                    || (mode == "Any" ? matched.Length > 0 : matched.Length == terms.Length);
+                var pinned = pins.Contains(item.Id.Value.ToString("D"));
+                string reason;
+                if (!matches) reason = pinned ? "Pinned · does not match the rules" : "Does not match the rules";
+                else if (terms.Length == 0) reason = pinned ? "Pinned · Matches · no rules" : "Matches · no rules";
+                else
+                {
+                    var cited = mode == "Any" ? matched : terms;
+                    reason = "Matches: " + string.Join(mode == "Any" ? " or " : " and ",
+                        cited.Select(term => $"name contains '{term}'"));
+                    if (pinned) reason = $"Pinned · {reason}";
+                }
+                var reasonText = new TextBlock { Text = reason };
+                if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
+                    reasonText.Foreground = brush;
+                _organisationHost.AddChild(reasonText);
+            }
+            return;
+        }
+        // Spec s6.B.a.iv.5: Timeline arranges appearances by the selected date
+        // source instead of by section. Created/Modified read the item's own
+        // timestamps; Assigned reads the local placement dates saved on the
+        // organisation (all-day local dates, shown as such); Deadline has no
+        // item metadata yet, so for that source every appearance is undated
+        // and stays reachable in the Undated tray rather than acquiring an
+        // invented date. Dates are grouped by local day and each appearance
+        // shows its full local time with its UTC offset, keeping timezone
+        // semantics visible.
+        if (organisation.Type == FilesOrganisation.TimelineType)
+        {
+            var dateSource = FilesNativeBrowserService.TimelineDateSourceOf(organisation);
+            var assignedDates = FilesNativeBrowserService.TimelineAssignedDates(organisation);
+            DateTimeOffset AssignedOffset(DateOnly date)
+            {
+                var local = date.ToDateTime(TimeOnly.MinValue);
+                return new DateTimeOffset(DateTime.SpecifyKind(local, DateTimeKind.Unspecified),
+                    TimeZoneInfo.Local.GetUtcOffset(local));
+            }
+            DateTimeOffset? DateFor(HostedItemMetadata item) => dateSource switch
+            {
+                "Modified" => item.ModifiedAt == default ? null : item.ModifiedAt,
+                "Created" => item.CreatedAt == default ? null : item.CreatedAt,
+                "Assigned" => assignedDates.TryGetValue(item.Id.Value.ToString("D"), out var assignedDate)
+                    ? AssignedOffset(assignedDate) : null,
+                _ => null
+            };
+            var dated = page.Items
+                .Select(item => (Item: item, Date: DateFor(item)))
+                .Where(entry => entry.Date is not null)
+                .OrderBy(entry => entry.Date!.Value)
+                .ThenBy(entry => entry.Item.Name, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            var undated = page.Items.Where(item => DateFor(item) is null)
+                .OrderBy(item => item.Name, StringComparer.OrdinalIgnoreCase).ToArray();
+            if (dated.Length == 0 && undated.Length == 0)
+            {
+                var empty = new TextBlock { Text = "No items yet" };
+                if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
+                    empty.Foreground = brush;
+                _organisationHost.AddChild(empty);
+                return;
+            }
+            foreach (var group in dated.GroupBy(entry => entry.Date!.Value.ToLocalTime().Date))
+            {
+                _organisationHost.AddChild(new TextBlock
+                {
+                    Text = $"{group.Key.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)} · {group.Count()}",
+                    FontWeight = FontWeight.SemiBold
+                });
+                foreach (var entry in group)
+                {
+                    AddOrganisationItemButton(_organisationHost, entry.Item, page);
+                    var dateText = new TextBlock
+                    {
+                        // Assigned dates are all-day local placements, so their
+                        // semantics stay visible instead of a midnight time.
+                        Text = dateSource == "Assigned"
+                            ? entry.Date!.Value.ToLocalTime()
+                                .ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) + " · all-day local"
+                            : entry.Date!.Value.ToLocalTime()
+                                .ToString("yyyy-MM-dd HH:mm zzz", System.Globalization.CultureInfo.InvariantCulture)
+                    };
+                    if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
+                        dateText.Foreground = brush;
+                    _organisationHost.AddChild(dateText);
+                }
+            }
+            if (undated.Length > 0)
+            {
+                _organisationHost.AddChild(new TextBlock
+                {
+                    Text = $"Undated · {undated.Length}",
+                    FontWeight = FontWeight.SemiBold
+                });
+                foreach (var item in undated)
+                {
+                    AddOrganisationItemButton(_organisationHost, item, page);
+                    var dateText = new TextBlock { Text = $"No {dateSource.ToLowerInvariant()} date" };
+                    if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
+                        dateText.Foreground = brush;
+                    _organisationHost.AddChild(dateText);
+                }
+            }
+            return;
+        }
+        // Spec s6.B.a.iv.6: Pipeline stages display as columns (one per stage,
+        // wrapping when the viewport cannot fit them side by side). Other types
+        // keep the vertical section list.
+        var isPipeline = organisation.Type == FilesOrganisation.PipelineType;
+        CuiContainerControl? pipelineColumns = null;
+        if (isPipeline)
+        {
+            pipelineColumns = new CuiContainerControl("Wrap");
+            pipelineColumns.SetCellGap(16);
+            _organisationHost.AddChild(pipelineColumns);
+        }
+        foreach (var section in organisation.Sections.OrderBy(section => section.Order))
+        {
+            CuiContainerControl target;
+            if (isPipeline)
+            {
+                target = new CuiContainerControl("Vertical Stack") { Width = 220 };
+                target.SetCellGap(4);
+                pipelineColumns!.AddChild(target);
+            }
+            else target = _organisationHost;
+            var items = page.Items.Where(item =>
+                (page.ItemSections is not null &&
+                    page.ItemSections.TryGetValue(item.Id.Value.ToString("D"), out var placed)
+                    ? placed : organisation.SectionNameForItem(item.Id.Value.ToString("D"))) == section.Name).ToArray();
+            // Spec s6.B.a.iv.6: Pipeline stages display with item counts. The
+            // count is the actual grouped item count on this page, never a
+            // separately maintained tally that could drift from membership.
+            var heading = isPipeline
+                ? $"{section.Name} · {items.Length}"
+                : section.Name;
+            target.AddChild(new TextBlock { Text = heading, FontWeight = FontWeight.SemiBold });
+            if (items.Length == 0)
+            {
+                var empty = new TextBlock { Text = "No items yet" };
+                if (this.TryFindResource("CuiTextSoftBrush", out var muted) && muted is Avalonia.Media.IBrush brush)
+                    empty.Foreground = brush;
+                target.AddChild(empty);
+                continue;
+            }
+            foreach (var item in items) AddOrganisationItemButton(target, item, page);
+        }
+    }
+    // One selectable appearance button for the specialised view. Selecting it
+    // only changes the retained Files selection on the same issued page; it
+    // never opens or mutates the item.
+    private void AddOrganisationItemButton(CuiContainerControl target, HostedItemMetadata item, FilesNativeBrowserPage page)
+    {
+        var captured = item;
+        var button = new Button
+        {
+            Name = "files-organisation-item",
+            Content = item.Name,
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left
+        };
+        button.Click += (_, _) =>
+        {
+            if (!OriginalAlive() || !ReferenceEquals(_page, page) ||
+                !page.Items.Any(candidate => ReferenceEquals(candidate, captured))) return;
+            _items.SelectedItem = captured;
+            Changed();
+        };
+        target.AddChild(button);
+    }
+
     private (bool Grid, bool Wide, bool Stacked)? _publishedRowLayout;
     private readonly Dictionary<ListBoxItem, FileItemPaint> _fileItemPaint = [];
 
@@ -120,6 +797,7 @@ public sealed partial class FilesNativeBrowserSurface
     private void UpdateFilesPresentation()
     {
         if (!OriginalAlive()) return;
+        RefreshOrganisationView();
         if (_items.ItemsPanelRoot is WrapPanel panel)
         {
             var width = ItemViewportWidth;
@@ -176,7 +854,11 @@ public sealed partial class FilesNativeBrowserSurface
 
     private static bool IsPresentationCommand(string command) => command is
         "9to1.Files.View.List" or "9to1.Files.View.Grid" or "9to1.Files.Details.Toggle" or
-        "9to1.Files.Name.Show" or "9to1.Files.Name.Cancel" or "9to1.Files.Name.Rename";
+        "9to1.Files.Name.Show" or "9to1.Files.Name.Cancel" or "9to1.Files.Name.Rename" or
+        "9to1.Files.ItemActions" or "9to1.Files.Locations" or
+        "9to1.Files.OrganisationTab.Specialised" or "9to1.Files.OrganisationTab.Contents" or
+        "9to1.Files.StashPrevious" or "9to1.Files.StashNext" or
+        "9to1.Files.SheetZoomIn" or "9to1.Files.SheetZoomOut";
 
     private bool PresentationActionAvailable(string command) => Available && (command switch
     {
@@ -187,6 +869,13 @@ public sealed partial class FilesNativeBrowserSurface
         "9to1.Files.Name.Rename" => InDrive
             ? _pendingMutation is null && _page is { IsTrash: false } && HasCurrentSelection
             : CanBeginLocalRename(),
+        "9to1.Files.ItemActions" or "9to1.Files.Locations" => _page is not null,
+        "9to1.Files.OrganisationTab.Specialised" or "9to1.Files.OrganisationTab.Contents" =>
+            _page?.Organisation is not null && _pendingMutation is null,
+        "9to1.Files.StashPrevious" => CanMoveStashReader(previous: true),
+        "9to1.Files.StashNext" => CanMoveStashReader(previous: false),
+        "9to1.Files.SheetZoomIn" => CanZoomSheet(inward: true),
+        "9to1.Files.SheetZoomOut" => CanZoomSheet(inward: false),
         _ => false
     });
 
@@ -216,11 +905,40 @@ public sealed partial class FilesNativeBrowserSurface
             case "9to1.Files.Name.Cancel":
                 _localRenameDraft = null; _editName.Text = ""; _nameEditorVisible = false;
                 _status = "Name draft discarded. No file was changed."; break;
+            case "9to1.Files.ItemActions":
+                OpenOwnedMenu("files-item-actions"); break;
+            case "9to1.Files.Locations":
+                OpenOwnedMenu("files-compact-locations"); break;
+            case "9to1.Files.OrganisationTab.Specialised":
+                _organisationTab = "Specialised"; _organisationTabPage = _page; break;
+            case "9to1.Files.OrganisationTab.Contents":
+                _organisationTab = "Contents"; _organisationTabPage = _page; break;
+            // Spec s6.B.a.iv.9: the item navigator moves the retained selection
+            // along the Stash sequence; the reader heading follows it.
+            case "9to1.Files.StashPrevious": MoveStashReader(-1); break;
+            case "9to1.Files.StashNext": MoveStashReader(1); break;
+            // Spec s6.B.a.v.1: readable zoom controls change only the Sheet
+            // appearance block width for this session.
+            case "9to1.Files.SheetZoomIn": _sheetZoomIndex++; break;
+            case "9to1.Files.SheetZoomOut": _sheetZoomIndex--; break;
+
         }
         Changed();
         RequireOriginalAlive(token);
         if (command == "9to1.Files.Name.Show" || command == "9to1.Files.Name.Rename" && InDrive) _editName.Focus();
         return Task.CompletedTask;
+    }
+
+    // Owned ContextMenus open on context request (right-click) by default; these
+    // command-bar buttons are left-click actions, so open the exact owned menu
+    // programmatically (same pattern as Home Apps filters).
+    private void OpenOwnedMenu(string buttonName)
+    {
+        var button = this.GetVisualDescendants().OfType<Button>().FirstOrDefault(item => item.Name == buttonName);
+        if (button?.ContextMenu is not { } menu || !button.IsEffectivelyVisible || !button.IsEffectivelyEnabled) return;
+        menu.Placement = PlacementMode.Bottom;
+        button.Focus(NavigationMethod.Tab);
+        menu.Open(button);
     }
 
     private bool TryGetPresentationValue(string path, out object? value)
@@ -265,6 +983,46 @@ public sealed partial class FilesNativeBrowserSurface
             "DetailsShown" => DetailsShown,
             "ListView" => !_gridView,
             "GridView" => _gridView,
+            "ShowOrganisationTabs" => _page?.Organisation is not null,
+            "OrganisationTabLabel" => _page?.Organisation?.Type ?? "",
+            "OrganisationSpecialisedSelected" => OrganisationSpecialisedSelected,
+            "OrganisationContentsSelected" => _page?.Organisation is not null && !OrganisationSpecialisedSelected,
+            "CanSwitchOrganisationTab" => PresentationActionAvailable("9to1.Files.OrganisationTab.Contents"),
+            "ContentsVisible" => ContentsVisible,
+            "ListHeaderVisible" => ContentsVisible && !_gridView,
+            "OrganisationSpecialisedVisible" => OrganisationSpecialisedVisible,
+            "ShowAddStage" => OrganisationSpecialisedVisible && _page?.Organisation?.Type == FilesOrganisation.PipelineType,
+            "ShowAddRow" => OrganisationSpecialisedVisible && _page?.Organisation?.Type == FilesOrganisation.MatrixType,
+            "ShowRenameSection" => OrganisationSpecialisedVisible
+                && (_page?.Organisation?.Type == FilesOrganisation.ProjectType
+                    || _page?.Organisation?.Type == FilesOrganisation.MatrixType),
+            "CanRenameOrganisationSection" => IsActionAvailable("9to1.Files.RenameOrganisationSection") == true,
+            "CanAddMatrixColumn" => IsActionAvailable("9to1.Files.AddMatrixColumn") == true,
+            "CanAssignMatrixColumn" => IsActionAvailable("9to1.Files.AssignMatrixColumn") == true,
+            "CanAddOrganisationStage" => IsActionAvailable("9to1.Files.AddOrganisationSection") == true,
+            "ShowMoveStage" => OrganisationSpecialisedVisible && _page?.Organisation?.Type == FilesOrganisation.PipelineType,
+            "CanMoveOrganisationItem" => IsActionAvailable("9to1.Files.MoveOrganisationItem") == true,
+            "ShowSmartControls" => OrganisationSpecialisedVisible && _page?.Organisation?.Type == FilesOrganisation.SmartType,
+            "CanAddSmartRule" => IsActionAvailable("9to1.Files.AddSmartRule") == true,
+            "CanRemoveSmartRule" => IsActionAvailable("9to1.Files.RemoveSmartRule") == true,
+            "CanSetSmartMode" => IsActionAvailable("9to1.Files.SetSmartMode") == true,
+            "ShowCatalogueControls" => OrganisationSpecialisedVisible && _page?.Organisation?.Type == FilesOrganisation.CatalogueType,
+            "CanAddCatalogueField" => IsActionAvailable("9to1.Files.AddCatalogueField") == true,
+            "ShowTimelineControls" => OrganisationSpecialisedVisible && _page?.Organisation?.Type == FilesOrganisation.TimelineType,
+            "CanSetTimelineDateSource" => IsActionAvailable("9to1.Files.SetTimelineDateSource") == true,
+            "CanSetTimelineAssignedDate" => IsActionAvailable("9to1.Files.SetTimelineAssignedDate") == true,
+            "CanPinSmartItem" => IsActionAvailable("9to1.Files.PinSmartItem") == true,
+            "CanUnpinSmartItem" => IsActionAvailable("9to1.Files.UnpinSmartItem") == true,
+            "ShowStashNavigator" => OrganisationSpecialisedVisible && _page?.Organisation?.Type == FilesOrganisation.StashType,
+            "CanStashPrevious" => PresentationActionAvailable("9to1.Files.StashPrevious"),
+            "CanStashNext" => PresentationActionAvailable("9to1.Files.StashNext"),
+            "CanMoveStashEntryUp" => IsActionAvailable("9to1.Files.ReorderStashItemUp") == true,
+            "CanMoveStashEntryDown" => IsActionAvailable("9to1.Files.ReorderStashItemDown") == true,
+            "ShowSheetControls" => OrganisationSpecialisedVisible && _page?.Organisation?.Type == FilesOrganisation.SheetType,
+            "CanSheetZoomIn" => PresentationActionAvailable("9to1.Files.SheetZoomIn"),
+            "CanSheetZoomOut" => PresentationActionAvailable("9to1.Files.SheetZoomOut"),
+            "CanSetSheetOpeningPolicy" => IsActionAvailable("9to1.Files.SetSheetOpeningPolicy") == true,
+
             "CanChangeView" => Available && _page is not null,
             "CanToggleDetails" => PresentationActionAvailable("9to1.Files.Details.Toggle"),
             "DetailsToggleLabel" => DetailsShown ? "Hide details" : "Details",
@@ -272,7 +1030,7 @@ public sealed partial class FilesNativeBrowserSurface
             "AvailabilityHeadingVisible" => !StackedItemAvailability,
             "ItemColumns" => ListItemColumns,
             "ItemCountLabel" => _page is { } page ? $"{page.Items.Count} items" + (HasCurrentSelection ? " · 1 selected" : "") : "",
-            "EmptyFolder" => !_busy && _page is { Items.Count: 0 },
+            "EmptyFolder" => ContentsVisible && !_busy && _page is { Items.Count: 0 },
             "EmptyTitle" => _page?.IsTrash == true ? "Trash is empty"
                 : _page?.PageKind == "Recent" ? "No recent items" : _page?.PageKind == "Favourites" ? "No favourites yet"
                 : _query.Length > 0 ? "No matching items" : "This folder is empty",
@@ -281,7 +1039,7 @@ public sealed partial class FilesNativeBrowserSurface
                 : _page?.PageKind == "Favourites" && _query.Length == 0 ? "Select an item and choose Add to favourites to pin it here."
                 : _query.Length > 0
                 ? "Try another name or clear the search to see this folder." : "Create a folder or open another location.",
-            "UnavailableFolder" => !_busy && _initialized && _page is null,
+            "UnavailableFolder" => ContentsVisible && !_busy && _initialized && _page is null,
             "NameEditorVisible" => _nameEditorVisible || _localRenameDraft is not null || !string.IsNullOrWhiteSpace(_editName.Text),
             "CanShowNameEditor" => PresentationActionAvailable("9to1.Files.Name.Show"),
             "CanCancelName" => PresentationActionAvailable("9to1.Files.Name.Cancel"),
@@ -322,6 +1080,7 @@ public sealed partial class FilesNativeBrowserSurface
             "DetailsColumn" or "DetailsRow" or "DetailsWidth" or "DetailsMaxHeight" or "DetailsPadding" or "DetailsGap" or
             "HasSelection" or "DetailsShown" or
             "ListView" or "GridView" or "CanChangeView" or "CanToggleDetails" or "DetailsToggleLabel" or "WideColumns" or "AvailabilityHeadingVisible" or
+            "ShowOrganisationTabs" or "OrganisationTabLabel" or "OrganisationSpecialisedSelected" or "OrganisationContentsSelected" or "CanSwitchOrganisationTab" or "ContentsVisible" or "ListHeaderVisible" or "OrganisationSpecialisedVisible" or "ShowAddStage" or "ShowAddRow" or "ShowRenameSection" or "CanRenameOrganisationSection" or "CanAddMatrixColumn" or "CanAssignMatrixColumn" or "CanAddOrganisationStage" or "ShowMoveStage" or "CanMoveOrganisationItem" or "ShowSmartControls" or "CanAddSmartRule" or "CanRemoveSmartRule" or "CanSetSmartMode" or "ShowCatalogueControls" or "CanAddCatalogueField" or "ShowTimelineControls" or "CanSetTimelineDateSource" or "CanSetTimelineAssignedDate" or "CanPinSmartItem" or "CanUnpinSmartItem" or "ShowStashNavigator" or "CanStashPrevious" or "CanStashNext" or "CanMoveStashEntryUp" or "CanMoveStashEntryDown" or "ShowSheetControls" or "CanSheetZoomIn" or "CanSheetZoomOut" or "CanSetSheetOpeningPolicy" or
             "ItemColumns" or "ItemCountLabel" or "EmptyFolder" or "EmptyTitle" or "EmptyMessage" or "UnavailableFolder" or
             "NameEditorVisible" or "CanShowNameEditor" or "CanCancelName" or "CanBeginRename" or "NameEditorHint" or "ReviewVisible" or
             "CreateAccessibleName" or "RenameAccessibleName" or "TrashAccessibleName" or "RestoreAccessibleName" or

@@ -396,8 +396,16 @@ internal sealed partial class UnifiedHomePage
     }
 
     private void FocusNewTabEditorControl(string id) => FocusAfterSelection(() =>
-        _newTabEditorRoot?.GetVisualDescendants().OfType<Button>()
-            .FirstOrDefault(control => control.Name == id)?.Focus(NavigationMethod.Tab));
+    {
+        var buttons = _newTabEditorRoot?.GetVisualDescendants().OfType<Button>()
+            .Where(control => control.IsEffectivelyVisible).ToArray() ?? [];
+        // A disabled target (for example Upload when no file picker can open on
+        // this platform) must not swallow focus: fall back to the first enabled
+        // editor control so keyboard focus always lands inside the editor.
+        var target = buttons.FirstOrDefault(control => control.Name == id && control.IsEffectivelyEnabled)
+            ?? buttons.FirstOrDefault(control => control.IsEffectivelyEnabled);
+        target?.Focus(NavigationMethod.Tab);
+    });
 
     private void OnNewTabCustomisationKey(object? sender, KeyEventArgs args)
     {

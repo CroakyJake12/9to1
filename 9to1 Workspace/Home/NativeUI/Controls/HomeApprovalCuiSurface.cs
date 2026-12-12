@@ -462,7 +462,7 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             : readStacksFile ? "Allow Build to read this Stacks file?"
             : saveStacksBranch ? "Save branch edit?"
             : connectGit ? "Connect Git to this Build project?"
-            : createFilesFolder ? "Allow Files to create this folder?" : "Allow Build access?");
+            : createFilesFolder ? "Allow Files to create this folder?" : AccessTitleFor(request?.Scope.TargetAppId));
         SetOriginalModel("InlineRegisteredRead", registeredRead);
         var scopedGit = connectGit && DismissOriginalGitEnrollment is not null;
         SetOriginalModel("InlineGitEnrollment", scopedGit);
@@ -713,6 +713,18 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
         ? _snapshot?.PendingRequests.SingleOrDefault(item => item.RequestId == exact)
         : _snapshot?.PendingRequests.Count > 0 ? _snapshot.PendingRequests[_requestIndex] : null;
     private string CallerName(HomePermissionCallerIdentity caller) => caller.CallerId == _actor?.ActorId ? "You" : caller.DisplayName;
+
+    /// <summary>Fallback approval title naming the exact target app. Approval prompts must
+    /// never attribute one app's action to another (previously every non-special-cased
+    /// request, including Files rename, read "Allow Build access?").</summary>
+    public static string AccessTitleFor(string? targetAppId) => targetAppId switch
+    {
+        "files" => "Allow Files access?",
+        "dev" or "build" => "Allow Build access?",
+        "games" => "Allow Games access?",
+        { Length: > 0 } id => $"Allow {id} access?",
+        _ => "Allow access?"
+    };
     private static int Clamp(int index, int count) => count == 0 ? 0 : Math.Clamp(index, 0, count - 1);
     private static string Digest(HomePermissionRequest request) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(request)));
 
@@ -730,6 +742,17 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
             (command is "Accept" or "Decline" or "CancelGitEnrollment") &&
             !HasOriginalGitDisplayAcknowledgement(gitRequest))
             return ValueTask.CompletedTask; // Disabled input (including stale routed events); no decision or dismissal.
+        if (command == "Close" && InlineRequestId is null)
+        {
+            // The management window has no in-content close affordance otherwise:
+            // under a window manager without decorations (or keyboard-only use)
+            // it could not be dismissed at all. Closing routes through the
+            // owner's Closing handler, which performs the original retirement.
+            Dispatcher.UIThread.VerifyAccess();
+            RequireOriginalCurrent(cancellationToken);
+            (TopLevel.GetTopLevel(this) as Window)?.Close();
+            return ValueTask.CompletedTask;
+        }
         if (command == "CancelGitEnrollment")
         {
             Dispatcher.UIThread.VerifyAccess();
@@ -1312,7 +1335,7 @@ public class HomeApprovalCuiSurface(HomeCoreRuntime runtime, HomeLocalProfileIde
                 ? command is "Accept" or "Decline" or "CancelGitEnrollment"
                 : command is "Accept" or "Decline" or "AllowRegisteredRead"
             :
-            command is "Refresh" or "PreviousRequest" or "NextRequest" or "PreviousGrant" or "NextGrant" or "PreviousBlocked" or "NextBlocked" or
+            command is "Refresh" or "Close" or "PreviousRequest" or "NextRequest" or "PreviousGrant" or "NextGrant" or "PreviousBlocked" or "NextBlocked" or
             "Accept" or "Trust" or "Decline" or "DeclineBlock" or "ShowTrustWarning" or "BackFromTrustWarning" or "ConfirmAlwaysTrust" or "TemporaryDuration" or "TemporaryActions" or "RevokeGrant" or "UnblockCaller";
         public bool? IsActionAvailable(string command) => HasAction(command);
     }

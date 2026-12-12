@@ -568,6 +568,7 @@ public sealed class HavenSceneControl : Panel, IHavenMeasureContext
         Key.C => HavenKey.C,
         Key.D => HavenKey.D,
         Key.F => HavenKey.F,
+        Key.S => HavenKey.S,
         Key.V => HavenKey.V,
         Key.X => HavenKey.X,
         Key.Y => HavenKey.Y,

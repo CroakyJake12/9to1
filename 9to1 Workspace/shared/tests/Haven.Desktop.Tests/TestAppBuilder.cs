@@ -50,7 +50,9 @@ public static class TestAppBuilder
     {
         UseIsolatedDataDirectory();
         var captureFrames = !string.IsNullOrWhiteSpace(
-            Environment.GetEnvironmentVariable("HAVEN_VISUAL_CAPTURE_DIR"));
+            Environment.GetEnvironmentVariable("HAVEN_VISUAL_CAPTURE_DIR"))
+            || !string.IsNullOrWhiteSpace(
+                Environment.GetEnvironmentVariable("HAVEN_UNIFIED_HOME_CAPTURES"));
         var builder = AppBuilder.Configure<App>();
         if (captureFrames)
             builder = builder.UseSkia();

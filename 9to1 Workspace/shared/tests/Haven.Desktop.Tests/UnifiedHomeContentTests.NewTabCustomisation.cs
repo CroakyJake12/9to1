@@ -201,7 +201,7 @@ public sealed partial class UnifiedHomeContentTests
         var token = timeout.Token;
         var request = Request("browse://newtab/customise");
         var preferences = new NewTabLayoutPreferences(new VersionedAtomicSettingsStore(paths), request.ProfileId,
-            _ => Task.CompletedTask);
+            _ => Task.CompletedTask, new NewTabBackgroundAssets(paths.DataDirectory, request.ProfileId));
         var initial = await preferences.ReadAsync(token);
         var explicitlyEmpty = await preferences.SaveAsync(initial, initial.Layout with
         {
@@ -222,7 +222,13 @@ public sealed partial class UnifiedHomeContentTests
         {
             await page.InitializeAsync(token);
             window.Show(); SettleFixtureLayout(window);
-            Assert.True(SettingsControl<Button>(page, "home-newtab-upload").IsFocused);
+            // Deep link opens the editor with focus inside it: Upload when a file
+            // picker can open (native), otherwise the first enabled editor control.
+            var upload = SettingsControl<Button>(page, "home-newtab-upload");
+            var expectedFocus = upload.IsEffectivelyEnabled
+                ? upload : SettingsControl<Button>(page, "home-newtab-background-neutral");
+            Assert.True(expectedFocus.IsFocused,
+                $"Deep-link editor focus expected on {(upload.IsEffectivelyEnabled ? "upload" : "first enabled editor control")}; uploadEnabled={upload.IsEnabled}, uploadFocused={upload.IsFocused}.");
             Assert.Contains("saved background image is unavailable", SettingsControl<TextBlock>(page, "home-newtab-editor-status").Text);
             var accent = SettingsControl<Button>(page, "home-newtab-background-accent");
             Assert.True(accent.IsEnabled && accent.Focus(NavigationMethod.Tab));
