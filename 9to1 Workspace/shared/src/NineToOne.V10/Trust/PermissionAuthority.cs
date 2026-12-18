@@ -1,0 +1,849 @@
+using NineToOne.V10.Contracts;
+using NineToOne.V10.Support;
+
+namespace NineToOne.V10.Trust;
+
+/// <summary>
+/// Guardian policy authority. Effective permission is deny-by-default and requires the intersection of a
+/// matching grant, every policy layer, and the absence of a matching revocation.
+/// </summary>
+public sealed class PermissionAuthority : IPermissionAuthority
+{
+    private readonly JsonState<AuthorityState> _state;
+    private readonly IAuditService _audit;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+
+    public PermissionAuthority(string rootDirectory, IAuditService audit)
+    {
+        _state = new JsonState<AuthorityState>(rootDirectory, "guardian.authority");
+        _audit = audit;
+    }
+
+    public async Task<CapabilityDescriptor> RegisterCapabilityAsync(CapabilityDescriptor descriptor, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.NotNull(descriptor, nameof(descriptor));
+        V10Guard.EnsureContext(ctx, ct);
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            V10Guard.Required(descriptor.CapabilityId, nameof(descriptor.CapabilityId));
+            V10Guard.Required(descriptor.Owner, nameof(descriptor.Owner));
+            V10Guard.Required(descriptor.Version, nameof(descriptor.Version));
+            _ = SemVer.Parse(descriptor.Version);
+            await _state.MutateAsync(state =>
+            {
+                if (state.Capabilities.TryGetValue(descriptor.CapabilityId, out var existing) &&
+                    !string.Equals(existing.Owner, descriptor.Owner, StringComparison.Ordinal))
+                {
+                    throw V10Guard.Conflict("trust.capability_conflicting_owner", "F-TRUST", $"Capability '{descriptor.CapabilityId}' already has a different owning capability owner.", ctx.TraceId);
+                }
+
+                state.Capabilities[descriptor.CapabilityId] = descriptor;
+                state.PolicyRevision++;
+            }, ct).ConfigureAwait(false);
+            await AuditAsync("guardian.capability_registered", ctx, new ResourceRef(descriptor.CapabilityId, descriptor.Owner, "capability"), "allowed", ct).ConfigureAwait(false);
+            return descriptor;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task SetPolicyLayersAsync(IReadOnlyList<PolicyLayer> layers, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.NotNull(layers, nameof(layers));
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await _state.MutateAsync(state =>
+            {
+                RequireAuthorityCore(state, ctx, "guardian.policy", "policy");
+                state.PolicyLayers = layers.Select(layer => layer with { AllowedScopes = layer.AllowedScopes.ToArray() }).ToList();
+                state.PolicyRevision++;
+                return true;
+            }, ct).ConfigureAwait(false);
+            await AuditAsync("guardian.policy_changed", ctx, new ResourceRef("policy", "guardian", "policy"), "allowed", ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<Grant> IssueGrantAsync(GrantInput input, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.NotNull(input, nameof(input));
+        V10Guard.Required(input.PrincipalId, nameof(input.PrincipalId));
+        V10Guard.Required(input.CapabilityPattern, nameof(input.CapabilityPattern));
+        V10Guard.Required(input.ResourcePattern, nameof(input.ResourcePattern));
+        if (input.Scopes.Count == 0)
+        {
+            throw V10Guard.Validation("trust.grant.scopes_required", "F-TRUST", "A grant must contain at least one typed scope.");
+        }
+
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var grant = await _state.MutateAsync(state =>
+            {
+                RequireAuthorityCore(state, ctx, "guardian.grant", "grant");
+                var issued = new Grant(
+                    $"grant-{Guid.NewGuid():N}",
+                    input.PrincipalId,
+                    input.CapabilityPattern,
+                    input.ResourcePattern,
+                    input.Scopes.Distinct(StringComparer.Ordinal).ToArray(),
+                    input.Constraints ?? new GrantConstraints(),
+                    ctx.Principal,
+                    DateTimeOffset.UtcNow,
+                    State: input.Constraints?.DeviceId is null && input.Constraints?.Purpose is null ? GrantState.Effective : GrantState.Constrained);
+                state.Grants.Add(issued);
+                state.PolicyRevision++;
+                return issued;
+            }, ct).ConfigureAwait(false);
+            await AuditAsync("grant.issued", ctx, new ResourceRef(grant.GrantId, "guardian", "grant"), "allowed", ct).ConfigureAwait(false);
+            return grant;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<RevocationReceipt> RevokeGrantAsync(string grantId, string reason, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(grantId, nameof(grantId));
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var receipt = await _state.MutateAsync(state =>
+            {
+                RequireAuthorityCore(state, ctx, "guardian.revoke", "grant");
+                var index = state.Grants.FindIndex(grant => string.Equals(grant.GrantId, grantId, StringComparison.Ordinal));
+                if (index < 0)
+                {
+                    throw V10Guard.NotFound("trust.grant_not_found", "F-TRUST", "The requested grant is not registered.");
+                }
+
+                var grant = state.Grants[index];
+                if (grant.State == GrantState.Revoked)
+                {
+                    return new RevocationReceipt($"revoke-{Guid.NewGuid():N}", grantId, "guardian", true, DateTimeOffset.UtcNow, reason);
+                }
+
+                state.Grants[index] = grant with { State = GrantState.Revoked, RevokedAt = DateTimeOffset.UtcNow, Reason = reason };
+                state.PolicyRevision++;
+                return new RevocationReceipt($"revoke-{Guid.NewGuid():N}", grantId, "guardian", true, DateTimeOffset.UtcNow, reason);
+            }, ct).ConfigureAwait(false);
+            await AuditAsync("grant.revoked", ctx, new ResourceRef(grantId, "guardian", "grant"), "revoked", ct).ConfigureAwait(false);
+            return receipt;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<RevocationReceipt> RevokeAccessAsync(string subjectPrincipalId, ResourceRef target, string reason, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(subjectPrincipalId, nameof(subjectPrincipalId));
+        V10Guard.NotNull(target, nameof(target));
+        var pattern = $"{target.Owner}/{target.Type}/{target.ResourceId}";
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var receipt = await _state.MutateAsync(state =>
+            {
+                RequireAuthorityCore(state, ctx, "guardian.revoke", "access");
+                state.Revocations.Add(new RevokedAccess($"rev-{Guid.NewGuid():N}", subjectPrincipalId, pattern, "*", reason, DateTimeOffset.UtcNow));
+                state.PolicyRevision++;
+                return new RevocationReceipt($"revoke-{Guid.NewGuid():N}", pattern, subjectPrincipalId, true, DateTimeOffset.UtcNow, reason);
+            }, ct).ConfigureAwait(false);
+            await AuditAsync("access.revoked", ctx, new ResourceRef(target.ResourceId, target.Owner, target.Type), "revoked", ct).ConfigureAwait(false);
+            return receipt;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<PolicyDecision> EvaluateAsync(AuthorizationRequest request, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.NotNull(request, nameof(request));
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var result = await _state.MutateAsync(state => EvaluateCore(state, request, ctx, consume: true), ct).ConfigureAwait(false);
+            return result;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<ApprovalRequest> RequestApprovalAsync(ApprovalInput input, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.NotNull(input, nameof(input));
+        V10Guard.Required(input.CapabilityId, nameof(input.CapabilityId));
+        V10Guard.Required(input.ExactParametersHash, nameof(input.ExactParametersHash));
+        if (input.Targets.Count == 0)
+        {
+            throw V10Guard.Validation("trust.approval_targets_required", "F-TRUST", "An approval request must identify exact targets.");
+        }
+
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var approval = await _state.MutateAsync(state =>
+            {
+                var now = DateTimeOffset.UtcNow;
+                var expires = input.ExpiresAt ?? now.AddMinutes(10);
+                var request = new ApprovalRequest(
+                    $"approval-{Guid.NewGuid():N}",
+                    input.Caller,
+                    new CapabilityRef(input.CapabilityId, input.CapabilityVersion),
+                    input.Targets.ToArray(),
+                    input.ExpectedRevisions.ToArray(),
+                    input.Scope,
+                    input.Consequence,
+                    input.Risk,
+                    input.ExactParametersHash,
+                    expires,
+                    ApprovalState.Pending,
+                    SingleUse: input.SingleUse);
+                state.Approvals[request.ApprovalId] = request;
+                state.PolicyRevision++;
+                return request;
+            }, ct).ConfigureAwait(false);
+            await AuditAsync("approval.requested", ctx, new ResourceRef(approval.ApprovalId, "guardian", "approval"), "pending", ct).ConfigureAwait(false);
+            return approval;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<ApprovalRequest> DecideApprovalAsync(string approvalId, bool approve, IReadOnlyList<string>? conditions, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(approvalId, nameof(approvalId));
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var decided = await _state.MutateAsync(state =>
+            {
+                if (!state.Approvals.TryGetValue(approvalId, out var request))
+                {
+                    throw V10Guard.NotFound("trust.approval_not_found", "F-TRUST", "The approval request does not exist.");
+                }
+
+                var now = DateTimeOffset.UtcNow;
+                if (request.State is ApprovalState.Approved or ApprovalState.Denied or ApprovalState.Expired or ApprovalState.Withdrawn or ApprovalState.Cancelled)
+                {
+                    throw V10Guard.Conflict("trust.approval_already_decided", "F-TRUST", "The approval request already has a final state.");
+                }
+
+                if (request.ExpiresAt <= now)
+                {
+                    state.Approvals[approvalId] = request with { State = ApprovalState.Expired };
+                    state.PolicyRevision++;
+                    throw V10Guard.Denied("trust.approval_expired", "F-TRUST", "The approval request expired before the decision.", ctx.TraceId);
+                }
+
+                if (request.Risk is ApprovalRisk.High or ApprovalRisk.Critical &&
+                    string.Equals(request.Caller.PrincipalId, ctx.Principal.PrincipalId, StringComparison.Ordinal))
+                {
+                    throw V10Guard.Denied("trust.approval_separation_required", "F-TRUST", "A high-risk approval must be decided by an authenticated reviewer other than the caller.", ctx.TraceId);
+                }
+
+                var updated = request with
+                {
+                    State = approve ? ApprovalState.Approved : ApprovalState.Denied,
+                    DecidedBy = ctx.Principal,
+                    DecidedAt = now,
+                    Conditions = conditions?.ToArray()
+                };
+                state.Approvals[approvalId] = updated;
+                state.PolicyRevision++;
+                return updated;
+            }, ct).ConfigureAwait(false);
+            await AuditAsync("approval.decided", ctx, new ResourceRef(approvalId, "guardian", "approval"), decided.State.ToString().ToLowerInvariant(), ct).ConfigureAwait(false);
+            return decided;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<ApprovalRequest> WithdrawApprovalAsync(string approvalId, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(approvalId, nameof(approvalId));
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var updated = await _state.MutateAsync(state =>
+            {
+                if (!state.Approvals.TryGetValue(approvalId, out var request))
+                {
+                    throw V10Guard.NotFound("trust.approval_not_found", "F-TRUST", "The approval request does not exist.");
+                }
+
+                if (request.State is not (ApprovalState.Requested or ApprovalState.Pending))
+                {
+                    throw V10Guard.Conflict("trust.approval_not_withdrawable", "F-TRUST", "Only a pending approval can be withdrawn.");
+                }
+
+                if (!string.Equals(request.Caller.PrincipalId, ctx.Principal.PrincipalId, StringComparison.Ordinal))
+                {
+                    throw V10Guard.Denied("trust.permission_denied", "F-TRUST", "Only the caller can withdraw an approval request.", ctx.TraceId);
+                }
+
+                var result = request with { State = ApprovalState.Withdrawn };
+                state.Approvals[approvalId] = result;
+                state.PolicyRevision++;
+                return result;
+            }, ct).ConfigureAwait(false);
+            await AuditAsync("approval.withdrawn", ctx, new ResourceRef(approvalId, "guardian", "approval"), "withdrawn", ct).ConfigureAwait(false);
+            return updated;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<ApprovalRequest> InvalidateApprovalAsync(string approvalId, string reason, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(approvalId, nameof(approvalId));
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var updated = await _state.MutateAsync(state =>
+            {
+                if (!state.Approvals.TryGetValue(approvalId, out var request))
+                {
+                    throw V10Guard.NotFound("trust.approval_not_found", "F-TRUST", "The approval request does not exist.");
+                }
+
+                var result = request with { State = ApprovalState.Expired, Conditions = [reason] };
+                state.Approvals[approvalId] = result;
+                state.PolicyRevision++;
+                return result;
+            }, ct).ConfigureAwait(false);
+            await AuditAsync("approval.invalidated", ctx, new ResourceRef(approvalId, "guardian", "approval"), "expired", ct).ConfigureAwait(false);
+            return updated;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<ApprovalValidation> ValidateApprovalAsync(string approvalId, OperationEnvelope operation, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(approvalId, nameof(approvalId));
+        V10Guard.NotNull(operation, nameof(operation));
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var result = await _state.ReadAsync(state => ValidateApprovalCore(state, approvalId, operation, ctx), ct).ConfigureAwait(false);
+            return result;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<ApprovalRequest> ConsumeApprovalAsync(string approvalId, string operationId, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(approvalId, nameof(approvalId));
+        V10Guard.Required(operationId, nameof(operationId));
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await _state.MutateAsync(state =>
+            {
+                if (!state.Approvals.TryGetValue(approvalId, out var request))
+                {
+                    throw V10Guard.NotFound("trust.approval_not_found", "F-TRUST", "The approval request does not exist.");
+                }
+
+                if (request.State != ApprovalState.Approved)
+                {
+                    throw V10Guard.Denied("trust.approval_invalid_or_stale", "F-TRUST", "The approval is not in the approved state.", ctx.TraceId);
+                }
+
+                if (request.ExpiresAt <= DateTimeOffset.UtcNow)
+                {
+                    throw V10Guard.Denied("trust.approval_invalid_or_stale", "F-TRUST", "The approval expired before execution.", ctx.TraceId);
+                }
+
+                if (request.ConsumedByOperationId is not null)
+                {
+                    throw V10Guard.Denied("trust.approval_invalid_or_stale", "F-TRUST", "The single-use approval was already consumed.", ctx.TraceId);
+                }
+
+                var updated = request with { ConsumedByOperationId = operationId };
+                state.Approvals[approvalId] = updated;
+                state.PolicyRevision++;
+                return updated;
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<PermissionSnapshot> DescribeEffectiveAsync(PrincipalRef principal, string capabilityId, ResourceRef target, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.NotNull(principal, nameof(principal));
+        V10Guard.Required(capabilityId, nameof(capabilityId));
+        V10Guard.NotNull(target, nameof(target));
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await _state.ReadAsync(state =>
+            {
+                var request = new AuthorizationRequest(
+                    principal,
+                    ctx.SessionId,
+                    capabilityId,
+                    "10.1.0",
+                    target,
+                    ctx.Scope,
+                    ["use"],
+                    EffectClass.Pure);
+                var decision = EvaluateCore(state, request, ctx, consume: false);
+                var matched = MatchingGrants(state, principal.PrincipalId, capabilityId, target, ctx, out _);
+                var scopes = EffectiveScopes(state, matched, request.RequiredScopes, out var reasons);
+                var allowed = decision.Kind == PolicyDecisionKind.Allow;
+                return new PermissionSnapshot(
+                    principal.PrincipalId,
+                    capabilityId,
+                    target,
+                    allowed,
+                    scopes,
+                    [decision.ReasonCode, .. reasons],
+                    matched.Select(grant => grant.GrantId).ToArray());
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private static PolicyDecision EvaluateCore(AuthorityState state, AuthorizationRequest request, RequestContext ctx, bool consume)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var obligations = new List<string>();
+        if (!string.Equals(request.Actor.PrincipalId, ctx.Principal.PrincipalId, StringComparison.Ordinal))
+        {
+            return Decision(PolicyDecisionKind.Deny, "trust.permission_denied", ["caller_mismatch"], state.PolicyRevision, now);
+        }
+
+        if (request.EffectClass == EffectClass.Prohibited)
+        {
+            return Decision(PolicyDecisionKind.Deny, "trust.permission_denied", ["prohibited_effect"], state.PolicyRevision, now);
+        }
+
+        if (!state.Capabilities.ContainsKey(request.CapabilityId))
+        {
+            return Decision(PolicyDecisionKind.Deny, "capability_unregistered", [], state.PolicyRevision, now);
+        }
+
+        if (state.Revocations.Any(revocation =>
+                WildcardMatch(revocation.PrincipalPattern, request.Actor.PrincipalId) &&
+                WildcardMatch(revocation.ResourcePattern, request.Target.IdentityKey) &&
+                WildcardMatch(revocation.CapabilityPattern, request.CapabilityId)))
+        {
+            return Decision(PolicyDecisionKind.Deny, "trust.permission_denied", ["access_revoked"], state.PolicyRevision, now);
+        }
+
+        foreach (var layer in state.PolicyLayers)
+        {
+            if (layer.Deny)
+            {
+                return Decision(PolicyDecisionKind.Deny, "trust.permission_denied", [$"layer_denied:{layer.Layer}"], state.PolicyRevision, now);
+            }
+
+            if (layer.DeniedCapabilities is not null && layer.DeniedCapabilities.Any(pattern => WildcardMatch(pattern, request.CapabilityId)))
+            {
+                return Decision(PolicyDecisionKind.Deny, "trust.permission_denied", [$"layer_denied:{layer.Layer}"], state.PolicyRevision, now);
+            }
+
+            var required = request.RequiredScopes.Count > 0 ? request.RequiredScopes : ["use"];
+            if (required.Any(scope => !layer.AllowedScopes.Contains(scope, StringComparer.Ordinal)))
+            {
+                return Decision(PolicyDecisionKind.Deny, "trust.scope_insufficient", [$"layer_scope:{layer.Layer}"], state.PolicyRevision, now);
+            }
+        }
+
+        var grants = MatchingGrants(state, request.Actor.PrincipalId, request.CapabilityId, request.Target, ctx, out var scopeReasons);
+        if (grants.Count == 0)
+        {
+            return Decision(PolicyDecisionKind.Deny, "no_matching_grant", [.. scopeReasons], state.PolicyRevision, now);
+        }
+
+        var effective = EffectiveScopes(state, grants, request.RequiredScopes, out var reasons);
+        var requiredScopes = request.RequiredScopes.Count > 0 ? request.RequiredScopes : ["use"];
+        if (requiredScopes.Any(scope => !effective.Contains(scope, StringComparer.Ordinal)))
+        {
+            return Decision(PolicyDecisionKind.Deny, "trust.scope_insufficient", [.. reasons], state.PolicyRevision, now);
+        }
+
+        if (request.Risk is RiskClass.High or RiskClass.Critical || request.EffectClass is EffectClass.ExternalReversible or EffectClass.ExternalIrreversible)
+        {
+            if (request.ApprovalRef is null)
+            {
+                return Decision(PolicyDecisionKind.ReviewRequired, "trust.approval_required", ["exact_approval_required"], state.PolicyRevision, now);
+            }
+
+            var operation = new OperationEnvelope(
+                "evaluate-approval",
+                request.Actor,
+                request.CapabilityId,
+                request.CapabilityVersion,
+                request.Target,
+                request.ExpectedRevision ?? request.Target.Revision,
+                request.Scope,
+                request.EffectClass,
+                $"eval-{Guid.NewGuid():N}",
+                request.ApprovalRef,
+                request.ParametersHash,
+                request.Purpose,
+                request.Risk,
+                ctx.SessionId);
+            var validation = ValidateApprovalCore(state, request.ApprovalRef, operation, ctx);
+            if (!validation.Valid)
+            {
+                return Decision(PolicyDecisionKind.ReviewRequired, "trust.approval_invalid_or_stale", [validation.Reason], state.PolicyRevision, now);
+            }
+
+            obligations.Add("consume_exact_approval");
+        }
+
+        if (consume)
+        {
+            foreach (var grant in grants)
+            {
+                var index = state.Grants.FindIndex(item => string.Equals(item.GrantId, grant.GrantId, StringComparison.Ordinal));
+                if (index >= 0)
+                {
+                    var used = state.Grants[index] with { Uses = grant.Uses + 1 };
+                    state.Grants[index] = used;
+                    if (used.Constraints.RateLimitPerMinute is { } limit)
+                    {
+                        if (!state.RateUses.TryGetValue(grant.GrantId, out var uses))
+                        {
+                            uses = [];
+                            state.RateUses[grant.GrantId] = uses;
+                        }
+
+                        uses.Add(now);
+                    }
+                }
+            }
+        }
+
+        return Decision(PolicyDecisionKind.Allow, "trust.allowed", obligations, state.PolicyRevision, now);
+    }
+
+    private static List<Grant> MatchingGrants(
+        AuthorityState state,
+        string principalId,
+        string capabilityId,
+        ResourceRef target,
+        RequestContext ctx,
+        out List<string> reasons)
+    {
+        reasons = [];
+        var now = DateTimeOffset.UtcNow;
+        var result = new List<Grant>();
+        foreach (var grant in state.Grants)
+        {
+            if (grant.State is GrantState.Revoked or GrantState.Expired)
+            {
+                continue;
+            }
+
+            if (!WildcardMatch(grant.PrincipalId, principalId))
+            {
+                continue;
+            }
+
+            if (!WildcardMatch(grant.CapabilityPattern, capabilityId))
+            {
+                continue;
+            }
+
+            if (!WildcardMatch(grant.ResourcePattern, target.IdentityKey))
+            {
+                continue;
+            }
+
+            if (grant.Constraints.ExpiresAt is { } expiry && expiry <= now)
+            {
+                reasons.Add("grant_expired");
+                continue;
+            }
+
+            if (grant.Constraints.MaxUses is { } maxUses && grant.Uses >= maxUses)
+            {
+                reasons.Add("grant_max_uses");
+                continue;
+            }
+
+            if (grant.Constraints.DeviceId is not null && !string.Equals(grant.Constraints.DeviceId, ctx.Scope.DeviceId, StringComparison.Ordinal))
+            {
+                reasons.Add("grant_device_mismatch");
+                continue;
+            }
+
+            if (grant.Constraints.Purpose is not null && !string.Equals(grant.Constraints.Purpose, ctx.Scope.Purpose, StringComparison.Ordinal))
+            {
+                reasons.Add("grant_purpose_mismatch");
+                continue;
+            }
+
+            if (grant.Constraints.RateLimitPerMinute is { } limit)
+            {
+                if (!state.RateUses.TryGetValue(grant.GrantId, out var uses))
+                {
+                    uses = [];
+                }
+
+                var recent = uses.Count(time => now - time < TimeSpan.FromMinutes(1));
+                if (recent >= limit)
+                {
+                    reasons.Add("grant_rate_limited");
+                    continue;
+                }
+            }
+
+            result.Add(grant);
+        }
+
+        return result;
+    }
+
+    private static List<string> EffectiveScopes(AuthorityState state, List<Grant> grants, IReadOnlyList<string> requiredScopes, out List<string> reasons)
+    {
+        reasons = [];
+        var granted = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var grant in grants)
+        {
+            foreach (var scope in grant.Scopes)
+            {
+                granted.Add(scope);
+            }
+        }
+
+        if (state.PolicyLayers.Count > 0)
+        {
+            foreach (var layer in state.PolicyLayers)
+            {
+                granted.IntersectWith(layer.AllowedScopes);
+            }
+        }
+
+        var required = requiredScopes.Count > 0 ? requiredScopes : ["use"];
+        foreach (var scope in required)
+        {
+            if (!granted.Contains(scope))
+            {
+                reasons.Add($"scope_missing:{scope}");
+            }
+        }
+
+        return granted.Order(StringComparer.Ordinal).ToList();
+    }
+
+    private static ApprovalValidation ValidateApprovalCore(AuthorityState state, string approvalId, OperationEnvelope operation, RequestContext ctx)
+    {
+        if (!state.Approvals.TryGetValue(approvalId, out var approval))
+        {
+            return new ApprovalValidation(false, "approval_not_found", null);
+        }
+
+        if (approval.State != ApprovalState.Approved)
+        {
+            return new ApprovalValidation(false, $"approval_state:{approval.State}", approval);
+        }
+
+        if (approval.ExpiresAt <= DateTimeOffset.UtcNow)
+        {
+            return new ApprovalValidation(false, "approval_expired", approval);
+        }
+
+        if (approval.ConsumedByOperationId is not null)
+        {
+            return new ApprovalValidation(false, "approval_consumed", approval);
+        }
+
+        if (!string.Equals(approval.Caller.PrincipalId, operation.Actor.PrincipalId, StringComparison.Ordinal))
+        {
+            return new ApprovalValidation(false, "caller_mismatch", approval);
+        }
+
+        if (!string.Equals(approval.Action.CapabilityId, operation.CapabilityId, StringComparison.Ordinal) ||
+            !string.Equals(approval.Action.Version, operation.CapabilityVersion, StringComparison.Ordinal))
+        {
+            return new ApprovalValidation(false, "action_mismatch", approval);
+        }
+
+        if (!string.Equals(approval.ExactParametersHash, operation.ParametersHash ?? string.Empty, StringComparison.Ordinal))
+        {
+            return new ApprovalValidation(false, "parameters_mismatch", approval);
+        }
+
+        if (approval.Scope.TenantId != operation.Scope.TenantId ||
+            approval.Scope.WorkspaceId != operation.Scope.WorkspaceId ||
+            approval.Scope.DeviceId != operation.Scope.DeviceId ||
+            approval.Scope.Purpose != operation.Scope.Purpose)
+        {
+            return new ApprovalValidation(false, "scope_mismatch", approval);
+        }
+
+        if (approval.Targets.Count != 1 ||
+            approval.Targets[0].IdentityKey != operation.Target.IdentityKey ||
+            approval.ExpectedRevisions.Count != 1 ||
+            approval.ExpectedRevisions[0] != operation.ExpectedRevision)
+        {
+            return new ApprovalValidation(false, "target_or_revision_mismatch", approval);
+        }
+
+        if (!string.Equals(approval.Scope.PrincipalId, ctx.Principal.PrincipalId, StringComparison.Ordinal))
+        {
+            return new ApprovalValidation(false, "principal_mismatch", approval);
+        }
+
+        return new ApprovalValidation(true, "valid", approval);
+    }
+
+    private static void RequireAuthorityCore(AuthorityState state, RequestContext ctx, string capability, string action)
+    {
+        var bootstrap = (action is "grant" or "policy") && state.Grants.Count == 0 && ctx.Principal.Kind == PrincipalKind.User;
+        if (bootstrap)
+        {
+            return;
+        }
+
+        if (ctx.Principal.Kind == PrincipalKind.Organisation)
+        {
+            return;
+        }
+
+        var target = new ResourceRef(action, "guardian", action);
+        var request = new AuthorizationRequest(
+            ctx.Principal,
+            ctx.SessionId,
+            capability,
+            "10.1.0",
+            target,
+            ctx.Scope,
+            ["use"],
+            EffectClass.LocalWrite);
+        var decision = EvaluateCore(state, request, ctx, consume: false);
+        if (decision.Kind != PolicyDecisionKind.Allow)
+        {
+            throw V10Guard.Denied("trust.permission_denied", "F-TRUST", $"The principal is not authorised for Guardian {action}.", ctx.TraceId);
+        }
+    }
+
+    private static PolicyDecision Decision(PolicyDecisionKind kind, string reason, IEnumerable<string> obligations, long revision, DateTimeOffset now) =>
+        new($"decision-{Guid.NewGuid():N}", kind, reason, obligations.ToArray(), now, revision);
+
+    private async Task AuditAsync(string action, RequestContext ctx, ResourceRef target, string outcome, CancellationToken ct)
+    {
+        await _audit.AppendAsync(
+            new AuditEvent(
+                $"aud-{Guid.NewGuid():N}",
+                DateTimeOffset.UtcNow,
+                ctx.Principal,
+                ctx.SessionId,
+                action,
+                target,
+                target.Owner,
+                ctx.Scope,
+                outcome,
+                null,
+                null,
+                new Dictionary<string, string> { ["source"] = "F-TRUST" }),
+            ctx,
+            ct).ConfigureAwait(false);
+    }
+
+    public static bool WildcardMatch(string pattern, string value)
+    {
+        if (pattern == "*")
+        {
+            return true;
+        }
+
+        var p = 0;
+        var v = 0;
+        var star = -1;
+        var match = 0;
+        while (v < value.Length)
+        {
+            if (p < pattern.Length && (pattern[p] == value[v] || pattern[p] == '?'))
+            {
+                p++;
+                v++;
+            }
+            else if (p < pattern.Length && pattern[p] == '*')
+            {
+                star = p++;
+                match = v;
+            }
+            else if (star != -1)
+            {
+                p = star + 1;
+                v = ++match;
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        while (p < pattern.Length && pattern[p] == '*')
+        {
+            p++;
+        }
+
+        return p == pattern.Length;
+    }
+
+    private sealed class AuthorityState
+    {
+        public long PolicyRevision { get; set; } = 1;
+        public Dictionary<string, CapabilityDescriptor> Capabilities { get; set; } = new(StringComparer.Ordinal);
+        public List<Grant> Grants { get; set; } = [];
+        public Dictionary<string, ApprovalRequest> Approvals { get; set; } = new(StringComparer.Ordinal);
+        public List<PolicyLayer> PolicyLayers { get; set; } = [];
+        public List<RevokedAccess> Revocations { get; set; } = [];
+        public Dictionary<string, List<DateTimeOffset>> RateUses { get; set; } = new(StringComparer.Ordinal);
+    }
+
+    private sealed record RevokedAccess(string Id, string PrincipalPattern, string ResourcePattern, string CapabilityPattern, string Reason, DateTimeOffset At);
+}

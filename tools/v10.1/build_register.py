@@ -1,0 +1,238 @@
+#!/usr/bin/env python3
+"""Build the persistent V10.1 implementation register from the specification deliverables and runtime evidence."""
+from __future__ import annotations
+
+import argparse
+import collections
+import datetime as dt
+import json
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+DEFAULT_SPEC = Path("/home/jacob/9to1-v10-specification/v10.1/deliverables")
+EVIDENCE_DIR = REPO / "docs" / "development" / "v10.1"
+STATUS_FOUNDATION = "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING"
+
+
+def load(path: Path):
+    with path.open(encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--spec", type=Path, default=DEFAULT_SPEC)
+    args = parser.parse_args()
+    deliverables = args.spec
+    register_source = load(deliverables / "9to1-V10.1-Implementation-Register.json")
+    evidence_config = load(EVIDENCE_DIR / "evidence.json")
+    report_path = EVIDENCE_DIR / "evidence" / "runtime-verification.json"
+    report = load(report_path)
+    arch = load(EVIDENCE_DIR / "evidence" / "architecture-check.json")
+
+    passed = {check["name"]: check for check in report["checks"] if check["passed"]}
+    requirement_evidence: dict[str, list[str]] = collections.defaultdict(list)
+    for check_name, requirement_ids in evidence_config["checks"].items():
+        if check_name not in passed:
+            continue
+        for requirement_id in requirement_ids:
+            requirement_evidence[requirement_id].append(check_name)
+
+    matrix = register_source["requirement_work_package_matrix"]
+    tasks = register_source["tasks"]
+    requirement_rows = []
+    for item in matrix:
+        requirement_id = item["requirement_id"]
+        refs = requirement_evidence.get(requirement_id, [])
+        status = STATUS_FOUNDATION if refs else "NOT_STARTED"
+        requirement_rows.append({
+            "requirement_id": requirement_id,
+            "primary_task_id": item.get("primary_task_id"),
+            "owning_foundation": item.get("owning_foundation"),
+            "owning_capability": item.get("owning_capability"),
+            "disposition": item.get("implementation_disposition"),
+            "actionable": item.get("actionable"),
+            "status": status,
+            "evidence_checks": refs,
+            "note": (
+                "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
+                if refs else "No implementation evidence yet; remains in the V10.1 work-package register."
+            ),
+        })
+
+    by_task: dict[str, list[dict]] = collections.defaultdict(list)
+    for row in requirement_rows:
+        if row["primary_task_id"]:
+            by_task[row["primary_task_id"]].append(row)
+
+    task_rows = []
+    for task in tasks:
+        covered = by_task.get(task["task_id"], [])
+        verified_covered = [row for row in covered if row["status"] == STATUS_FOUNDATION]
+        blocked = bool(task.get("blocked_by_decisions"))
+        if verified_covered:
+            status = "IN_PROGRESS"
+        elif blocked:
+            status = "BLOCKED_OWNER_DECISION"
+        else:
+            status = "NOT_STARTED"
+        task_rows.append({
+            "task_id": task["task_id"],
+            "title": task.get("title"),
+            "workstream": task.get("workstream"),
+            "owning_foundation": task.get("owning_foundation"),
+            "owning_capability": task.get("owning_capability"),
+            "phase": task.get("phase"),
+            "depends_on": task.get("depends_on", []),
+            "blocked_by_decisions": task.get("blocked_by_decisions", []),
+            "status": status,
+            "covered_requirement_count": len(covered),
+            "foundation_runtime_verified_requirements": [row["requirement_id"] for row in verified_covered],
+            "remaining_requirement_count": len(covered) - len(verified_covered),
+            "evidence_checks": sorted({ref for row in verified_covered for ref in row["evidence_checks"]}),
+            "note": (
+                "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
+                if verified_covered else ("Blocked on the recorded owner decision(s); no assumption made." if blocked else "Not started in the shared foundation runtime programme.")
+            ),
+        })
+
+    requirement_counts = collections.Counter(row["status"] for row in requirement_rows)
+    task_counts = collections.Counter(row["status"] for row in task_rows)
+    foundation_counts = collections.Counter(row["owning_foundation"] for row in requirement_rows if row["status"] == STATUS_FOUNDATION)
+    generated_at = dt.datetime.now(dt.timezone.utc).isoformat()
+    register = {
+        "schema": "9to1.v10.1.persistent-implementation-register/1.0",
+        "generated_at": generated_at,
+        "baseline": {
+            "specification": "9to1 V10.1",
+            "spec_deliverables": str(deliverables),
+            "requirement_count": len(requirement_rows),
+            "work_package_count": len(task_rows),
+            "source_register_schema": register_source.get("schema"),
+            "source_generated_at": register_source.get("generated_at"),
+        },
+        "summary": {
+            "requirement_statuses": dict(requirement_counts),
+            "work_package_statuses": dict(task_counts),
+            "foundation_runtime_status_requirements_by_foundation": dict(foundation_counts),
+            "product_parity_verdict": "NOT COMPLETE — foundation runtime layer implemented and runtime-verified; product UX/Atlas integration and complete requirement acceptance remain",
+            "runtime_verification": {"passed": report["passedCount"], "failed": report["failedCount"], "total": len(report["checks"]), "report": str(report_path.relative_to(REPO))},
+            "architecture_valid": arch["valid"],
+            "owner_decision_blocked_work_packages": sum(1 for task in task_rows if task["status"] == "BLOCKED_OWNER_DECISION"),
+        },
+        "evidence": {
+            "runtime_verification": str(report_path.relative_to(REPO)),
+            "runtime_verification_text": "docs/development/v10.1/evidence/runtime-verification.txt",
+            "architecture_check": "docs/development/v10.1/evidence/architecture-check.json",
+            "evidence_map": "docs/development/v10.1/evidence.json",
+            "status_semantics": {
+                "NOT_STARTED": "No implementation evidence in this repository revision.",
+                "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": "The named foundation runtime requirement is exercised by a passing real runtime workflow; it is not yet integrated into the shipped product experience or accepted end-to-end.",
+                "IN_PROGRESS": "At least one component requirement has foundation runtime verification; the work package is not complete.",
+                "BLOCKED_OWNER_DECISION": "No implementation started; a recorded owner decision blocks the work package."
+            },
+        },
+        "work_packages": task_rows,
+        "requirements": requirement_rows,
+    }
+
+    EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
+    (EVIDENCE_DIR / "V10.1-IMPLEMENTATION-REGISTER.json").write_text(json.dumps(register, indent=2) + "\n", encoding="utf-8")
+
+    lines = [
+        "# 9to1 V10.1 — Persistent Implementation Register",
+        "",
+        f"**Updated:** {generated_at}",
+        f"**Baseline:** {len(requirement_rows)} requirements, {len(task_rows)} work packages from the V10.1 review-candidate register.",
+        "",
+        "## Status summary",
+        "",
+        f"- Requirement statuses: " + ", ".join(f"{key}={value}" for key, value in sorted(requirement_counts.items())),
+        f"- Work-package statuses: " + ", ".join(f"{key}={value}" for key, value in sorted(task_counts.items())),
+        f"- Foundation-runtime verified requirements by foundation: " + (", ".join(f"{key}={value}" for key, value in sorted(foundation_counts.items())) or "none"),
+        f"- Runtime verification: {report['passedCount']}/{len(report['checks'])} passed, {report['failedCount']} failed.",
+        f"- Architecture dependency check: {'PASS' if arch['valid'] else 'FAIL'}.",
+        "",
+        "## Foundation runtime delivered in this checkpoint",
+        "",
+        "Canonical shared foundation runtime at `9to1 Workspace/shared/src/NineToOne.V10/` on branch `v10.1-shared-foundations`:",
+        "",
+        "- `Contracts` — CONTRACT-CORE dependency-free value schemas, envelopes, typed errors and port contracts.",
+        "- `Support` — durable atomic JSON state with last-known-good backup/quarantine, AES-GCM vault cipher, HMAC package signer.",
+        "- `Trust` — audit chain, Guardian deny-by-default intersection + typed grants + exact approvals, identity/session/recovery, encrypted vault, provenance, privacy/retention, sandbox leases, operation runtime (idempotency, approval consumption, receipts).",
+        "- `Platform` — ownership catalogue, platform host/windows/workspaces/navigation, bounded resource leases, durable jobs/checkpoints, device discovery/binding, signed updates, migration aliases, distributed execution provenance.",
+        "- `Information` — authoritative resource registry with revisions/restore, files, permission-first search and anchors, sync reconciliation, per-owner transactions, undo/redo with external-effect boundary, import/export jobs.",
+        "- `Interface` — 9UI theme/token engine, command registry and bindings, accessibility focus/semantic validation, notifications, 9UI runtime state, shared visual editor draft/undo.",
+        "- `Intelligence` — Thread identity/runs/goals, context compression, durable task checkpoints, GMP memory, MIP tools, Shared Compute leases, Fluid profiles, deterministic inference routing, residency vs logical availability, providers, Blitz sessions, ALORA training evidence.",
+        "- `Development` — signed extensions, project setup, source workspace, build/test runs, exact-reviewed deployments, secret redaction, diagnostics.",
+        "- `Host` — the only composition root (`v10` CLI) and the 17-workflow runtime verification runner.",
+        "",
+        "## Runtime verification evidence",
+        "",
+        f"Report: `docs/development/v10.1/evidence/runtime-verification.json` (run at `{report['startedAt']}`; data directory `{report['dataDirectory']}`).",
+        "",
+        "| Workflow | Result | Observed evidence |",
+        "| --- | --- | --- |",
+    ]
+    for check in report["checks"]:
+        detail = check["detail"].replace("|", "\\|")
+        lines.append(f"| `{check['name']}` | {'PASS' if check['passed'] else 'FAIL'} | {detail} |")
+    lines += [
+        "",
+        "## Work packages in progress",
+        "",
+        "| Work package | Foundation | Status | Runtime-verified requirements |",
+        "| --- | --- | --- | --- |",
+    ]
+    for task in task_rows:
+        if task["status"] == "IN_PROGRESS":
+            lines.append(f"| `{task['task_id']}` — {task['title']} | {task['owning_foundation']} | {task['status']} | {', '.join(task['foundation_runtime_verified_requirements'])} |")
+    lines += [
+        "",
+        "## Honest remaining state",
+        "",
+        "- No requirement is recorded as complete product parity. `FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING` means the foundation contract workflow passed in the real runtime; it does not mean the shipped UX, all consumers, the Atlas interaction or the requirement's full acceptance contract passed.",
+        "- The six foundations exist as canonical shared services; product hosts/apps still need to consume them, and UI/interaction/visual acceptance remains not verified.",
+        "- External owner decisions remain blocked exactly as recorded in `blocked_by_decisions`; no undecided choice was assumed.",
+        "- UE6/Freefall/Blitz upstream revision, licence, toolchain, platform matrix, Atlas visual design and remaining conditional placements are not claimed verified.",
+        "",
+        "## Recovery",
+        "",
+        "```sh",
+        "export PATH=\"$HOME/.dotnet:$PATH\"",
+        "dotnet build \"9to1 Workspace/shared/src/NineToOne.V10/Host/NineToOne.V10.Host.csproj\"",
+        "dotnet run --project \"9to1 Workspace/shared/src/NineToOne.V10/Host/NineToOne.V10.Host.csproj\" -- verify --json docs/development/v10.1/evidence/runtime-verification.json",
+        "python3 tools/v10.1/architecture_check.py > docs/development/v10.1/evidence/architecture-check.json",
+        "python3 tools/v10.1/build_register.py",
+        "```",
+        "",
+    ]
+    (EVIDENCE_DIR / "V10.1-IMPLEMENTATION-REGISTER.md").write_text("\n".join(lines), encoding="utf-8")
+
+    remaining = [
+        "# V10.1 Remaining Work — dependency-ordered next packages",
+        "",
+        f"Generated: {generated_at}",
+        "",
+        "This list excludes work packages currently `IN_PROGRESS`; blocked owner decisions are listed separately. Foundation runtime coverage exists but does not complete any work package.",
+        "",
+        "## Next unblocked work packages",
+        "",
+    ]
+    started = {task["status"] for task in task_rows}
+    for task in task_rows:
+        if task["status"] == "NOT_STARTED" and task["phase"] in ("P0 Governance", "P1 Trust", "P2 Platform", "P3 Interface", "P4 Information", "P5 Intelligence"):
+            remaining.append(f"- `{task['task_id']}` — {task['title']} ({task['owning_foundation']})")
+    remaining += ["", "## Blocked on owner decisions", ""]
+    for task in task_rows:
+        if task["status"] == "BLOCKED_OWNER_DECISION":
+            remaining.append(f"- `{task['task_id']}` — {task['title']}; decisions: {', '.join(task['blocked_by_decisions'])}")
+    remaining.append("")
+    (EVIDENCE_DIR / "V10.1-REMAINING-WORK.md").write_text("\n".join(remaining), encoding="utf-8")
+
+    print(json.dumps({"generated_at": generated_at, "requirement_statuses": dict(requirement_counts), "work_package_statuses": dict(task_counts), "runtime_verification": register["summary"]["runtime_verification"], "architecture_valid": arch["valid"]}, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

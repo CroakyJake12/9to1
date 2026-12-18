@@ -1,0 +1,531 @@
+namespace NineToOne.V10.Contracts;
+
+public sealed record ThreadParticipant(
+    string ParticipantId,
+    string Kind,
+    PrincipalRef Principal,
+    string ProfileVersionRef,
+    Scope Scope,
+    string ThreadId);
+
+public sealed record ThreadRecord(
+    string ThreadId,
+    string OwnerPrincipalId,
+    Scope Scope,
+    string Title,
+    ThreadMode Mode,
+    IReadOnlyList<ThreadParticipant> Participants,
+    IReadOnlyList<string> ActiveGoalIds,
+    IReadOnlyList<string> ActiveRunIds,
+    string? DraftRef,
+    string CreatedAt,
+    string UpdatedAt,
+    string State,
+    string? ModelProfileId,
+    string? EngineId,
+    string? ProviderId,
+    string Storage,
+    string RetentionPolicyRef,
+    string? LastRoutePlanId = null);
+
+public sealed record RunRecord(
+    string RunId,
+    string ThreadId,
+    string? GoalId,
+    string? AttemptOf,
+    int Attempt,
+    RunState State,
+    string? RoutePlanId,
+    string? ModelProfileId,
+    string? EngineId,
+    string? ProviderId,
+    DateTimeOffset StartedAt,
+    DateTimeOffset? EndedAt,
+    IReadOnlyList<string> ReceiptRefs,
+    IReadOnlyList<string> ConfirmedEffects,
+    IReadOnlyList<string> PendingEffects,
+    string? Detail = null,
+    IReadOnlyList<string>? Corrections = null);
+
+public sealed record CreateThreadRequest(
+    string Title,
+    ThreadMode Mode,
+    string? ModelProfileId = null,
+    string? EngineId = null,
+    string? ProviderId = null,
+    string Storage = "local",
+    string RetentionPolicyRef = "default");
+
+public sealed record ParticipantUpdate(
+    ThreadMode? Mode = null,
+    string? ModelProfileId = null,
+    string? EngineId = null,
+    string? ProviderId = null,
+    ThreadParticipant? Participant = null);
+
+public sealed record DelegationRequest(ThreadParticipant ChildParticipant, string Objective);
+
+public interface IThreadService
+{
+    Task<ThreadRecord> CreateThreadAsync(CreateThreadRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<ThreadRecord> GetThreadAsync(string threadId, RequestContext ctx, CancellationToken ct = default);
+    Task<ThreadRecord> UpdateParticipantAsync(string threadId, ParticipantUpdate update, RequestContext ctx, CancellationToken ct = default);
+    Task<ThreadRecord> CloseViewAsync(string threadId, RequestContext ctx, CancellationToken ct = default);
+    Task<ThreadRecord> ResumeThreadAsync(string threadId, RequestContext ctx, CancellationToken ct = default);
+    Task<RunRecord> SubmitTurnAsync(
+        string threadId,
+        string input,
+        string modelProfileId,
+        string engineId,
+        string providerId,
+        string? routePlanId,
+        RequestContext ctx,
+        CancellationToken ct = default);
+    Task<RunRecord> TransitionRunAsync(string runId, RunState state, string? detail, RequestContext ctx, CancellationToken ct = default);
+    Task<RunRecord> DelegateAsync(string parentRunId, DelegationRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<RunRecord> CorrectRunAsync(string runId, string correction, RequestContext ctx, CancellationToken ct = default);
+    Task<RunRecord> GetRunAsync(string runId, RequestContext ctx, CancellationToken ct = default);
+}
+
+public sealed record GoalRecord(
+    string GoalId,
+    string ThreadId,
+    string? ParentGoalId,
+    string Objective,
+    IReadOnlyList<string> CompletionConditions,
+    GoalState State,
+    int Priority,
+    string CreatedBy,
+    DateTimeOffset CreatedAt,
+    IReadOnlyList<string> EvidenceRefs,
+    int Version);
+
+public sealed record ProgressEvaluation(bool ConditionsMet, IReadOnlyList<string> UnmetConditions, DateTimeOffset At);
+
+public interface IGoalService
+{
+    Task<GoalRecord> CreateAsync(string threadId, string objective, IReadOnlyList<string> completionConditions, string? parentGoalId, int priority, RequestContext ctx, CancellationToken ct = default);
+    Task<GoalRecord> UpdateAsync(string goalId, int expectedVersion, string? objective, IReadOnlyList<string>? completionConditions, RequestContext ctx, CancellationToken ct = default);
+    Task<GoalRecord> PauseAsync(string goalId, RequestContext ctx, CancellationToken ct = default);
+    Task<GoalRecord> ResumeAsync(string goalId, RequestContext ctx, CancellationToken ct = default);
+    Task<GoalRecord> CancelAsync(string goalId, RequestContext ctx, CancellationToken ct = default);
+    Task<ProgressEvaluation> EvaluateProgressAsync(string goalId, IReadOnlyList<string> evidenceRefs, IReadOnlyList<string> satisfiedConditions, RequestContext ctx, CancellationToken ct = default);
+    Task<GoalRecord> CompleteAsync(string goalId, IReadOnlyList<string> evidenceRefs, IReadOnlyList<string> satisfiedConditions, RequestContext ctx, CancellationToken ct = default);
+    Task<GoalRecord> GetAsync(string goalId, RequestContext ctx, CancellationToken ct = default);
+}
+
+public sealed record ContextSnapshotRecord(
+    string SnapshotId,
+    string ThreadId,
+    string RunId,
+    int Sequence,
+    long PolicyRevision,
+    IReadOnlyList<string> AuthorizedMemoryProjectionIds,
+    IReadOnlyList<string> SourceRefs,
+    IReadOnlyList<string> Messages,
+    int TokenBudget,
+    string CompressionState,
+    DateTimeOffset CreatedAt);
+
+public sealed record ContextRestoreReceipt(string ReceiptId, string CheckpointId, bool Restored, string State, DateTimeOffset At, string? Reason = null);
+
+public interface IContextService
+{
+    Task<ContextSnapshotRecord> AssembleAsync(string threadId, string runId, IReadOnlyList<string> messages, IReadOnlyList<string> memoryProjectionIds, IReadOnlyList<string> sourceRefs, int tokenBudget, long policyRevision, RequestContext ctx, CancellationToken ct = default);
+    Task<ContextSnapshotRecord> CompressAsync(string snapshotId, IReadOnlyList<string> messages, bool failForTest, RequestContext ctx, CancellationToken ct = default);
+    Task<ContextRestoreReceipt> RestoreAsync(string checkpointId, RequestContext ctx, CancellationToken ct = default);
+    Task<ContextSnapshotRecord> InspectAsync(string snapshotId, RequestContext ctx, CancellationToken ct = default);
+}
+
+public sealed record TaskCheckpointInput(
+    string ThreadId,
+    string? GoalId,
+    string? RunId,
+    int Attempt,
+    string Objective,
+    IReadOnlyList<string> AcceptedDecisions,
+    IReadOnlyList<string> Constraints,
+    IReadOnlyList<string> OpenQuestions,
+    IReadOnlyList<string> SourceRefs,
+    IReadOnlyList<string> Approvals,
+    IReadOnlyList<string> ConfirmedEffects,
+    IReadOnlyList<string> PendingEffects,
+    IReadOnlyList<string> UnknownEffects,
+    IReadOnlyList<string> MemoryProjectionIds,
+    string? RouteSnapshotId,
+    string Provenance);
+
+public sealed record TaskCheckpoint(
+    string CheckpointId,
+    string ThreadId,
+    string? GoalId,
+    string? RunId,
+    int Attempt,
+    int Sequence,
+    string Objective,
+    IReadOnlyList<string> AcceptedDecisions,
+    IReadOnlyList<string> Constraints,
+    IReadOnlyList<string> OpenQuestions,
+    IReadOnlyList<string> SourceRefs,
+    IReadOnlyList<string> Approvals,
+    IReadOnlyList<string> ConfirmedEffects,
+    IReadOnlyList<string> PendingEffects,
+    IReadOnlyList<string> UnknownEffects,
+    IReadOnlyList<string> MemoryProjectionIds,
+    string? RouteSnapshotId,
+    string Provenance,
+    string IntegrityHash,
+    string State,
+    DateTimeOffset CapturedAt);
+
+public sealed record CheckpointVerification(bool Valid, string State, string Reason, IReadOnlyList<string> UnmetConditions, IReadOnlyList<string> PendingEffectIds);
+
+public interface IDurableTaskRegister
+{
+    Task<TaskCheckpoint> CaptureAsync(TaskCheckpointInput input, RequestContext ctx, CancellationToken ct = default);
+    Task<CheckpointVerification> VerifyAsync(string checkpointId, RequestContext ctx, CancellationToken ct = default);
+    Task<TaskCheckpoint> RestoreAsync(string checkpointId, RequestContext ctx, CancellationToken ct = default);
+    Task<IReadOnlyList<TaskCheckpoint>> ListAsync(string threadId, RequestContext ctx, CancellationToken ct = default);
+}
+
+public sealed record MemoryTypeDescriptor(string TypeName, string SchemaVersion, IReadOnlyList<string> Fields, IReadOnlyList<string> Aliases, string RetentionPolicy);
+
+public sealed record MemoryRecordInput(
+    string TypeName,
+    MemoryCompartment Compartment,
+    string Content,
+    IReadOnlyList<string>? DerivedFrom = null,
+    string? ScopeKey = null,
+    string? Retention = null,
+    string? Provenance = null,
+    string? OwnerPrincipalId = null);
+
+public sealed record MemoryRecord(
+    string RecordId,
+    string TypeName,
+    string SchemaVersion,
+    MemoryCompartment Compartment,
+    Classification Classification,
+    string Content,
+    IReadOnlyList<string> DerivedFrom,
+    string? ScopeKey,
+    string? Retention,
+    string? Provenance,
+    string OwnerPrincipalId,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt,
+    string Revision,
+    bool Deleted,
+    int RevisionCount);
+
+public sealed record MemoryProjection(
+    string RecordId,
+    string TypeName,
+    Classification Classification,
+    string Content,
+    string? Provenance,
+    string Revision,
+    DateTimeOffset UpdatedAt);
+
+public sealed record MemorySearchRequest(
+    string? Query,
+    IReadOnlyList<MemoryCompartment>? Compartments = null,
+    int Limit = 20,
+    bool IncludeSecret = false,
+    string? TypeName = null,
+    string? Purpose = null);
+
+public sealed record MemorySearchReceipt(IReadOnlyList<MemoryProjection> Projections, int AdmittedCandidateCount, DateTimeOffset At);
+
+public interface IMemoryService
+{
+    Task<MemoryTypeDescriptor> RegisterTypeAsync(MemoryTypeDescriptor descriptor, RequestContext ctx, CancellationToken ct = default);
+    Task<MemoryRecord> WriteAsync(MemoryRecordInput input, RequestContext ctx, CancellationToken ct = default);
+    Task<MemoryProjection> ReadAsync(string recordId, RequestContext ctx, CancellationToken ct = default);
+    Task<MemoryRecord> CorrectAsync(string recordId, string expectedRevision, string content, RequestContext ctx, CancellationToken ct = default);
+    Task<MemorySearchReceipt> SearchAsync(MemorySearchRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<MemoryRecord> DeleteAsync(string recordId, string expectedRevision, RequestContext ctx, CancellationToken ct = default);
+    Task<RevocationReceipt> RevokeAccessAsync(string subjectPrincipalId, string reason, RequestContext ctx, CancellationToken ct = default);
+    Task<IReadOnlyList<MemoryProjection>> ListAsync(RequestContext ctx, CancellationToken ct = default);
+}
+
+public interface IToolHandler
+{
+    Task<string> InvokeAsync(string argsJson, OperationEnvelope operation, RequestContext ctx, CancellationToken ct = default);
+}
+
+public sealed record ToolInvocationReceipt(string CapabilityId, OperationDispatchResult Dispatch, DateTimeOffset At);
+
+public interface IToolRegistry
+{
+    Task<CapabilityDescriptor> RegisterToolAsync(CapabilityDescriptor descriptor, IToolHandler handler, RequestContext ctx, CancellationToken ct = default);
+    Task<IReadOnlyList<CapabilityDescriptor>> DiscoverAsync(string query, ResourceRef? target, RequestContext ctx, CancellationToken ct = default);
+    Task<OperationDispatchResult> InvokeAsync(OperationEnvelope operation, string argsJson, RequestContext ctx, CancellationToken ct = default);
+}
+
+public sealed record ManagedWorkloadRequest(
+    string OwnerPrincipalId,
+    string WorkloadClass,
+    string Kind,
+    long Units,
+    int Priority,
+    bool Background,
+    Scope Scope);
+
+public sealed record ComputeAdmissionDecision(
+    bool Admitted,
+    string State,
+    string? LeaseId,
+    int QueuePosition,
+    string Reason,
+    string? ErrorCode = null);
+
+public sealed record ComputeLease(
+    string LeaseId,
+    string OwnerPrincipalId,
+    string WorkloadClass,
+    string Kind,
+    long Units,
+    string State,
+    DateTimeOffset AdmittedAt,
+    DateTimeOffset? ReleasedAt = null,
+    string? ReleaseReason = null);
+
+public sealed record ComputeCapacitySnapshot(long TotalUnits, long LeasedUnits, long AvailableUnits, bool ForegroundDemand, DateTimeOffset At);
+
+public interface IComputeService
+{
+    Task SetCapacityAsync(long totalUnits, RequestContext ctx, CancellationToken ct = default);
+    Task SetForegroundDemandAsync(bool active, RequestContext ctx, CancellationToken ct = default);
+    Task<ComputeAdmissionDecision> SubmitAsync(ManagedWorkloadRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<ComputeLease> LeaseStatusAsync(string leaseId, RequestContext ctx, CancellationToken ct = default);
+    Task<ComputeLease> ReleaseAsync(string leaseId, string reason, RequestContext ctx, CancellationToken ct = default);
+    Task<ComputeCapacitySnapshot> ObserveAsync(RequestContext ctx, CancellationToken ct = default);
+    Task<IReadOnlyList<ComputeLease>> ListLeasesAsync(RequestContext ctx, CancellationToken ct = default);
+}
+
+public sealed record EngineQualification(
+    string EngineId,
+    InferenceRouteKind Kind,
+    string ModelKey,
+    string AdapterKey,
+    string WorkloadClass,
+    bool Qualified,
+    double Score,
+    string EvidenceRef,
+    IReadOnlyList<string> Capabilities);
+
+public sealed record RouteRequest(
+    string ThreadId,
+    string WorkloadClass,
+    IReadOnlyList<string> RequiredCapabilities,
+    IReadOnlyList<EngineQualification> EngineCandidates,
+    bool AllowFallback,
+    bool AllowDense,
+    bool ExplicitNoFallback,
+    string? FluidAdviceProfileId = null,
+    string? PreferredEngineId = null);
+
+public sealed record RouteExclusion(string EngineId, string Reason);
+
+public sealed record RoutePlan(
+    string PlanId,
+    string ThreadId,
+    string WorkloadClass,
+    string EngineId,
+    InferenceRouteKind Kind,
+    string ModelKey,
+    string AdapterKey,
+    bool FallbackEngaged,
+    string? FallbackReason,
+    IReadOnlyList<RouteExclusion> Exclusions,
+    string? QualificationEvidenceRef,
+    string? FluidAdviceProfileId,
+    string? FluidAdviceSummary,
+    DateTimeOffset PlannedAt,
+    string DeterministicPlanKey);
+
+public sealed record FluidIdentity(
+    string ModelKey,
+    string AdapterKey,
+    string TokenizerKey,
+    string EngineId,
+    string OperatorSet,
+    string DriverKey,
+    string HardwareKey,
+    string ResourcePolicyKey);
+
+public sealed record FluidProfile(
+    string ProfileId,
+    int Version,
+    FluidIdentity Identity,
+    string EvidenceRef,
+    string EvidenceKind,
+    string MeasurementsJson,
+    string AdvisorySummary,
+    DateTimeOffset RecordedAt,
+    bool Invalidated = false);
+
+public interface IFluidProfileService
+{
+    Task<FluidProfile> DefineAsync(string modelKey, string adapterKey, string tokenizerKey, string engineId, string operatorSet, string driverKey, string hardwareKey, string resourcePolicyKey, string measurementsJson, string advisorySummary, string evidenceKind, string evidenceRef, RequestContext ctx, CancellationToken ct = default);
+    Task<FluidProfile> InvalidateAsync(string profileId, string reason, RequestContext ctx, CancellationToken ct = default);
+    Task<FluidProfile?> ResolveAsync(FluidIdentity identity, RequestContext ctx, CancellationToken ct = default);
+    Task<IReadOnlyList<FluidProfile>> ListAsync(RequestContext ctx, CancellationToken ct = default);
+}
+
+public interface IInferenceRoutePlanner
+{
+    Task<RoutePlan> PlanAsync(RouteRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<RoutePlan> GetAsync(string planId, RequestContext ctx, CancellationToken ct = default);
+}
+
+public sealed record ModelResidencyObservation(string ModelKey, string EngineId, string Workload, ResidencyState State, string Source, DateTimeOffset ObservedAt);
+public sealed record ModelResidencyRecord(string ModelKey, string EngineId, string Workload, ResidencyState State, string Source, DateTimeOffset ObservedAt);
+public sealed record AssistantAvailabilityRecord(string AssistantId, bool DurableAvailable, string? Reason, DateTimeOffset At);
+
+public interface IModelResidencyService
+{
+    Task<ModelResidencyRecord> ReportAsync(ModelResidencyObservation observation, RequestContext ctx, CancellationToken ct = default);
+    Task<ModelResidencyRecord> GetAsync(string modelKey, string workload, RequestContext ctx, CancellationToken ct = default);
+    Task<bool> IsReadyAsync(string modelKey, string workload, RequestContext ctx, CancellationToken ct = default);
+    Task<IReadOnlyList<ModelResidencyRecord>> ListAsync(RequestContext ctx, CancellationToken ct = default);
+}
+
+public interface IAssistantAvailabilityService
+{
+    Task<AssistantAvailabilityRecord> SetAsync(string assistantId, bool durableAvailable, string? reason, RequestContext ctx, CancellationToken ct = default);
+    Task<AssistantAvailabilityRecord> GetAsync(string assistantId, RequestContext ctx, CancellationToken ct = default);
+}
+
+public sealed record ProviderDescriptor(
+    string ProviderId,
+    string Endpoint,
+    string AuthMode,
+    IReadOnlyList<string> Models,
+    IReadOnlyList<string> Capabilities,
+    string QuotaMetadata,
+    string CostMetadata,
+    string RetentionTerms,
+    string DataUseTerms,
+    bool LocalOnly,
+    bool NoRetention,
+    string Health,
+    string Owner = "F-INTEL");
+
+public interface IProviderRegistry
+{
+    Task<ProviderDescriptor> RegisterAsync(ProviderDescriptor descriptor, RequestContext ctx, CancellationToken ct = default);
+    Task<IReadOnlyList<ProviderDescriptor>> ListAsync(RequestContext ctx, CancellationToken ct = default);
+    Task<ProviderDescriptor?> GetAsync(string providerId, RequestContext ctx, CancellationToken ct = default);
+    Task<IReadOnlyList<ProviderDescriptor>> EligibleForAsync(bool localOnlyRequired, bool noRetentionRequired, RequestContext ctx, CancellationToken ct = default);
+}
+
+public sealed record ComputerTarget(string TargetId, string Kind, string DeviceId, string? AccountId, string? TabId, string Revision);
+public sealed record SessionPolicy(string PolicyId, IReadOnlyList<string> AllowedCapabilities, bool AllowRecording, bool AllowFallback);
+public sealed record ObservationRequest(string Representations, bool Incremental, long? SinceSequence = null);
+public sealed record ObservationFrame(string FrameId, long Sequence, string Representation, string PayloadDigest, DateTimeOffset Freshness, bool Changed, string? FallbackStatus);
+public sealed record TypedAction(string ActionId, string Kind, string PayloadDigest, string? ApprovalRef, string TargetRevision, bool RequiresReview);
+public sealed record ActionAck(string ActionId, string AckState, long ObservationSequence, string? ReceiptId, string? Reason, DateTimeOffset At);
+public sealed record BlitzSessionHandle(
+    string SessionId,
+    string ThreadId,
+    string ParticipantId,
+    ComputerTarget Target,
+    string EffectiveModelId,
+    string LeaseId,
+    IReadOnlyList<string> NegotiatedRepresentations,
+    string FallbackStatus,
+    string? FallbackReason,
+    long ObservationSequence,
+    bool RecordingEnabled,
+    string? RecordingClassification,
+    string Revision,
+    string State,
+    DateTimeOffset OpenedAt);
+
+public interface IBlitzSessionService
+{
+    Task<BlitzSessionHandle> OpenAsync(
+        string threadId,
+        string participantId,
+        ComputerTarget target,
+        SessionPolicy policy,
+        string effectiveModelId,
+        IReadOnlyList<string> requestedRepresentations,
+        IReadOnlyList<string> admittedRepresentations,
+        string? fallbackStatus,
+        string? fallbackReason,
+        RequestContext ctx,
+        CancellationToken ct = default);
+    Task<ObservationFrame> ObserveAsync(string sessionId, ObservationRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<ActionAck> ActAsync(string sessionId, TypedAction action, RequestContext ctx, CancellationToken ct = default);
+    Task<ActionAck> InterruptAsync(string sessionId, string reason, RequestContext ctx, CancellationToken ct = default);
+    Task<BlitzSessionHandle> TakeoverAsync(string sessionId, string participantId, RequestContext ctx, CancellationToken ct = default);
+    Task<BlitzSessionHandle> CloseAsync(string sessionId, string mode, RequestContext ctx, CancellationToken ct = default);
+    Task<BlitzSessionHandle> SetRecordingAsync(string sessionId, bool enabled, string classification, RequestContext ctx, CancellationToken ct = default);
+    Task<BlitzSessionHandle> InspectAsync(string sessionId, RequestContext ctx, CancellationToken ct = default);
+}
+
+public sealed record TrainingAdmissionRequest(
+    string BaseModel,
+    string BaseHash,
+    string Method,
+    string LicenceEvidence,
+    bool LicenceEligible,
+    string DatasetProvenance,
+    IReadOnlyList<string> TrainableModules,
+    IReadOnlyList<string> FrozenModules,
+    string HyperparametersJson,
+    string Runtime);
+
+public sealed record TrainingCheckpoint(string CheckpointId, string TrainingRunId, int Step, string ArtifactHash, string OptimizerState, DateTimeOffset At);
+
+public sealed record EvaluationRequest(
+    string TrainingRunId,
+    IReadOnlyList<string> HeldOutTasks,
+    string BaselineArtifact,
+    double BaselineScore,
+    double CandidateScore,
+    string EvidenceRef,
+    bool LossOnly);
+
+public sealed record EvaluationResult(
+    string EvaluationId,
+    string TrainingRunId,
+    bool Passed,
+    double CandidateScore,
+    double BaselineScore,
+    IReadOnlyList<string> HeldOutTasks,
+    string EvidenceRef,
+    string Method,
+    DateTimeOffset At);
+
+public sealed record TrainingRun(
+    string TrainingRunId,
+    string State,
+    string BaseModel,
+    string BaseHash,
+    string Method,
+    string LicenceEvidence,
+    string DatasetProvenance,
+    IReadOnlyList<string> TrainableModules,
+    IReadOnlyList<string> FrozenModules,
+    string HyperparametersJson,
+    string Runtime,
+    IReadOnlyList<TrainingCheckpoint> Checkpoints,
+    EvaluationResult? Evaluation,
+    bool ServingQualified,
+    bool Promoted,
+    DateTimeOffset CreatedAt);
+
+public interface ITrainingService
+{
+    Task<TrainingRun> AdmitAsync(TrainingAdmissionRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<TrainingRun> CheckpointAsync(string trainingRunId, string artifactHash, string optimizerState, RequestContext ctx, CancellationToken ct = default);
+    Task<TrainingRun> RunAsync(string trainingRunId, RequestContext ctx, CancellationToken ct = default);
+    Task<EvaluationResult> EvaluateAsync(EvaluationRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<TrainingRun> QualifyServingAsync(string trainingRunId, RequestContext ctx, CancellationToken ct = default);
+    Task<TrainingRun> PromoteAsync(string trainingRunId, RequestContext ctx, CancellationToken ct = default);
+    Task<TrainingRun> GetAsync(string trainingRunId, RequestContext ctx, CancellationToken ct = default);
+}

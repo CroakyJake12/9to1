@@ -1,0 +1,306 @@
+namespace NineToOne.V10.Contracts;
+
+public sealed record ResourceTypeDescriptor(
+    string Type,
+    string SchemaVersion,
+    string CodecId,
+    string Owner,
+    IReadOnlyList<string> IndexedFields,
+    IReadOnlyList<string> Capabilities);
+
+public sealed record RegisterResourceRequest(
+    ResourceRef Ref,
+    string Title,
+    string FormatType,
+    string FormatVersion,
+    string CodecId,
+    Classification Classification,
+    string? Content = null,
+    string? ProvenanceRecordId = null,
+    IReadOnlyDictionary<string, string>? Metadata = null,
+    IReadOnlyList<string>? Labels = null);
+
+public sealed record ResourceRecord(
+    ResourceRef Ref,
+    string Title,
+    string FormatType,
+    string FormatVersion,
+    string CodecId,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset ModifiedAt,
+    PrincipalRef CreatedBy,
+    PrincipalRef ModifiedBy,
+    Classification Classification,
+    string Lifecycle,
+    string IndexState,
+    string? ProvenanceRecordId = null,
+    string? Content = null,
+    string ContentHash = "",
+    IReadOnlyDictionary<string, string>? Metadata = null,
+    IReadOnlyList<string>? Labels = null,
+    IReadOnlyList<string>? RetentionExceptions = null);
+
+public sealed record ResolvedResource(
+    ResourceAvailability Availability,
+    ResourceRecord? Resource = null,
+    ResourceRevision? CurrentRevision = null,
+    string? Message = null);
+
+public sealed record ResourceRevision(string Revision, string? ParentRevision);
+
+public sealed record ChangeSet(
+    string Message,
+    string? Content = null,
+    IReadOnlyDictionary<string, string>? Metadata = null,
+    string? ContentHash = null,
+    string? ProvenanceRecordId = null);
+
+public sealed record CommitReceipt(
+    ResourceRef Ref,
+    string Revision,
+    string? ParentRevision,
+    DateTimeOffset At,
+    bool Created,
+    string ContentHash);
+
+public sealed record RevisionRecord(
+    string Revision,
+    string? ParentRevision,
+    DateTimeOffset CreatedAt,
+    PrincipalRef CreatedBy,
+    string Message,
+    string ContentHash,
+    string? ProvenanceRecordId);
+
+public sealed record LifecycleReceipt(
+    string ReceiptId,
+    ResourceRef Ref,
+    string Lifecycle,
+    DateTimeOffset At,
+    bool Recoverable);
+
+public sealed record CopyReceipt(
+    string ReceiptId,
+    ResourceRef Source,
+    ResourceRef Target,
+    string Mode,
+    DateTimeOffset At);
+
+public sealed record RetentionCheck(bool Allowed, string? Reason = null, bool LegalHold = false);
+
+public interface IRetentionGuard
+{
+    Task<RetentionCheck> CheckDeleteAsync(ResourceRef resource, RequestContext ctx, CancellationToken ct = default);
+}
+
+public interface IResourceRegistry
+{
+    Task<ResourceTypeDescriptor> RegisterTypeAsync(ResourceTypeDescriptor descriptor, RequestContext ctx, CancellationToken ct = default);
+    Task<ResourceRecord> RegisterAsync(RegisterResourceRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<ResolvedResource> ResolveAsync(ResourceRef reference, RequestContext ctx, CancellationToken ct = default);
+    Task<CommitReceipt> CommitAsync(ResourceRef reference, string? expectedRevision, ChangeSet change, RequestContext ctx, CancellationToken ct = default);
+    Task<IReadOnlyList<RevisionRecord>> HistoryAsync(ResourceRef reference, RequestContext ctx, CancellationToken ct = default);
+    Task<CommitReceipt> RestoreRevisionAsync(ResourceRef reference, string toRevision, RequestContext ctx, CancellationToken ct = default);
+    Task SetIndexStateAsync(ResourceRef reference, string indexState, RequestContext ctx, CancellationToken ct = default);
+    Task SetLifecycleAsync(ResourceRef reference, string lifecycle, string? expectedRevision, RequestContext ctx, CancellationToken ct = default);
+    Task<IReadOnlyList<ResourceRecord>> ListAsync(Scope scope, RequestContext ctx, CancellationToken ct = default);
+}
+
+public interface IFileService
+{
+    Task<IReadOnlyList<ResourceRecord>> ListAsync(ResourceRef container, RequestContext ctx, CancellationToken ct = default);
+    Task<ResourceRecord> CreateAsync(ResourceRef parent, string name, string kind, string content, RequestContext ctx, CancellationToken ct = default);
+    Task<ResolvedResource> MoveAsync(ResourceRef resource, ResourceRef targetContainer, string expectedRevision, RequestContext ctx, CancellationToken ct = default);
+    Task<CopyReceipt> CopyAsync(ResourceRef resource, ResourceRef targetContainer, bool fork, RequestContext ctx, CancellationToken ct = default);
+    Task<LifecycleReceipt> TrashAsync(ResourceRef resource, string expectedRevision, RequestContext ctx, CancellationToken ct = default);
+    Task<LifecycleReceipt> RestoreFromTrashAsync(ResourceRef resource, RequestContext ctx, CancellationToken ct = default);
+    Task<LifecycleReceipt> DeleteAsync(ResourceRef resource, string expectedRevision, RequestContext ctx, CancellationToken ct = default);
+}
+
+public sealed record SearchFilter(string? Type = null, string? Owner = null, DateTimeOffset? ModifiedSince = null);
+
+public sealed record SearchQuery(
+    string? Text,
+    SearchFilter? Filter,
+    Scope Scope,
+    int Limit = 20,
+    string? PageToken = null);
+
+public sealed record SearchResult(
+    string ResultId,
+    ResourceRef Resource,
+    string Revision,
+    string Title,
+    string? Snippet,
+    string? MatchedAnchor,
+    double Score);
+
+public sealed record SearchPage(
+    IReadOnlyList<SearchResult> Results,
+    int Total,
+    string IndexFreshness,
+    string? NextPageToken = null);
+
+public sealed record AnchorResolution(
+    ResourceAvailability Availability,
+    ResourceRef? Resource = null,
+    string? Revision = null,
+    string? Anchor = null,
+    string? Message = null);
+
+public sealed record SearchAnchor(string AnchorId, string Label, int Offset, int Length);
+
+public sealed record SearchDocument(
+    ResourceRef Resource,
+    string Revision,
+    Classification Classification,
+    string Owner,
+    string Title,
+    string Content,
+    IReadOnlyDictionary<string, string> Fields,
+    IReadOnlyList<SearchAnchor> Anchors);
+
+public interface ISearchService
+{
+    Task UpsertAsync(SearchDocument document, RequestContext ctx, CancellationToken ct = default);
+    Task RemoveAsync(ResourceRef resource, RequestContext ctx, CancellationToken ct = default);
+    Task<IReadOnlyList<SearchDocument>> ReindexAsync(RequestContext ctx, CancellationToken ct = default);
+    Task<SearchPage> QueryAsync(SearchQuery query, RequestContext ctx, CancellationToken ct = default);
+    Task<AnchorResolution> ResolveAnchorAsync(string resultId, string anchorId, RequestContext ctx, CancellationToken ct = default);
+}
+
+public sealed record SyncChange(ResourceRef Resource, string? ExpectedRevision, ChangeSet Change);
+
+public sealed record SyncReceipt(string ReceiptId, string ParticipantId, int Pushed, DateTimeOffset At, IReadOnlyList<string> Conflicts);
+
+public sealed record SyncConflict(ResourceRef Resource, string LocalRevision, string RemoteRevision, string DomainDecision);
+
+public sealed record ReconciliationResult(
+    string Outcome,
+    IReadOnlyList<ResourceRef> Applied,
+    IReadOnlyList<SyncConflict> Conflicts,
+    IReadOnlyList<SyncChange> PendingLocal);
+
+public sealed record SyncPullPage(IReadOnlyList<SyncChange> Changes, string Cursor, bool HasMore = false);
+
+public interface ISyncCoordinator
+{
+    Task RegisterParticipantAsync(string participantId, Scope scope, RequestContext ctx, CancellationToken ct = default);
+    Task<SyncPullPage> PullAsync(string participantId, string? cursor, RequestContext ctx, CancellationToken ct = default);
+    Task<SyncReceipt> PushAsync(string participantId, IReadOnlyList<SyncChange> changes, RequestContext ctx, CancellationToken ct = default);
+    Task<ReconciliationResult> ReconcileAsync(
+        string participantId,
+        IReadOnlyList<SyncChange> local,
+        IReadOnlyList<SyncChange> remote,
+        RequestContext ctx,
+        CancellationToken ct = default);
+}
+
+public sealed record TransactionRecord(
+    string TxId,
+    Scope OwnerScope,
+    IReadOnlyList<ResourceRef> Resources,
+    string State,
+    string Isolation,
+    DateTimeOffset BeganAt);
+
+public sealed record ParticipantPrepareResult(bool Prepared, string? Reason = null);
+public sealed record ParticipantCommitReceipt(string Owner, string ResourceId, string Outcome, string? Detail = null);
+public sealed record CommitOutcome(
+    string TxId,
+    TransactionState State,
+    DateTimeOffset At,
+    IReadOnlyList<ParticipantCommitReceipt> Receipts,
+    IReadOnlyList<string>? Messages = null);
+public sealed record AbortReceipt(string TxId, TransactionState State, DateTimeOffset At, IReadOnlyList<string>? Messages = null);
+
+public interface ITransactionParticipant
+{
+    string ParticipantId { get; }
+    Task<ParticipantPrepareResult> PrepareAsync(TransactionRecord transaction, RequestContext ctx, CancellationToken ct = default);
+    Task<ParticipantCommitReceipt> CommitAsync(TransactionRecord transaction, RequestContext ctx, CancellationToken ct = default);
+    Task AbortAsync(TransactionRecord transaction, RequestContext ctx, CancellationToken ct = default);
+}
+
+public interface ITransactionCoordinator
+{
+    Task RegisterParticipantAsync(ITransactionParticipant participant, RequestContext ctx, CancellationToken ct = default);
+    Task<TransactionRecord> BeginAsync(IReadOnlyList<ResourceRef> resources, string isolation, RequestContext ctx, CancellationToken ct = default);
+    Task<CommitOutcome> CommitAsync(string transactionId, RequestContext ctx, CancellationToken ct = default);
+    Task<AbortReceipt> AbortAsync(string transactionId, RequestContext ctx, CancellationToken ct = default);
+    Task<TransactionRecord?> InspectAsync(string transactionId, RequestContext ctx, CancellationToken ct = default);
+}
+
+public sealed record UndoGroup(
+    string GroupId,
+    ResourceRef Resource,
+    string BeforeRevision,
+    string AfterRevision,
+    IReadOnlyList<string> ExternalEffects,
+    string? InverseCommandRef = null,
+    string HistoryScope = "default");
+
+public sealed record UndoRecordReceipt(string ReceiptId, UndoGroup Group, DateTimeOffset At);
+public sealed record UndoReceipt(
+    string ReceiptId,
+    string Action,
+    string? NewRevision,
+    IReadOnlyList<string> PreservedExternalEffects,
+    DateTimeOffset At,
+    string? Message = null);
+public sealed record UndoHistory(
+    IReadOnlyList<UndoGroup> Undoable,
+    IReadOnlyList<UndoGroup> Redoable,
+    string? CurrentRevision);
+
+public interface IUndoOwner
+{
+    string OwnerId { get; }
+    Task<string?> ApplyInverseAsync(UndoGroup group, string direction, RequestContext ctx, CancellationToken ct = default);
+}
+
+public interface IUndoService
+{
+    Task RegisterOwnerAsync(IUndoOwner owner, RequestContext ctx, CancellationToken ct = default);
+    Task<UndoRecordReceipt> RecordAsync(UndoGroup group, RequestContext ctx, CancellationToken ct = default);
+    Task<UndoReceipt> UndoAsync(Scope scope, RequestContext ctx, CancellationToken ct = default);
+    Task<UndoReceipt> RedoAsync(Scope scope, RequestContext ctx, CancellationToken ct = default);
+    Task<UndoHistory> InspectAsync(Scope scope, RequestContext ctx, CancellationToken ct = default);
+}
+
+public sealed record ImportRequest(
+    string SourceRef,
+    string TargetOwner,
+    string Title,
+    string Content,
+    string FormatHint,
+    string ConflictPolicy,
+    ProvenanceInput Provenance,
+    IReadOnlyDictionary<string, string>? Metadata = null);
+
+public sealed record ExportRequest(
+    IReadOnlyList<ResourceRef> Resources,
+    string Format,
+    string DestinationOwner,
+    bool IncludeHistory,
+    string? DestinationPath = null);
+
+public sealed record TransferJob(
+    string JobId,
+    string Kind,
+    string State,
+    DateTimeOffset StartedAt,
+    DateTimeOffset? CompletedAt,
+    int Total,
+    int Processed,
+    IReadOnlyList<OwnerOutcome> Outcomes,
+    IReadOnlyList<ResourceRef> CreatedResources,
+    ErrorEnvelope? Error = null);
+
+public interface ITransferService
+{
+    Task<TransferJob> BeginImportAsync(ImportRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<TransferJob> BeginExportAsync(ExportRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<TransferJob> StatusAsync(string jobId, RequestContext ctx, CancellationToken ct = default);
+    Task<TransferJob> CancelAsync(string jobId, RequestContext ctx, CancellationToken ct = default);
+}

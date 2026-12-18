@@ -1,0 +1,277 @@
+namespace NineToOne.V10.Contracts;
+
+public sealed record OwnershipRegistrationReceipt(string CapabilityId, string Owner, DateTimeOffset At);
+public sealed record OwnershipValidationResult(bool Valid, IReadOnlyList<string> Issues, IReadOnlyList<string> DuplicateOwners);
+
+public interface IRuntimeOwnershipRegistry
+{
+    Task<OwnershipRegistrationReceipt> RegisterAsync(CapabilityDescriptor descriptor, RequestContext ctx, CancellationToken ct = default);
+    Task<CapabilityDescriptor?> GetAsync(string capabilityId, RequestContext ctx, CancellationToken ct = default);
+    Task<IReadOnlyList<CapabilityDescriptor>> ListAsync(RequestContext ctx, CancellationToken ct = default);
+    Task<OwnershipValidationResult> ValidateAsync(RequestContext ctx, CancellationToken ct = default);
+}
+
+public sealed record ApplicationRegistration(
+    string AppId,
+    string DisplayName,
+    string Version,
+    IReadOnlyList<string> EntryPoints,
+    IReadOnlyList<string> RequiredCapabilities,
+    IReadOnlyList<string> ResourceTypes,
+    IReadOnlyList<string> SupportedPlatforms,
+    string ContractVersion = "10.1.0");
+
+public sealed record RuntimeInstance(
+    string InstanceId,
+    string AppId,
+    string State,
+    DateTimeOffset StartedAt,
+    string Health,
+    IReadOnlyList<string> AdmittedCapabilities);
+
+public sealed record Window(
+    string WindowId,
+    string OwnerApp,
+    IReadOnlyList<string> SurfaceIds,
+    string WorkspaceId,
+    string Placement,
+    WindowState State,
+    string RecoveryKey);
+
+public sealed record Surface(
+    string SurfaceId,
+    string WindowId,
+    SurfaceKind Kind,
+    string Bounds,
+    double Scale,
+    double Dpi,
+    string AccessibilityRoot,
+    string InputRegion,
+    bool Focused = false);
+
+public sealed record WindowRequest(
+    string AppId,
+    string WorkspaceId,
+    string? RecoveryKey = null,
+    string Placement = "normal",
+    IReadOnlyList<SurfaceKind>? Surfaces = null);
+
+public sealed record WorkspaceState(
+    string WorkspaceId,
+    string OwnerApp,
+    string LayoutRef,
+    IReadOnlyList<string> OpenTabs,
+    string? ActiveTab,
+    IReadOnlyList<string> SelectionRefs,
+    string RestorePolicy,
+    string Revision);
+
+public sealed record WorkspaceSaveRequest(
+    string WorkspaceId,
+    string OwnerApp,
+    string LayoutRef,
+    IReadOnlyList<string> OpenTabs,
+    string? ActiveTab,
+    IReadOnlyList<string> SelectionRefs,
+    string RestorePolicy);
+
+public sealed record WorkspaceSaveReceipt(string WorkspaceId, string Revision, DateTimeOffset At);
+
+public sealed record NavigationRoute(
+    string RouteId,
+    string ExperienceId,
+    ResourceRef? Resource,
+    string TabId,
+    string HistoryEntryId,
+    bool Restore = true);
+
+public sealed record NavigationReceipt(
+    string RouteId,
+    bool Committed,
+    string State,
+    DateTimeOffset At,
+    ErrorEnvelope? Error = null);
+
+public interface IPlatformHost
+{
+    Task<ApplicationRegistration> RegisterApplicationAsync(ApplicationRegistration registration, RequestContext ctx, CancellationToken ct = default);
+    Task<RuntimeInstance> ActivateAsync(string appId, string entryPoint, RequestContext ctx, CancellationToken ct = default);
+    Task<RuntimeInstance> DeactivateAsync(string instanceId, string mode, RequestContext ctx, CancellationToken ct = default);
+    Task<Window> OpenWindowAsync(WindowRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<Window> CloseWindowViewAsync(string windowId, RequestContext ctx, CancellationToken ct = default);
+    Task<Surface> MoveSurfaceAsync(string surfaceId, string targetWindowId, string placement, RequestContext ctx, CancellationToken ct = default);
+    Task<WorkspaceState> RestoreWorkspaceAsync(string workspaceId, RequestContext ctx, CancellationToken ct = default);
+    Task<WorkspaceSaveReceipt> SaveWorkspaceAsync(WorkspaceSaveRequest request, string? expectedRevision, RequestContext ctx, CancellationToken ct = default);
+    Task<NavigationReceipt> NavigateAsync(NavigationRoute route, bool replace, RequestContext ctx, CancellationToken ct = default);
+    Task<IReadOnlyList<Window>> ListWindowsAsync(RequestContext ctx, CancellationToken ct = default);
+}
+
+public sealed record ResourceLeaseRequest(string OwnerId, string Kind, long Quantity, string Unit, int? TtlSeconds = null);
+public sealed record ResourceLease(
+    string LeaseId,
+    string OwnerId,
+    string Kind,
+    long Quantity,
+    string Unit,
+    DateTimeOffset AcquiredAt,
+    DateTimeOffset? ExpiresAt,
+    string State,
+    DateTimeOffset? ReleasedAt = null);
+public sealed record ResourceUsage(string OwnerId, IReadOnlyDictionary<string, long> TotalsByKind, DateTimeOffset At);
+public sealed record ResourceLimits(long MemoryMb, int Threads, int Handles, int Ports, int Timers, int GpuContexts);
+
+public interface IResourceLeaseService
+{
+    Task<ResourceLease> AcquireAsync(ResourceLeaseRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<ResourceLease> ReleaseAsync(string leaseId, RequestContext ctx, CancellationToken ct = default);
+    Task<ResourceUsage> InspectAsync(string ownerId, RequestContext ctx, CancellationToken ct = default);
+    Task SetLimitsAsync(ResourceLimits limits, RequestContext ctx, CancellationToken ct = default);
+}
+
+public sealed record DurableJobRequest(
+    string Objective,
+    string OwnerPrincipalId,
+    Scope Scope,
+    int Priority,
+    IReadOnlyList<string> RequiredCapabilities,
+    IReadOnlyList<string>? PendingEffects = null);
+
+public sealed record CheckpointBlob(string Payload, string Provenance, IReadOnlyDictionary<string, string>? State = null);
+public sealed record CheckpointReceipt(string ReceiptId, string JobId, int Sequence, string Hash, DateTimeOffset At);
+public sealed record DurableJob(
+    string JobId,
+    string Objective,
+    string OwnerPrincipalId,
+    Scope Scope,
+    int Priority,
+    IReadOnlyList<string> RequiredCapabilities,
+    JobState State,
+    DateTimeOffset SubmittedAt,
+    DateTimeOffset? StartedAt,
+    DateTimeOffset? EndedAt,
+    int Attempt,
+    string? StopReason = null,
+    CheckpointReceipt? LastCheckpoint = null,
+    IReadOnlyList<string>? PendingEffects = null,
+    IReadOnlyList<string>? ConfirmedEffects = null,
+    string? LastError = null);
+
+public sealed record DurableJobStatus(
+    DurableJob Job,
+    IReadOnlyList<CheckpointReceipt> Checkpoints,
+    IReadOnlyList<string> ConfirmedEffects,
+    IReadOnlyList<string> PendingEffects);
+
+public interface IDurableJobService
+{
+    Task<DurableJob> SubmitAsync(DurableJobRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<DurableJob> StartAsync(string jobId, RequestContext ctx, CancellationToken ct = default);
+    Task<DurableJob> PauseAsync(string jobId, RequestContext ctx, CancellationToken ct = default);
+    Task<DurableJob> ResumeAsync(string jobId, RequestContext ctx, CancellationToken ct = default);
+    Task<DurableJob> StopAsync(string jobId, string reason, RequestContext ctx, CancellationToken ct = default);
+    Task<DurableJob> CancelAsync(string jobId, string mode, RequestContext ctx, CancellationToken ct = default);
+    Task<DurableJob> DeleteAsync(string jobId, RequestContext ctx, CancellationToken ct = default);
+    Task<CheckpointReceipt> CheckpointAsync(string jobId, CheckpointBlob blob, RequestContext ctx, CancellationToken ct = default);
+    Task<DurableJobStatus> StatusAsync(string jobId, RequestContext ctx, CancellationToken ct = default);
+    Task<IReadOnlyList<DurableJob>> ListAsync(string? ownerPrincipalId, RequestContext ctx, CancellationToken ct = default);
+    Task<DurableJobStatus> RecoverAsync(string jobId, string strategy, RequestContext ctx, CancellationToken ct = default);
+}
+
+public sealed record DeviceObservation(string DeviceId, string Kind, IReadOnlyList<string> Capabilities, string DriverBinding, string Health, string DiscoverySource, string IdentityBinding);
+public sealed record DeviceDescriptor(
+    string DeviceId,
+    string Kind,
+    IReadOnlyList<string> Capabilities,
+    string DriverBinding,
+    string Health,
+    string DiscoverySource,
+    string IdentityBinding,
+    DateTimeOffset ObservedAt,
+    DeviceState State,
+    string? BoundPrincipalId = null,
+    string? Purpose = null);
+public sealed record DeviceBindingReceipt(string ReceiptId, string DeviceId, string PrincipalId, string Purpose, DateTimeOffset At);
+
+public interface IDeviceRegistry
+{
+    Task<IReadOnlyList<DeviceDescriptor>> DiscoverAsync(IReadOnlyList<DeviceObservation> observations, RequestContext ctx, CancellationToken ct = default);
+    Task<IReadOnlyList<DeviceDescriptor>> ListAsync(RequestContext ctx, CancellationToken ct = default);
+    Task<DeviceDescriptor> BindAsync(string deviceId, string principalId, string purpose, RequestContext ctx, CancellationToken ct = default);
+    Task<DeviceDescriptor> RevokeBindingAsync(string deviceId, string reason, RequestContext ctx, CancellationToken ct = default);
+    Task<DeviceDescriptor> ReportHealthAsync(string deviceId, string health, RequestContext ctx, CancellationToken ct = default);
+}
+
+public sealed record UpdatePackage(
+    string PackageId,
+    string Version,
+    string Source,
+    string Signature,
+    string IntegrityHash,
+    IReadOnlyList<string> Targets,
+    string Content,
+    string? PreviousVersion = null);
+
+public sealed record UpdateRecord(
+    string PackageId,
+    string Version,
+    string State,
+    DateTimeOffset UpdatedAt,
+    string? PreviousVersion,
+    string? RollbackRef,
+    string? Error = null);
+
+public interface ISignatureVerifier
+{
+    Task<bool> VerifyAsync(string payload, string signature, string signer, CancellationToken ct = default);
+}
+
+public interface IUpdateService
+{
+    Task<UpdateRecord> StageAsync(UpdatePackage package, RequestContext ctx, CancellationToken ct = default);
+    Task<UpdateRecord> ApplyAsync(string packageId, RequestContext ctx, CancellationToken ct = default);
+    Task<UpdateRecord> RollbackAsync(string packageId, RequestContext ctx, CancellationToken ct = default);
+    Task<UpdateRecord?> StateAsync(string packageId, RequestContext ctx, CancellationToken ct = default);
+}
+
+public sealed record MigrationAlias(
+    string AliasId,
+    string LegacyIdentifier,
+    string CanonicalIdentifier,
+    string Category,
+    bool CompatibilityReader,
+    string MappingNotes,
+    DateTimeOffset RegisteredAt);
+
+public interface IMigrationAliasRegistry
+{
+    Task<MigrationAlias> RegisterAsync(string legacyIdentifier, string canonicalIdentifier, string category, bool compatibilityReader, string mappingNotes, RequestContext ctx, CancellationToken ct = default);
+    Task<MigrationAlias?> ResolveAsync(string legacyIdentifier, RequestContext ctx, CancellationToken ct = default);
+    Task<IReadOnlyList<MigrationAlias>> ListAsync(RequestContext ctx, CancellationToken ct = default);
+}
+
+public sealed record DistributedExecutionRecord(
+    string ExecutionId,
+    string OperationId,
+    string WorkerIdentity,
+    string ActualLocation,
+    string CapabilityVersion,
+    string Transport,
+    DateTimeOffset DispatchedAt,
+    string State,
+    string? Outcome = null,
+    DateTimeOffset? ReconciledAt = null);
+
+public interface IDistributedExecutionService
+{
+    Task<DistributedExecutionRecord> DispatchAsync(
+        string operationId,
+        string workerIdentity,
+        string actualLocation,
+        string capabilityVersion,
+        string transport,
+        RequestContext ctx,
+        CancellationToken ct = default);
+    Task<DistributedExecutionRecord> ReportOutcomeAsync(string executionId, string outcome, RequestContext ctx, CancellationToken ct = default);
+    Task<DistributedExecutionRecord> ReconcileAsync(string executionId, bool confirmed, RequestContext ctx, CancellationToken ct = default);
+    Task<IReadOnlyList<DistributedExecutionRecord>> ListAsync(RequestContext ctx, CancellationToken ct = default);
+}

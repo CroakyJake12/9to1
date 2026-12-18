@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>NineToOne.V10.Support</AssemblyName>
+    <RootNamespace>NineToOne.V10.Support</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Contracts\NineToOne.V10.Contracts.csproj" />
+  </ItemGroup>
+</Project>

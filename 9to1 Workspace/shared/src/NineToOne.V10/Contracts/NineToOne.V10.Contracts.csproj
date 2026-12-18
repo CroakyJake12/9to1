@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>NineToOne.V10.Contracts</AssemblyName>
+    <RootNamespace>NineToOne.V10.Contracts</RootNamespace>
+    <Description>CONTRACT-CORE: neutral V10.1 value schemas, envelopes and port contracts. No runtime service, state, policy or domain semantics.</Description>
+  </PropertyGroup>
+</Project>

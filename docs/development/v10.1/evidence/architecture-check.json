@@ -1,0 +1,47 @@
+{
+  "valid": true,
+  "issues": [],
+  "contract_core_is_dependency_free": true,
+  "foundations_reference_only_contract_core_and_support": true,
+  "host_is_only_composition_root": true,
+  "projects": {
+    "Trust/NineToOne.V10.Trust.csproj": [
+      "..\\Contracts\\NineToOne.V10.Contracts.csproj",
+      "..\\Support\\NineToOne.V10.Support.csproj"
+    ],
+    "Information/NineToOne.V10.Information.csproj": [
+      "..\\Contracts\\NineToOne.V10.Contracts.csproj",
+      "..\\Support\\NineToOne.V10.Support.csproj"
+    ],
+    "Contracts/NineToOne.V10.Contracts.csproj": [],
+    "Development/NineToOne.V10.Development.csproj": [
+      "..\\Contracts\\NineToOne.V10.Contracts.csproj",
+      "..\\Support\\NineToOne.V10.Support.csproj"
+    ],
+    "Host/NineToOne.V10.Host.csproj": [
+      "..\\Contracts\\NineToOne.V10.Contracts.csproj",
+      "..\\Support\\NineToOne.V10.Support.csproj",
+      "..\\Trust\\NineToOne.V10.Trust.csproj",
+      "..\\Platform\\NineToOne.V10.Platform.csproj",
+      "..\\Information\\NineToOne.V10.Information.csproj",
+      "..\\Interface\\NineToOne.V10.Interface.csproj",
+      "..\\Intelligence\\NineToOne.V10.Intelligence.csproj",
+      "..\\Development\\NineToOne.V10.Development.csproj"
+    ],
+    "Intelligence/NineToOne.V10.Intelligence.csproj": [
+      "..\\Contracts\\NineToOne.V10.Contracts.csproj",
+      "..\\Support\\NineToOne.V10.Support.csproj"
+    ],
+    "Interface/NineToOne.V10.Interface.csproj": [
+      "..\\Contracts\\NineToOne.V10.Contracts.csproj",
+      "..\\Support\\NineToOne.V10.Support.csproj"
+    ],
+    "Support/NineToOne.V10.Support.csproj": [
+      "..\\Contracts\\NineToOne.V10.Contracts.csproj"
+    ],
+    "Platform/NineToOne.V10.Platform.csproj": [
+      "..\\Contracts\\NineToOne.V10.Contracts.csproj",
+      "..\\Support\\NineToOne.V10.Support.csproj"
+    ]
+  }
+}

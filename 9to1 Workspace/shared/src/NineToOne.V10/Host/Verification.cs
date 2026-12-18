@@ -1,0 +1,1030 @@
+using NineToOne.V10.Contracts;
+using NineToOne.V10.Information;
+using NineToOne.V10.Intelligence;
+using NineToOne.V10.Platform;
+using NineToOne.V10.Support;
+
+namespace NineToOne.V10.Host;
+
+public sealed record CheckResult(string Name, bool Passed, string Detail, double ElapsedMs);
+
+public sealed record VerificationReport(string RuntimeVersion, DateTimeOffset StartedAt, DateTimeOffset FinishedAt, string DataDirectory, IReadOnlyList<CheckResult> Checks)
+{
+    public bool AllPassed => Checks.All(check => check.Passed);
+    public int PassedCount => Checks.Count(check => check.Passed);
+    public int FailedCount => Checks.Count(check => !check.Passed);
+}
+
+/// <summary>Runtime verification workflows over real foundation operations and durable state.</summary>
+public sealed class VerificationRunner
+{
+    private readonly V10Runtime _runtime;
+    private readonly string _ownerPassword;
+
+    public VerificationRunner(V10Runtime runtime, string ownerPassword)
+    {
+        _runtime = runtime;
+        _ownerPassword = ownerPassword;
+    }
+
+    public async Task<VerificationReport> RunAllAsync()
+    {
+        var started = DateTimeOffset.UtcNow;
+        var checks = new List<CheckResult>();
+        await Add(checks, "governance.ownership-catalogue-and-aliases", GovernanceAsync).ConfigureAwait(false);
+        await Add(checks, "trust.deny-by-default", DenyByDefaultAsync).ConfigureAwait(false);
+        await Add(checks, "trust.exact-approval-and-idempotency", ApprovalAsync).ConfigureAwait(false);
+        await Add(checks, "trust.revocation-secrets-sandbox", RevocationSecretsSandboxAsync).ConfigureAwait(false);
+        await Add(checks, "trust.account-recovery", RecoveryAsync).ConfigureAwait(false);
+        await Add(checks, "info.resources-files-conflict-retention", ResourcesAndFilesAsync).ConfigureAwait(false);
+        await Add(checks, "info.search-filtering-and-anchors", SearchAsync).ConfigureAwait(false);
+        await Add(checks, "info.transactions-sync-undo-transfer", TransactionsSyncUndoTransferAsync).ConfigureAwait(false);
+        await Add(checks, "platform.windows-workspaces-jobs", PlatformWindowsJobsAsync).ConfigureAwait(false);
+        await Add(checks, "platform.leases-updates-devices-distributed", PlatformLeasesUpdatesDevicesAsync).ConfigureAwait(false);
+        await Add(checks, "interface.themes-and-commands", ThemesAndCommandsAsync).ConfigureAwait(false);
+        await Add(checks, "interface.notifications-a11y-editor-ui", NotificationsAccessibilityEditorUiAsync).ConfigureAwait(false);
+        await Add(checks, "intel.thread-goal-checkpoint", ThreadGoalCheckpointAsync).ConfigureAwait(false);
+        await Add(checks, "intel.memory-tools-compute-routing-residency", MemoryToolsComputeRoutingAsync).ConfigureAwait(false);
+        await Add(checks, "intel.blitz-and-training", BlitzTrainingAsync).ConfigureAwait(false);
+        await Add(checks, "dev.extensions-projects-sources", DevelopmentExtensionsSourcesAsync).ConfigureAwait(false);
+        await Add(checks, "dev.build-deploy-redaction-diagnostics", DevelopmentBuildDeployAsync).ConfigureAwait(false);
+        return new VerificationReport(V10Runtime.RuntimeVersion, started, DateTimeOffset.UtcNow, _runtime.DataDirectory, checks);
+    }
+
+    private static async Task Add(List<CheckResult> checks, string name, Func<Task<string>> body)
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            var detail = await body().ConfigureAwait(false);
+            checks.Add(new CheckResult(name, true, detail, watch.Elapsed.TotalMilliseconds));
+        }
+        catch (Exception exception)
+        {
+            checks.Add(new CheckResult(name, false, $"{exception.GetType().Name}: {exception.Message}", watch.Elapsed.TotalMilliseconds));
+        }
+    }
+
+    private async Task<string> GovernanceAsync()
+    {
+        var rt = _runtime;
+        RequestContext ctx() => rt.OwnerContext;
+        await rt.Ownership.RegisterAsync(new CapabilityDescriptor
+        {
+            CapabilityId = "verify.ownership.alpha",
+            Version = "10.1.0",
+            Owner = "F-VERIFY",
+            Provider = "v10-runtime",
+            Consumers = ["F-VERIFY"],
+            EntryPoints = ["verify.ownership.alpha"],
+            Effects = [EffectClass.Pure],
+            RequiredScopes = ["use"],
+            PlatformMatrix = ["linux-x64"],
+            BackendMatrix = ["in-process"],
+            Description = "Ownership catalogue verification capability."
+        }, ctx()).ConfigureAwait(false);
+        var validation = await rt.Ownership.ValidateAsync(ctx()).ConfigureAwait(false);
+        Expect(validation.Valid, "ownership catalogue validation failed: " + string.Join("; ", validation.Issues));
+        await ExpectV10Async(
+            () => rt.Ownership.RegisterAsync(new CapabilityDescriptor
+            {
+                CapabilityId = "verify.ownership.alpha",
+                Version = "10.1.0",
+                Owner = "F-OTHER",
+                Provider = "other",
+                EntryPoints = ["alpha"],
+                Effects = [EffectClass.Pure],
+                RequiredScopes = ["use"],
+                PlatformMatrix = ["linux-x64"],
+                BackendMatrix = ["in-process"]
+            }, ctx()),
+            "platform.capability_duplicate_owner",
+            "duplicate owner registration").ConfigureAwait(false);
+        var alias = await rt.Aliases.ResolveAsync("CUI", ctx()).ConfigureAwait(false);
+        Expect(alias is not null && alias.CanonicalIdentifier == "9UI", "CUI alias did not resolve to 9UI");
+        await ExpectV10Async(() => rt.Aliases.RegisterAsync("CUI", "Not 9UI", "x", true, "", ctx()), "platform.alias_conflict", "alias conflict").ConfigureAwait(false);
+        var aliases = await rt.Aliases.ListAsync(ctx()).ConfigureAwait(false);
+        Expect(aliases.Count >= 9, $"expected at least 9 seeded aliases, got {aliases.Count}");
+        return $"{validation.Issues.Count} ownership issues; {aliases.Count} legacy aliases; duplicate-owner refused";
+    }
+
+    private async Task<string> DenyByDefaultAsync()
+    {
+        var rt = _runtime;
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-stranger", PrincipalKind.User, "Verify Stranger", "stranger-pass-1234").ConfigureAwait(false);
+        var decision = await rt.Permissions.EvaluateAsync(
+            new AuthorizationRequest(stranger.Principal, stranger.SessionId, "resource.read", "10.1.0", new ResourceRef("doc-1", rt.Owner.PrincipalId, "document"), stranger.Scope, ["read"], EffectClass.LocalRead),
+            stranger).ConfigureAwait(false);
+        Expect(decision.Kind == PolicyDecisionKind.Deny && decision.ReasonCode == "no_matching_grant", $"expected no_matching_grant, got {decision.Kind}/{decision.ReasonCode}");
+        var unregistered = await rt.Permissions.EvaluateAsync(
+            new AuthorizationRequest(rt.Owner, rt.OwnerSession.SessionId, "verify.unregistered", "10.1.0", new ResourceRef("x", "F-VERIFY", "x"), rt.OwnerScope, ["use"], EffectClass.Pure),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(unregistered.Kind == PolicyDecisionKind.Deny && unregistered.ReasonCode == "capability_unregistered", "unregistered capability was allowed");
+        var revoked = await rt.Identity.RevokeSessionAsync(stranger.SessionId!, "verification", stranger).ConfigureAwait(false);
+        Expect(revoked.Fenced && !await rt.Identity.ValidateSessionAsync(stranger.SessionId!, stranger).ConfigureAwait(false), "revoked session remained active");
+        return "unpermitted principal denied (no grant), unregistered capability denied, revoked session invalid";
+    }
+
+    private async Task<string> ApprovalAsync()
+    {
+        var rt = _runtime;
+        await rt.Permissions.RegisterCapabilityAsync(new CapabilityDescriptor
+        {
+            CapabilityId = "test.external",
+            Version = "10.1.0",
+            Owner = "F-DEV",
+            Provider = "v10-runtime",
+            EntryPoints = ["test.external"],
+            Effects = [EffectClass.ExternalIrreversible],
+            RequiredScopes = ["use"],
+            PlatformMatrix = ["linux-x64"],
+            BackendMatrix = ["in-process"]
+        }, rt.OwnerContext).ConfigureAwait(false);
+        var reviewer = await rt.RegisterAndAuthenticateAsync("user:verify-reviewer", PrincipalKind.User, "Verify Reviewer", "reviewer-pass-1234").ConfigureAwait(false);
+        var target = new ResourceRef("external-doc", rt.Owner.PrincipalId, "document");
+        var requested = await rt.Permissions.RequestApprovalAsync(
+            new ApprovalInput(rt.Owner, "test.external", "10.1.0", [target], ["1"], rt.OwnerScope, "Send external request", ApprovalRisk.High, "params-hash-1"),
+            rt.OwnerContext).ConfigureAwait(false);
+        await ExpectV10Async(() => rt.Permissions.DecideApprovalAsync(requested.ApprovalId, true, null, rt.OwnerContext), "trust.approval_separation_required", "self approval").ConfigureAwait(false);
+        var decided = await rt.Permissions.DecideApprovalAsync(requested.ApprovalId, true, ["exact"], reviewer).ConfigureAwait(false);
+        Expect(decided.State == ApprovalState.Approved, "reviewer did not approve the exact request");
+        OperationEnvelope Operation(string hash, string revision = "1", string? approvalRef = null, string idempotency = "idem-external-1", string operationId = "ext-op-1", string? approval = null) => new(
+            operationId,
+            rt.Owner,
+            "test.external",
+            "10.1.0",
+            target,
+            revision,
+            rt.OwnerScope,
+            EffectClass.ExternalIrreversible,
+            idempotency,
+            approvalRef ?? approval ?? requested.ApprovalId,
+            hash,
+            "send",
+            RiskClass.High,
+            rt.OwnerSession.SessionId);
+        var badParams = await rt.Permissions.ValidateApprovalAsync(requested.ApprovalId, Operation("different-hash"), rt.OwnerContext).ConfigureAwait(false);
+        Expect(!badParams.Valid && badParams.Reason == "parameters_mismatch", $"changed parameters were not rejected: {badParams.Reason}");
+        var badTarget = await rt.Permissions.ValidateApprovalAsync(requested.ApprovalId, Operation("params-hash-1", "2"), rt.OwnerContext).ConfigureAwait(false);
+        Expect(!badTarget.Valid && badTarget.Reason == "target_or_revision_mismatch", $"changed target revision was not rejected: {badTarget.Reason}");
+        var good = await rt.Permissions.ValidateApprovalAsync(requested.ApprovalId, Operation("params-hash-1"), rt.OwnerContext).ConfigureAwait(false);
+        Expect(good.Valid, "exact approval should validate");
+        var handler = new CountingOperationHandler();
+        var dispatch = await rt.Operations.ExecuteAsync(Operation("params-hash-1"), "payload", handler, rt.OwnerContext).ConfigureAwait(false);
+        Expect(dispatch.Receipt.State == OperationState.Committed && !dispatch.Replayed && handler.Calls == 1, "exact external operation did not commit once");
+        Expect(dispatch.Receipt.Audit is not null, "operation receipt has no audit receipt");
+        var replay = await rt.Operations.ExecuteAsync(Operation("params-hash-1"), "payload", handler, rt.OwnerContext).ConfigureAwait(false);
+        Expect(replay.Replayed && handler.Calls == 1, "idempotent replay executed the handler twice");
+        var consumed = await rt.Permissions.ValidateApprovalAsync(requested.ApprovalId, Operation("params-hash-1"), rt.OwnerContext).ConfigureAwait(false);
+        Expect(!consumed.Valid && consumed.Reason == "approval_consumed", $"approval reuse was not refused: {consumed.Reason}");
+        var withoutApproval = Operation("params-hash-1", "1", null, "idem-no-approval", "ext-op-2") with { ApprovalRef = null };
+        var denied = await rt.Operations.ExecuteAsync(withoutApproval, "payload", handler, rt.OwnerContext).ConfigureAwait(false);
+        Expect(denied.Receipt.State == OperationState.Denied && denied.Receipt.Error?.Code == "trust.approval_required" && handler.Calls == 1, "unapproved external effect was not denied");
+        return "self-approval denied; changed parameters/revision rejected; exact operation committed once; idempotent replay held; approval single-use; missing approval denied";
+    }
+
+    private async Task<string> RevocationSecretsSandboxAsync()
+    {
+        var rt = _runtime;
+        var issued = await rt.Permissions.IssueGrantAsync(new GrantInput("user:verify-temp", "resource.read", "user:jacob/document/*", ["read", "use"]), rt.OwnerContext).ConfigureAwait(false);
+        var tempCtx = RequestContext.For(new PrincipalRef("user:verify-temp", PrincipalKind.User), new Scope("local", "main", "user:verify-temp"));
+        var target = new ResourceRef("doc-any", rt.Owner.PrincipalId, "document");
+        AuthorizationRequest Request() => new(tempCtx.Principal, null, "resource.read", "10.1.0", target, tempCtx.Scope, ["read"], EffectClass.LocalRead);
+        var before = await rt.Permissions.EvaluateAsync(Request(), tempCtx).ConfigureAwait(false);
+        Expect(before.Kind == PolicyDecisionKind.Allow, "temporary grant was not effective before revocation");
+        var revokedGrant = await rt.Permissions.RevokeGrantAsync(issued.GrantId, "verification", rt.OwnerContext).ConfigureAwait(false);
+        Expect(revokedGrant.Fenced, "grant revocation did not fence admission");
+        var after = await rt.Permissions.EvaluateAsync(Request(), tempCtx).ConfigureAwait(false);
+        Expect(after.Kind == PolicyDecisionKind.Deny, "revoked grant still authorised admission");
+        var access = await rt.Permissions.RevokeAccessAsync("user:verify-temp2", new ResourceRef("doc-x", rt.Owner.PrincipalId, "document"), "verification", rt.OwnerContext).ConfigureAwait(false);
+        Expect(access.Fenced, "access revocation did not fence admission");
+
+        var secretValue = "v10-secret-value-9f8e7d6c";
+        var stored = await rt.Vault.PutAsync("verify-secret", "vault", "verify-secret", secretValue, Classification.Secret, rt.Owner.PrincipalId, ["F-DEV.build", rt.Owner.PrincipalId], "90d", rt.OwnerContext).ConfigureAwait(false);
+        Expect(stored.Metadata.Version == "1", "secret version was not recorded");
+        string? captured = null;
+        var use = await rt.Vault.UseAsync(
+            "verify-secret",
+            "F-DEV.build",
+            "verify-build-injection",
+            async (plain, token) => { token.ThrowIfCancellationRequested(); captured = plain; return await Task.FromResult(V10Hashing.Sha256(plain)).ConfigureAwait(false); },
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(captured == secretValue && use.Result == V10Hashing.Sha256(secretValue), "vault did not deliver the scoped consumer callback");
+        Expect(!V10Json.Serialize(use.Receipt).Contains(secretValue, StringComparison.Ordinal), "secret value leaked into the use receipt");
+        var metadata = await rt.Vault.GetMetadataAsync("verify-secret", rt.OwnerContext).ConfigureAwait(false);
+        Expect(!V10Json.Serialize(metadata).Contains(secretValue, StringComparison.Ordinal), "secret value leaked into metadata");
+        Expect(!File.ReadAllText(Path.Combine(rt.DataDirectory, "audit.jsonl")).Contains(secretValue, StringComparison.Ordinal), "secret value leaked into the audit log");
+        await ExpectV10Async(() => rt.Vault.UseAsync("verify-secret", "not.allowed", "build", (plain, token) => Task.FromResult(plain), rt.OwnerContext), "trust.secret_use_denied", "secret consumer scope").ConfigureAwait(false);
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-vault-stranger", PrincipalKind.User, "Vault Stranger", "vault-stranger-pass-1234").ConfigureAwait(false);
+        await ExpectV10Async(() => rt.Vault.GetMetadataAsync("verify-secret", stranger), "trust.permission_denied", "secret metadata scope").ConfigureAwait(false);
+        var deletion = await rt.Vault.DeleteAsync("verify-secret", rt.OwnerContext).ConfigureAwait(false);
+        Expect(deletion.Completed && deletion.BlockedReasons.Count > 0, "secret deletion did not disclose delivered-value/backup limitations");
+        await ExpectV10Async(() => rt.Vault.GetMetadataAsync("verify-secret", rt.OwnerContext), "trust.secret_unavailable", "deleted secret").ConfigureAwait(false);
+
+        var policy = new SandboxPolicy("verify-policy", ["fs.read"], ["/workspace"], "deny", ["worker"], new SandboxLimits(1000, 256, 0, 30));
+        var lease = await rt.Sandbox.CreateLeaseAsync(policy, rt.Owner, rt.OwnerContext).ConfigureAwait(false);
+        var extended = await rt.Sandbox.ExtendAsync(lease.LeaseId, new SandboxExtension(ExtendSeconds: 5), rt.OwnerContext).ConfigureAwait(false);
+        Expect(extended.ExpiresAt > lease.ExpiresAt, "sandbox extension did not extend the lease");
+        var violation = await rt.Sandbox.RecordViolationAsync(lease.LeaseId, "network_connect", "blocked by declared network policy", rt.OwnerContext).ConfigureAwait(false);
+        Expect(violation.Action == "terminated", "sandbox violation did not terminate the lease");
+        var attestation = await rt.Sandbox.AttestAsync(lease.LeaseId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(!attestation.Valid, "terminated sandbox lease should not attest as active");
+        var temp = await rt.RegisterAndAuthenticateAsync("user:verify-sandbox-temp", PrincipalKind.User, "Sandbox Temp", "sandbox-temp-pass-1234").ConfigureAwait(false);
+        await rt.Permissions.IssueGrantAsync(new GrantInput("user:verify-sandbox-temp", "sandbox.create", "*", ["use"]), rt.OwnerContext).ConfigureAwait(false);
+        var tempLease = await rt.Sandbox.CreateLeaseAsync(policy, temp.Principal, temp).ConfigureAwait(false);
+        await ExpectV10Async(() => rt.Sandbox.ExtendAsync(tempLease.LeaseId, new SandboxExtension(AddCapabilities: ["network.raw"]), temp), "trust.permission_denied", "sandbox widening").ConfigureAwait(false);
+        return "grant revocation fenced; secret brokered without value leakage; deletion limitations disclosed; sandbox violation terminated; widening required a new Guardian decision";
+    }
+
+    private async Task<string> RecoveryAsync()
+    {
+        var rt = _runtime;
+        var contact = "recovery-contact:verify";
+        var registration = await rt.Identity.RegisterPrincipalAsync(new PrincipalRegistration("user:verify-recover", PrincipalKind.User, "Recover", "recover-old-pass-123", contact), rt.OwnerContext).ConfigureAwait(false);
+        var oldAuth = await rt.Identity.AuthenticateAsync(new AuthenticationRequest("user:verify-recover", "password", "recover-old-pass-123"), rt.OwnerContext).ConfigureAwait(false);
+        Expect(oldAuth.Authenticated && oldAuth.Session is not null, "recovery principal initial authentication failed");
+        await ExpectV10Async(() => rt.Identity.StartRecoveryAsync(new RecoveryRequest("user:verify-recover", "recovery-contact:wrong", "lost"), rt.OwnerContext), "trust.permission_denied", "wrong recovery contact").ConfigureAwait(false);
+        var challenge = await rt.Identity.StartRecoveryAsync(new RecoveryRequest("user:verify-recover", contact, "lost authenticator"), rt.OwnerContext).ConfigureAwait(false);
+        await ExpectV10Async(() => rt.Identity.CompleteRecoveryAsync(new RecoveryCompletion(challenge.ChallengeId, "wrong-code", "recover-new-pass-456"), rt.OwnerContext), "trust.unauthenticated", "wrong recovery code").ConfigureAwait(false);
+        var completed = await rt.Identity.CompleteRecoveryAsync(new RecoveryCompletion(challenge.ChallengeId, registration.RecoveryCode, "recover-new-pass-456"), rt.OwnerContext).ConfigureAwait(false);
+        Expect(completed.Recovered && completed.RevokedSessions >= 1, "recovery did not revoke old sessions");
+        Expect(!await rt.Identity.ValidateSessionAsync(oldAuth.Session!.SessionId, rt.OwnerContext).ConfigureAwait(false), "old session remained active after recovery");
+        var oldAgain = await rt.Identity.AuthenticateAsync(new AuthenticationRequest("user:verify-recover", "password", "recover-old-pass-123"), rt.OwnerContext).ConfigureAwait(false);
+        Expect(!oldAgain.Authenticated, "old password authenticated after recovery");
+        var newAuth = await rt.Identity.AuthenticateAsync(new AuthenticationRequest("user:verify-recover", "password", "recover-new-pass-456"), rt.OwnerContext).ConfigureAwait(false);
+        Expect(newAuth.Authenticated, "new password did not authenticate after recovery");
+        return "real recovery-contact challenge; wrong contact/code refused; old sessions revoked; old password refused; new password accepted";
+    }
+
+    private async Task<string> ResourcesAndFilesAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.Owner.PrincipalId;
+        var reference = new ResourceRef("verify-doc", owner, "document");
+        var registered = await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(reference, "Verify document", "document", "1.0.0", "document", Classification.Private, "v1 content", null, null, ["verify"]),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(registered.Ref.Revision == "1", "new resource revision was not 1");
+        var resolved = await rt.Resources.ResolveAsync(reference, rt.OwnerContext).ConfigureAwait(false);
+        Expect(resolved.Availability == ResourceAvailability.Available && resolved.Resource?.Content == "v1 content", "resource did not resolve with content");
+        var committed = await rt.Resources.CommitAsync(reference, "1", new ChangeSet("second", "v2 content"), rt.OwnerContext).ConfigureAwait(false);
+        Expect(committed.Revision == "2", "commit did not create revision 2");
+        await ExpectV10Async(() => rt.Resources.CommitAsync(reference, "1", new ChangeSet("stale", "bad"), rt.OwnerContext), "info.stale_revision", "stale commit").ConfigureAwait(false);
+        var current = await rt.Resources.ResolveAsync(reference, rt.OwnerContext).ConfigureAwait(false);
+        Expect(current.Resource?.Content == "v2 content", "stale commit overwrote the current content");
+        var history = await rt.Resources.HistoryAsync(reference, rt.OwnerContext).ConfigureAwait(false);
+        Expect(history.Count == 2, $"expected 2 revisions, got {history.Count}");
+        var restored = await rt.Resources.RestoreRevisionAsync(reference, "1", rt.OwnerContext).ConfigureAwait(false);
+        Expect(restored.Revision == "3" && restored.ParentRevision == "2", "restore did not append a new revision");
+        var restoredContent = await rt.Resources.ResolveAsync(reference, rt.OwnerContext).ConfigureAwait(false);
+        Expect(restoredContent.Resource?.Content == "v1 content", "restore did not restore revision content");
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-resource-stranger", PrincipalKind.User, "Resource Stranger", "resource-stranger-pass").ConfigureAwait(false);
+        var denied = await rt.Resources.ResolveAsync(reference, stranger).ConfigureAwait(false);
+        Expect(denied.Availability == ResourceAvailability.Denied && denied.Resource is null && !string.Equals(denied.Message, "Verify document", StringComparison.Ordinal), "denied resource disclosed its record/title");
+
+        var root = await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(new ResourceRef("verify-files-root", owner, "folder"), "Files", "folder", "1.0.0", "folder", Classification.Private, "", null, new Dictionary<string, string>()),
+            rt.OwnerContext).ConfigureAwait(false);
+        var folderA = await rt.Files.CreateFolderAsync(root.Ref, "A", rt.OwnerContext).ConfigureAwait(false);
+        var folderB = await rt.Files.CreateFolderAsync(root.Ref, "B", rt.OwnerContext).ConfigureAwait(false);
+        var file = await rt.Files.CreateAsync(folderA.Ref, "note.txt", "file", "hello file", rt.OwnerContext).ConfigureAwait(false);
+        var listedA = await rt.Files.ListAsync(folderA.Ref, rt.OwnerContext).ConfigureAwait(false);
+        Expect(listedA.Any(item => item.Ref.IdentityKey == file.Ref.IdentityKey), "created file was not listed in its folder");
+        var moved = await rt.Files.MoveAsync(file.Ref, folderB.Ref, file.Ref.Revision!, rt.OwnerContext).ConfigureAwait(false);
+        Expect(moved.Availability == ResourceAvailability.Available && moved.Resource!.Ref.IdentityKey == file.Ref.IdentityKey, "move changed the file identity");
+        Expect(moved.Resource!.Metadata?["parent"] == folderB.Ref.ResourceId, "move did not update the owning container");
+        var listedB = await rt.Files.ListAsync(folderB.Ref, rt.OwnerContext).ConfigureAwait(false);
+        Expect(listedB.Any(item => item.Ref.IdentityKey == file.Ref.IdentityKey), "moved file was not listed in the target folder");
+        var movedRef = moved.Resource!.Ref;
+        var copy = await rt.Files.CopyAsync(movedRef, folderB.Ref, fork: false, rt.OwnerContext).ConfigureAwait(false);
+        Expect(copy.Target.IdentityKey != copy.Source.IdentityKey, "copy did not receive a distinct identity");
+        var trashed = await rt.Files.TrashAsync(movedRef, movedRef.Revision!, rt.OwnerContext).ConfigureAwait(false);
+        Expect(trashed.Lifecycle == "trashed", "trash did not mark the resource trashed");
+        var restoredFromTrash = await rt.Files.RestoreFromTrashAsync(movedRef, rt.OwnerContext).ConfigureAwait(false);
+        Expect(restoredFromTrash.Lifecycle == "active", "restore from trash did not reactivate the resource");
+        await rt.Files.TrashAsync(movedRef, movedRef.Revision!, rt.OwnerContext).ConfigureAwait(false);
+        var deleted = await rt.Files.DeleteAsync(movedRef, movedRef.Revision!, rt.OwnerContext).ConfigureAwait(false);
+        Expect(deleted.Lifecycle == "deleted" && !deleted.Recoverable, "permanent delete did not complete");
+        var missing = await rt.Resources.ResolveAsync(file.Ref, rt.OwnerContext).ConfigureAwait(false);
+        Expect(missing.Availability == ResourceAvailability.Missing, "deleted resource still resolved");
+
+        var heldRef = new ResourceRef("verify-held", owner, "document");
+        await rt.Resources.RegisterAsync(new RegisterResourceRequest(heldRef, "Held document", "document", "1.0.0", "document", Classification.Private, "held", null, null), rt.OwnerContext).ConfigureAwait(false);
+        await rt.Privacy.SetRetentionAsync(heldRef, new RetentionPolicy("legal-hold", 30, true, "verification hold"), rt.OwnerContext).ConfigureAwait(false);
+        await rt.Files.TrashAsync(heldRef, "1", rt.OwnerContext).ConfigureAwait(false);
+        await ExpectV10Async(() => rt.Files.DeleteAsync(heldRef, "1", rt.OwnerContext), "info.retention_blocked", "legal hold deletion").ConfigureAwait(false);
+        await rt.Privacy.SetRetentionAsync(heldRef, new RetentionPolicy("released", 30, false, "released"), rt.OwnerContext).ConfigureAwait(false);
+        var heldDeleted = await rt.Files.DeleteAsync(heldRef, "1", rt.OwnerContext).ConfigureAwait(false);
+        Expect(heldDeleted.Lifecycle == "deleted", "deletion did not proceed after legal hold release");
+        return "identity retained across move; stale commit conflicted; restore created a new revision; denied resolve leaked nothing; file move/copy/trash/restore/delete; legal hold blocked then released";
+    }
+
+    private async Task<string> SearchAsync()
+    {
+        var rt = _runtime;
+        var searcher = await rt.RegisterAndAuthenticateAsync("user:verify-searcher", PrincipalKind.User, "Verify Searcher", "searcher-pass-1234").ConfigureAwait(false);
+        await rt.Permissions.IssueGrantAsync(new GrantInput("user:verify-searcher", "*", "user:verify-searcher/document/*", V10Runtime.AllScopes), rt.OwnerContext).ConfigureAwait(false);
+        var searcherDoc = new ResourceRef("search-public", "user:verify-searcher", "document");
+        var otherDoc = new ResourceRef("search-private", rt.Owner.PrincipalId, "document");
+        await rt.Search.UpsertAsync(
+            new SearchDocument(searcherDoc, "1", Classification.Public, "user:verify-searcher", "Atlas public notes", "alpha shared token", new Dictionary<string, string>(), [new SearchAnchor("summary", "Summary alpha", 0, 10)]),
+            searcher).ConfigureAwait(false);
+        await rt.Search.UpsertAsync(
+            new SearchDocument(otherDoc, "1", Classification.Private, rt.Owner.PrincipalId, "Private board plan", "alpha hidden token", new Dictionary<string, string>(), [new SearchAnchor("plan", "Plan", 0, 10)]),
+            rt.OwnerContext).ConfigureAwait(false);
+        var page = await rt.Search.QueryAsync(new SearchQuery("alpha", null, searcher.Scope, 10), searcher).ConfigureAwait(false);
+        Expect(page.Total == 1 && page.Results.Count == 1, $"permission filter expected total 1, got total {page.Total} results {page.Results.Count}");
+        Expect(page.Results[0].Resource.Owner == "user:verify-searcher", "search disclosed another principal's result");
+        Expect(!V10Json.Serialize(page).Contains("Private board plan", StringComparison.Ordinal), "search leaked a denied title");
+        var anchor = await rt.Search.ResolveAnchorAsync(page.Results[0].ResultId, "summary", searcher).ConfigureAwait(false);
+        Expect(anchor.Availability == ResourceAvailability.Available && anchor.Anchor == "summary", "anchor resolution did not open the exact anchor");
+        var deniedAnchor = await rt.Search.ResolveAnchorAsync("user:jacob/document/search-private@1", "plan", searcher).ConfigureAwait(false);
+        Expect(deniedAnchor.Availability == ResourceAvailability.Denied && deniedAnchor.Resource is null, "anchor resolution disclosed a denied resource");
+        var reindex = await rt.Search.ReindexAsync(rt.OwnerContext).ConfigureAwait(false);
+        Expect(reindex.Count >= 2, "reindex did not return existing index documents");
+        return "search filtered before names/counts/snippets; exact anchor resolved; denied anchor neutral; reindex read-only";
+    }
+
+    private async Task<string> TransactionsSyncUndoTransferAsync()
+    {
+        var rt = _runtime;
+        var participantA = new TestTransactionParticipant("verify-owner-a");
+        var participantB = new TestTransactionParticipant("verify-owner-b") { FailCommit = true };
+        await rt.Transactions.RegisterParticipantAsync(participantA, rt.OwnerContext).ConfigureAwait(false);
+        await rt.Transactions.RegisterParticipantAsync(participantB, rt.OwnerContext).ConfigureAwait(false);
+        var transaction = await rt.Transactions.BeginAsync([new ResourceRef("tx-a", "verify-owner-a", "document"), new ResourceRef("tx-b", "verify-owner-b", "document")], "serializable", rt.OwnerContext).ConfigureAwait(false);
+        var outcome = await rt.Transactions.CommitAsync(transaction.TxId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(outcome.State == TransactionState.Partial, $"expected partial transaction, got {outcome.State}");
+        Expect(outcome.Receipts.Any(item => item.Owner == "verify-owner-a" && item.Outcome == "committed"), "confirmed participant commit was not preserved");
+        Expect(outcome.Receipts.Any(item => item.Owner == "verify-owner-b" && item.Outcome == "failed"), "failed participant was not reported");
+        var inspected = await rt.Transactions.InspectAsync(transaction.TxId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(inspected?.State == "partial", "partial state was not persisted");
+
+        await rt.Sync.RegisterParticipantAsync("verify-sync-client", rt.OwnerScope, rt.OwnerContext).ConfigureAwait(false);
+        var syncRef = new ResourceRef("sync-doc", rt.Owner.PrincipalId, "document");
+        var pushed = await rt.Sync.PushAsync("verify-sync-client", [new SyncChange(syncRef, "1", new ChangeSet("local edit", "local"))], rt.OwnerContext).ConfigureAwait(false);
+        Expect(pushed.Pushed == 1 && pushed.Conflicts.Count == 0, "sync push did not accept the local change");
+        var pull = await rt.Sync.PullAsync("verify-sync-client", null, rt.OwnerContext).ConfigureAwait(false);
+        Expect(pull.Changes.Count >= 1, "sync pull returned no changes");
+        var conflict = await rt.Sync.ReconcileAsync("verify-sync-client", [new SyncChange(syncRef, "1", new ChangeSet("local", "local"))], [new SyncChange(syncRef, "2", new ChangeSet("remote", "remote"))], rt.OwnerContext).ConfigureAwait(false);
+        Expect(conflict.Outcome == "conflict" && conflict.Conflicts.Count == 1 && conflict.Conflicts[0].DomainDecision == "domain-merge-decision-required", "sync conflict was not surfaced to the domain owner");
+        Expect(conflict.PendingLocal.Count == 1, "local change was not retained pending reconciliation");
+        var clean = await rt.Sync.ReconcileAsync("verify-sync-client", [], [new SyncChange(new ResourceRef("sync-remote", rt.Owner.PrincipalId, "document"), "1", new ChangeSet("remote", "remote"))], rt.OwnerContext).ConfigureAwait(false);
+        Expect(clean.Outcome == "in_sync" && clean.Applied.Count == 1, "remote-only change was not reconciled");
+
+        await rt.Undo.RegisterOwnerAsync(new TestUndoOwner(rt.Resources, rt.Owner.PrincipalId), rt.OwnerContext).ConfigureAwait(false);
+        var undoRef = new ResourceRef("undo-doc", rt.Owner.PrincipalId, "document");
+        await rt.Resources.RegisterAsync(new RegisterResourceRequest(undoRef, "Undo document", "document", "1.0.0", "document", Classification.Private, "original", null, null), rt.OwnerContext).ConfigureAwait(false);
+        await rt.Resources.CommitAsync(undoRef, "1", new ChangeSet("edited", "edited"), rt.OwnerContext).ConfigureAwait(false);
+        await rt.Undo.RecordAsync(new UndoGroup("verify-undo-group", undoRef, "1", "2", ["email.sent"]), rt.OwnerContext).ConfigureAwait(false);
+        var undo = await rt.Undo.UndoAsync(rt.OwnerScope, rt.OwnerContext).ConfigureAwait(false);
+        Expect(undo.NewRevision is not null && undo.PreservedExternalEffects.Contains("email.sent"), "undo did not preserve confirmed external effects");
+        var afterUndo = await rt.Resources.ResolveAsync(undoRef, rt.OwnerContext).ConfigureAwait(false);
+        Expect(afterUndo.Resource?.Content == "original", "undo did not restore the before-state as a new revision");
+        var redo = await rt.Undo.RedoAsync(rt.OwnerScope, rt.OwnerContext).ConfigureAwait(false);
+        Expect(redo.NewRevision is not null, "redo did not create a new revision");
+        var afterRedo = await rt.Resources.ResolveAsync(undoRef, rt.OwnerContext).ConfigureAwait(false);
+        Expect(afterRedo.Resource?.Content == "edited", "redo did not restore the after-state");
+        var undoHistory = await rt.Undo.InspectAsync(rt.OwnerScope, rt.OwnerContext).ConfigureAwait(false);
+        Expect(undoHistory.Undoable.Count == 1 && undoHistory.Redoable.Count == 0, "undo/redo history counts were not preserved");
+        var staleRef = new ResourceRef("undo-stale", rt.Owner.PrincipalId, "document");
+        await rt.Resources.RegisterAsync(new RegisterResourceRequest(staleRef, "Stale undo document", "document", "1.0.0", "document", Classification.Private, "a", null, null), rt.OwnerContext).ConfigureAwait(false);
+        await rt.Resources.CommitAsync(staleRef, "1", new ChangeSet("b", "b"), rt.OwnerContext).ConfigureAwait(false);
+        await rt.Undo.RecordAsync(new UndoGroup("verify-undo-stale", staleRef, "1", "2", []), rt.OwnerContext).ConfigureAwait(false);
+        await rt.Resources.CommitAsync(staleRef, "2", new ChangeSet("newer", "c"), rt.OwnerContext).ConfigureAwait(false);
+        await ExpectV10Async(() => rt.Undo.UndoAsync(rt.OwnerScope, rt.OwnerContext), "info.undo_conflict", "undo after newer commit").ConfigureAwait(false);
+
+        var imported = await rt.Transfers.BeginImportAsync(
+            new ImportRequest("source://verify/import", rt.Owner.PrincipalId, "Imported document", "imported content", "document", "rename", new ProvenanceInput(new ResourceRef("import-source", "import", "document"), "imported", "source://verify/import", rt.Owner, "F-INFO.transfer")),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(imported.State == "completed" && imported.CreatedResources.Count == 1, "import did not create a new resource");
+        var importedRef = imported.CreatedResources[0];
+        var importedResolved = await rt.Resources.ResolveAsync(importedRef, rt.OwnerContext).ConfigureAwait(false);
+        Expect(importedResolved.Availability == ResourceAvailability.Available && importedResolved.Resource?.Content == "imported content", "imported resource did not resolve");
+        var exported = await rt.Transfers.BeginExportAsync(new ExportRequest([importedRef], "json", "user:verify-destination", true), rt.OwnerContext).ConfigureAwait(false);
+        Expect(exported.State == "completed" && exported.Outcomes.Any(item => item.Outcome == "written"), "export did not write a destination bundle");
+        var exportPath = exported.Outcomes.First(item => item.Outcome == "written").Detail ?? "";
+        Expect(File.Exists(exportPath), "export destination file does not exist");
+        var afterExport = await rt.Resources.ResolveAsync(importedRef, rt.OwnerContext).ConfigureAwait(false);
+        Expect(afterExport.Resource?.Ref.Revision == importedResolved.Resource?.Ref.Revision, "export mutated the source revision");
+        return "partial transaction preserved confirmed participant; sync conflict and remote reconciliation; undo/redo preserved external effects with stale conflict; import created resource; export wrote bundle without mutating source";
+    }
+
+    private async Task<string> PlatformWindowsJobsAsync()
+    {
+        var rt = _runtime;
+        var appId = "app.verify.notes";
+        await rt.PlatformHost.RegisterApplicationAsync(new ApplicationRegistration(appId, "Verify Notes", "1.0.0", ["main"], ["resource.read", "resource.write"], ["document"], ["linux-x64", "windows-x64"]), rt.OwnerContext).ConfigureAwait(false);
+        var instance = await rt.PlatformHost.ActivateAsync(appId, "main", rt.OwnerContext).ConfigureAwait(false);
+        Expect(instance.State == "ready", "application did not activate to ready");
+        var window = await rt.PlatformHost.OpenWindowAsync(new WindowRequest(appId, "ws-verify", Placement: "normal"), rt.OwnerContext).ConfigureAwait(false);
+        Expect(window.State == WindowState.Visible && window.SurfaceIds.Count == 1, "window/surface was not opened");
+        var saved1 = await rt.PlatformHost.SaveWorkspaceAsync(new WorkspaceSaveRequest("ws-verify", appId, "layout:default", ["tab-1", "tab-2"], "tab-1", ["sel-1"], "restore"), null, rt.OwnerContext).ConfigureAwait(false);
+        Expect(saved1.Revision == "1", "workspace save did not create revision 1");
+        var workspace = await rt.PlatformHost.RestoreWorkspaceAsync("ws-verify", rt.OwnerContext).ConfigureAwait(false);
+        Expect(workspace.OpenTabs.Count == 2 && workspace.ActiveTab == "tab-1", "restored workspace lost open tabs");
+        await ExpectV10Async(() => rt.PlatformHost.SaveWorkspaceAsync(new WorkspaceSaveRequest("ws-verify", appId, "layout:default", ["tab-3"], "tab-3", [], "restore"), "0", rt.OwnerContext), "platform.conflict", "stale workspace save").ConfigureAwait(false);
+        var saved2 = await rt.PlatformHost.SaveWorkspaceAsync(new WorkspaceSaveRequest("ws-verify", appId, "layout:default", ["tab-1"], "tab-1", [], "restore"), "1", rt.OwnerContext).ConfigureAwait(false);
+        Expect(saved2.Revision == "2", "second workspace save did not advance the revision");
+
+        var job = await rt.Jobs.SubmitAsync(new DurableJobRequest("Verify long work", rt.Owner.PrincipalId, rt.OwnerScope, 5, ["cpu"], ["effect-a"]), rt.OwnerContext).ConfigureAwait(false);
+        await rt.Jobs.StartAsync(job.JobId, rt.OwnerContext).ConfigureAwait(false);
+        var checkpoint = await rt.Jobs.CheckpointAsync(job.JobId, new CheckpointBlob("payload", "verify", new Dictionary<string, string> { ["step"] = "1" }), rt.OwnerContext).ConfigureAwait(false);
+        var closed = await rt.PlatformHost.CloseWindowViewAsync(window.WindowId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(closed.State == WindowState.Closed, "window did not close");
+        var afterClose = await rt.Jobs.StatusAsync(job.JobId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(afterClose.Job.State == JobState.Running && afterClose.Checkpoints.Count == 1 && afterClose.Job.LastCheckpoint?.Hash == checkpoint.Hash, "window close affected durable work");
+        await rt.Jobs.PauseAsync(job.JobId, rt.OwnerContext).ConfigureAwait(false);
+        await rt.Jobs.ResumeAsync(job.JobId, rt.OwnerContext).ConfigureAwait(false);
+        await ExpectV10Async(() => rt.Jobs.CancelAsync(job.JobId, "queued_only", rt.OwnerContext), "job.state", "cancel admitted job").ConfigureAwait(false);
+        var stopped = await rt.Jobs.StopAsync(job.JobId, "verification stop", rt.OwnerContext).ConfigureAwait(false);
+        Expect(stopped.State == JobState.Stopped, "job did not stop");
+        var removed = await rt.Jobs.DeleteAsync(job.JobId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(removed.JobId == job.JobId, "terminal job was not deleted");
+        await ExpectV10Async(() => rt.Jobs.StatusAsync(job.JobId, rt.OwnerContext), "job.not_found", "deleted job").ConfigureAwait(false);
+        return "workspace save/restore and stale conflict; window close did not disturb durable job/checkpoint; cancel/stop/delete states distinct";
+    }
+
+    private async Task<string> PlatformLeasesUpdatesDevicesAsync()
+    {
+        var rt = _runtime;
+        await rt.Leases.SetLimitsAsync(new ResourceLimits(10, 4, 8, 4, 4, 1), rt.OwnerContext).ConfigureAwait(false);
+        var lease = await rt.Leases.AcquireAsync(new ResourceLeaseRequest(rt.Owner.PrincipalId, "memory", 6, "MB"), rt.OwnerContext).ConfigureAwait(false);
+        await ExpectV10Async(() => rt.Leases.AcquireAsync(new ResourceLeaseRequest(rt.Owner.PrincipalId, "memory", 5, "MB"), rt.OwnerContext), "platform.resource_exhausted", "bounded resource lease").ConfigureAwait(false);
+        await rt.Leases.ReleaseAsync(lease.LeaseId, rt.OwnerContext).ConfigureAwait(false);
+        var second = await rt.Leases.AcquireAsync(new ResourceLeaseRequest(rt.Owner.PrincipalId, "memory", 5, "MB"), rt.OwnerContext).ConfigureAwait(false);
+        var usage = await rt.Leases.InspectAsync(rt.Owner.PrincipalId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(usage.TotalsByKind.TryGetValue("memory", out var total) && total == 5, "lease accounting did not report the active usage");
+
+        var content = "verified update content";
+        var hash = V10Hashing.Sha256(content);
+        var payload = $"verify-update|2.0.0|{hash}|{content}";
+        var signature = rt.Signatures.Sign(payload);
+        var package = new UpdatePackage("verify-update", "2.0.0", "local-feed", signature, hash, ["linux-x64"], content, "1.0.0");
+        var staged = await rt.Updates.StageAsync(package, rt.OwnerContext).ConfigureAwait(false);
+        Expect(staged.State == "staged" && staged.PreviousVersion == "1.0.0", "update package was not staged with a previous version");
+        var applied = await rt.Updates.ApplyAsync("verify-update", rt.OwnerContext).ConfigureAwait(false);
+        Expect(applied.State == "applied", "update did not apply");
+        var rolled = await rt.Updates.RollbackAsync("verify-update", rt.OwnerContext).ConfigureAwait(false);
+        Expect(rolled.State == "rolled_back" && rolled.PreviousVersion == "1.0.0", "update did not roll back to the previous version");
+        var tamperedContent = "tampered update content";
+        var tamperedHash = V10Hashing.Sha256(tamperedContent);
+        await ExpectV10Async(() => rt.Updates.StageAsync(new UpdatePackage("verify-update-tampered", "2.0.1", "local-feed", "invalid-signature", tamperedHash, ["linux-x64"], tamperedContent, "1.0.0"), rt.OwnerContext), "platform.update_signature_invalid", "update signature verification").ConfigureAwait(false);
+
+        var observations = await rt.Devices.DiscoverAsync([new DeviceObservation("verify-device", "serial", ["camera", "display"], "driver-x", "healthy", "scan", "identity:verify")], rt.OwnerContext).ConfigureAwait(false);
+        Expect(observations.Count == 1 && observations[0].State == DeviceState.Discovered && observations[0].BoundPrincipalId is null, "discovery implicitly bound the device");
+        var bound = await rt.Devices.BindAsync("verify-device", rt.Owner.PrincipalId, "verification", rt.OwnerContext).ConfigureAwait(false);
+        Expect(bound.State == DeviceState.Bound && bound.BoundPrincipalId == rt.Owner.PrincipalId, "explicit binding failed");
+        var offline = await rt.Devices.ReportHealthAsync("verify-device", "offline", rt.OwnerContext).ConfigureAwait(false);
+        Expect(offline.State == DeviceState.Offline, "offline health was not reflected");
+        var revoked = await rt.Devices.RevokeBindingAsync("verify-device", "verification", rt.OwnerContext).ConfigureAwait(false);
+        Expect(revoked.State == DeviceState.Revoked, "device binding was not revoked");
+        await ExpectV10Async(() => rt.Devices.BindAsync("verify-device", rt.Owner.PrincipalId, "verification", rt.OwnerContext), "platform.device_revoked", "revoked device rebind").ConfigureAwait(false);
+
+        var execution = await rt.Distributed.DispatchAsync("verify-op-1", "worker-1", "remote-location-1", "10.1.0", "loopback", rt.OwnerContext).ConfigureAwait(false);
+        var unknown = await rt.Distributed.ReportOutcomeAsync(execution.ExecutionId, "unknown", rt.OwnerContext).ConfigureAwait(false);
+        Expect(unknown.State == "unknown", "unknown worker outcome was reported as confirmed");
+        var reconciled = await rt.Distributed.ReconcileAsync(execution.ExecutionId, true, rt.OwnerContext).ConfigureAwait(false);
+        Expect(reconciled.State == "confirmed", "unknown outcome was not reconciled");
+        var later = await rt.Distributed.ReconcileAsync(execution.ExecutionId, false, rt.OwnerContext).ConfigureAwait(false);
+        Expect(later.State == "confirmed", "confirmed outcome was overwritten by a later reconcile");
+        return "leases bounded with owner accounting; update staged/applied/rolled back with signature gate; discovery did not bind; revoked device refused; unknown distributed outcome reconciled once";
+    }
+
+    private async Task<string> ThemesAndCommandsAsync()
+    {
+        var rt = _runtime;
+        var selection = await rt.Themes.ApplyAsync(new ThemeSelection("global", "professional.dark"), rt.OwnerScope, rt.OwnerContext).ConfigureAwait(false);
+        Expect(selection.ChangedTokens.ContainsKey("color.bg"), "global theme apply did not report changed tokens");
+        var resolved = await rt.Themes.ResolveAsync("professional.light", rt.OwnerScope, rt.OwnerContext).ConfigureAwait(false);
+        Expect(resolved.ThemeId == "professional.dark" && resolved.Tokens["color.bg"] == "#0f1115", "global theme did not propagate to token resolution");
+        var windowTheme = await rt.Themes.ApplyAsync(new ThemeSelection("window", "professional.light"), rt.OwnerScope, rt.OwnerContext).ConfigureAwait(false);
+        Expect(windowTheme.ChangedTokens.ContainsKey("color.bg"), "window theme override did not change tokens");
+        var overridden = await rt.Themes.ResolveAsync("professional.dark", rt.OwnerScope, rt.OwnerContext).ConfigureAwait(false);
+        Expect(overridden.ThemeId == "professional.light" && overridden.Tokens["color.bg"] == "#f7f8fb", "window override did not take precedence");
+        var reset = await rt.Themes.ResetScopeAsync("window", rt.OwnerScope, rt.OwnerContext).ConfigureAwait(false);
+        Expect(reset.ThemeId == "professional.dark", "reset did not restore the inherited global theme");
+        var afterReset = await rt.Themes.ResolveAsync("professional.light", rt.OwnerScope, rt.OwnerContext).ConfigureAwait(false);
+        Expect(afterReset.ThemeId == "professional.dark", "reset did not restore inherited token resolution");
+
+        var handler = new CounterCommandHandler();
+        var descriptor = await rt.Commands.RegisterAsync(
+            new CommandRegistration("verify.save", "Save document", "F-IFACE", "handler:verify.save", ["Ctrl+S"], ["document"], false, "command.invoke", "use"),
+            handler,
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(descriptor.Available, "registered command was not available to its owner");
+        var commandContext = new CommandContext("surface-verify", rt.Owner, rt.OwnerScope, new ResourceRef("verify-command-doc", rt.Owner.PrincipalId, "document"));
+        var queried = await rt.Commands.QueryAsync(commandContext, rt.OwnerContext).ConfigureAwait(false);
+        Expect(queried.Any(item => item.CommandId == "verify.save" && item.Available), "command query did not return the available command");
+        var invoked = await rt.Commands.InvokeAsync("verify.save", commandContext, "{}", rt.OwnerContext).ConfigureAwait(false);
+        Expect(invoked.Dispatch.Receipt.State == OperationState.Committed && handler.Calls == 1, "command invocation did not dispatch one handler once");
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-command-stranger", PrincipalKind.User, "Command Stranger", "command-stranger-pass").ConfigureAwait(false);
+        var strangerContext = new CommandContext("surface-verify", stranger.Principal, stranger.Scope, new ResourceRef("verify-command-doc", rt.Owner.PrincipalId, "document"));
+        var strangerQuery = await rt.Commands.QueryAsync(strangerContext, stranger).ConfigureAwait(false);
+        Expect(strangerQuery.Any(item => item.CommandId == "verify.save" && !item.Available), "unpermitted principal saw an available command");
+        await ExpectV10Async(() => rt.Commands.InvokeAsync("verify.save", strangerContext, "{}", stranger), "interface.command_unavailable", "unpermitted command invoke").ConfigureAwait(false);
+        await rt.Commands.RegisterAsync(
+            new CommandRegistration("verify.print", "Print document", "F-IFACE", "handler:verify.print", ["Ctrl+P"], ["document"], false, "command.invoke", "use"),
+            new CounterCommandHandler(),
+            rt.OwnerContext).ConfigureAwait(false);
+        var conflict = await rt.Commands.RebindAsync("main", "verify.save", ["Ctrl+P"], rt.OwnerContext).ConfigureAwait(false);
+        Expect(!conflict.Success && conflict.Conflicts.Contains("Ctrl+P:verify.print"), "shortcut conflict was not visible");
+        var rebind = await rt.Commands.RebindAsync("main", "verify.save", ["Ctrl+Shift+S"], rt.OwnerContext).ConfigureAwait(false);
+        Expect(rebind.Success && rebind.EffectiveBindings.Contains("Ctrl+Shift+S"), "shortcut rebind did not persist");
+        var bindings = await rt.Commands.GetBindingsAsync("main", rt.OwnerContext).ConfigureAwait(false);
+        Expect(bindings.Any(item => item.CommandId == "verify.save" && item.EffectiveBindings.Contains("Ctrl+Shift+S")), "effective bindings did not reflect the rebind");
+        return "theme propagation/window override/inherited reset; one command handler; permission-aware availability; unpermitted invocation refused; shortcut conflicts visible and rebind persisted";
+    }
+
+    private async Task<string> NotificationsAccessibilityEditorUiAsync()
+    {
+        var rt = _runtime;
+        var handler = new CounterNotificationHandler();
+        var first = await rt.Notifications.PresentAsync(
+            new NotificationRequest("verify.origin", rt.Owner.PrincipalId, "task", "normal", "Verify notification", "Body one", [new NotificationAction("open", "Open")], "verify-dedupe-1"),
+            handler,
+            rt.OwnerContext).ConfigureAwait(false);
+        var duplicate = await rt.Notifications.PresentAsync(
+            new NotificationRequest("verify.origin", rt.Owner.PrincipalId, "task", "normal", "Verify notification", "Body one", [new NotificationAction("open", "Open")], "verify-dedupe-1"),
+            handler,
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(first.NotificationId == duplicate.NotificationId, "duplicate notification was presented again");
+        var listed = await rt.Notifications.ListAsync(rt.Owner.PrincipalId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(listed.Count(item => item.DedupeKey == "verify-dedupe-1") == 1, "notification dedupe produced multiple records");
+        await rt.Notifications.DismissAsync(first.NotificationId, rt.OwnerContext).ConfigureAwait(false);
+        var stale = await rt.Notifications.ActAsync(first.NotificationId, "open", rt.OwnerContext).ConfigureAwait(false);
+        Expect(!stale.Accepted && stale.State == "stale" && handler.Calls == 0, "dismissed notification action was not fenced");
+        var secret = await rt.Notifications.PresentAsync(
+            new NotificationRequest("verify.origin", rt.Owner.PrincipalId, "security", "normal", "Verify secret", "classified body", [], "verify-dedupe-2", ContainsSecretPayload: true),
+            null,
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(secret.Redacted && secret.Body == "[redacted]", "secret notification payload was not redacted");
+        var review = await rt.Notifications.PresentAsync(
+            new NotificationRequest("verify.origin", rt.Owner.PrincipalId, "task", "normal", "Verify review", "Body", [new NotificationAction("review", "Review", true)], "verify-dedupe-3"),
+            handler,
+            rt.OwnerContext).ConfigureAwait(false);
+        var reviewResult = await rt.Notifications.ActAsync(review.NotificationId, "review", rt.OwnerContext).ConfigureAwait(false);
+        Expect(reviewResult.State == "review_required" && handler.Calls == 0, "review-required notification action executed without review");
+        var normal = await rt.Notifications.PresentAsync(
+            new NotificationRequest("verify.origin", rt.Owner.PrincipalId, "task", "normal", "Verify action", "Body", [new NotificationAction("open", "Open")], "verify-dedupe-4"),
+            handler,
+            rt.OwnerContext).ConfigureAwait(false);
+        var acted = await rt.Notifications.ActAsync(normal.NotificationId, "open", rt.OwnerContext).ConfigureAwait(false);
+        Expect(acted.Accepted && acted.State == "actioned" && handler.Calls == 1, "current notification action did not execute once");
+
+        var validTree = new SemanticNode("main", "Verify window", new Dictionary<string, string>(), [new SemanticNode("button", "Save", new Dictionary<string, string> { ["pressed"] = "false" }, [])]);
+        var validReport = await rt.Accessibility.ValidateTreeAsync(validTree, rt.OwnerContext).ConfigureAwait(false);
+        Expect(validReport.Valid && validReport.NodeCount == 2, "valid semantic tree failed validation");
+        var invalidTree = new SemanticNode("main", "Verify window", new Dictionary<string, string>(), [new SemanticNode("button", "", new Dictionary<string, string>(), [])]);
+        var invalidReport = await rt.Accessibility.ValidateTreeAsync(invalidTree, rt.OwnerContext).ConfigureAwait(false);
+        Expect(!invalidReport.Valid && invalidReport.Issues.Count > 0, "missing accessible name was not reported");
+        var focus = await rt.Accessibility.FocusAsync("verify-surface", "save-button", rt.OwnerContext).ConfigureAwait(false);
+        Expect(focus.FocusedTarget == "save-button" && focus.FocusVisible, "focus ownership was not recorded");
+        var announced = await rt.Accessibility.AnnounceAsync("verify-surface", "Document saved", "polite", rt.OwnerContext).ConfigureAwait(false);
+        Expect(announced.LastAnnouncement == "Document saved", "live announcement was not recorded");
+        await rt.Accessibility.SetReducedMotionAsync(true, rt.OwnerContext).ConfigureAwait(false);
+        Expect(await rt.Accessibility.GetReducedMotionAsync(rt.OwnerContext).ConfigureAwait(false), "reduced motion preference was not persisted");
+
+        var session = await rt.Editor.OpenAsync("verify-design-document", "9ui.document", rt.OwnerContext).ConfigureAwait(false);
+        var visual = await rt.Editor.ApplyAsync(session.SessionId, new AuthoringCommand("visual.set", "node-1", "<Button label='Save'/>"), rt.OwnerContext).ConfigureAwait(false);
+        var source = await rt.Editor.ApplyAsync(session.SessionId, new AuthoringCommand("source.set", "node-1", "<Button label='Save'/>"), rt.OwnerContext).ConfigureAwait(false);
+        Expect(visual.Revision != source.Revision, "edits did not advance the single draft revision");
+        var unsupported = await rt.Editor.ApplyAsync(session.SessionId, new AuthoringCommand("source.set", "node-2", "UNSUPPORTED <Widget/>"), rt.OwnerContext).ConfigureAwait(false);
+        var preview = await rt.Editor.PreviewAsync(session.SessionId, "interactive", rt.OwnerContext).ConfigureAwait(false);
+        Expect(preview.State == "invalid_source" && preview.Label.Contains("last_valid", StringComparison.Ordinal), "unsupported source construct was not preserved and labelled");
+        await rt.Editor.UndoAsync(session.SessionId, rt.OwnerContext).ConfigureAwait(false);
+        var afterUndo = await rt.Editor.InspectAsync(session.SessionId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(afterUndo.SourceByNode.Count == 1, "undo did not remove the source edit from the shared draft");
+        await rt.Editor.RedoAsync(session.SessionId, rt.OwnerContext).ConfigureAwait(false);
+        var afterRedo = await rt.Editor.InspectAsync(session.SessionId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(afterRedo.SourceByNode.Count == 2, "redo did not restore the source edit");
+        var save = await rt.Editor.SaveAsync(session.SessionId, afterRedo.Revision, rt.OwnerContext).ConfigureAwait(false);
+        Expect(save.Committed, "shared editor draft was not saved");
+        var reopened = await rt.Editor.OpenAsync("verify-design-document", "9ui.document", rt.OwnerContext).ConfigureAwait(false);
+        var reopenedDoc = await rt.Editor.InspectAsync(reopened.SessionId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(reopenedDoc.SourceByNode.ContainsKey("node-1") && reopenedDoc.SourceByNode.ContainsKey("node-2"), "reopened draft lost visual/source nodes");
+        await ExpectV10Async(() => rt.Editor.SaveAsync(session.SessionId, "d-1", rt.OwnerContext), "interface.draft_conflict", "stale editor save").ConfigureAwait(false);
+
+        var mounted = await rt.Ui.MountAsync(new UiNode("root", "9ui.stack", "10.1.0", new Dictionary<string, string> { ["role"] = "group", ["name"] = "Actions" }, [new UiNode("save", "9ui.button", "10.1.0", new Dictionary<string, string> { ["role"] = "button", ["name"] = "Save", ["state.disabled"] = "false" }, [])]), "haven", rt.OwnerContext).ConfigureAwait(false);
+        var tree = await rt.Ui.InspectAsync(mounted.SurfaceId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(tree.Children.Count == 1 && tree.Children[0].Role == "button" && tree.Children[0].Name == "Save", "9UI semantic tree projection was incorrect");
+        await rt.Ui.UnmountAsync(mounted.SurfaceId, "dispose", rt.OwnerContext).ConfigureAwait(false);
+        await ExpectV10Async(() => rt.Ui.InspectAsync(mounted.SurfaceId, rt.OwnerContext), "interface.surface_not_found", "disposed 9UI surface").ConfigureAwait(false);
+        return "notification dedupe/stale/review/redaction; accessibility tree/focus/announcement/reduced motion; one editor draft with shared undo/redo and unsupported-source preservation; 9UI mount/unmount semantics";
+    }
+
+    private async Task<string> ThreadGoalCheckpointAsync()
+    {
+        var rt = _runtime;
+        var thread = await rt.Threads.CreateThreadAsync(new CreateThreadRequest("Verify thread continuity", ThreadMode.Agent, "profile-1", "engine-1", "provider-1"), rt.OwnerContext).ConfigureAwait(false);
+        var run = await rt.Threads.SubmitTurnAsync(thread.ThreadId, "Investigate the verification workflow", "profile-1", "engine-1", "provider-1", "route-1", rt.OwnerContext).ConfigureAwait(false);
+        await rt.Threads.CloseViewAsync(thread.ThreadId, rt.OwnerContext).ConfigureAwait(false);
+        var reopened = await V10Runtime.CreateAsync(rt.DataDirectory, _ownerPassword).ConfigureAwait(false);
+        var resumed = await reopened.Threads.ResumeThreadAsync(thread.ThreadId, reopened.OwnerContext).ConfigureAwait(false);
+        Expect(resumed.ThreadId == thread.ThreadId && resumed.State == "active", "ThreadID or resume state changed after view close/reopen");
+        var persistedRun = await reopened.Threads.GetRunAsync(run.RunId, reopened.OwnerContext).ConfigureAwait(false);
+        Expect(persistedRun.State == RunState.Running && persistedRun.ThreadId == thread.ThreadId, "Run did not survive process reopen");
+        var updated = await rt.Threads.UpdateParticipantAsync(thread.ThreadId, new ParticipantUpdate(Mode: ThreadMode.Agent, ModelProfileId: "profile-2", EngineId: "engine-2", ProviderId: "provider-2"), rt.OwnerContext).ConfigureAwait(false);
+        Expect(updated.ThreadId == thread.ThreadId && updated.ModelProfileId == "profile-2", "model/provider change changed ThreadID");
+        var childParticipant = new ThreadParticipant("verify-child-agent", "delegated_agent", new PrincipalRef("agent:verify-child", PrincipalKind.Agent), "v1", new Scope("local", "main", "agent:verify-child"), thread.ThreadId);
+        var child = await rt.Threads.DelegateAsync(run.RunId, new DelegationRequest(childParticipant, "Scoped child objective"), rt.OwnerContext).ConfigureAwait(false);
+        Expect(child.AttemptOf == run.RunId && child.ThreadId == thread.ThreadId, "delegated child was not a scoped execution of the same Thread");
+        var corrected = await rt.Threads.CorrectRunAsync(run.RunId, "Use the verified transport", rt.OwnerContext).ConfigureAwait(false);
+        Expect(corrected.Corrections?.Count == 1, "correction did not append to Run history");
+        var completedRun = await rt.Threads.TransitionRunAsync(run.RunId, RunState.Completed, "verification complete", rt.OwnerContext).ConfigureAwait(false);
+        Expect(completedRun.State == RunState.Completed && completedRun.EndedAt is not null, "Run did not complete");
+
+        var goal = await rt.Goals.CreateAsync(thread.ThreadId, "Verify goal completion", ["evidence recorded", "checks passed"], null, 1, rt.OwnerContext).ConfigureAwait(false);
+        await ExpectV10Async(() => rt.Goals.CompleteAsync(goal.GoalId, ["evidence-1"], ["checks passed"], rt.OwnerContext), "intel.goal_incomplete", "incomplete goal").ConfigureAwait(false);
+        var progress = await rt.Goals.EvaluateProgressAsync(goal.GoalId, ["evidence-1"], ["evidence recorded"], rt.OwnerContext).ConfigureAwait(false);
+        Expect(!progress.ConditionsMet && progress.UnmetConditions.Contains("checks passed"), "progress did not report the unmet condition");
+        var completedGoal = await rt.Goals.CompleteAsync(goal.GoalId, ["evidence-1"], ["evidence recorded", "checks passed"], rt.OwnerContext).ConfigureAwait(false);
+        Expect(completedGoal.State == GoalState.Completed && completedGoal.EvidenceRefs.Contains("evidence-1"), "goal completion did not record evidence");
+
+        var snapshot = await rt.Context.AssembleAsync(thread.ThreadId, run.RunId, ["hello"], [], ["source-1"], 4096, 1, rt.OwnerContext).ConfigureAwait(false);
+        await ExpectV10Async(() => rt.Context.CompressAsync(snapshot.SnapshotId, ["summary"], failForTest: true, rt.OwnerContext), "intel.context_compression_failed", "failed context compression").ConfigureAwait(false);
+        var prior = await rt.Context.InspectAsync(snapshot.SnapshotId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(prior.CompressionState == "assembled" && prior.Messages.Contains("hello"), "failed compression replaced the prior snapshot");
+        var compressed = await rt.Context.CompressAsync(snapshot.SnapshotId, ["summary"], failForTest: false, rt.OwnerContext).ConfigureAwait(false);
+        Expect(compressed.CompressionState.StartsWith("compressed", StringComparison.Ordinal), "compression did not produce a labelled derived snapshot");
+
+        var externalTarget = new ResourceRef("checkpoint-external", rt.Owner.PrincipalId, "document");
+        var approval = await rt.Permissions.RequestApprovalAsync(
+            new ApprovalInput(rt.Owner, "test.external", "10.1.0", [externalTarget], ["1"], rt.OwnerScope, "Checkpoint effect", ApprovalRisk.Medium, "cp-hash"),
+            rt.OwnerContext).ConfigureAwait(false);
+        await rt.Permissions.DecideApprovalAsync(approval.ApprovalId, true, null, rt.OwnerContext).ConfigureAwait(false);
+        var effectOperation = new OperationEnvelope("cp-effect-op", rt.Owner, "tools.get_current_time", "10.1.0", new ResourceRef("effect-target", "F-INTEL", "tool"), null, rt.OwnerScope, EffectClass.Pure, "cp-effect-1", null, "{}", "checkpoint effect", RiskClass.Low, rt.OwnerSession.SessionId);
+        var effect = await rt.Operations.ExecuteAsync(effectOperation, "{}", new CountingOperationHandler(), rt.OwnerContext).ConfigureAwait(false);
+        Expect(effect.Receipt.State == OperationState.Committed, "checkpoint effect operation did not commit");
+        var checkpoint = await rt.TaskRegister.CaptureAsync(
+            new TaskCheckpointInput(thread.ThreadId, goal.GoalId, run.RunId, run.Attempt, "Verify durable task", ["decision"], ["constraint"], ["open-question"], ["source-1"], [approval.ApprovalId], [], ["cp-effect-1"], ["unknown-1"], [], "route-1", "verification"),
+            rt.OwnerContext).ConfigureAwait(false);
+        var verified = await rt.TaskRegister.VerifyAsync(checkpoint.CheckpointId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(verified.Valid && verified.PendingEffectIds.Count == 0, $"checkpoint verification failed: {verified.Reason}; pending {string.Join(",", verified.PendingEffectIds)}");
+        var restoredCheckpoint = await rt.TaskRegister.RestoreAsync(checkpoint.CheckpointId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(restoredCheckpoint.State == "restored" && restoredCheckpoint.ConfirmedEffects.Contains("cp-effect-1") && !restoredCheckpoint.PendingEffects.Contains("cp-effect-1"), "checkpoint restore did not reconcile the confirmed effect by operation ID");
+        Expect(restoredCheckpoint.UnknownEffects.Contains("unknown-1"), "unknown effect was silently discarded");
+        var approvalOperation = new OperationEnvelope("cp-approval-op", rt.Owner, "test.external", "10.1.0", externalTarget, "1", rt.OwnerScope, EffectClass.ExternalIrreversible, "cp-approval-idem", approval.ApprovalId, "cp-hash", "checkpoint effect", RiskClass.High, rt.OwnerSession.SessionId);
+        var invalidated = await rt.Permissions.ValidateApprovalAsync(approval.ApprovalId, approvalOperation, rt.OwnerContext).ConfigureAwait(false);
+        Expect(!invalidated.Valid && invalidated.Reason == "approval_state:Expired", $"stale approval was not invalidated on restore: {invalidated.Reason}");
+        var contextRestore = await rt.Context.RestoreAsync(checkpoint.CheckpointId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(contextRestore.Restored, "context restore did not accept the verified checkpoint");
+        return "ThreadID stable across reopen/mode/model changes; delegated child scoped; goals require evidence; failed compression retained prior snapshot; checkpoint invalidated stale approval and reconciled confirmed effect without replaying it";
+    }
+
+    private async Task<string> MemoryToolsComputeRoutingAsync()
+    {
+        var rt = _runtime;
+        await rt.Memory.RegisterTypeAsync(new MemoryTypeDescriptor("preference", "1.0.0", ["value"], [], "90d"), rt.OwnerContext).ConfigureAwait(false);
+        var publicRecord = await rt.Memory.WriteAsync(new MemoryRecordInput("preference", MemoryCompartment.Public, "alpha public note", null, "scope", "90d", "verify"), rt.OwnerContext).ConfigureAwait(false);
+        var privateRecord = await rt.Memory.WriteAsync(new MemoryRecordInput("preference", MemoryCompartment.Private, "Prefers dark theme", null, "scope", "90d", "verify"), rt.OwnerContext).ConfigureAwait(false);
+        var secretRecord = await rt.Memory.WriteAsync(new MemoryRecordInput("preference", MemoryCompartment.Secret, "alpha secret token", null, "scope", "30d", "verify"), rt.OwnerContext).ConfigureAwait(false);
+        var derived = await rt.Memory.WriteAsync(new MemoryRecordInput("preference", MemoryCompartment.Public, "alpha derived summary", [secretRecord.RecordId, publicRecord.RecordId], "scope", "30d", "verify"), rt.OwnerContext).ConfigureAwait(false);
+        Expect(derived.Classification == Classification.Secret && derived.Compartment == MemoryCompartment.Secret, "derived record did not inherit the strictest classification");
+        var normalSearch = await rt.Memory.SearchAsync(new MemorySearchRequest("alpha", null, 20), rt.OwnerContext).ConfigureAwait(false);
+        Expect(normalSearch.Projections.All(item => item.RecordId != secretRecord.RecordId && item.RecordId != derived.RecordId), "ordinary search disclosed Secret records");
+        var secretWithoutPurpose = await rt.Memory.SearchAsync(new MemorySearchRequest("secret", null, 20, IncludeSecret: true, Purpose: null), rt.OwnerContext).ConfigureAwait(false);
+        Expect(secretWithoutPurpose.Projections.Count == 0, "Secret retrieval succeeded without an explicit purpose");
+        var secretWithPurpose = await rt.Memory.SearchAsync(new MemorySearchRequest("secret", null, 20, IncludeSecret: true, Purpose: "verification debug"), rt.OwnerContext).ConfigureAwait(false);
+        Expect(secretWithPurpose.Projections.Count == 1 && secretWithPurpose.Projections[0].RecordId == secretRecord.RecordId, "Secret retrieval did not require purpose and permission");
+        var corrected = await rt.Memory.CorrectAsync(privateRecord.RecordId, privateRecord.Revision, "Prefers light theme", rt.OwnerContext).ConfigureAwait(false);
+        Expect(corrected.RevisionCount == 2 && corrected.Content == "Prefers light theme", "memory correction did not create a new revision");
+        await ExpectV10Async(() => rt.Memory.CorrectAsync(privateRecord.RecordId, "1", "stale correction", rt.OwnerContext), "intel.memory_conflict", "stale memory correction").ConfigureAwait(false);
+        var memoryTemp = await rt.RegisterAndAuthenticateAsync("user:verify-memory-temp", PrincipalKind.User, "Memory Temp", "memory-temp-pass-1234").ConfigureAwait(false);
+        await rt.Permissions.IssueGrantAsync(new GrantInput("user:verify-memory-temp", "memory.read", "F-INTEL/memory.record/*", ["read", "search"]), rt.OwnerContext).ConfigureAwait(false);
+        _ = await rt.Memory.ReadAsync(publicRecord.RecordId, memoryTemp).ConfigureAwait(false);
+        await rt.Memory.RevokeAccessAsync("user:verify-memory-temp", "verification", rt.OwnerContext).ConfigureAwait(false);
+        await ExpectV10Async(() => rt.Memory.ReadAsync(publicRecord.RecordId, memoryTemp), "intel.memory_denied", "revoked memory access").ConfigureAwait(false);
+
+        var discovered = await rt.Tools.DiscoverAsync(string.Empty, null, rt.OwnerContext).ConfigureAwait(false);
+        Expect(discovered.Any(item => item.CapabilityId == "tools.get_current_time"), "seeded MIP tool was not discoverable");
+        var toolStranger = await rt.RegisterAndAuthenticateAsync("user:verify-tool-stranger", PrincipalKind.User, "Tool Stranger", "tool-stranger-pass-1234").ConfigureAwait(false);
+        var strangerTools = await rt.Tools.DiscoverAsync(string.Empty, null, toolStranger).ConfigureAwait(false);
+        Expect(strangerTools.Count == 0, "tool discovery disclosed metadata without permission");
+        var toolOperation = new OperationEnvelope("verify-tool-op", rt.Owner, "tools.get_current_time", "10.1.0", new ResourceRef("time", "F-INTEL", "tool"), null, rt.OwnerScope, EffectClass.Pure, "verify-tool-idem", null, "{}", "verification", RiskClass.Low, rt.OwnerSession.SessionId);
+        var toolResult = await rt.Tools.InvokeAsync(toolOperation, "{}", rt.OwnerContext).ConfigureAwait(false);
+        Expect(toolResult.Receipt.State == OperationState.Committed && !string.IsNullOrWhiteSpace(toolResult.Data), "MIP tool invocation did not return the current time");
+        var toolReplay = await rt.Tools.InvokeAsync(toolOperation, "{}", rt.OwnerContext).ConfigureAwait(false);
+        Expect(toolReplay.Replayed, "MIP tool idempotency was not honoured");
+        await ExpectV10Async(() => rt.Tools.InvokeAsync(toolOperation with { CapabilityId = "tools.unknown" }, "{}", rt.OwnerContext), "intel.capability_unsupported", "unknown tool capability").ConfigureAwait(false);
+
+        await rt.Compute.SetCapacityAsync(10, rt.OwnerContext).ConfigureAwait(false);
+        await rt.Compute.SetForegroundDemandAsync(true, rt.OwnerContext).ConfigureAwait(false);
+        var fenced = await rt.Compute.SubmitAsync(new ManagedWorkloadRequest(rt.Owner.PrincipalId, "training", "gpu", 4, 1, true, rt.OwnerScope), rt.OwnerContext).ConfigureAwait(false);
+        Expect(!fenced.Admitted && fenced.State == "fenced_for_foreground", "foreground demand did not fence background capacity");
+        await rt.Compute.SetForegroundDemandAsync(false, rt.OwnerContext).ConfigureAwait(false);
+        var admitted = await rt.Compute.SubmitAsync(new ManagedWorkloadRequest(rt.Owner.PrincipalId, "inference", "gpu", 6, 1, false, rt.OwnerScope), rt.OwnerContext).ConfigureAwait(false);
+        Expect(admitted.Admitted && admitted.LeaseId is not null, "compute admission failed below capacity");
+        var over = await rt.Compute.SubmitAsync(new ManagedWorkloadRequest(rt.Owner.PrincipalId, "training", "gpu", 5, 1, false, rt.OwnerScope), rt.OwnerContext).ConfigureAwait(false);
+        Expect(!over.Admitted && over.State == "queued", "compute admission exceeded capacity");
+        await rt.Compute.ReleaseAsync(admitted.LeaseId!, "verification", rt.OwnerContext).ConfigureAwait(false);
+        var afterRelease = await rt.Compute.SubmitAsync(new ManagedWorkloadRequest(rt.Owner.PrincipalId, "training", "gpu", 5, 1, false, rt.OwnerScope), rt.OwnerContext).ConfigureAwait(false);
+        Expect(afterRelease.Admitted, "released compute capacity was not reusable");
+
+        var fluidIdentity = (Model: "verify-model", Adapter: "none", Tokenizer: "verify-tok", Engine: "basalt", Operators: "verify-ops", Driver: "verify-driver", Hardware: "verify-hw", Policy: "verify-policy");
+        var profile = await rt.Fluid.DefineAsync(fluidIdentity.Model, fluidIdentity.Adapter, fluidIdentity.Tokenizer, fluidIdentity.Engine, fluidIdentity.Operators, fluidIdentity.Driver, fluidIdentity.Hardware, fluidIdentity.Policy, "{\"prefillMs\":1}", "measured placement advice", "measured", "evidence:fluid:1", rt.OwnerContext).ConfigureAwait(false);
+        var fluidResolved = await rt.Fluid.ResolveAsync(new FluidIdentity(fluidIdentity.Model, fluidIdentity.Adapter, fluidIdentity.Tokenizer, fluidIdentity.Engine, fluidIdentity.Operators, fluidIdentity.Driver, fluidIdentity.Hardware, fluidIdentity.Policy), rt.OwnerContext).ConfigureAwait(false);
+        Expect(fluidResolved?.ProfileId == profile.ProfileId && fluidResolved.Version == 1, "Fluid profile did not resolve by exact identity");
+        await rt.Fluid.InvalidateAsync(profile.ProfileId, "hardware changed", rt.OwnerContext).ConfigureAwait(false);
+        Expect(await rt.Fluid.ResolveAsync(new FluidIdentity(fluidIdentity.Model, fluidIdentity.Adapter, fluidIdentity.Tokenizer, fluidIdentity.Engine, fluidIdentity.Operators, fluidIdentity.Driver, "different-hw", fluidIdentity.Policy), rt.OwnerContext).ConfigureAwait(false) is null, "Fluid profile resolved for a different identity");
+
+        EngineQualification Candidate(string id, InferenceRouteKind kind, double score, bool qualified = true, string workload = "chat", params string[] capabilities) => new(id, kind, "verify-model", "none", workload, qualified, score, "evidence:" + id, capabilities.Length == 0 ? ["chat"] : capabilities);
+        var candidates = new[]
+        {
+            Candidate("basalt-1", InferenceRouteKind.Basalt, 0.95),
+            Candidate("colossus-1", InferenceRouteKind.Colossus, 0.90),
+            Candidate("strata-1", InferenceRouteKind.Strata, 0.80),
+            Candidate("lightning-1", InferenceRouteKind.Lightning, 0.85)
+        };
+        var routeRequest = new RouteRequest("verify-thread", "chat", ["chat"], candidates, AllowFallback: true, AllowDense: true, ExplicitNoFallback: false);
+        var route = await rt.Router.PlanAsync(routeRequest, rt.OwnerContext).ConfigureAwait(false);
+        Expect(route.Kind == InferenceRouteKind.Basalt && !route.FallbackEngaged && route.EngineId == "basalt-1", "specialist route was not selected deterministically");
+        var routeAgain = await rt.Router.PlanAsync(routeRequest, rt.OwnerContext).ConfigureAwait(false);
+        Expect(route.DeterministicPlanKey == routeAgain.DeterministicPlanKey, "identical route requests did not produce an identical plan key");
+        var fallback = await rt.Router.PlanAsync(new RouteRequest("verify-thread", "chat", ["chat"], candidates.Where(item => item.Kind is InferenceRouteKind.Strata or InferenceRouteKind.Lightning).ToArray(), AllowFallback: true, AllowDense: false, ExplicitNoFallback: false), rt.OwnerContext).ConfigureAwait(false);
+        Expect(fallback.Kind == InferenceRouteKind.Strata && fallback.FallbackEngaged && fallback.FallbackReason is not null, "compatible Strata fallback was not disclosed");
+        await ExpectV10Async(() => rt.Router.PlanAsync(new RouteRequest("verify-thread", "chat", ["chat"], candidates.Where(item => item.Kind is InferenceRouteKind.Strata or InferenceRouteKind.Lightning).ToArray(), AllowFallback: true, AllowDense: true, ExplicitNoFallback: true), rt.OwnerContext), "intel.no_fallback", "explicit no-fallback route").ConfigureAwait(false);
+        var dense = await rt.Router.PlanAsync(new RouteRequest("verify-thread", "chat", ["chat"], candidates.Where(item => item.Kind == InferenceRouteKind.Lightning).ToArray(), AllowFallback: false, AllowDense: true, ExplicitNoFallback: false), rt.OwnerContext).ConfigureAwait(false);
+        Expect(dense.Kind == InferenceRouteKind.Lightning, "dense Lightning route was not selected");
+        var advised = await rt.Router.PlanAsync(new RouteRequest("verify-thread", "chat", ["chat"], candidates, AllowFallback: true, AllowDense: true, ExplicitNoFallback: false, FluidAdviceProfileId: profile.ProfileId), rt.OwnerContext).ConfigureAwait(false);
+        Expect(advised.EngineId == "basalt-1" && (advised.FluidAdviceSummary?.Contains("invalidated", StringComparison.Ordinal) ?? false), "invalidated Fluid advice affected the route or was not disclosed");
+        await ExpectV10Async(() => rt.Router.PlanAsync(new RouteRequest("verify-thread", "chat", ["chat"], candidates.Select(item => item with { Qualified = false }).ToArray(), AllowFallback: true, AllowDense: true, ExplicitNoFallback: false), rt.OwnerContext), "intel.capability_unsupported", "no qualified candidate").ConfigureAwait(false);
+
+        await rt.Residency.ReportAsync(new ModelResidencyObservation("verify-model", "lightning-1", "inference", ResidencyState.Evicted, "engine", DateTimeOffset.UtcNow), rt.OwnerContext).ConfigureAwait(false);
+        Expect(!await rt.Residency.IsReadyAsync("verify-model", "inference", rt.OwnerContext).ConfigureAwait(false), "evicted model was reported ready");
+        await rt.Residency.ReportAsync(new ModelResidencyObservation("verify-model", "lightning-1", "inference", ResidencyState.Loaded, "engine", DateTimeOffset.UtcNow), rt.OwnerContext).ConfigureAwait(false);
+        Expect(await rt.Residency.IsReadyAsync("verify-model", "inference", rt.OwnerContext).ConfigureAwait(false), "loaded model was not reported ready");
+        await ExpectV10Async(() => rt.Residency.ReportAsync(new ModelResidencyObservation("verify-model", "lightning-1", "inference", ResidencyState.Loaded, "picker", DateTimeOffset.UtcNow), rt.OwnerContext), "intel.residency_observation_source", "residency inferred from picker").ConfigureAwait(false);
+        await rt.Assistants.SetAsync("assistant:verify", true, "goal durable while model evicted", rt.OwnerContext).ConfigureAwait(false);
+        var available = await rt.Assistants.GetAsync("assistant:verify", rt.OwnerContext).ConfigureAwait(false);
+        Expect(available.DurableAvailable, "assistant logical availability was conflated with model residency");
+
+        await rt.Providers.RegisterAsync(new ProviderDescriptor("verify-local", "http://127.0.0.1:1", "none", ["verify-model"], ["chat"], "local", "free", "no-retention", "local-only", true, true, "healthy"), rt.OwnerContext).ConfigureAwait(false);
+        await rt.Providers.RegisterAsync(new ProviderDescriptor("verify-cloud", "https://example.invalid", "oauth", ["verify-model"], ["chat"], "quota", "metered", "provider-policy", "provider-terms", false, false, "healthy"), rt.OwnerContext).ConfigureAwait(false);
+        var eligible = await rt.Providers.EligibleForAsync(localOnlyRequired: true, noRetentionRequired: true, rt.OwnerContext).ConfigureAwait(false);
+        Expect(eligible.Count == 1 && eligible[0].ProviderId == "verify-local", "privacy/local-only eligibility did not exclude the non-conforming provider");
+        return "GMP compartments/classification inheritance/permission-first search; MIP tool discovery/invoke/idempotency; compute fencing/bounds; Fluid identity invalidation; deterministic specialist/fallback/dense/no-fallback routing; residency separate from availability; provider privacy eligibility";
+    }
+
+    private async Task<string> BlitzTrainingAsync()
+    {
+        var rt = _runtime;
+        var thread = await rt.Threads.CreateThreadAsync(new CreateThreadRequest("Verify Blitz", ThreadMode.Agent, "profile-1", "engine-1", "provider-1"), rt.OwnerContext).ConfigureAwait(false);
+        var target = new ComputerTarget("verify-target", "desktop", "verify-device", "verify-account", "verify-tab", "revision-1");
+        var policy = new SessionPolicy("verify-blitz-policy", ["observe", "act"], AllowRecording: true, AllowFallback: true);
+        var session = await rt.Blitz.OpenAsync(
+            thread.ThreadId,
+            $"{thread.ThreadId}-owner",
+            target,
+            policy,
+            "verify-model",
+            ["native-visual", "structured-ui", "screenshot"],
+            ["native-visual", "structured-ui"],
+            "fallback",
+            "model cannot consume native incremental stream",
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(session.State == "active" && session.FallbackStatus == "fallback", "Blitz session did not record fallback status");
+        await ExpectV10Async(() => rt.Blitz.OpenAsync(thread.ThreadId, $"{thread.ThreadId}-owner", target, policy, "verify-model", ["screenshot"], ["screenshot"], "fallback", null, rt.OwnerContext), "intel.blitz_fallback_undisclosed", "undisclosed fallback").ConfigureAwait(false);
+        var frame1 = await rt.Blitz.ObserveAsync(session.SessionId, new ObservationRequest("native-visual", true), rt.OwnerContext).ConfigureAwait(false);
+        var frame2 = await rt.Blitz.ObserveAsync(session.SessionId, new ObservationRequest("structured-ui", true, 1), rt.OwnerContext).ConfigureAwait(false);
+        Expect(frame1.Sequence == 1 && frame2.Sequence == 2 && frame2.Freshness <= DateTimeOffset.UtcNow, "incremental observation sequence was not monotonic");
+        var staleAck = await rt.Blitz.ActAsync(session.SessionId, new TypedAction("verify-action-1", "click", "digest-1", null, "old-revision", false), rt.OwnerContext).ConfigureAwait(false);
+        Expect(staleAck.AckState == "denied", "stale target action was not denied");
+        var ack = await rt.Blitz.ActAsync(session.SessionId, new TypedAction("verify-action-2", "click", "digest-2", null, target.Revision, false), rt.OwnerContext).ConfigureAwait(false);
+        Expect(ack.AckState == "acknowledged" && ack.ReceiptId is not null && ack.ObservationSequence == 3, "typed action was not acknowledged with a receipt");
+        var reviewAck = await rt.Blitz.ActAsync(session.SessionId, new TypedAction("verify-action-3", "submit", "digest-3", null, target.Revision, true), rt.OwnerContext).ConfigureAwait(false);
+        Expect(reviewAck.AckState == "review_required", "review-required Blitz action executed without approval");
+        var reviewer = await rt.RegisterAndAuthenticateAsync("user:verify-blitz-reviewer", PrincipalKind.User, "Blitz Reviewer", "blitz-reviewer-pass").ConfigureAwait(false);
+        var approval = await rt.Permissions.RequestApprovalAsync(
+            new ApprovalInput(rt.Owner, "blitz.action", "10.1.0", [new ResourceRef(target.TargetId, "F-INTEL", "blitz.target").WithRevision(target.Revision)], [target.Revision], rt.OwnerScope, "Submit Blitz action", ApprovalRisk.High, "digest-3"),
+            rt.OwnerContext).ConfigureAwait(false);
+        await rt.Permissions.DecideApprovalAsync(approval.ApprovalId, true, null, reviewer).ConfigureAwait(false);
+        var approvedAck = await rt.Blitz.ActAsync(session.SessionId, new TypedAction("verify-action-4", "submit", "digest-3", approval.ApprovalId, target.Revision, true), rt.OwnerContext).ConfigureAwait(false);
+        Expect(approvedAck.AckState == "acknowledged", $"approved consequential Blitz action was not acknowledged: {approvedAck.Reason}");
+        var interrupted = await rt.Blitz.InterruptAsync(session.SessionId, "user stop", rt.OwnerContext).ConfigureAwait(false);
+        Expect(interrupted.AckState == "interrupted", "Blitz interrupt did not acknowledge");
+        var takeover = await rt.Blitz.TakeoverAsync(session.SessionId, "participant-human", rt.OwnerContext).ConfigureAwait(false);
+        Expect(takeover.ParticipantId == "participant-human", "Blitz takeover did not transfer the session participant");
+        var recording = await rt.Blitz.SetRecordingAsync(session.SessionId, true, "Private", rt.OwnerContext).ConfigureAwait(false);
+        Expect(recording.RecordingEnabled && recording.RecordingClassification == "Private", "opt-in recording was not enabled with classification");
+        var closed = await rt.Blitz.CloseAsync(session.SessionId, "complete", rt.OwnerContext).ConfigureAwait(false);
+        Expect(closed.State == "closed", "Blitz session did not close");
+        await ExpectV10Async(() => rt.Blitz.ObserveAsync(session.SessionId, new ObservationRequest("native-visual", true), rt.OwnerContext), "intel.blitz_session_closed", "observe on closed Blitz session").ConfigureAwait(false);
+
+        var training = await rt.Training.AdmitAsync(
+            new TrainingAdmissionRequest("verify-base", "sha256:base", "ALORA", "licence:apache-2.0", true, "dataset:owned", ["gate", "up", "down"], ["router", "shared-experts"], "{\"rank\":8}", "dulche-verify"),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(training.State == "admitted" && training.TrainableModules.Count == 3, "valid ALORA training was not admitted");
+        await ExpectV10Async(() => rt.Training.AdmitAsync(new TrainingAdmissionRequest("verify-base", "sha256:base", "ALORA", "licence:apache-2.0", true, "dataset:owned", ["router"], ["base"], "{}", "runtime"), rt.OwnerContext), "intel.training_frozen_violation", "frozen/router training").ConfigureAwait(false);
+        await ExpectV10Async(() => rt.Training.AdmitAsync(new TrainingAdmissionRequest("verify-base", "sha256:base", "LORA", "licence:none", false, "dataset:unknown", ["down"], ["base"], "{}", "runtime"), rt.OwnerContext), "intel.permission_required", "training licence eligibility").ConfigureAwait(false);
+        var running = await rt.Training.RunAsync(training.TrainingRunId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(running.State == "running", "training did not start");
+        var checkpoint = await rt.Training.CheckpointAsync(training.TrainingRunId, "artifact:step-1", "optimizer+sampler+state", rt.OwnerContext).ConfigureAwait(false);
+        Expect(checkpoint.Checkpoints.Count == 1 && checkpoint.Checkpoints[0].OptimizerState.Length > 0, "training checkpoint did not record optimizer state");
+        var lossOnly = await rt.Training.EvaluateAsync(new EvaluationRequest(training.TrainingRunId, ["held-out-1"], "baseline", 0.70, 0.80, "evidence:eval:loss", LossOnly: true), rt.OwnerContext).ConfigureAwait(false);
+        Expect(!lossOnly.Passed && lossOnly.Method.Contains("loss-only", StringComparison.Ordinal), "loss-only evidence was accepted as evaluation");
+        var evaluation = await rt.Training.EvaluateAsync(new EvaluationRequest(training.TrainingRunId, ["held-out-1", "held-out-2"], "baseline", 0.70, 0.80, "evidence:eval:heldout", LossOnly: false), rt.OwnerContext).ConfigureAwait(false);
+        Expect(evaluation.Passed && evaluation.HeldOutTasks.Count == 2, "held-out evaluation did not pass");
+        await ExpectV10Async(() => rt.Training.PromoteAsync(training.TrainingRunId, rt.OwnerContext), "intel.serving_qualification_required", "promotion before serving qualification").ConfigureAwait(false);
+        var qualified = await rt.Training.QualifyServingAsync(training.TrainingRunId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(qualified.ServingQualified, "serving qualification was not recorded separately");
+        var promoted = await rt.Training.PromoteAsync(training.TrainingRunId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(promoted.Promoted && promoted.State == "promoted", "training promotion did not complete after qualification");
+        return "Blitz fallback disclosed; monotonic observations; stale target/review gates; approved action ack; interrupt/takeover/recording/close; ALORA only selected experts train; checkpoints; held-out evaluation; serving qualification before promotion";
+    }
+
+    private async Task<string> DevelopmentExtensionsSourcesAsync()
+    {
+        var rt = _runtime;
+        const string content = "verify-extension-package";
+        const string extensionId = "ext.verify.demo";
+        const string version = "1.0.0";
+        var signature = rt.Signatures.Sign($"{extensionId}|{version}|{content}");
+        var manifest = new ExtensionManifest(
+            extensionId,
+            version,
+            "Verify extension",
+            "user:verify-publisher",
+            "MIT",
+            "source:verify",
+            ">=10.1.0 <11.0.0",
+            ["command.invoke"],
+            [new ContributionDescriptor("command", "verify.hello", "10.1.0", "entry.verify")],
+            [],
+            ["linux-x64", "windows-x64"],
+            signature,
+            "pkg:ext.verify.demo@1.0.0");
+        var installed = await rt.Extensions.InstallAsync(manifest, content, rt.OwnerContext).ConfigureAwait(false);
+        Expect(installed.Lifecycle == ExtensionLifecycle.Installed && !installed.Enabled, "extension install implicitly enabled the extension");
+        var enabled = await rt.Extensions.EnableAsync(extensionId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(enabled.Lifecycle == ExtensionLifecycle.Enabled && enabled.Enabled, "extension did not enable");
+        var capabilities = await rt.Extensions.CapabilitiesAsync(extensionId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(capabilities.Count == 1 && capabilities[0].Description.Contains("grants no", StringComparison.OrdinalIgnoreCase), "extension capability metadata was not declaration-only");
+        await ExpectV10Async(() => rt.Extensions.InstallAsync(manifest, content + "-tampered", rt.OwnerContext), "dev.signature_invalid", "tampered extension signature").ConfigureAwait(false);
+        var removed = await rt.Extensions.UninstallAsync(extensionId, "keep", rt.OwnerContext).ConfigureAwait(false);
+        Expect(removed.Lifecycle == ExtensionLifecycle.Removed && !removed.Enabled, "extension uninstall did not preserve the data choice and remove contributions");
+        await ExpectV10Async(() => rt.Extensions.EnableAsync(extensionId, rt.OwnerContext), "dev.extension_state", "enable removed extension").ConfigureAwait(false);
+
+        var draft = await rt.Projects.CreateAsync(new ProjectCreateRequest("verify-project", "build", "/tmp/v10-verify-project", "linux-x64", EnvironmentAvailable: false, ["linux-x64"]), rt.OwnerContext).ConfigureAwait(false);
+        Expect(!draft.SourceCreated && draft.State == "setup_draft_saved" && draft.SetupDraftId is not null, "unavailable environment did not retain a setup draft instead of creating source");
+        var created = await rt.Projects.CreateAsync(new ProjectCreateRequest("verify-project", "build", "/tmp/v10-verify-project", "linux-x64", EnvironmentAvailable: true, ["linux-x64"]), rt.OwnerContext).ConfigureAwait(false);
+        Expect(created.SourceCreated && created.State == "created", "available environment did not create the project");
+        var openedProject = await rt.Projects.OpenAsync(created.ProjectId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(openedProject.ProjectId == created.ProjectId && openedProject.Targets.Contains("linux-x64"), "project open did not select the created project identity");
+
+        var sourceRef = new ResourceRef("verify-source", rt.Owner.PrincipalId, "document");
+        await rt.Resources.RegisterAsync(new RegisterResourceRequest(sourceRef, "verify-source.cs", "document", "1.0.0", "document", Classification.Private, "class Initial {}", null, null), rt.OwnerContext).ConfigureAwait(false);
+        var view1 = await rt.Sources.OpenAsync(sourceRef, "tab-1", rt.OwnerContext).ConfigureAwait(false);
+        var view2 = await rt.Sources.OpenAsync(sourceRef, "tab-2", rt.OwnerContext).ConfigureAwait(false);
+        Expect(view1.DocumentId == view2.DocumentId && view2.Views.Count == 2, "same source opened under two document identities or lost a view");
+        var saved = await rt.Sources.SaveAsync(sourceRef, "1", "class Updated {}", rt.OwnerContext).ConfigureAwait(false);
+        Expect(saved.Revision == "2" && saved.DirtyState == "clean", "source save did not commit a new canonical revision");
+        await ExpectV10Async(() => rt.Sources.SaveAsync(sourceRef, "1", "class Conflict {}", rt.OwnerContext), "dev.source_conflict", "stale source save").ConfigureAwait(false);
+        var closedView = await rt.Sources.CloseViewAsync(sourceRef, "tab-1", rt.OwnerContext).ConfigureAwait(false);
+        Expect(closedView.Views.Count == 1 && closedView.Views[0].ViewId == "tab-2", "closing one view affected the wrong view");
+        var diagnostic = await rt.Sources.PublishDiagnosticAsync(
+            new SourceDiagnostic("verify-diag-1", DiagnosticSeverity.Error, "VERIFY001", "Expected ';'", sourceRef, new SourceRange(3, 14, 3, 15), DiagnosticSourceKind.Deterministic, "compiler"),
+            rt.OwnerContext).ConfigureAwait(false);
+        var sourceAfter = await rt.Sources.GetAsync(sourceRef, rt.OwnerContext).ConfigureAwait(false);
+        Expect(sourceAfter.Diagnostics?.Any(item => item.DiagnosticId == diagnostic.DiagnosticId && item.Range.StartLine == 3) ?? false, "diagnostic was not retained with its exact source range");
+        return "signed extension install/enable/capabilities/uninstall with tampered refusal; project setup draft vs created source; one source identity across two views; optimistic save and conflict; versioned diagnostic range";
+    }
+
+    private async Task<string> DevelopmentBuildDeployAsync()
+    {
+        var rt = _runtime;
+        var graph = await rt.Builds.PlanAsync("verify-project", "linux-x64", ["compile", "link"], rt.OwnerContext).ConfigureAwait(false);
+        Expect(graph.Nodes.Count == 2 && graph.InputsDigest.Length == 64, "build plan did not record nodes and inputs digest");
+        var built = await rt.Builds.RunAsync("verify-project", "linux-x64", ["source:1"], new DelegateBuildExecutor((_, _, _, progress, _, _) => { progress(50, "compiling"); return Task.FromResult(new BuildExecutionResult(true, "artifact://verify/1", null)); }), rt.OwnerContext).ConfigureAwait(false);
+        Expect(built.State == BuildState.Completed && built.Progress == 100 && built.ArtifactRef == "artifact://verify/1", "successful build did not complete with its artifact");
+        var failed = await rt.Builds.RunAsync("verify-project", "linux-x64", ["source:1"], new DelegateBuildExecutor((_, _, _, _, _, _) => Task.FromResult(new BuildExecutionResult(false, null, "compile error"))), rt.OwnerContext).ConfigureAwait(false);
+        Expect(failed.State == BuildState.Failed && failed.Error == "compile error" && failed.LastValidArtifactRef == "artifact://verify/1", "failed build did not preserve the last valid artifact");
+        var discovered = await rt.Tests.DiscoverAsync("verify-project", ["verify.t1", "verify.t2"], rt.OwnerContext).ConfigureAwait(false);
+        var tested = await rt.Tests.RunAsync(discovered.RunId, (_, _) => Task.FromResult<IReadOnlyList<TestOutcome>>([new TestOutcome("verify.t1", "passed", true, "fixture:1"), new TestOutcome("verify.t2", "passed", true, "fixture:2")]), rt.OwnerContext).ConfigureAwait(false);
+        Expect(tested.State == "completed" && tested.Outcomes.Count == 2 && tested.Outcomes.All(item => item.FixtureOnly), "fixture test evidence was not labelled and completed");
+
+        var plan = await rt.Deployments.PlanAsync(new DeploymentRequest("local-target", "production", ["artifact://verify/1"], ["copy", "verify"], ["artifact verified"], true, "artifact://verify/0"), rt.OwnerContext).ConfigureAwait(false);
+        Expect(plan.PlanHash.Length == 64 && plan.ReviewRequired, "deployment plan did not compute its exact hash");
+        await ExpectV10Async(() => rt.Deployments.ApplyAsync(plan.DeploymentId, "changed-plan-hash", null, rt.OwnerContext), "dev.deployment_plan_changed", "changed deployment plan hash").ConfigureAwait(false);
+        await ExpectV10Async(() => rt.Deployments.ApplyAsync(plan.DeploymentId, plan.PlanHash, null, rt.OwnerContext), "trust.approval_required", "deployment without approval").ConfigureAwait(false);
+        var reviewer = await rt.RegisterAndAuthenticateAsync("user:verify-deploy-reviewer", PrincipalKind.User, "Deploy Reviewer", "deploy-reviewer-pass").ConfigureAwait(false);
+        var approval = await rt.Permissions.RequestApprovalAsync(
+            new ApprovalInput(rt.Owner, "deploy.apply", "10.1.0", [new ResourceRef("local-target", "deployment", "target")], [$"plan:{plan.PlanHash}"], rt.OwnerScope, "Apply deployment to production", ApprovalRisk.High, plan.PlanHash),
+            rt.OwnerContext).ConfigureAwait(false);
+        await rt.Permissions.DecideApprovalAsync(approval.ApprovalId, true, null, reviewer).ConfigureAwait(false);
+        var deployed = await rt.Deployments.ApplyAsync(plan.DeploymentId, plan.PlanHash, approval.ApprovalId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(deployed.Success && deployed.State == "applied" && deployed.Outcomes[0].Outcome == "applied", "deployment did not apply with its exact approval and target receipt");
+        var rollback = await rt.Deployments.RollbackAsync(plan.DeploymentId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(rollback.Success && rollback.State == "rolled_back", "deployment rollback did not restore the previous artifact");
+
+        var secret = "verify-secret-value-42";
+        var redacted = await rt.Redactor.RedactAsync($"build log: token={secret} and again {secret}", [secret], rt.OwnerContext).ConfigureAwait(false);
+        Expect(redacted.RedactedCount == 2 && !redacted.RedactedText.Contains(secret, StringComparison.Ordinal) && redacted.RedactedText.Contains("[REDACTED]", StringComparison.Ordinal), "secret redaction did not remove every injected value from the log");
+        Expect(!File.ReadAllText(Path.Combine(rt.DataDirectory, "audit.jsonl")).Contains(secret, StringComparison.Ordinal), "redaction audit recorded the secret value");
+
+        await rt.Diagnostics.PublishAsync(new DiagnosticItem("verify-diag-error", DiagnosticSeverity.Error, "E001", "Deterministic failure", rt.Owner.PrincipalId, SourceKind: DiagnosticSourceKind.Deterministic), rt.OwnerContext).ConfigureAwait(false);
+        await rt.Diagnostics.PublishAsync(new DiagnosticItem("verify-diag-hint", DiagnosticSeverity.Hint, "H001", "Model suggestion", rt.Owner.PrincipalId, SourceKind: DiagnosticSourceKind.ModelSuggestion), rt.OwnerContext).ConfigureAwait(false);
+        var diagnostics = await rt.Diagnostics.QueryAsync(rt.Owner.PrincipalId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(diagnostics.Count == 2 && diagnostics.Any(item => item.SourceKind == DiagnosticSourceKind.Deterministic) && diagnostics.Any(item => item.SourceKind == DiagnosticSourceKind.ModelSuggestion), "diagnostic counts/sources were not preserved separately");
+
+        var extra = await rt.Builds.CancelAsync(failed.RunId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(extra.State is BuildState.Failed or BuildState.Cancelled, "cancelling a terminal build mutated it incorrectly");
+        return "build progress/cancellation/failure retains last valid artifact; fixture tests labelled; deployment hash/approval/target receipt/rollback; secret redaction absent from logs/audit; deterministic vs heuristic diagnostics";
+    }
+
+    private static void Expect(bool condition, string message)
+    {
+        if (!condition)
+        {
+            throw new InvalidOperationException(message);
+        }
+    }
+
+    private static async Task ExpectV10Async(Func<Task> action, string expectedCode, string context)
+    {
+        try
+        {
+            await action().ConfigureAwait(false);
+        }
+        catch (V10Exception exception)
+        {
+            if (exception.Error.Code != expectedCode)
+            {
+                throw new InvalidOperationException($"{context}: expected {expectedCode}, got {exception.Error.Code}: {exception.Error.Message}");
+            }
+
+            return;
+        }
+
+        throw new InvalidOperationException($"{context}: expected {expectedCode} but no exception was thrown");
+    }
+
+    private sealed class CountingOperationHandler : IOperationHandler
+    {
+        public int Calls { get; private set; }
+
+        public Task<OperationDispatchResult> ExecuteAsync(OperationEnvelope operation, string? input, RequestContext ctx, CancellationToken ct = default)
+        {
+            Calls++;
+            var receipt = new OperationReceipt("pending", operation.OperationId, OperationState.Committed, operation.Target.Owner, operation.EffectClass, operation.IdempotencyKey, DateTimeOffset.UtcNow);
+            return Task.FromResult(new OperationDispatchResult(receipt, false, null, "executed"));
+        }
+    }
+
+    private sealed class CounterCommandHandler : ICommandHandler
+    {
+        public int Calls { get; private set; }
+
+        public Task<OperationDispatchResult> ExecuteAsync(CommandDescriptor descriptor, CommandContext context, string argsJson, RequestContext ctx, CancellationToken ct = default)
+        {
+            Calls++;
+            var receipt = new OperationReceipt("pending", descriptor.CommandId, OperationState.Committed, descriptor.Owner, EffectClass.LocalWrite, "command", DateTimeOffset.UtcNow);
+            return Task.FromResult(new OperationDispatchResult(receipt, false, null, "handled"));
+        }
+    }
+
+    private sealed class CounterNotificationHandler : INotificationActionHandler
+    {
+        public int Calls { get; private set; }
+
+        public Task<OperationDispatchResult> ExecuteAsync(NotificationRecord notification, NotificationAction action, RequestContext ctx, CancellationToken ct = default)
+        {
+            Calls++;
+            var receipt = new OperationReceipt("pending", notification.NotificationId, OperationState.Committed, "F-IFACE", EffectClass.LocalWrite, $"notification|{notification.NotificationId}|{action.ActionId}", DateTimeOffset.UtcNow);
+            return Task.FromResult(new OperationDispatchResult(receipt, false, null, "actioned"));
+        }
+    }
+
+    private sealed class TestTransactionParticipant : ITransactionParticipant
+    {
+        public TestTransactionParticipant(string participantId) => ParticipantId = participantId;
+        public string ParticipantId { get; }
+        public bool FailCommit { get; set; }
+        public Task<ParticipantPrepareResult> PrepareAsync(TransactionRecord transaction, RequestContext ctx, CancellationToken ct = default) => Task.FromResult(new ParticipantPrepareResult(true));
+        public Task<ParticipantCommitReceipt> CommitAsync(TransactionRecord transaction, RequestContext ctx, CancellationToken ct = default) =>
+            Task.FromResult(FailCommit
+                ? new ParticipantCommitReceipt(ParticipantId, ParticipantId, "failed", "verification injected commit failure")
+                : new ParticipantCommitReceipt(ParticipantId, ParticipantId, "committed"));
+        public Task AbortAsync(TransactionRecord transaction, RequestContext ctx, CancellationToken ct = default) => Task.CompletedTask;
+    }
+
+    private sealed class TestUndoOwner : IUndoOwner
+    {
+        private readonly IResourceRegistry _registry;
+        public TestUndoOwner(IResourceRegistry registry, string ownerId) { _registry = registry; OwnerId = ownerId; }
+        public string OwnerId { get; }
+        public async Task<string?> ApplyInverseAsync(UndoGroup group, string direction, RequestContext ctx, CancellationToken ct = default)
+        {
+            var target = direction == "undo" ? group.BeforeRevision : group.AfterRevision;
+            var receipt = await _registry.RestoreRevisionAsync(group.Resource, target, ctx, ct).ConfigureAwait(false);
+            return receipt.Revision;
+        }
+    }
+
+    private sealed class DelegateBuildExecutor : IBuildExecutor
+    {
+        private readonly Func<string, string, IReadOnlyList<string>, Action<int, string>, RequestContext, CancellationToken, Task<BuildExecutionResult>> _execute;
+        public DelegateBuildExecutor(Func<string, string, IReadOnlyList<string>, Action<int, string>, RequestContext, CancellationToken, Task<BuildExecutionResult>> execute) => _execute = execute;
+        public Task<BuildExecutionResult> ExecuteAsync(string projectId, string targetId, IReadOnlyList<string> inputs, Action<int, string> progress, RequestContext ctx, CancellationToken ct) => _execute(projectId, targetId, inputs, progress, ctx, ct);
+    }
+}
