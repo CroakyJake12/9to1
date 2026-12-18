@@ -85,7 +85,7 @@ internal sealed partial class SettingsHavenScene
             Variant = ButtonVariant.Primary
         };
         SaveFallbackOrderButton.Accessibility.AccessibleName = "Save model priority order";
-        card.Add(SaveFallbackOrderButton);
+        card.Add(AvatarActionRow("Settings.Models.Fallback.Actions", SaveFallbackOrderButton));
         return card;
     }
 
@@ -110,7 +110,7 @@ internal sealed partial class SettingsHavenScene
             Variant = ButtonVariant.Primary
         };
         SaveSharedPersonalityButton.Accessibility.AccessibleName = "Save shared model personality";
-        card.Add(SaveSharedPersonalityButton);
+        card.Add(AvatarActionRow("Settings.Models.Personality.Actions", SaveSharedPersonalityButton));
         return card;
     }
 
@@ -154,8 +154,7 @@ internal sealed partial class SettingsHavenScene
             Variant = ButtonVariant.Danger
         };
         RemovePersonalisationEntryButton.Accessibility.AccessibleName = "Remove per-model override";
-        card.Add(SavePersonalisationEntryButton);
-        card.Add(RemovePersonalisationEntryButton);
+        card.Add(AvatarActionRow("Settings.Models.Personalise.Actions", SavePersonalisationEntryButton, RemovePersonalisationEntryButton));
         return card;
     }
 

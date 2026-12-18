@@ -129,7 +129,7 @@ public sealed partial class DataPage
 
     private static HavenButton RecoveredButton(string name, string content, Action action)
     {
-        var button = new HavenButton { Name = name, Content = content, Variant = ButtonVariant.Tertiary }; button.Accessibility.AccessibleName = content; button.SetValue(HavenProperties.MinHeight, HavenLength.Px(38)); button.Invoked += (_, _) => action(); return button;
+        var button = new HavenButton { Name = name, Content = content, Variant = ButtonVariant.Tertiary }; button.Accessibility.AccessibleName = content; DataHavenScene.StyleToolbarButton(button); button.Invoked += (_, _) => action(); return button;
     }
 
     private static Container RecoveredCard(string name)

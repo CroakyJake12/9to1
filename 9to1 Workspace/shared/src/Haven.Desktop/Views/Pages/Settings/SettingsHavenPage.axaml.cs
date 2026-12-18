@@ -206,6 +206,10 @@ public sealed partial class SettingsHavenPage : UserControl, IDisposable
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
         {
         }
+        catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or System.Net.Sockets.SocketException)
+        {
+            _route.SetStatus("Local model service isn’t running. Start it to manage installed local models.");
+        }
         catch (Exception ex)
         {
             _route.SetStatus($"Could not load local models: {ex.Message}");

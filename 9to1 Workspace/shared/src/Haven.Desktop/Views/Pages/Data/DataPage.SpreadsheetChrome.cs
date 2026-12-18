@@ -170,9 +170,9 @@ internal sealed class DataSpreadsheetChromeController
     {
         var toolbar = _route.Root.DescendantsAndSelf().OfType<Container>().FirstOrDefault(element => element.Name == "Data.Grid.Toolbar");
         if (toolbar is null || toolbar.Children.Any(child => child.Name == "Data.Grid.Freeze")) return;
-        var freeze = new HavenButton { Name = "Data.Grid.Freeze", Content = "Freeze panes", Variant = ButtonVariant.Tertiary }; freeze.Accessibility.AccessibleName = "Freeze panes above and left of the selected cell"; freeze.SetValue(HavenProperties.MinHeight, HavenLength.Px(38));
+        var freeze = new HavenButton { Name = "Data.Grid.Freeze", Content = "Freeze panes", Variant = ButtonVariant.Tertiary }; freeze.Accessibility.AccessibleName = "Freeze panes above and left of the selected cell"; DataHavenScene.StyleToolbarButton(freeze);
         freeze.Invoked += (_, _) => { var surface = MainSurface(); if (surface is null) return; var rows = surface.ActiveRow; var columns = surface.ActiveColumn; if (rows == 0 && columns == 0) rows = 1; surface.SetFrozenPanes(rows, columns); };
-        var unfreeze = new HavenButton { Name = "Data.Grid.Unfreeze", Content = "Unfreeze", Variant = ButtonVariant.Tertiary }; unfreeze.Accessibility.AccessibleName = "Unfreeze spreadsheet panes"; unfreeze.SetValue(HavenProperties.MinHeight, HavenLength.Px(38)); unfreeze.Invoked += (_, _) => MainSurface()?.SetFrozenPanes(0, 0);
+        var unfreeze = new HavenButton { Name = "Data.Grid.Unfreeze", Content = "Unfreeze", Variant = ButtonVariant.Tertiary }; unfreeze.Accessibility.AccessibleName = "Unfreeze spreadsheet panes"; DataHavenScene.StyleToolbarButton(unfreeze); unfreeze.Invoked += (_, _) => MainSurface()?.SetFrozenPanes(0, 0);
         toolbar.Add(freeze); toolbar.Add(unfreeze);
     }
 

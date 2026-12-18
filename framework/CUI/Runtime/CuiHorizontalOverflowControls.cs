@@ -18,6 +18,8 @@ internal sealed class CuiHorizontalOverflowControls : IDisposable
     private readonly Button _right = new() { Name = "CuiOverflowRight" };
     private readonly Border _leftBackdrop;
     private readonly Border _rightBackdrop;
+    private readonly Border _leftSlot;
+    private readonly Border _rightSlot;
     private readonly List<IDisposable> _subscriptions = [];
     private bool _enabled, _translateWheel;
     public Panel Host { get; }
@@ -27,7 +29,16 @@ internal sealed class CuiHorizontalOverflowControls : IDisposable
         _owner = owner; _scroll = scroll;
         _leftBackdrop = CreateArrow(_left, true);
         _rightBackdrop = CreateArrow(_right, false);
-        Host = new Panel { Children = { scroll, _leftBackdrop, _rightBackdrop } };
+        _leftSlot = new Border { Child = _leftBackdrop };
+        _rightSlot = new Border { Child = _rightBackdrop };
+        var host = new Grid { ColumnDefinitions = ColumnDefinitions.Parse("Auto,*,Auto") };
+        Grid.SetColumn(_leftSlot, 0);
+        Grid.SetColumn(scroll, 1);
+        Grid.SetColumn(_rightSlot, 2);
+        host.Children.Add(_leftSlot);
+        host.Children.Add(scroll);
+        host.Children.Add(_rightSlot);
+        Host = host;
         _left.Click += ScrollLeft; _right.Click += ScrollRight;
         _left.KeyDown += OnArrowKey; _right.KeyDown += OnArrowKey;
         scroll.ScrollChanged += OnScrollChanged;
@@ -83,12 +94,11 @@ internal sealed class CuiHorizontalOverflowControls : IDisposable
             backdrop.BorderBrush = Resource("CuiLineBrush") as IBrush;
             backdrop.BorderThickness = new Thickness(high ? scale : 0);
             backdrop.CornerRadius = new CornerRadius(10 * scale);
-            backdrop.BoxShadow = high ? new BoxShadows() : new BoxShadows(new BoxShadow
-            { OffsetX = direction * 3 * scale, Blur = 14 * scale, Color = shadowColour });
+            backdrop.BoxShadow = new BoxShadows();
             CuiPropertyPresentation.Set(button, "Foreground", Resource("CuiTextBrush") as IBrush ?? Brushes.White,
                 CuiPropertyLevel.Theme, "CUI overflow arrow", 1);
             foreach (var property in new[] { "Width", "Height", "MinWidth", "MinHeight" })
-                CuiPropertyPresentation.Set(button, property, 36 * scale, CuiPropertyLevel.Theme, "CUI overflow arrow", 1);
+                CuiPropertyPresentation.Set(button, property, (property is "Width" or "MinWidth" ? 28 : 30) * scale, CuiPropertyLevel.Theme, "CUI overflow arrow", 1);
         }
     }
 
@@ -98,8 +108,15 @@ internal sealed class CuiHorizontalOverflowControls : IDisposable
     { if (args.Property.Name is "IsEnabled" or "IsEffectivelyEnabled") RefreshAvailability(); }
     private void RefreshAvailability()
     {
+        var scale = Resource("CuiDisplayScale") is double value ? value : 1;
+        var slotWidth = Math.Ceiling((28 + 6) * scale);
         var end = Math.Max(0, _scroll.Extent.Width - _scroll.Viewport.Width);
         var available = _enabled && _owner.IsEffectivelyEnabled && end > .5;
+        // Reserve symmetric arrow gutters while overflowing so scrolling or BringIntoView
+        // never shrinks the viewport mid-pass or jumps horizontally when an arrow toggles.
+        var reserved = available ? slotWidth : 0;
+        if (Math.Abs(_leftSlot.MinWidth - reserved) > .1) _leftSlot.MinWidth = reserved;
+        if (Math.Abs(_rightSlot.MinWidth - reserved) > .1) _rightSlot.MinWidth = reserved;
         var showLeft = available && _scroll.Offset.X > .5;
         var showRight = available && end - _scroll.Offset.X > .5;
         // Make the surviving arrow focusable before the endpoint hides the focused arrow.

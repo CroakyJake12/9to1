@@ -20,9 +20,12 @@ public sealed class Select : HavenElement
         Accessibility.Role = HavenAccessibleRole.List;
         Accessibility.Focusable = true;
         SetValue(HavenProperties.Hover, true, HavenValueSource.Default);
-        SetValue(HavenProperties.MinHeight, HavenLength.Px(48), HavenValueSource.Default);
-        SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(24)), HavenValueSource.Default);
-        SetValue(HavenProperties.Background, "SurfaceRaised", HavenValueSource.Default);
+        SetValue(HavenProperties.MinHeight, HavenLength.Px(44), HavenValueSource.Default);
+        SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(12)), HavenValueSource.Default);
+        SetValue(HavenProperties.Background, "SurfaceSecondary", HavenValueSource.Default);
+        SetValue(HavenProperties.BorderColor, "Border", HavenValueSource.Default);
+        SetValue(HavenProperties.BorderWidth, HavenLength.Px(1), HavenValueSource.Default);
+        SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 38px 0px 14px"), HavenValueSource.Default);
     }
 
     public IReadOnlyList<string> Items

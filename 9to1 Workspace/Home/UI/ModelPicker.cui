@@ -67,7 +67,7 @@
           </Container>
           <Container id="compact-model-role-panel" Type="Vertical Stack" CellGap="0">
             <Button id="compact-model-collection" Action="ToggleCompactModel" AccessibleName="{Binding CompactModelDisclosureName}" HorizontalContentAlignment="Stretch"
-                    Background="{Resource CuiPanel3Brush}" Padding="10" MinHeight="46" CornerRadius="12" BorderWidth="0">
+                    Background="{Resource CuiInputSurfaceBrush}" Padding="12 10" MinHeight="46" CornerRadius="12" BorderColor="{Resource CuiLineBrush}" BorderWidth="1">
               <Container Type="Grid" ColumnSizes="1fr 17" CellGap="10" VerticalAlignment="Center" IsHitTestVisible="False">
                 <Text id="compact-model-picker-selection" Text="{Binding CompactModelName}" FontWeight="700" FontSize="14" TextWrapping="Wrap" VerticalAlignment="Center" />
                 <Text Column="1" Text="{Binding CompactModelChevron}" Foreground="{Resource CuiTextSoftBrush}" FontSize="17" VerticalAlignment="Center" TextAlignment="Center" />

@@ -99,7 +99,7 @@
         </Container>
         <Container id="home-apps-catalogue-section" Type="Vertical Stack" CellGap="20" Margin="0 28 0 0">
           <Container Type="Grid" ColumnSizes="1fr Auto">
-            <Text Text="ALL APPS" FontSize="11" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text Text="{Binding apps.catalogueHeading, fallback=ALL APPS}" FontSize="11" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" />
           </Container>
           <Repeat Source="{Binding apps.hubs}" As="hub" Key="{Binding hub.key}" Panel="Vertical Stack">
             <Container id="home-apps-hub" Type="Vertical Stack" CellGap="12" Margin="0 0 0 24">
@@ -123,7 +123,7 @@
                           <Text id="home-app-name" Text="{Binding app.name}" FontSize="14" FontWeight="750" TextWrapping="Wrap" />
                           <Text id="home-app-detail" Text="{Binding app.detail}" FontSize="12" FontWeight="600" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                         </Container>
-                        <Image Column="2" Source="icon:arrow-up-right" Width="14" Height="14" VerticalAlignment="Center" />
+                        <Image Column="2" Source="icon:arrow-up-right" IsVisible="{Binding app.canOpen}" Width="14" Height="14" VerticalAlignment="Center" />
                       </Container>
                     </Button>
                     <Button id="home-app-pin" Column="1" Action="PinApp" AccessibleName="{Binding app.pinLabel}"

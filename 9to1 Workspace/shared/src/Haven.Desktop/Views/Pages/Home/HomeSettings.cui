@@ -192,7 +192,9 @@
                 <Button id="home-theme-options-create" Action="SettingsOptionsCreateTheme" Content="Create theme"
                         IsEnabled="{Binding HomeAppearanceAvailable, fallback=false}"
                         Row="{Binding SettingsOptionsControlRow}" Column="{Binding SettingsOptionsControlColumn}"
-                        HorizontalAlignment="Right" VerticalAlignment="Center" Background="Transparent" BorderWidth="0" Padding="12 8" />
+                        HorizontalAlignment="Right" VerticalAlignment="Center"
+                        Background="{Resource CuiButtonBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1"
+                        CornerRadius="{Resource CuiControlRadius}" MinHeight="36" Padding="14 8" FontWeight="650" />
               </Container>
               <Text Text="{Binding HomeAppearanceStatus}" IsVisible="{Binding SettingsHasAppearanceStatus, fallback=false}"
                     FontSize="13" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />

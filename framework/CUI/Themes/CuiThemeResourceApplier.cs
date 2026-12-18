@@ -394,8 +394,12 @@ public static class CuiThemeResourceApplier
         // Slider rail: a fixed-height decorative rail, fully rounded at half its own height.
         var railHeight = 24d * settings.DisplayScale;
         var unusedRail = Blend(palette.Panel, palette.Text, settings.HighContrast ? .45 : .23);
+        // Use a clean white circular thumb framed by the accent edge in standard modes;
+        // reserve pure-black contrast switching for high-contrast accessibility mode.
         double ThumbContrast(Color ink) => Math.Min(CuiContrast.Ratio(ink, palette.Accent), CuiContrast.Ratio(ink, unusedRail));
-        var thumbInk = ThumbContrast(Colors.White) >= ThumbContrast(Colors.Black) ? Colors.White : Colors.Black;
+        var thumbInk = settings.HighContrast
+            ? (ThumbContrast(Colors.White) >= ThumbContrast(Colors.Black) ? Colors.White : Colors.Black)
+            : Colors.White;
         resources["CuiSliderThumbBrush"] = new SolidColorBrush(thumbInk);
         resources["CuiSliderThumbEdgeBrush"] = new SolidColorBrush(palette.Accent);
         resources["CuiSliderTrackBrush"] = new SolidColorBrush(unusedRail);
@@ -750,6 +754,10 @@ public static class CuiThemeResourceApplier
             ("HavenAttentionBrush", "CuiAttentionBrush"),
             ("HavenAttentionBorderBrush", "CuiAttentionBorderBrush"),
             ("HavenAccentForegroundBrush", "CuiAccentForegroundBrush"),
+            ("HavenAccentPrimaryForegroundBrush", "CuiAccentPrimaryForegroundBrush"),
+            ("HavenAccentSecondaryForegroundBrush", "CuiAccentSecondaryForegroundBrush"),
+            ("HavenAccentTertiaryForegroundBrush", "CuiAccentTertiaryForegroundBrush"),
+            ("HavenAccentNegativeForegroundBrush", "CuiAccentNegativeForegroundBrush"),
             ("HavenTextBrush", "CuiTextBrush"), ("HavenTextSoftBrush", "CuiTextSoftBrush"),
             ("HavenTextPrimaryBrush", "CuiTextBrush"), ("HavenTextSecondaryBrush", "CuiTextSoftBrush"),
             ("HavenTextMutedBrush", "CuiMutedBrush"), ("HavenBorderSubtleBrush", "CuiLineBrush"),

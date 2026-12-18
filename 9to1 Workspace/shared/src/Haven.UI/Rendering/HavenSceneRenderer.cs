@@ -72,7 +72,10 @@ public sealed class HavenSceneRenderer
             case Button button when !string.IsNullOrWhiteSpace(button.Content): DrawText(button.Content, element, context, opacity, centerVertically: true, leadingIconKey: button.IconKey); break;
             case Button button when !string.IsNullOrWhiteSpace(button.IconKey): DrawButtonIcon(button, context, opacity); break;
             case Input input: DrawInput(input, context, opacity); break;
-            case Select select: DrawText(select.SelectedItem ?? "Select", element, context, opacity, centerVertically: true); break;
+            case Select select:
+                DrawText(select.SelectedItem ?? "Select", element, context, opacity, centerVertically: true);
+                DrawSelectChevron(select, context, opacity);
+                break;
             case Toggle toggle: DrawToggle(toggle, context, opacity); break;
             case Slider slider: DrawSlider(slider, context, opacity); break;
             case Progress progress: DrawProgress(progress, context, opacity); break;
@@ -137,6 +140,18 @@ public sealed class HavenSceneRenderer
             var layout = HavenTextLayout.FromElement(item.Text, select, textRect.Width, centerVertically: true);
             AddText(context, textRect, layout, select.GetValue(HavenProperties.Foreground), opacity);
         }
+    }
+
+    private static void DrawSelectChevron(Select select, HavenDrawingContext context, double opacity)
+    {
+        if (select.Bounds.Width < 32d || select.Bounds.Height < 16d) return;
+        const double size = 14d;
+        var rect = new HavenRect(
+            select.Bounds.Right - size - 12d,
+            select.Bounds.Y + (select.Bounds.Height - size) / 2d,
+            size,
+            size);
+        context.Add(new HavenIconCommand(rect, "chevron-down", new HavenTokenBrush("TextSecondary"), opacity));
     }
 
     private static void DrawButtonIcon(Button button, HavenDrawingContext context, double opacity)
@@ -220,7 +235,8 @@ public sealed class HavenSceneRenderer
             && sample.From is bool from && sample.To is bool to)
             checkedProgress = (from ? 1d : 0d) + ((to ? 1d : 0d) - (from ? 1d : 0d)) * sample.Progress;
         var x = toggle.Bounds.X + 3 + Math.Max(0, toggle.Bounds.Width - diameter - 6) * checkedProgress;
-        context.Add(new HavenEllipseCommand(new HavenRect(x, toggle.Bounds.Y + 3, diameter, diameter), new HavenTokenBrush("TextOnAccent"), null, opacity));
+        var thumbToken = checkedProgress >= 0.5d ? "TextOnAccent" : "TextSecondary";
+        context.Add(new HavenEllipseCommand(new HavenRect(x, toggle.Bounds.Y + 3, diameter, diameter), new HavenTokenBrush(thumbToken), null, opacity));
     }
 
     private static void DrawSlider(Slider slider, HavenDrawingContext context, double opacity)

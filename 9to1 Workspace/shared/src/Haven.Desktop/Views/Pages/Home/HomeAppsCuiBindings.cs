@@ -491,6 +491,12 @@ public sealed class HomeAppsCuiBindings : ICuiWritableBindingContext, ICuiAction
             "apps.pinnedColumns" => Presentation.PinnedGridColumns,
             "apps.pinnedRows" => Presentation.PinnedGridRows,
             "apps.filterLabel" => "Filters: " + Presentation.FilterLabel + " selected",
+            "apps.catalogueHeading" => snapshot.Filter switch
+            {
+                HomeAppsFilter.Installed => "INSTALLED APPS",
+                HomeAppsFilter.Pinned => "PINNED APPS",
+                _ => "ALL APPS"
+            },
             "apps.filterInstalled" => snapshot.Filter == HomeAppsFilter.Installed,
             "apps.filterAll" => snapshot.Filter == HomeAppsFilter.All,
             "apps.filterPinned" => snapshot.Filter == HomeAppsFilter.Pinned,

@@ -53,7 +53,10 @@ public static class LocalModelMemoryEstimator
     private static long? Budget(long? total, long? available, long reserve) =>
         total is > 0 && available is >= 0 && available <= total ? Math.Max(0, available.Value - reserve) : null;
 
-    public static string FormatBytes(long bytes) => (bytes / (double)GiB).ToString("0.#", CultureInfo.InvariantCulture) + " GiB";
+    public static string FormatBytes(long bytes) =>
+        bytes < 1024L * 1024 ? "< 1 MiB"
+        : bytes < GiB ? (bytes / (1024d * 1024d)).ToString("0.#", CultureInfo.InvariantCulture) + " MiB"
+        : (bytes / (double)GiB).ToString("0.#", CultureInfo.InvariantCulture) + " GiB";
 
     public static IReadOnlyList<LocalModelRecommendation> Rank(LocalModelHardware hardware,
         IEnumerable<(HuggingFaceModelSummary Summary, HuggingFaceModelDetails Details)> repositories, int limit = 3)

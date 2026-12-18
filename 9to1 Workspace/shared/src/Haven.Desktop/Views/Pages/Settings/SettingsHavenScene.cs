@@ -462,7 +462,7 @@ internal sealed partial class SettingsHavenScene : IDisposable
         defaults.Add(SettingRow("Default local model", "Choose from models currently reported by Ollama.", InstalledModelSelect));
         defaults.Add(SettingRow("Default reasoning effort", "Controls the default effort sent to compatible model runtimes.", EffortSelect));
         defaults.Add(RefreshModelsButton);
-        defaults.Add(SaveModelDefaultsButton);
+        defaults.Add(AvatarActionRow("Settings.Models.SaveActions", SaveModelDefaultsButton));
         section.Add(defaults);
 
         var install = Card("Settings.Models.Install");
@@ -563,12 +563,17 @@ internal sealed partial class SettingsHavenScene : IDisposable
         return section;
     }
 
-    private static Container AvatarActionRow(string name, HavenButton choose, HavenButton remove)
+    private static Container AvatarActionRow(string name, params HavenButton[] buttons)
     {
         var actions = new Container { Name = name, Layout = HavenLayout.Horizontal };
-        actions.SetValue(HavenProperties.Gap, HavenLength.Px(8));
-        actions.Add(choose);
-        actions.Add(remove);
+        actions.SetValue(HavenProperties.Gap, HavenLength.Px(10));
+        foreach (var button in buttons)
+        {
+            button.SetValue(HavenProperties.MinHeight, HavenLength.Px(40));
+            button.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 18px"));
+            button.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(12)));
+            actions.Add(button);
+        }
         return actions;
     }
 
@@ -613,7 +618,7 @@ internal sealed partial class SettingsHavenScene : IDisposable
         card.Add(SettingRow("Browser side assistant", "Enable 9to1's browser-side assistance preference.", BrowserSideToggle));
         card.Add(SettingRow("Wake Ollama automatically", "Start the local runtime when a local-model request finds it offline.", AutoWakeToggle));
         SaveFeaturesButton = new HavenButton { Name = "Settings.Apps.Save", Content = "Save Chat & Apps settings", Variant = ButtonVariant.Primary };
-        card.Add(SaveFeaturesButton);
+        card.Add(AvatarActionRow("Settings.Apps.SaveActions", SaveFeaturesButton));
         section.Add(card);
         return section;
     }
@@ -632,7 +637,7 @@ internal sealed partial class SettingsHavenScene : IDisposable
         card.Add(SettingRow("Browser", "Controls browser actions that can read the current page and perform navigation or form actions. Use Ask when you want approval before 9to1 acts.", BrowserPermissionSelect));
         card.Add(SettingRow("Device use", "Controls supported device-control actions such as clicking, typing or changing device state. Ask requires approval before the action.", ComputerPermissionSelect));
         SavePermissionsButton = new HavenButton { Name = "Settings.Permissions.Save", Content = "Save permission defaults", Variant = ButtonVariant.Primary };
-        card.Add(SavePermissionsButton);
+        card.Add(AvatarActionRow("Settings.Permissions.SaveActions", SavePermissionsButton));
         section.Add(card);
         return section;
     }
@@ -644,7 +649,7 @@ internal sealed partial class SettingsHavenScene : IDisposable
         var section = Section("Settings.Extensions");
         var source = Card("Settings.Extensions.Sources");
         source.Add(Heading("Settings.Extensions.Sources.Heading", "Sources / Repositories", 18));
-        source.Add(Muted("Settings.Extensions.Sources.Description", "A GitHub repository may publish multiple Plugins, multiple Skills, or combined bundles. Private sources use an existing connected-account reference; 9to1 never requests a GitHub password."));
+        source.Add(Muted("Settings.Extensions.Sources.Description", "A GitHub repository may publish multiple Actions & Connectors (MIP), multiple Skills, or combined bundles. Private sources use an existing connected-account reference; 9to1 never requests a GitHub password."));
         ExtensionSourceNameInput = new Input { Name = "Settings.Extensions.SourceName", Placeholder = "Source name" };
         ExtensionSourceUriInput = new Input { Name = "Settings.Extensions.SourceUri", Placeholder = "https://github.com/owner/repository" };
         ExtensionPrivateToggle = new Toggle { Name = "Settings.Extensions.Private" };
@@ -660,32 +665,30 @@ internal sealed partial class SettingsHavenScene : IDisposable
         source.Add(SettingRow("Private repository", "Requires an authorised connected GitHub account reference. Authentication stays in 9to1's credential infrastructure.", ExtensionPrivateToggle));
         source.Add(ExtensionConnectedAccountInput);
         source.Add(SettingRow("Update mode", "Manual, Notify, or Automatic. Permission expansion always requires a separate review.", ExtensionUpdateModeSelect));
-        source.Add(ExtensionAddSourceButton);
+        source.Add(AvatarActionRow("Settings.Extensions.Sources.AddActions", ExtensionAddSourceButton));
         source.Add(ExtensionSourceSelect);
-        source.Add(ExtensionRefreshButton);
-        source.Add(ExtensionRemoveSourceButton);
+        source.Add(AvatarActionRow("Settings.Extensions.Sources.ManageActions", ExtensionRefreshButton, ExtensionRemoveSourceButton));
         section.Add(source);
 
         var available = Card("Settings.Extensions.Available");
-        available.Add(Heading("Settings.Extensions.Available.Heading", "Available Plugins & Skills", 18));
+        available.Add(Heading("Settings.Extensions.Available.Heading", "Available Actions & Skills", 18));
         AvailableExtensionSelect = NewSelect("Settings.Extensions.AvailableSelect", []);
         AvailableExtensionDetails = Muted("Settings.Extensions.AvailableDetails", "Refresh a source to discover validated packages.");
         ExtensionInstallButton = new HavenButton { Name = "Settings.Extensions.Install", Content = "Review permissions", Variant = ButtonVariant.Primary };
         available.Add(AvailableExtensionSelect);
         available.Add(AvailableExtensionDetails);
-        available.Add(ExtensionInstallButton);
+        available.Add(AvatarActionRow("Settings.Extensions.Available.Actions", ExtensionInstallButton));
         section.Add(available);
 
         var installed = Card("Settings.Extensions.Installed");
-        installed.Add(Heading("Settings.Extensions.Installed.Heading", "Installed Plugins & Skills", 18));
+        installed.Add(Heading("Settings.Extensions.Installed.Heading", "Installed Actions & Skills", 18));
         InstalledExtensionSelect = NewSelect("Settings.Extensions.InstalledSelect", []);
         InstalledExtensionDetails = Muted("Settings.Extensions.InstalledDetails", "No installed packages loaded.");
         ExtensionToggleButton = new HavenButton { Name = "Settings.Extensions.Toggle", Content = "Enable / disable", Variant = ButtonVariant.Secondary };
         ExtensionUninstallButton = new HavenButton { Name = "Settings.Extensions.Uninstall", Content = "Uninstall", Variant = ButtonVariant.Danger };
         installed.Add(InstalledExtensionSelect);
         installed.Add(InstalledExtensionDetails);
-        installed.Add(ExtensionToggleButton);
-        installed.Add(ExtensionUninstallButton);
+        installed.Add(AvatarActionRow("Settings.Extensions.Installed.Actions", ExtensionToggleButton, ExtensionUninstallButton));
         section.Add(installed);
         ExtensionStatusText = Muted("Settings.Extensions.Status", string.Empty);
         section.Add(ExtensionStatusText);
@@ -753,7 +756,7 @@ internal sealed partial class SettingsHavenScene : IDisposable
         ModelImprovementSharingToggle = NewToggle("Settings.Privacy.ModelImprovementSharingEnabled");
         learning.Add(SettingRow("Share for model improvement", "Allow explicitly eligible data to be considered for model-improvement sharing. This stays off by default and does not itself transmit data.", ModelImprovementSharingToggle));
         SavePrivacyButton = new HavenButton { Name = "Settings.Privacy.Save", Content = "Save privacy choices", Variant = ButtonVariant.Primary };
-        learning.Add(SavePrivacyButton);
+        learning.Add(AvatarActionRow("Settings.Privacy.SaveActions", SavePrivacyButton));
         section.Add(learning);
 
         var storage = Card("Settings.Privacy.Storage");
@@ -874,7 +877,7 @@ internal sealed partial class SettingsHavenScene : IDisposable
         card.Add(ActionLimitValue);
         card.Add(ActionLimitSlider);
         SaveAdvancedButton = new HavenButton { Name = "Settings.Advanced.Save", Content = "Save advanced limits", Variant = ButtonVariant.Primary };
-        card.Add(SaveAdvancedButton);
+        card.Add(AvatarActionRow("Settings.Advanced.SaveActions", SaveAdvancedButton));
         section.Add(card);
         return section;
     }

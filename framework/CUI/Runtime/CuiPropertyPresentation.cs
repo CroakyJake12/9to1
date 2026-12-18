@@ -581,7 +581,17 @@ public static class CuiPropertyPresentation
                     if (_control is Button)
                         State("Foreground", "CuiSelectionForegroundBrush");
                 }
-                if (!_compoundFocus) State("BorderColor", "CuiSelectionIndicatorBrush");
+                if (!_compoundFocus)
+                {
+                    State("BorderColor", "CuiSelectionIndicatorBrush");
+                    // In borderless themes (e.g. Professional where CuiButtonBorderWidth is 0),
+                    // a selected non-primary Button needs a visible indicator outline so selected
+                    // option pills (e.g. Keep Models Loaded, List/Grid) are unmistakably distinct.
+                    if (_control is Button && _accentRole == CuiAccentRole.None && _selectionRole == CuiSelectionRole.Default &&
+                        _resources.TryGetValue("CuiButtonBorderWidth", out var bw) && bw is Thickness thickness &&
+                        thickness == default)
+                        desired["BorderWidth"] = new Thickness(1.5);
+                }
             }
             if (!rail && !_compoundFocus && !_chromeless && _control is Button { IsPressed: true })
             { State("Background", _accentRole == CuiAccentRole.None ? "CuiButtonPressedBrush" : AccentStateBackground("Pressed")); State("Foreground", _accentRole == CuiAccentRole.None ? "CuiButtonPressedForegroundBrush" : AccentStateForeground("Pressed")); }

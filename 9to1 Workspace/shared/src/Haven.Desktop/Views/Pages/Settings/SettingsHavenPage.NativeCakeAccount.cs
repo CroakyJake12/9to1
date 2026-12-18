@@ -1,6 +1,7 @@
 #if !ANDROID
 using Avalonia.Controls;
 using Haven.Desktop.Accounts;
+using Haven.UI;
 using Haven.UI.Components;
 using Microsoft.Extensions.DependencyInjection;
 namespace Haven.Desktop.Views.Pages.Settings;
@@ -11,8 +12,15 @@ public sealed partial class SettingsHavenPage
  {
   _nativeCakeAccountButton=new(){Name="Settings.CakeAccount",Content="CAKE ID account",Variant=ButtonVariant.Secondary};
   _nativeCakeAccountButton.Accessibility.AccessibleName="Open CAKE ID account sign-in, profile and sessions";
+  _nativeCakeAccountButton.SetValue(HavenProperties.MinHeight,HavenLength.Px(40));
+  _nativeCakeAccountButton.SetValue(HavenProperties.Padding,HavenThickness.Parse("0px 18px"));
+  _nativeCakeAccountButton.SetValue(HavenProperties.Radius,HavenCornerRadius.Uniform(HavenLength.Px(12)));
   _nativeCakeAccountButton.Invoked+=OnNativeCakeAccountInvoked;
-  _route.Content.Add(_nativeCakeAccountButton);
+  var accountRow=new Container{Name="Settings.CakeAccount.Row",Layout=HavenLayout.Horizontal};
+  accountRow.SetValue(HavenProperties.Width,HavenLength.Percent(100));
+  accountRow.SetValue(HavenProperties.MaxWidth,HavenLength.Px(860));
+  accountRow.Add(_nativeCakeAccountButton);
+  _route.Content.Add(accountRow);
  }
  private void OnNativeCakeAccountInvoked(object? sender,EventArgs e)
  {

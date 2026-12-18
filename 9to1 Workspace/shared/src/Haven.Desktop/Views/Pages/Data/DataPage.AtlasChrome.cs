@@ -217,7 +217,7 @@ public sealed partial class DataPage
         if (chartButton?.Parent is { } chartParent)
         {
             chartParent.Remove(chartButton);
-            toolbar.Add(chartButton);
+            toolbar.Add(DataHavenScene.StyleToolbarButton(chartButton));
         }
 
         toolbar.Add(AtlasButton("Data.Toolbar.Functions", "∑ Functions", OpenFormulaEditor));
@@ -225,6 +225,11 @@ public sealed partial class DataPage
         toolbar.Add(AtlasButton("Data.Toolbar.Sql", "SQL", ScrollToSql));
         var review = AtlasButton("Data.Toolbar.ReviewAi", "Review AI edit", OpenAiReview);
         review.Variant = ButtonVariant.Secondary;
+        review.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(7)));
+        review.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 12px"));
+        review.SetValue(HavenProperties.MinHeight, HavenLength.Px(30));
+        review.SetValue(HavenProperties.FontSize, 12d);
+        review.SetValue(HavenProperties.FontWeight, 650);
         toolbar.Add(review);
     }
 
@@ -232,7 +237,7 @@ public sealed partial class DataPage
     {
         var button = new HavenButton { Name = name, Content = label, Variant = ButtonVariant.Tertiary };
         button.Accessibility.AccessibleName = label;
-        button.SetValue(HavenProperties.MinHeight, HavenLength.Px(38));
+        DataHavenScene.StyleToolbarButton(button);
         button.Invoked += (_, _) => action();
         return button;
     }

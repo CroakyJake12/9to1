@@ -56,6 +56,12 @@ internal sealed class DataHavenScene : IDisposable
         PositionText.SetValue(HavenProperties.Foreground, "TextSecondary");
         Header.Add(PositionText);
         ShareButton = NewButton("Data.Workbook.Share", "Share");
+        ShareButton.Variant = ButtonVariant.Primary;
+        ShareButton.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(8)));
+        ShareButton.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 14px"));
+        ShareButton.SetValue(HavenProperties.MinHeight, HavenLength.Px(34));
+        ShareButton.SetValue(HavenProperties.FontSize, 13d);
+        ShareButton.SetValue(HavenProperties.FontWeight, 650);
         ShareButton.SetValue(HavenProperties.Column, 3);
         ShareButton.SetValue(HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
         Header.Add(ShareButton);
@@ -75,8 +81,8 @@ internal sealed class DataHavenScene : IDisposable
         Root.Add(MenuBar);
 
         WorkbookToolbar = NewToolbar("Data.Workbook.Toolbar", 2);
-        WorkbookToolbar.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 22px"));
-        WorkbookToolbar.SetValue(HavenProperties.MinHeight, HavenLength.Px(49));
+        WorkbookToolbar.SetValue(HavenProperties.Padding, HavenThickness.Parse("4px 22px"));
+        WorkbookToolbar.SetValue(HavenProperties.MinHeight, HavenLength.Px(38));
         PreviousWorkbookButton = NewButton("Data.Workbook.Previous", "Previous workbook");
         NextWorkbookButton = NewButton("Data.Workbook.Next", "Next workbook");
         NewWorkbookButton = NewButton("Data.Workbook.New", "New workbook");
@@ -118,7 +124,8 @@ internal sealed class DataHavenScene : IDisposable
 
         StatusText = new HavenText("Opening local workbooks…") { Name = "Data.Status", Level = TextLevel.Caption };
         StatusText.SetValue(HavenProperties.Row, 4);
-        StatusText.SetValue(HavenProperties.Padding, HavenThickness.Parse("7px 20px"));
+        StatusText.SetValue(HavenProperties.Padding, HavenThickness.Parse("6px 20px"));
+        StatusText.SetValue(HavenProperties.Background, "SurfaceRaised");
         StatusText.SetValue(HavenProperties.Foreground, "TextSecondary");
         Root.Add(StatusText);
 
@@ -473,8 +480,27 @@ internal sealed class DataHavenScene : IDisposable
     // Wrap (not horizontal scroll) so excess toolbar groups wrap to a second
     // visible line instead of being clipped off the right edge (s5.B.d.i.1
     // responsive requirement; handbook principle 20).
-    private static Container NewToolbar(string name, int row) { var toolbar = new Container { Name = name, Layout = HavenLayout.Wrap }; toolbar.SetValue(HavenProperties.Row, row); toolbar.SetValue(HavenProperties.Gap, HavenLength.Px(8)); toolbar.SetValue(HavenProperties.Overflow, HavenOverflow.Clip); return toolbar; }
-    private static HavenButton NewButton(string name, string label) { var button = new HavenButton { Name = name, Content = string.IsNullOrEmpty(label) ? " " : label, Variant = ButtonVariant.Tertiary }; button.Accessibility.AccessibleName = string.IsNullOrEmpty(label) ? name : label; button.SetValue(HavenProperties.MinHeight, HavenLength.Px(32)); return button; }
+    private static Container NewToolbar(string name, int row) { var toolbar = new Container { Name = name, Layout = HavenLayout.Wrap }; toolbar.SetValue(HavenProperties.Row, row); toolbar.SetValue(HavenProperties.Gap, HavenLength.Px(5)); toolbar.SetValue(HavenProperties.Overflow, HavenOverflow.Clip); return toolbar; }
+    private static HavenButton NewButton(string name, string label)
+    {
+        var button = new HavenButton { Name = name, Content = string.IsNullOrEmpty(label) ? " " : label, Variant = ButtonVariant.Tertiary };
+        button.Accessibility.AccessibleName = string.IsNullOrEmpty(label) ? name : label;
+        return StyleToolbarButton(button);
+    }
+
+    internal static HavenButton StyleToolbarButton(HavenButton button)
+    {
+        button.SetValue(HavenProperties.Background, "SurfaceRaised");
+        button.SetValue(HavenProperties.Foreground, "TextPrimary");
+        button.SetValue(HavenProperties.BorderColor, "Border");
+        button.SetValue(HavenProperties.BorderWidth, HavenLength.Px(1));
+        button.SetValue(HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(7)));
+        button.SetValue(HavenProperties.Padding, HavenThickness.Parse("0px 10px"));
+        button.SetValue(HavenProperties.MinHeight, HavenLength.Px(30));
+        button.SetValue(HavenProperties.FontSize, 12d);
+        button.SetValue(HavenProperties.FontWeight, 600);
+        return button;
+    }
     private static Input NewInput(string name, string accessibleName, string placeholder) { var input = new Input { Name = name, Placeholder = placeholder }; input.Accessibility.AccessibleName = accessibleName; input.SetValue(HavenProperties.Width, HavenLength.Percent(100)); return input; }
     private static HavenText Caption(string text) { var label = new HavenText(text) { Level = TextLevel.Caption }; label.SetValue(HavenProperties.Foreground, "TextSecondary"); return label; }
     private static string Truncate(string? value, int length) { var text = value ?? string.Empty; return text.Length <= length ? text : text[..Math.Max(1, length - 1)] + "…"; }
