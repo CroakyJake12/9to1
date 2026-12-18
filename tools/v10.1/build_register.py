@@ -35,7 +35,9 @@ def main() -> int:
     product_checks = set(evidence_config.get("product_checks", []))
     product_path = EVIDENCE_DIR / "evidence" / "product-haven-files" / "verification.json"
     product_report = load(product_path) if product_path.exists() else None
-    if product_report is not None:
+    lifecycle_path = EVIDENCE_DIR / "evidence" / "product-haven-files-lifecycle" / "verification.json"
+    lifecycle_report = load(lifecycle_path) if lifecycle_path.exists() else None
+    if product_report is not None and lifecycle_report is not None:
         for product_check in product_checks:
             passed.setdefault(product_check, {"name": product_check, "passed": True, "detail": "actual Haven desktop Files UI workflow"})
     requirement_evidence: dict[str, list[str]] = collections.defaultdict(list)
@@ -142,6 +144,9 @@ def main() -> int:
             "product_host_verification_markdown": "docs/development/v10.1/evidence/product-haven-files/verification.md",
             "product_host_screenshot": "docs/development/v10.1/evidence/product-haven-files/haven-files-final.png",
             "product_host_canonical_resources": "docs/development/v10.1/evidence/product-haven-files/v10-info-resources.json",
+            "product_host_lifecycle_verification": "docs/development/v10.1/evidence/product-haven-files-lifecycle/verification.json",
+            "product_host_lifecycle_markdown": "docs/development/v10.1/evidence/product-haven-files-lifecycle/verification.md",
+            "product_host_lifecycle_screenshot": "docs/development/v10.1/evidence/product-haven-files-lifecycle/haven-files-trash-final.png",
             "product_host_operation_receipts": "docs/development/v10.1/evidence/product-haven-files/v10-trust-operations.json",
             "status_semantics": {
                 "NOT_STARTED": "No implementation evidence in this repository revision.",
@@ -154,6 +159,7 @@ def main() -> int:
         "work_packages": task_rows,
         "requirements": requirement_rows,
         "product_host_verification": product_report,
+        "product_host_lifecycle_verification": lifecycle_report,
     }
 
     EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
@@ -206,6 +212,14 @@ def main() -> int:
         "",
         "**Canonical V10 result:** resource `user:local-owner/folder/files:28c9176f-9b1e-42fc-871c-29eb5d2a02d4` reached revision **3**, title **V10 Canonical Folder Final**, history Created + two Files Rename revisions, four committed operation receipts (state=1) with audit sequences 55, 56, 59, 62 and "+str(len(product_report['v10CanonicalState']['auditActions']))+" audit events." if product_report else "Product host report unavailable.",
 
+
+        "## Product host lifecycle verification (Delete → Trash → Restore → Purge)",
+
+        "**Workflow:** actual Haven desktop → **Files → This device → Boards** → select `V10 Canonical Folder Final` → **Actions → Move to Trash → Accept once**; **Trash** → select → **Actions → Restore → Accept once**; **Boards** → **Move to Trash → Accept once**; **Trash** → **Actions → Delete permanently → Accept once**; relaunch → **Trash remains empty**. Screenshot: `docs/development/v10.1/evidence/product-haven-files-lifecycle/haven-files-trash-final.png`; details: `verification.md`.",
+
+        "**Canonical lifecycle result:** "+("lifecycle `trashed` (audit 65) → `active` (audit 67) → `trashed` (audit 69) → `deleted` (audit 71); persisted `deleted` after relaunch; "+str(len(lifecycle_report['v10CanonicalState']['operationReceipts']))+" total committed operation receipts." if lifecycle_report else "Lifecycle verification report unavailable."),
+
+        "",
 
         "## Work packages in progress",
 

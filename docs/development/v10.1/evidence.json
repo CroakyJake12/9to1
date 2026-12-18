@@ -83,9 +83,15 @@
       "V10-ADD-002",
       "V10-ADD-003",
       "V10-ADD-020"
+    ],
+    "product.haven-files-ui.lifecycle-trash-restore-purge": [
+      "V10-ADD-002",
+      "V10-ADD-003",
+      "V10-ADD-020"
     ]
   },
   "product_checks": [
-    "product.haven-files-ui.create-rename-persist"
+    "product.haven-files-ui.create-rename-persist",
+    "product.haven-files-ui.lifecycle-trash-restore-purge"
   ]
 }

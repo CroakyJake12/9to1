@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.persistent-implementation-register/1.0",
-  "generated_at": "2026-12-18T13:23:48.028118+00:00",
+  "generated_at": "2026-12-18T13:48:22.355232+00:00",
   "baseline": {
     "specification": "9to1 V10.1",
     "spec_deliverables": "/home/jacob/9to1-v10-specification/v10.1/deliverables",
@@ -48,6 +48,9 @@
     "product_host_verification_markdown": "docs/development/v10.1/evidence/product-haven-files/verification.md",
     "product_host_screenshot": "docs/development/v10.1/evidence/product-haven-files/haven-files-final.png",
     "product_host_canonical_resources": "docs/development/v10.1/evidence/product-haven-files/v10-info-resources.json",
+    "product_host_lifecycle_verification": "docs/development/v10.1/evidence/product-haven-files-lifecycle/verification.json",
+    "product_host_lifecycle_markdown": "docs/development/v10.1/evidence/product-haven-files-lifecycle/verification.md",
+    "product_host_lifecycle_screenshot": "docs/development/v10.1/evidence/product-haven-files-lifecycle/haven-files-trash-final.png",
     "product_host_operation_receipts": "docs/development/v10.1/evidence/product-haven-files/v10-trust-operations.json",
     "status_semantics": {
       "NOT_STARTED": "No implementation evidence in this repository revision.",
@@ -165,6 +168,7 @@
         "platform.leases-updates-devices-distributed",
         "platform.windows-workspaces-jobs",
         "product.haven-files-ui.create-rename-persist",
+        "product.haven-files-ui.lifecycle-trash-restore-purge",
         "trust.account-recovery",
         "trust.deny-by-default",
         "trust.exact-approval-and-idempotency",
@@ -37725,7 +37729,8 @@
       "status": "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE",
       "evidence_checks": [
         "info.resources-files-conflict-retention",
-        "product.haven-files-ui.create-rename-persist"
+        "product.haven-files-ui.create-rename-persist",
+        "product.haven-files-ui.lifecycle-trash-restore-purge"
       ],
       "note": "Actual Haven desktop product UI workflow passed for the named subset; remaining Files capabilities and the requirement's complete acceptance contract remain pending."
     },
@@ -37739,7 +37744,8 @@
       "status": "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE",
       "evidence_checks": [
         "trust.exact-approval-and-idempotency",
-        "product.haven-files-ui.create-rename-persist"
+        "product.haven-files-ui.create-rename-persist",
+        "product.haven-files-ui.lifecycle-trash-restore-purge"
       ],
       "note": "Actual Haven desktop product UI workflow passed for the named subset; remaining Files capabilities and the requirement's complete acceptance contract remain pending."
     },
@@ -37962,7 +37968,8 @@
       "status": "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE",
       "evidence_checks": [
         "info.resources-files-conflict-retention",
-        "product.haven-files-ui.create-rename-persist"
+        "product.haven-files-ui.create-rename-persist",
+        "product.haven-files-ui.lifecycle-trash-restore-purge"
       ],
       "note": "Actual Haven desktop product UI workflow passed for the named subset; remaining Files capabilities and the requirement's complete acceptance contract remain pending."
     },
@@ -38981,6 +38988,252 @@
       "V10 records for the full Files surface (copy/fork, trash/purge restore relationships, indexing/search visible results, sharing, sync) are not yet integrated.",
       "UI/file provider remains the authoritative Files owner; the V10 resource is a canonical mirror. V10 failure after commit is surfaced as an operation failure rather than silently ignored.",
       "The incidental Create matrix review was declined; no source mutation was applied."
+    ]
+  },
+  "product_host_lifecycle_verification": {
+    "schema": "9to1.v10.1.product-host-verification/1.0",
+    "workflowId": "product.haven-files.ui.lifecycle-trash-restore-purge",
+    "verifiedAt": "2026-12-18T13:45:57.403316+00:00",
+    "product": "Haven desktop (9to1), built from source branch v10.1-shared-foundations",
+    "profile": "disposable /tmp/opencode/haven-v10-profile (HAVEN_DATA_DIR)",
+    "workflow": "Actual desktop UI, same disposable profile as the create/rename verification: Files > This device > Boards > V10 Canonical Folder Final > Actions > Move to Trash > Accept once; Trash > select > Actions > Restore > Accept once; Boards folder restored; Actions > Move to Trash > Accept once; Trash > select > Actions > Delete permanently > Accept once; relaunch with same profile > Files > Trash remains empty.",
+    "steps": [
+      {
+        "action": "Select folder; Actions > Move to Trash",
+        "review": "Allow Files access? 9to1.Files.Delete \u2014 Move to Trash. Its contents are retained for recovery; no files are permanently removed.",
+        "accepted": true,
+        "observedUi": "Boards folder became empty; status \"Files updated.\"; V10 lifecycle \"trashed\"",
+        "receiptAuditSequence": 65
+      },
+      {
+        "action": "Open Trash; select folder; Actions > Restore",
+        "review": "Allow Files access? 9to1.Files.Restore \u2014 Restore ... to its original parent folder.",
+        "accepted": true,
+        "observedUi": "Trash empty; Boards folder restored; V10 lifecycle \"active\"",
+        "receiptAuditSequence": 67
+      },
+      {
+        "action": "Boards > select folder; Actions > Move to Trash",
+        "review": "Allow Files access? 9to1.Files.Delete",
+        "accepted": true,
+        "observedUi": "Boards empty; Trash contains folder; V10 lifecycle \"trashed\"",
+        "receiptAuditSequence": 69
+      },
+      {
+        "action": "Trash > select folder; Actions > Delete permanently",
+        "review": "Allow Files access? 9to1.Files.Purge \u2014 Permanently delete ... and everything inside it. This cannot be undone.",
+        "accepted": true,
+        "observedUi": "Trash empty; status \"Files updated.\"; V10 lifecycle \"deleted\"",
+        "receiptAuditSequence": 71
+      },
+      {
+        "action": "Close and relaunch same profile; open Files > Trash",
+        "observedUi": "Trash remains empty; deleted state persisted",
+        "canonical": "V10 resource remains lifecycle \"deleted\""
+      }
+    ],
+    "v10CanonicalState": {
+      "entities": [
+        {
+          "identityKey": "user:local-owner/folder/files:28c9176f-9b1e-42fc-871c-29eb5d2a02d4",
+          "revision": "3",
+          "title": "V10 Canonical Folder Final",
+          "lifecycle": "deleted",
+          "metadata": {
+            "files.storeId": "127fa117-eca7-41f4-a47b-74063f21774e",
+            "files.itemId": "28c9176f-9b1e-42fc-871c-29eb5d2a02d4",
+            "files.parentId": "29c2f25f-2262-412d-973e-7daeac19db88",
+            "files.actorId": "local-profile:83898ed5-7d4c-4dde-92b3-a556aedafa21",
+            "files.operation": "Rename",
+            "files.name": "V10 Canonical Folder Final"
+          },
+          "history": [
+            {
+              "revision": "1",
+              "parent": null,
+              "message": "Created"
+            },
+            {
+              "revision": "2",
+              "parent": "1",
+              "message": "Files Rename"
+            },
+            {
+              "revision": "3",
+              "parent": "2",
+              "message": "Files Rename"
+            }
+          ]
+        }
+      ],
+      "operationReceipts": [
+        {
+          "receiptId": "operation-12177352ea7c4f298de9000b091d7693",
+          "operationId": "files-39d92759-e2de-41dc-a677-a286b8de7816",
+          "state": 1,
+          "idempotencyKey": "files-commit|39d92759-e2de-41dc-a677-a286b8de7816",
+          "auditSequence": 55,
+          "auditId": "audit-55"
+        },
+        {
+          "receiptId": "operation-40ae1b4a11b24be3be6565367d21bb6d",
+          "operationId": "files-580f3c4a-38ac-44fb-a0b8-4a8a78c482c0",
+          "state": 1,
+          "idempotencyKey": "files-commit|580f3c4a-38ac-44fb-a0b8-4a8a78c482c0",
+          "auditSequence": 56,
+          "auditId": "audit-56"
+        },
+        {
+          "receiptId": "operation-f3b1f7c90d1e4f93b761864793e763be",
+          "operationId": "files-4e7bf9e6-f5e3-4f94-97a3-0e5c0d689b83",
+          "state": 1,
+          "idempotencyKey": "files-commit|4e7bf9e6-f5e3-4f94-97a3-0e5c0d689b83",
+          "auditSequence": 59,
+          "auditId": "audit-59"
+        },
+        {
+          "receiptId": "operation-03629012628840dfb8b0114f8e0b0e87",
+          "operationId": "files-4e0d7be2-4278-4a10-92a2-e6fde492fa7c",
+          "state": 1,
+          "idempotencyKey": "files-commit|4e0d7be2-4278-4a10-92a2-e6fde492fa7c",
+          "auditSequence": 62,
+          "auditId": "audit-62"
+        },
+        {
+          "receiptId": "operation-7d793116b53c4661ac731a7d4785583e",
+          "operationId": "files-55368d86-4219-426b-86ff-5577a6f32e7b",
+          "state": 1,
+          "idempotencyKey": "files-commit|55368d86-4219-426b-86ff-5577a6f32e7b",
+          "auditSequence": 65,
+          "auditId": "audit-65"
+        },
+        {
+          "receiptId": "operation-2fb1923f43f540af8ae93aa91a85ddc2",
+          "operationId": "files-2633c6f5-0d7d-4363-9c7e-4fd7caac7d53",
+          "state": 1,
+          "idempotencyKey": "files-commit|2633c6f5-0d7d-4363-9c7e-4fd7caac7d53",
+          "auditSequence": 67,
+          "auditId": "audit-67"
+        },
+        {
+          "receiptId": "operation-df84a1d72ffa44b5937409356d452f5b",
+          "operationId": "files-3fbcc862-cfc3-439e-8e84-9b1022160992",
+          "state": 1,
+          "idempotencyKey": "files-commit|3fbcc862-cfc3-439e-8e84-9b1022160992",
+          "auditSequence": 69,
+          "auditId": "audit-69"
+        },
+        {
+          "receiptId": "operation-8b9c2054014e4d858f9f6413b684ea1a",
+          "operationId": "files-103c5094-a63b-49f1-82ab-663d0e577cf0",
+          "state": 1,
+          "idempotencyKey": "files-commit|103c5094-a63b-49f1-82ab-663d0e577cf0",
+          "auditSequence": 71,
+          "auditId": "audit-71"
+        }
+      ],
+      "auditEventCount": 71,
+      "lifecycleRelevantAudit": [
+        {
+          "sequence": 55,
+          "action": "operation.committed",
+          "outcome": "committed",
+          "target": "files:28c9176f-9b1e-42fc-871c-29eb5d2a02d4",
+          "revision": null
+        },
+        {
+          "sequence": 56,
+          "action": "operation.committed",
+          "outcome": "committed",
+          "target": "files:28c9176f-9b1e-42fc-871c-29eb5d2a02d4",
+          "revision": null
+        },
+        {
+          "sequence": 59,
+          "action": "operation.committed",
+          "outcome": "committed",
+          "target": "files:28c9176f-9b1e-42fc-871c-29eb5d2a02d4",
+          "revision": null
+        },
+        {
+          "sequence": 62,
+          "action": "operation.committed",
+          "outcome": "committed",
+          "target": "files:28c9176f-9b1e-42fc-871c-29eb5d2a02d4",
+          "revision": null
+        },
+        {
+          "sequence": 64,
+          "action": "resource.lifecycle_changed",
+          "outcome": "trashed",
+          "target": "files:28c9176f-9b1e-42fc-871c-29eb5d2a02d4",
+          "revision": "3"
+        },
+        {
+          "sequence": 65,
+          "action": "operation.committed",
+          "outcome": "committed",
+          "target": "files:28c9176f-9b1e-42fc-871c-29eb5d2a02d4",
+          "revision": null
+        },
+        {
+          "sequence": 66,
+          "action": "resource.lifecycle_changed",
+          "outcome": "active",
+          "target": "files:28c9176f-9b1e-42fc-871c-29eb5d2a02d4",
+          "revision": "3"
+        },
+        {
+          "sequence": 67,
+          "action": "operation.committed",
+          "outcome": "committed",
+          "target": "files:28c9176f-9b1e-42fc-871c-29eb5d2a02d4",
+          "revision": null
+        },
+        {
+          "sequence": 68,
+          "action": "resource.lifecycle_changed",
+          "outcome": "trashed",
+          "target": "files:28c9176f-9b1e-42fc-871c-29eb5d2a02d4",
+          "revision": "3"
+        },
+        {
+          "sequence": 69,
+          "action": "operation.committed",
+          "outcome": "committed",
+          "target": "files:28c9176f-9b1e-42fc-871c-29eb5d2a02d4",
+          "revision": null
+        },
+        {
+          "sequence": 70,
+          "action": "resource.lifecycle_changed",
+          "outcome": "deleted",
+          "target": "files:28c9176f-9b1e-42fc-871c-29eb5d2a02d4",
+          "revision": "3"
+        },
+        {
+          "sequence": 71,
+          "action": "operation.committed",
+          "outcome": "committed",
+          "target": "files:28c9176f-9b1e-42fc-871c-29eb5d2a02d4",
+          "revision": null
+        }
+      ]
+    },
+    "assertions": {
+      "deleteSetCanonicalLifecycleTrashed": true,
+      "restoreSetCanonicalLifecycleActive": true,
+      "secondDeleteSetCanonicalLifecycleTrashed": true,
+      "purgeSetCanonicalLifecycleDeleted": true,
+      "deletedStatePersistedAfterRelaunch": true,
+      "allLifecycleOperationsHaveCommittedReceiptsWithAudit": true,
+      "finalCanonicalRevision": "3",
+      "finalCanonicalLifecycle": "deleted"
+    },
+    "limitations": [
+      "This verifies the Files Delete-to-Trash, Restore and Delete-permanently lifecycle consumer path through the actual desktop UI. It does not complete the full Files acceptance suite.",
+      "Retention/legal-hold blocking of purge, sync/online revocation, sharing and V10 search-result integration remain to be exercised in product UX.",
+      "The V10 record is a canonical mirror of the authoritative Files provider; it does not replace the provider store."
     ]
   }
 }

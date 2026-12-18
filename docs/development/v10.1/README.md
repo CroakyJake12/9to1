@@ -9,6 +9,7 @@ This directory is the persistent requirement-level implementation and verificati
 - **Architecture:** CONTRACT-CORE has no project references; Support references only CONTRACT-CORE; each foundation references only CONTRACT-CORE and Support; Product is the sole composition root referencing every foundation; Host and Haven.Desktop consume Product. Check: `docs/development/v10.1/evidence/architecture-check.json`.
 - **Foundation runtime verification:** 17/17 workflows passed against the built `v10` CLI, including a second runtime instance over the same data directory. Report: `docs/development/v10.1/evidence/runtime-verification.json` and `.txt`.
 - **Product host integration (actual UI):** the Haven desktop consumes the V10 runtime for committed Files operations. Verified through the real desktop UI: **Files → This device → Boards → New folder → Create folder → Accept once**, relaunch persistence, **Rename → Accept once**, relaunch, rename again → **V10 Canonical Folder Final**. The UI showed **Files updated.**; the V10 resource reached revision **3** with history Created + two Files Rename entries, four committed operation receipts and audit chain events. Evidence: `docs/development/v10.1/evidence/product-haven-files/` (screenshot, `verification.md`, `verification.json`, canonical resources and operation receipts).
+- **Product host lifecycle verification (actual UI):** **Move to Trash → Trash → Restore → Move to Trash → Delete permanently → Accept once**, then relaunch. V10 lifecycle followed `trashed` (audit 65) → `active` (67) → `trashed` (69) → `deleted` (71); the deleted state persisted across relaunch and Trash remained empty. Evidence: `docs/development/v10.1/evidence/product-haven-files-lifecycle/` (screenshot, `verification.md`, `verification.json`, `v10-info-resources.json`, `v10-trust-operations.json`, `v10-audit.jsonl`).
 - **Register:** `V10.1-IMPLEMENTATION-REGISTER.json` / `.md`; **remaining work:** `V10.1-REMAINING-WORK.md`.
 
 No complete product parity is claimed. `PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE` (3 requirements) means a named subset passed through the real Haven Files UI and canonical V10 state, not the requirement's complete acceptance contract. `FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING` (35 requirements) means only the foundation contract workflow passed. All other requirements remain `NOT_STARTED`; work packages blocked by recorded owner decisions remain `BLOCKED_OWNER_DECISION`.
@@ -16,7 +17,7 @@ No complete product parity is claimed. `PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_A
 ## Product integration path
 
 - `FilesNativeBrowserService` consumes `HavenOS.Files.NativeHost.IFilesCanonicalOperationRecorder`; the Desktop `App` attaches the single `V10FoundationService` from the composition root after DI construction.
-- `V10FoundationService` owns the local V10 runtime under `<HAVEN_DATA_DIR>/V10` with an owner-only local key, registers the `files.commit` capability, and mirrors committed Create/Rename/Move/Delete/Restore/Purge operations through the canonical `OperationRuntime` → `ResourceRegistry` and `ProvenanceService`.
+- `V10FoundationService` owns the local V10 runtime under `<HAVEN_DATA_DIR>/V10` with an owner-only local key, registers the `files.commit` capability, and mirrors committed Create/Rename/Move/Delete/Restore/Purge operations through the canonical `OperationRuntime` → `ResourceRegistry` and `ProvenanceService`. File Delete maps to canonical lifecycle `trashed`, Restore maps to `active`, and Purge maps to `deleted`; every committed Files operation produces a canonical operation receipt and audit event.
 - `ResourceRegistry` commits now support a title change alongside metadata and content, so Files rename updates the canonical title, metadata and revision history.
 
 ## Commands
@@ -38,6 +39,7 @@ python3 tools/v10.1/build_register.py
 3. **New folder** → name → **Create folder** → **Accept once**; observe the folder row and **Files updated.**
 4. Close and relaunch with the same profile to verify persistence.
 5. Select the folder → **New folder** name panel → new name → **Rename** → **Accept once**; observe the canonical title, metadata and revision history in `<HAVEN_DATA_DIR>/V10/info.resources.json` and `trust.operations.json`.
+6. Select the folder → **Actions → Move to Trash → Accept once**; open **Trash** → select → **Actions → Restore → Accept once**; repeat **Move to Trash**, then in **Trash** choose **Actions → Delete permanently → Accept once**; relaunch and confirm Trash remains empty and canonical lifecycle is `deleted`.
 
 ## Evidence mapping
 
