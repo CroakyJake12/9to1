@@ -76,7 +76,7 @@ ALORA has repo read/write/edit/search, V10 spec lookup, a worktree-rooted shell 
 
 - `desktop_screenshot` captures actual X11 pixels from `:99`.
 - `desktop_act` injects visible input with `xdotool` and immediately returns the actual post-action screenshot as an image to the model.
-- `haven_launch` launches the Release Haven build from the isolated worktree with the disposable profile; `reset_profile=true` is available when a clean profile is needed. It never touches the main checkout.
+- `haven_launch` launches the Release Haven build from the isolated worktree with the disposable profile; `reset_profile=true` is available when a clean profile is needed. It never touches the main checkout. The worker points `DBUS_SESSION_BUS_ADDRESS` at a dead private socket so Avalonia falls back to its in-process GTK folder picker on `:99`; the user's session portal runs on shared display `:0` and is deliberately never contacted.
 - `surface_set`, `progress_update`, `escalate_to_lead` and `finish_task` record status, checkpoint progress, escalate architectural/backend deficiencies, and finish with an explicit acceptance decision.
 
 The worker's system prompt forbids claiming acceptance from compilation, headless checks or screenshots alone. A surface can be `accepted` only after the expected UI workflow has been exercised through visible controls and the result observed.

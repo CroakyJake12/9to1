@@ -656,6 +656,10 @@ def child_env() -> dict[str, str]:
     env["HAVEN_DATA_DIR"] = str(HAVEN_PROFILE)
     env["LIBGL_ALWAYS_SOFTWARE"] = "1"
     env["GDK_BACKEND"] = "x11"
+    # Keep native GTK file pickers on the private display. The user's session
+    # desktop portal runs on shared display :0, which is forbidden here.
+    env["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=/tmp/opencode/alora-no-bus"
+    env["XDG_RUNTIME_DIR"] = "/tmp/opencode/alora-runtime"
     env.pop("WAYLAND_DISPLAY", None)
     return env
 
@@ -930,6 +934,9 @@ def ensure_display() -> None:
     """Ensure the private display has Xvfb and an Openbox window manager."""
     if DISPLAY == ":0":
         raise RuntimeError("Shared desktop :0 is prohibited for ALORA computer use")
+    runtime_dir = Path("/tmp/opencode/alora-runtime")
+    runtime_dir.mkdir(parents=True, exist_ok=True)
+    os.chmod(runtime_dir, 0o700)
     env = child_env()
     check = run_command(["xdpyinfo", "-display", DISPLAY], cwd=REPO, timeout=10, env=env)
     if check.returncode != 0:

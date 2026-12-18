@@ -23,6 +23,8 @@ Environment=HAVEN_DATA_DIR=/tmp/opencode/alora-haven-profile
 Environment=DISPLAY=:99
 Environment=GDK_BACKEND=x11
 Environment=LIBGL_ALWAYS_SOFTWARE=1
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/opencode/alora-no-bus
+Environment=XDG_RUNTIME_DIR=/tmp/opencode/alora-runtime
 Restart=always
 RestartSec=5
 TimeoutStopSec=25
