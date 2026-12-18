@@ -451,6 +451,21 @@ public sealed class PermissionAuthority : IPermissionAuthority
         }
     }
 
+    public async Task<IReadOnlyList<Grant>> ListGrantsAsync(string? principalId, ResourceRef? target, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await _state.ReadAsync(state => state.Grants
+                .Where(grant => principalId is null || string.Equals(grant.PrincipalId, principalId, StringComparison.Ordinal))
+                .Where(grant => target is null || WildcardMatch(grant.ResourcePattern, target.IdentityKey))
+                .OrderByDescending(grant => grant.IssuedAt)
+                .ToArray(), ct).ConfigureAwait(false);
+        }
+        finally { _gate.Release(); }
+    }
+
     private static PolicyDecision EvaluateCore(AuthorityState state, AuthorizationRequest request, RequestContext ctx, bool consume)
     {
         var now = DateTimeOffset.UtcNow;

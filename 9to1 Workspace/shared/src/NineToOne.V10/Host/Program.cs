@@ -85,6 +85,36 @@ public static class Program
                 return 0;
             }
 
+            if (command == "search")
+            {
+                var query = Option(args, "--query");
+                var principalId = Option(args, "--principal") ?? "user:local-owner";
+                if (string.IsNullOrWhiteSpace(query))
+                {
+                    Console.Error.WriteLine("--query is required for a canonical search.");
+                    return 2;
+                }
+
+                var v10Directory = Path.Combine(Path.GetFullPath(dataDirectory), "V10");
+                var keyPath = Path.Combine(File.Exists(Path.Combine(v10Directory, "owner.key")) ? v10Directory : Path.GetFullPath(dataDirectory), "owner.key");
+                if (!File.Exists(keyPath))
+                {
+                    Console.Error.WriteLine("The product V10 owner key is not present in this data directory.");
+                    return 1;
+                }
+
+                var ownerPassword = (await File.ReadAllTextAsync(keyPath).ConfigureAwait(false)).Trim();
+                var v10Root = Path.GetDirectoryName(keyPath)!;
+                var runtime = await V10Runtime.CreateAsync(v10Root, ownerPassword, "user:local-owner").ConfigureAwait(false);
+                var principal = new PrincipalRef(principalId, PrincipalKind.User);
+                var context = RequestContext.For(principal, new Scope("local", "main", principalId));
+                var page = await runtime.Search.QueryAsync(new SearchQuery(query, null, context.Scope, 20), context).ConfigureAwait(false);
+                Console.WriteLine($"principal={principalId} query={query} total={page.Total}");
+                foreach (var result in page.Results)
+                    Console.WriteLine($"result={result.Title} resource={result.Resource.IdentityKey} anchor={result.MatchedAnchor ?? "<none>"}");
+                return 0;
+            }
+
             if (command == "verify")
             {
                 var generated = string.IsNullOrWhiteSpace(password);
@@ -109,7 +139,7 @@ public static class Program
                 return report.AllPassed ? 0 : 1;
             }
 
-            Console.Error.WriteLine($"Unknown command '{command}'. Use 'bootstrap', 'hold' or 'verify'.");
+            Console.Error.WriteLine($"Unknown command '{command}'. Use 'bootstrap', 'hold', 'search' or 'verify'.");
             return 2;
         }
         catch (Exception exception) when (exception is V10Exception or InvalidOperationException or FormatException or IOException)

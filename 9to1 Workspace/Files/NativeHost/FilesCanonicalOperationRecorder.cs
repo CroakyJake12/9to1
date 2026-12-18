@@ -45,3 +45,21 @@ public interface IFilesCanonicalRetentionGate
 {
     Task<string?> CheckPurgeAsync(Guid itemId, CancellationToken token = default);
 }
+
+
+/// <summary>Canonical V10 direct permission grants for a Files item. The recipient principal,
+/// role, typed scopes and revocable grant identity are owned by Guardian.</summary>
+public sealed record FilesCanonicalGrant(
+    string GrantId,
+    string PrincipalId,
+    string Role,
+    IReadOnlyList<string> Scopes,
+    DateTimeOffset IssuedAt,
+    string State);
+
+public interface IFilesCanonicalSharing
+{
+    Task<IReadOnlyList<FilesCanonicalGrant>> ListGrantsAsync(Guid itemId, CancellationToken token = default);
+    Task<FilesCanonicalGrant> GrantAsync(Guid itemId, string recipient, string role, CancellationToken token = default);
+    Task<bool> RevokeAsync(Guid itemId, string grantId, CancellationToken token = default);
+}

@@ -14,7 +14,7 @@ namespace Haven.Desktop.Services;
 /// mirrors committed Files operations into the canonical Information/Trust foundation services.
 /// The desktop profile password is a local owner-only credential, never source or log content.
 /// </summary>
-internal sealed class V10FoundationService : IFilesCanonicalOperationRecorder, IFilesCanonicalSearch, IFilesCanonicalRetentionGate
+internal sealed class V10FoundationService : IFilesCanonicalOperationRecorder, IFilesCanonicalSearch, IFilesCanonicalRetentionGate, IFilesCanonicalSharing
 {
     private readonly IAppPaths _paths;
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -81,6 +81,45 @@ internal sealed class V10FoundationService : IFilesCanonicalOperationRecorder, I
         if (check.Allowed) return null;
         var reason = check.LegalHold ? "legal hold" : check.Reason ?? "retention policy";
         return $"Delete permanently is blocked by {reason}. The item remains in Trash; release the hold or retention policy before permanent deletion.";
+    }
+
+    public async Task<IReadOnlyList<FilesCanonicalGrant>> ListGrantsAsync(Guid itemId, CancellationToken token = default)
+    {
+        var runtime = await GetRuntimeAsync(token).ConfigureAwait(false);
+        var existing = await FindExistingAsync(runtime, $"files:{itemId:D}", token).ConfigureAwait(false);
+        if (existing is null) return [];
+        var grants = await runtime.Permissions.ListGrantsAsync(null, existing.Ref, runtime.OwnerContext, token).ConfigureAwait(false);
+        return grants.Where(grant => grant.State != GrantState.Revoked).Select(grant => new FilesCanonicalGrant(
+            grant.GrantId, grant.PrincipalId, grant.Scopes.Contains("write", StringComparer.Ordinal) ? "Editor" : "Viewer",
+            grant.Scopes.ToArray(), grant.IssuedAt, grant.State.ToString())).ToArray();
+    }
+
+    public async Task<FilesCanonicalGrant> GrantAsync(Guid itemId, string recipient, string role, CancellationToken token = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(recipient);
+        V10Guard.Required(role, nameof(role));
+        if (role is not ("Viewer" or "Editor")) throw new ArgumentException("Choose Viewer or Editor for the direct grant.");
+        var runtime = await GetRuntimeAsync(token).ConfigureAwait(false);
+        var existing = await FindExistingAsync(runtime, $"files:{itemId:D}", token).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("The selected Files item has no canonical V10 resource to share.");
+        var scopes = role == "Editor" ? new[] { "read", "search", "write", "use" } : new[] { "read", "search", "use" };
+        var capability = role == "Editor" ? "resource.*" : "resource.read";
+        var grant = await runtime.Permissions.IssueGrantAsync(
+            new GrantInput(recipient.Trim(), capability, existing.Ref.IdentityKey, scopes), runtime.OwnerContext, token).ConfigureAwait(false);
+        return new FilesCanonicalGrant(grant.GrantId, grant.PrincipalId, role, grant.Scopes, grant.IssuedAt, grant.State.ToString());
+    }
+
+    public async Task<bool> RevokeAsync(Guid itemId, string grantId, CancellationToken token = default)
+    {
+        V10Guard.Required(grantId, nameof(grantId));
+        var runtime = await GetRuntimeAsync(token).ConfigureAwait(false);
+        var existing = await FindExistingAsync(runtime, $"files:{itemId:D}", token).ConfigureAwait(false);
+        if (existing is null) return false;
+        var grants = await runtime.Permissions.ListGrantsAsync(null, existing.Ref, runtime.OwnerContext, token).ConfigureAwait(false);
+        var grant = grants.FirstOrDefault(item => item.GrantId == grantId);
+        if (grant is null) return false;
+        var receipt = await runtime.Permissions.RevokeGrantAsync(grantId, "Files direct access revoked", runtime.OwnerContext, token).ConfigureAwait(false);
+        return receipt.Fenced;
     }
 
     private static async Task<ResourceRecord?> FindExistingAsync(V10Runtime runtime, string resourceId, CancellationToken token)

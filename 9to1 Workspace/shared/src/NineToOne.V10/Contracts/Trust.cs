@@ -291,6 +291,7 @@ public interface IPermissionAuthority
     Task<ApprovalValidation> ValidateApprovalAsync(string approvalId, OperationEnvelope operation, RequestContext ctx, CancellationToken ct = default);
     Task<ApprovalRequest> ConsumeApprovalAsync(string approvalId, string operationId, RequestContext ctx, CancellationToken ct = default);
     Task<PermissionSnapshot> DescribeEffectiveAsync(PrincipalRef principal, string capabilityId, ResourceRef target, RequestContext ctx, CancellationToken ct = default);
+    Task<IReadOnlyList<Grant>> ListGrantsAsync(string? principalId, ResourceRef? target, RequestContext ctx, CancellationToken ct = default);
 }
 
 public interface ISecretsVault

@@ -46,3 +46,8 @@ python3 tools/v10.1/build_register.py
 ## Evidence mapping
 
 `evidence.json` maps each passing runtime check and the product-host check to the requirement IDs it directly exercises. `tools/v10.1/build_register.py` combines that mapping, the passing reports and the architecture check with the V10.1 specification register (all 2,978 requirements and 280 work packages). Regenerating the register never upgrades a requirement to product-parity complete.
+
+## In-progress checkpoint (unverified): Files sharing / V10 permission grants
+- **Source implemented and built, UI acceptance NOT VERIFIED:** V10 Guardian direct grants (`IFilesCanonicalSharing`) are exposed in the Files details access panel with recipient input, Grant viewer / Grant editor / Revoke latest V10 grant actions, replacing the disabled placeholder. `v10 search --principal … --query …` can verify multi-principal permission-filtered search.
+- `dotnet build Haven.Desktop -c Release` succeeded with 0 errors; `v10` Host built with 0 warnings.
+- Real HI/UI verification is pending because the shared desktop was in use and synthetic clicks reached another window. The test Haven process was terminated and no GUI verification is claimed for this slice. Run this slice in an isolated VM/display next.

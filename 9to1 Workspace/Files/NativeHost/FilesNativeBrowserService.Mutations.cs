@@ -17,6 +17,34 @@ public sealed partial class FilesNativeBrowserService
     private IFilesCanonicalOperationRecorder? _canonicalRecorder;
     private IFilesCanonicalSearch? _canonicalSearch;
     private IFilesCanonicalRetentionGate? _canonicalRetentionGate;
+    private IFilesCanonicalSharing? _canonicalSharing;
+
+    public void AttachCanonicalSharing(IFilesCanonicalSharing sharing)
+    {
+        ArgumentNullException.ThrowIfNull(sharing);
+        var prior = Interlocked.CompareExchange(ref _canonicalSharing, sharing, null);
+        if (prior is not null && !ReferenceEquals(prior, sharing))
+            throw new InvalidOperationException("The Files canonical V10 sharing is already attached.");
+    }
+
+    public async Task<IReadOnlyList<FilesCanonicalGrant>> ListCanonicalGrantsAsync(Guid itemId, CancellationToken token = default)
+    {
+        token.ThrowIfCancellationRequested();
+        var sharing = _canonicalSharing;
+        return sharing is null ? [] : await sharing.ListGrantsAsync(itemId, token).ConfigureAwait(false);
+    }
+
+    public async Task<FilesCanonicalGrant> GrantCanonicalAsync(Guid itemId, string recipient, string role, CancellationToken token = default)
+    {
+        var sharing = _canonicalSharing ?? throw new NotSupportedException("Canonical V10 sharing is unavailable in this runtime.");
+        return await sharing.GrantAsync(itemId, recipient, role, token).ConfigureAwait(false);
+    }
+
+    public async Task<bool> RevokeCanonicalGrantAsync(Guid itemId, string grantId, CancellationToken token = default)
+    {
+        var sharing = _canonicalSharing ?? throw new NotSupportedException("Canonical V10 sharing is unavailable in this runtime.");
+        return await sharing.RevokeAsync(itemId, grantId, token).ConfigureAwait(false);
+    }
 
     /// <summary>Attach the one canonical V10 search supplied by the trusted composition root.</summary>
     public void AttachCanonicalSearch(IFilesCanonicalSearch search)

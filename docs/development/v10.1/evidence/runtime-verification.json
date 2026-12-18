@@ -1,110 +1,110 @@
 {
   "runtimeVersion": "10.1.0",
-  "startedAt": "2026-12-18T15:20:45.1064082+00:00",
-  "finishedAt": "2026-12-18T15:20:45.9055246+00:00",
-  "dataDirectory": "/tmp/v10-verify-9e22ee7da2ed4a1598ceddaa9a0e2987",
+  "startedAt": "2026-12-18T15:52:07.3736901+00:00",
+  "finishedAt": "2026-12-18T15:52:08.1907805+00:00",
+  "dataDirectory": "/tmp/v10-verify-d8af71e30d8f4640b782a816c9add8bb",
   "checks": [
     {
       "name": "governance.ownership-catalogue-and-aliases",
       "passed": true,
       "detail": "0 ownership issues; 10 legacy aliases; duplicate-owner refused",
-      "elapsedMs": 11.0977
+      "elapsedMs": 10.8952
     },
     {
       "name": "trust.deny-by-default",
       "passed": true,
       "detail": "unpermitted principal denied (no grant), unregistered capability denied, revoked session invalid",
-      "elapsedMs": 34.9015
+      "elapsedMs": 33.4723
     },
     {
       "name": "trust.exact-approval-and-idempotency",
       "passed": true,
       "detail": "self-approval denied; changed parameters/revision rejected; exact operation committed once; idempotent replay held; approval single-use; missing approval denied",
-      "elapsedMs": 60.6543
+      "elapsedMs": 53.406
     },
     {
       "name": "trust.revocation-secrets-sandbox",
       "passed": true,
       "detail": "grant revocation fenced; secret brokered without value leakage; deletion limitations disclosed; sandbox violation terminated; widening required a new Guardian decision",
-      "elapsedMs": 79.3457
+      "elapsedMs": 75.6493
     },
     {
       "name": "trust.account-recovery",
       "passed": true,
       "detail": "real recovery-contact challenge; wrong contact/code refused; old sessions revoked; old password refused; new password accepted",
-      "elapsedMs": 78.6771
+      "elapsedMs": 79.7313
     },
     {
       "name": "info.resources-files-conflict-retention",
       "passed": true,
       "detail": "identity retained across move; stale commit conflicted; restore created a new revision; denied resolve leaked nothing; file move/copy/trash/restore/delete; legal hold blocked then released",
-      "elapsedMs": 67.6217
+      "elapsedMs": 68.9758
     },
     {
       "name": "info.search-filtering-and-anchors",
       "passed": true,
       "detail": "search filtered before names/counts/snippets; exact anchor resolved; denied anchor neutral; reindex read-only",
-      "elapsedMs": 39.8259
+      "elapsedMs": 38.7376
     },
     {
       "name": "info.transactions-sync-undo-transfer",
       "passed": true,
       "detail": "partial transaction preserved confirmed participant; sync conflict and remote reconciliation; undo/redo preserved external effects with stale conflict; import created resource; export wrote bundle without mutating source",
-      "elapsedMs": 32.3459
+      "elapsedMs": 37.0388
     },
     {
       "name": "platform.windows-workspaces-jobs",
       "passed": true,
       "detail": "workspace save/restore and stale conflict; window close did not disturb durable job/checkpoint; cancel/stop/delete states distinct",
-      "elapsedMs": 35.2022
+      "elapsedMs": 37.2457
     },
     {
       "name": "platform.leases-updates-devices-distributed",
       "passed": true,
       "detail": "leases bounded with owner accounting; update staged/applied/rolled back with signature gate; discovery did not bind; revoked device refused; unknown distributed outcome reconciled once",
-      "elapsedMs": 23.4837
+      "elapsedMs": 24.1027
     },
     {
       "name": "interface.themes-and-commands",
       "passed": true,
       "detail": "theme propagation/window override/inherited reset; one command handler; permission-aware availability; unpermitted invocation refused; shortcut conflicts visible and rebind persisted",
-      "elapsedMs": 39.5017
+      "elapsedMs": 42.6859
     },
     {
       "name": "interface.notifications-a11y-editor-ui",
       "passed": true,
       "detail": "notification dedupe/stale/review/redaction; accessibility tree/focus/announcement/reduced motion; one editor draft with shared undo/redo and unsupported-source preservation; 9UI mount/unmount semantics",
-      "elapsedMs": 22.3421
+      "elapsedMs": 21.2645
     },
     {
       "name": "intel.thread-goal-checkpoint",
       "passed": true,
       "detail": "ThreadID stable across reopen/mode/model changes; delegated child scoped; goals require evidence; failed compression retained prior snapshot; checkpoint invalidated stale approval and reconciled confirmed effect without replaying it",
-      "elapsedMs": 49.0757
+      "elapsedMs": 49.5284
     },
     {
       "name": "intel.memory-tools-compute-routing-residency",
       "passed": true,
       "detail": "GMP compartments/classification inheritance/permission-first search; MIP tool discovery/invoke/idempotency; compute fencing/bounds; Fluid identity invalidation; deterministic specialist/fallback/dense/no-fallback routing; residency separate from availability; provider privacy eligibility",
-      "elapsedMs": 104.796
+      "elapsedMs": 116.0762
     },
     {
       "name": "intel.blitz-and-training",
       "passed": true,
       "detail": "Blitz fallback disclosed; monotonic observations; stale target/review gates; approved action ack; interrupt/takeover/recording/close; ALORA only selected experts train; checkpoints; held-out evaluation; serving qualification before promotion",
-      "elapsedMs": 50.7099
+      "elapsedMs": 53.558
     },
     {
       "name": "dev.extensions-projects-sources",
       "passed": true,
       "detail": "signed extension install/enable/capabilities/uninstall with tampered refusal; project setup draft vs created source; one source identity across two views; optimistic save and conflict; versioned diagnostic range",
-      "elapsedMs": 16.5238
+      "elapsedMs": 18.207
     },
     {
       "name": "dev.build-deploy-redaction-diagnostics",
       "passed": true,
       "detail": "build progress/cancellation/failure retains last valid artifact; fixture tests labelled; deployment hash/approval/target receipt/rollback; secret redaction absent from logs/audit; deterministic vs heuristic diagnostics",
-      "elapsedMs": 52.6322
+      "elapsedMs": 56.1415
     }
   ],
   "allPassed": true,

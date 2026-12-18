@@ -34,6 +34,10 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
     private readonly ListBox _items = new();
     private long _selectionEpoch;
     private readonly TextBox _search = new() { PlaceholderText = "Search this folder", Width = 280 };
+    private readonly TextBox _v10ShareRecipient = new() { PlaceholderText = "Recipient email or principal", Width = 240, MaxLength = 256 };
+    private string _canonicalGrantSummary = "V10 access grants: enter a recipient and grant viewer or editor access.";
+    private Guid? _canonicalGrantItemId;
+    private string? _latestCanonicalGrantId;
     private readonly TextBox _editName = new() { PlaceholderText = "Folder or item name", Width = 210, MaxLength = 255 };
     private readonly string _mutationSession = Guid.NewGuid().ToString("N");
     private FilesNativeBrowserService.PreparedMutation? _pendingMutation;
@@ -329,6 +333,10 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         ThrowOriginalFailures(failures, "Original Files refresh and cleanup failed.");
     }
 
+    private Guid? SelectedFolderId => _items.SelectedItem is HostedItemMetadata item && item.Kind == HostedItemKind.Folder ? item.Id.Value : null;
+    private bool CanonicalSharingVisible => OriginalAlive() && _page is { IsTrash: false } page &&
+        _items.SelectedItem is HostedItemMetadata item && item.Kind == HostedItemKind.Folder && page.Items.Any(row => ReferenceEquals(row, item));
+
     public bool TryGetValue(string path, out object? value)
     {
         if (TryGetPresentationValue(path, out value) || TryGetDriveValue(path, out value) || TryGetFolderTabsValue(path, out value) || TryGetSharingValue(path, out value) || TryGetTextPreviewValue(path, out value)) return true;
@@ -337,6 +345,14 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             "SidebarHeading" => "Folders in " + (_page?.FolderTitle ?? "Files"),
             "SidebarFolders" => _page is { IsTrash: false } sidebarPage ? sidebarPage.Items.Where(item => item.Kind == HostedItemKind.Folder).ToArray() : Array.Empty<HostedItemMetadata>(),
             "FolderTitle" => _page?.FolderTitle ?? "Files",
+            "AccessPanelVisible" => SharingVisible || CanonicalSharingVisible,
+            "CanonicalSharingVisible" => CanonicalSharingVisible,
+            "CanonicalGrantSummary" => _canonicalGrantSummary,
+            "CanonicalGrantLatest" => CanonicalSharingVisible && _canonicalGrantItemId == SelectedFolderId
+                ? (_latestCanonicalGrantId is null ? "" : $"Latest V10 grant for this item: {_latestCanonicalGrantId}")
+                : "",
+            "CanGrantV10Share" => Available && _pendingMutation is null && CanonicalSharingVisible && !string.IsNullOrWhiteSpace(_v10ShareRecipient.Text),
+            "CanRevokeV10Share" => Available && _pendingMutation is null && CanonicalSharingVisible && _latestCanonicalGrantId is not null && _canonicalGrantItemId == SelectedFolderId,
             "CanonicalSearchVisible" => _canonicalSearchVisible,
             "CanonicalSearchSummary" => _canonicalSearchSummary,
             "CanonicalSearchResults" => _canonicalSearchResults,
@@ -390,7 +406,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             "PendingChange" => _page is null ? "" : _pendingMutation?.Description ?? "",
             _ => null
         };
-        return path is "SidebarHeading" or "SidebarFolders" or "SelectedDetails" or "FolderTitle" or "Status" or "CanonicalSearchVisible" or "CanonicalSearchSummary" or "CanonicalSearchResults" or "CanonicalSearchPrimary" or "CanonicalSearchPrimaryAvailable" or "CanonicalSearchPrimaryTitle" or "CanonicalSearchPrimaryAnchor" or "CanonicalSearchPrimaryOpenName" or "CanNavigate" or "CanUp" or "CanBack" or "CanForward" or "CanMore" or "CanOpen"
+        return path is "SidebarHeading" or "SidebarFolders" or "SelectedDetails" or "FolderTitle" or "Status" or "CanonicalSearchVisible" or "CanonicalSearchSummary" or "AccessPanelVisible" or "CanonicalSharingVisible" or "CanonicalGrantSummary" or "CanonicalGrantLatest" or "CanGrantV10Share" or "CanRevokeV10Share" or "CanonicalSearchResults" or "CanonicalSearchPrimary" or "CanonicalSearchPrimaryAvailable" or "CanonicalSearchPrimaryTitle" or "CanonicalSearchPrimaryAnchor" or "CanonicalSearchPrimaryOpenName" or "CanNavigate" or "CanUp" or "CanBack" or "CanForward" or "CanMore" or "CanOpen"
             or "CanEditItemName" or "CanCreateFolder" or "CanCreateProject" or "CanCreateTree" or "CanCreateSmart" or "CanCreateTimeline" or "CanCreatePipeline" or "CanCreateCatalogue" or "CanCreateStash" or "CanCreateMatrix" or "CanCreateSheet" or "CanRename" or "CanDelete" or "CanRestore" or "CanDuplicate" or "CanPurge" or "CanFavourite" or "FavouriteLabel" or "CanApply" or "CanCancelReview" or "CanRetryAudit" or "PendingChange"
             or "CanChooseMove" or "CanMove" or "CanCancelMove" or "MoveSelection" or "CanShowDetails" or "TechnicalDetailsLabel";
     }
@@ -438,6 +454,8 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
     {
         "9to1.Files.OpenSidebarFolder" or "9to1.Files.Home" or "9to1.Files.Trash" or "9to1.Files.Recent" or "9to1.Files.Favourites" or "9to1.Files.Refresh" or "9to1.Files.Search" => Available && _pendingMutation is null,
         "OpenCanonicalSearchResult" => Available && _pendingMutation is null && _canonicalSearchResults.Count > 0,
+        "V10ShareGrantViewer" or "V10ShareGrantEditor" => Available && _pendingMutation is null && CanonicalSharingVisible && !string.IsNullOrWhiteSpace(_v10ShareRecipient.Text),
+        "V10ShareRevokeLatest" => Available && _pendingMutation is null && CanonicalSharingVisible && _latestCanonicalGrantId is not null && _canonicalGrantItemId == SelectedFolderId,
         "9to1.Files.ToggleFavourite" => Available && _pendingMutation is null && _page is { IsTrash: false }
             && _items.SelectedItem is HostedItemMetadata favouriteRow && _page.Items.Any(item => ReferenceEquals(item, favouriteRow)),
         "9to1.Files.StashToggleReviewed" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
@@ -620,6 +638,8 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
                 return Task.CompletedTask;
             }));
         }
+        if (command is "V10ShareGrantViewer" or "V10ShareGrantEditor" or "V10ShareRevokeLatest")
+            return new(TrackOriginalAsync(() => InvokeCanonicalShareAsync(command, cancellationToken)));
         if (command == "OpenCanonicalSearchResult")
         {
             if (parameter is not CanonicalSearchRow result)
@@ -657,6 +677,42 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
 
     private Task InvokeAsync(string command, CancellationToken token)
         => TrackOriginalAsync(settlement => InvokeOriginalAsync(command, token, settlement));
+
+    private async Task InvokeCanonicalShareAsync(string command, CancellationToken token)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (IsActionAvailable(command) != true || _items.SelectedItem is not HostedItemMetadata item || item.Kind != HostedItemKind.Folder)
+            throw new UnauthorizedAccessException("Select an owned Files folder before changing V10 access grants.");
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, _lifetime.Token);
+        await _operations.WaitAsync(linked.Token);
+        try
+        {
+            RequireOriginalAlive(linked.Token);
+            if (command == "V10ShareRevokeLatest")
+            {
+                var revoked = await _browser.RevokeCanonicalGrantAsync(item.Id.Value, _latestCanonicalGrantId!, linked.Token);
+                if (!revoked) { _status = "The latest V10 grant was not found; refresh Files before revoking again."; Changed(); return; }
+                _latestCanonicalGrantId = null;
+                _status = $"Revoked the latest V10 grant on ‘{item.Name}’. Previously copied content cannot be recalled.";
+            }
+            else
+            {
+                var role = command == "V10ShareGrantEditor" ? "Editor" : "Viewer";
+                var recipient = _v10ShareRecipient.Text!.Trim();
+                var grant = await _browser.GrantCanonicalAsync(item.Id.Value, recipient, role, linked.Token);
+                _latestCanonicalGrantId = grant.GrantId;
+                _canonicalGrantItemId = item.Id.Value;
+                _status = $"Granted {role} V10 access to {recipient} on ‘{item.Name}’.";
+            }
+            var grants = await _browser.ListCanonicalGrantsAsync(item.Id.Value, linked.Token);
+            _canonicalGrantItemId = item.Id.Value;
+            _canonicalGrantSummary = grants.Count == 0
+                ? "V10 access grants: no active direct grants on this item."
+                : $"V10 access grants ({grants.Count}): " + string.Join("; ", grants.Select(grant => $"{grant.PrincipalId} · {grant.Role}"));
+            Changed();
+        }
+        finally { _operations.Release(); }
+    }
 
     private async Task ApplyCanonicalSearchAsync(string query, bool isTrash, CancellationToken token)
     {

@@ -123,6 +123,7 @@ public sealed partial class App : Avalonia.Application
         filesNative.AttachCanonicalRecorder(v10FilesBridge);
         filesNative.AttachCanonicalSearch(v10FilesBridge);
         filesNative.AttachCanonicalRetentionGate(v10FilesBridge);
+        filesNative.AttachCanonicalSharing(v10FilesBridge);
 #if !ANDROID
         CaptureOriginalCanonicalProcessOwner(_services);
         CaptureOriginalWindowsDeveloperBorrowers(_services);
