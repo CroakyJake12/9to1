@@ -53,6 +53,13 @@ KEY_FILE = Path(
     )
 )
 DULCHECTL = REPO / "eng/dulche/service/dulchectl.py"
+COORDINATION = REPO / "tools/v10.1/worker_coordination.py"
+COORDINATION_REGISTER = Path(
+    os.environ.get(
+        "NINE_TO_ONE_COORDINATION_REGISTER",
+        str(HOME / ".local/state/9to1/coordination/surface-defect-register.json"),
+    )
+)
 DISPLAY = os.environ.get("ALORA_DISPLAY", ":99")
 HAVEN_PROFILE = Path(
     os.environ.get("ALORA_HAVEN_PROFILE", "/tmp/opencode/alora-haven-profile")
@@ -92,6 +99,7 @@ Operating rules:
 8. Never print, read or pass API keys or secrets. All inference is through the owner-configured ALORA model; never fall back to another provider.
 9. Save UI evidence under docs/development/v10.1/evidence/alora/<task-id>/ with a concise verification.md and the actual screenshots.
 10. Finish with finish_task only after the whole cycle is complete. Use acceptance_decision=accepted only when the actual UI workflow passed; use changes_required when defects remain; use blocked when a real dependency prevents acceptance. A finish summary must state what was actually observed and what remains unverified.
+11. Maintain the shared surface/defect register using register_defect_add and register_defect_update. Read it before touching shared files to see Gemini's and DeepSeek's current ownership. Coordinate shared-foundation changes rather than duplicating Gemini's theme/Home work. If a defect belongs to a backend/architectural deficiency, record it and escalate with evidence.
 
 Your loop is: inspect real UI and specification -> identify genuine defects -> fix shared foundations -> build -> launch the worktree build with the disposable profile -> re-exercise the workflow through visible controls -> record evidence and surface status -> finish. Be concise, evidence-driven and honest.
 """
@@ -276,6 +284,40 @@ TOOLS: list[dict[str, Any]] = [
                     "percent": {"type": "integer", "minimum": 0, "maximum": 100},
                 },
                 "required": ["note"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "register_defect_add",
+            "description": "Add a genuine UI/UX defect to the shared persistent register visible to DeepSeek, Gemini and ALORA.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "surface": {"type": "string"},
+                    "summary": {"type": "string"},
+                    "severity": {"type": "string", "enum": ["low", "medium", "high", "critical"]},
+                    "evidence_paths": {"type": "array", "items": {"type": "string"}},
+                },
+                "required": ["surface", "summary"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "register_defect_update",
+            "description": "Update a defect in the shared persistent register after fixing, verifying, or escalating it.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "defect_id": {"type": "string"},
+                    "status": {"type": "string", "enum": ["open", "in_progress", "fixed", "verified", "escalated"]},
+                    "note": {"type": "string"},
+                    "evidence_paths": {"type": "array", "items": {"type": "string"}},
+                },
+                "required": ["defect_id", "status", "note"],
             },
         },
     },
@@ -1160,6 +1202,44 @@ def handle_v10_lookup(args: dict[str, Any]) -> str:
     return _clip(result.stdout, 18000)
 
 
+def coordination(*args: Any) -> str:
+    """Call the shared cross-worker register; failures are reported, not hidden."""
+    try:
+        result = run_command(
+            [sys.executable, str(COORDINATION), "--register", str(COORDINATION_REGISTER), *[str(item) for item in args]],
+            cwd=REPO,
+            timeout=40,
+            env=child_env(),
+        )
+        if result.returncode != 0:
+            return f"coordination error: {(result.stderr or result.stdout).strip()[:500]}"
+        return result.stdout.strip()
+    except Exception as exc:
+        return f"coordination error: {exc}"
+
+
+def register_alora_worker() -> None:
+    coordination(
+        "worker", "alora",
+        "--role", "Persistent UI/UX acceptance engineer and remediator",
+        "--status", "active",
+        "--worktree", str(WORKTREE),
+        "--branch", "alora/task-<task-id>",
+        "--instance-id", meta_value_value("instance_id") or "",
+        "--focus", "UI/UX acceptance", "Files", "shared 9UI/CUI",
+        "--ownership", "ALORA acceptance tasks and isolated worktree only",
+        "--notes", "Independent ALORA model conversation; real X11 computer use on :99; fixes UI/UX defects centrally and escalates architectural/backend blockers.",
+    )
+
+
+def meta_value_value(key: str) -> str | None:
+    conn = db()
+    try:
+        return meta_value(conn, key)
+    finally:
+        conn.close()
+
+
 def handle_surface_set(conn: sqlite3.Connection, task_id: str, args: dict[str, Any]) -> str:
     surface = str(args.get("surface", "")).strip()
     state = str(args.get("state", "")).strip()
@@ -1198,7 +1278,17 @@ def handle_surface_set(conn: sqlite3.Connection, task_id: str, args: dict[str, A
     conn.commit()
     event(conn, task_id, "surface.status", f"{surface} -> {state}", {"surface": surface, "state": state, "notes": args.get("notes", ""), "evidence": evidence})
     checkpoint(conn, task_id, None, f"surface {surface} = {state}", {"surface": surface, "state": state})
-    return f"surface {surface} recorded as {state}"
+    sync = coordination(
+        "surface", surface,
+        "--status", state,
+        "--owner", "alora",
+        "--requirements", *requirements,
+        "--workflows", *workflows,
+        "--evidence", *evidence,
+        "--commit", commit_sha,
+        "--notes", str(args.get("notes", "")),
+    )
+    return f"surface {surface} recorded as {state}; shared register: {sync}"
 
 
 def execute_tool(conn: sqlite3.Connection, task: sqlite3.Row, step: int, call: dict[str, Any], control: dict[str, Any]) -> tuple[str, str | None]:
@@ -1288,6 +1378,39 @@ def execute_tool(conn: sqlite3.Connection, task: sqlite3.Row, step: int, call: d
             event(conn, task["id"], "progress", note, progress)
             checkpoint(conn, task["id"], step, "progress", progress)
             result = f"progress recorded: {note}"
+        elif name == "register_defect_add":
+            surface = str(args.get("surface", task["surface"] or "")).strip()
+            summary = str(args.get("summary", "")).strip()
+            if not surface or not summary:
+                raise ValueError("surface and summary are required")
+            evidence_paths = args.get("evidence_paths") if isinstance(args.get("evidence_paths"), list) else []
+            result = coordination(
+                "defect-add", "--surface", surface, "--summary", summary,
+                "--severity", str(args.get("severity", "medium")),
+                "--owner", "alora", "--task-id", task["id"],
+                "--evidence", *evidence_paths,
+            )
+            if result.startswith("defect "):
+                defect_id = result.split()[1]
+                metadata = task_metadata(task)
+                metadata.setdefault("defects", []).append({"id": defect_id, "surface": surface, "summary": summary, "at": now()})
+                conn.execute(
+                    "UPDATE tasks SET metadata_json=?, updated_at=? WHERE id=?",
+                    (json.dumps(metadata, ensure_ascii=False), now(), task["id"]),
+                )
+                conn.commit()
+            checkpoint(conn, task["id"], step, "shared defect added", {"result": result})
+        elif name == "register_defect_update":
+            defect_id = str(args.get("defect_id", "")).strip()
+            status = str(args.get("status", "")).strip()
+            if not defect_id or status not in {"open", "in_progress", "fixed", "verified", "escalated"}:
+                raise ValueError("defect_id and a valid status are required")
+            evidence_paths = args.get("evidence_paths") if isinstance(args.get("evidence_paths"), list) else []
+            result = coordination(
+                "defect-update", defect_id, "--status", status, "--owner", "alora",
+                "--note", str(args.get("note", "")), "--evidence", *evidence_paths,
+            )
+            checkpoint(conn, task["id"], step, "shared defect updated", {"defect_id": defect_id, "status": status})
         elif name == "escalate_to_lead":
             summary = str(args.get("summary", "")).strip()
             evidence_paths = args.get("evidence_paths") if isinstance(args.get("evidence_paths"), list) else []
@@ -1362,7 +1485,18 @@ def finalize_task(conn: sqlite3.Connection, task_id: str, control: dict[str, Any
         )
         conn.commit()
         event(conn, task_id, "task.finished", f"{decision} at {sha}", {"decision": decision, "commit": sha})
-        log(f"task {task_id} finished: {decision} commit={sha}")
+        requirements = json.loads(task["requirements_json"] or "[]")
+        workflows = json.loads(task["workflows_json"] or "[]")
+        sync = coordination("sync-alora", "--db", str(DB_PATH))
+        notify = coordination(
+            "notify", "--sender", "alora", "--to", "deepseek", "gemini",
+            "--surface", task["surface"] or "", "--requirements", *requirements,
+            "--workflows", *workflows, "--commit", sha,
+            "--build", "isolated worktree Release build; see evidence",
+            "--kind", f"task.{decision}",
+            "--message", finish["summary"],
+        )
+        log(f"task {task_id} finished: {decision} commit={sha} ({sync}; {notify})")
         return
     if blocked:
         try:
@@ -1539,6 +1673,15 @@ def next_task(conn: sqlite3.Connection) -> sqlite3.Row | None:
             )
     conn.commit()
     event(conn, queued["id"], "task.started", "Worker claimed queued task")
+    requirements = json.loads(queued["requirements_json"] or "[]")
+    workflows = json.loads(queued["workflows_json"] or "[]")
+    if queued["surface"]:
+        coordination("surface", queued["surface"], "--status", "acceptance_in_progress", "--owner", "alora", "--requirements", *requirements, "--workflows", *workflows, "--notes", f"ALORA task {queued['id']} in progress")
+    coordination(
+        "notify", "--sender", "alora", "--to", "deepseek", "gemini",
+        "--surface", queued["surface"] or "", "--requirements", *requirements, "--workflows", *workflows,
+        "--kind", "task.started", "--message", f"ALORA started task {queued['id']}: {queued['title']}",
+    )
     return conn.execute("SELECT * FROM tasks WHERE id=?", (queued["id"],)).fetchone()
 
 
@@ -1553,6 +1696,7 @@ def serve() -> int:
     instance_id = worker_instance_id(conn)
     set_meta(conn, "worker_pid", str(os.getpid()))
     heartbeat(conn)
+    register_alora_worker()
     log(f"ALORA worker {VERSION} started; instance={instance_id}; model={MODEL}; state={DB_PATH}; worktree={WORKTREE}")
     event(conn, None, "worker.start", f"ALORA worker {VERSION} started", {"instance_id": instance_id, "pid": os.getpid(), "model": MODEL, "worktree": str(WORKTREE)})
     try:

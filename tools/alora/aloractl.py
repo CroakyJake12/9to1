@@ -69,6 +69,18 @@ def initial_surfaces() -> list[dict[str, Any]]:
     ]
 
 
+def coordination(*args: Any) -> str:
+    script = REPO / "tools/v10.1/worker_coordination.py"
+    try:
+        result = subprocess.run(
+            [sys.executable, str(script), *[str(item) for item in args]],
+            cwd=str(REPO), text=True, capture_output=True, timeout=40,
+        )
+        return (result.stdout or result.stderr or "").strip()
+    except Exception as exc:
+        return f"coordination error: {exc}"
+
+
 def command_init(args: argparse.Namespace) -> int:
     conn = db()
     init_db(conn)
@@ -91,6 +103,7 @@ def command_init(args: argparse.Namespace) -> int:
             ),
         )
     conn.commit()
+    coordination("sync-alora", "--db", str(DB_PATH))
     print(f"ALORA state ready at {DB_PATH}")
     print(f"Surfaces:")
     for row in conn.execute("SELECT surface_id, status, updated_by FROM surfaces ORDER BY surface_id"):
@@ -125,6 +138,14 @@ def command_enqueue(args: argparse.Namespace) -> int:
     )
     conn.commit()
     event(conn, task_id, "task.queued", "ALORA notified of surface work", {"surface": args.surface, "requirements": requirements, "workflows": workflows})
+    base = git(["rev-parse", "HEAD"]).stdout.strip()
+    coordination("sync-alora", "--db", str(DB_PATH))
+    coordination(
+        "notify", "--sender", "deepseek", "--to", "gemini", "alora",
+        "--surface", args.surface or "", "--requirements", *requirements, "--workflows", *workflows,
+        "--commit", base, "--build", "source base; isolated task build follows",
+        "--kind", "task.assigned", "--message", f"ALORA assigned {task_id}: {args.title}",
+    )
     print(f"ALORA notified. Task queued: {task_id}")
     print(f"  title: {args.title}")
     print(f"  surface: {args.surface or '(unspecified)'}")
@@ -450,6 +471,23 @@ def command_integrate(args: argparse.Namespace) -> int:
     )
     conn.commit()
     event(conn, task["id"], "task.integrated", f"Fast-forward integrated into {BASE_BRANCH} at {new_head}", {"from": head, "to": new_head, "branch": branch_ref})
+    coordination("sync-alora", "--db", str(DB_PATH))
+    if task["surface"]:
+        surface = conn.execute("SELECT * FROM surfaces WHERE surface_id=?", (task["surface"],)).fetchone()
+        if surface and surface["status"] == "accepted":
+            coordination(
+                "surface", task["surface"], "--status", "accepted", "--owner", "alora",
+                "--requirements", *json.loads(surface["requirement_ids_json"] or "[]"),
+                "--workflows", *json.loads(surface["workflows_json"] or "[]"),
+                "--evidence", *json.loads(surface["evidence_json"] or "[]"),
+                "--commit", new_head,
+                "--notes", f"Integrated by lead at {new_head}; {surface['notes']}",
+            )
+    coordination(
+        "notify", "--sender", "deepseek", "--to", "gemini", "alora",
+        "--surface", task["surface"] or "", "--commit", new_head, "--kind", "task.integrated",
+        "--message", f"Lead integrated ALORA branch {branch_ref} into {BASE_BRANCH} at {new_head}",
+    )
     print(f"Integrated {branch_ref} into {BASE_BRANCH} at {new_head}")
     conn.close()
     return 0

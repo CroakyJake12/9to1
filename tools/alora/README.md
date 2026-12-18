@@ -100,6 +100,15 @@ Integration refuses if the task is not `accepted`, the named surface is not `acc
 4. If the private GUI is stuck, restart the worker or use the worktree's `haven_launch` tool / task resume. Never use display `:0`.
 5. If the worktree has partial work from an interrupted task, `resume` keeps it; a new task resets the task branch to the base and cleans untracked files.
 
+## Shared collaboration register
+
+DeepSeek, Gemini and ALORA share one persistent live register at `~/.local/state/9to1/coordination/surface-defect-register.json` (mode 600, atomic locked writes). Operator CLI: `python3 tools/v10.1/worker_coordination.py show|worker|surface|notify|defect-add|defect-update|sync-alora|snapshot`.
+
+- ALORA syncs its SQLite surface statuses into the register and records notifications on assignment, task start, finish and integration.
+- ALORA has `register_defect_add` and `register_defect_update` tools; every defect carries surface, severity, owner, status, evidence and task id.
+- Gemini's current ownership (broad `FilesBrowser.cui`, Home, Spaces, theme and CUI runtime changes in `uiux/v10.1-remediation-20261218`) is recorded in the register. ALORA reads it before editing shared files and must not duplicate or overwrite Gemini's work; shared-foundation conflicts are coordinated through the register and lead integration.
+- A readable snapshot is mirrored to `docs/development/v10.1/SURFACE-DEFECT-REGISTER.json` and `.md` for durable evidence.
+
 ## Safety and ownership rules
 
 - Shared display `:0` is rejected by the computer-use layer.
