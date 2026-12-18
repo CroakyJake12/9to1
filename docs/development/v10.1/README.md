@@ -57,3 +57,7 @@ python3 tools/v10.1/build_register.py
 ## Verified foundation slice: typed shared transfer/clipboard (V10-ADD-052)
 - `TransferPayloadService` implements typed payload creation with content hash and permission-checked origin read, target write permission, target existence/revision validation, distinct result identity and provenance, unsupported-format preservation, Move source removal only after target acceptance, cancel-no-change, and already-final refusal.
 - Verified through the real `v10` runtime CLI: **18/18 workflows passed** (`info.transfer-payload-copy-move-cancel`). Register: V10-ADD-052 moves to foundation-runtime verified; product UI remains 6 verified; no complete parity claim.
+
+## Verified foundation slice: offline, partial failure and recovery (V10-ADD-054)
+- `OfflinePartialService` implements offline work labels (`local_only` drafts without claiming remote success), reconnect reconciliation that surfaces remote revision conflicts before pushing, clean-reconnect commit to the canonical resource, revocation-driven closure of cached offline access, and partial multi-step outcomes reported per owner with recovery options that never repeat confirmed effects.
+- Verified through the real `v10` runtime CLI: **19/19 workflows passed** (`info.offline-partial-failure`). Register: V10-ADD-054 moves to foundation-runtime verified; product UI remains 6 verified; no complete parity claim.

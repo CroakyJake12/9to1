@@ -107,6 +107,9 @@
     ],
     "info.transfer-payload-copy-move-cancel": [
       "V10-ADD-052"
+    ],
+    "info.offline-partial-failure": [
+      "V10-ADD-054"
     ]
   },
   "product_checks": [

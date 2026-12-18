@@ -59,6 +59,7 @@ public sealed class V10Runtime
         Undo = new UndoService(dataDirectory, Resources, Permissions, Audit);
         Transfers = new TransferService(dataDirectory, Resources, Provenance, Permissions, Audit);
         TransferPayloads = new TransferPayloadService(dataDirectory, Resources, Provenance, Permissions, Audit);
+        OfflinePartial = new OfflinePartialService(dataDirectory, Resources, Permissions, Audit);
 
         Ownership = new RuntimeOwnershipRegistry(dataDirectory);
         PlatformHost = new PlatformHost(dataDirectory, Permissions, Audit);
@@ -120,6 +121,7 @@ public sealed class V10Runtime
     public IUndoService Undo { get; }
     public ITransferService Transfers { get; }
     public ITransferPayloadService TransferPayloads { get; }
+    public IOfflinePartialService OfflinePartial { get; }
     public IRuntimeOwnershipRegistry Ownership { get; }
     public IPlatformHost PlatformHost { get; }
     public IResourceLeaseService Leases { get; }

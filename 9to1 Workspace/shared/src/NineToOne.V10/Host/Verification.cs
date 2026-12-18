@@ -41,6 +41,7 @@ public sealed class VerificationRunner
         await Add(checks, "info.search-filtering-and-anchors", SearchAsync).ConfigureAwait(false);
         await Add(checks, "info.transactions-sync-undo-transfer", TransactionsSyncUndoTransferAsync).ConfigureAwait(false);
         await Add(checks, "info.transfer-payload-copy-move-cancel", TransferPayloadAsync).ConfigureAwait(false);
+        await Add(checks, "info.offline-partial-failure", OfflinePartialAsync).ConfigureAwait(false);
         await Add(checks, "platform.windows-workspaces-jobs", PlatformWindowsJobsAsync).ConfigureAwait(false);
         await Add(checks, "platform.leases-updates-devices-distributed", PlatformLeasesUpdatesDevicesAsync).ConfigureAwait(false);
         await Add(checks, "interface.themes-and-commands", ThemesAndCommandsAsync).ConfigureAwait(false);
@@ -449,6 +450,57 @@ public sealed class VerificationRunner
         var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-transfer-stranger", PrincipalKind.User, "Transfer Stranger", "transfer-stranger-pass").ConfigureAwait(false);
         await ExpectV10Async(() => rt.TransferPayloads.CreateAsync(originRef, "1", "document", [TransferMode.Copy], [], Classification.Private, "ctx", "x", stranger), "info.permission_denied", "unpermitted transfer origin").ConfigureAwait(false);
         return "typed payload hashed; permission-checked copy committed with provenance and unchanged source; move removed source only after target acceptance; unknown format preserved as unsupported; cancel changed nothing; unpermitted principal denied";
+    }
+
+    private async Task<string> OfflinePartialAsync()
+    {
+        var rt = _runtime; var owner = rt.Owner.PrincipalId;
+        async Task<ResourceRef> Doc(string id, string content) { var r = new ResourceRef(id, owner, "document"); await rt.Resources.RegisterAsync(new RegisterResourceRequest(r, id, "document", "1.0.0", "document", Classification.Private, content, null, null), rt.OwnerContext).ConfigureAwait(false); return r; }
+        var d1 = await Doc("offline-doc-1", "base-1");
+        var s1 = await rt.OfflinePartial.GoOfflineAsync("main", rt.OwnerContext).ConfigureAwait(false);
+        var draft1 = await rt.OfflinePartial.SaveLocalDraftAsync(s1.SessionId, d1, "1", "local edit", rt.OwnerContext).ConfigureAwait(false);
+        Expect(draft1.State == "local_only", "offline draft was not labelled local_only");
+        var before = await rt.Resources.ResolveAsync(d1, rt.OwnerContext).ConfigureAwait(false);
+        Expect(before.Resource?.Content == "base-1", "offline local draft claimed remote success");
+        var conflict = await rt.OfflinePartial.ReconnectAsync(s1.SessionId, [new OfflineRemoteChange(d1, "2", "1")], false, rt.OwnerContext).ConfigureAwait(false);
+        Expect(conflict.Outcome == "conflict" && conflict.Outcomes.Any(x => x.Resource.IdentityKey == d1.IdentityKey && x.Outcome == "conflict"), "remote revision conflict was not surfaced before push");
+        var afterConflict = await rt.Resources.ResolveAsync(d1, rt.OwnerContext).ConfigureAwait(false);
+        Expect(afterConflict.Resource?.Content == "base-1", "conflicting offline draft overwrote the remote resource");
+        var drafts1 = await rt.OfflinePartial.InspectDraftsAsync(s1.SessionId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(drafts1.Any(x => x.DraftId == draft1.DraftId && x.State == "conflict_pending"), "conflicting local draft was not preserved");
+
+        var d2 = await Doc("offline-doc-2", "base-2");
+        var s2 = await rt.OfflinePartial.GoOfflineAsync("main", rt.OwnerContext).ConfigureAwait(false);
+        _ = await rt.OfflinePartial.SaveLocalDraftAsync(s2.SessionId, d2, "1", "local edit 2", rt.OwnerContext).ConfigureAwait(false);
+        var reconciled = await rt.OfflinePartial.ReconnectAsync(s2.SessionId, [], false, rt.OwnerContext).ConfigureAwait(false);
+        Expect(reconciled.Outcome == "reconciled" && reconciled.Outcomes.Any(x => x.Resource.IdentityKey == d2.IdentityKey && x.Outcome == "confirmed"), "clean reconnect did not reconcile and push the local draft");
+        var afterReconnect = await rt.Resources.ResolveAsync(d2, rt.OwnerContext).ConfigureAwait(false);
+        Expect(afterReconnect.Resource?.Content == "local edit 2" && afterReconnect.Resource.Ref.Revision == "2", "reconciled draft was not committed to the canonical resource");
+
+        var d3 = await Doc("offline-doc-3", "base-3");
+        var s3 = await rt.OfflinePartial.GoOfflineAsync("main", rt.OwnerContext).ConfigureAwait(false);
+        _ = await rt.OfflinePartial.SaveLocalDraftAsync(s3.SessionId, d3, "1", "secret local edit", rt.OwnerContext).ConfigureAwait(false);
+        var revoked = await rt.OfflinePartial.ReconnectAsync(s3.SessionId, [], true, rt.OwnerContext).ConfigureAwait(false);
+        Expect(revoked.RevokedAccessClosed && revoked.Outcome == "revoked_closed" && revoked.Outcomes.All(x => x.Outcome == "revoked"), "offline revocation did not close cached access before use");
+        var d3After = await rt.Resources.ResolveAsync(d3, rt.OwnerContext).ConfigureAwait(false);
+        Expect(d3After.Resource?.Content == "base-3", "revoked offline draft was pushed");
+
+        var partial = await rt.OfflinePartial.RecordPartialAsync("partial-op", [
+            new PartialStep("step-1", "ownerA", "op-1", "write-a", "confirmed"),
+            new PartialStep("step-2", "ownerB", "op-2", "write-b", "failed"),
+            new PartialStep("step-3", "ownerC", "op-3", "write-c", "unknown")], rt.OwnerContext).ConfigureAwait(false);
+        Expect(partial.Outcomes.Count == 3 && !partial.ConfirmedEffectsRepeated, "partial per-owner outcomes were not reported");
+        Expect(partial.RecoveryOptions.Contains("retry_failed:op-2") && partial.RecoveryOptions.Contains("reconcile_unknown:op-3") && partial.RecoveryOptions.Contains("confirmed_effects_not_repeated"), "partial recovery options were incomplete");
+        var repeated = await rt.OfflinePartial.RecordPartialAsync("partial-op-2", [
+            new PartialStep("step-1", "ownerA", "op-1", "write-a", "confirmed"),
+            new PartialStep("step-4", "ownerD", "op-4", "write-d", "failed")], rt.OwnerContext).ConfigureAwait(false);
+        Expect(repeated.ConfirmedEffectsRepeated && repeated.Outcomes.First(x => x.OperationId == "op-1").Detail?.Contains("not repeated", StringComparison.Ordinal) == true, "confirmed effect was repeated in a partial retry");
+        Expect(repeated.RecoveryOptions.Contains("retry_failed:op-4"), "failed partial step did not expose retry recovery");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-offline-stranger", PrincipalKind.User, "Offline Stranger", "offline-stranger-pass").ConfigureAwait(false);
+        var ss = await rt.OfflinePartial.GoOfflineAsync("main", stranger).ConfigureAwait(false);
+        await ExpectV10Async(() => rt.OfflinePartial.SaveLocalDraftAsync(ss.SessionId, d1, "1", "x", stranger), "info.permission_denied", "unpermitted offline draft").ConfigureAwait(false);
+        return "offline draft preserved without claiming remote success; reconnect surfaced conflict before push; clean reconnect reconciled to revision 2; offline revocation closed cached access; partial per-owner outcomes and recovery options; confirmed effects not repeated; unpermitted draft denied";
     }
 
     private async Task<string> PlatformWindowsJobsAsync()

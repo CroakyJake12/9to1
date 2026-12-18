@@ -357,3 +357,54 @@ public interface ITransferPayloadService
     Task<TransferPayloadCommitReceipt> CancelAsync(string payloadId, RequestContext ctx, CancellationToken ct = default);
     Task<TransferPayload> InspectAsync(string payloadId, RequestContext ctx, CancellationToken ct = default);
 }
+
+public sealed record OfflineSession(
+    string SessionId,
+    string PrincipalId,
+    string ScopeKey,
+    string State,
+    DateTimeOffset UpdatedAt,
+    IReadOnlyList<string> PendingLocalDraftIds);
+
+public sealed record LocalDraft(
+    string DraftId,
+    ResourceRef Resource,
+    string? BaseRevision,
+    string Content,
+    string State,
+    DateTimeOffset At);
+
+public sealed record OfflineRemoteChange(ResourceRef Resource, string Revision, string? BaseRevision = null);
+public sealed record OfflineRecoveryOutcome(ResourceRef Resource, string Outcome, string? LocalDraftId, string? Detail = null);
+public sealed record OfflineConnectReceipt(
+    string ReceiptId,
+    string SessionId,
+    string Outcome,
+    IReadOnlyList<OfflineRecoveryOutcome> Outcomes,
+    bool RevokedAccessClosed,
+    DateTimeOffset At,
+    ErrorEnvelope? Error = null);
+
+public sealed record PartialStep(
+    string StepId,
+    string Owner,
+    string OperationId,
+    string Effect,
+    string Outcome,
+    string? Detail = null);
+
+public sealed record PartialOperationResult(
+    string OperationId,
+    IReadOnlyList<PartialStep> Outcomes,
+    IReadOnlyList<string> RecoveryOptions,
+    bool ConfirmedEffectsRepeated,
+    DateTimeOffset At);
+
+public interface IOfflinePartialService
+{
+    Task<OfflineSession> GoOfflineAsync(string scopeKey, RequestContext ctx, CancellationToken ct = default);
+    Task<LocalDraft> SaveLocalDraftAsync(string sessionId, ResourceRef resource, string? baseRevision, string content, RequestContext ctx, CancellationToken ct = default);
+    Task<OfflineConnectReceipt> ReconnectAsync(string sessionId, IReadOnlyList<OfflineRemoteChange> remoteChanges, bool revocationPending, RequestContext ctx, CancellationToken ct = default);
+    Task<PartialOperationResult> RecordPartialAsync(string operationId, IReadOnlyList<PartialStep> steps, RequestContext ctx, CancellationToken ct = default);
+    Task<IReadOnlyList<LocalDraft>> InspectDraftsAsync(string sessionId, RequestContext ctx, CancellationToken ct = default);
+}
