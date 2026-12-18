@@ -98,12 +98,19 @@
       "V10-ADD-038",
       "V10-ADD-020",
       "V10-ADD-002"
+    ],
+    "product.haven-files-ui.v10-sharing-grants-multi-principal-search": [
+      "V10-ADD-004",
+      "V10-ADD-019",
+      "V10-ADD-002",
+      "V10-ADD-038"
     ]
   },
   "product_checks": [
     "product.haven-files-ui.canonical-search-anchor",
     "product.haven-files-ui.create-rename-persist",
     "product.haven-files-ui.legal-hold-purge-gate",
-    "product.haven-files-ui.lifecycle-trash-restore-purge"
+    "product.haven-files-ui.lifecycle-trash-restore-purge",
+    "product.haven-files-ui.v10-sharing-grants-multi-principal-search"
   ]
 }

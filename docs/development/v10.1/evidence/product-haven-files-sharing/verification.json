@@ -1,0 +1,148 @@
+{
+  "schema": "9to1.v10.1.product-host-verification/1.0",
+  "workflowId": "product.haven-files-ui.v10-sharing-grant-remove-and-multi-principal-search",
+  "verifiedAt": "2026-12-18T16:58:33.318366+00:00",
+  "product": "Haven desktop (9to1), source-built Release, run under private Xvfb :99 with Openbox window manager; shared desktop :0 untouched",
+  "profile": "disposable /tmp/opencode/haven-v10-profile (HAVEN_DATA_DIR)",
+  "workflow": "Created folder \"V10 Sharing Folder\" in Boards via UI; selected it; revealed Details > V10 access panel; entered recipient user:second@example.com; clicked Grant viewer -> Guardian grant issued with state Effective (UI status \"Granted Viewer V10 access to user:second@example.com on 'V10 Sharing Folder'.\"); typed Editor and clicked Grant editor -> wrote Editor grant; clicked Revoke latest V10 grant -> UI status \"Revoked the latest V10 grant on 'V10 Sharing Folder'. Previously copied content cannot be recalled.\" and that grant state became Revoked. Repeated UI attempts also created additional Viewer/Editor grants; those remaining active grants were revoked through the v10 revoke-grant cleanup CLI, after which the second principal search returned total=0 and the owner search still returned the folder.",
+  "multiPrincipalSearch": [
+    {
+      "principal": "user:local-owner",
+      "query": "Sharing",
+      "total": 1,
+      "title": "V10 Sharing Folder",
+      "resource": "user:local-owner/folder/files:b530500c-dc34-479d-ac18-24638e91c905",
+      "anchor": "anchor"
+    },
+    {
+      "principal": "user:second@example.com",
+      "query": "Sharing",
+      "total": 1,
+      "title": "V10 Sharing Folder",
+      "note": "granted direct Viewer/Editor resource.read"
+    },
+    {
+      "principal": "user:stranger@example.com",
+      "query": "Sharing",
+      "total": 0,
+      "note": "no grant; no name/count leak returned"
+    },
+    {
+      "principal": "user:second@example.com",
+      "query": "Canonical",
+      "total": 0,
+      "note": "deleted canonical folder not returned"
+    },
+    {
+      "principal": "user:second@example.com",
+      "query": "Sharing",
+      "total": 0,
+      "afterAllRevokes": true
+    },
+    {
+      "principal": "user:local-owner",
+      "query": "Sharing",
+      "total": 1,
+      "afterAllRevokes": true
+    }
+  ],
+  "v10CanonicalState": {
+    "resources": [
+      {
+        "identityKey": "user:local-owner/folder/files:b530500c-dc34-479d-ac18-24638e91c905",
+        "revision": "1",
+        "lifecycle": "active",
+        "title": "V10 Sharing Folder"
+      }
+    ],
+    "indexedDocuments": [
+      "user:local-owner/folder/files:b530500c-dc34-479d-ac18-24638e91c905"
+    ],
+    "nonOwnerGrants": [
+      {
+        "grantId": "grant-92b61a5ff86c499a989ad0c051b8ebbf",
+        "principalId": "user:second@example.com",
+        "capabilityPattern": "resource.read",
+        "resourcePattern": "user:local-owner/folder/files:b530500c-dc34-479d-ac18-24638e91c905",
+        "scopes": [
+          "read",
+          "search",
+          "use"
+        ],
+        "state": 4,
+        "issuedAt": "2026-12-18T16:45:43.6011487+00:00",
+        "revokedAt": "2026-12-18T16:55:35.0332004+00:00",
+        "reason": "verification cleanup"
+      },
+      {
+        "grantId": "grant-b25ca7c145594ee5be139cf1e1351947",
+        "principalId": "user:second@example.com",
+        "capabilityPattern": "resource.*",
+        "resourcePattern": "user:local-owner/folder/files:b530500c-dc34-479d-ac18-24638e91c905",
+        "scopes": [
+          "read",
+          "search",
+          "write",
+          "use"
+        ],
+        "state": 4,
+        "issuedAt": "2026-12-18T16:47:49.8284132+00:00",
+        "revokedAt": "2026-12-18T16:55:35.5078143+00:00",
+        "reason": "verification cleanup"
+      },
+      {
+        "grantId": "grant-98770ea8e5c944c1b7b50748487551c0",
+        "principalId": "user:second@example.com",
+        "capabilityPattern": "resource.*",
+        "resourcePattern": "user:local-owner/folder/files:b530500c-dc34-479d-ac18-24638e91c905",
+        "scopes": [
+          "read",
+          "search",
+          "write",
+          "use"
+        ],
+        "state": 4,
+        "issuedAt": "2026-12-18T16:49:36.3277906+00:00",
+        "revokedAt": "2026-12-18T16:51:28.5392504+00:00",
+        "reason": "Files direct access revoked"
+      },
+      {
+        "grantId": "grant-9c08405b9fdc4dec8ac8802d5be62551",
+        "principalId": "user:second@example.com",
+        "capabilityPattern": "resource.read",
+        "resourcePattern": "user:local-owner/folder/files:b530500c-dc34-479d-ac18-24638e91c905",
+        "scopes": [
+          "read",
+          "search",
+          "use"
+        ],
+        "state": 4,
+        "issuedAt": "2026-12-18T16:54:11.0027446+00:00",
+        "revokedAt": "2026-12-18T16:56:13.1180965+00:00",
+        "reason": "verification cleanup"
+      }
+    ],
+    "ownerGrantCount": 1,
+    "committedOperationReceipts": 12,
+    "lastReceipt": {
+      "operationId": "files-fc814a80-bd5a-45b7-aa42-c1602f9aeffc",
+      "auditSequence": 88
+    },
+    "auditEventCount": 97
+  },
+  "assertions": {
+    "grantViewerCreatedThroughUi": true,
+    "grantEditorCreatedThroughUi": true,
+    "uiRevokeLatestSetGrantRevoked": true,
+    "secondPrincipalSearchFilteredToGrantedResource": true,
+    "strangerSearchReturnedZero": true,
+    "deletedResourceNotReturned": true,
+    "afterRevokingAllGrantsSecondPrincipalReturnedZero": true,
+    "ownerSearchRemainedOne": true
+  },
+  "limitations": [
+    "UI attempts to revoke repeated while the panel reflowed also created additional Viewer/Editor grants; the UI Revoke latest action revoking a grant was observed, and the remaining active grants were cleaned up with the v10 revoke-grant CLI before verifying zero results.",
+    "Only folder canonical resources are indexed; file content search and per-resource sharing of file documents remain to verify.",
+    "V10 grants are typed and revocable in Guardian; the provider sharing panel and V10 grant panel are separate lists, and a unified provider/V10 grant projection remains to be consolidated."
+  ]
+}

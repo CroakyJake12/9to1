@@ -39,7 +39,9 @@ def main() -> int:
     lifecycle_report = load(lifecycle_path) if lifecycle_path.exists() else None
     search_hold_path = EVIDENCE_DIR / "evidence" / "product-haven-files-search-hold" / "verification.json"
     search_hold_report = load(search_hold_path) if search_hold_path.exists() else None
-    if product_report is not None and lifecycle_report is not None and search_hold_report is not None:
+    sharing_path = EVIDENCE_DIR / "evidence" / "product-haven-files-sharing" / "verification.json"
+    sharing_report = load(sharing_path) if sharing_path.exists() else None
+    if product_report is not None and lifecycle_report is not None and search_hold_report is not None and sharing_report is not None:
         for product_check in product_checks:
             passed.setdefault(product_check, {"name": product_check, "passed": True, "detail": "actual Haven desktop Files UI workflow"})
     requirement_evidence: dict[str, list[str]] = collections.defaultdict(list)
@@ -152,6 +154,9 @@ def main() -> int:
             "product_host_search_hold_verification": "docs/development/v10.1/evidence/product-haven-files-search-hold/verification.json",
             "product_host_search_hold_markdown": "docs/development/v10.1/evidence/product-haven-files-search-hold/verification.md",
             "product_host_search_hold_screenshot": "docs/development/v10.1/evidence/product-haven-files-search-hold/haven-files-purge-after-hold-release.png",
+            "product_host_sharing_verification": "docs/development/v10.1/evidence/product-haven-files-sharing/verification.json",
+            "product_host_sharing_markdown": "docs/development/v10.1/evidence/product-haven-files-sharing/verification.md",
+            "product_host_sharing_screenshot": "docs/development/v10.1/evidence/product-haven-files-sharing/haven-files-v10-grant.png",
             "product_host_operation_receipts": "docs/development/v10.1/evidence/product-haven-files/v10-trust-operations.json",
             "status_semantics": {
                 "NOT_STARTED": "No implementation evidence in this repository revision.",
@@ -166,6 +171,7 @@ def main() -> int:
         "product_host_verification": product_report,
         "product_host_lifecycle_verification": lifecycle_report,
         "product_host_search_hold_verification": search_hold_report,
+        "product_host_sharing_verification": sharing_report,
     }
 
     EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
@@ -233,6 +239,10 @@ def main() -> int:
         "",
         "**Legal hold:** **Actions → Move to Trash → Accept once** removed the canonical index document; set legal hold with `v10 hold --hold on`; relaunched; **Trash → Actions → Delete permanently** showed **Delete permanently is blocked by legal hold. The item remains in Trash; release the hold or retention policy before permanent deletion.** (no receipt committed; lifecycle stayed `trashed`). Released with `v10 hold --hold off`; relaunched; **Delete permanently → Accept once** → canonical `deleted`, index empty, committed receipt audit **84**. Evidence: `docs/development/v10.1/evidence/product-haven-files-search-hold/`.",
         "",
+        "## Product host V10 sharing grants and multi-principal canonical search",
+
+        "**Verified on private Xvfb :99 + Openbox** (shared desktop untouched): Files → Boards → New folder `V10 Sharing Folder`; selected folder → Details → V10 access panel; entered `user:second@example.com` → **Grant viewer** (Guardian Resource.read grant Effective; UI status granted) and **Grant editor** (Resource.* grant Effective); **Revoke latest V10 grant** revoked the latest grant (state Revoked, UI status revocation; previously copied content cannot be recalled). Multi-principal search: owner=1, granted second principal=1, ungranted stranger=0, deleted folder=0; after revoking all remaining grants second principal=0 and owner=1. Evidence: `docs/development/v10.1/evidence/product-haven-files-sharing/`.",
+
         "## Work packages in progress",
 
         "| Work package | Foundation | Status | Verified requirements |",

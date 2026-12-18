@@ -85,6 +85,21 @@ public static class Program
                 return 0;
             }
 
+            if (command == "revoke-grant")
+            {
+                var grantId = Option(args, "--grant");
+                if (string.IsNullOrWhiteSpace(grantId)) { Console.Error.WriteLine("--grant is required."); return 2; }
+                var v10Root = Path.Combine(Path.GetFullPath(dataDirectory), "V10");
+                var keyPath = Path.Combine(File.Exists(Path.Combine(v10Root, "owner.key")) ? v10Root : Path.GetFullPath(dataDirectory), "owner.key");
+                if (!File.Exists(keyPath)) { Console.Error.WriteLine("The product V10 owner key is not present in this data directory."); return 1; }
+                var root = Path.GetDirectoryName(keyPath)!;
+                var ownerPassword = (await File.ReadAllTextAsync(keyPath).ConfigureAwait(false)).Trim();
+                var runtime = await V10Runtime.CreateAsync(root, ownerPassword, "user:local-owner").ConfigureAwait(false);
+                var receipt = await runtime.Permissions.RevokeGrantAsync(grantId, "verification cleanup", runtime.OwnerContext).ConfigureAwait(false);
+                Console.WriteLine($"revoked={receipt.Fenced} grant={grantId}");
+                return 0;
+            }
+
             if (command == "search")
             {
                 var query = Option(args, "--query");
@@ -139,7 +154,7 @@ public static class Program
                 return report.AllPassed ? 0 : 1;
             }
 
-            Console.Error.WriteLine($"Unknown command '{command}'. Use 'bootstrap', 'hold', 'search' or 'verify'.");
+            Console.Error.WriteLine($"Unknown command '{command}'. Use 'bootstrap', 'hold', 'revoke-grant', 'search' or 'verify'.");
             return 2;
         }
         catch (Exception exception) when (exception is V10Exception or InvalidOperationException or FormatException or IOException)
