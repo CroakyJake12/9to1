@@ -128,9 +128,38 @@ public sealed partial class BrowseChrome
     /// failed, never why, and the loop could not diagnose the real admission fault.</summary>
     internal static string FirstLine(Exception failure)
     {
-        if (failure is AggregateException aggregate && aggregate.InnerException is { } inner) failure = inner;
+        while (failure is AggregateException aggregate && aggregate.InnerExceptions.Count > 0)
+            failure = aggregate.InnerExceptions[0];
         var line = failure?.Message ?? "an unknown failure";
-        return line.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)[0];
+        var first = line.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)[0];
+        return SimplifyNestedErrorText(first);
+    }
+
+    private static string SimplifyNestedErrorText(string text)
+    {
+        var current = text.Trim();
+        // Peel repeated AggregateException wrappers serialized inside Message strings.
+        for (var i = 0; i < 6; i++)
+        {
+            const string prefix = "One or more errors occurred. (";
+            if (current.StartsWith(prefix, StringComparison.Ordinal) && current.EndsWith(")", StringComparison.Ordinal))
+            {
+                current = current[prefix.Length..^1].Trim();
+                continue;
+            }
+            var idx = current.IndexOf(" (" + prefix, StringComparison.Ordinal);
+            if (idx > 0 && current.EndsWith(")", StringComparison.Ordinal))
+            {
+                var inner = current[(idx + 2 + prefix.Length)..^1].Trim();
+                if (!string.IsNullOrWhiteSpace(inner))
+                {
+                    current = inner;
+                    continue;
+                }
+            }
+            break;
+        }
+        return current;
     }
 
     /// <summary>Builds the tab status string for a restore failure. Extracted from
@@ -138,18 +167,19 @@ public sealed partial class BrowseChrome
     /// requiring a full tab runtime. The production code path calls this method directly.</summary>
     internal static string BuildRestoreFailureStatus(Exception failure)
     {
-        return "The saved native app could not start: " + FirstLine(failure)
+        return "The saved native app could not start: " + FirstLine(failure).TrimEnd('.')
             + ". Its route is retained; reopen it from Home.";
     }
 
     /// <summary>Appends a cleanup failure reason to the status string, deduplicating
-    /// when the cleanup reason matches the start reason. Extracted from
+    /// when the cleanup reason matches or already contains the start reason. Extracted from
     /// InitializeRuntimeContentAsync for testability.</summary>
     internal static string AppendCleanupFailure(string status, Exception startFailure, Exception cleanupFailure)
     {
         var startLine = FirstLine(startFailure);
         var cleanupLine = FirstLine(cleanupFailure);
-        if (cleanupLine != startLine)
+        if (cleanupLine != startLine && !cleanupLine.Contains(startLine, StringComparison.Ordinal)
+            && !startLine.Contains(cleanupLine, StringComparison.Ordinal))
             status += " Resource cleanup also failed: " + cleanupLine;
         return status;
     }

@@ -641,7 +641,7 @@ public sealed partial class BrowseChrome : IAsyncDisposable
         }
         if (openInNewTab || source.IsHome)
         {
-            var created = await AddRuntimeAsync(Guid.NewGuid(), address.Authority, address, source.Privacy,
+            var created = await AddRuntimeAsync(Guid.NewGuid(), FormatAuthorityTitle(address.Authority), address, source.Privacy,
                 source.Group, cancellationToken, source.ProfileId).ConfigureAwait(false);
             if (activate) SelectTabPresentation(created.Id);
             await SaveTabsAsync(cancellationToken).ConfigureAwait(false);
@@ -665,7 +665,7 @@ public sealed partial class BrowseChrome : IAsyncDisposable
             }
             if (tab.Host is null)
             {
-                tab.Address = address; tab.Title = address.Authority;
+                tab.Address = address; tab.Title = FormatAuthorityTitle(address.Authority);
                 if (tab.EngineState == BrowseEngineState.Unsupported && IsEngineAvailable(engine))
                 {
                     // V8 s3.B.a.iii.8 retry route: resubmitting the retained

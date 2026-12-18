@@ -21,7 +21,7 @@
             <!-- PROJECTS -->
             <Container id="games-library-container-01" Type="Vertical Stack" CellGap="14" IsVisible="{Binding Games.Projects}" Padding="{Binding Games.Padding}" VerticalScrolling="True" VerticalAlignment="Stretch">
               <Container id="games-library-container-02" Type="Grid" ColumnSizes="{Binding Games.LibraryHeadingColumns}" RowSizes="{Binding Games.LibraryHeadingRows}" CellGap="12">
-                <Text id="games-library-text-03" Text="Projects" FontSize="17" FontRole="SectionTitle" VerticalAlignment="Center" />
+                <Text id="games-library-text-03" Text="Saved projects" FontSize="17" FontRole="SectionTitle" VerticalAlignment="Center" />
                 <Container id="games-library-container-04" Column="{Binding Games.LibraryHeadingColumn}" Row="{Binding Games.LibraryHeadingRow}" Type="Grid" ColumnSizes="15 1fr Auto" CellGap="7" Padding="10 3" Background="{Resource CuiPanelBrush}" CornerRadius="8" Width="{Binding Games.LibrarySearchWidth}" HorizontalAlignment="Right">
                   <Image id="games-library-image-05" Source="avares://Haven/Assets/GamesAtlas/search.svg" Width="15" Height="15" HorizontalAlignment="Center" VerticalAlignment="Center" />
                   <Input id="games-project-search" Column="1" Type="Text" AccessibleName="Search saved game projects" PlaceholderText="Search projects" FontSize="12" MinHeight="30" MinWidth="0" />

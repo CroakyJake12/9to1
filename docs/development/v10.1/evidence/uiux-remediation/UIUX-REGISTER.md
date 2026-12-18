@@ -116,3 +116,31 @@
 - **`APP-REG-001` (Escalate to DeepSeek — Apps Catalogue):** Unimplemented apps (`Voice & Vision`, `Frame`, `Motion`, `Terminal`, `Planner`, `Maps`, `Launcher`, `Collection`) are registered with `IsInstalled == true`, causing them to appear under `INSTALLED APPS` with enabled pin buttons.
 - **`SET-STAT-001` (Low — Settings):** Offline model status message appears globally across non-Models tabs (`Permissions`, `Sandbox`, `Actions & Connectors`, `Skills`, `Privacy`).
 - **`SET-SKL-001` (Escalate to DeepSeek — Settings):** `Skills` and `Actions & Connectors` currently render identical `Sources / Repositories` cards.
+
+---
+
+## Waves 6–8 — Additional Fixed & Pixel-Verified Defects
+
+| ID | Surface | Severity | Defect | Canonical Fix Owner | Status |
+|---|---|---|---|---|---|
+| `ERR-001` | Shared Native-App Startup Error Card (`Browse`) | **Critical** | When a native app failed to start, `BrowseNativeSurface` rendered an unstyled 1,600px-wide wall of raw nested `(One or more errors occurred. (...)))` text with duplicate cleanup lines, no card container, and no heading. | `BrowseChrome.NativeObservation.cs` (recursive `AggregateException` unwrap, nested-wrapper peel, substring dedup, trailing `.` trim) + `BrowseNativeSurface.cs` (centered `MaxWidth="560"` theme-aware card with heading & bounded `ScrollViewer`) | **Fixed & pixel-verified** (`before/error-wall-before.png` → `after/error-card-after.png`) |
+| `MSH-001` | Mesh Devices & Work Mode | **High** | `Create pairing offer`, `Pair this device`, `Add to team`, `Send directly`, `Send to everyone`, and `Run with Work Mode` stretched across the entire `1,520px` card width; `Refresh` rendered as a chunky tall rectangle; multiline pairing JSON field had zero top padding. | `MeshHavenScene.cs` (`Button` `38px`/`10px` radius + `ActionRow` + centered `Refresh`), `MeshHavenScene.Devices.cs`, `MeshHavenScene.WorkMode.cs` + canonical `Haven.UI/Components/Input/Input.cs` (`Multiline` default padding `10px 14px`) | **Fixed & pixel-verified** (`after/mesh-devices-after.png`, `after/mesh-workmode-after.png`, `after/mesh-workmode-bottom-after.png`, `after/glow-mesh-verified.png`) |
+| `INP-ML-001` | Universal `Haven.UI` Multiline `Input` | Medium | Every multiline `Input` in `Haven.UI` defaulted to `0px 14px` (zero vertical padding), so placeholder/JSON text kissed the top border. | `9to1 Workspace/shared/src/Haven.UI/Components/Input/Input.cs` (`Padding = "10px 14px"` when `Multiline` is enabled) | **Fixed & pixel-verified** |
+| `TAB-CASE-001` | Shared Browse Tab Titles | Low | Fallback tab titles rendered raw lowercase authority slugs (`spaces`, `mesh`) instead of Title Case (`Spaces`, `Mesh`). | `BrowseChrome.TabContext.cs` (`FormatAuthorityTitle`), `BrowseChrome.cs`, `BrowseChrome.AppContent.cs`, `BrowseChrome.ClosePreparation.cs` | **Fixed & pixel-verified** (`after/mesh-devices-after.png`, `after/spaces-chat-live.png`) |
+| `SET-STAT-001` | Settings Status Banner | Medium | Offline local model status message leaked globally onto non-Models tabs (`Permissions`, `Sandbox`, `Actions & Connectors`, `Skills`, `Privacy`). | `SettingsHavenPage.axaml.cs` (scoped to `ActiveSection == "models"`) | **Fixed & pixel-verified** (`after/settings-sandbox-no-banner-after.png`) |
+| `MOD-001` | Models / Discover Cards | Low | `Installation unverified` / status label sat flush beside model titles without visual badge separation. | `9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Home/Discover.cui` (subtle bordered `Panel2` pill badge) | **Fixed & pixel-verified** (`after/discover-badges-after.png`) |
+| `BLD-001` | Build Landing Search Row | Low | `Your projects` and `Search projects` sat cramped in a `Wrap` row directly above filter pills (`#0020AF` sidebar fill intentionally preserved — locked by `CuiAtlasSurfaceRoleTests`). | `9to1 Workspace/Dev/UI/DeveloperLanding.cui` (`1fr Auto` grid row with breathing room) | **Fixed & pixel-verified** (`after/build-search-row-after.png`) |
+| `GAM-001` | Games (`Manage Game`) | Low | Inner section heading repeated `"Projects"` directly under the `"Manage Game Projects"` header. | `GamesWorkspace.cui` (`Saved projects`) | **Fixed & pixel-verified** (`after/games-saved-projects-after.png`) |
+
+### ALORA `D-0018` (`ALORA-FS-002`) Keyboard Input Root-Cause Reproduction
+
+- Reproduced on isolated `:98`: calling `xdotool type` without real X11 window focus (`windowfocus --sync <win>`) produced **0 changed pixels**.
+- Calling `xdotool windowfocus --sync <win>` + clicking inside `Build`'s `Search projects` input + `xdotool type` produced **13,669 changed pixels** (`after/keyboard-focus-verified.png`): `"hello9to1"` appeared cleanly with the active focus ring and live-filtered the list (`"No projects match this search."`).
+- `xdotool key --window <win>` (`XSendEvent`) is ignored by Avalonia X11; **CUI text input itself works normally**. ALORA's `:99` `desktop_act` bridge should ensure real X11 window focus (`windowfocus --sync`) and send `XTest` events rather than `XSendEvent`.
+
+### Waves 6–8 Automated Verification
+
+- `Haven.Desktop` Release build (`-m:4 --no-restore`): **Succeeded** (`0` errors, `1` pre-existing WebRtcVadSharp warning).
+- `Haven.UI.Tests` (full suite): **207 passed, 0 failed, 0 skipped**.
+- `HavenOS.Apps.Browse.Tests` (`BrowseCleanupDedupTests|BrowseBannerAccuracyTests`): **10 passed, 0 failed, 0 skipped**.
+- Cross-theme pixel verification: verified `Professional` Dark AND `Glow` Deep Sapphire/Violet (`after/glow-appearance-verified.png`, `after/glow-mesh-verified.png`, `after/glow-spaces-verified.png`), plus `Spaces / Chat`, `Layout`, and `Accessibility` toggles/dropdowns.

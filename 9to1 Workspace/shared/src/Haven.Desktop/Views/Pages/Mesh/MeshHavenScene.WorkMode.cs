@@ -72,6 +72,7 @@ internal sealed partial class MeshHavenScene
         header.Add(Heading("Add a team member", TextLevel.H2));
         var refresh = Button("Mesh.Work.RefreshRuntimes", "Refresh models & agents", ButtonVariant.Secondary);
         Set(refresh, HavenProperties.Column, 1);
+        Set(refresh, HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
         refresh.Invoked += async (_, _) => await RunAndRenderAsync(token => _viewModel.RefreshRuntimeChoicesAsync(token));
         header.Add(refresh);
         card.Add(header);
@@ -108,7 +109,7 @@ internal sealed partial class MeshHavenScene
             _viewModel.SelectedRuntimeIndex = runtime.SelectedIndex; _viewModel.NewWorkerIsCoordinator = coordinatorToggle.IsChecked;
             await RunAndRenderAsync(token => _viewModel.CreateWorkerAsync(token));
         };
-        card.Add(add);
+        card.Add(ActionRow("Mesh.Work.Creator.Actions", add));
         return card;
     }
 
@@ -146,20 +147,20 @@ internal sealed partial class MeshHavenScene
         direct.Add(Heading("Direct · " + _viewModel.DirectWorkerName, TextLevel.H3));
         var directInput = InputField("Mesh.Work.Direct.Input", "Message the selected model or agent directly", multiline: true); directInput.Text = _viewModel.DirectMessage; direct.Add(directInput);
         var directSend = Button("Mesh.Work.Direct.Send", "Send directly", ButtonVariant.Secondary);
-        directSend.Invoked += async (_, _) => { _viewModel.DirectMessage = directInput.Text; await RunAndRenderAsync(token => _viewModel.SendDirectAsync(token)); }; direct.Add(directSend);
+        directSend.Invoked += async (_, _) => { _viewModel.DirectMessage = directInput.Text; await RunAndRenderAsync(token => _viewModel.SendDirectAsync(token)); }; direct.Add(ActionRow("Mesh.Work.Direct.Actions", directSend));
         shell.Add(direct);
 
         var team = new Container { Layout = HavenLayout.Vertical }; Set(team, HavenProperties.Gap, HavenLength.Px(7));
         team.Add(Heading("Team Room", TextLevel.H3)); team.Add(Muted("Everyone receives the message. Replies are kept in one shared transcript and become context for later Team Room turns."));
         var teamInput = InputField("Mesh.Work.Team.Input", "Ask everyone for ideas…", multiline: true); teamInput.Text = _viewModel.TeamMessage; team.Add(teamInput);
         var teamSend = Button("Mesh.Work.Team.Send", "Send to everyone", ButtonVariant.Primary);
-        teamSend.Invoked += async (_, _) => { _viewModel.TeamMessage = teamInput.Text; await RunAndRenderAsync(token => _viewModel.SendTeamMessageAsync(token)); }; team.Add(teamSend); shell.Add(team);
+        teamSend.Invoked += async (_, _) => { _viewModel.TeamMessage = teamInput.Text; await RunAndRenderAsync(token => _viewModel.SendTeamMessageAsync(token)); }; team.Add(ActionRow("Mesh.Work.Team.Actions", teamSend)); shell.Add(team);
 
         var coordinator = new Container { Layout = HavenLayout.Vertical }; Set(coordinator, HavenProperties.Gap, HavenLength.Px(7));
         coordinator.Add(Heading("Coordinator console", TextLevel.H3)); coordinator.Add(Muted("Natural commands can inspect named workers, message them, ask the whole team, request reviews, or turn a broad goal into a delegated plan."));
         var command = InputField("Mesh.Work.Coordinator.Input", "e.g. check up on Mike, or finish this using whoever is free", multiline: true); command.Text = _viewModel.CoordinatorCommand; coordinator.Add(command);
         var run = Button("Mesh.Work.Coordinator.Run", "Run with Work Mode", ButtonVariant.Primary);
-        run.Invoked += async (_, _) => { _viewModel.CoordinatorCommand = command.Text; await RunAndRenderAsync(token => _viewModel.RunCoordinatorCommandAsync(token)); }; coordinator.Add(run); shell.Add(coordinator);
+        run.Invoked += async (_, _) => { _viewModel.CoordinatorCommand = command.Text; await RunAndRenderAsync(token => _viewModel.RunCoordinatorCommandAsync(token)); }; coordinator.Add(ActionRow("Mesh.Work.Coordinator.Actions", run)); shell.Add(coordinator);
         return shell;
     }
 

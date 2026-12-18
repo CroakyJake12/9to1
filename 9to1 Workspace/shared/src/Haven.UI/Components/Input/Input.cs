@@ -62,7 +62,15 @@ public sealed class Input : HavenElement
         }
     }
 
-    public bool Multiline { get => GetValue(MultilineProperty); set => SetValue(MultilineProperty, value); }
+    public bool Multiline
+    {
+        get => GetValue(MultilineProperty);
+        set
+        {
+            SetValue(MultilineProperty, value);
+            if (value) SetValue(HavenProperties.Padding, HavenThickness.Parse("10px 14px"), HavenValueSource.Default);
+        }
+    }
     public bool SubmitOnEnter { get => GetValue(SubmitOnEnterProperty); set => SetValue(SubmitOnEnterProperty, value); }
     public bool IsSecret
     {

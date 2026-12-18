@@ -198,21 +198,25 @@ public sealed partial class SettingsHavenPage : UserControl, IDisposable
         if (_disposed) return;
         try
         {
-            _route.SetStatus("Loading installed models…");
+            if (string.Equals(_route.ActiveSection, "models", StringComparison.OrdinalIgnoreCase))
+                _route.SetStatus("Loading installed models…");
             _models = await _ollama.GetModelsAsync(_lifetime.Token);
             _route.SetModels(_models.Select(model => model.Name).ToArray(), _preferences.DefaultModel);
-            _route.SetStatus(_models.Count == 0 ? "No local models are installed." : $"{_models.Count} local model{(_models.Count == 1 ? string.Empty : "s")} available.");
+            if (string.Equals(_route.ActiveSection, "models", StringComparison.OrdinalIgnoreCase))
+                _route.SetStatus(_models.Count == 0 ? "No local models are installed." : $"{_models.Count} local model{(_models.Count == 1 ? string.Empty : "s")} available.");
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
         {
         }
         catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or System.Net.Sockets.SocketException)
         {
-            _route.SetStatus("Local model service isn’t running. Start it to manage installed local models.");
+            if (string.Equals(_route.ActiveSection, "models", StringComparison.OrdinalIgnoreCase))
+                _route.SetStatus("Local model service isn’t running. Start it to manage installed local models.");
         }
         catch (Exception ex)
         {
-            _route.SetStatus($"Could not load local models: {ex.Message}");
+            if (string.Equals(_route.ActiveSection, "models", StringComparison.OrdinalIgnoreCase))
+                _route.SetStatus($"Could not load local models: {ex.Message}");
         }
     }
 

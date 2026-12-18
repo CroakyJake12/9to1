@@ -198,9 +198,9 @@
           <Text id="dev-setup-draft-status" Text="{Binding SetupStatus}" TextWrapping="Wrap" FontSize="11" Role="status" />
         </Container>
         <Container id="dev-landing-saved-section" Type="Vertical Stack" CellGap="15" IsVisible="{Binding StartShowsProjects}">
-          <Container Type="Wrap" CellGap="16">
+          <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="16" Margin="0 4 0 2">
             <Text Text="Your projects" FontSize="18" FontRole="SectionTitle" VerticalAlignment="Center" />
-            <Input id="dev-project-query" Type="Text" Value="{Binding ProjectQuery}" placeholdertext="Search projects" accessible-name="Filter saved project and task references" Width="290" MinWidth="0" MinHeight="36" CornerRadius="14" Padding="10 4" />
+            <Input id="dev-project-query" Column="1" Type="Text" Value="{Binding ProjectQuery}" placeholdertext="Search projects" accessible-name="Filter saved project and task references" Width="290" MinWidth="0" MinHeight="38" CornerRadius="10" Padding="12 6" VerticalAlignment="Center" />
           </Container>
           <Container id="dev-project-views" Type="Wrap" CellGap="6">
             <Button id="dev-projects-recent" Content="Recent" Action="dev.setup.recent" Selected="{Binding ProjectViewRecent}" IsEnabled="{Binding StartCanNavigate}" MinHeight="38" Padding="15 8" CornerRadius="14" FontSize="14" FontWeight="750" />

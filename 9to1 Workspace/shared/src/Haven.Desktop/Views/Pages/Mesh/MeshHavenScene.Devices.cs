@@ -17,7 +17,7 @@ internal sealed partial class MeshHavenScene
 
         var generate = Button("Mesh.Pairing.Generate", "Create pairing offer", ButtonVariant.Primary);
         generate.Invoked += async (_, _) => await RunAndRenderAsync(token => _viewModel.CreatePairingOfferAsync(token));
-        pairing.Add(generate);
+        pairing.Add(ActionRow("Mesh.Pairing.GenerateActions", generate));
         if (!string.IsNullOrWhiteSpace(_viewModel.PairingOffer))
         {
             var offer = InputField("Mesh.Pairing.LocalOffer", "Pairing offer", multiline: true);
@@ -36,7 +36,7 @@ internal sealed partial class MeshHavenScene
             _viewModel.IncomingPairingOffer = incoming.Text;
             await RunAndRenderAsync(token => _viewModel.AcceptPairingOfferAsync(token));
         };
-        pairing.Add(accept);
+        pairing.Add(ActionRow("Mesh.Pairing.AcceptActions", accept));
         parent.Add(pairing);
 
         var trustHeader = Row();

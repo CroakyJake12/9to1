@@ -208,7 +208,7 @@ public sealed partial class BrowseChrome
         tab.ExpiredRestoredStacksFile = false;
         tab.AppOwner = owner; tab.Address = owner?.Session.Address ?? address;
         tab.NativePage = Haven.Browser.BrowserNativePage.None;
-        tab.Title = owner?.Session.Title ?? (IsHomeAddress(address) ? "Home" : address == NewTabAddress ? "New tab" : address.Authority);
+        tab.Title = owner?.Session.Title ?? (IsHomeAddress(address) ? "Home" : address == NewTabAddress ? "New tab" : FormatAuthorityTitle(address.Authority));
         tab.IconKey = owner?.Session.IconKey ?? (IsHomeAddress(address) ? "home" : "apps");
         tab.EngineState = owner is null ? BrowseEngineState.Unsupported : BrowseEngineState.NativeApp;
         tab.CanGoBack = false; tab.CanGoForward = false; tab.IsLoading = false;

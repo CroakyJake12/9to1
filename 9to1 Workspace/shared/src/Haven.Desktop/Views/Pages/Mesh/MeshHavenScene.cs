@@ -33,6 +33,7 @@ internal sealed partial class MeshHavenScene : IDisposable
         header.Add(titleStack);
         RefreshButton = Button("Mesh.Refresh", "Refresh", ButtonVariant.Secondary);
         Set(RefreshButton, HavenProperties.Column, 1);
+        Set(RefreshButton, HavenProperties.VerticalAlignment, HavenVerticalAlignment.Center);
         RefreshButton.Invoked += async (_, _) => await RunAndRenderAsync(token => _viewModel.RefreshAsync(token));
         header.Add(RefreshButton);
         Root.Add(header);
@@ -145,7 +146,18 @@ internal sealed partial class MeshHavenScene : IDisposable
     {
         var button = new HavenButton { Name = name, Content = content, Variant = variant };
         button.Accessibility.AccessibleName = content;
+        Set(button, HavenProperties.MinHeight, HavenLength.Px(38));
+        Set(button, HavenProperties.Padding, HavenThickness.Parse("0px 18px"));
+        Set(button, HavenProperties.Radius, HavenCornerRadius.Uniform(HavenLength.Px(10)));
         return button;
+    }
+
+    internal static Container ActionRow(string name, params HavenButton[] buttons)
+    {
+        var row = new Container { Name = name, Layout = HavenLayout.Horizontal };
+        Set(row, HavenProperties.Gap, HavenLength.Px(10));
+        foreach (var button in buttons) row.Add(button);
+        return row;
     }
     internal static void Set<T>(HavenElement element, HavenProperty<T> property, T value) => element.SetValue(property, value);
 

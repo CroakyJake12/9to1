@@ -18,6 +18,12 @@ public sealed partial class BrowseChrome
             return Publish();
         }, token);
 
+    private static string FormatAuthorityTitle(string? authority)
+    {
+        if (string.IsNullOrWhiteSpace(authority)) return "App";
+        return char.ToUpperInvariant(authority[0]) + authority[1..];
+    }
+
     private static string? NormalizeTabTitleOverride(string? name)
     {
         if (string.IsNullOrWhiteSpace(name)) return null;

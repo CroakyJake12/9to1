@@ -251,8 +251,20 @@ internal sealed partial class BrowseEngineViewport : ContentControl
     private BrowseNativeWorkspace.TabRow? _tabDropTarget;
     private BrowseNativeWorkspace.TabDropZone _tabDropZone;
     private Popup? _tabDragPreview;
-    private readonly TextBlock _unavailable = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(24),
-        HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
+    private readonly TextBlock _unavailableHeading = new()
+    {
+        Text = "Couldn’t open this tab",
+        FontSize = 18,
+        FontWeight = Avalonia.Media.FontWeight.Bold,
+        TextWrapping = TextWrapping.Wrap
+    };
+    private readonly TextBlock _unavailable = new()
+    {
+        TextWrapping = TextWrapping.Wrap,
+        FontSize = 13,
+        LineHeight = 20
+    };
+    private readonly Border _unavailableCard;
     public BrowseEngineViewport(BrowseNativeWorkspace workspace)
     {
         _workspace = workspace; _root.Children.Add(_surfaces); _root.Children.Add(_dragAnchorLayer);
@@ -260,7 +272,36 @@ internal sealed partial class BrowseEngineViewport : ContentControl
         _dragAnchorLayer.Children.Add(_tabDragAnchor); Content = _root;
         _surfaces.ColumnDefinitions = new ColumnDefinitions("*,1,*");
         _surfaces.RowDefinitions = new RowDefinitions("*,1,*");
-        _surfaces.Children.Add(_unavailable); _surfaces.Children.Add(_splitDivider);
+        _unavailableCard = new Border
+        {
+            MaxWidth = 560,
+            Margin = new Thickness(24),
+            Padding = new Thickness(24),
+            CornerRadius = new CornerRadius(14),
+            BorderThickness = new Thickness(1),
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+            Child = new StackPanel
+            {
+                Spacing = 10,
+                Children =
+                {
+                    _unavailableHeading,
+                    new ScrollViewer
+                    {
+                        MaxHeight = 240,
+                        HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+                        VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+                        Content = _unavailable
+                    }
+                }
+            }
+        };
+        _unavailableCard.Bind(Border.BackgroundProperty, _unavailableCard.GetResourceObservable("CuiPanelBrush"));
+        _unavailableCard.Bind(Border.BorderBrushProperty, _unavailableCard.GetResourceObservable("CuiLineBrush"));
+        _unavailableHeading.Bind(TextBlock.ForegroundProperty, _unavailableHeading.GetResourceObservable("CuiTextBrush"));
+        _unavailable.Bind(TextBlock.ForegroundProperty, _unavailable.GetResourceObservable("CuiTextSoftBrush"));
+        _surfaces.Children.Add(_unavailableCard); _surfaces.Children.Add(_splitDivider);
         AttachedToVisualTree += OnAttached; DetachedFromVisualTree += OnDetached;
     }
     private void OnAttached(object? sender, VisualTreeAttachmentEventArgs args)
@@ -849,10 +890,15 @@ internal sealed partial class BrowseEngineViewport : ContentControl
         // Inactive views remain mounted: selecting a tab does not destroy its
         // native adapter, authentication state or navigation history.
         var selected = state.SelectedTab;
-        _unavailable.IsVisible = !selectedHasView && selected.NativePage == Haven.Browser.BrowserNativePage.None;
+        _unavailableCard.IsVisible = !selectedHasView && selected.NativePage == Haven.Browser.BrowserNativePage.None;
+        _unavailableHeading.Text = selected.EngineState == BrowseEngineState.Crashed
+            ? "This tab stopped responding"
+            : !selected.Address.IsWeb
+                ? (string.IsNullOrWhiteSpace(selected.Title) ? "Couldn’t open app" : $"Couldn’t open {selected.Title}")
+                : "Browser renderer unavailable";
         _unavailable.Text = !selected.Address.IsWeb || selected.EngineState == BrowseEngineState.Crashed ? selected.Status :
             "The native " + (selected.Engine == BrowseEngineKind.Gecko ? "Firefox" : "Chromium") + " renderer is not connected. Tab identity, bookmarks and browser settings are retained.";
-        PlaceInPane(_unavailable, state.PaneTabIds, selected.Id, state.SplitOrientation);
+        PlaceInPane(_unavailableCard, state.PaneTabIds, selected.Id, state.SplitOrientation);
     }
 
     private static void PlaceInPane(Control view, IReadOnlyList<Guid> paneTabIds, Guid tabId,

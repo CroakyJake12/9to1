@@ -204,8 +204,10 @@
               </Container>
               <Container Column="1" Type="Vertical Stack" CellGap="8" MinWidth="0">
                 <Container Type="Wrap" CellGap="9">
-                  <Text id="discover-model-name" Text="{Binding model.name}" FontSize="18" FontRole="SectionTitle" TextWrapping="Wrap" />
-                  <Text Text="{Binding model.availability}" FontSize="11" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+                  <Text id="discover-model-name" Text="{Binding model.name}" FontSize="18" FontRole="SectionTitle" TextWrapping="Wrap" VerticalAlignment="Center" />
+                  <Container Type="Overlay" Padding="8 3" CornerRadius="6" Background="{Resource CuiPanel2Brush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" VerticalAlignment="Center">
+                    <Text Text="{Binding model.availability}" FontSize="11" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+                  </Container>
                 </Container>
                 <Text Text="{Binding model.capabilities}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                 <Text id="discover-model-route" Text="{Binding model.routeSummary}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
