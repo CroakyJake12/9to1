@@ -29,6 +29,7 @@ from alora_worker import (
     event,
     git,
     init_db,
+    meta_value,
     now,
 )
 
@@ -248,9 +249,17 @@ def command_status(args: argparse.Namespace) -> int:
         model_detail = f"HTTP {status}, loaded={model_loaded}, models={ids}"
     except Exception as exc:
         model_detail = f"{type(exc).__name__}: {exc}"
+    heartbeat_raw = meta_value(conn, "heartbeat_at")
+    try:
+        heartbeat_age = round(now() - float(heartbeat_raw), 1) if heartbeat_raw else None
+    except (TypeError, ValueError):
+        heartbeat_age = None
     result = {
         "worker_state_dir": str(STATE_DIR),
         "db": str(DB_PATH),
+        "worker_instance_id": meta_value(conn, "instance_id"),
+        "worker_pid": meta_value(conn, "worker_pid"),
+        "heartbeat_age_s": heartbeat_age,
         "worktree": str(WORKTREE),
         "model": MODEL,
         "model_detail": model_detail,
@@ -276,6 +285,7 @@ def command_status(args: argparse.Namespace) -> int:
         print(json.dumps(result, indent=2))
     else:
         print(f"ALORA worker state: {DB_PATH}")
+        print(f"Instance: {result['worker_instance_id']}  pid={result['worker_pid']}  heartbeat_age={result['heartbeat_age_s']}s")
         print(f"Model: {MODEL} ({model_detail})")
         print(f"Worktree: {WORKTREE}")
         print(f"Task counts: {counts or '{}'}")

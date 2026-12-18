@@ -10,6 +10,7 @@ ALORA is a separate persistent worker, not a DeepSeek subagent. It owns UI/UX ac
 | Model | `qwen3.8-flash-next-alora-multimodal-rtx-20261128` |
 | Active adapter | `alora-multimodal-0dca10a9cb13` |
 | Service | `alora-worker.service` (systemd user unit) |
+| Persistent instance/session | durable `meta.instance_id` reported by `aloractl.py status`; survives worker restarts |
 | Durable state | `~/.local/state/9to1/alora/worker.sqlite3` |
 | Isolated worktree | `/tmp/opencode/alora-workspace` |
 | Task branch | `alora/task-<task-id>` based on `v10.1-shared-foundations` |

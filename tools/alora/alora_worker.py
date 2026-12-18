@@ -424,6 +424,10 @@ def init_db(conn: sqlite3.Connection) -> None:
             actor TEXT NOT NULL DEFAULT 'lead',
             delivered INTEGER NOT NULL DEFAULT 0
         );
+        CREATE TABLE IF NOT EXISTS meta (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        );
         CREATE INDEX IF NOT EXISTS idx_messages_task ON messages(task_id, active, seq);
         CREATE INDEX IF NOT EXISTS idx_events_task ON events(task_id, at);
         CREATE INDEX IF NOT EXISTS idx_checkpoints_task ON checkpoints(task_id, at);
@@ -436,6 +440,35 @@ def event(conn: sqlite3.Connection, task_id: str | None, kind: str, message: str
     conn.execute(
         "INSERT INTO events(task_id, at, type, message, data_json) VALUES (?,?,?,?,?)",
         (task_id, now(), kind, message, json.dumps(data or {}, ensure_ascii=False)),
+    )
+    conn.commit()
+
+
+def meta_value(conn: sqlite3.Connection, key: str, default: str | None = None) -> str | None:
+    row = conn.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+    return row["value"] if row else default
+
+
+def set_meta(conn: sqlite3.Connection, key: str, value: str) -> None:
+    conn.execute(
+        "INSERT INTO meta(key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        (key, value),
+    )
+    conn.commit()
+
+
+def worker_instance_id(conn: sqlite3.Connection) -> str:
+    value = meta_value(conn, "instance_id")
+    if not value:
+        value = uuid.uuid4().hex
+        set_meta(conn, "instance_id", value)
+    return value
+
+
+def heartbeat(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        "INSERT INTO meta(key, value) VALUES ('heartbeat_at', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        (repr(now()),),
     )
     conn.commit()
 
@@ -1390,6 +1423,7 @@ def run_task(conn: sqlite3.Connection, task_id: str) -> None:
         if STOP:
             log("stop requested; task remains resumable")
             return
+        heartbeat(conn)
         task = conn.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
         if task["state"] != "running":
             return
@@ -1509,8 +1543,11 @@ def serve() -> int:
     os.chmod(STATE_DIR, 0o700)
     conn = db()
     init_db(conn)
-    log(f"ALORA worker {VERSION} started; model={MODEL}; state={DB_PATH}; worktree={WORKTREE}")
-    event(conn, None, "worker.start", f"ALORA worker {VERSION} started", {"model": MODEL, "worktree": str(WORKTREE)})
+    instance_id = worker_instance_id(conn)
+    set_meta(conn, "worker_pid", str(os.getpid()))
+    heartbeat(conn)
+    log(f"ALORA worker {VERSION} started; instance={instance_id}; model={MODEL}; state={DB_PATH}; worktree={WORKTREE}")
+    event(conn, None, "worker.start", f"ALORA worker {VERSION} started", {"instance_id": instance_id, "pid": os.getpid(), "model": MODEL, "worktree": str(WORKTREE)})
     try:
         ensure_model_loaded(conn, None, announce=True)
     except Exception as exc:
@@ -1518,11 +1555,13 @@ def serve() -> int:
         event(conn, None, "model.load.deferred", str(exc))
     while not STOP:
         try:
+            heartbeat(conn)
             task = next_task(conn)
             if not task:
                 time.sleep(POLL_SECONDS)
                 continue
             run_task(conn, task["id"])
+            heartbeat(conn)
         except Exception as exc:
             detail = f"{type(exc).__name__}: {exc}"
             log(f"worker loop error: {detail}")
