@@ -44,6 +44,7 @@ public sealed class VerificationRunner
         await Add(checks, "info.offline-partial-failure", OfflinePartialAsync).ConfigureAwait(false);
         await Add(checks, "platform.windows-workspaces-jobs", PlatformWindowsJobsAsync).ConfigureAwait(false);
         await Add(checks, "platform.leases-updates-devices-distributed", PlatformLeasesUpdatesDevicesAsync).ConfigureAwait(false);
+        await Add(checks, "platform.subcomputer-admission-suspend-recovery", SubComputerAdmissionAsync).ConfigureAwait(false);
         await Add(checks, "interface.themes-and-commands", ThemesAndCommandsAsync).ConfigureAwait(false);
         await Add(checks, "interface.notifications-a11y-editor-ui", NotificationsAccessibilityEditorUiAsync).ConfigureAwait(false);
         await Add(checks, "intel.thread-goal-checkpoint", ThreadGoalCheckpointAsync).ConfigureAwait(false);
@@ -582,6 +583,71 @@ public sealed class VerificationRunner
         var later = await rt.Distributed.ReconcileAsync(execution.ExecutionId, false, rt.OwnerContext).ConfigureAwait(false);
         Expect(later.State == "confirmed", "confirmed outcome was overwritten by a later reconcile");
         return "leases bounded with owner accounting; update staged/applied/rolled back with signature gate; discovery did not bind; revoked device refused; unknown distributed outcome reconciled once";
+    }
+
+    private async Task<string> SubComputerAdmissionAsync()
+    {
+        var rt = _runtime;
+        await rt.Compute.SetCapacityAsync(100, rt.OwnerContext).ConfigureAwait(false);
+        await rt.Compute.SetForegroundDemandAsync(false, rt.OwnerContext).ConfigureAwait(false);
+        var profile = await rt.SubComputers.RegisterAsync(new SubComputerProfileRequest(
+            "verify-subcomputer",
+            rt.Owner.PrincipalId,
+            rt.OwnerScope,
+            "verification",
+            ["cpu", "gpu", "memory"],
+            40,
+            "isolated",
+            2,
+            60,
+            300,
+            ["verify.cpu", "verify.memory"]), rt.OwnerContext).ConfigureAwait(false);
+        Expect(profile.State == "active" && profile.MaxUnits == 40, "Sub-Computer profile was not registered with bounds");
+
+        var request = new SubComputerStartRequest("verify-subcomputer", "verify delegated workload", "cpu", 20, 5, true, ["verify.cpu"], "verify-subcomputer-request-1");
+        var admitted = await rt.SubComputers.AdmitAsync(request, rt.OwnerContext).ConfigureAwait(false);
+        Expect(admitted.Admitted && admitted.State == "running" && admitted.SessionId is not null, "Sub-Computer did not admit eligible work through shared Compute");
+        var session = await rt.SubComputers.GetSessionAsync(admitted.SessionId!, rt.OwnerContext).ConfigureAwait(false);
+        var initialLease = session.ComputeLeaseId;
+        Expect(initialLease is not null && session.ExpiresAt > session.StartedAt, "Sub-Computer session has no bounded shared Compute lease");
+        var replay = await rt.SubComputers.AdmitAsync(request, rt.OwnerContext).ConfigureAwait(false);
+        Expect(replay.Admitted && replay.SessionId == admitted.SessionId && replay.Reason.Contains("idempotent replay", StringComparison.Ordinal), "Sub-Computer admission was not idempotent");
+        var duplicateCapacity = await rt.Compute.LeaseStatusAsync(initialLease!, rt.OwnerContext).ConfigureAwait(false);
+        Expect(duplicateCapacity.State == "active" && duplicateCapacity.Units == 20, "idempotent replay consumed shared capacity twice");
+
+        await rt.Compute.SetForegroundDemandAsync(true, rt.OwnerContext).ConfigureAwait(false);
+        var fenced = await rt.SubComputers.AdmitAsync(request with { RequestId = "verify-subcomputer-request-fenced" }, rt.OwnerContext).ConfigureAwait(false);
+        Expect(!fenced.Admitted && fenced.State == "fenced_for_foreground" && fenced.ErrorCode == "intel.foreground_fence", "foreground demand did not fence a background Sub-Computer workload");
+        await rt.Compute.SetForegroundDemandAsync(false, rt.OwnerContext).ConfigureAwait(false);
+
+        var suspended = await rt.SubComputers.SuspendAsync(session.SessionId, "verification suspend", rt.OwnerContext).ConfigureAwait(false);
+        Expect(suspended.State == "suspended" && suspended.ComputeLeaseId is null && suspended.PendingEffects is { Count: > 0 }, "suspend did not release the lease while preserving pending effects");
+        var releasedLease = await rt.Compute.LeaseStatusAsync(initialLease!, rt.OwnerContext).ConfigureAwait(false);
+        Expect(releasedLease.State == "released", "suspended Sub-Computer retained an active shared Compute lease");
+        var resumed = await rt.SubComputers.ResumeAsync(session.SessionId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(resumed.State == "running" && resumed.ComputeLeaseId is not null && resumed.ComputeLeaseId != initialLease, "resume did not re-admit shared capacity without replaying effects");
+        Expect(resumed.PendingEffects is { Count: > 0 } && resumed.Reason == "resumed_without_replaying_effects", "resume changed or replayed pending effects");
+        var beforeHeartbeat = resumed.ExpiresAt;
+        var heartbeat = await rt.SubComputers.HeartbeatAsync(session.SessionId, 30, rt.OwnerContext).ConfigureAwait(false);
+        Expect(heartbeat.ExpiresAt >= beforeHeartbeat && heartbeat.ExpiresAt <= session.StartedAt.AddSeconds(profile.MaxLifetimeSeconds), "heartbeat exceeded the bounded maximum lifetime");
+
+        var disabled = await rt.SubComputers.SetProfileStateAsync(profile.ComputerId, "disabled", "verification disable", rt.OwnerContext).ConfigureAwait(false);
+        Expect(disabled.State == "disabled", "Sub-Computer profile was not disabled");
+        var whileDisabled = await rt.SubComputers.GetSessionAsync(session.SessionId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(whileDisabled.State == "suspended" && whileDisabled.ComputeLeaseId is null, "disabling did not suspend running work while keeping it inspectable");
+        var disabledAdmission = await rt.SubComputers.AdmitAsync(request with { RequestId = "verify-subcomputer-request-disabled" }, rt.OwnerContext).ConfigureAwait(false);
+        Expect(!disabledAdmission.Admitted && disabledAdmission.ErrorCode == "platform.subcomputer_disabled", "disabled profile accepted new work");
+        await rt.SubComputers.SetProfileStateAsync(profile.ComputerId, "active", "verification re-enable", rt.OwnerContext).ConfigureAwait(false);
+        var resumedAfterEnable = await rt.SubComputers.ResumeAsync(session.SessionId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(resumedAfterEnable.State == "running" && resumedAfterEnable.ComputeLeaseId is not null, "re-enabled profile did not resume suspended work");
+        await rt.SubComputers.SetProfileStateAsync(profile.ComputerId, "revoked", "verification revoke", rt.OwnerContext).ConfigureAwait(false);
+        var revokedSession = await rt.SubComputers.GetSessionAsync(session.SessionId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(revokedSession.State == "released" && revokedSession.ComputeLeaseId is null, "revoking the profile did not release its session");
+        await ExpectV10Async(() => rt.SubComputers.ResumeAsync(session.SessionId, rt.OwnerContext), "platform.subcomputer_session_not_suspended", "resume a revoked session").ConfigureAwait(false);
+        var recovery = await rt.SubComputers.RecoverAsync(rt.OwnerContext).ConfigureAwait(false);
+        var inspectable = await rt.SubComputers.ListSessionsAsync(profile.ComputerId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(recovery.InspectableSessions >= 1 && inspectable.Any(item => item.SessionId == session.SessionId), "recovery lost the inspectable Sub-Computer session record");
+        return "Sub-Computer admitted through shared Compute with idempotent request; foreground fence held; suspend released capacity and preserved effects; resume re-admitted without replay; heartbeat capped; disable suspended, revoke released, recovery preserved inspectable records";
     }
 
     private async Task<string> ThemesAndCommandsAsync()

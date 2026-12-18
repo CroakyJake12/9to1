@@ -177,6 +177,95 @@ public interface IDurableJobService
     Task<DurableJobStatus> RecoverAsync(string jobId, string strategy, RequestContext ctx, CancellationToken ct = default);
 }
 
+public sealed record SubComputerProfileRequest(
+    string ComputerId,
+    string OwnerPrincipalId,
+    Scope Scope,
+    string WorkloadClass,
+    IReadOnlyList<string> AllowedKinds,
+    long MaxUnits,
+    string Isolation,
+    int MaxConcurrentSessions,
+    int SessionTtlSeconds,
+    int MaxLifetimeSeconds,
+    IReadOnlyList<string> AllowedCapabilities);
+
+public sealed record SubComputerProfile(
+    string ComputerId,
+    string OwnerPrincipalId,
+    Scope Scope,
+    string WorkloadClass,
+    IReadOnlyList<string> AllowedKinds,
+    long MaxUnits,
+    string Isolation,
+    int MaxConcurrentSessions,
+    int SessionTtlSeconds,
+    int MaxLifetimeSeconds,
+    IReadOnlyList<string> AllowedCapabilities,
+    string State,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt);
+
+public sealed record SubComputerStartRequest(
+    string ComputerId,
+    string Objective,
+    string Kind,
+    long Units,
+    int Priority,
+    bool Background,
+    IReadOnlyList<string> Capabilities,
+    string RequestId);
+
+public sealed record SubComputerSession(
+    string SessionId,
+    string ComputerId,
+    string OwnerPrincipalId,
+    string Objective,
+    string Kind,
+    long Units,
+    int Priority,
+    bool Background,
+    string Isolation,
+    string State,
+    string? ComputeLeaseId,
+    DateTimeOffset StartedAt,
+    DateTimeOffset ExpiresAt,
+    DateTimeOffset? SuspendedAt = null,
+    DateTimeOffset? ReleasedAt = null,
+    string? Reason = null,
+    IReadOnlyList<string>? ConfirmedEffects = null,
+    IReadOnlyList<string>? PendingEffects = null);
+
+public sealed record SubComputerAdmission(
+    bool Admitted,
+    string State,
+    string? SessionId,
+    int QueuePosition,
+    string Reason,
+    string? ErrorCode = null);
+
+public sealed record SubComputerRecoveryReceipt(
+    string ReceiptId,
+    int ReleasedSessions,
+    int SuspendedSessions,
+    int InspectableSessions,
+    DateTimeOffset At,
+    IReadOnlyList<string> SessionIds);
+
+public interface ISubComputerService
+{
+    Task<SubComputerProfile> RegisterAsync(SubComputerProfileRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<SubComputerProfile> SetProfileStateAsync(string computerId, string state, string reason, RequestContext ctx, CancellationToken ct = default);
+    Task<SubComputerAdmission> AdmitAsync(SubComputerStartRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<SubComputerSession> HeartbeatAsync(string sessionId, int extendSeconds, RequestContext ctx, CancellationToken ct = default);
+    Task<SubComputerSession> SuspendAsync(string sessionId, string reason, RequestContext ctx, CancellationToken ct = default);
+    Task<SubComputerSession> ResumeAsync(string sessionId, RequestContext ctx, CancellationToken ct = default);
+    Task<SubComputerSession> ReleaseAsync(string sessionId, string reason, RequestContext ctx, CancellationToken ct = default);
+    Task<SubComputerSession> GetSessionAsync(string sessionId, RequestContext ctx, CancellationToken ct = default);
+    Task<IReadOnlyList<SubComputerSession>> ListSessionsAsync(string? computerId, RequestContext ctx, CancellationToken ct = default);
+    Task<SubComputerRecoveryReceipt> RecoverAsync(RequestContext ctx, CancellationToken ct = default);
+}
+
 public sealed record DeviceObservation(string DeviceId, string Kind, IReadOnlyList<string> Capabilities, string DriverBinding, string Health, string DiscoverySource, string IdentityBinding);
 public sealed record DeviceDescriptor(
     string DeviceId,

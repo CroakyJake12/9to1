@@ -85,6 +85,7 @@ public sealed class V10Runtime
         Memory = new MemoryService(dataDirectory, Permissions, Audit);
         Tools = new ToolRegistry(dataDirectory, Permissions, Operations);
         Compute = new ComputeService(dataDirectory);
+        SubComputers = new SubComputerService(dataDirectory, Compute, Audit);
         Fluid = new FluidProfileService(dataDirectory);
         Router = new InferenceRoutePlanner(dataDirectory, Fluid);
         Residency = new ModelResidencyService(dataDirectory);
@@ -144,6 +145,7 @@ public sealed class V10Runtime
     public IMemoryService Memory { get; }
     public IToolRegistry Tools { get; }
     public IComputeService Compute { get; }
+    public ISubComputerService SubComputers { get; }
     public IFluidProfileService Fluid { get; }
     public IInferenceRoutePlanner Router { get; }
     public IModelResidencyService Residency { get; }

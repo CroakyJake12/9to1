@@ -42,6 +42,10 @@
       "V10-ADD-012",
       "V10-ADD-013"
     ],
+    "platform.subcomputer-admission-suspend-recovery": [
+      "V10-ADD-008",
+      "V10-ADD-047"
+    ],
     "interface.themes-and-commands": [
       "V10-ADD-014",
       "V10-ADD-016"
