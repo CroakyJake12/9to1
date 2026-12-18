@@ -1762,13 +1762,21 @@ public sealed partial class CuiControlLoader : IDisposable
 
     private Panel BuildConditionalBranch(CuiComponent component, bool condition, int layer)
     {
-        var branch = new Panel();
-        var children = condition ? component.Children : component.ElseChildren;
+        var children = (condition ? component.Children : component.ElseChildren)
+            .Where(child => !child.IsDefinition)
+            .ToArray();
+        // A bare Panel stacks multiple siblings at (0,0), causing overlapping controls
+        // whenever an <If> branch contains more than one element. Flow them vertically
+        // while keeping single-child branches in a plain Panel so stretch/overlay semantics
+        // stay identical.
+        Panel branch = children.Length > 1
+            ? new StackPanel { Orientation = Orientation.Vertical }
+            : new Panel();
         var previousLayer = _currentLayer;
         _currentLayer = layer;
         try
         {
-            foreach (var child in children.Where(child => !child.IsDefinition))
+            foreach (var child in children)
                 branch.Children.Add(LoadComponent(child));
         }
         finally

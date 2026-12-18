@@ -355,7 +355,7 @@
                       </Container>
                       <Container id="home-display-settings" IsVisible="{Binding HomeThemeGalleryVisible, fallback=true}" Type="Vertical Stack" Background="{Resource CuiSurfaceMaterial}" CornerRadius="24" Padding="{Binding HomeAppearanceSectionPadding, fallback=24}" CellGap="0">
                         <Text Text="Display" FontSize="21" FontRole="SectionTitle" Margin="0 0 0 20" />
-                        <Container Type="Grid" RowSizes="{Binding HomeDisplayRows, fallback=Auto}" ColumnSizes="{Binding HomeDisplayColumns, fallback=1fr 280}" CellGap="24" MinHeight="72" Padding="0 18" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
+                        <Container Type="Grid" RowSizes="{Binding HomeDisplayRows, fallback=Auto}" ColumnSizes="{Binding HomeDisplayColumns, fallback=1fr 340}" CellGap="24" MinHeight="72" Padding="0 18" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
                           <Container Type="Vertical Stack" CellGap="3" VerticalAlignment="Center">
                             <Text Text="Appearance" FontSize="15" FontWeight="800" TextWrapping="Wrap" />
                             <Text Text="Independent of your theme and accent choices." FontSize="13" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
@@ -366,7 +366,7 @@
                             </Repeat>
                           </Container>
                         </Container>
-                        <Container Type="Grid" RowSizes="{Binding HomeDisplayRows, fallback=Auto}" ColumnSizes="{Binding HomeDisplayColumns, fallback=1fr 280}" CellGap="24" MinHeight="72" Padding="0 18" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
+                        <Container Type="Grid" RowSizes="{Binding HomeDisplayRows, fallback=Auto}" ColumnSizes="{Binding HomeDisplayColumns, fallback=1fr 340}" CellGap="24" MinHeight="72" Padding="0 18" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
                           <Container Type="Vertical Stack" CellGap="3" VerticalAlignment="Center">
                             <Text Text="Brightness" FontSize="15" FontWeight="800" TextWrapping="Wrap" />
                             <Text Text="Adjust the light level of the interface." FontSize="13" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
@@ -376,7 +376,7 @@
                             <Text Column="1" Text="{Binding HomeBrightnessText}" FontWeight="700" MinWidth="40" TextAlignment="Right" VerticalAlignment="Center" />
                           </Container>
                         </Container>
-                        <Container Type="Grid" RowSizes="{Binding HomeDisplayRows, fallback=Auto}" ColumnSizes="{Binding HomeDisplayColumns, fallback=1fr 280}" CellGap="24" MinHeight="72" Padding="0 18" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
+                        <Container Type="Grid" RowSizes="{Binding HomeDisplayRows, fallback=Auto}" ColumnSizes="{Binding HomeDisplayColumns, fallback=1fr 340}" CellGap="24" MinHeight="72" Padding="0 18" BorderColor="{Resource CuiLineBrush}" BorderThickness="0 0 0 1">
                           <Container Type="Vertical Stack" CellGap="3" VerticalAlignment="Center">
                             <Text Text="Colour contrast" FontSize="15" FontWeight="800" TextWrapping="Wrap" />
                             <Text Text="Adjust separation between surfaces and controls." FontSize="13" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />

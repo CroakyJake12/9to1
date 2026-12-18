@@ -97,9 +97,9 @@
               <Button id="files-cancel-move" Type="Menu Item" content="Clear cut" action="9to1.Files.CancelMove" accessible-name="Clear the Files cut item" Interactive="{Binding CanCancelMove}" />
               </Container>
             </Button>
-            <Input id="files-displayed-sort" Type="Select" Width="154" AccessibleName="Sort names on this displayed page" ToolTip="Sort names on this displayed page" />
-            <Button id="files-view-list" CornerRadius="8" Chromeless="True" Content="List" Action="9to1.Files.View.List" Interactive="{Binding CanChangeView}" Selected="{Binding ListView}" AccessibleName="Show the same folder as a list" />
-            <Button id="files-view-grid" CornerRadius="8" Chromeless="True" Content="Grid" Action="9to1.Files.View.Grid" Interactive="{Binding CanChangeView}" Selected="{Binding GridView}" AccessibleName="Show the same folder as a grid" />
+            <Input id="files-displayed-sort" Type="Select" Width="154" CornerRadius="8" AccessibleName="Sort names on this displayed page" ToolTip="Sort names on this displayed page" />
+            <Button id="files-view-list" CornerRadius="8" Content="List" Action="9to1.Files.View.List" Interactive="{Binding CanChangeView}" Selected="{Binding ListView}" AccessibleName="Show the same folder as a list" />
+            <Button id="files-view-grid" CornerRadius="8" Content="Grid" Action="9to1.Files.View.Grid" Interactive="{Binding CanChangeView}" Selected="{Binding GridView}" AccessibleName="Show the same folder as a grid" />
             <Button id="files-toggle-details" CornerRadius="8" Chromeless="True" Content="{Binding DetailsToggleLabel}" Action="9to1.Files.Details.Toggle" Interactive="{Binding CanToggleDetails}" />
           </Container>
           <Container id="files-content-layout" Row="3" Type="Grid" ColumnSizes="{Binding BodyColumns}" RowSizes="{Binding BodyRows}">
@@ -192,10 +192,10 @@
               </Container>
             </Container>
             <Container id="files-details-pane" MaxHeight="{Binding DetailsMaxHeight}" Column="{Binding DetailsColumn}" Row="{Binding DetailsRow}" Width="{Binding DetailsWidth}" IsVisible="{Binding DetailsShown}" Type="Grid" RowSizes="Auto Auto Auto 1fr" CellGap="{Binding DetailsGap}" Padding="{Binding DetailsPadding}" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderThickness="1 0 0 0" AccessibleName="Selected item details">
-              <Container id="files-details-heading" Type="Grid" ColumnSizes="1fr Auto"><Text id="files-details-title" Text="Details" FontSize="14" FontWeight="SemiBold" /><Button id="files-details-close" Column="1" Action="9to1.Files.Details.Toggle" Interactive="{Binding CanToggleDetails}" AccessibleName="Hide selected item details" Chromeless="True" Width="28" Height="28" Padding="0" Background="{Resource CuiTransparentBrush}"><Image id="files-details-close-artwork" Source="files:close" Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center" /></Button></Container>
-              <Container id="files-selected-artwork" Row="1" Type="Grid" Height="175" IsVisible="{Binding SelectedArtworkVisible}" CornerRadius="10" Background="{Resource CuiPanel2Brush}" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Margin="0 5 0 10">
-                <Image id="files-selected-folder-artwork" Source="files:folder-outline" Width="72" Height="72" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding SelectedFolder}" />
-                <Text id="files-selected-file-badge" Text="{Binding SelectedBadge}" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding SelectedFile}" />
+              <Container id="files-details-heading" Type="Grid" ColumnSizes="1fr Auto"><Text id="files-details-title" Text="Details" FontSize="14" FontWeight="SemiBold" /><Button id="files-details-close" Column="1" Action="9to1.Files.Details.Toggle" Interactive="{Binding CanToggleDetails}" AccessibleName="Hide selected item details" Chromeless="True" Width="28" MinWidth="28" Height="28" MinHeight="28" Padding="0" VerticalAlignment="Top" Background="{Resource CuiTransparentBrush}"><Image id="files-details-close-artwork" Source="files:close" Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center" /></Button></Container>
+              <Container id="files-selected-artwork" Row="1" Type="Grid" Height="96" IsVisible="{Binding SelectedArtworkVisible}" CornerRadius="10" Background="{Resource CuiPanel2Brush}" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Margin="0 4 0 8">
+                <Image id="files-selected-folder-artwork" Source="files:folder-outline" Width="48" Height="48" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding SelectedFolder}" />
+                <Text id="files-selected-file-badge" Text="{Binding SelectedBadge}" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding SelectedFile}" />
               </Container>
               <Container id="files-selected-summary" Row="2" Type="Grid" ColumnSizes="{Binding SelectedSummaryColumns}" RowSizes="Auto Auto" CellGap="10">
                 <Container id="files-selected-description" Type="Vertical Stack" CellGap="4">
@@ -257,10 +257,10 @@
                   <Button id="files-more-access" content="More grants" action="9to1.Files.Share.More" Interactive="{Binding CanReadMoreGrants}" />
                   <Button id="files-close-access" content="Close access" action="9to1.Files.Share.Close" Interactive="{Binding CanCloseAccess}" />
                 </Container>
-                <Container id="files-v10-access" Type="Vertical Stack" IsVisible="{Binding CanonicalSharingVisible}" CellGap="6" Padding="12" CornerRadius="10" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiPanel2Brush}" AccessibleName="V10 direct permission grants">
+                <Container id="files-v10-access" Type="Vertical Stack" IsVisible="{Binding CanonicalSharingVisible}" CellGap="8" Padding="12" CornerRadius="10" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiPanel2Brush}" AccessibleName="V10 direct permission grants">
                   <Text text="{Binding CanonicalGrantSummary}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                  <Input id="files-v10-share-recipient" Type="Text" HorizontalAlignment="Stretch" MinWidth="0" placeholder-text="Recipient email or principal" accessible-name="Recipient for the V10 direct access grant" />
                   <Container Type="Wrap" CellGap="8">
-                    <Input id="files-v10-share-recipient" Type="Text" placeholder-text="Recipient email or principal" accessible-name="Recipient for the V10 direct access grant" />
                     <Button id="files-v10-grant-viewer" content="Grant viewer" Action="V10ShareGrantViewer" Interactive="{Binding CanGrantV10Share}" />
                     <Button id="files-v10-grant-editor" content="Grant editor" Action="V10ShareGrantEditor" Interactive="{Binding CanGrantV10Share}" />
                     <Button id="files-v10-revoke-latest" content="Revoke latest V10 grant" Action="V10ShareRevokeLatest" Interactive="{Binding CanRevokeV10Share}" />

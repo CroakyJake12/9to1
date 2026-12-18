@@ -91,7 +91,7 @@
   },
   {
     "key": "ai-plugins",
-    "label": "Plugins/MCPs",
+    "label": "Actions & Connectors",
     "route": "settings-plugins",
     "icon": "Plug",
     "group": "global",

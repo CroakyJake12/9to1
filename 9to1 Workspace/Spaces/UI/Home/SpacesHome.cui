@@ -372,8 +372,10 @@
                   </If>
                 </Container>
                 <If Condition="!{Binding spaces.isManaging}">
-                  <Button id="space-start-conversation" action="OpenSelected" content="Open this Space" accessible-name="Open the selected Space workspace" HorizontalAlignment="Left" Padding="14 10" CornerRadius="12" />
-                  <Button id="space-settings-open" action="ManageSelected" content="Space settings" accessible-name="Open Space settings for this Space" HorizontalAlignment="Left" Padding="10 7" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="8" />
+                  <Container id="space-primary-actions" Type="Wrap" CellGap="10">
+                    <Button id="space-start-conversation" action="OpenSelected" content="Open this Space" AccentRole="Primary" accessible-name="Open the selected Space workspace" HorizontalAlignment="Left" Padding="16 10" CornerRadius="12" />
+                    <Button id="space-settings-open" action="ManageSelected" content="Space settings" accessible-name="Open Space settings for this Space" HorizontalAlignment="Left" Padding="12 10" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="10" />
+                  </Container>
                 </If>
               </Container>
             </If>

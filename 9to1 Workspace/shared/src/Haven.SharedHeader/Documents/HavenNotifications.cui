@@ -22,7 +22,10 @@
           </Container>
         </Repeat>
         <If condition="{Binding Empty}">
-          <Text Text="No notifications." Foreground="{Resource CuiTextSoftBrush}" />
+          <Container Type="Vertical Stack" CellGap="6" Padding="24 32" HorizontalAlignment="Center">
+            <Text Text="You're all caught up" FontSize="15" FontWeight="SemiBold" TextAlignment="Center" />
+            <Text Text="New approvals, task updates and alerts will appear here." Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" TextAlignment="Center" />
+          </Container>
         </If>
       </Container>
     </Page>

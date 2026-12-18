@@ -123,10 +123,10 @@
                       <Text id="onboarding-atlas-text-11" Text="Start on this device" FontSize="18" FontRole="SectionTitle" TextAlignment="Center" TextWrapping="Wrap" />
                       <Text id="onboarding-atlas-text-12" Text="Your documents save locally. You can add an account and AI models whenever you’re ready." Margin="0 12 0 22" FontSize="14" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" TextAlignment="Center" TextWrapping="Wrap" />
                       <Text id="onboarding-files-quick-guide" Text="Files opens your local 9to1 workspace automatically." FontSize="12" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" Margin="0 0 0 14" TextWrapping="Wrap" TextAlignment="Center" />
-                      <Button id="onboarding-continue-local" Action="notnow" MinHeight="40" CornerRadius="14" Padding="16 9" HorizontalAlignment="Center" AccessibleName="Continue in local-only mode">
+                      <Button id="onboarding-continue-local" Action="notnow" AccentRole="Primary" MinHeight="42" CornerRadius="14" Padding="20 10" HorizontalAlignment="Center" AccessibleName="Continue in local-only mode">
                         <Container id="onboarding-atlas-container-13" Type="Horizontal Stack" CellGap="8" IsHitTestVisible="false" VerticalAlignment="Center">
                           <Image id="onboarding-atlas-image-14" Source="icon:arrow-right" Width="17" Height="17" VerticalAlignment="Center" />
-                          <Text id="onboarding-atlas-text-15" Text="Continue locally" FontSize="14" FontWeight="750" VerticalAlignment="Center" />
+                          <Text id="onboarding-atlas-text-15" Text="Continue locally" Foreground="{Resource CuiAccentPrimaryForegroundBrush}" FontSize="14" FontWeight="750" VerticalAlignment="Center" />
                         </Container>
                       </Button>
                       <Button id="onboarding-start" Action="start" MinHeight="40" CornerRadius="14" Padding="16 9" Margin="0 14 0 0" Background="{Resource CuiTransparentBrush}" BorderWidth="0" HorizontalAlignment="Center" AccessibleName="Sign in to sync">
@@ -137,7 +137,7 @@
                       </Button>
                     </Container>
                     <Text id="onboarding-atlas-text-19" Text="1 · Welcome    2 · Account (optional)    3 · Models (optional)" Margin="0 25 0 0" FontSize="12" FontWeight="600" Foreground="{Resource CuiTextSoftBrush}" TextAlignment="Center" TextWrapping="Wrap" />
-                    <Container id="onboarding-files-guidance" Type="Vertical Stack" Margin="0 18 0 0" Padding="16" CornerRadius="14" Background="{Resource CuiPanelBrush}" CellGap="6">
+                    <Container id="onboarding-files-guidance" Type="Vertical Stack" Margin="0 18 0 0" Padding="16" CornerRadius="14" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CellGap="6">
                       <Text id="onboarding-atlas-text-20" Text="Your local Files workspace" FontSize="14" FontWeight="750" TextWrapping="Wrap" />
                       <Text id="onboarding-atlas-text-21" Text="When you first open Files, 9to1 opens or creates your workspace in Documents. Existing files stay in place. Choose project destinations inside that workspace. Access to other locations is separate." FontSize="13" FontWeight="650" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                     </Container>

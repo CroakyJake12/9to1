@@ -367,9 +367,14 @@ public static class CuiThemeResourceApplier
         resources["CuiChoiceSize"] = 22d * settings.DisplayScale;
         resources["CuiThumbSize"] = 20d * settings.DisplayScale;
         resources["CuiScrollBarSize"] = 12d * settings.DisplayScale;
+        resources["CuiScrollThumbThickness"] = (settings.HighContrast ? 12d : 6d) * settings.DisplayScale;
         resources["CuiTransparentBrush"] = Brushes.Transparent;
-        resources["CuiScrollThumbBrush"] = new SolidColorBrush(palette.Muted);
-        resources["CuiScrollThumbHoverBrush"] = new SolidColorBrush(palette.TextSoft);
+        resources["CuiScrollThumbBrush"] = new SolidColorBrush(settings.HighContrast
+            ? palette.Muted
+            : WithAlpha(palette.Muted, dark ? (byte)0x66 : (byte)0x75));
+        resources["CuiScrollThumbHoverBrush"] = new SolidColorBrush(settings.HighContrast
+            ? palette.TextSoft
+            : WithAlpha(palette.TextSoft, (byte)0xB8));
         resources["CuiScrollThumbPressedBrush"] = new SolidColorBrush(palette.Text);
         resources["CuiScrollThumbRadius"] = new CornerRadius(6 * settings.DisplayScale);
         resources["CuiThumbRadius"] = new CornerRadius(10 * settings.DisplayScale);
@@ -522,7 +527,9 @@ public static class CuiThemeResourceApplier
     private static Color InputSurface(CuiPalette palette) =>
         palette.Theme switch
         {
-            CuiTheme.Professional => palette.TideColour,
+            // Keep interactive fields and dropdowns visually distinct from the
+            // Professional workspace background (palette.TideColour).
+            CuiTheme.Professional => palette.Panel2,
             CuiTheme.Glow => palette.Panel3,
             _ => palette.Button
         };
@@ -767,6 +774,8 @@ public static class CuiThemeResourceApplier
             ("HavenAccentTertiaryHoverBrush", "CuiAccentTertiaryHoverBrush"), ("HavenAccentPressedBrush", "CuiAccentPressedBrush"),
             ("HavenAccentInkBrush", "CuiAccentInkBrush"),
             ("HavenAccentSoftBrush", "CuiAccentSoftBrush"), ("HavenBlueSoftBrush", "CuiAccentSoftBrush"),
+            ("HavenInformationBrush", "CuiInformationBrush"), ("HavenLinkBrush", "CuiAccentBrush"),
+            ("HavenNubBrush", "CuiAccentSecondaryBrush"), ("HavenAccentBorderBrush", "CuiFocusBrush"),
             ("HavenControlRadius", "CuiControlRadius"), ("HavenCardRadius", "CuiCardRadius"),
             ("HavenPopupRadius", "CuiPopupRadius"), ("HavenMotionDurationScale", "CuiMotionDurationScale")
         })

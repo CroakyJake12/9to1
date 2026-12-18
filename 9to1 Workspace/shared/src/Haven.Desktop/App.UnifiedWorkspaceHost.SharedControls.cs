@@ -407,7 +407,7 @@ public sealed partial class App
         /// When the authored panel host is absent (or mounting/retirement failed), the incoming
         /// loader is retired, the panel is NOT shown, and the caller must publish a truthful refusal
         /// instead of reporting success.</summary>
-        private bool ShowSharedPanel(CuiControlLoader loader, Control root, HomeModelPickerCuiSurface? modelPicker = null)
+        private bool ShowSharedPanel(CuiControlLoader loader, Control root, HomeModelPickerCuiSurface? modelPicker = null, bool compactNotificationPopover = false)
         {
             Dispatcher.UIThread.VerifyAccess();
             if (_sharedPanelHost is null) { RetireLoader(loader); return false; }
@@ -445,6 +445,7 @@ public sealed partial class App
             _sharedPanelHost.AddChild(root);
             if (_shellBindings is { } shell)
             {
+                shell.SetNotificationPopover(compactNotificationPopover);
                 shell.SetModelPicker(modelPicker);
                 shell.HasOpenPanel = true;
             }
@@ -491,6 +492,7 @@ public sealed partial class App
                 if (_shellBindings is { } shell)
                 {
                     shell.HasOpenPanel = false;
+                    shell.SetNotificationPopover(false);
                     shell.SetModelPicker(null);
                 }
                 if (restoreModelFocus)
@@ -1081,6 +1083,7 @@ public sealed partial class App
             _sharedPanelHost.AddChild(page);
             if (_shellBindings is { } shell)
             {
+                shell.SetNotificationPopover(false);
                 shell.SetModelPicker(null);
                 shell.HasOpenPanel = true;
             }
@@ -1153,7 +1156,7 @@ public sealed partial class App
             bool mounted;
             try
             {
-                mounted = ShowSharedPanel(loader, loaded.Root);
+                mounted = ShowSharedPanel(loader, loaded.Root, compactNotificationPopover: true);
             }
             catch (Exception error)
             {
@@ -1466,11 +1469,18 @@ public sealed partial class App
             : ICuiBindingContext, ICuiActionDispatcher, INotifyPropertyChanged
         {
             private bool _hasOpenPanel;
+            private bool _isNotificationPopover;
             private Button? _modelOpener;
             private HavenSharedPanelPlacement _compactPlacement = HavenSharedPanelPlacement.Compact(default, null, 1);
             public HomeModelPickerCuiSurface? ModelPicker { get; private set; }
             private bool IsCompactModelPicker => ModelPicker is { IsSettingsOpen: false };
             public event PropertyChangedEventHandler? PropertyChanged;
+            public void SetNotificationPopover(bool enabled)
+            {
+                if (_isNotificationPopover == enabled) return;
+                _isNotificationPopover = enabled;
+                RefreshPanelPlacement();
+            }
             public bool HasOpenPanel
             {
                 get => _hasOpenPanel;
@@ -1481,15 +1491,15 @@ public sealed partial class App
                 value = path switch
                 {
                     "HasOpenPanel" => _hasOpenPanel,
-                    "PanelBackdrop" => IsCompactModelPicker ? "#00000000" : "#667F7F7F",
-                    "PanelHorizontalAlignment" => HorizontalAlignment.Stretch,
-                    "PanelVerticalAlignment" => IsCompactModelPicker ? _compactPlacement.VerticalAlignment : VerticalAlignment.Stretch,
-                    "PanelMargin" => IsCompactModelPicker ? _compactPlacement.Margin : new Thickness(16),
-                    "PanelMinWidth" => 0d,
+                    "PanelBackdrop" => IsCompactModelPicker || _isNotificationPopover ? "#00000000" : "#667F7F7F",
+                    "PanelHorizontalAlignment" => _isNotificationPopover ? HorizontalAlignment.Right : HorizontalAlignment.Stretch,
+                    "PanelVerticalAlignment" => IsCompactModelPicker ? _compactPlacement.VerticalAlignment : _isNotificationPopover ? VerticalAlignment.Top : VerticalAlignment.Stretch,
+                    "PanelMargin" => IsCompactModelPicker ? _compactPlacement.Margin : _isNotificationPopover ? new Thickness(16, 88, 16, 16) : new Thickness(16),
+                    "PanelMinWidth" => _isNotificationPopover ? 340d : 0d,
                     // The expanded model-settings surface is the Atlas host-model-settings
                     // page: 1120px of content plus the frame's 16px padding on each side.
-                    "PanelMaxWidth" => IsCompactModelPicker ? _compactPlacement.MaxWidth : 1152d,
-                    "PanelMaxHeight" => IsCompactModelPicker ? _compactPlacement.MaxHeight : 720d,
+                    "PanelMaxWidth" => IsCompactModelPicker ? _compactPlacement.MaxWidth : _isNotificationPopover ? 420d : 1152d,
+                    "PanelMaxHeight" => IsCompactModelPicker ? _compactPlacement.MaxHeight : _isNotificationPopover ? 560d : 720d,
                     _ => null
                 };
                 return value is not null;

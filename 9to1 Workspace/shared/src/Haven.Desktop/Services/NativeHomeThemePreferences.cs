@@ -476,7 +476,7 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
             model.Set("HomeThemeTitleSize", compact ? 15d : 17d);
             model.Set("HomeThemeCaptionSize", compact ? 12d : 13d);
             model.Set("HomeDisplayRows", compact ? "Auto Auto" : "Auto");
-            model.Set("HomeDisplayColumns", compact ? "1fr" : "1fr 280");
+            model.Set("HomeDisplayColumns", compact ? "1fr" : "1fr 340");
             model.Set("HomeDisplayControlRow", compact ? 1 : 0);
             model.Set("HomeDisplayControlColumn", compact ? 0 : 1);
             model.Set("HomeDisplayControlAlignment", compact ? "Stretch" : "Right");
