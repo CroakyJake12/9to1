@@ -183,6 +183,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         };
         _items.KeyDown += async (_, args) =>
         { if (args.Key == Key.Enter) { args.Handled = true; await InvokeFromNativeEventAsync("9to1.Files.Open"); } };
+        _v10ShareRecipient.TextChanged += (_, _) => { if (OriginalAlive()) Changed(); };
         _search.KeyDown += async (_, args) =>
         { if (args.Key == Key.Enter) { args.Handled = true; await InvokeFromNativeEventAsync("9to1.Files.Search"); } };
         _search.TextChanged += (_, _) => { if (OriginalAlive()) RunOriginalNativeMutation(Changed); };
