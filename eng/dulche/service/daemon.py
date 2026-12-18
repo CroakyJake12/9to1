@@ -8,6 +8,7 @@ import json
 import logging
 import os
 from pathlib import Path
+import re
 import signal
 import socket
 import socketserver
@@ -262,11 +263,32 @@ class Handler(BaseHTTPRequestHandler):
                     content = msg.get("content") if isinstance(msg, dict) else None
                     if isinstance(content, list):
                         for part in content:
-                            if not isinstance(part, dict) or part.get("type") != "text":
+                            if not isinstance(part, dict):
                                 raise Fault(
                                     400,
-                                    "This inference endpoint accepts text content and function tool calls",
+                                    "This inference endpoint accepts text content, inline image content and function tool calls",
                                 )
+                            kind = part.get("type")
+                            if kind == "text":
+                                if not isinstance(part.get("text"), str):
+                                    raise Fault(400, "Text content parts require string text")
+                                continue
+                            if kind == "image_url":
+                                image = part.get("image_url")
+                                url = image.get("url") if isinstance(image, dict) else None
+                                if not isinstance(url, str) or not re.match(
+                                    r"^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=\s]+$",
+                                    url,
+                                ):
+                                    raise Fault(
+                                        400,
+                                        "Image content requires an inline PNG, JPEG or WebP data URL",
+                                    )
+                                continue
+                            raise Fault(
+                                400,
+                                "This inference endpoint accepts text content, inline image content and function tool calls",
+                            )
                 return self._chat(ctx, body, cid)
             raise Fault(404, "Unsupported inference route")
         if group == "external":
