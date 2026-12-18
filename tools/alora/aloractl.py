@@ -493,6 +493,34 @@ def command_integrate(args: argparse.Namespace) -> int:
     return 0
 
 
+def command_tell(args: argparse.Namespace) -> int:
+    conn = db()
+    init_db(conn)
+    task = conn.execute("SELECT * FROM tasks WHERE id=?", (args.task_id,)).fetchone()
+    if not task:
+        print(f"error: unknown task {args.task_id}", file=sys.stderr)
+        conn.close()
+        return 2
+    message = args.message.strip()
+    if not message:
+        print("error: message is required", file=sys.stderr)
+        conn.close()
+        return 2
+    seq = conn.execute("SELECT COALESCE(MAX(seq), 0) + 1 FROM messages WHERE task_id=?", (args.task_id,)).fetchone()[0]
+    conn.execute(
+        "INSERT INTO messages(task_id, seq, role, content, active, created_at) VALUES (?,?, 'user', ?, 1, ?)",
+        (args.task_id, seq, "[Lead coordination update]\n" + message, now()),
+    )
+    conn.execute(
+        "INSERT INTO events(task_id, at, type, message, data_json) VALUES (?,?,?,?,?)",
+        (args.task_id, now(), "lead.tell", message, json.dumps({"seq": seq, "actor": args.actor})),
+    )
+    conn.commit()
+    print(f"message delivered to {args.task_id} at conversation seq {seq}")
+    conn.close()
+    return 0
+
+
 def command_health(args: argparse.Namespace) -> int:
     conn = db()
     init_db(conn)
@@ -562,6 +590,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--comment", required=True)
     p.add_argument("--actor", default="lead")
     p.set_defaults(func=command_feedback)
+
+    p = sub.add_parser("tell", help="Deliver a durable lead coordination message into a task conversation")
+    p.add_argument("task_id")
+    p.add_argument("--message", required=True)
+    p.add_argument("--actor", default="lead")
+    p.set_defaults(func=command_tell)
 
     p = sub.add_parser("resume", help="Resume a task handed to the lead")
     p.add_argument("task_id")

@@ -10,6 +10,8 @@ on the Dulche loopback gateway. It never falls back to another model.
 from __future__ import annotations
 
 import base64
+import contextlib
+import hashlib
 import json
 import os
 import re
@@ -71,7 +73,12 @@ HAVEN_PID_FILE = Path("/tmp/opencode/alora-haven.pid")
 HAVEN_LOG = Path("/tmp/opencode/alora-haven-app.log")
 EVIDENCE_ROOT = "docs/development/v10.1/evidence/alora"
 POLL_SECONDS = float(os.environ.get("ALORA_POLL_SECONDS", "4"))
-MAX_STEPS = int(os.environ.get("ALORA_MAX_STEPS", "80"))
+# Progress-aware supervision replaces arbitrary step cutoffs. A task is paused
+# only when there has been no semantic or visual progress for a sustained period.
+STALL_WARN_STEPS = int(os.environ.get("ALORA_STALL_WARN_STEPS", "12"))
+STALL_PAUSE_STEPS = int(os.environ.get("ALORA_STALL_PAUSE_STEPS", "30"))
+REPEAT_WARN_COUNT = int(os.environ.get("ALORA_REPEAT_WARN_COUNT", "3"))
+REPEAT_PAUSE_COUNT = int(os.environ.get("ALORA_REPEAT_PAUSE_COUNT", "6"))
 CONTEXT_TOKEN_LIMIT = int(os.environ.get("ALORA_CONTEXT_TOKEN_LIMIT", "300000"))
 MAX_TOKENS = int(os.environ.get("ALORA_MAX_TOKENS", "8192"))
 
@@ -235,6 +242,24 @@ TOOLS: list[dict[str, Any]] = [
                     "seconds": {"type": "number", "minimum": 0, "maximum": 60},
                 },
                 "required": ["action"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "desktop_crop",
+            "description": "Capture a fresh actual screenshot, crop a region and enlarge it for detailed visual inspection. The crop image and its coordinate mapping are supplied back to you immediately.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "x1": {"type": "integer", "minimum": 0, "maximum": 4096},
+                    "y1": {"type": "integer", "minimum": 0, "maximum": 4096},
+                    "x2": {"type": "integer", "minimum": 0, "maximum": 4096},
+                    "y2": {"type": "integer", "minimum": 0, "maximum": 4096},
+                    "scale": {"type": "integer", "minimum": 1, "maximum": 4},
+                },
+                "required": ["x1", "y1", "x2", "y2"],
             },
         },
     },
@@ -1098,13 +1123,142 @@ def save_visual(conn: sqlite3.Connection, task_id: str, step: int, label: str) -
     return str(destination.relative_to(WORKTREE))
 
 
+def visible_haven_windows() -> list[dict[str, Any]]:
+    """Return only mapped, substantial Haven windows on the private display."""
+    env = child_env()
+    found = run_command(
+        ["xdotool", "search", "--onlyvisible", "--class", "Haven"],
+        cwd=WORKTREE, timeout=10, env=env,
+    )
+    if found.returncode != 0:
+        return []
+    windows: list[dict[str, Any]] = []
+    for window_id in [line.strip() for line in found.stdout.splitlines() if line.strip()]:
+        geometry = run_command(
+            ["xdotool", "getwindowgeometry", "--shell", window_id],
+            cwd=WORKTREE, timeout=10, env=env,
+        )
+        if geometry.returncode != 0:
+            continue
+        values: dict[str, int] = {}
+        for line in geometry.stdout.splitlines():
+            if "=" in line:
+                key, raw = line.split("=", 1)
+                with contextlib.suppress(ValueError):
+                    values[key.strip()] = int(raw.strip())
+        width = values.get("WIDTH", 0)
+        height = values.get("HEIGHT", 0)
+        if width < 80 or height < 60:
+            continue
+        title_result = run_command(["xdotool", "getwindowname", window_id], cwd=WORKTREE, timeout=10, env=env)
+        title = title_result.stdout.strip() if title_result.returncode == 0 else ""
+        windows.append(
+            {
+                "id": window_id,
+                "title": title,
+                "x": values.get("X", 0),
+                "y": values.get("Y", 0),
+                "width": width,
+                "height": height,
+                "area": width * height,
+            }
+        )
+    windows.sort(key=lambda item: item["area"], reverse=True)
+    return windows
+
+
+def window_context_text() -> str:
+    windows = visible_haven_windows()
+    if not windows:
+        return "Visible Haven windows: none detected."
+    parts = [
+        f"{item['id']} {item['title']!r} at {item['x']},{item['y']} {item['width']}x{item['height']}"
+        for item in windows
+    ]
+    return "Visible Haven windows on :99: " + "; ".join(parts) + "."
+
+
+def file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def visual_signature(path: Path) -> str:
+    """Perceptual 8x8 average hash so tiny cursor/anti-alias noise is not progress."""
+    try:
+        from PIL import Image, ImageOps
+        image = ImageOps.grayscale(Image.open(path).convert("RGB")).resize((8, 8))
+        pixels = list(image.getdata())
+        mean = sum(pixels) / len(pixels)
+        bits = "".join("1" if value > mean else "0" for value in pixels)
+        return f"ahash:{int(bits, 2):016x}"
+    except Exception:
+        return "sha256:" + file_sha256(path)
+
+
+def worktree_fingerprint(task_id: str) -> str:
+    status = git(["status", "--porcelain"], cwd=WORKTREE).stdout
+    diff_stat = git(["diff", "--stat"], cwd=WORKTREE).stdout
+    evidence_root = WORKTREE / EVIDENCE_ROOT / task_id
+    evidence = []
+    if evidence_root.exists():
+        for path in sorted(evidence_root.rglob("*")):
+            if path.is_file():
+                stat = path.stat()
+                evidence.append(f"{path.relative_to(WORKTREE)}:{stat.st_size}:{stat.st_mtime_ns}")
+    return hashlib.sha256("\n".join([status, diff_stat, *evidence]).encode()).hexdigest()
+
+
+def save_crop(task_id: str, step: int, args: dict[str, Any]) -> tuple[str, str]:
+    """Capture a real display screenshot and save an enlarged crop for inspection."""
+    try:
+        from PIL import Image
+    except Exception as exc:
+        raise RuntimeError(f"Pillow is unavailable for screenshot cropping: {exc}") from exc
+    x1 = int(args.get("x1", 0)); y1 = int(args.get("y1", 0))
+    x2 = int(args.get("x2", 0)); y2 = int(args.get("y2", 0))
+    scale = max(1, min(4, int(args.get("scale", 2))))
+    evidence_dir = WORKTREE / EVIDENCE_ROOT / task_id
+    evidence_dir.mkdir(parents=True, exist_ok=True)
+    source = evidence_dir / f"step-{step:03d}-crop-source.png"
+    computer_screenshot(DISPLAY, source)
+    image = Image.open(source).convert("RGB")
+    width, height = image.size
+    x1 = max(0, min(x1, width - 1)); y1 = max(0, min(y1, height - 1))
+    x2 = max(x1 + 1, min(x2, width)); y2 = max(y1 + 1, min(y2, height))
+    cropped = image.crop((x1, y1, x2, y2))
+    if scale > 1:
+        cropped = cropped.resize((cropped.width * scale, cropped.height * scale), Image.Resampling.LANCZOS)
+    destination = evidence_dir / f"step-{step:03d}-crop-{x1}-{y1}-{x2}-{y2}.png"
+    cropped.save(destination, format="PNG", optimize=True)
+    relative = str(destination.relative_to(WORKTREE))
+    note = (
+        f"Actual screenshot crop of display region ({x1},{y1}) to ({x2},{y2}), enlarged {scale}x. "
+        f"To map a point (cx,cy) in this crop back to full display coordinates use "
+        f"x={x1}+cx/{scale}, y={y1}+cy/{scale}."
+    )
+    return relative, note
+
+
+def record_custom_visual(conn: sqlite3.Connection, task_id: str, step: int, relative: str, note: str) -> None:
+    append_message(
+        conn, task_id, "user",
+        f"Current isolated display close-up (step {step}). {note} {window_context_text()}",
+        image_path=relative,
+    )
+
+
 def record_visual(conn: sqlite3.Connection, task_id: str, step: int, label: str, note: str) -> str:
     relative = save_visual(conn, task_id, step, label)
     append_message(
         conn,
         task_id,
         "user",
-        f"Current isolated display ({label}, step {step}). Inspect the actual screenshot before selecting your next action." + (f" {note}" if note else ""),
+        f"Current isolated display ({label}, step {step}). Inspect the actual screenshot before selecting your next action. "
+        + window_context_text() + (f" {note}" if note else ""),
         image_path=relative,
     )
     return relative
@@ -1351,6 +1505,11 @@ def execute_tool(conn: sqlite3.Connection, task: sqlite3.Row, step: int, call: d
         elif name == "desktop_screenshot":
             result = f"screenshot captured on private display {DISPLAY}"
             visual_label = "screenshot"
+        elif name == "desktop_crop":
+            relative, note = save_crop(task["id"], step, args)
+            control["visual_override"] = {"relative": relative, "note": note}
+            result = f"close-up crop saved as {relative}; {note}"
+            visual_label = "crop"
         elif name == "haven_launch":
             result = launch_haven(
                 restart=bool(args.get("restart", True)),
@@ -1549,6 +1708,37 @@ Task brief:
     append_message(conn, task["id"], "user", brief)
 
 
+def attach_visual(conn: sqlite3.Connection, task_id: str, step: int, label: str, control: dict[str, Any]) -> str | None:
+    """Attach a real screenshot/crop to the conversation and mark meaningful screen change."""
+    if label == "crop" and control.get("visual_override"):
+        override = control.pop("visual_override")
+        relative = override["relative"]
+        record_custom_visual(conn, task_id, step, relative, override.get("note", ""))
+    else:
+        relative = record_visual(conn, task_id, step, label, "")
+    try:
+        signature = visual_signature(WORKTREE / relative)
+    except Exception:
+        signature = "unknown"
+    previous = control.get("visual_signature")
+    if previous is not None and signature != previous:
+        control["step_visual_progress"] = True
+    control["visual_signature"] = signature
+    control["last_visual"] = relative
+    return relative
+
+
+def pause_for_supervision(conn: sqlite3.Connection, task_id: str, step: int, reason: str, detail: dict[str, Any]) -> None:
+    conn.execute(
+        "UPDATE tasks SET state='needs_lead', last_error=?, updated_at=? WHERE id=?",
+        (reason, now(), task_id),
+    )
+    conn.commit()
+    checkpoint(conn, task_id, step, reason, {"state": "needs_lead", **detail})
+    event(conn, task_id, "task.progress_supervision", reason, detail)
+    log(f"task {task_id} paused by progress supervision: {reason}")
+
+
 def run_task(conn: sqlite3.Connection, task_id: str) -> None:
     task = conn.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
     if not task:
@@ -1556,17 +1746,26 @@ def run_task(conn: sqlite3.Connection, task_id: str) -> None:
     ensure_worktree(conn, task)
     task = conn.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
     seed_task_conversation(conn, task)
-    start_step = int(task["step"] or 0)
+    step = int(task["step"] or 0)
     control: dict[str, Any] = {}
+    supervision = {
+        "stall_steps": 0,
+        "repeat_steps": 0,
+        "last_action_signature": "",
+        "warned_stall": False,
+        "warned_repeat": False,
+        "last_repo_fingerprint": worktree_fingerprint(task_id),
+    }
     log(f"running task {task_id}: {task['title']}")
 
-    for step in range(start_step + 1, MAX_STEPS + 1):
+    while True:
         if STOP:
             log("stop requested; task remains resumable")
             return
+        step += 1
         heartbeat(conn)
         task = conn.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
-        if task["state"] != "running":
+        if not task or task["state"] != "running":
             return
 
         pending = pending_tool_calls(conn, task_id)
@@ -1580,7 +1779,7 @@ def run_task(conn: sqlite3.Connection, task_id: str) -> None:
                     name=function.get("name"),
                 )
                 if label:
-                    record_visual(conn, task_id, step, label, "")
+                    attach_visual(conn, task_id, step, label, control)
                 if control.get("finish") or control.get("blocked"):
                     break
             conn.execute("UPDATE tasks SET step=?, updated_at=? WHERE id=?", (step, now(), task_id))
@@ -1596,31 +1795,30 @@ def run_task(conn: sqlite3.Connection, task_id: str) -> None:
         tool_calls = message.get("tool_calls") or []
         if content is not None and not isinstance(content, str):
             content = json.dumps(content, ensure_ascii=False)
-        append_message(
-            conn, task_id, "assistant", content,
-            tool_calls=tool_calls if tool_calls else None,
-        )
+        append_message(conn, task_id, "assistant", content, tool_calls=tool_calls if tool_calls else None)
         conn.execute("UPDATE tasks SET step=?, updated_at=? WHERE id=?", (step, now(), task_id))
         conn.commit()
         log(f"step {step}: assistant {'tool calls=' + str(len(tool_calls)) if tool_calls else 'message'}")
 
-        if not tool_calls:
-            # A plain assistant message is persisted and the loop asks for the next action.
-            # This preserves the independent conversation without inventing tool effects.
-            conn.execute("UPDATE tasks SET updated_at=? WHERE id=?", (now(), task_id))
-            conn.commit()
-            continue
-
+        control["step_visual_progress"] = False
+        progress_tools = {
+            "repo_write", "repo_edit", "surface_set", "register_defect_add",
+            "register_defect_update", "progress_update", "finish_task",
+            "escalate_to_lead", "haven_launch",
+        }
+        tool_progress = False
+        names: list[str] = []
         for call in tool_calls:
             function = call.get("function") or {}
-            log(f"step {step}: tool {function.get('name')}")
+            name = str(function.get("name", ""))
+            names.append(name)
+            log(f"step {step}: tool {name}")
             result, label = execute_tool(conn, task, step, call, control)
             append_message(
-                conn, task_id, "tool", _clip(result), tool_call_id=call.get("id"),
-                name=function.get("name"),
+                conn, task_id, "tool", _clip(result), tool_call_id=call.get("id"), name=name,
             )
             if label:
-                relative = record_visual(conn, task_id, step, label, "")
+                relative = attach_visual(conn, task_id, step, label, control)
                 tool_calls_row = conn.execute("SELECT result FROM tool_calls WHERE id=?", (call.get("id"),)).fetchone()
                 if tool_calls_row and relative:
                     updated = (tool_calls_row["result"] or result) + f"\nVisual evidence: {relative}"
@@ -1629,28 +1827,90 @@ def run_task(conn: sqlite3.Connection, task_id: str) -> None:
                         (updated, now(), call.get("id")),
                     )
                     conn.commit()
-                    # Keep the tool message and the visual follow-up linked without duplicating pixels.
+            if name in progress_tools:
+                tool_progress = True
+            if name == "shell_run":
+                try:
+                    command_text = str(json.loads(function.get("arguments") or "{}").get("command", ""))
+                except Exception:
+                    command_text = ""
+                if "dotnet build" in command_text and "exit_code=0" in result:
+                    tool_progress = True
             if control.get("finish") or control.get("blocked"):
                 break
 
         checkpoint(
-            conn, task_id, step,
-            "step complete",
-            {"task_state": "running", "step": step, "last_tool": [((c.get("function") or {}).get("name")) for c in tool_calls]},
+            conn, task_id, step, "step complete",
+            {
+                "task_state": "running", "step": step, "tools": names,
+                "stall_steps": supervision["stall_steps"],
+                "repeat_steps": supervision["repeat_steps"],
+            },
         )
         if control.get("finish") or control.get("blocked"):
             finalize_task(conn, task_id, control)
             return
 
-    # Step budget exhausted: preserve a resumable checkpoint and hand to the lead.
-    conn.execute(
-        "UPDATE tasks SET state='needs_lead', last_error=?, updated_at=? WHERE id=?",
-        (f"Step budget {MAX_STEPS} exhausted without finish_task", now(), task_id),
-    )
-    conn.commit()
-    checkpoint(conn, task_id, MAX_STEPS, "step budget exhausted; resumable", {"state": "needs_lead"})
-    event(conn, task_id, "task.step_budget", f"Step budget {MAX_STEPS} exhausted")
-    log(f"task {task_id} paused at step budget")
+        repo_now = worktree_fingerprint(task_id)
+        repo_progress = repo_now != supervision["last_repo_fingerprint"]
+        if repo_progress:
+            supervision["last_repo_fingerprint"] = repo_now
+        visual_progress = bool(control.get("step_visual_progress"))
+        semantic_progress = tool_progress or repo_progress or visual_progress
+
+        action_payload = json.dumps(
+            [{"name": ((c.get("function") or {}).get("name")), "arguments": ((c.get("function") or {}).get("arguments"))} for c in tool_calls],
+            sort_keys=True, ensure_ascii=False,
+        )
+        action_signature = hashlib.sha256(action_payload.encode()).hexdigest() if tool_calls else ""
+        if action_signature and action_signature == supervision["last_action_signature"]:
+            supervision["repeat_steps"] += 1
+        else:
+            supervision["repeat_steps"] = 1 if action_signature else 0
+            supervision["warned_repeat"] = False
+        supervision["last_action_signature"] = action_signature
+
+        if semantic_progress:
+            if supervision["stall_steps"] > 0:
+                event(conn, task_id, "progress.resumed", f"Semantic progress after {supervision['stall_steps']} stalled steps")
+            supervision["stall_steps"] = 0
+            supervision["warned_stall"] = False
+        else:
+            supervision["stall_steps"] += 1
+
+        if supervision["stall_steps"] >= STALL_PAUSE_STEPS:
+            pause_for_supervision(
+                conn, task_id, step,
+                f"No semantic or visual progress for {supervision['stall_steps']} consecutive steps; preserved for durable recovery",
+                {"stall_steps": supervision["stall_steps"], "repeat_steps": supervision["repeat_steps"], "visual": control.get("last_visual")},
+            )
+            return
+        if supervision["repeat_steps"] >= REPEAT_PAUSE_COUNT and not semantic_progress:
+            pause_for_supervision(
+                conn, task_id, step,
+                f"Automatic loop detection: identical action repeated {supervision['repeat_steps']} times without progress",
+                {"stall_steps": supervision["stall_steps"], "repeat_steps": supervision["repeat_steps"], "visual": control.get("last_visual")},
+            )
+            return
+        if supervision["stall_steps"] >= STALL_WARN_STEPS and not supervision["warned_stall"]:
+            supervision["warned_stall"] = True
+            append_message(
+                conn, task_id, "user",
+                "[Automatic progress supervision] No semantic or visual progress has been detected for "
+                f"{supervision['stall_steps']} steps. Re-inspect the actual screenshot and visible window list. "
+                "Use desktop_crop for a close-up if needed, choose a different control or path, or finish/escalate honestly. "
+                "Do not repeat the same action without changing state.",
+            )
+            event(conn, task_id, "progress.warning", f"No progress for {supervision['stall_steps']} steps")
+        if supervision["repeat_steps"] >= REPEAT_WARN_COUNT and not supervision["warned_repeat"] and not semantic_progress:
+            supervision["warned_repeat"] = True
+            append_message(
+                conn, task_id, "user",
+                "[Automatic loop detection] The same tool action has repeated "
+                f"{supervision['repeat_steps']} times without progress. Stop repeating it. "
+                "Inspect the current screenshot/window list, pick a materially different control, or finish/escalate honestly.",
+            )
+            event(conn, task_id, "progress.loop_warning", f"Repeated action {supervision['repeat_steps']} times")
 
 
 def next_task(conn: sqlite3.Connection) -> sqlite3.Row | None:
