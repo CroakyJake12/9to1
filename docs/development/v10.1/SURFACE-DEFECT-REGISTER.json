@@ -1,0 +1,115 @@
+{
+  "schema": "9to1.v10.1.surface-defect-register/1.0",
+  "updated_at": "2026-12-18T19:08:32Z",
+  "workers": {
+    "deepseek": {
+      "role": "Lead engineer",
+      "status": "active",
+      "worktree": "/home/jacob/Documents/GitHub/9to1",
+      "branch": "v10.1-shared-foundations",
+      "notes": "Main checkout; controls integration; continues implementation.",
+      "focus": [
+        "V10.1 parity",
+        "shared foundations",
+        "backend",
+        "product integration",
+        "coordination"
+      ],
+      "updated_at": "2026-12-18T19:06:31Z"
+    },
+    "gemini": {
+      "role": "UI/UX engineer",
+      "status": "active",
+      "worktree": "/home/jacob/Documents/GitHub/9to1-worktrees/uiux-v10.1-remediation",
+      "branch": "uiux/v10.1-remediation-20261218",
+      "notes": "Active independent UI/UX remediation programme; broad changes are uncommitted in its isolated worktree at 2026-12-18T18:50Z. Coordinate before touching overlapping files.",
+      "focus": [
+        "UI/UX audit",
+        "shared 9UI components",
+        "accessibility",
+        "responsive",
+        "interaction consistency"
+      ],
+      "ownership": [
+        "In-flight broad FilesBrowser.cui, FilesBrowser CUI, Home, Spaces, shared theme and CUI runtime changes"
+      ],
+      "updated_at": "2026-12-18T19:06:32Z"
+    },
+    "alora": {
+      "role": "Persistent UI/UX acceptance engineer and remediator",
+      "status": "active",
+      "worktree": "/tmp/opencode/alora-workspace",
+      "branch": "alora/task-<task-id>",
+      "instance_id": "35900d9cc67141fc8043aac6fb1679e1",
+      "notes": "Independent ALORA model conversation; real X11 computer use on :99; fixes UI/UX defects centrally and escalates architectural/backend blockers.",
+      "focus": [
+        "UI/UX acceptance",
+        "Files",
+        "shared 9UI/CUI"
+      ],
+      "ownership": [
+        "ALORA acceptance tasks and isolated worktree only"
+      ],
+      "updated_at": "2026-12-18T19:08:28Z"
+    }
+  },
+  "surfaces": {
+    "files.lifecycle": {
+      "surface_id": "files.lifecycle",
+      "status": "awaiting_ui_ux_acceptance",
+      "requirements": [
+        "V10-ADD-020",
+        "V10-ADD-038"
+      ],
+      "workflows": [
+        "Exercise Trash, Restore, Move to Trash and Delete permanently through visible controls."
+      ],
+      "evidence": [],
+      "commit": "542a817d9",
+      "notes": "Existing lead UI evidence is recorded; ALORA independent visual acceptance is pending.",
+      "owner": "alora",
+      "updated_by": "lead",
+      "updated_at": "2026-12-18T19:08:31Z"
+    },
+    "files.search": {
+      "surface_id": "files.search",
+      "status": "awaiting_ui_ux_acceptance",
+      "requirements": [
+        "V10-ADD-019"
+      ],
+      "workflows": [
+        "Open Files, use canonical search, open an exact anchor and inspect the result panel."
+      ],
+      "evidence": [],
+      "commit": "542a817d9",
+      "notes": "Existing lead UI evidence is recorded; ALORA independent visual acceptance is pending.",
+      "owner": "alora",
+      "updated_by": "lead",
+      "updated_at": "2026-12-18T19:08:31Z"
+    },
+    "files.sharing": {
+      "surface_id": "files.sharing",
+      "status": "awaiting_ui_ux_acceptance",
+      "requirements": [
+        "V10-ADD-019",
+        "V10-ADD-020",
+        "V10-ADD-038"
+      ],
+      "workflows": [
+        "Open Files -> Boards, create or select a folder, open Details and the V10 access panel.",
+        "Grant viewer/editor to user:second@example.com and confirm Guardian grant status.",
+        "Revoke the latest grant and confirm the UI reports revoked.",
+        "Confirm multi-principal canonical search results after grant and after revoke."
+      ],
+      "evidence": [],
+      "commit": "542a817d9",
+      "notes": "Existing lead UI evidence is recorded in docs/development/v10.1/evidence/product-haven-files-sharing; ALORA independent visual acceptance is pending.",
+      "owner": "alora",
+      "updated_by": "lead",
+      "updated_at": "2026-12-18T19:08:31Z"
+    }
+  },
+  "defects": [],
+  "notifications": [],
+  "ownership": {}
+}
