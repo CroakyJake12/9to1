@@ -305,3 +305,55 @@ public interface ITransferService
     Task<TransferJob> StatusAsync(string jobId, RequestContext ctx, CancellationToken ct = default);
     Task<TransferJob> CancelAsync(string jobId, RequestContext ctx, CancellationToken ct = default);
 }
+
+public sealed record TransferPayload(
+    string PayloadId,
+    ResourceRef Origin,
+    string? OriginRevision,
+    string MediaSchema,
+    IReadOnlyList<TransferMode> RequestedModes,
+    IReadOnlyList<string> FallbackRepresentations,
+    Classification Classification,
+    string Provenance,
+    string Content,
+    string ContentHash,
+    DateTimeOffset CreatedAt);
+
+public sealed record TransferPayloadCommitReceipt(
+    string ReceiptId,
+    string PayloadId,
+    TransferMode Mode,
+    string State,
+    ResourceRef? Result,
+    string? ProvenanceRecordId,
+    bool SourceRemovedAfterAcceptance,
+    bool UnsupportedFormatPreserved,
+    IReadOnlyList<string> UnsupportedRepresentations,
+    DateTimeOffset At,
+    ErrorEnvelope? Error = null);
+
+public interface ITransferPayloadService
+{
+    Task<TransferPayload> CreateAsync(
+        ResourceRef origin,
+        string? originRevision,
+        string mediaSchema,
+        IReadOnlyList<TransferMode> requestedModes,
+        IReadOnlyList<string> fallbackRepresentations,
+        Classification classification,
+        string provenance,
+        string content,
+        RequestContext ctx,
+        CancellationToken ct = default);
+
+    Task<TransferPayloadCommitReceipt> CommitAsync(
+        string payloadId,
+        TransferMode mode,
+        ResourceRef target,
+        string? targetExpectedRevision,
+        RequestContext ctx,
+        CancellationToken ct = default);
+
+    Task<TransferPayloadCommitReceipt> CancelAsync(string payloadId, RequestContext ctx, CancellationToken ct = default);
+    Task<TransferPayload> InspectAsync(string payloadId, RequestContext ctx, CancellationToken ct = default);
+}

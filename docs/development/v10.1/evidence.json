@@ -104,6 +104,9 @@
       "V10-ADD-019",
       "V10-ADD-002",
       "V10-ADD-038"
+    ],
+    "info.transfer-payload-copy-move-cancel": [
+      "V10-ADD-052"
     ]
   },
   "product_checks": [

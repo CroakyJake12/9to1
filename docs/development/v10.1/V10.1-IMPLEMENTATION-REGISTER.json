@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.persistent-implementation-register/1.0",
-  "generated_at": "2026-12-18T17:00:47.126004+00:00",
+  "generated_at": "2026-12-18T17:09:32.371328+00:00",
   "baseline": {
     "specification": "9to1 V10.1",
     "spec_deliverables": "/home/jacob/9to1-v10-specification/v10.1/deliverables",
@@ -11,8 +11,8 @@
   },
   "summary": {
     "requirement_statuses": {
-      "NOT_STARTED": 2940,
-      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 32,
+      "NOT_STARTED": 2939,
+      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 33,
       "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE": 6
     },
     "work_package_statuses": {
@@ -21,7 +21,7 @@
       "BLOCKED_OWNER_DECISION": 15
     },
     "foundation_runtime_status_requirements_by_foundation": {
-      "GOVERNANCE": 31,
+      "GOVERNANCE": 32,
       "F-INTEL": 1
     },
     "product_host_ui_workflow_verified_requirements": [
@@ -34,9 +34,9 @@
     ],
     "product_parity_verdict": "NOT COMPLETE \u2014 foundation runtime implemented and runtime-verified; one real Haven desktop Files workflow (create/rename/persist) verified as the first product consumer; the remaining product experiences, Atlas and acceptance contracts remain",
     "runtime_verification": {
-      "passed": 17,
+      "passed": 18,
       "failed": 0,
-      "total": 17,
+      "total": 18,
       "report": "docs/development/v10.1/evidence/runtime-verification.json"
     },
     "architecture_valid": true,
@@ -159,9 +159,10 @@
         "V10-ADD-037",
         "V10-ADD-038",
         "V10-ADD-048",
+        "V10-ADD-052",
         "V10-ADD-053"
       ],
-      "remaining_requirement_count": 139,
+      "remaining_requirement_count": 138,
       "evidence_checks": [
         "dev.build-deploy-redaction-diagnostics",
         "dev.extensions-projects-sources",
@@ -169,6 +170,7 @@
         "info.resources-files-conflict-retention",
         "info.search-filtering-and-anchors",
         "info.transactions-sync-undo-transfer",
+        "info.transfer-payload-copy-move-cancel",
         "intel.blitz-and-training",
         "intel.memory-tools-compute-routing-residency",
         "intel.thread-goal-checkpoint",
@@ -38380,9 +38382,11 @@
       "owning_capability": "CAP-GOV-ARCHITECTURE",
       "disposition": "ACTIONABLE_GOVERNANCE_GATE",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "info.transfer-payload-copy-move-cancel"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-ADD-053",

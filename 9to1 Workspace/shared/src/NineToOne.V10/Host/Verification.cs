@@ -40,6 +40,7 @@ public sealed class VerificationRunner
         await Add(checks, "info.resources-files-conflict-retention", ResourcesAndFilesAsync).ConfigureAwait(false);
         await Add(checks, "info.search-filtering-and-anchors", SearchAsync).ConfigureAwait(false);
         await Add(checks, "info.transactions-sync-undo-transfer", TransactionsSyncUndoTransferAsync).ConfigureAwait(false);
+        await Add(checks, "info.transfer-payload-copy-move-cancel", TransferPayloadAsync).ConfigureAwait(false);
         await Add(checks, "platform.windows-workspaces-jobs", PlatformWindowsJobsAsync).ConfigureAwait(false);
         await Add(checks, "platform.leases-updates-devices-distributed", PlatformLeasesUpdatesDevicesAsync).ConfigureAwait(false);
         await Add(checks, "interface.themes-and-commands", ThemesAndCommandsAsync).ConfigureAwait(false);
@@ -409,6 +410,45 @@ public sealed class VerificationRunner
         var afterExport = await rt.Resources.ResolveAsync(importedRef, rt.OwnerContext).ConfigureAwait(false);
         Expect(afterExport.Resource?.Ref.Revision == importedResolved.Resource?.Ref.Revision, "export mutated the source revision");
         return "partial transaction preserved confirmed participant; sync conflict and remote reconciliation; undo/redo preserved external effects with stale conflict; import created resource; export wrote bundle without mutating source";
+    }
+
+    private async Task<string> TransferPayloadAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.Owner.PrincipalId;
+        var originRef = new ResourceRef("transfer-origin", owner, "document");
+        await rt.Resources.RegisterAsync(new RegisterResourceRequest(originRef, "Transfer origin", "document", "1.0.0", "document", Classification.Private, "original content", null, null), rt.OwnerContext).ConfigureAwait(false);
+        var targetRef = new ResourceRef("transfer-target", owner, "folder");
+        await rt.Resources.RegisterAsync(new RegisterResourceRequest(targetRef, "Transfer target", "folder", "1.0.0", "folder", Classification.Private, "", null, null), rt.OwnerContext).ConfigureAwait(false);
+
+        var copy = await rt.TransferPayloads.CreateAsync(originRef, "1", "document", [TransferMode.Copy, TransferMode.Move], [], Classification.Private, "ctx-1", "copied payload", rt.OwnerContext).ConfigureAwait(false);
+        Expect(copy.ContentHash == V10Hashing.Sha256("copied payload"), "payload hash was not computed");
+        var copyResult = await rt.TransferPayloads.CommitAsync(copy.PayloadId, TransferMode.Copy, targetRef, "1", rt.OwnerContext).ConfigureAwait(false);
+        Expect(copyResult.State == "committed" && copyResult.Result is not null && !copyResult.SourceRemovedAfterAcceptance && copyResult.ProvenanceRecordId is not null, "copy transfer did not commit with a distinct result and provenance");
+        var originAfterCopy = await rt.Resources.ResolveAsync(originRef, rt.OwnerContext).ConfigureAwait(false);
+        Expect(originAfterCopy.Resource?.Lifecycle == "active", "copy transfer removed the source");
+        var copiedResolved = await rt.Resources.ResolveAsync(copyResult.Result!, rt.OwnerContext).ConfigureAwait(false);
+        Expect(copiedResolved.Resource?.Content == "copied payload", "copied result did not preserve payload content");
+
+        var move = await rt.TransferPayloads.CreateAsync(originRef, "1", "document", [TransferMode.Move], [], Classification.Private, "ctx-2", "moved payload", rt.OwnerContext).ConfigureAwait(false);
+        var moveResult = await rt.TransferPayloads.CommitAsync(move.PayloadId, TransferMode.Move, targetRef, "1", rt.OwnerContext).ConfigureAwait(false);
+        Expect(moveResult.State == "committed" && moveResult.SourceRemovedAfterAcceptance && moveResult.Result is not null, "move transfer did not remove the source after target acceptance");
+        var originAfterMove = await rt.Resources.ResolveAsync(originRef, rt.OwnerContext).ConfigureAwait(false);
+        Expect(originAfterMove.Resource?.Lifecycle == "trashed", "move transfer did not ask the source owner to remove the original");
+
+        var unknown = await rt.TransferPayloads.CreateAsync(originRef, "1", "unknown/custom-binary", [TransferMode.Copy], ["raw-bytes"], Classification.Private, "ctx-3", "opaque bytes", rt.OwnerContext).ConfigureAwait(false);
+        var unknownResult = await rt.TransferPayloads.CommitAsync(unknown.PayloadId, TransferMode.Copy, targetRef, "1", rt.OwnerContext).ConfigureAwait(false);
+        Expect(unknownResult.State == "committed" && unknownResult.UnsupportedFormatPreserved && unknownResult.UnsupportedRepresentations.Contains("unknown/custom-binary"), "unknown format was not preserved as unsupported");
+
+        var cancelled = await rt.TransferPayloads.CreateAsync(originRef, "1", "document", [TransferMode.Copy], [], Classification.Private, "ctx-4", "cancel me", rt.OwnerContext).ConfigureAwait(false);
+        var cancelResult = await rt.TransferPayloads.CancelAsync(cancelled.PayloadId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(cancelResult.State == "cancelled", "cancel did not mark the payload cancelled");
+        var afterCancel = await rt.TransferPayloads.CommitAsync(cancelled.PayloadId, TransferMode.Copy, targetRef, "1", rt.OwnerContext).ConfigureAwait(false);
+        Expect(afterCancel.State == "cancelled" && afterCancel.Result is null, "cancelled payload still committed a target");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-transfer-stranger", PrincipalKind.User, "Transfer Stranger", "transfer-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(() => rt.TransferPayloads.CreateAsync(originRef, "1", "document", [TransferMode.Copy], [], Classification.Private, "ctx", "x", stranger), "info.permission_denied", "unpermitted transfer origin").ConfigureAwait(false);
+        return "typed payload hashed; permission-checked copy committed with provenance and unchanged source; move removed source only after target acceptance; unknown format preserved as unsupported; cancel changed nothing; unpermitted principal denied";
     }
 
     private async Task<string> PlatformWindowsJobsAsync()

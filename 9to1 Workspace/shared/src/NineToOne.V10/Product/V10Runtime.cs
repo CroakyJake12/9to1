@@ -58,6 +58,7 @@ public sealed class V10Runtime
         Transactions = new TransactionCoordinator(dataDirectory, Permissions, Audit);
         Undo = new UndoService(dataDirectory, Resources, Permissions, Audit);
         Transfers = new TransferService(dataDirectory, Resources, Provenance, Permissions, Audit);
+        TransferPayloads = new TransferPayloadService(dataDirectory, Resources, Provenance, Permissions, Audit);
 
         Ownership = new RuntimeOwnershipRegistry(dataDirectory);
         PlatformHost = new PlatformHost(dataDirectory, Permissions, Audit);
@@ -118,6 +119,7 @@ public sealed class V10Runtime
     public ITransactionCoordinator Transactions { get; }
     public IUndoService Undo { get; }
     public ITransferService Transfers { get; }
+    public ITransferPayloadService TransferPayloads { get; }
     public IRuntimeOwnershipRegistry Ownership { get; }
     public IPlatformHost PlatformHost { get; }
     public IResourceLeaseService Leases { get; }
