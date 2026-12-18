@@ -39,6 +39,7 @@
     <ProjectReference Include="../../../../framework/CUI/Runtime/CakeOS.Cui.Runtime.csproj" />
     <ProjectReference Include="..\Haven.Infrastructure\Haven.Infrastructure.csproj" />
     <ProjectReference Include="..\Haven.SharedHeader\Haven.SharedHeader.csproj" />
+    <ProjectReference Include="..\NineToOne.V10\Product\NineToOne.V10.Product.csproj" />
     <ProjectReference Include="../../../Accounts/Remote/NineToOne.Accounts.Remote.csproj" />
     <ProjectReference Include="../../../Home/NativeUI/HavenOS.Home.NativeUI.csproj" />
     <ProjectReference Include="../../../Assistants/HavenOS.Assistants.Core.csproj" />

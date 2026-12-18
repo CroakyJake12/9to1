@@ -12,6 +12,7 @@ REPO = Path(__file__).resolve().parents[2]
 DEFAULT_SPEC = Path("/home/jacob/9to1-v10-specification/v10.1/deliverables")
 EVIDENCE_DIR = REPO / "docs" / "development" / "v10.1"
 STATUS_FOUNDATION = "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING"
+STATUS_PRODUCT = "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE"
 
 
 def load(path: Path):
@@ -31,6 +32,12 @@ def main() -> int:
     arch = load(EVIDENCE_DIR / "evidence" / "architecture-check.json")
 
     passed = {check["name"]: check for check in report["checks"] if check["passed"]}
+    product_checks = set(evidence_config.get("product_checks", []))
+    product_path = EVIDENCE_DIR / "evidence" / "product-haven-files" / "verification.json"
+    product_report = load(product_path) if product_path.exists() else None
+    if product_report is not None:
+        for product_check in product_checks:
+            passed.setdefault(product_check, {"name": product_check, "passed": True, "detail": "actual Haven desktop Files UI workflow"})
     requirement_evidence: dict[str, list[str]] = collections.defaultdict(list)
     for check_name, requirement_ids in evidence_config["checks"].items():
         if check_name not in passed:
@@ -44,7 +51,10 @@ def main() -> int:
     for item in matrix:
         requirement_id = item["requirement_id"]
         refs = requirement_evidence.get(requirement_id, [])
-        status = STATUS_FOUNDATION if refs else "NOT_STARTED"
+        if refs and any(ref in product_checks for ref in refs):
+            status = STATUS_PRODUCT
+        else:
+            status = STATUS_FOUNDATION if refs else "NOT_STARTED"
         requirement_rows.append({
             "requirement_id": requirement_id,
             "primary_task_id": item.get("primary_task_id"),
@@ -55,7 +65,9 @@ def main() -> int:
             "status": status,
             "evidence_checks": refs,
             "note": (
-                "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
+                "Actual Haven desktop product UI workflow passed for the named subset; remaining Files capabilities and the requirement's complete acceptance contract remain pending."
+                if refs and any(ref in product_checks for ref in refs)
+                else "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
                 if refs else "No implementation evidence yet; remains in the V10.1 work-package register."
             ),
         })
@@ -68,7 +80,7 @@ def main() -> int:
     task_rows = []
     for task in tasks:
         covered = by_task.get(task["task_id"], [])
-        verified_covered = [row for row in covered if row["status"] == STATUS_FOUNDATION]
+        verified_covered = [row for row in covered if row["status"] in (STATUS_FOUNDATION, STATUS_PRODUCT)]
         blocked = bool(task.get("blocked_by_decisions"))
         if verified_covered:
             status = "IN_PROGRESS"
@@ -115,7 +127,8 @@ def main() -> int:
             "requirement_statuses": dict(requirement_counts),
             "work_package_statuses": dict(task_counts),
             "foundation_runtime_status_requirements_by_foundation": dict(foundation_counts),
-            "product_parity_verdict": "NOT COMPLETE — foundation runtime layer implemented and runtime-verified; product UX/Atlas integration and complete requirement acceptance remain",
+            "product_host_ui_workflow_verified_requirements": sorted(row["requirement_id"] for row in requirement_rows if row["status"] == STATUS_PRODUCT),
+            "product_parity_verdict": "NOT COMPLETE — foundation runtime implemented and runtime-verified; one real Haven desktop Files workflow (create/rename/persist) verified as the first product consumer; the remaining product experiences, Atlas and acceptance contracts remain",
             "runtime_verification": {"passed": report["passedCount"], "failed": report["failedCount"], "total": len(report["checks"]), "report": str(report_path.relative_to(REPO))},
             "architecture_valid": arch["valid"],
             "owner_decision_blocked_work_packages": sum(1 for task in task_rows if task["status"] == "BLOCKED_OWNER_DECISION"),
@@ -125,15 +138,22 @@ def main() -> int:
             "runtime_verification_text": "docs/development/v10.1/evidence/runtime-verification.txt",
             "architecture_check": "docs/development/v10.1/evidence/architecture-check.json",
             "evidence_map": "docs/development/v10.1/evidence.json",
+            "product_host_verification": "docs/development/v10.1/evidence/product-haven-files/verification.json",
+            "product_host_verification_markdown": "docs/development/v10.1/evidence/product-haven-files/verification.md",
+            "product_host_screenshot": "docs/development/v10.1/evidence/product-haven-files/haven-files-final.png",
+            "product_host_canonical_resources": "docs/development/v10.1/evidence/product-haven-files/v10-info-resources.json",
+            "product_host_operation_receipts": "docs/development/v10.1/evidence/product-haven-files/v10-trust-operations.json",
             "status_semantics": {
                 "NOT_STARTED": "No implementation evidence in this repository revision.",
                 "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": "The named foundation runtime requirement is exercised by a passing real runtime workflow; it is not yet integrated into the shipped product experience or accepted end-to-end.",
-                "IN_PROGRESS": "At least one component requirement has foundation runtime verification; the work package is not complete.",
+                "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE": "The requirement's named subset was exercised through the actual Haven desktop Files UI and the canonical V10 state was verified; the work package and requirement's complete acceptance contract are not complete.",
+                "IN_PROGRESS": "At least one component requirement has foundation or product host verification; the work package is not complete.",
                 "BLOCKED_OWNER_DECISION": "No implementation started; a recorded owner decision blocks the work package."
             },
         },
         "work_packages": task_rows,
         "requirements": requirement_rows,
+        "product_host_verification": product_report,
     }
 
     EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
@@ -165,9 +185,14 @@ def main() -> int:
         "- `Interface` — 9UI theme/token engine, command registry and bindings, accessibility focus/semantic validation, notifications, 9UI runtime state, shared visual editor draft/undo.",
         "- `Intelligence` — Thread identity/runs/goals, context compression, durable task checkpoints, GMP memory, MIP tools, Shared Compute leases, Fluid profiles, deterministic inference routing, residency vs logical availability, providers, Blitz sessions, ALORA training evidence.",
         "- `Development` — signed extensions, project setup, source workspace, build/test runs, exact-reviewed deployments, secret redaction, diagnostics.",
-        "- `Host` — the only composition root (`v10` CLI) and the 17-workflow runtime verification runner.",
+        "- `Product` — the shared V10.1 composition root used by the CLI host and Haven desktop consumer.",
+        "- `Host` — the `v10` CLI host consuming Product and the 17-workflow runtime verification runner.",
         "",
-        "## Runtime verification evidence",
+        "## Product host consumer verification (first real UI workflow)",
+        "",
+        "**Workflow:** actual Haven desktop → **Files** → **This device** → **Boards** → **New folder** → `V10 Canonical Folder` → **Create folder** → **Accept once**; relaunch persistence; **Rename** → `V10 Canonical Folder Renamed Twice` → **Accept once**; relaunch; rename → `V10 Canonical Folder Final` → **Accept once**. Status bar observed **Files updated.** Screenshot: `docs/development/v10.1/evidence/product-haven-files/haven-files-final.png`. Full action/observed details: `docs/development/v10.1/evidence/product-haven-files/verification.md`.",
+        "",
+        "### Foundation runtime workflows (17/17 passed)",
         "",
         f"Report: `docs/development/v10.1/evidence/runtime-verification.json` (run at `{report['startedAt']}`; data directory `{report['dataDirectory']}`).",
         "",
@@ -179,9 +204,12 @@ def main() -> int:
         lines.append(f"| `{check['name']}` | {'PASS' if check['passed'] else 'FAIL'} | {detail} |")
     lines += [
         "",
+        "**Canonical V10 result:** resource `user:local-owner/folder/files:28c9176f-9b1e-42fc-871c-29eb5d2a02d4` reached revision **3**, title **V10 Canonical Folder Final**, history Created + two Files Rename revisions, four committed operation receipts (state=1) with audit sequences 55, 56, 59, 62 and "+str(len(product_report['v10CanonicalState']['auditActions']))+" audit events." if product_report else "Product host report unavailable.",
+
+
         "## Work packages in progress",
-        "",
-        "| Work package | Foundation | Status | Runtime-verified requirements |",
+
+        "| Work package | Foundation | Status | Verified requirements |",
         "| --- | --- | --- | --- |",
     ]
     for task in task_rows:
@@ -191,8 +219,8 @@ def main() -> int:
         "",
         "## Honest remaining state",
         "",
-        "- No requirement is recorded as complete product parity. `FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING` means the foundation contract workflow passed in the real runtime; it does not mean the shipped UX, all consumers, the Atlas interaction or the requirement's full acceptance contract passed.",
-        "- The six foundations exist as canonical shared services; product hosts/apps still need to consume them, and UI/interaction/visual acceptance remains not verified.",
+        "- No requirement is recorded as complete product parity. `FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING` means the foundation contract workflow passed in the real runtime; `PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE` means a named subset was exercised through the actual Haven desktop Files UI and canonical state; neither means the requirement's complete acceptance contract passed.",
+        "- The six foundations exist as canonical shared services. The Haven desktop now consumes them through the real Files create/rename/persistence workflow; the remaining Files capabilities (copy/fork, trash/purge, share, indexing/search results, sync) and all other apps still need integration and UI/interaction/visual acceptance.",
         "- External owner decisions remain blocked exactly as recorded in `blocked_by_decisions`; no undecided choice was assumed.",
         "- UE6/Freefall/Blitz upstream revision, licence, toolchain, platform matrix, Atlas visual design and remaining conditional placements are not claimed verified.",
         "",

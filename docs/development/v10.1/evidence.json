@@ -3,22 +3,89 @@
   "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
   "note": "Each listed requirement is exercised by a passing foundation runtime workflow in NineToOne.V10.Host. Product UX/Atlas integration and the full acceptance contract remain pending; no requirement is claimed as complete product parity.",
   "checks": {
-    "governance.ownership-catalogue-and-aliases": ["V10-ADD-001", "V10-ADD-007"],
-    "trust.deny-by-default": ["V10-ADD-004"],
-    "trust.exact-approval-and-idempotency": ["V10-ADD-003"],
-    "trust.revocation-secrets-sandbox": ["V10-ADD-004", "V10-ADD-038"],
-    "trust.account-recovery": ["V10-ADD-004"],
-    "info.resources-files-conflict-retention": ["V10-ADD-002", "V10-ADD-020"],
-    "info.search-filtering-and-anchors": ["V10-ADD-019"],
-    "info.transactions-sync-undo-transfer": ["V10-ADD-006", "V10-ADD-021", "V10-ADD-053"],
-    "platform.windows-workspaces-jobs": ["V10-ADD-005", "V10-ADD-009"],
-    "platform.leases-updates-devices-distributed": ["V10-ADD-010", "V10-ADD-011", "V10-ADD-012", "V10-ADD-013"],
-    "interface.themes-and-commands": ["V10-ADD-014", "V10-ADD-016"],
-    "interface.notifications-a11y-editor-ui": ["V10-ADD-014", "V10-ADD-015", "V10-ADD-017", "V10-ADD-018"],
-    "intel.thread-goal-checkpoint": ["V10-ADD-022", "V10-ADD-027"],
-    "intel.memory-tools-compute-routing-residency": ["V10-ADD-023", "V10-ADD-024", "V10-ADD-025", "V10-ADD-026", "V10-ADD-028", "V10-ADD-029", "V10-ADD-030"],
-    "intel.blitz-and-training": ["V10-ADD-031", "V10-ADD-032", "V10-ADD-048"],
-    "dev.extensions-projects-sources": ["V10-ADD-034", "V10-ADD-035"],
-    "dev.build-deploy-redaction-diagnostics": ["V10-ADD-036", "V10-ADD-037", "V10-ADD-038"]
-  }
+    "governance.ownership-catalogue-and-aliases": [
+      "V10-ADD-001",
+      "V10-ADD-007"
+    ],
+    "trust.deny-by-default": [
+      "V10-ADD-004"
+    ],
+    "trust.exact-approval-and-idempotency": [
+      "V10-ADD-003"
+    ],
+    "trust.revocation-secrets-sandbox": [
+      "V10-ADD-004",
+      "V10-ADD-038"
+    ],
+    "trust.account-recovery": [
+      "V10-ADD-004"
+    ],
+    "info.resources-files-conflict-retention": [
+      "V10-ADD-002",
+      "V10-ADD-020"
+    ],
+    "info.search-filtering-and-anchors": [
+      "V10-ADD-019"
+    ],
+    "info.transactions-sync-undo-transfer": [
+      "V10-ADD-006",
+      "V10-ADD-021",
+      "V10-ADD-053"
+    ],
+    "platform.windows-workspaces-jobs": [
+      "V10-ADD-005",
+      "V10-ADD-009"
+    ],
+    "platform.leases-updates-devices-distributed": [
+      "V10-ADD-010",
+      "V10-ADD-011",
+      "V10-ADD-012",
+      "V10-ADD-013"
+    ],
+    "interface.themes-and-commands": [
+      "V10-ADD-014",
+      "V10-ADD-016"
+    ],
+    "interface.notifications-a11y-editor-ui": [
+      "V10-ADD-014",
+      "V10-ADD-015",
+      "V10-ADD-017",
+      "V10-ADD-018"
+    ],
+    "intel.thread-goal-checkpoint": [
+      "V10-ADD-022",
+      "V10-ADD-027"
+    ],
+    "intel.memory-tools-compute-routing-residency": [
+      "V10-ADD-023",
+      "V10-ADD-024",
+      "V10-ADD-025",
+      "V10-ADD-026",
+      "V10-ADD-028",
+      "V10-ADD-029",
+      "V10-ADD-030"
+    ],
+    "intel.blitz-and-training": [
+      "V10-ADD-031",
+      "V10-ADD-032",
+      "V10-ADD-048"
+    ],
+    "dev.extensions-projects-sources": [
+      "V10-ADD-034",
+      "V10-ADD-035"
+    ],
+    "dev.build-deploy-redaction-diagnostics": [
+      "V10-ADD-036",
+      "V10-ADD-037",
+      "V10-ADD-038"
+    ],
+    "product.haven-files-ui.create-rename-persist": [
+      "V10-ADD-002",
+      "V10-ADD-003",
+      "V10-ADD-020"
+    ]
+  },
+  "product_checks": [
+    "product.haven-files-ui.create-rename-persist"
+  ]
 }

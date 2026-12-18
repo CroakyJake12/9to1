@@ -53,7 +53,8 @@ public sealed record ChangeSet(
     string? Content = null,
     IReadOnlyDictionary<string, string>? Metadata = null,
     string? ContentHash = null,
-    string? ProvenanceRecordId = null);
+    string? ProvenanceRecordId = null,
+    string? Title = null);
 
 public sealed record CommitReceipt(
     ResourceRef Ref,

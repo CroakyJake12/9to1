@@ -2,6 +2,7 @@ using NineToOne.V10.Contracts;
 using NineToOne.V10.Information;
 using NineToOne.V10.Intelligence;
 using NineToOne.V10.Platform;
+using NineToOne.V10.Product;
 using NineToOne.V10.Support;
 
 namespace NineToOne.V10.Host;

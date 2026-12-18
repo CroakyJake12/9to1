@@ -1,6 +1,7 @@
 using System.Text.Json;
 using NineToOne.V10.Contracts;
 using NineToOne.V10.Host;
+using NineToOne.V10.Product;
 using NineToOne.V10.Support;
 
 namespace NineToOne.V10.Host;

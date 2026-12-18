@@ -2,8 +2,31 @@
   "valid": true,
   "issues": [],
   "contract_core_is_dependency_free": true,
+  "support_is_neutral": true,
   "foundations_reference_only_contract_core_and_support": true,
-  "host_is_only_composition_root": true,
+  "product_is_sole_foundation_composition_root": true,
+  "host_consumes_product": true,
+  "haven_desktop_consumes_product": true,
+  "foundation_consumers": {
+    "Trust": [
+      "Product/NineToOne.V10.Product.csproj"
+    ],
+    "Platform": [
+      "Product/NineToOne.V10.Product.csproj"
+    ],
+    "Information": [
+      "Product/NineToOne.V10.Product.csproj"
+    ],
+    "Interface": [
+      "Product/NineToOne.V10.Product.csproj"
+    ],
+    "Intelligence": [
+      "Product/NineToOne.V10.Product.csproj"
+    ],
+    "Development": [
+      "Product/NineToOne.V10.Product.csproj"
+    ]
+  },
   "projects": {
     "Trust/NineToOne.V10.Trust.csproj": [
       "..\\Contracts\\NineToOne.V10.Contracts.csproj",
@@ -21,12 +44,7 @@
     "Host/NineToOne.V10.Host.csproj": [
       "..\\Contracts\\NineToOne.V10.Contracts.csproj",
       "..\\Support\\NineToOne.V10.Support.csproj",
-      "..\\Trust\\NineToOne.V10.Trust.csproj",
-      "..\\Platform\\NineToOne.V10.Platform.csproj",
-      "..\\Information\\NineToOne.V10.Information.csproj",
-      "..\\Interface\\NineToOne.V10.Interface.csproj",
-      "..\\Intelligence\\NineToOne.V10.Intelligence.csproj",
-      "..\\Development\\NineToOne.V10.Development.csproj"
+      "..\\Product\\NineToOne.V10.Product.csproj"
     ],
     "Intelligence/NineToOne.V10.Intelligence.csproj": [
       "..\\Contracts\\NineToOne.V10.Contracts.csproj",
@@ -38,6 +56,16 @@
     ],
     "Support/NineToOne.V10.Support.csproj": [
       "..\\Contracts\\NineToOne.V10.Contracts.csproj"
+    ],
+    "Product/NineToOne.V10.Product.csproj": [
+      "..\\Contracts\\NineToOne.V10.Contracts.csproj",
+      "..\\Support\\NineToOne.V10.Support.csproj",
+      "..\\Trust\\NineToOne.V10.Trust.csproj",
+      "..\\Platform\\NineToOne.V10.Platform.csproj",
+      "..\\Information\\NineToOne.V10.Information.csproj",
+      "..\\Interface\\NineToOne.V10.Interface.csproj",
+      "..\\Intelligence\\NineToOne.V10.Intelligence.csproj",
+      "..\\Development\\NineToOne.V10.Development.csproj"
     ],
     "Platform/NineToOne.V10.Platform.csproj": [
       "..\\Contracts\\NineToOne.V10.Contracts.csproj",

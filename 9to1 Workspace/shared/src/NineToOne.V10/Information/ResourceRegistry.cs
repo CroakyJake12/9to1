@@ -220,6 +220,7 @@ public sealed class ResourceRegistry : IResourceRegistry
                 var updated = current with
                 {
                     Ref = current.Ref.WithRevision(next),
+                    Title = change.Title ?? current.Title,
                     ModifiedAt = now,
                     ModifiedBy = ctx.Principal,
                     IndexState = "stale",

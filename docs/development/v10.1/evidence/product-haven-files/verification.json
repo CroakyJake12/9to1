@@ -1,0 +1,504 @@
+{
+  "schema": "9to1.v10.1.product-host-verification/1.0",
+  "verifiedAt": "2026-12-18T13:15:43.370855+00:00",
+  "product": "Haven desktop (9to1) built from source at branch v10.1-shared-foundations",
+  "candidateBuild": "dotnet build \"9to1 Workspace/shared/src/Haven.Desktop/Haven.Desktop.csproj\" -c Release",
+  "workflow": "Actual desktop UI: Home/Apps > Files tab > This device (workspace /tmp/opencode/files-workspace) > Boards > New folder > type \"V10 Canonical Folder\" > Create folder > review \"Allow Files to create this folder?\" > Accept once > status \"Files updated.\" > relaunch > V10 Canonical Folder Renamed appears > New folder > type \"V10 Canonical Folder Renamed Twice\" > Rename > review \"Allow Files to rename...\" > Accept once > relaunch > rename > \"V10 Canonical Folder Final\" > Accept once > status \"Files updated.\"",
+  "productUi": {
+    "windowTitle": "9to1",
+    "windowGeometry": "position 767,274 size 2850x1894 display :0",
+    "profile": "disposable /tmp/opencode/haven-v10-profile (HAVEN_DATA_DIR)",
+    "workspace": "/tmp/opencode/files-workspace",
+    "steps": [
+      {
+        "action": "Start Haven desktop from built source with disposable profile",
+        "observed": "Window \"9to1\" opened; onboarding Welcome"
+      },
+      {
+        "action": "Continue locally; Not Now on optional account; open Files from sidebar",
+        "observed": "Files tab opened; Set up Files offered because no default workspace could be opened"
+      },
+      {
+        "action": "Choose empty folder /tmp/opencode/files-workspace via native chooser",
+        "observed": "Files workspace configured; nine app folders listed"
+      },
+      {
+        "action": "Open Boards folder; New folder; type name; Create folder; Accept once",
+        "observed": "Folder \"V10 Canonical Folder\" appeared; status \"Files updated.\"; V10 runtime created and recorded canonical resource rev 1, provenance, committed operation receipt and audit"
+      },
+      {
+        "action": "Close and relaunch; observe folder persists and V10 state remains",
+        "observed": "Folder and V10 runtime state persisted; Files opened on Boards"
+      },
+      {
+        "action": "Rename via New folder/name panel; accept review",
+        "observed": "Rename \"V10 Canonical Folder Renamed\" persisted; V10 resource advanced to revision 2 with metadata name"
+      },
+      {
+        "action": "Relaunch; rename to \"V10 Canonical Folder Final\"; accept review",
+        "observed": "UI shows \"V10 Canonical Folder Final\" and \"Files updated.\"; V10 resource revision 3, title and metadata updated, history 3 entries"
+      },
+      {
+        "action": "Attempt Create matrix but Decline review",
+        "observed": "Status \"Change was not applied. Home did not grant this request.\"; no canonical change; validates decline path"
+      }
+    ]
+  },
+  "v10CanonicalState": {
+    "entities": [
+      {
+        "identityKey": "user:local-owner/folder/files:28c9176f-9b1e-42fc-871c-29eb5d2a02d4",
+        "revision": "3",
+        "title": "V10 Canonical Folder Final",
+        "lifecycle": "active",
+        "metadata": {
+          "files.storeId": "127fa117-eca7-41f4-a47b-74063f21774e",
+          "files.itemId": "28c9176f-9b1e-42fc-871c-29eb5d2a02d4",
+          "files.parentId": "29c2f25f-2262-412d-973e-7daeac19db88",
+          "files.actorId": "local-profile:83898ed5-7d4c-4dde-92b3-a556aedafa21",
+          "files.operation": "Rename",
+          "files.name": "V10 Canonical Folder Final"
+        },
+        "history": [
+          {
+            "revision": "1",
+            "parent": null,
+            "message": "Created",
+            "contentHash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "revision": "2",
+            "parent": "1",
+            "message": "Files Rename",
+            "contentHash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "revision": "3",
+            "parent": "2",
+            "message": "Files Rename",
+            "contentHash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        ]
+      }
+    ],
+    "operationReceipts": [
+      {
+        "receiptId": "operation-12177352ea7c4f298de9000b091d7693",
+        "operationId": "files-39d92759-e2de-41dc-a677-a286b8de7816",
+        "state": 1,
+        "effectClass": 2,
+        "idempotencyKey": "files-commit|39d92759-e2de-41dc-a677-a286b8de7816",
+        "auditSequence": 55,
+        "auditId": "audit-55"
+      },
+      {
+        "receiptId": "operation-40ae1b4a11b24be3be6565367d21bb6d",
+        "operationId": "files-580f3c4a-38ac-44fb-a0b8-4a8a78c482c0",
+        "state": 1,
+        "effectClass": 2,
+        "idempotencyKey": "files-commit|580f3c4a-38ac-44fb-a0b8-4a8a78c482c0",
+        "auditSequence": 56,
+        "auditId": "audit-56"
+      },
+      {
+        "receiptId": "operation-f3b1f7c90d1e4f93b761864793e763be",
+        "operationId": "files-4e7bf9e6-f5e3-4f94-97a3-0e5c0d689b83",
+        "state": 1,
+        "effectClass": 2,
+        "idempotencyKey": "files-commit|4e7bf9e6-f5e3-4f94-97a3-0e5c0d689b83",
+        "auditSequence": 59,
+        "auditId": "audit-59"
+      },
+      {
+        "receiptId": "operation-03629012628840dfb8b0114f8e0b0e87",
+        "operationId": "files-4e0d7be2-4278-4a10-92a2-e6fde492fa7c",
+        "state": 1,
+        "effectClass": 2,
+        "idempotencyKey": "files-commit|4e0d7be2-4278-4a10-92a2-e6fde492fa7c",
+        "auditSequence": 62,
+        "auditId": "audit-62"
+      }
+    ],
+    "auditEventCount": 62,
+    "auditActions": [
+      {
+        "sequence": 1,
+        "action": "identity.principal_registered",
+        "target": "user:local-owner",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 2,
+        "action": "guardian.capability_registered",
+        "target": "guardian.grant",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 3,
+        "action": "guardian.capability_registered",
+        "target": "guardian.policy",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 4,
+        "action": "guardian.capability_registered",
+        "target": "guardian.revoke",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 5,
+        "action": "guardian.capability_registered",
+        "target": "guardian.capability_registered",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 6,
+        "action": "guardian.capability_registered",
+        "target": "sandbox.create",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 7,
+        "action": "guardian.capability_registered",
+        "target": "sandbox.widen",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 8,
+        "action": "guardian.capability_registered",
+        "target": "platform.app.register",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 9,
+        "action": "guardian.capability_registered",
+        "target": "platform.app.activate",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 10,
+        "action": "guardian.capability_registered",
+        "target": "platform.window.open",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 11,
+        "action": "guardian.capability_registered",
+        "target": "platform.workspace.read",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 12,
+        "action": "guardian.capability_registered",
+        "target": "platform.workspace.write",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 13,
+        "action": "guardian.capability_registered",
+        "target": "platform.update.stage",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 14,
+        "action": "guardian.capability_registered",
+        "target": "platform.update.apply",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 15,
+        "action": "guardian.capability_registered",
+        "target": "platform.update.rollback",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 16,
+        "action": "guardian.capability_registered",
+        "target": "device.discover",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 17,
+        "action": "guardian.capability_registered",
+        "target": "device.bind",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 18,
+        "action": "guardian.capability_registered",
+        "target": "resource.create",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 19,
+        "action": "guardian.capability_registered",
+        "target": "resource.read",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 20,
+        "action": "guardian.capability_registered",
+        "target": "resource.write",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 21,
+        "action": "guardian.capability_registered",
+        "target": "resource.delete",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 22,
+        "action": "guardian.capability_registered",
+        "target": "transfer.import",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 23,
+        "action": "guardian.capability_registered",
+        "target": "transfer.export",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 24,
+        "action": "guardian.capability_registered",
+        "target": "command.invoke",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 25,
+        "action": "guardian.capability_registered",
+        "target": "notification.present",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 26,
+        "action": "guardian.capability_registered",
+        "target": "notification.action",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 27,
+        "action": "guardian.capability_registered",
+        "target": "memory.read",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 28,
+        "action": "guardian.capability_registered",
+        "target": "memory.write",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 29,
+        "action": "guardian.capability_registered",
+        "target": "memory.delete",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 30,
+        "action": "guardian.capability_registered",
+        "target": "memory.secret.read",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 31,
+        "action": "guardian.capability_registered",
+        "target": "tool.discover",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 32,
+        "action": "guardian.capability_registered",
+        "target": "tools.get_current_time",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 33,
+        "action": "guardian.capability_registered",
+        "target": "blitz.open",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 34,
+        "action": "guardian.capability_registered",
+        "target": "blitz.action",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 35,
+        "action": "guardian.capability_registered",
+        "target": "deploy.apply",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 36,
+        "action": "guardian.capability_registered",
+        "target": "test.external",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 37,
+        "action": "guardian.capability_registered",
+        "target": "thread.create",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 38,
+        "action": "guardian.capability_registered",
+        "target": "thread.manage",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 39,
+        "action": "grant.issued",
+        "target": "grant-252ade05a2b2481bb7eb600bbc3e58d1",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 40,
+        "action": "resource.type_registered",
+        "target": "folder",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 41,
+        "action": "resource.type_registered",
+        "target": "document",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 42,
+        "action": "resource.type_registered",
+        "target": "file",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 43,
+        "action": "resource.type_registered",
+        "target": "note",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 44,
+        "action": "resource.type_registered",
+        "target": "folder",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 45,
+        "action": "resource.type_registered",
+        "target": "document",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 46,
+        "action": "resource.type_registered",
+        "target": "file",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 47,
+        "action": "resource.type_registered",
+        "target": "note",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 48,
+        "action": "resource.type_registered",
+        "target": "folder",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 49,
+        "action": "resource.type_registered",
+        "target": "document",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 50,
+        "action": "resource.type_registered",
+        "target": "file",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 51,
+        "action": "resource.type_registered",
+        "target": "note",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 52,
+        "action": "guardian.capability_registered",
+        "target": "files.commit",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 53,
+        "action": "provenance.recorded",
+        "target": "files:28c9176f-9b1e-42fc-871c-29eb5d2a02d4",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 54,
+        "action": "resource.created",
+        "target": "files:28c9176f-9b1e-42fc-871c-29eb5d2a02d4",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 55,
+        "action": "operation.committed",
+        "target": "files:28c9176f-9b1e-42fc-871c-29eb5d2a02d4",
+        "outcome": "committed"
+      },
+      {
+        "sequence": 56,
+        "action": "operation.committed",
+        "target": "files:28c9176f-9b1e-42fc-871c-29eb5d2a02d4",
+        "outcome": "committed"
+      },
+      {
+        "sequence": 57,
+        "action": "guardian.capability_registered",
+        "target": "files.commit",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 58,
+        "action": "resource.committed",
+        "target": "files:28c9176f-9b1e-42fc-871c-29eb5d2a02d4",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 59,
+        "action": "operation.committed",
+        "target": "files:28c9176f-9b1e-42fc-871c-29eb5d2a02d4",
+        "outcome": "committed"
+      },
+      {
+        "sequence": 60,
+        "action": "guardian.capability_registered",
+        "target": "files.commit",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 61,
+        "action": "resource.committed",
+        "target": "files:28c9176f-9b1e-42fc-871c-29eb5d2a02d4",
+        "outcome": "allowed"
+      },
+      {
+        "sequence": 62,
+        "action": "operation.committed",
+        "target": "files:28c9176f-9b1e-42fc-871c-29eb5d2a02d4",
+        "outcome": "committed"
+      }
+    ]
+  },
+  "limitations": [
+    "This verifies the Files create/rename/persistence consumer path through the actual desktop UI. It does not complete the full Files acceptance suite or the remaining product experiences.",
+    "V10 records for the full Files surface (copy/fork, trash/purge restore relationships, indexing/search visible results, sharing, sync) are not yet integrated.",
+    "UI/file provider remains the authoritative Files owner; the V10 resource is a canonical mirror. V10 failure after commit is surfaced as an operation failure rather than silently ignored.",
+    "The incidental Create matrix review was declined; no source mutation was applied."
+  ]
+}

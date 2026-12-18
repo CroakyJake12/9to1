@@ -9,7 +9,7 @@ using NineToOne.V10.Platform;
 using NineToOne.V10.Support;
 using NineToOne.V10.Trust;
 
-namespace NineToOne.V10.Host;
+namespace NineToOne.V10.Product;
 
 /// <summary>
 /// Composition root for the six V10.1 foundations. Foundations receive only CONTRACT-CORE ports;

@@ -49,6 +49,9 @@ public sealed partial class App : Avalonia.Application
     {
         var collection = new ServiceCollection();
         collection.AddHavenInfrastructure();
+        collection.AddSingleton<Haven.Desktop.Services.V10FoundationService>();
+        collection.AddSingleton<HavenOS.Files.NativeHost.IFilesCanonicalOperationRecorder>(provider =>
+            provider.GetRequiredService<Haven.Desktop.Services.V10FoundationService>());
         collection.AddHavenPlannerInfrastructure();
         collection.AddHavenDesktopCallServices();
 #if ANDROID
@@ -115,6 +118,8 @@ public sealed partial class App : Avalonia.Application
             ValidateScopes = true
         });
         Services = _services;
+        _services.GetRequiredService<HavenOS.Files.NativeHost.FilesNativeBrowserService>()
+            .AttachCanonicalRecorder(_services.GetRequiredService<HavenOS.Files.NativeHost.IFilesCanonicalOperationRecorder>());
 #if !ANDROID
         CaptureOriginalCanonicalProcessOwner(_services);
         CaptureOriginalWindowsDeveloperBorrowers(_services);

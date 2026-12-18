@@ -7,11 +7,6 @@
   <ItemGroup>
     <ProjectReference Include="..\Contracts\NineToOne.V10.Contracts.csproj" />
     <ProjectReference Include="..\Support\NineToOne.V10.Support.csproj" />
-    <ProjectReference Include="..\Trust\NineToOne.V10.Trust.csproj" />
-    <ProjectReference Include="..\Platform\NineToOne.V10.Platform.csproj" />
-    <ProjectReference Include="..\Information\NineToOne.V10.Information.csproj" />
-    <ProjectReference Include="..\Interface\NineToOne.V10.Interface.csproj" />
-    <ProjectReference Include="..\Intelligence\NineToOne.V10.Intelligence.csproj" />
-    <ProjectReference Include="..\Development\NineToOne.V10.Development.csproj" />
+    <ProjectReference Include="..\Product\NineToOne.V10.Product.csproj" />
   </ItemGroup>
 </Project>

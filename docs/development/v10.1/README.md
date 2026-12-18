@@ -1,16 +1,23 @@
 # 9to1 V10.1 — Implementation workstream
 
-This directory is the persistent requirement-level implementation and verification register for V10.1 parity. It is generated from the V10.1 review-candidate deliverables and updated from real runtime verification evidence.
+This directory is the persistent requirement-level implementation and verification register for V10.1 parity. It is generated from the V10.1 review-candidate deliverables and updated from real runtime and product-host verification evidence.
 
 ## Current checkpoint
 
 - **Branch:** `v10.1-shared-foundations`
-- **Foundation runtime:** `9to1 Workspace/shared/src/NineToOne.V10/` (Contracts, Support, Trust, Platform, Information, Interface, Intelligence, Development, Host)
-- **Architecture:** CONTRACT-CORE has no project references; each foundation references only CONTRACT-CORE and the shared persistence/crypto Support library; no foundation imports another foundation; `Host` is the only composition root. Check: `docs/development/v10.1/evidence/architecture-check.json`.
-- **Runtime verification:** 17/17 workflows passed against the built `v10` CLI, including a second runtime instance over the same data directory for Thread/job/workspace persistence. Report: `docs/development/v10.1/evidence/runtime-verification.json` and `.txt`.
+- **Foundation runtime:** `9to1 Workspace/shared/src/NineToOne.V10/` — `Contracts`, `Support`, `Trust`, `Platform`, `Information`, `Interface`, `Intelligence`, `Development`, `Product` (shared composition root) and `Host` (`v10` CLI).
+- **Architecture:** CONTRACT-CORE has no project references; Support references only CONTRACT-CORE; each foundation references only CONTRACT-CORE and Support; Product is the sole composition root referencing every foundation; Host and Haven.Desktop consume Product. Check: `docs/development/v10.1/evidence/architecture-check.json`.
+- **Foundation runtime verification:** 17/17 workflows passed against the built `v10` CLI, including a second runtime instance over the same data directory. Report: `docs/development/v10.1/evidence/runtime-verification.json` and `.txt`.
+- **Product host integration (actual UI):** the Haven desktop consumes the V10 runtime for committed Files operations. Verified through the real desktop UI: **Files → This device → Boards → New folder → Create folder → Accept once**, relaunch persistence, **Rename → Accept once**, relaunch, rename again → **V10 Canonical Folder Final**. The UI showed **Files updated.**; the V10 resource reached revision **3** with history Created + two Files Rename entries, four committed operation receipts and audit chain events. Evidence: `docs/development/v10.1/evidence/product-haven-files/` (screenshot, `verification.md`, `verification.json`, canonical resources and operation receipts).
 - **Register:** `V10.1-IMPLEMENTATION-REGISTER.json` / `.md`; **remaining work:** `V10.1-REMAINING-WORK.md`.
 
-No product parity is claimed. Requirements recorded as `FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING` have passed a foundation runtime contract workflow; they are not yet integrated into the shipped product UX, Atlas interaction or the requirement's complete acceptance contract. All other requirements remain `NOT_STARTED`; work packages blocked by recorded owner decisions are `BLOCKED_OWNER_DECISION`.
+No complete product parity is claimed. `PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE` (3 requirements) means a named subset passed through the real Haven Files UI and canonical V10 state, not the requirement's complete acceptance contract. `FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING` (35 requirements) means only the foundation contract workflow passed. All other requirements remain `NOT_STARTED`; work packages blocked by recorded owner decisions remain `BLOCKED_OWNER_DECISION`.
+
+## Product integration path
+
+- `FilesNativeBrowserService` consumes `HavenOS.Files.NativeHost.IFilesCanonicalOperationRecorder`; the Desktop `App` attaches the single `V10FoundationService` from the composition root after DI construction.
+- `V10FoundationService` owns the local V10 runtime under `<HAVEN_DATA_DIR>/V10` with an owner-only local key, registers the `files.commit` capability, and mirrors committed Create/Rename/Move/Delete/Restore/Purge operations through the canonical `OperationRuntime` → `ResourceRegistry` and `ProvenanceService`.
+- `ResourceRegistry` commits now support a title change alongside metadata and content, so Files rename updates the canonical title, metadata and revision history.
 
 ## Commands
 
@@ -19,16 +26,19 @@ export PATH="$HOME/.dotnet:$PATH"
 dotnet build "9to1 Workspace/shared/src/NineToOne.V10/Host/NineToOne.V10.Host.csproj"
 dotnet run --project "9to1 Workspace/shared/src/NineToOne.V10/Host/NineToOne.V10.Host.csproj" -- verify \
   --json docs/development/v10.1/evidence/runtime-verification.json | tee docs/development/v10.1/evidence/runtime-verification.txt
+dotnet build "9to1 Workspace/shared/src/Haven.Desktop/Haven.Desktop.csproj" -c Release
 python3 tools/v10.1/architecture_check.py > docs/development/v10.1/evidence/architecture-check.json
 python3 tools/v10.1/build_register.py
 ```
 
-Owner profile bootstrap for ordinary use requires `V10_OWNER_PASSWORD` and writes the recovery key only to an owner-readable file in the selected data directory:
+## Reproducing the UI workflow
 
-```sh
-V10_OWNER_PASSWORD='…' dotnet run --project "9to1 Workspace/shared/src/NineToOne.V10/Host/NineToOne.V10.Host.csproj" -- bootstrap --data /path/to/v10-data
-```
+1. Launch the source-built `Haven` desktop with a disposable `HAVEN_DATA_DIR` and write/admin display.
+2. Onboarding: **Continue locally** → optional account **Not Now** → sidebar **Files** → **Set up Files** → **Choose an empty folder** (an empty disposable workspace folder) → **Boards**.
+3. **New folder** → name → **Create folder** → **Accept once**; observe the folder row and **Files updated.**
+4. Close and relaunch with the same profile to verify persistence.
+5. Select the folder → **New folder** name panel → new name → **Rename** → **Accept once**; observe the canonical title, metadata and revision history in `<HAVEN_DATA_DIR>/V10/info.resources.json` and `trust.operations.json`.
 
 ## Evidence mapping
 
-`evidence.json` maps each passing runtime check to the requirement IDs it directly exercises. `tools/v10.1/build_register.py` combines that mapping, the passing report and the architecture check with the V10.1 specification register (all 2,978 requirements and 280 work packages) to produce the persistent register. Regenerating the register never upgrades a requirement to product-parity complete.
+`evidence.json` maps each passing runtime check and the product-host check to the requirement IDs it directly exercises. `tools/v10.1/build_register.py` combines that mapping, the passing reports and the architecture check with the V10.1 specification register (all 2,978 requirements and 280 work packages). Regenerating the register never upgrades a requirement to product-parity complete.

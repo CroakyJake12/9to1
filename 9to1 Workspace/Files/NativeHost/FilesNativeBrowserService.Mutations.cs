@@ -14,6 +14,17 @@ public sealed record FilesNativeBrowserMutationOutcome(FilesResult<FilesOperatio
 public sealed partial class FilesNativeBrowserService
 {
     private readonly HomeResourceOperationBroker? _mutationBroker;
+    private IFilesCanonicalOperationRecorder? _canonicalRecorder;
+
+    /// <summary>Attach the one canonical V10 recorder supplied by the trusted composition root.
+    /// It cannot be replaced after attachment.</summary>
+    public void AttachCanonicalRecorder(IFilesCanonicalOperationRecorder recorder)
+    {
+        ArgumentNullException.ThrowIfNull(recorder);
+        var prior = Interlocked.CompareExchange(ref _canonicalRecorder, recorder, null);
+        if (prior is not null && !ReferenceEquals(prior, recorder))
+            throw new InvalidOperationException("The Files canonical V10 recorder is already attached.");
+    }
     private sealed class ActualOperationObservation
     {
         private FilesResult<FilesOperation>? _result;
@@ -935,6 +946,19 @@ public sealed partial class FilesNativeBrowserService
                 ?? "The original commit or cleanup failed; inspect the saved operation before further work.",
             committed ? [new("files.item", original.OriginalOperation.ItemId.ToString())] : []);
         lock (original.Gate) original.OriginalOutcome = outcome;
+        if (committed && _canonicalRecorder is { } canonicalRecorder)
+        {
+            try
+            {
+                await canonicalRecorder.RecordCommittedAsync(original.OriginalOperation, original.Page,
+                    original.Actor, original.Name, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception error)
+            {
+                failures.Add(new InvalidOperationException(
+                    "The V10 canonical Files record did not complete after the provider commit.", error));
+            }
+        }
         HomePermissionOperationResult? recorded = null;
         try { recorded = await ObserveOriginalAsync(broker.CompleteExecutionAsync(capability, outcome, CancellationToken.None)).ConfigureAwait(false); }
         catch (Exception error) { failures.Add(error); }
