@@ -9,6 +9,7 @@
     <Action name="CloseSelectedTextPreview" command="9to1.Files.Preview.Close" />
     <Action name="OpenSidebarFolder" command="9to1.Files.OpenSidebarFolder" parameter="{Binding folder}" />
     <Action name="OpenOrganisationItem" command="9to1.Files.OrganisationSelectItem" parameter="{Binding pipelineRow.id}" />
+    <Action name="OpenCanonicalResult" command="OpenCanonicalSearchResult" parameter="{Binding CanonicalSearchPrimary}" />
   </Actions>
   <Page OwnsBackdrop="True">
     <Container id="files-browser-shell" Type="Grid" RowSizes="1fr Auto" Background="{Resource CuiWorkspaceBrush}" AccessibleName="Files browser">
@@ -99,7 +100,7 @@
             <Button id="files-toggle-details" CornerRadius="8" Chromeless="True" Content="{Binding DetailsToggleLabel}" Action="9to1.Files.Details.Toggle" Interactive="{Binding CanToggleDetails}" />
           </Container>
           <Container id="files-content-layout" Row="3" Type="Grid" ColumnSizes="{Binding BodyColumns}" RowSizes="{Binding BodyRows}">
-            <Container id="files-main" Column="0" Type="Grid" RowSizes="Auto Auto Auto Auto 1fr Auto" MinWidth="180" ClipToBounds="True">
+            <Container id="files-main" Column="0" Type="Grid" RowSizes="Auto Auto Auto Auto Auto 1fr Auto" MinWidth="180" ClipToBounds="True">
               <Container id="files-name-editor" Row="0" Type="Vertical Stack" IsVisible="{Binding NameEditorVisible}" CellGap="10" Padding="18 14" Margin="22 8 22 0" CornerRadius="10" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiPanelBrush}">
                 <Text id="files-name-hint" Text="{Binding NameEditorHint}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                 <Container id="files-name-editor-controls" Type="Wrap" CellGap="8">
@@ -138,12 +139,21 @@
                 <Text id="files-size-heading" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" Column="2" Text="Size" IsVisible="{Binding WideColumns}" VerticalAlignment="Center" />
                 <Text id="files-availability-heading" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" Column="3" Text="Availability" IsVisible="{Binding AvailabilityHeadingVisible}" VerticalAlignment="Center" />
               </Container>
-              <Input id="files-canonical-list" Type="List" Row="4" AccessibleName="Canonical Files items" BorderWidth="0" Margin="{Binding ListMargin}" Background="Transparent" IsVisible="{Binding ContentsVisible}" />
-              <Container id="files-empty-folder" Row="4" Type="Vertical Stack" CellGap="6" Padding="38 28" IsVisible="{Binding EmptyFolder}">
+              <Container id="files-canonical-search" Row="4" Type="Vertical Stack" IsVisible="{Binding CanonicalSearchVisible}" CellGap="4" Padding="22 10" Margin="22 6 22 2" CornerRadius="10" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiPanel2Brush}" AccessibleName="V10 canonical search results">
+                <Text id="files-canonical-search-summary" Text="{Binding CanonicalSearchSummary}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <Button id="files-canonical-search-result" Action="OpenCanonicalResult" Interactive="{Binding CanonicalSearchPrimaryAvailable}" AccessibleName="{Binding CanonicalSearchPrimaryOpenName}" HorizontalContentAlignment="Left" Chromeless="True" Padding="8" Background="{Resource CuiTransparentBrush}">
+                  <Container id="files-canonical-search-result-content" Type="Vertical Stack" CellGap="2">
+                    <Text id="files-canonical-search-result-title" Text="{Binding CanonicalSearchPrimaryTitle}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <Text id="files-canonical-search-result-anchor" Text="{Binding CanonicalSearchPrimaryAnchor}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+                  </Container>
+                </Button>
+              </Container>
+              <Input id="files-canonical-list" Type="List" Row="5" AccessibleName="Canonical Files items" BorderWidth="0" Margin="{Binding ListMargin}" Background="Transparent" IsVisible="{Binding ContentsVisible}" />
+              <Container id="files-empty-folder" Row="5" Type="Vertical Stack" CellGap="6" Padding="38 28" IsVisible="{Binding EmptyFolder}">
                 <Text id="files-empty-title" Text="{Binding EmptyTitle}" FontWeight="SemiBold" FontSize="15" />
                 <Text id="files-empty-message" Text="{Binding EmptyMessage}" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
               </Container>
-              <Container id="files-organisation-view" Row="4" Type="Vertical Stack" CellGap="4" Padding="22 12" IsVisible="{Binding OrganisationSpecialisedVisible}" VerticalScrolling="True" HorizontalScrolling="False">
+              <Container id="files-organisation-view" Row="5" Type="Vertical Stack" CellGap="4" Padding="22 12" IsVisible="{Binding OrganisationSpecialisedVisible}" VerticalScrolling="True" HorizontalScrolling="False">
                 <Button id="files-add-stage" Content="Add stage" Action="9to1.Files.AddOrganisationSection" AccessibleName="Add a stage to this pipeline" Interactive="{Binding CanAddOrganisationStage}" IsVisible="{Binding ShowAddStage}" HorizontalAlignment="Left" />
                 <Button id="files-add-row" Content="Add row" Action="9to1.Files.AddOrganisationSection" AccessibleName="Add a row to this matrix" Interactive="{Binding CanAddOrganisationStage}" IsVisible="{Binding ShowAddRow}" HorizontalAlignment="Left" />
                 <Button id="files-rename-section" Content="Rename section" Action="9to1.Files.RenameOrganisationSection" AccessibleName="Rename the selected item section to the name-box text" Interactive="{Binding CanRenameOrganisationSection}" IsVisible="{Binding ShowRenameSection}" HorizontalAlignment="Left" />

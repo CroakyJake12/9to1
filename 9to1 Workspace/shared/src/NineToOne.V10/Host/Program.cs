@@ -40,6 +40,51 @@ public static class Program
                 return 0;
             }
 
+            if (command == "hold")
+            {
+                var resourceId = Option(args, "--resource");
+                var holdText = Option(args, "--hold") ?? "on";
+                if (string.IsNullOrWhiteSpace(resourceId))
+                {
+                    Console.Error.WriteLine("--resource files:<item-id> is required for a legal-hold operation.");
+                    return 2;
+                }
+
+                var keyPath = Path.Combine(Path.GetFullPath(dataDirectory), "owner.key");
+                if (!File.Exists(keyPath))
+                {
+                    Console.Error.WriteLine("The product V10 owner key is not present in this data directory.");
+                    return 1;
+                }
+
+                var ownerPassword = (await File.ReadAllTextAsync(keyPath).ConfigureAwait(false)).Trim();
+                var runtime = await V10Runtime.CreateAsync(dataDirectory, ownerPassword, "user:local-owner").ConfigureAwait(false);
+                ResourceRef? existing = null;
+                foreach (var type in new[] { "folder", "document", "file", "note" })
+                {
+                    var resolved = await runtime.Resources.ResolveAsync(new ResourceRef(resourceId, runtime.Owner.PrincipalId, type), runtime.OwnerContext).ConfigureAwait(false);
+                    if (resolved.Availability == ResourceAvailability.Available && resolved.Resource is not null)
+                    {
+                        existing = resolved.Resource.Ref;
+                        break;
+                    }
+                }
+
+                if (existing is null)
+                {
+                    Console.Error.WriteLine($"The resource '{resourceId}' is not available to the local owner.");
+                    return 1;
+                }
+
+                var on = holdText is "on" or "true" or "1" or "set";
+                var receipt = await runtime.Privacy.SetRetentionAsync(
+                    existing,
+                    new RetentionPolicy("verify-legal-hold", 30, on, on ? "verification legal hold" : "verification legal hold released"),
+                    runtime.OwnerContext).ConfigureAwait(false);
+                Console.WriteLine($"hold {(on ? "set" : "released")} resource={existing.IdentityKey} policy={receipt.RetentionPolicy}");
+                return 0;
+            }
+
             if (command == "verify")
             {
                 var generated = string.IsNullOrWhiteSpace(password);
@@ -64,7 +109,7 @@ public static class Program
                 return report.AllPassed ? 0 : 1;
             }
 
-            Console.Error.WriteLine($"Unknown command '{command}'. Use 'bootstrap' or 'verify'.");
+            Console.Error.WriteLine($"Unknown command '{command}'. Use 'bootstrap', 'hold' or 'verify'.");
             return 2;
         }
         catch (Exception exception) when (exception is V10Exception or InvalidOperationException or FormatException or IOException)

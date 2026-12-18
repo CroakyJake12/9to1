@@ -88,10 +88,22 @@
       "V10-ADD-002",
       "V10-ADD-003",
       "V10-ADD-020"
+    ],
+    "product.haven-files-ui.canonical-search-anchor": [
+      "V10-ADD-019",
+      "V10-ADD-020",
+      "V10-ADD-003"
+    ],
+    "product.haven-files-ui.legal-hold-purge-gate": [
+      "V10-ADD-038",
+      "V10-ADD-020",
+      "V10-ADD-002"
     ]
   },
   "product_checks": [
+    "product.haven-files-ui.canonical-search-anchor",
     "product.haven-files-ui.create-rename-persist",
+    "product.haven-files-ui.legal-hold-purge-gate",
     "product.haven-files-ui.lifecycle-trash-restore-purge"
   ]
 }

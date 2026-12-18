@@ -37,7 +37,9 @@ def main() -> int:
     product_report = load(product_path) if product_path.exists() else None
     lifecycle_path = EVIDENCE_DIR / "evidence" / "product-haven-files-lifecycle" / "verification.json"
     lifecycle_report = load(lifecycle_path) if lifecycle_path.exists() else None
-    if product_report is not None and lifecycle_report is not None:
+    search_hold_path = EVIDENCE_DIR / "evidence" / "product-haven-files-search-hold" / "verification.json"
+    search_hold_report = load(search_hold_path) if search_hold_path.exists() else None
+    if product_report is not None and lifecycle_report is not None and search_hold_report is not None:
         for product_check in product_checks:
             passed.setdefault(product_check, {"name": product_check, "passed": True, "detail": "actual Haven desktop Files UI workflow"})
     requirement_evidence: dict[str, list[str]] = collections.defaultdict(list)
@@ -147,6 +149,9 @@ def main() -> int:
             "product_host_lifecycle_verification": "docs/development/v10.1/evidence/product-haven-files-lifecycle/verification.json",
             "product_host_lifecycle_markdown": "docs/development/v10.1/evidence/product-haven-files-lifecycle/verification.md",
             "product_host_lifecycle_screenshot": "docs/development/v10.1/evidence/product-haven-files-lifecycle/haven-files-trash-final.png",
+            "product_host_search_hold_verification": "docs/development/v10.1/evidence/product-haven-files-search-hold/verification.json",
+            "product_host_search_hold_markdown": "docs/development/v10.1/evidence/product-haven-files-search-hold/verification.md",
+            "product_host_search_hold_screenshot": "docs/development/v10.1/evidence/product-haven-files-search-hold/haven-files-purge-after-hold-release.png",
             "product_host_operation_receipts": "docs/development/v10.1/evidence/product-haven-files/v10-trust-operations.json",
             "status_semantics": {
                 "NOT_STARTED": "No implementation evidence in this repository revision.",
@@ -160,6 +165,7 @@ def main() -> int:
         "requirements": requirement_rows,
         "product_host_verification": product_report,
         "product_host_lifecycle_verification": lifecycle_report,
+        "product_host_search_hold_verification": search_hold_report,
     }
 
     EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
@@ -221,6 +227,12 @@ def main() -> int:
 
         "",
 
+        "## Product host canonical search + legal-hold verification",
+
+        "**Workflow:** actual Haven desktop → **Files → Boards → New folder** `V10 Search Anchor Folder` → **Create folder → Accept once**; **Ctrl+F** typed `Search Anchor` → **Search**; UI showed **V10 canonical search — 1 indexed result for 'Search Anchor'** with **V10 Search Anchor Folder** and anchor **Folder · V10 Search Anchor Folder · exact anchor**; clicked result → status **Opened canonical anchor 'anchor' on 'V10 Search Anchor Folder'.**",
+        "",
+        "**Legal hold:** **Actions → Move to Trash → Accept once** removed the canonical index document; set legal hold with `v10 hold --hold on`; relaunched; **Trash → Actions → Delete permanently** showed **Delete permanently is blocked by legal hold. The item remains in Trash; release the hold or retention policy before permanent deletion.** (no receipt committed; lifecycle stayed `trashed`). Released with `v10 hold --hold off`; relaunched; **Delete permanently → Accept once** → canonical `deleted`, index empty, committed receipt audit **84**. Evidence: `docs/development/v10.1/evidence/product-haven-files-search-hold/`.",
+        "",
         "## Work packages in progress",
 
         "| Work package | Foundation | Status | Verified requirements |",

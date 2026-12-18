@@ -14,7 +14,7 @@ namespace Haven.Desktop.Services;
 /// mirrors committed Files operations into the canonical Information/Trust foundation services.
 /// The desktop profile password is a local owner-only credential, never source or log content.
 /// </summary>
-internal sealed class V10FoundationService : IFilesCanonicalOperationRecorder
+internal sealed class V10FoundationService : IFilesCanonicalOperationRecorder, IFilesCanonicalSearch, IFilesCanonicalRetentionGate
 {
     private readonly IAppPaths _paths;
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -26,6 +26,91 @@ internal sealed class V10FoundationService : IFilesCanonicalOperationRecorder
     }
 
     public bool IsInitialized => _runtime is not null;
+
+    public async Task<IReadOnlyList<FilesCanonicalSearchResult>> SearchAsync(string query, CancellationToken token = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(query);
+        var runtime = await GetRuntimeAsync(token).ConfigureAwait(false);
+        var page = await runtime.Search.QueryAsync(
+            new SearchQuery(query.Trim(), new SearchFilter(Type: "folder"), runtime.OwnerScope, 20),
+            runtime.OwnerContext, token).ConfigureAwait(false);
+        var results = new List<FilesCanonicalSearchResult>();
+        foreach (var result in page.Results)
+        {
+            token.ThrowIfCancellationRequested();
+            var resolved = await runtime.Resources.ResolveAsync(result.Resource, runtime.OwnerContext, token).ConfigureAwait(false);
+            if (resolved.Availability != ResourceAvailability.Available || resolved.Resource is not { Lifecycle: "active" } record)
+                continue;
+            var metadata = record.Metadata ?? new Dictionary<string, string>(StringComparer.Ordinal);
+            if (!metadata.TryGetValue("files.itemId", out var itemText) || !Guid.TryParse(itemText, out var itemId))
+                continue;
+            Guid? parentId = metadata.TryGetValue("files.parentId", out var parentText) && Guid.TryParse(parentText, out var parsedParent)
+                ? parsedParent : null;
+            var storeId = metadata.TryGetValue("files.storeId", out var storeText) && Guid.TryParse(storeText, out var parsedStore)
+                ? parsedStore : Guid.Empty;
+            var anchorId = result.MatchedAnchor ?? "anchor";
+            var anchorLabel = "Folder · " + record.Title + (result.MatchedAnchor is null ? " · list result" : " · exact anchor");
+            results.Add(new FilesCanonicalSearchResult(result.ResultId, record.Title, result.Snippet, anchorId,
+                anchorLabel, parentId, itemId, storeId, true));
+        }
+
+        return results;
+    }
+
+    public async Task<FilesCanonicalAnchorResolution> ResolveAnchorAsync(string resultId, string anchorId, CancellationToken token = default)
+    {
+        if (string.IsNullOrWhiteSpace(resultId) || string.IsNullOrWhiteSpace(anchorId))
+            return new(false, "unavailable", null, "Canonical search is unavailable; refresh the search.");
+        var runtime = await GetRuntimeAsync(token).ConfigureAwait(false);
+        var resolution = await runtime.Search.ResolveAnchorAsync(resultId, anchorId, runtime.OwnerContext, token).ConfigureAwait(false);
+        return resolution.Availability switch
+        {
+            ResourceAvailability.Available => new(true, "available", resolution.Anchor ?? anchorId, null),
+            ResourceAvailability.Denied => new(false, "denied", null, "The canonical search result is not available to this principal."),
+            ResourceAvailability.Stale => new(false, "stale", null, resolution.Message ?? "The canonical anchor is stale; search again."),
+            _ => new(false, "missing", null, resolution.Message ?? "The canonical anchor is not available; search again.")
+        };
+    }
+
+    public async Task<string?> CheckPurgeAsync(Guid itemId, CancellationToken token = default)
+    {
+        var runtime = await GetRuntimeAsync(token).ConfigureAwait(false);
+        var existing = await FindExistingAsync(runtime, $"files:{itemId:D}", token).ConfigureAwait(false);
+        if (existing is null) return null;
+        var check = await runtime.Privacy.CheckDeleteAsync(existing.Ref, runtime.OwnerContext, token).ConfigureAwait(false);
+        if (check.Allowed) return null;
+        var reason = check.LegalHold ? "legal hold" : check.Reason ?? "retention policy";
+        return $"Delete permanently is blocked by {reason}. The item remains in Trash; release the hold or retention policy before permanent deletion.";
+    }
+
+    private static async Task<ResourceRecord?> FindExistingAsync(V10Runtime runtime, string resourceId, CancellationToken token)
+    {
+        foreach (var type in new[] { "folder", "document", "file", "note" })
+        {
+            var resolved = await runtime.Resources.ResolveAsync(
+                new ResourceRef(resourceId, runtime.Owner.PrincipalId, type), runtime.OwnerContext, token).ConfigureAwait(false);
+            if (resolved.Availability == ResourceAvailability.Available && resolved.Resource is not null)
+                return resolved.Resource;
+        }
+
+        return null;
+    }
+
+    private static SearchDocument SearchDocumentFor(ResourceRecord record)
+    {
+        var metadata = record.Metadata ?? new Dictionary<string, string>(StringComparer.Ordinal);
+        var title = record.Title;
+        var content = title + " " + string.Join(' ', metadata.Values);
+        return new SearchDocument(
+            record.Ref,
+            record.Ref.Revision ?? "1",
+            record.Classification,
+            record.Ref.Owner,
+            title,
+            content,
+            metadata,
+            [new SearchAnchor("anchor", "Folder · " + title, 0, Math.Max(1, title.Length))]);
+    }
 
     public async Task<V10Runtime> GetRuntimeAsync(CancellationToken token = default)
     {
@@ -156,9 +241,10 @@ internal sealed class V10FoundationService : IFilesCanonicalOperationRecorder
                 var metadata = Metadata();
                 try
                 {
-                    await registry.RegisterAsync(new RegisterResourceRequest(
+                    var registered = await registry.RegisterAsync(new RegisterResourceRequest(
                         reference, _name, _kind, "1.0.0", _kind, Classification.Private, string.Empty,
                         provenance.Record.RecordId, metadata), ctx, ct).ConfigureAwait(false);
+                    await _runtime.Search.UpsertAsync(SearchDocumentFor(registered), ctx, ct).ConfigureAwait(false);
                 }
                 catch (V10Exception exception) when (exception.Error.Category == ErrorCategory.Conflict)
                 {
@@ -167,6 +253,7 @@ internal sealed class V10FoundationService : IFilesCanonicalOperationRecorder
                     if (existing is null) throw;
                     await registry.CommitAsync(existing.Ref, existing.Ref.Revision,
                         new ChangeSet("Files commit metadata", null, metadata), ctx, ct).ConfigureAwait(false);
+                    await ReindexAsync(registry, existing.Ref, ctx, ct).ConfigureAwait(false);
                 }
             }
             else if (_operation.Operation is "Rename" or "Move")
@@ -182,19 +269,26 @@ internal sealed class V10FoundationService : IFilesCanonicalOperationRecorder
                     };
                     await registry.CommitAsync(existing.Ref, existing.Ref.Revision,
                         new ChangeSet($"Files {_operation.Operation}", null, metadata, Title: _name), ctx, ct).ConfigureAwait(false);
+                    await ReindexAsync(registry, existing.Ref, ctx, ct).ConfigureAwait(false);
                 }
             }
             else if (_operation.Operation == "Delete")
             {
                 var existing = await ExistingAsync(registry, resourceId, _runtime.Owner.PrincipalId, ctx, ct).ConfigureAwait(false);
                 if (existing is not null && existing.Lifecycle != "trashed")
+                {
                     await registry.SetLifecycleAsync(existing.Ref, "trashed", existing.Ref.Revision, ctx, ct).ConfigureAwait(false);
+                    await _runtime.Search.RemoveAsync(existing.Ref, ctx, ct).ConfigureAwait(false);
+                }
             }
             else if (_operation.Operation == "Restore")
             {
                 var existing = await ExistingAsync(registry, resourceId, _runtime.Owner.PrincipalId, ctx, ct).ConfigureAwait(false);
                 if (existing is not null)
+                {
                     await registry.SetLifecycleAsync(existing.Ref, "active", existing.Ref.Revision, ctx, ct).ConfigureAwait(false);
+                    await ReindexAsync(registry, existing.Ref, ctx, ct).ConfigureAwait(false);
+                }
             }
             else if (_operation.Operation == "Purge")
             {
@@ -204,6 +298,7 @@ internal sealed class V10FoundationService : IFilesCanonicalOperationRecorder
                     if (existing.Lifecycle != "trashed")
                         await registry.SetLifecycleAsync(existing.Ref, "trashed", existing.Ref.Revision, ctx, ct).ConfigureAwait(false);
                     await registry.SetLifecycleAsync(existing.Ref, "deleted", existing.Ref.Revision, ctx, ct).ConfigureAwait(false);
+                    await _runtime.Search.RemoveAsync(existing.Ref, ctx, ct).ConfigureAwait(false);
                 }
             }
 
@@ -221,6 +316,13 @@ internal sealed class V10FoundationService : IFilesCanonicalOperationRecorder
             ["files.operation"] = _operation.Operation,
             ["files.name"] = _name
         };
+
+        private async Task ReindexAsync(ResourceRegistry registry, ResourceRef reference, RequestContext ctx, CancellationToken ct)
+        {
+            var resolved = await registry.ResolveAsync(reference, ctx, ct).ConfigureAwait(false);
+            if (resolved.Availability == ResourceAvailability.Available && resolved.Resource is { Lifecycle: "active" } record)
+                await _runtime.Search.UpsertAsync(SearchDocumentFor(record), ctx, ct).ConfigureAwait(false);
+        }
 
         /// <summary>Resolve an existing Files canonical resource without assuming its type; the
         /// item identity is stable and only the Files provider knows whether it is a folder.</summary>

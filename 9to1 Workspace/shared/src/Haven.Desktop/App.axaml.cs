@@ -118,8 +118,11 @@ public sealed partial class App : Avalonia.Application
             ValidateScopes = true
         });
         Services = _services;
-        _services.GetRequiredService<HavenOS.Files.NativeHost.FilesNativeBrowserService>()
-            .AttachCanonicalRecorder(_services.GetRequiredService<HavenOS.Files.NativeHost.IFilesCanonicalOperationRecorder>());
+        var v10FilesBridge = _services.GetRequiredService<Haven.Desktop.Services.V10FoundationService>();
+        var filesNative = _services.GetRequiredService<HavenOS.Files.NativeHost.FilesNativeBrowserService>();
+        filesNative.AttachCanonicalRecorder(v10FilesBridge);
+        filesNative.AttachCanonicalSearch(v10FilesBridge);
+        filesNative.AttachCanonicalRetentionGate(v10FilesBridge);
 #if !ANDROID
         CaptureOriginalCanonicalProcessOwner(_services);
         CaptureOriginalWindowsDeveloperBorrowers(_services);

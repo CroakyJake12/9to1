@@ -116,6 +116,10 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
     private bool _closing;
     private string _status = "Opening Files";
     private string _query = "";
+    private IReadOnlyList<CanonicalSearchRow> _canonicalSearchResults = [];
+    private string _canonicalSearchSummary = "";
+    private bool _canonicalSearchVisible;
+    public sealed record CanonicalSearchRow(string Id, string Title, string AnchorLabel, string OpenName, bool Available, Guid? ParentId, Guid ItemId, string AnchorId, string? Snippet);
     public new event PropertyChangedEventHandler? PropertyChanged;
 
     public FilesNativeBrowserSurface(FilesNativeBrowserService browser, FilesCompatibilityPackageOpenCoordinator? packages,
@@ -333,6 +337,14 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             "SidebarHeading" => "Folders in " + (_page?.FolderTitle ?? "Files"),
             "SidebarFolders" => _page is { IsTrash: false } sidebarPage ? sidebarPage.Items.Where(item => item.Kind == HostedItemKind.Folder).ToArray() : Array.Empty<HostedItemMetadata>(),
             "FolderTitle" => _page?.FolderTitle ?? "Files",
+            "CanonicalSearchVisible" => _canonicalSearchVisible,
+            "CanonicalSearchSummary" => _canonicalSearchSummary,
+            "CanonicalSearchResults" => _canonicalSearchResults,
+            "CanonicalSearchPrimary" => _canonicalSearchResults.Count > 0 ? _canonicalSearchResults[0] : null,
+            "CanonicalSearchPrimaryAvailable" => _canonicalSearchResults.Count > 0,
+            "CanonicalSearchPrimaryTitle" => _canonicalSearchResults.Count > 0 ? _canonicalSearchResults[0].Title : "",
+            "CanonicalSearchPrimaryAnchor" => _canonicalSearchResults.Count > 0 ? _canonicalSearchResults[0].AnchorLabel : "",
+            "CanonicalSearchPrimaryOpenName" => _canonicalSearchResults.Count > 0 ? _canonicalSearchResults[0].OpenName : "",
             "SelectedDetails" => SelectedDetails,
             "Status" => _localRenameDraft is { } draft && !IsCurrentRenameDraft(draft)
                 ? ReferenceEquals(_page, draft.Page)
@@ -378,7 +390,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             "PendingChange" => _page is null ? "" : _pendingMutation?.Description ?? "",
             _ => null
         };
-        return path is "SidebarHeading" or "SidebarFolders" or "SelectedDetails" or "FolderTitle" or "Status" or "CanNavigate" or "CanUp" or "CanBack" or "CanForward" or "CanMore" or "CanOpen"
+        return path is "SidebarHeading" or "SidebarFolders" or "SelectedDetails" or "FolderTitle" or "Status" or "CanonicalSearchVisible" or "CanonicalSearchSummary" or "CanonicalSearchResults" or "CanonicalSearchPrimary" or "CanonicalSearchPrimaryAvailable" or "CanonicalSearchPrimaryTitle" or "CanonicalSearchPrimaryAnchor" or "CanonicalSearchPrimaryOpenName" or "CanNavigate" or "CanUp" or "CanBack" or "CanForward" or "CanMore" or "CanOpen"
             or "CanEditItemName" or "CanCreateFolder" or "CanCreateProject" or "CanCreateTree" or "CanCreateSmart" or "CanCreateTimeline" or "CanCreatePipeline" or "CanCreateCatalogue" or "CanCreateStash" or "CanCreateMatrix" or "CanCreateSheet" or "CanRename" or "CanDelete" or "CanRestore" or "CanDuplicate" or "CanPurge" or "CanFavourite" or "FavouriteLabel" or "CanApply" or "CanCancelReview" or "CanRetryAudit" or "PendingChange"
             or "CanChooseMove" or "CanMove" or "CanCancelMove" or "MoveSelection" or "CanShowDetails" or "TechnicalDetailsLabel";
     }
@@ -425,6 +437,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         : IsSharingCommand(command) ? SharingActionAvailable(command) : command switch
     {
         "9to1.Files.OpenSidebarFolder" or "9to1.Files.Home" or "9to1.Files.Trash" or "9to1.Files.Recent" or "9to1.Files.Favourites" or "9to1.Files.Refresh" or "9to1.Files.Search" => Available && _pendingMutation is null,
+        "OpenCanonicalSearchResult" => Available && _pendingMutation is null && _canonicalSearchResults.Count > 0,
         "9to1.Files.ToggleFavourite" => Available && _pendingMutation is null && _page is { IsTrash: false }
             && _items.SelectedItem is HostedItemMetadata favouriteRow && _page.Items.Any(item => ReferenceEquals(item, favouriteRow)),
         "9to1.Files.StashToggleReviewed" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
@@ -607,6 +620,12 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
                 return Task.CompletedTask;
             }));
         }
+        if (command == "OpenCanonicalSearchResult")
+        {
+            if (parameter is not CanonicalSearchRow result)
+                throw new ArgumentException("Choose a canonical V10 search result from the current results.");
+            return new(TrackOriginalAsync(() => OpenCanonicalSearchResultAsync(result, cancellationToken)));
+        }
         if (IsPresentationCommand(command))
         {
             if (parameter is not null) throw new ArgumentException("Files presentation commands retain the current selection.");
@@ -638,6 +657,97 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
 
     private Task InvokeAsync(string command, CancellationToken token)
         => TrackOriginalAsync(settlement => InvokeOriginalAsync(command, token, settlement));
+
+    private async Task ApplyCanonicalSearchAsync(string query, bool isTrash, CancellationToken token)
+    {
+        if (string.IsNullOrWhiteSpace(query) || isTrash)
+        {
+            _canonicalSearchResults = [];
+            _canonicalSearchSummary = "";
+            _canonicalSearchVisible = false;
+            return;
+        }
+
+        try
+        {
+            var results = await _browser.SearchCanonicalAsync(query, token);
+            var rows = results.Select(item => new CanonicalSearchRow(item.ResultId, item.Title, item.AnchorLabel,
+                $"Open {item.Title} at {item.AnchorLabel}", item.Available, item.ParentId, item.ItemId, item.AnchorId ?? "", item.Snippet)).ToArray();
+            _canonicalSearchResults = rows;
+            _canonicalSearchVisible = true;
+            _canonicalSearchSummary = rows.Length == 0
+                ? $"V10 canonical search — no indexed Files result for ‘{query}’."
+                : $"V10 canonical search — {rows.Length} indexed result{(rows.Length == 1 ? "" : "s")} for ‘{query}’.";
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception)
+        {
+            _canonicalSearchResults = [];
+            _canonicalSearchVisible = true;
+            _canonicalSearchSummary = "V10 canonical search is unavailable; the folder listing is shown.";
+        }
+    }
+
+    private async Task OpenCanonicalSearchResultAsync(CanonicalSearchRow result, CancellationToken token)
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (IsActionAvailable("OpenCanonicalSearchResult") != true || _page is not { } page)
+            throw new UnauthorizedAccessException("Canonical search is unavailable while a change is pending or no page is displayed.");
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, _lifetime.Token);
+        await _operations.WaitAsync(linked.Token);
+        try
+        {
+            RequireOriginalAlive(linked.Token);
+            if (_page is null || _originalPageCurrent is null)
+                throw new UnauthorizedAccessException("The retained Files page is unavailable.");
+            var anchor = await _browser.ResolveCanonicalAnchorAsync(result.Id, result.AnchorId, linked.Token);
+            if (!anchor.Available)
+            {
+                _status = anchor.Message ?? "The canonical anchor is not available. Search again.";
+                Changed();
+                return;
+            }
+
+            if (_page.ParentID != result.ParentId)
+            {
+                if (result.ParentId is not { } parentId)
+                {
+                    _status = "The canonical search item has no owning folder; use This device to locate it.";
+                    Changed();
+                    return;
+                }
+
+                var destination = (ID: (Guid?)parentId, Title: "Files", IsTrash: false);
+                var target = await _browser.ListAsync(_originalActor, parentId, "", null, linked.Token,
+                    expectedStoreId: _boundStoreId ?? _page.StoreID, isTrash: false);
+                await _browser.RevalidateAsync(target, _originalActor, linked.Token);
+                var current = await _browser.CaptureOriginalPageReadCheckAsync(target, _originalActor, OriginalAlive, linked.Token);
+                await RequireReadyAsync(linked.Token);
+                var removeCount = _history.Count - _historyIndex - 1;
+                if (removeCount > 0) _history.RemoveRange(_historyIndex + 1, removeCount);
+                _history.Add(destination);
+                _historyIndex = _history.Count - 1;
+                _page = target;
+                _originalPageCurrent = current;
+                _query = "";
+                _search.Text = "";
+                _items.SelectedItem = null;
+                ApplyDisplayedNameSort();
+            }
+
+            var selected = _page.Items.FirstOrDefault(item => item.Id.Value == result.ItemId);
+            _items.SelectedItem = selected;
+            _selectionEpoch++;
+            _status = selected is null
+                ? $"Canonical anchor ‘{anchor.AnchorLabel ?? result.AnchorId}’ is available; the Files item is not in this displayed page."
+                : $"Opened canonical anchor ‘{anchor.AnchorLabel ?? result.AnchorId}’ on ‘{selected.Name}’.";
+            Changed();
+        }
+        finally
+        {
+            _operations.Release();
+        }
+    }
 
     private async Task InvokeFromNativeEventAsync(string command)
     {
@@ -908,6 +1018,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             else if (command == "9to1.Files.Forward") { index++; destination = _history[index]; _query = ""; _search.Text = ""; RequireRetainedPage(); }
             else if (command == "9to1.Files.Search") _query = originalSearch;
             else if (command == "9to1.Files.More") cursor = _page!.Next;
+            var canonicalSearchQuery = command == "9to1.Files.Search" ? originalSearch.Trim() : "";
             var page = await _browser.ListAsync(_originalActor, destination.ID, _query, cursor, linked.Token,
                 expectedStoreId: _boundStoreId, isTrash: destination.IsTrash);
             await _browser.RevalidateAsync(page, _originalActor, linked.Token);
@@ -926,6 +1037,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             _items.SelectedItem = null;
             RequireOriginalAlive(linked.Token);
             ApplyDisplayedNameSort();
+            await ApplyCanonicalSearchAsync(canonicalSearchQuery, destination.IsTrash, linked.Token);
             RequireOriginalAlive(linked.Token);
             // Spec s6.B.a.iv.9: reordering preserves the currently open entry,
             // so a committed reorder restores the moved item's selection on

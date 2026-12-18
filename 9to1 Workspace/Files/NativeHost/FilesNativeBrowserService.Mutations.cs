@@ -15,6 +15,43 @@ public sealed partial class FilesNativeBrowserService
 {
     private readonly HomeResourceOperationBroker? _mutationBroker;
     private IFilesCanonicalOperationRecorder? _canonicalRecorder;
+    private IFilesCanonicalSearch? _canonicalSearch;
+    private IFilesCanonicalRetentionGate? _canonicalRetentionGate;
+
+    /// <summary>Attach the one canonical V10 search supplied by the trusted composition root.</summary>
+    public void AttachCanonicalSearch(IFilesCanonicalSearch search)
+    {
+        ArgumentNullException.ThrowIfNull(search);
+        var prior = Interlocked.CompareExchange(ref _canonicalSearch, search, null);
+        if (prior is not null && !ReferenceEquals(prior, search))
+            throw new InvalidOperationException("The Files canonical V10 search is already attached.");
+    }
+
+    /// <summary>Attach the one canonical V10 retention gate supplied by the trusted composition root.</summary>
+    public void AttachCanonicalRetentionGate(IFilesCanonicalRetentionGate gate)
+    {
+        ArgumentNullException.ThrowIfNull(gate);
+        var prior = Interlocked.CompareExchange(ref _canonicalRetentionGate, gate, null);
+        if (prior is not null && !ReferenceEquals(prior, gate))
+            throw new InvalidOperationException("The Files canonical V10 retention gate is already attached.");
+    }
+
+    public async Task<IReadOnlyList<FilesCanonicalSearchResult>> SearchCanonicalAsync(string query, CancellationToken token = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(query);
+        token.ThrowIfCancellationRequested();
+        var search = _canonicalSearch;
+        return search is null ? [] : await search.SearchAsync(query.Trim(), token).ConfigureAwait(false);
+    }
+
+    public async Task<FilesCanonicalAnchorResolution> ResolveCanonicalAnchorAsync(string resultId, string anchorId, CancellationToken token = default)
+    {
+        token.ThrowIfCancellationRequested();
+        var search = _canonicalSearch;
+        if (search is null || string.IsNullOrWhiteSpace(resultId) || string.IsNullOrWhiteSpace(anchorId))
+            return new(false, "unavailable", null, "Canonical search is unavailable; refresh the search.");
+        return await search.ResolveAnchorAsync(resultId, anchorId, token).ConfigureAwait(false);
+    }
 
     /// <summary>Attach the one canonical V10 recorder supplied by the trusted composition root.
     /// It cannot be replaced after attachment.</summary>
@@ -736,6 +773,12 @@ public sealed partial class FilesNativeBrowserService
             operation is "CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" ? scopeItem.Id
                 : operation == "Copy" ? new HostedItemId(page.ParentID!.Value) : null, operation,
             operation is not ("CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet") ? scopeItem.CurrentRevisionId : null, null, FilesOperationState.Pending, now, now, null, null);
+        if (operation == "Purge" && _canonicalRetentionGate is { } retentionGate)
+        {
+            var blocked = await retentionGate.CheckPurgeAsync(intent.ItemId.Value, token).ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(blocked))
+                throw new InvalidOperationException(blocked);
+        }
         var scopeItems = new List<HostedItemMetadata> { scopeItem };
         if (operation == "Copy" && page.ParentID is { } copyDestId)
         {

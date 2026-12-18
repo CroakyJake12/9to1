@@ -1,0 +1,220 @@
+{
+  "schema": "9to1.v10.1.product-host-verification/1.0",
+  "workflowId": "product.haven-files-ui.canonical-search-anchor-and-legal-hold-purge-gate",
+  "verifiedAt": "2026-12-18T15:19:09.289550+00:00",
+  "product": "Haven desktop (9to1), built from source branch v10.1-shared-foundations with canonical search panel, anchor opener and pre-commit legal-hold gate",
+  "profile": "disposable /tmp/opencode/haven-v10-profile (HAVEN_DATA_DIR)",
+  "workflow": "Actual UI: Files > This device > Boards > New folder \"V10 Search Anchor Folder\" > Create folder > Accept once. Search field (Ctrl+F) typed \"Search Anchor\" > Search. UI showed canonical V10 panel \"V10 canonical search \u2014 1 indexed result for 'Search Anchor'.\" with \"V10 Search Anchor Folder\" and \"Folder \u00b7 V10 Search Anchor Folder \u00b7 exact anchor\"; clicking it showed status \"Opened canonical anchor 'anchor' on 'V10 Search Anchor Folder'.\" and selected the row with Details. Then Actions > Move to Trash > Accept once removed the canonical index document (info.search.json documents empty). Closed app; ran `v10 hold --data .../V10 --resource files:78d8... --hold on`; relaunched; Files > Trash > select item > Actions > Delete permanently: UI status \"Delete permanently is blocked by legal hold. The item remains in Trash; release the hold or retention policy before permanent deletion.\"; canonical lifecycle remained trashed and no new operation receipt was committed. Closed app; ran `v10 hold ... --hold off`; relaunched; Files > Trash > Actions > Delete permanently > Accept once; UI returned to empty Trash with no review; canonical lifecycle became deleted, index remained empty, receipt audit sequence 84 committed.",
+  "steps": [
+    {
+      "action": "Create folder via UI (Boards > New folder > Create folder > Accept once)",
+      "observed": "Folder appeared; indexed in V10 info.search.json with anchor id \"anchor\" label \"Folder \u00b7 V10 Search Anchor Folder\"",
+      "operationReceiptAudit": null
+    },
+    {
+      "action": "Search \"Search Anchor\" through Files search UI",
+      "observed": "Panel showed \"V10 canonical search \u2014 1 indexed result for 'Search Anchor'.\"; result title \"V10 Search Anchor Folder\"; anchor label \"Folder \u00b7 V10 Search Anchor Folder \u00b7 exact anchor\"",
+      "v10SearchFile": "v10-info-search.json"
+    },
+    {
+      "action": "Open canonical search result through UI",
+      "observed": "Status \"Opened canonical anchor 'anchor' on 'V10 Search Anchor Folder'.\"; row selected; Details pane opened",
+      "anchorResolution": "available"
+    },
+    {
+      "action": "Move folder to Trash through UI > Accept once",
+      "observed": "Canonical lifecycle trashed; canonical index removed (documents={})",
+      "receiptAudit": 78
+    },
+    {
+      "action": "Set legal hold using v10 hold CLI on trashed canonical resource; relaunch; Trash > Delete permanently",
+      "observed": "Status \"Delete permanently is blocked by legal hold. The item remains in Trash; release the hold or retention policy before permanent deletion.\"; no purge receipt; lifecycle stayed trashed; no provider deletion",
+      "blockedBy": "legal hold"
+    },
+    {
+      "action": "Release legal hold using v10 hold CLI; relaunch; Trash > Delete permanently > Accept once",
+      "observed": "Canonical lifecycle deleted; canonical index removed; committed receipt audit 84",
+      "receiptAudit": 84
+    }
+  ],
+  "v10CanonicalState": {
+    "resources": [
+      {
+        "identityKey": "user:local-owner/folder/files:78d8efcf-4d5c-4ac8-b44d-9c2a8274014f",
+        "title": "V10 Search Anchor Folder",
+        "revision": "1",
+        "lifecycle": "deleted",
+        "metadata": {
+          "files.storeId": "127fa117-eca7-41f4-a47b-74063f21774e",
+          "files.itemId": "78d8efcf-4d5c-4ac8-b44d-9c2a8274014f",
+          "files.parentId": "29c2f25f-2262-412d-973e-7daeac19db88",
+          "files.actorId": "local-profile:83898ed5-7d4c-4dde-92b3-a556aedafa21",
+          "files.operation": "CreateFolder",
+          "files.name": "V10 Search Anchor Folder"
+        }
+      }
+    ],
+    "indexedDocuments": [],
+    "operationReceipts": [
+      {
+        "operationId": "files-39d92759-e2de-41dc-a677-a286b8de7816",
+        "auditSequence": 55,
+        "state": 1
+      },
+      {
+        "operationId": "files-580f3c4a-38ac-44fb-a0b8-4a8a78c482c0",
+        "auditSequence": 56,
+        "state": 1
+      },
+      {
+        "operationId": "files-4e7bf9e6-f5e3-4f94-97a3-0e5c0d689b83",
+        "auditSequence": 59,
+        "state": 1
+      },
+      {
+        "operationId": "files-4e0d7be2-4278-4a10-92a2-e6fde492fa7c",
+        "auditSequence": 62,
+        "state": 1
+      },
+      {
+        "operationId": "files-55368d86-4219-426b-86ff-5577a6f32e7b",
+        "auditSequence": 65,
+        "state": 1
+      },
+      {
+        "operationId": "files-2633c6f5-0d7d-4363-9c7e-4fd7caac7d53",
+        "auditSequence": 67,
+        "state": 1
+      },
+      {
+        "operationId": "files-3fbcc862-cfc3-439e-8e84-9b1022160992",
+        "auditSequence": 69,
+        "state": 1
+      },
+      {
+        "operationId": "files-103c5094-a63b-49f1-82ab-663d0e577cf0",
+        "auditSequence": 71,
+        "state": 1
+      },
+      {
+        "operationId": "files-331c8b69-c027-423b-846b-7913093a6a0a",
+        "auditSequence": 75,
+        "state": 1
+      },
+      {
+        "operationId": "files-c00243e6-f9cb-4fa8-8428-469b119e508f",
+        "auditSequence": 78,
+        "state": 1
+      },
+      {
+        "operationId": "files-0b8f47c1-2674-4a38-b920-01d094b218f6",
+        "auditSequence": 84,
+        "state": 1
+      }
+    ],
+    "auditEventCount": 84,
+    "relevantAudit": [
+      {
+        "sequence": 73,
+        "action": "provenance.recorded",
+        "outcome": "allowed",
+        "target": "files:78d8efcf-4d5c-4ac8-b44d-9c2a8274014f",
+        "revision": null
+      },
+      {
+        "sequence": 74,
+        "action": "resource.created",
+        "outcome": "allowed",
+        "target": "files:78d8efcf-4d5c-4ac8-b44d-9c2a8274014f",
+        "revision": "1"
+      },
+      {
+        "sequence": 75,
+        "action": "operation.committed",
+        "outcome": "committed",
+        "target": "files:78d8efcf-4d5c-4ac8-b44d-9c2a8274014f",
+        "revision": null
+      },
+      {
+        "sequence": 76,
+        "action": "guardian.capability_registered",
+        "outcome": "allowed",
+        "target": "files.commit",
+        "revision": null
+      },
+      {
+        "sequence": 77,
+        "action": "resource.lifecycle_changed",
+        "outcome": "trashed",
+        "target": "files:78d8efcf-4d5c-4ac8-b44d-9c2a8274014f",
+        "revision": "1"
+      },
+      {
+        "sequence": 78,
+        "action": "operation.committed",
+        "outcome": "committed",
+        "target": "files:78d8efcf-4d5c-4ac8-b44d-9c2a8274014f",
+        "revision": null
+      },
+      {
+        "sequence": 79,
+        "action": "privacy.retention_changed",
+        "outcome": "allowed",
+        "target": "files:78d8efcf-4d5c-4ac8-b44d-9c2a8274014f",
+        "revision": "1"
+      },
+      {
+        "sequence": 80,
+        "action": "guardian.capability_registered",
+        "outcome": "allowed",
+        "target": "files.commit",
+        "revision": null
+      },
+      {
+        "sequence": 81,
+        "action": "privacy.retention_changed",
+        "outcome": "allowed",
+        "target": "files:78d8efcf-4d5c-4ac8-b44d-9c2a8274014f",
+        "revision": "1"
+      },
+      {
+        "sequence": 82,
+        "action": "guardian.capability_registered",
+        "outcome": "allowed",
+        "target": "files.commit",
+        "revision": null
+      },
+      {
+        "sequence": 83,
+        "action": "resource.lifecycle_changed",
+        "outcome": "deleted",
+        "target": "files:78d8efcf-4d5c-4ac8-b44d-9c2a8274014f",
+        "revision": "1"
+      },
+      {
+        "sequence": 84,
+        "action": "operation.committed",
+        "outcome": "committed",
+        "target": "files:78d8efcf-4d5c-4ac8-b44d-9c2a8274014f",
+        "revision": null
+      }
+    ],
+    "finalLegalHold": false
+  },
+  "assertions": {
+    "canonicalSearchIndexedOnCreate": true,
+    "canonicalSearchResultRenderedInUi": true,
+    "canonicalAnchorOpenedInUi": true,
+    "canonicalIndexRemovedOnTrash": true,
+    "legalHoldBlockedPurgeInUi": true,
+    "noReceiptCommittedForBlockedPurge": true,
+    "purgeAllowedAfterHoldRelease": true,
+    "finalLifecycleDeleted": true,
+    "finalIndexedDocuments": 0
+  },
+  "limitations": [
+    "This verifies the canonical search/index result + exact anchor-open path for a Files folder and the legal-hold purge gate through the actual desktop UI. Search for file contents, multi-result ranking UI, permissions across principals and other indexing filters remain to be exercised.",
+    "The V10 search index is a canonical mirror of the authoritative Files provider; deleting/trashing removes the canonical index document.",
+    "Legal-hold state was changed through the `v10 hold` CLI between app sessions; live external retention-policy change notification to an already running Haven instance is not yet implemented."
+  ]
+}
