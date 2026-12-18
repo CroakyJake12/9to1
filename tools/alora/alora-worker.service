@@ -1,0 +1,36 @@
+[Unit]
+Description=ALORA independent V10.1 UI/UX acceptance worker
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/Documents/GitHub/9to1
+ExecStart=/usr/bin/python3 -u %h/Documents/GitHub/9to1/tools/alora/alora_worker.py
+Environment=ALORA_REPO=%h/Documents/GitHub/9to1
+Environment=ALORA_STATE_DIR=%h/.local/state/9to1/alora
+Environment=ALORA_WORKTREE=/tmp/opencode/alora-workspace
+Environment=ALORA_BASE_BRANCH=v10.1-shared-foundations
+Environment=ALORA_MODEL=qwen3.8-flash-next-alora-multimodal-rtx-20261128
+Environment=ALORA_EXPECTED_ADAPTER=alora-multimodal-0dca10a9cb13
+Environment=ALORA_API_KEY_FILE=%h/.local/state/9to1/dulche/client-credentials/opencode-ab4d592b39c707a82fe45c2f.key
+Environment=ALORA_DISPLAY=:99
+Environment=ALORA_HAVEN_PROFILE=/tmp/opencode/alora-haven-profile
+Environment=ALORA_HAVEN_WORKSPACE=/tmp/opencode/alora-files-workspace
+Environment=ALORA_POLL_SECONDS=4
+Environment=DOTNET_ROOT=%h/.dotnet
+Environment=PATH=%h/.dotnet:%h/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+Environment=HAVEN_DATA_DIR=/tmp/opencode/alora-haven-profile
+Environment=DISPLAY=:99
+Environment=GDK_BACKEND=x11
+Environment=LIBGL_ALWAYS_SOFTWARE=1
+Restart=always
+RestartSec=5
+TimeoutStopSec=25
+KillMode=control-group
+UMask=0077
+NoNewPrivileges=yes
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=default.target
