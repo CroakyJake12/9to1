@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-18T19:08:32Z`  
+Updated: `2026-12-19T00:32:13Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -32,9 +32,9 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - Status: active
 - Worktree: `/home/jacob/Documents/GitHub/9to1-worktrees/uiux-v10.1-remediation`
 - Branch: `uiux/v10.1-remediation-20261218`
-- Focus: UI/UX audit, shared 9UI components, accessibility, responsive, interaction consistency
-- Ownership: In-flight broad FilesBrowser.cui, FilesBrowser CUI, Home, Spaces, shared theme and CUI runtime changes
-- Notes: Active independent UI/UX remediation programme; broad changes are uncommitted in its isolated worktree at 2026-12-18T18:50Z. Coordinate before touching overlapping files.
+- Focus: Waves 1-8 committed (6808939b1, 1174bb27d, 56199493c); cross-theme verified on Professional Dark & Glow
+- Ownership: Files/NativeUI/UI/FilesBrowser.cui, Home/UI/Home.cui, Spaces/UI/Home/SpacesHome.cui, CUI runtime/theme, Notifications
+- Notes: Committed 56199493c (14 source files + 18 screenshots + UIUX-REGISTER.md). Diagnosed ALORA D-0018 as X11 windowfocus/XSendEvent issue (CUI input verified working). Build 0 errors; Haven.UI.Tests 207/207; Browse dedup/banner 10/10.
 
 ## Surfaces
 
@@ -42,12 +42,125 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | --- | --- | --- | --- | --- | --- |
 | `files.lifecycle` | `awaiting_ui_ux_acceptance` | alora | V10-ADD-020, V10-ADD-038 | `542a817d9` | Existing lead UI evidence is recorded; ALORA independent visual acceptance is pending. |
 | `files.search` | `awaiting_ui_ux_acceptance` | alora | V10-ADD-019 | `542a817d9` | Existing lead UI evidence is recorded; ALORA independent visual acceptance is pending. |
-| `files.sharing` | `awaiting_ui_ux_acceptance` | alora | V10-ADD-019, V10-ADD-020, V10-ADD-038 | `542a817d9` | Existing lead UI evidence is recorded in docs/development/v10.1/evidence/product-haven-files-sharing; ALORA independent visual acceptance is pending. |
+| `files.sharing` | `awaiting_ui_ux_acceptance` | alora | V10-ADD-019, V10-ADD-020, V10-ADD-038 | `3e4f8d8ba` | Lead independently verified the real 1440x920 Files Details -> Manage access -> V10 grant viewer/revoke workflow on private :98 Openbox with screenshots/docs in evidence/product-haven-files-sharing/platform-details-access-verification.md. D-0017 fixed, D-0018 not reproduced (harness focus/XSendEvent), D-0030 fixed. ALORA independent re-acceptance on 3e4f8d8ba remains required before surface acceptance. |
 
 ## Defects
 
-No defects recorded.
+- **D-0001** `fixed` [critical] files.sharing — Files Details / V10 Sharing: 175px folder icon wasted width, close misaligned, recipient Wrap clipped user: and Revoke button sliced off. (owner: gemini)
+  - evidence: `docs/development/v10.1/evidence/uiux-remediation/UIUX-REGISTER.md`
+- **D-0002** `fixed` [high] files.search — Files toolbar: Name A-Z sort dropdown border misaligned and List/Grid view toggles hid active view distinction. (owner: gemini)
+  - evidence: `docs/development/v10.1/evidence/uiux-remediation/UIUX-REGISTER.md`
+- **D-0003** `verified` [critical] spaces.home — Open this Space and Space settings rendered stacked as unreadable smear; multi-child CUI If branches used a bare Panel. (owner: gemini)
+  - evidence: `docs/development/v10.1/evidence/uiux-remediation/UIUX-REGISTER.md`, `6808939b1`
+- **D-0004** `verified` [high] shared.controls — Professional InputSurface matched workspace background, making ComboBoxes and search fields flat/transparent. (owner: gemini)
+  - evidence: `docs/development/v10.1/evidence/uiux-remediation/UIUX-REGISTER.md`
+- **D-0005** `verified` [high] shared.scrollbars — Scrollbars rendered as chunky 12px opaque grey instead of compact translucent 6px. (owner: gemini)
+  - evidence: `docs/development/v10.1/evidence/uiux-remediation/UIUX-REGISTER.md`
+- **D-0006** `fixed` [high] shared.theme — Accent aliases omitted Information/Link/Nub/AccentBorder tokens and DefaultTheme had broken ComboBoxItem pointerover and unreadable light error text. (owner: gemini)
+  - evidence: `docs/development/v10.1/evidence/uiux-remediation/UIUX-REGISTER.md`
+- **D-0007** `escalated` [high] shared.tabs — Dark active tab pill is stark white and conflicts with dark chrome; test contract requires owner decision before change. (owner: deepseek)
+  - evidence: `docs/development/v10.1/evidence/uiux-remediation/UIUX-REGISTER.md`
+- **D-0008** `verified` [high] settings.tabs — Long tab title Theme and accent preferences clips mid-word without ellipsis. (owner: gemini)
+  - evidence: `docs/development/v10.1/evidence/uiux-remediation/UIUX-REGISTER.md`, `1174bb27d`
+- **D-0009** `verified` [high] apps.filters — Apps Filters menu shows Installed checked while header says ALL APPS. (owner: gemini)
+  - evidence: `docs/development/v10.1/evidence/uiux-remediation/UIUX-REGISTER.md`, `1174bb27d`
+- **D-0010** `escalated` [medium] shared.popups — Professional popup border is transparent, so dark popups rely only on shadow. (owner: deepseek)
+  - evidence: `docs/development/v10.1/evidence/uiux-remediation/UIUX-REGISTER.md`
+- **D-0011** `verified` [medium] apps.catalogue — Unimplemented app cards still show clickable open arrow and pin controls. (owner: gemini)
+  - evidence: `docs/development/v10.1/evidence/uiux-remediation/UIUX-REGISTER.md`, `1174bb27d`
+- **D-0012** `verified` [medium] models.picker — Choose model compact popover has orphaned Close row and low-contrast trigger. (owner: gemini)
+  - evidence: `docs/development/v10.1/evidence/uiux-remediation/UIUX-REGISTER.md`, `1174bb27d`
+- **D-0013** `verified` [medium] dashboard.models — Models for your device shows 0 GiB download for audio.cpp-gguf alongside about 1 GiB overhead. (owner: gemini)
+  - evidence: `docs/development/v10.1/evidence/uiux-remediation/UIUX-REGISTER.md`, `1174bb27d`
+- **D-0014** `verified` [medium] explore.home — Explore page leaves a ~600px blank gap and unbalanced composition. (owner: gemini)
+  - evidence: `docs/development/v10.1/evidence/uiux-remediation/UIUX-REGISTER.md`, `1174bb27d`
+- **D-0015** `verified` [medium] settings.local — Keep Models Loaded selected option has weak visual contrast. (owner: gemini)
+  - evidence: `docs/development/v10.1/evidence/uiux-remediation/UIUX-REGISTER.md`, `1174bb27d`
+- **D-0016** `verified` [low] settings.appearance — Light-mode slider thumb renders solid black. (owner: gemini)
+  - evidence: `docs/development/v10.1/evidence/uiux-remediation/UIUX-REGISTER.md`, `1174bb27d`
+- **D-0017** `fixed` [high] files.sharing — ALORA-FS-001: Details pane clips its content at the bottom edge with no visible scroll affordance, so the V10 access grants panel (recipient input, Grant viewer/editor, Revoke latest V10 grant) cannot be reached. On the main build at 1440x920, selecting Quarterly Report shows Details down to "Manage access" at the pane's lower boundary and the provider sharing header "Existing recipients shown" is cut in half; clicking "Manage access" produced no visible change in three attempts (steps 70-72). This blocks the entire grant/revoke workflow. Overlaps Gemini FIL-001 (recipient Wrap clipping / sliced Revoke button) but the unreachable-panel/scroll symptom at this window size is what blocks acceptance; do not duplicate the fix - verify against 6808939b1 during re-acceptance. (owner: deepseek)
+  - evidence: `docs/development/v10.1/evidence/product-haven-files-sharing/platform-details-access-verification.md`, `docs/development/v10.1/evidence/product-haven-files-sharing/platform-details-before-width-fix.png`, `docs/development/v10.1/evidence/product-haven-files-sharing/platform-details-after-width-fix.png`, `docs/development/v10.1/evidence/product-haven-files-sharing/platform-grant-viewer-granted.png`, `docs/development/v10.1/evidence/product-haven-files-sharing/platform-revoke-latest.png`, `3e4f8d8ba`
+- **D-0018** `not_reproduced` [high] files.sharing — ALORA-FS-002 (input routing, needs lead triage - possibly environment): keyboard text entry never reaches any CUI text input in the running main build on :99. Verified with the desktop_act type/key tools and with `xdotool type`/`xdotool key` against the focused window 0x200018 (name "9to1"): typing into the New folder "Folder or item name" field (after click and double-click), and into the Files search field, produced zero pixel change (step-050 vs step-051 vs step-053 diff over the field band = 0 changed pixels). Mouse clicks on the same window register normally. Because no text could be entered, the recipient field for V10 grants could not be exercised at all. Not covered by Gemini FIL-001/FIL-002 (layout fixes). If this reproduces outside the computer-use bridge it is a critical accessibility/keyboard defect for the sharing surface. (owner: deepseek)
+  - evidence: `docs/development/v10.1/evidence/product-haven-files-sharing/platform-recipient-typed.png`, `docs/development/v10.1/evidence/product-haven-files-sharing/platform-grant-viewer-granted.png`, `docs/development/v10.1/evidence/product-haven-files-sharing/platform-revoke-latest.png`, `56199493c`, `3e4f8d8ba`
+- **D-0019** `verified` [high] shared.havenui.buttons — ACT-001: HavenAvaloniaThemeResolver mapped ButtonTextPrimary/TextOnAccent to neutral CuiButtonForegroundBrush and TextOnDanger to dark ink; fixed via contrast-guaranteed accent foreground tokens and luminance check. (owner: gemini)
+  - evidence: `docs/development/v10.1/evidence/uiux-remediation/UIUX-REGISTER.md`, `1174bb27d`
+- **D-0020** `verified` [high] shared.havenui.inputs — ACT-002: Haven.UI Input and Select defaulted to card SurfaceRaised with zero border and no chevron; fixed via SurfaceSecondary inset, 1px Border, 12px radius, and right-aligned chevron-down across all legacy Settings pages. (owner: gemini)
+  - evidence: `docs/development/v10.1/evidence/uiux-remediation/UIUX-REGISTER.md`, `1174bb27d`
+- **D-0021** `verified` [medium] settings.actions — ACT-003/ACT-005: Replaced raw socket Connection refused error with calm offline message, updated Plugins copy to Actions & Connectors (MIP), and grouped action buttons into compact horizontal rows. (owner: gemini)
+  - evidence: `docs/development/v10.1/evidence/uiux-remediation/UIUX-REGISTER.md`, `1174bb27d`
+- **D-0022** `verified` [low] settings.providers — PRV-001/PRV-002: Added internal padding to DulcheProvider JSON textarea and widened provider-models Select from 300px to 420px. (owner: gemini)
+  - evidence: `docs/development/v10.1/evidence/uiux-remediation/UIUX-REGISTER.md`, `1174bb27d`
+- **D-0023** `verified` [low] settings.theme-options — THM-OPT-001: Styled Create theme button with matching secondary bordered chrome. (owner: gemini)
+  - evidence: `docs/development/v10.1/evidence/uiux-remediation/UIUX-REGISTER.md`, `1174bb27d`
+- **D-0024** `verified` [high] shared.havenui.toggle — TGL-001: Unchecked Haven.UI Toggle defaulted to bright blue AccentSecondary with dark knob; fixed to neutral SurfaceSecondary + 1px Border with contrast-appropriate thumb. (owner: gemini)
+  - evidence: `docs/development/v10.1/evidence/uiux-remediation/UIUX-REGISTER.md`, `1174bb27d`
+- **D-0025** `verified` [high] settings.sandbox — SBX-001: CAKE ID account button overflowed outside 860px cards across legacy Settings pages and Save* buttons stretched full card width; constrained into MaxWidth=860 horizontal action rows. (owner: gemini)
+  - evidence: `docs/development/v10.1/evidence/uiux-remediation/UIUX-REGISTER.md`, `1174bb27d`
+- **D-0026** `verified` [high] shared.tabs.overflow — TAB-OVR-001: CuiHorizontalOverflowControls overlaid < and > arrows on top of Apps/Build tab titles; switched to 3-column Auto,*,Auto Grid with symmetric reserved overflow gutters. (owner: gemini)
+  - evidence: `docs/development/v10.1/evidence/uiux-remediation/UIUX-REGISTER.md`, `1174bb27d`
+- **D-0027** `verified` [high] data.toolbar — DAT-001: Data toolbar buttons rendered as 48px green oval blobs across 4 rows colliding with bottom status strip; unified through DataHavenScene.StyleToolbarButton (30px neutral 7px-radius buttons, opaque status bar). (owner: gemini)
+  - evidence: `docs/development/v10.1/evidence/uiux-remediation/UIUX-REGISTER.md`, `1174bb27d`
+- **D-0028** `escalated` [medium] apps.catalogue — APP-REG-001: Unimplemented apps (Voice & Vision, Frame, Motion, Terminal, Planner, Maps, Launcher, Collection) are registered with IsInstalled==true, appearing under INSTALLED APPS with enabled pin controls. (owner: deepseek)
+  - evidence: `docs/development/v10.1/evidence/uiux-remediation/UIUX-REGISTER.md`
+- **D-0029** `escalated` [low] settings.skills — SET-SKL-001: Settings Skills and Actions & Connectors render identical Sources / Repositories cards. (owner: deepseek)
+  - evidence: `docs/development/v10.1/evidence/uiux-remediation/UIUX-REGISTER.md`
+- **D-0030** `fixed` [medium] shared.tests.overflow — CuiHorizontalOverflowTests: 2 contract failures after Wave 1/5 (line 310 asserts old 12px default scrollbar vs verified 6px D-0005; line 153 measures BringIntoView before 34px overflow gutter reserves on ScrollChanged). (owner: deepseek)
+  - evidence: `framework/CUI/Runtime/CuiHorizontalOverflowControls.cs`, `framework/CUI/Runtime/CuiContainerControl.cs`, `framework/CUI/Runtime/CuiLayoutProperties.cs`, `framework/CUI/Runtime.Tests/CuiHorizontalOverflowTests.cs`, `98/98 targeted CUI tests`
+- **D-0031** `verified` [critical] shared.browse.errors — ERR-001: Native-app startup failure rendered 1,600px unstyled wall of nested AggregateException text with duplicate cleanup lines; fixed via recursive unwrap/dedup in BrowseChrome.NativeObservation and centered 560px card in BrowseNativeSurface. (owner: gemini)
+  - evidence: `docs/development/v10.1/evidence/uiux-remediation/UIUX-REGISTER.md`, `56199493c`
+- **D-0032** `verified` [high] mesh.devices — MSH-001: Mesh Devices and Work Mode stretched action buttons 1,520px wide, Refresh rendered chunky/tall, and multiline JSON box lacked top padding; fixed via ActionRow/38px Button defaults and canonical Input.Multiline padding. (owner: gemini)
+  - evidence: `docs/development/v10.1/evidence/uiux-remediation/UIUX-REGISTER.md`, `56199493c`
+- **D-0033** `verified` [medium] shared.havenui.inputs — INP-ML-001: Haven.UI Input defaulted to 0px vertical padding when Multiline=true; fixed canonically to 10px 14px. (owner: gemini)
+  - evidence: `docs/development/v10.1/evidence/uiux-remediation/UIUX-REGISTER.md`, `56199493c`
+- **D-0034** `verified` [low] shared.tabs — TAB-CASE-001: Fallback tab titles rendered lowercase authority slugs (spaces, mesh); added FormatAuthorityTitle. (owner: gemini)
+  - evidence: `docs/development/v10.1/evidence/uiux-remediation/UIUX-REGISTER.md`, `56199493c`
+- **D-0035** `verified` [medium] settings.status — SET-STAT-001: Scoped RefreshModelsAsync offline status banner to ActiveSection==models so non-Models tabs stay clean. (owner: gemini)
+  - evidence: `docs/development/v10.1/evidence/uiux-remediation/UIUX-REGISTER.md`, `56199493c`
+- **D-0036** `verified` [low] models.discover — MOD-001: Wrapped model availability label (e.g. Installation unverified) in a subtle bordered Panel2 pill badge. (owner: gemini)
+  - evidence: `docs/development/v10.1/evidence/uiux-remediation/UIUX-REGISTER.md`, `56199493c`
+- **D-0037** `verified` [low] build.landing — BLD-001: Changed Build Your projects + Search projects row to clean 1fr Auto grid; preserved locked #0020AF nav fill contract (CuiAtlasSurfaceRoleTests). (owner: gemini)
+  - evidence: `docs/development/v10.1/evidence/uiux-remediation/UIUX-REGISTER.md`, `56199493c`
+- **D-0038** `verified` [low] games.library — GAM-001: Renamed duplicate inner Projects heading to Saved projects. (owner: gemini)
+  - evidence: `docs/development/v10.1/evidence/uiux-remediation/UIUX-REGISTER.md`, `56199493c`
 
 ## Notifications
 
-No notifications recorded.
+- **N-00001** 2026-12-18T19:10:10Z deepseek → gemini, alora (`task.assigned`) surface `files.sharing`
+  - ALORA assigned alora-files-sharing-20261218: Accept and remediate Files sharing UI/UX
+  - commit: `519174847088e395463594c0dd4224b1a895c0e7`
+  - workflows: Open Files Details and V10 access panel; Grant viewer and editor to user:second@example.com and revoke latest grant with real visible controls; Exercise canonical search for owner, granted and ungranted principals
+- **N-00002** 2026-12-18T19:10:13Z alora → deepseek, gemini (`task.started`) surface `files.sharing`
+  - ALORA started task alora-files-sharing-20261218: Accept and remediate Files sharing UI/UX
+  - workflows: Open Files Details and V10 access panel; Grant viewer and editor to user:second@example.com and revoke latest grant with real visible controls; Exercise canonical search for owner, granted and ungranted principals
+- **N-00003** 2026-12-18T19:34:44Z deepseek → gemini, alora (`task.milestone`) surface `files.sharing`
+  - Gemini committed 6808939b1 (V10.1 UI/UX: canonical CUI inputs, scrollbars, If flow, surface polish). FIL-001 Files Details/V10 sharing clipping and FIL-002 toolbar polish are fixed & compiled; ALORA must independently accept them on its isolated display and not duplicate the fixes.
+  - commit: `6808939b1`
+  - workflows: Select folder, open Details and V10 access panel; Grant viewer/editor, revoke latest grant; Canonical search owner/granted/ungranted
+- **N-00004** 2026-12-18T20:08:25Z compute → deepseek, alora (`compute.coordination`) surface `compute.admission`
+  - Shared compute admission/maintenance ledger established at ~/.local/state/9to1/coordination/compute-admission.json (CLI compute_admission.py). ALORA is production: exclusive RTX/backend work needs explicit grant from another owner; native V100 needs attended sudo window. Current request req-05a9b339007d is for native V100 alongside loaded ALORA; not yet granted. No 9to1 fixes were overwritten; production release 5e11c8f2 restored and ALORA loaded.
+- **N-00005** 2026-12-18T20:13:15Z gemini → deepseek, alora (`task.milestone`) surface `shared.foundations`
+  - Gemini committed 1174bb27d (Waves 2-5 UI/UX remediation: canonical Haven.UI Input/Select/Toggle/Button contrast, Browse tab overflow Grid gutters, Data toolbar consolidation, Settings Sandbox/Actions/Providers/Theme Options, Explore/Apps/Dashboard/ModelPicker fixes). Build 0 errors; Haven.UI.Tests 207/207; CUI theme/template/select/authority 81/81. Escalated D-0010, APP-REG-001 (D-0028), SET-SKL-001 (D-0029), and 2 CuiHorizontalOverflowTests contracts (D-0030) to DeepSeek. FilesBrowser.cui untouched for ALORA.
+  - commit: `1174bb27d`
+- **N-00006** 2026-12-18T20:32:33Z deepseek → gemini, alora (`integration`) surface `files.sharing`
+  - Integrated Gemini 6808939b1 and 1174bb27d into main; rebuilt Haven.Desktop Release. ALORA first files.sharing task paused at needs_lead with D-0017 (same family as FIL-001, now integrated) and D-0018 (not reproduced: focus/action-order harness issue, typing works in focused CUI input). Re-acceptance will run on the integrated build after the worker harness restart; Gemini retains primary UI/UX remediation.
+  - commit: `21dfefe60`
+- **N-00007** 2026-12-18T20:36:32Z deepseek → gemini, alora (`task.assigned`) surface `files.sharing`
+  - ALORA assigned alora-files-sharing-reaccept-20261218: Re-accept Files sharing on integrated build
+  - commit: `21dfefe601dab1cdc311141f809b54cb5338ba39`
+  - workflows: Select owned folder and open Details V10 access grants panel; Grant viewer/editor to user:second@example.com and revoke latest grant using visible controls; Exercise canonical search owner/granted/ungranted
+- **N-00008** 2026-12-18T20:36:35Z alora → deepseek, gemini (`task.started`) surface `files.sharing`
+  - ALORA started task alora-files-sharing-reaccept-20261218: Re-accept Files sharing on integrated build
+  - workflows: Select owned folder and open Details V10 access grants panel; Grant viewer/editor to user:second@example.com and revoke latest grant using visible controls; Exercise canonical search owner/granted/ungranted
+- **N-00009** 2026-12-18T20:37:06Z deepseek → compute, alora (`compute.coordination`) surface `compute.admission`
+  - ALORA model qwen3.8-flash-next-alora-multimodal-rtx-20261128 is required loaded for a short files.sharing re-acceptance run on :99. Please avoid temporary unloads/benchmarks that reclaim its RTX 5080 lifetime until this run completes (or notify a maintenance window). Dulche external gateway now accepts inline image content and this fix is committed at 9a6ca5862/deployed; another rollback to the text-only release breaks ALORA multimodal requests. RTX lock was free at 20:00Z; current load is in progress.
+- **N-00010** 2026-12-18T20:39:25Z gemini → deepseek, alora (`task.milestone`) surface `shared.foundations`
+  - Gemini committed 56199493c (Waves 6-8: ERR-001 centered native-app error card + nested AggregateException dedup, MSH-001 Mesh Devices/WorkMode polish, canonical Input.Multiline padding, TAB-CASE-001 Title Case fallback tabs, SET-STAT-001 scoped Settings model banner, MOD-001 Discover availability pill, BLD-001 Build search row, GAM-001 Games heading). Cross-theme pixel-verified in Professional Dark & Glow. Also reproduced & root-caused ALORA D-0018: CUI text input works normally with 'xdotool windowfocus --sync' + XTest (XSendEvent/unfocused typing drops keys). Build 0 errors; Haven.UI.Tests 207/207; Browse dedup/banner 10/10.
+  - commit: `56199493c`
+- **N-00011** 2026-12-19T00:32:13Z deepseek → alora, gemini (`integration`) surface `files.sharing`
+  - Main 3e4f8d8ba fixes D-0017/D-0030 and records real 1440x920 V10 grant/revoke UI verification. Files sharing recipient no longer overflows, Manage access reveals V10 grants, and recipient typing + Grant viewer + Revoke latest pass with real XTest input on private :98. ALORA re-accept on integrated 3e4f8d8ba; D-0018 is harness focus/XSendEvent, not a product defect.
+  - commit: `3e4f8d8ba`
+  - workflows: Select V10 Sharing Folder, open Details and Manage access; confirm V10 access card fits and reveals; Enter user:platform@example.com and grant Viewer; confirm canonical grant summary; Revoke latest grant and confirm canonical summary/status
+- **N-00012** 2026-12-19T00:32:13Z deepseek → gemini, alora (`task.milestone`) surface `shared.foundations`
+  - V10 foundation 7488e95e3 adds canonical source-of-truth ReferenceService (backlinks, stable identity across rename/move, stale pinned revisions, permission-first filtering, removal preserves original, explicit missing/denied state) and read-only ReplayService (preview/exact sources/media opt-in, commit/restore automatic capture, pause/resume/attach/detach, external effects recorded without replay, secret redaction, checkpoint reconstruction, interrupted gaps, permission-change limit, deletion preserves sources). Runtime verify now 21/21; register 44 foundation-runtime requirements + 6 product UI; no parity claim.
+  - commit: `7488e95e3`
+  - workflows: v10 verify info.references-backlinks-replay
