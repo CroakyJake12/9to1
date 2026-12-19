@@ -2211,3 +2211,82 @@ public interface IDocumentModeService
     Task<AgentProposalRecord> PrepareAgentProposalAsync(string documentId, string proposalId, string content, string scope, RequestContext ctx, CancellationToken ct = default);
     Task<AgentProposalRecord> ApplyAgentProposalAsync(string documentId, string proposalId, RequestContext ctx, CancellationToken ct = default);
 }
+
+/// <summary>Sharing a host document with linked originals. Share review lists
+/// the host audience and separately lists linked originals whose permissions
+/// may prevent viewing, offering each owner's access flow, an allowed snapshot
+/// or a restricted link. Host sharing never silently widens source access.
+/// Export preview reports included, omitted or placeholder-replaced
+/// references; snapshot inclusion is explicit publication that follows
+/// source export restrictions.</summary>
+public sealed record SharingAudienceMember(string PrincipalId, PrincipalKind Kind);
+
+public sealed record LinkedOriginalInput(
+    string ReferenceId,
+    ResourceRef Original,
+    string OriginalName,
+    bool SnapshotRequested = false,
+    string? SnapshotContent = null,
+    bool ExportAllowed = true,
+    bool KeepRestrictedLink = false,
+    bool PlaceholderPermitted = true,
+    string? PlaceholderText = null);
+
+public sealed record ShareReviewRequest(
+    string ShareId,
+    ResourceRef Host,
+    IReadOnlyList<SharingAudienceMember> HostAudience,
+    IReadOnlyList<LinkedOriginalInput> LinkedOriginals);
+
+public sealed record ShareReferenceReview(
+    string ReferenceId,
+    ResourceRef Original,
+    string OriginalName,
+    bool MayPreventViewing,
+    bool SnapshotRequested,
+    bool SnapshotPublished,
+    string? SnapshotContent,
+    bool ExportAllowed,
+    bool KeepRestrictedLink,
+    bool PlaceholderPermitted,
+    string PlaceholderText,
+    IReadOnlyList<string> OfferedActions,
+    string OwnerAccessFlowAction,
+    string State,
+    string? Message,
+    DateTimeOffset At);
+
+public sealed record ShareReview(
+    string ShareId,
+    string PrincipalId,
+    ResourceRef Host,
+    IReadOnlyList<SharingAudienceMember> HostAudience,
+    IReadOnlyList<ShareReferenceReview> References,
+    IReadOnlyList<string> RestrictedOriginals,
+    bool HostShareWidenedSourceAccess,
+    DateTimeOffset At);
+
+public sealed record ShareExportReference(
+    string ReferenceId,
+    string Disposition,
+    string? PlaceholderText,
+    string? SnapshotContent,
+    string? Message);
+
+public sealed record ShareExportPreview(
+    string ShareId,
+    string Format,
+    IReadOnlyList<ShareExportReference> References,
+    IReadOnlyList<string> Included,
+    IReadOnlyList<string> Omitted,
+    IReadOnlyList<string> Placeholders,
+    bool SourceAccessWidened,
+    DateTimeOffset At);
+
+public interface ISharingReferencesService
+{
+    Task<ShareReview> CreateReviewAsync(ShareReviewRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<ShareReview> InspectReviewAsync(string shareId, RequestContext ctx, CancellationToken ct = default);
+    Task<ShareReferenceReview> SelectActionAsync(string shareId, string referenceId, string action, RequestContext ctx, CancellationToken ct = default);
+    Task<ShareExportPreview> PreviewExportAsync(string shareId, string format, RequestContext ctx, CancellationToken ct = default);
+}

@@ -281,6 +281,9 @@
     ],
     "trust.questions-approvals": [
       "V10-REQ-00490"
+    ],
+    "info.sharing-references": [
+      "V10-REQ-00410"
     ]
   },
   "product_checks": [

@@ -98,6 +98,7 @@ public sealed class V10Runtime
         EditTransactions = new EditTransactionService(dataDirectory, Audit);
         DocumentModes = new DocumentModeService(dataDirectory, Permissions, Audit);
         Questions = new QuestionApprovalService(dataDirectory, Audit);
+        SharingReferences = new SharingReferencesService(dataDirectory, Permissions, Audit);
         Devices = new DeviceRegistry(dataDirectory, Permissions, Audit);
         DeviceScopes = new DeviceScopeService(dataDirectory, Permissions, Audit);
         ServiceHealth = new ServiceHealthMonitor(dataDirectory, Permissions, Audit);
@@ -204,6 +205,7 @@ public sealed class V10Runtime
     public IEditTransactionService EditTransactions { get; }
     public IDocumentModeService DocumentModes { get; }
     public IQuestionApprovalService Questions { get; }
+    public ISharingReferencesService SharingReferences { get; }
     public IDeviceRegistry Devices { get; }
     public IDeviceScopeService DeviceScopes { get; }
     public IServiceHealthMonitor ServiceHealth { get; }

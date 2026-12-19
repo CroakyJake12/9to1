@@ -95,6 +95,7 @@ public sealed class VerificationRunner
         await Add(checks, "trust.edit-transaction-boundaries", EditTransactionBoundariesAsync).ConfigureAwait(false);
         await Add(checks, "trust.document-modes-locks", DocumentModesLocksAsync).ConfigureAwait(false);
         await Add(checks, "trust.questions-approvals", QuestionsApprovalsAsync).ConfigureAwait(false);
+        await Add(checks, "info.sharing-references", SharingReferencesAsync).ConfigureAwait(false);
         await Add(checks, "trust.useful-without-ai", UsefulWithoutAiAsync).ConfigureAwait(false);
         await Add(checks, "intel.dulche-boundary", DulcheBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "intel.memory-tools-compute-routing-residency", MemoryToolsComputeRoutingAsync).ConfigureAwait(false);
@@ -7042,6 +7043,216 @@ public sealed class VerificationRunner
             "approval.not_found", "unknown action approval").ConfigureAwait(false);
 
         return "pending questions appear as labelled conversation cards and task Questions rows with question/pending badge/choices/answer field/affected work; submitted answers show Received then Applied beside the saved answer; changed/withdrawn questions retain entered answers and explain why review is needed; action approval is a separate exact target/effect review whose closed view leaves the decision pending and counts as neither answer nor permission; foreign/duplicate/unknown cases are refused";
+    }
+
+    private async Task<string> SharingReferencesAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var ownerId = rt.Owner.PrincipalId;
+        var host = new ResourceRef("verify-share-host", ownerId, "document");
+        var refAllowed = new ResourceRef("verify-share-allowed", ownerId, "document");
+        var refRestricted = new ResourceRef("verify-share-restricted", ownerId, "document");
+        var refOmitted = new ResourceRef("verify-share-omitted", ownerId, "document");
+        var refSnapshot = new ResourceRef("verify-share-snapshot", ownerId, "document");
+        var refExportRestricted = new ResourceRef("verify-share-export-restricted", ownerId, "document");
+        foreach (var (reference, title) in new[]
+                 {
+                     (host, "Share Host"), (refAllowed, "Allowed Original"), (refRestricted, "Restricted Original"),
+                     (refOmitted, "Omitted Original"), (refSnapshot, "Snapshot Original"),
+                     (refExportRestricted, "Export Restricted Original")
+                 })
+        {
+            _ = await rt.Resources.RegisterAsync(
+                new RegisterResourceRequest(reference, title, "document", "1.0.0", "document",
+                    Classification.Private, "content for " + title, null, null), owner).ConfigureAwait(false);
+        }
+
+        var member = await rt.RegisterAndAuthenticateAsync("user:verify-share-member", PrincipalKind.User, "Share Member", "share-member-pass").ConfigureAwait(false);
+        var memberId = member.Principal.PrincipalId;
+        _ = await rt.Permissions.IssueGrantAsync(
+            new GrantInput(memberId, "resource.read", refAllowed.IdentityKey, ["read"]), owner).ConfigureAwait(false);
+        var grantsBefore = await rt.Permissions.ListGrantsAsync(memberId, null, owner).ConfigureAwait(false);
+        var audience = new[]
+        {
+            new SharingAudienceMember(ownerId, rt.Owner.Kind),
+            new SharingAudienceMember(memberId, member.Principal.Kind)
+        };
+        var review = await rt.SharingReferences.CreateReviewAsync(
+            new ShareReviewRequest("verify-share-1", host, audience,
+            [
+                new LinkedOriginalInput("verify-share-ref-allowed", refAllowed, "Allowed Original"),
+                new LinkedOriginalInput("verify-share-ref-restricted", refRestricted, "Restricted Original",
+                    SnapshotContent: "restricted snapshot content",
+                    PlaceholderText: "Permission required to view restricted original"),
+                new LinkedOriginalInput("verify-share-ref-omitted", refOmitted, "Omitted Original",
+                    PlaceholderPermitted: false),
+                new LinkedOriginalInput("verify-share-ref-snapshot", refSnapshot, "Snapshot Original",
+                    SnapshotRequested: true, SnapshotContent: "captured snapshot content", ExportAllowed: true),
+                new LinkedOriginalInput("verify-share-ref-export-restricted", refExportRestricted,
+                    "Export Restricted Original", ExportAllowed: false,
+                    PlaceholderText: "Export-restricted placeholder")
+            ]), owner).ConfigureAwait(false);
+        Expect(review.ShareId == "verify-share-1" && review.HostAudience.Count == 2 &&
+               review.References.Count == 5 && !review.HostShareWidenedSourceAccess &&
+               review.RestrictedOriginals.SequenceEqual(
+                   ["verify-share-ref-restricted", "verify-share-ref-omitted", "verify-share-ref-snapshot",
+                    "verify-share-ref-export-restricted"], StringComparer.Ordinal),
+            "share review did not list host audience and separately list restricted linked originals");
+
+        var allowedRef = review.References.Single(item => item.ReferenceId == "verify-share-ref-allowed");
+        Expect(!allowedRef.MayPreventViewing && !allowedRef.SnapshotPublished &&
+               allowedRef.OfferedActions.Contains("share-original", StringComparer.Ordinal) &&
+               allowedRef.OfferedActions.Contains("include-snapshot", StringComparer.Ordinal) &&
+               !allowedRef.OfferedActions.Contains("keep-restricted-link", StringComparer.Ordinal) &&
+               allowedRef.OwnerAccessFlowAction.Contains(ownerId, StringComparison.Ordinal) &&
+               allowedRef.OwnerAccessFlowAction.Contains("access flow", StringComparison.OrdinalIgnoreCase) &&
+               allowedRef.OwnerAccessFlowAction.Contains("Allowed Original", StringComparison.Ordinal) &&
+               allowedRef.State == "reviewed",
+            "accessible linked original did not expose owner access flow and allowed snapshot options");
+        var restrictedRef = review.References.Single(item => item.ReferenceId == "verify-share-ref-restricted");
+        Expect(restrictedRef.MayPreventViewing && !restrictedRef.SnapshotPublished &&
+               !restrictedRef.SnapshotRequested && restrictedRef.ExportAllowed &&
+               restrictedRef.SnapshotContent == "restricted snapshot content" &&
+               restrictedRef.PlaceholderPermitted && restrictedRef.PlaceholderText == "Permission required to view restricted original" &&
+               restrictedRef.OfferedActions.SequenceEqual(
+                   ["share-original", "include-snapshot", "keep-restricted-link"], StringComparer.Ordinal) &&
+               restrictedRef.OwnerAccessFlowAction.Contains("access flow", StringComparison.OrdinalIgnoreCase),
+            "restricted linked original did not offer owner access flow, allowed snapshot or restricted link");
+        var omittedRef = review.References.Single(item => item.ReferenceId == "verify-share-ref-omitted");
+        Expect(omittedRef.MayPreventViewing && !omittedRef.PlaceholderPermitted &&
+               omittedRef.OfferedActions.Contains("keep-restricted-link", StringComparer.Ordinal),
+            "restricted linked original without placeholder did not keep restricted link option");
+        var snapshotRef = review.References.Single(item => item.ReferenceId == "verify-share-ref-snapshot");
+        Expect(snapshotRef.MayPreventViewing && snapshotRef.SnapshotRequested && snapshotRef.SnapshotPublished &&
+               snapshotRef.SnapshotContent == "captured snapshot content" &&
+               snapshotRef.State == "snapshot-published-explicitly" &&
+               !snapshotRef.OfferedActions.Contains("include-snapshot", StringComparer.Ordinal) &&
+               snapshotRef.OfferedActions.Contains("share-original", StringComparer.Ordinal) &&
+               snapshotRef.OfferedActions.Contains("keep-restricted-link", StringComparer.Ordinal) &&
+               (snapshotRef.Message ?? string.Empty).Contains("explicitly published", StringComparison.OrdinalIgnoreCase),
+            "explicit snapshot inclusion was not recorded as publication under source terms");
+        var exportRestrictedRef = review.References.Single(item => item.ReferenceId == "verify-share-ref-export-restricted");
+        Expect(exportRestrictedRef.MayPreventViewing && !exportRestrictedRef.ExportAllowed &&
+               !exportRestrictedRef.OfferedActions.Contains("include-snapshot", StringComparer.Ordinal) &&
+               exportRestrictedRef.OfferedActions.Contains("share-original", StringComparer.Ordinal) &&
+               exportRestrictedRef.OfferedActions.Contains("keep-restricted-link", StringComparer.Ordinal),
+            "export-restricted source still offered snapshot inclusion");
+        var grantsAfterCreate = await rt.Permissions.ListGrantsAsync(memberId, null, owner).ConfigureAwait(false);
+        Expect(grantsAfterCreate.Count == grantsBefore.Count &&
+               !grantsAfterCreate.Any(grant => grant.ResourcePattern.Contains(refRestricted.IdentityKey, StringComparison.Ordinal) ||
+                                               grant.ResourcePattern.Contains(refOmitted.IdentityKey, StringComparison.Ordinal) ||
+                                               grant.ResourcePattern.Contains(refSnapshot.IdentityKey, StringComparison.Ordinal) ||
+                                               grant.ResourcePattern.Contains(refExportRestricted.IdentityKey, StringComparison.Ordinal)),
+            "host share review silently widened or granted source access");
+
+        var shareOriginal = await rt.SharingReferences.SelectActionAsync("verify-share-1",
+            "verify-share-ref-restricted", "share-original", owner).ConfigureAwait(false);
+        Expect(shareOriginal.State == "owner-access-flow-required" &&
+               !shareOriginal.SnapshotPublished &&
+               (shareOriginal.Message ?? string.Empty).Contains("does not widen source access", StringComparison.OrdinalIgnoreCase) &&
+               shareOriginal.OwnerAccessFlowAction.Contains("access flow", StringComparison.OrdinalIgnoreCase),
+            "share-original action did not route through the owner access flow without widening access");
+        var keepRestricted = await rt.SharingReferences.SelectActionAsync("verify-share-1",
+            "verify-share-ref-omitted", "keep-restricted-link", owner).ConfigureAwait(false);
+        Expect(keepRestricted.KeepRestrictedLink && keepRestricted.State == "restricted-link-kept" &&
+               (keepRestricted.Message ?? string.Empty).Contains("restricted link", StringComparison.OrdinalIgnoreCase) &&
+               (keepRestricted.Message ?? string.Empty).Contains("not widened", StringComparison.OrdinalIgnoreCase),
+            "keep-restricted-link action did not record the restricted link without widening access");
+
+        await ExpectV10Async(
+            () => rt.SharingReferences.CreateReviewAsync(
+                new ShareReviewRequest("verify-share-bad-snapshot", host, audience,
+                [
+                    new LinkedOriginalInput("bad-snapshot", refExportRestricted, "Bad Snapshot",
+                        SnapshotRequested: true, SnapshotContent: "x", ExportAllowed: false)
+                ]), owner),
+            "sharing.snapshot_export_restricted", "snapshot publication against source export restriction").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.SharingReferences.CreateReviewAsync(
+                new ShareReviewRequest("verify-share-missing-content", host, audience,
+                [
+                    new LinkedOriginalInput("missing-snapshot", refRestricted, "Missing Snapshot",
+                        SnapshotRequested: true, SnapshotContent: null, ExportAllowed: true)
+                ]), owner),
+            "sharing.snapshot_content_required", "snapshot inclusion without captured content").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.SharingReferences.SelectActionAsync("verify-share-1",
+                "verify-share-ref-export-restricted", "include-snapshot", owner),
+            "sharing.snapshot_export_restricted", "including snapshot for an export-restricted source").ConfigureAwait(false);
+
+        var published = await rt.SharingReferences.SelectActionAsync("verify-share-1",
+            "verify-share-ref-restricted", "include-snapshot", owner).ConfigureAwait(false);
+        Expect(published.SnapshotPublished && published.State == "snapshot-published-explicitly" &&
+               published.SnapshotContent == "restricted snapshot content" &&
+               !published.OfferedActions.Contains("include-snapshot", StringComparer.Ordinal) &&
+               published.MayPreventViewing &&
+               (published.Message ?? string.Empty).Contains("explicitly published", StringComparison.OrdinalIgnoreCase),
+            "include-snapshot did not explicitly publish the captured snapshot");
+        var afterSnapshot = await rt.SharingReferences.InspectReviewAsync("verify-share-1", owner).ConfigureAwait(false);
+        Expect(afterSnapshot.RestrictedOriginals.Contains("verify-share-ref-restricted", StringComparer.Ordinal) &&
+               afterSnapshot.References.Single(item => item.ReferenceId == "verify-share-ref-restricted").SnapshotPublished,
+            "snapshot publication was not persisted or dropped the restricted-original listing");
+
+        var preview = await rt.SharingReferences.PreviewExportAsync("verify-share-1", "pdf", owner).ConfigureAwait(false);
+        Expect(preview.Format == "pdf" && !preview.SourceAccessWidened &&
+               preview.References.Count == 5 &&
+               preview.Included.SequenceEqual(
+                   ["verify-share-ref-allowed", "verify-share-ref-restricted", "verify-share-ref-snapshot"],
+                   StringComparer.Ordinal) &&
+               preview.Omitted.SequenceEqual(["verify-share-ref-omitted"], StringComparer.Ordinal) &&
+               preview.Placeholders.SequenceEqual(["verify-share-ref-export-restricted"], StringComparer.Ordinal) &&
+               preview.References.Single(item => item.ReferenceId == "verify-share-ref-export-restricted") is
+                   { Disposition: "placeholder-replaced", PlaceholderText: "Export-restricted placeholder" } &&
+               preview.References.Single(item => item.ReferenceId == "verify-share-ref-omitted") is
+                   { Disposition: "omitted", PlaceholderText: null } &&
+               preview.References.Single(item => item.ReferenceId == "verify-share-ref-restricted") is
+                   { Disposition: "included", SnapshotContent: "restricted snapshot content" },
+            "export preview did not report included, omitted and permitted-placeholder references with snapshot content");
+        var grantsAfter = await rt.Permissions.ListGrantsAsync(memberId, null, owner).ConfigureAwait(false);
+        Expect(grantsAfter.Count == grantsBefore.Count &&
+               grantsAfter.All(grant => grant.ResourcePattern == refAllowed.IdentityKey ||
+                                        !grant.ResourcePattern.Contains("verify-share-", StringComparison.Ordinal)),
+            "sharing actions silently widened source access or issued new grants");
+
+        await ExpectV10Async(
+            () => rt.SharingReferences.CreateReviewAsync(
+                new ShareReviewRequest("verify-share-1", host, audience, []), owner),
+            "sharing.exists", "duplicate share review identity").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.SharingReferences.CreateReviewAsync(
+                new ShareReviewRequest("verify-share-empty-audience", host, [], []), owner),
+            "sharing.audience_required", "share review without host audience").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.SharingReferences.CreateReviewAsync(
+                new ShareReviewRequest("verify-share-duplicate-ref", host, audience,
+                [
+                    new LinkedOriginalInput("dup", refAllowed, "One"),
+                    new LinkedOriginalInput("dup", refRestricted, "Two")
+                ]), owner),
+            "sharing.reference_duplicate", "duplicate linked reference identity").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.SharingReferences.SelectActionAsync("verify-share-1", "verify-share-ref-allowed", "delete-source", owner),
+            "sharing.action_invalid", "invalid share action").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.SharingReferences.SelectActionAsync("verify-share-1", "verify-share-ref-missing", "share-original", owner),
+            "sharing.reference_not_found", "unknown linked reference").ConfigureAwait(false);
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-share-stranger", PrincipalKind.User, "Share Stranger", "share-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.SharingReferences.InspectReviewAsync("verify-share-1", stranger),
+            "sharing.permission_denied", "foreign share review inspect").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.SharingReferences.SelectActionAsync("verify-share-1", "verify-share-ref-allowed", "share-original", stranger),
+            "sharing.permission_denied", "foreign share action").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.SharingReferences.PreviewExportAsync("verify-share-1", "pdf", stranger),
+            "sharing.permission_denied", "foreign export preview").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.SharingReferences.InspectReviewAsync("verify-share-missing", owner),
+            "sharing.not_found", "unknown share review").ConfigureAwait(false);
+
+        return "share review lists host audience and separately lists restricted linked originals; it offers each owner's access flow, allowed snapshot inclusion and restricted link where appropriate; host sharing never silently widens source access or issues grants; export preview reports included, omitted and permitted-placeholder references; snapshot inclusion is explicit publication that follows source export restrictions";
     }
 
     private async Task<string> UsefulWithoutAiAsync()

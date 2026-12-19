@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.persistent-implementation-register/1.0",
-  "generated_at": "2026-12-19T19:23:20.710696+00:00",
+  "generated_at": "2026-12-19T19:37:07.061274+00:00",
   "baseline": {
     "specification": "9to1 V10.1",
     "spec_deliverables": "/home/jacob/9to1-v10-specification/v10.1/deliverables",
@@ -11,8 +11,8 @@
   },
   "summary": {
     "requirement_statuses": {
-      "NOT_STARTED": 2869,
-      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 103,
+      "NOT_STARTED": 2868,
+      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 104,
       "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE": 6
     },
     "work_package_statuses": {
@@ -22,7 +22,7 @@
     },
     "foundation_runtime_status_requirements_by_foundation": {
       "F-INFO": 26,
-      "F-TRUST": 36,
+      "F-TRUST": 37,
       "F-INTEL": 5,
       "F-PLAT": 3,
       "GOVERNANCE": 33
@@ -37,9 +37,9 @@
     ],
     "product_parity_verdict": "NOT COMPLETE \u2014 foundation runtime implemented and runtime-verified; one real Haven desktop Files workflow (create/rename/persist) verified as the first product consumer; the remaining product experiences, Atlas and acceptance contracts remain",
     "runtime_verification": {
-      "passed": 69,
+      "passed": 70,
       "failed": 0,
-      "total": 69,
+      "total": 70,
       "report": "docs/development/v10.1/evidence/runtime-verification.json"
     },
     "architecture_valid": true,
@@ -1028,13 +1028,14 @@
         "V10-REQ-00357",
         "V10-REQ-00367",
         "V10-REQ-00399",
+        "V10-REQ-00410",
         "V10-REQ-00428",
         "V10-REQ-00431",
         "V10-REQ-00437",
         "V10-REQ-00490",
         "V10-REQ-02677"
       ],
-      "remaining_requirement_count": 100,
+      "remaining_requirement_count": 99,
       "evidence_checks": [
         "info.canonical-artifact-links",
         "info.clipboard-payload",
@@ -1048,6 +1049,7 @@
         "info.references-backlinks-replay",
         "info.replay-review-agent-continuation",
         "info.revocation-narrowing",
+        "info.sharing-references",
         "info.storage-execution-boundary",
         "info.typed-operations",
         "info.typed-operations-cross-interface",
@@ -10429,9 +10431,11 @@
       "owning_capability": "CAP-GUARDIAN",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "info.sharing-references"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-00411",
