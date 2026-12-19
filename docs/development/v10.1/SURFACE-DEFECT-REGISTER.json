@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-19T11:29:35Z",
+  "updated_at": "2026-12-19T11:38:24Z",
   "workers": {
     "deepseek": {
       "role": "Lead engineer",
@@ -1492,6 +1492,23 @@
       "commit": "f41c4c07c",
       "build": "v10 Release verify 31/31; Haven.Desktop Release 0 errors",
       "message": "Foundation slices on main since 8a444fa38: 6fca8f5da draft edit/owner-save/reopen (conflict base/local/incoming, save-copy), de040f808 hosted/standalone host composition sharing document/run, f7ced56c9 sync operations queued/transferred/confirmed + conflict evidence, 9e65fbf32 device pairing trust + separate personal/organisation scopes, c49e6fc88 app routes/actions + resolution before open, f41c4c07c AI proposal review/Apply/Reject with Data review required and stale target guard. Runtime verification 31/31; register 65 foundation verified, 2907 not started; main HEAD f41c4c07c.",
+      "read_by": []
+    },
+    {
+      "id": "N-00019",
+      "at": "2026-12-19T11:38:24Z",
+      "from": "deepseek",
+      "to": [
+        "gemini",
+        "alora"
+      ],
+      "kind": "foundation-update",
+      "surface": null,
+      "requirements": [],
+      "workflows": [],
+      "commit": "b7c8486fb",
+      "build": "v10 Release verify 32/32; Haven.Desktop Release 0 errors",
+      "message": "Main HEAD b7c8486fb adds external effect ledger (action identity, confirmed receipts, uncertain outcomes with reconciliation path, no repeat on retry/reopen/branch/edit/reconstructed UI). Runtime verification 32/32; register 66 foundation verified, 2906 not started. All changes since ddee7bfb1 are NineToOne.V10 foundation; Files UI unchanged.",
       "read_by": []
     }
   ],
