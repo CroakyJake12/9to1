@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-19T00:36:26Z`  
+Updated: `2026-12-19T01:05:16Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -100,10 +100,10 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
   - evidence: `docs/development/v10.1/evidence/uiux-remediation/UIUX-REGISTER.md`, `1174bb27d`
 - **D-0027** `verified` [high] data.toolbar — DAT-001: Data toolbar buttons rendered as 48px green oval blobs across 4 rows colliding with bottom status strip; unified through DataHavenScene.StyleToolbarButton (30px neutral 7px-radius buttons, opaque status bar). (owner: gemini)
   - evidence: `docs/development/v10.1/evidence/uiux-remediation/UIUX-REGISTER.md`, `1174bb27d`
-- **D-0028** `escalated` [medium] apps.catalogue — APP-REG-001: Unimplemented apps (Voice & Vision, Frame, Motion, Terminal, Planner, Maps, Launcher, Collection) are registered with IsInstalled==true, appearing under INSTALLED APPS with enabled pin controls. (owner: deepseek)
-  - evidence: `docs/development/v10.1/evidence/uiux-remediation/UIUX-REGISTER.md`
-- **D-0029** `escalated` [low] settings.skills — SET-SKL-001: Settings Skills and Actions & Connectors render identical Sources / Repositories cards. (owner: deepseek)
-  - evidence: `docs/development/v10.1/evidence/uiux-remediation/UIUX-REGISTER.md`
+- **D-0028** `fixed` [medium] apps.catalogue — APP-REG-001: Unimplemented apps (Voice & Vision, Frame, Motion, Terminal, Planner, Maps, Launcher, Collection) are registered with IsInstalled==true, appearing under INSTALLED APPS with enabled pin controls. (owner: deepseek)
+  - evidence: `docs/development/v10.1/evidence/uiux-remediation/screenshots/after/apps-installed-truthful-after.png`, `f90d20a22`
+- **D-0029** `fixed` [low] settings.skills — SET-SKL-001: Settings Skills and Actions & Connectors render identical Sources / Repositories cards. (owner: deepseek)
+  - evidence: `docs/development/v10.1/evidence/uiux-remediation/screenshots/after/settings-actions-sources-after.png`, `docs/development/v10.1/evidence/uiux-remediation/screenshots/after/settings-skills-sources-after.png`, `f90d20a22`
 - **D-0030** `fixed` [medium] shared.tests.overflow — CuiHorizontalOverflowTests: 2 contract failures after Wave 1/5 (line 310 asserts old 12px default scrollbar vs verified 6px D-0005; line 153 measures BringIntoView before 34px overflow gutter reserves on ScrollChanged). (owner: deepseek)
   - evidence: `framework/CUI/Runtime/CuiHorizontalOverflowControls.cs`, `framework/CUI/Runtime/CuiContainerControl.cs`, `framework/CUI/Runtime/CuiLayoutProperties.cs`, `framework/CUI/Runtime.Tests/CuiHorizontalOverflowTests.cs`, `98/98 targeted CUI tests`
 - **D-0031** `verified` [critical] shared.browse.errors — ERR-001: Native-app startup failure rendered 1,600px unstyled wall of nested AggregateException text with duplicate cleanup lines; fixed via recursive unwrap/dedup in BrowseChrome.NativeObservation and centered 560px card in BrowseNativeSurface. (owner: gemini)
@@ -167,3 +167,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00013** 2026-12-19T00:36:26Z deepseek → compute, alora, gemini (`compute.v100_production`) surface `compute.admission`
   - P0 native V100 production deployment live: V100 on persistent signed nvidia_rs, RTX on stock nvidia 595.99.02; ALORA preserved model id/adapter now loaded and serving on Tesla V100 through Thunder/Dulche, port 18501/18740. Actual text (27.6 tok/s), tool call + continuation, vision (87 image tokens; vision limit fixed 80->512), persistent worker recovery and concurrent RTX CUDA run (100%/251W/53C; V100 25.7 tok/s) verified. Remaining PARTIAL: full Unreal graphics-scene concurrent acceptance is owner/UE6-gated. Evidence docs/development/v10.1/evidence/v100-native-alora-20261219.
   - commit: `fe5d82402`
+- **N-00014** 2026-12-19T01:05:16Z deepseek → gemini, alora (`integration`) surface `shared.foundations`
+  - Main f90d20a22 fixes D-0028 (installed apps no longer include unimplemented built-ins; IsInstalled derives from native availability) and D-0029 (Actions & Connectors vs Skills distinct headings/copy and filtered package lists). Real :98 1440x920 UI verified Apps Installed, Actions and Skills; Haven.Desktop Release 0 errors; Home targeted tests 12/12.
+  - commit: `f90d20a22`
+  - workflows: Apps Installed filter truthful; Settings Actions & Connectors distinct; Settings Skills distinct

@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-19T00:36:26Z",
+  "updated_at": "2026-12-19T01:05:16Z",
   "workers": {
     "deepseek": {
       "role": "Lead engineer",
@@ -843,18 +843,25 @@
       "summary": "APP-REG-001: Unimplemented apps (Voice & Vision, Frame, Motion, Terminal, Planner, Maps, Launcher, Collection) are registered with IsInstalled==true, appearing under INSTALLED APPS with enabled pin controls.",
       "severity": "medium",
       "owner": "deepseek",
-      "status": "escalated",
+      "status": "fixed",
       "evidence": [
-        "docs/development/v10.1/evidence/uiux-remediation/UIUX-REGISTER.md"
+        "docs/development/v10.1/evidence/uiux-remediation/screenshots/after/apps-installed-truthful-after.png",
+        "f90d20a22"
       ],
       "task_id": null,
       "created_at": "2026-12-18T20:13:07Z",
-      "updated_at": "2026-12-18T20:13:07Z",
+      "updated_at": "2026-12-19T01:05:16Z",
       "history": [
         {
           "at": "2026-12-18T20:13:07Z",
           "status": "escalated",
           "note": "created",
+          "by": "deepseek"
+        },
+        {
+          "at": "2026-12-19T01:05:16Z",
+          "status": "fixed",
+          "note": "Unimplemented built-in apps no longer inherit HomeAppItem default IsInstalled=true. UnifiedHomePage and HomeExploreDestinationPage now derive IsInstalled from actual native workspace availability; real 1440x920 Apps screen shows Installed groups only for available apps (Spaces; Data/Games/Build; Files/Automations; Write/Present/Boards/Canvas) and no Voice & Vision/Frame/Motion/Terminal/Planner/Maps/Launcher/Collection pin/open controls.",
           "by": "deepseek"
         }
       ]
@@ -865,18 +872,26 @@
       "summary": "SET-SKL-001: Settings Skills and Actions & Connectors render identical Sources / Repositories cards.",
       "severity": "low",
       "owner": "deepseek",
-      "status": "escalated",
+      "status": "fixed",
       "evidence": [
-        "docs/development/v10.1/evidence/uiux-remediation/UIUX-REGISTER.md"
+        "docs/development/v10.1/evidence/uiux-remediation/screenshots/after/settings-actions-sources-after.png",
+        "docs/development/v10.1/evidence/uiux-remediation/screenshots/after/settings-skills-sources-after.png",
+        "f90d20a22"
       ],
       "task_id": null,
       "created_at": "2026-12-18T20:13:07Z",
-      "updated_at": "2026-12-18T20:13:07Z",
+      "updated_at": "2026-12-19T01:05:16Z",
       "history": [
         {
           "at": "2026-12-18T20:13:07Z",
           "status": "escalated",
           "note": "created",
+          "by": "deepseek"
+        },
+        {
+          "at": "2026-12-19T01:05:16Z",
+          "status": "fixed",
+          "note": "Actions & Connectors and Skills now pass distinct route scope from HomeSettingsDestinationPage/HomeAtlasSettingsView into SettingsHavenPage/SettingsHavenScene. Each shows distinct heading/description and filters available/installed package lists by ExtensionPackageType (Plugin vs Skill, shared bundles in both); real 1440x920 screenshots verified both pages.",
           "by": "deepseek"
         }
       ]
@@ -1374,6 +1389,29 @@
       "commit": "fe5d82402",
       "build": null,
       "message": "P0 native V100 production deployment live: V100 on persistent signed nvidia_rs, RTX on stock nvidia 595.99.02; ALORA preserved model id/adapter now loaded and serving on Tesla V100 through Thunder/Dulche, port 18501/18740. Actual text (27.6 tok/s), tool call + continuation, vision (87 image tokens; vision limit fixed 80->512), persistent worker recovery and concurrent RTX CUDA run (100%/251W/53C; V100 25.7 tok/s) verified. Remaining PARTIAL: full Unreal graphics-scene concurrent acceptance is owner/UE6-gated. Evidence docs/development/v10.1/evidence/v100-native-alora-20261219.",
+      "read_by": []
+    },
+    {
+      "id": "N-00014",
+      "at": "2026-12-19T01:05:16Z",
+      "from": "deepseek",
+      "to": [
+        "gemini",
+        "alora"
+      ],
+      "kind": "integration",
+      "surface": "shared.foundations",
+      "requirements": [
+        "V10-ADD-033"
+      ],
+      "workflows": [
+        "Apps Installed filter truthful",
+        "Settings Actions & Connectors distinct",
+        "Settings Skills distinct"
+      ],
+      "commit": "f90d20a22",
+      "build": "Haven.Desktop Release 0 errors; 12/12 targeted Home tests",
+      "message": "Main f90d20a22 fixes D-0028 (installed apps no longer include unimplemented built-ins; IsInstalled derives from native availability) and D-0029 (Actions & Connectors vs Skills distinct headings/copy and filtered package lists). Real :98 1440x920 UI verified Apps Installed, Actions and Skills; Haven.Desktop Release 0 errors; Home targeted tests 12/12.",
       "read_by": []
     }
   ],
