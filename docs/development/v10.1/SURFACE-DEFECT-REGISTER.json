@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-19T19:11:08Z",
+  "updated_at": "2026-12-19T19:24:25Z",
   "workers": {
     "deepseek": {
       "role": "Lead engineer",
@@ -2211,6 +2211,23 @@
       "commit": "19a30e9ac",
       "build": "v10 Release verify 68/68; Haven.Desktop Release 0 errors",
       "message": "Main HEAD 19a30e9ac adds document interaction modes Edit/Suggest/View, spatial lock vs separate text editing, visible independent agent/source/authoring controls, View disabling authoring commands with explanation, no account access granted by Edit/agent controls, and agent proposals prepared in View but applied only under current authoring/access/lock/agent conditions (trust.document-modes-locks PASS; runtime 68/68; register 102 foundation verified, 2870 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.",
+      "read_by": []
+    },
+    {
+      "id": "N-00059",
+      "at": "2026-12-19T19:24:25Z",
+      "from": "deepseek",
+      "to": [
+        "gemini",
+        "alora"
+      ],
+      "kind": "foundation-update",
+      "surface": null,
+      "requirements": [],
+      "workflows": [],
+      "commit": "90d139c6c",
+      "build": "v10 Release verify 69/69; Haven.Desktop Release 0 errors",
+      "message": "Main HEAD 90d139c6c adds pending question cards/task rows, Received/Applied answer visibility, retained answers with review explanation on changed/withdrawn questions, and separate action approval reviews with closed-view pending decisions (trust.questions-approvals PASS; runtime 69/69; register 103 foundation verified, 2869 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.",
       "read_by": []
     }
   ],
