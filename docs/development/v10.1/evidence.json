@@ -299,6 +299,9 @@
     ],
     "trust.inspect-control-work": [
       "V10-REQ-00527"
+    ],
+    "trust.assumption-review-actions": [
+      "V10-REQ-00497"
     ]
   },
   "product_checks": [

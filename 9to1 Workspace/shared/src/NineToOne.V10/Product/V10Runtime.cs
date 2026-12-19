@@ -103,6 +103,7 @@ public sealed class V10Runtime
         UncertainEffects = new UncertainEffectRetryService(dataDirectory, Audit);
         PlanContinuation = new PlanContinuationService(dataDirectory, Audit);
         WorkControl = new TaskWorkControlService(dataDirectory, Audit);
+        AssumptionReviews = new AssumptionReviewService(dataDirectory, Audit);
         Devices = new DeviceRegistry(dataDirectory, Permissions, Audit);
         DeviceScopes = new DeviceScopeService(dataDirectory, Permissions, Audit);
         ServiceHealth = new ServiceHealthMonitor(dataDirectory, Permissions, Audit);
@@ -214,6 +215,7 @@ public sealed class V10Runtime
     public IUncertainEffectRetryService UncertainEffects { get; }
     public IPlanContinuationService PlanContinuation { get; }
     public ITaskWorkControlService WorkControl { get; }
+    public IAssumptionReviewService AssumptionReviews { get; }
     public IDeviceRegistry Devices { get; }
     public IDeviceScopeService DeviceScopes { get; }
     public IServiceHealthMonitor ServiceHealth { get; }

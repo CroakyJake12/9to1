@@ -1249,3 +1249,99 @@ public interface ITaskWorkControlService
     Task<WorkConfigChangeResult> ChangeConfigurationAsync(string taskId, WorkConfigChangeRequest request, RequestContext ctx, CancellationToken ct = default);
     Task<TaskAgentReviewResult> RecordAgentReviewAsync(string taskId, string reviewerAgentId, bool confirmsGenuineBlocker, string summary, RequestContext ctx, CancellationToken ct = default);
 }
+
+/// <summary>Assumption review action row. The card places check-marked
+/// Confirm displayed revision beside pencil-marked Correct, followed by
+/// quieter X-marked Dismiss review and history-marked History &amp;
+/// provenance. Confirm is disabled once the displayed proposition is
+/// confirmed and bound to the exact displayed proposition, scope and
+/// revision. Correct replaces the action row with an inset editor limited
+/// to authorised scopes; saving retains the old proposition, records a new
+/// revision and marks affected future work for review; failed saves or
+/// stale conflicts keep editor text/scope intact with a visible
+/// explanation; Cancel leaves the saved proposition unchanged. Dismiss
+/// review changes only review state and never confirms the proposition.
+/// None of these actions grants source access or external-effect
+/// permission.</summary>
+public sealed record AssumptionCreateRequest(
+    string AssumptionId,
+    string TaskId,
+    string ConversationId,
+    string Proposition,
+    string Scope,
+    string SourceRevision,
+    IReadOnlyList<string> AuthorisedScopes,
+    IReadOnlyList<string> AffectedFutureWork);
+
+public sealed record AssumptionActionView(
+    string ActionId,
+    string Label,
+    string Icon,
+    bool Enabled,
+    bool Quieter);
+
+public sealed record AssumptionView(
+    string AssumptionId,
+    string PrincipalId,
+    string TaskId,
+    string ConversationId,
+    string Proposition,
+    string Revision,
+    string Scope,
+    string SourceRevision,
+    string ReviewState,
+    bool Confirmed,
+    string? ConfirmedProposition,
+    string? ConfirmedScope,
+    string? ConfirmedRevision,
+    bool ActionRowVisible,
+    IReadOnlyList<AssumptionActionView> ActionRow,
+    bool CorrectionEditorVisible,
+    string CorrectedInterpretationText,
+    string CorrectionScope,
+    IReadOnlyList<string> AuthorisedScopes,
+    string ScopeExplanation,
+    string? CorrectionStatusExplanation,
+    string? LastCorrectionOutcome,
+    IReadOnlyList<string> PropositionHistory,
+    IReadOnlyList<string> AffectedFutureWorkForReview,
+    bool GrantsSourceAccess,
+    bool GrantsExternalEffectPermission,
+    string? Message,
+    DateTimeOffset At);
+
+public sealed record CorrectionSaveRequest(
+    string CorrectedInterpretation,
+    string Scope,
+    string ExpectedRevision,
+    string? SimulatedFailure = null);
+
+public sealed record CorrectionSaveResult(
+    string AssumptionId,
+    string Outcome,
+    bool Saved,
+    bool EditorVisible,
+    string EditorInterpretation,
+    string EditorScope,
+    string? StatusExplanation,
+    string SavedProposition,
+    string SavedRevision,
+    string SavedScope,
+    IReadOnlyList<string> PropositionHistory,
+    IReadOnlyList<string> AffectedFutureWorkForReview,
+    AssumptionView Assumption,
+    string Message,
+    DateTimeOffset At);
+
+public interface IAssumptionReviewService
+{
+    Task<AssumptionView> CreateAsync(AssumptionCreateRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<AssumptionView> InspectAsync(string assumptionId, RequestContext ctx, CancellationToken ct = default);
+    Task<AssumptionView> ConfirmAsync(string assumptionId, string displayedProposition, string displayedScope,
+        string displayedRevision, RequestContext ctx, CancellationToken ct = default);
+    Task<AssumptionView> DismissReviewAsync(string assumptionId, RequestContext ctx, CancellationToken ct = default);
+    Task<AssumptionView> OpenCorrectionAsync(string assumptionId, RequestContext ctx, CancellationToken ct = default);
+    Task<CorrectionSaveResult> SaveCorrectionAsync(string assumptionId, CorrectionSaveRequest request,
+        RequestContext ctx, CancellationToken ct = default);
+    Task<AssumptionView> CancelCorrectionAsync(string assumptionId, RequestContext ctx, CancellationToken ct = default);
+}

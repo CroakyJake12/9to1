@@ -101,6 +101,7 @@ public sealed class VerificationRunner
         await Add(checks, "info.uncertain-effects-retries", UncertainEffectRetriesAsync).ConfigureAwait(false);
         await Add(checks, "info.plan-continue-work", PlanContinueWorkAsync).ConfigureAwait(false);
         await Add(checks, "trust.inspect-control-work", InspectControlWorkAsync).ConfigureAwait(false);
+        await Add(checks, "trust.assumption-review-actions", AssumptionReviewActionsAsync).ConfigureAwait(false);
         await Add(checks, "trust.useful-without-ai", UsefulWithoutAiAsync).ConfigureAwait(false);
         await Add(checks, "intel.dulche-boundary", DulcheBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "intel.memory-tools-compute-routing-residency", MemoryToolsComputeRoutingAsync).ConfigureAwait(false);
@@ -8276,6 +8277,207 @@ public sealed class VerificationRunner
             "work.permission_denied", "foreign Goal blocker agent review").ConfigureAwait(false);
 
         return "blocked/failed/recovering tasks open with reason, last reliable checkpoint and unfinished work visible; Goal tasks stopped for genuine blockers include a separate pending agent review that can confirm/decline; Pause/Stop/Resume act on the selected task and identify affected child work and recurring checks; connection/model route/permission changes identify affected work, update effective configuration and remove revoked access from already-open workers";
+    }
+
+    private async Task<string> AssumptionReviewActionsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var ownerId = rt.Owner.PrincipalId;
+        var a1 = await rt.AssumptionReviews.CreateAsync(
+            new AssumptionCreateRequest("verify-assumption-1", "verify-assumption-task-1",
+                "verify-assumption-conv-1", "The API uses paging", "project", "source-rev-1",
+                ["project", "team", "personal"], ["step-2", "step-3"]), owner).ConfigureAwait(false);
+        Expect(a1.Proposition == "The API uses paging" && a1.Revision == "1" &&
+               a1.Scope == "project" && a1.SourceRevision == "source-rev-1" &&
+               a1.ReviewState == "pending-review" && !a1.Confirmed &&
+               a1.ConfirmedProposition is null && a1.ActionRowVisible &&
+               !a1.CorrectionEditorVisible && a1.CorrectionStatusExplanation is null &&
+               a1.ActionRow.Count == 4 &&
+               a1.ActionRow[0] == new AssumptionActionView("confirm", "Confirm displayed revision", "check", true, false) &&
+               a1.ActionRow[1] == new AssumptionActionView("correct", "Correct", "pencil", true, false) &&
+               a1.ActionRow[2] == new AssumptionActionView("dismiss-review", "Dismiss review", "x", true, true) &&
+               a1.ActionRow[3] == new AssumptionActionView("history-provenance", "History & provenance", "history", true, true) &&
+               a1.AuthorisedScopes.SequenceEqual(["project", "team", "personal"], StringComparer.Ordinal) &&
+               a1.AffectedFutureWorkForReview.SequenceEqual(["step-2", "step-3"], StringComparer.Ordinal) &&
+               !a1.GrantsSourceAccess && !a1.GrantsExternalEffectPermission,
+            "assumption card did not place Confirm/Correct/Dismiss review/History & provenance in the required action row");
+
+        await ExpectV10Async(
+            () => rt.AssumptionReviews.ConfirmAsync("verify-assumption-1", "The API uses paging", "personal", "1", owner),
+            "assumption.displayed_mismatch", "confirmation not bound to displayed scope").ConfigureAwait(false);
+        var confirmed = await rt.AssumptionReviews.ConfirmAsync("verify-assumption-1", "The API uses paging",
+            "project", "1", owner).ConfigureAwait(false);
+        Expect(confirmed.Confirmed && confirmed.ConfirmedProposition == "The API uses paging" &&
+               confirmed.ConfirmedScope == "project" && confirmed.ConfirmedRevision == "1" &&
+               !confirmed.ActionRow[0].Enabled &&
+               confirmed.ActionRow[1].Enabled && confirmed.ActionRow[2].Enabled &&
+               confirmed.ActionRow[3].Enabled &&
+               !confirmed.GrantsSourceAccess && !confirmed.GrantsExternalEffectPermission &&
+               (confirmed.Message ?? string.Empty).Contains("exact displayed", StringComparison.OrdinalIgnoreCase),
+            "exact displayed assumption confirmation did not confirm or disable Confirm");
+        await ExpectV10Async(
+            () => rt.AssumptionReviews.ConfirmAsync("verify-assumption-1", "The API uses paging", "project", "1", owner),
+            "assumption.already_confirmed", "confirming an already confirmed proposition").ConfigureAwait(false);
+
+        var a2 = await rt.AssumptionReviews.CreateAsync(
+            new AssumptionCreateRequest("verify-assumption-2", "verify-assumption-task-2",
+                "verify-assumption-conv-2", "The cache is local", "team", "source-rev-2",
+                ["project", "team"], ["step-a"]), owner).ConfigureAwait(false);
+        var dismissed = await rt.AssumptionReviews.DismissReviewAsync("verify-assumption-2", owner).ConfigureAwait(false);
+        Expect(dismissed.ReviewState == "dismissed" && !dismissed.Confirmed &&
+               dismissed.ConfirmedProposition is null &&
+               !dismissed.ActionRow[2].Enabled && dismissed.ActionRow[0].Enabled &&
+               !dismissed.GrantsSourceAccess && !dismissed.GrantsExternalEffectPermission,
+            "Dismiss review did not change only review state or disabled its button");
+        await ExpectV10Async(
+            () => rt.AssumptionReviews.DismissReviewAsync("verify-assumption-2", owner),
+            "assumption.review_already_dismissed", "dismissing an already dismissed review").ConfigureAwait(false);
+        var confirmAfterDismiss = await rt.AssumptionReviews.ConfirmAsync("verify-assumption-2",
+            "The cache is local", "team", "1", owner).ConfigureAwait(false);
+        Expect(confirmAfterDismiss.Confirmed && confirmAfterDismiss.ReviewState == "dismissed" &&
+               !confirmAfterDismiss.ActionRow[0].Enabled && !confirmAfterDismiss.ActionRow[2].Enabled,
+            "Confirm after dismissal did not bind the exact proposition while leaving review state unchanged");
+
+        var a3 = await rt.AssumptionReviews.CreateAsync(
+            new AssumptionCreateRequest("verify-assumption-3", "verify-assumption-task-3",
+                "verify-assumption-conv-3", "The cache is remote", "project", "source-rev-3",
+                ["project", "team"], ["step-x", "step-y"]), owner).ConfigureAwait(false);
+        var opened = await rt.AssumptionReviews.OpenCorrectionAsync("verify-assumption-3", owner).ConfigureAwait(false);
+        Expect(opened.CorrectionEditorVisible && !opened.ActionRowVisible && opened.ActionRow.Count == 0 &&
+               opened.CorrectedInterpretationText == string.Empty &&
+               opened.CorrectionScope == "project" &&
+               opened.AuthorisedScopes.SequenceEqual(["project", "team"], StringComparer.Ordinal) &&
+               !string.IsNullOrWhiteSpace(opened.ScopeExplanation) &&
+               opened.CorrectionStatusExplanation is null && opened.LastCorrectionOutcome is null &&
+               !opened.GrantsSourceAccess && !opened.GrantsExternalEffectPermission,
+            "Correct did not replace the action row with the inset editor limited to authorised scopes");
+
+        var staleSave = await rt.AssumptionReviews.SaveCorrectionAsync("verify-assumption-3",
+            new CorrectionSaveRequest("The cache is local with TTL", "team", "0"), owner).ConfigureAwait(false);
+        Expect(staleSave.Outcome == "stale-conflict" && !staleSave.Saved && staleSave.EditorVisible &&
+               staleSave.EditorInterpretation == "The cache is local with TTL" &&
+               staleSave.EditorScope == "team" &&
+               (staleSave.StatusExplanation ?? string.Empty).Contains("stale", StringComparison.OrdinalIgnoreCase) &&
+               (staleSave.StatusExplanation ?? string.Empty).Contains("intact", StringComparison.OrdinalIgnoreCase) &&
+               (staleSave.StatusExplanation ?? string.Empty).Contains("unchanged", StringComparison.OrdinalIgnoreCase) &&
+               staleSave.SavedProposition == "The cache is remote" && staleSave.SavedRevision == "1" &&
+               staleSave.SavedScope == "project" && staleSave.PropositionHistory.Count == 0 &&
+               staleSave.Assumption.CorrectionEditorVisible &&
+               staleSave.Assumption.CorrectedInterpretationText == "The cache is local with TTL" &&
+               staleSave.Assumption.CorrectionScope == "team" && staleSave.Assumption.LastCorrectionOutcome == "stale-conflict",
+            "stale-revision conflict did not retain editor text/scope or preserve the saved proposition");
+
+        var failedSave = await rt.AssumptionReviews.SaveCorrectionAsync("verify-assumption-3",
+            new CorrectionSaveRequest("The cache is local with TTL", "team", "1", "provider timeout"), owner).ConfigureAwait(false);
+        Expect(failedSave.Outcome == "failed" && !failedSave.Saved && failedSave.EditorVisible &&
+               failedSave.EditorInterpretation == "The cache is local with TTL" &&
+               failedSave.EditorScope == "team" &&
+               (failedSave.StatusExplanation ?? string.Empty).Contains("Saving failed", StringComparison.OrdinalIgnoreCase) &&
+               (failedSave.StatusExplanation ?? string.Empty).Contains("provider timeout", StringComparison.OrdinalIgnoreCase) &&
+               (failedSave.StatusExplanation ?? string.Empty).Contains("intact", StringComparison.OrdinalIgnoreCase) &&
+               failedSave.SavedProposition == "The cache is remote" && failedSave.SavedRevision == "1" &&
+               failedSave.PropositionHistory.Count == 0 &&
+               failedSave.Assumption.CorrectionEditorVisible &&
+               failedSave.Assumption.CorrectedInterpretationText == "The cache is local with TTL",
+            "failed correction save did not retain editor text/scope and visible status explanation");
+
+        var scopeUnauthorised = await rt.AssumptionReviews.SaveCorrectionAsync("verify-assumption-3",
+            new CorrectionSaveRequest("The cache is local with TTL", "personal", "1"), owner).ConfigureAwait(false);
+        Expect(scopeUnauthorised.Outcome == "scope-unauthorised" && !scopeUnauthorised.Saved &&
+               scopeUnauthorised.EditorVisible && scopeUnauthorised.EditorScope == "personal" &&
+               (scopeUnauthorised.StatusExplanation ?? string.Empty).Contains("not authorised", StringComparison.OrdinalIgnoreCase) &&
+               (scopeUnauthorised.StatusExplanation ?? string.Empty).Contains("intact", StringComparison.OrdinalIgnoreCase) &&
+               scopeUnauthorised.SavedProposition == "The cache is remote" &&
+               scopeUnauthorised.PropositionHistory.Count == 0,
+            "unauthorised correction scope was not refused with the editor intact");
+
+        var savedCorrection = await rt.AssumptionReviews.SaveCorrectionAsync("verify-assumption-3",
+            new CorrectionSaveRequest("The cache is local with TTL", "team", "1"), owner).ConfigureAwait(false);
+        Expect(savedCorrection.Outcome == "saved" && savedCorrection.Saved &&
+               !savedCorrection.EditorVisible && savedCorrection.EditorInterpretation == "The cache is local with TTL" &&
+               savedCorrection.EditorScope == "team" &&
+               savedCorrection.SavedProposition == "The cache is local with TTL" &&
+               savedCorrection.SavedRevision == "2" && savedCorrection.SavedScope == "team" &&
+               savedCorrection.PropositionHistory.SequenceEqual(["r1:The cache is remote"], StringComparer.Ordinal) &&
+               savedCorrection.AffectedFutureWorkForReview.SequenceEqual(["step-x", "step-y"], StringComparer.Ordinal) &&
+               savedCorrection.Assumption.Proposition == "The cache is local with TTL" &&
+               savedCorrection.Assumption.Revision == "2" && savedCorrection.Assumption.Scope == "team" &&
+               savedCorrection.Assumption.ActionRowVisible && !savedCorrection.Assumption.CorrectionEditorVisible &&
+               !savedCorrection.Assumption.Confirmed && savedCorrection.Assumption.ActionRow[0].Enabled &&
+               savedCorrection.Assumption.PropositionHistory.Count == 1 &&
+               (savedCorrection.Message ?? string.Empty).Contains("old proposition", StringComparison.OrdinalIgnoreCase) &&
+               (savedCorrection.Message ?? string.Empty).Contains("new revision", StringComparison.OrdinalIgnoreCase) &&
+               (savedCorrection.Message ?? string.Empty).Contains("marked for review", StringComparison.OrdinalIgnoreCase) &&
+               !savedCorrection.Assumption.GrantsSourceAccess &&
+               !savedCorrection.Assumption.GrantsExternalEffectPermission,
+            "saving a correction did not retain the old proposition, record a new revision or mark future work for review");
+        var inspectedA3 = await rt.AssumptionReviews.InspectAsync("verify-assumption-3", owner).ConfigureAwait(false);
+        Expect(inspectedA3.Proposition == "The cache is local with TTL" && inspectedA3.Revision == "2" &&
+               inspectedA3.PropositionHistory.SequenceEqual(["r1:The cache is remote"], StringComparer.Ordinal) &&
+               inspectedA3.AffectedFutureWorkForReview.SequenceEqual(["step-x", "step-y"], StringComparer.Ordinal),
+            "saved correction state was not persisted");
+
+        _ = await rt.AssumptionReviews.CreateAsync(
+            new AssumptionCreateRequest("verify-assumption-4", "verify-assumption-task-4",
+                "verify-assumption-conv-4", "The queue is durable", "project", "source-rev-4",
+                ["project"], ["step-q"]), owner).ConfigureAwait(false);
+        _ = await rt.AssumptionReviews.OpenCorrectionAsync("verify-assumption-4", owner).ConfigureAwait(false);
+        var cancelledCorrection = await rt.AssumptionReviews.CancelCorrectionAsync("verify-assumption-4", owner).ConfigureAwait(false);
+        Expect(!cancelledCorrection.CorrectionEditorVisible && cancelledCorrection.ActionRowVisible &&
+               cancelledCorrection.CorrectedInterpretationText == string.Empty &&
+               cancelledCorrection.CorrectionStatusExplanation is null &&
+               cancelledCorrection.LastCorrectionOutcome == "cancelled" &&
+               cancelledCorrection.Proposition == "The queue is durable" &&
+               cancelledCorrection.Revision == "1" && cancelledCorrection.Scope == "project" &&
+               cancelledCorrection.PropositionHistory.Count == 0 &&
+               (cancelledCorrection.Message ?? string.Empty).Contains("unchanged", StringComparison.OrdinalIgnoreCase) &&
+               !cancelledCorrection.GrantsSourceAccess && !cancelledCorrection.GrantsExternalEffectPermission,
+            "Cancel correction did not leave the saved proposition unchanged");
+        await ExpectV10Async(
+            () => rt.AssumptionReviews.CancelCorrectionAsync("verify-assumption-4", owner),
+            "assumption.correction_not_open", "cancelling without an open correction editor").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.AssumptionReviews.SaveCorrectionAsync("verify-assumption-1",
+                new CorrectionSaveRequest("x", "project", "1"), owner),
+            "assumption.correction_not_open", "saving without an open correction editor").ConfigureAwait(false);
+
+        await ExpectV10Async(
+            () => rt.AssumptionReviews.CreateAsync(
+                new AssumptionCreateRequest("verify-assumption-1", "t", "c", "Duplicate", "project", "rev",
+                    ["project"], []), owner),
+            "assumption.exists", "duplicate assumption identity").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.AssumptionReviews.CreateAsync(
+                new AssumptionCreateRequest("verify-assumption-bad-scope", "t", "c", "Bad scope", "secret",
+                    "rev", ["project"], []), owner),
+            "assumption.scope_unauthorised", "creating assumption with unauthorised scope").ConfigureAwait(false);
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-assumption-stranger", PrincipalKind.User, "Assumption Stranger", "assumption-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.AssumptionReviews.InspectAsync("verify-assumption-1", stranger),
+            "assumption.permission_denied", "foreign assumption inspect").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.AssumptionReviews.ConfirmAsync("verify-assumption-1", "The API uses paging", "project", "1", stranger),
+            "assumption.permission_denied", "foreign assumption confirm").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.AssumptionReviews.DismissReviewAsync("verify-assumption-2", stranger),
+            "assumption.permission_denied", "foreign assumption dismiss review").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.AssumptionReviews.OpenCorrectionAsync("verify-assumption-3", stranger),
+            "assumption.permission_denied", "foreign assumption correct").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.AssumptionReviews.SaveCorrectionAsync("verify-assumption-3",
+                new CorrectionSaveRequest("x", "team", "2"), stranger),
+            "assumption.permission_denied", "foreign assumption correction save").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.AssumptionReviews.CancelCorrectionAsync("verify-assumption-4", stranger),
+            "assumption.permission_denied", "foreign assumption correction cancel").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.AssumptionReviews.InspectAsync("verify-assumption-missing", owner),
+            "assumption.not_found", "unknown assumption").ConfigureAwait(false);
+
+        return "Confirm displayed revision/Correct/Dismiss review/History & provenance form the card action row; Confirm is disabled once confirmed and bound to the exact displayed proposition/scope/revision; Dismiss review changes only review state; Correct opens an inset editor limited to authorised scopes, and Save retains the old proposition, records a new revision and marks affected future work for review; failed/stale/unauthorised saves keep editor text and scope intact with visible explanation; Cancel leaves the saved proposition unchanged; no action grants source access or external-effect permission";
     }
 
     private async Task<string> UsefulWithoutAiAsync()
