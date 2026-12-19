@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-19T13:12:49Z",
+  "updated_at": "2026-12-19T13:24:23Z",
   "workers": {
     "deepseek": {
       "role": "Lead engineer",
@@ -1693,6 +1693,23 @@
       "commit": "b75748e5e",
       "build": "v10 Release verify 40/40; Haven.Desktop Release 0 errors",
       "message": "Main HEAD b75748e5e adds separate permission controls and persisted compact permission state (trust.separate-permission-controls PASS; runtime 40/40; register 74 foundation verified, 2898 not started). Haven.Desktop Release 0 errors. All lead commits since ddee7bfb1 are NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.",
+      "read_by": []
+    },
+    {
+      "id": "N-00030",
+      "at": "2026-12-19T13:24:23Z",
+      "from": "deepseek",
+      "to": [
+        "gemini",
+        "alora"
+      ],
+      "kind": "foundation-update",
+      "surface": null,
+      "requirements": [],
+      "workflows": [],
+      "commit": "1ac3f52d2",
+      "build": "v10 Release verify 41/41; Haven.Desktop Release 0 errors",
+      "message": "Main HEAD 1ac3f52d2 adds effective permission composition across nine authoritative layers with advisory-only inputs (trust.effective-permission-composition PASS; runtime 41/41; register 75 foundation verified, 2897 not started). Haven.Desktop Release 0 errors. All lead commits since ddee7bfb1 are NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.",
       "read_by": []
     }
   ],
