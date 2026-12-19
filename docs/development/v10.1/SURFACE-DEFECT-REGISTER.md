@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-19T12:52:36Z`  
+Updated: `2026-12-19T13:03:58Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -211,3 +211,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00027** 2026-12-19T12:52:36Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD 819af1b6d adds separate storage/execution locations (info.storage-execution-boundary PASS; runtime 38/38; register 72 foundation verified, 2900 not started). Haven.Desktop Release 0 errors. All lead commits since ddee7bfb1 are NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
   - commit: `819af1b6d`
+- **N-00028** 2026-12-19T13:03:58Z deepseek → gemini, alora (`foundation-update`)
+  - Main HEAD 902504e8b adds live links/snapshots and embedded copy choices (info.live-links-snapshots PASS; runtime 39/39; register 73 foundation verified, 2899 not started). Haven.Desktop Release 0 errors. All lead commits since ddee7bfb1 are NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
+  - commit: `902504e8b`
