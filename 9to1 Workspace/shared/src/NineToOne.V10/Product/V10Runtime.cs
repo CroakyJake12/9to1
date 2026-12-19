@@ -88,7 +88,7 @@ public sealed class V10Runtime
         TypedOperations = new TypedOperationService(dataDirectory, Operations, Jobs, Resources, Permissions, Audit);
         StorageExecution = new StorageExecutionService(dataDirectory, Permissions, Audit);
         LiveReferences = new LiveReferenceService(dataDirectory, Resources, Permissions, Audit);
-        ReferencePlacements = new ReferencePlacementService(dataDirectory, Resources, Permissions, Audit);
+        ReferencePlacements = new ReferencePlacementService(dataDirectory, Resources, Permissions, Audit, Undo);
         ProportionateLinks = new ProportionateLinkingService(dataDirectory, ReferencePlacements, Resources, Audit);
         InterruptionRecoveries = new InterruptionRecoveryService(dataDirectory, Resources, Operations, Audit);
         PartialResults = new PartialResultsService(dataDirectory, Operations, Audit);

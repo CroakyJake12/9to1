@@ -16,15 +16,17 @@ public sealed class ReferencePlacementService : IReferencePlacementService
     private readonly IResourceRegistry _resources;
     private readonly IPermissionAuthority _permissions;
     private readonly IAuditService _audit;
+    private readonly IUndoService _undo;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     public ReferencePlacementService(string rootDirectory, IResourceRegistry resources,
-        IPermissionAuthority permissions, IAuditService audit)
+        IPermissionAuthority permissions, IAuditService audit, IUndoService undo)
     {
         _state = new JsonState<ReferencePlacementStore>(rootDirectory, "info.reference-placements");
         _resources = resources;
         _permissions = permissions;
         _audit = audit;
+        _undo = undo;
     }
 
     public async Task<ReferencePlacement> CreateAsync(ReferencePlacementRequest request, RequestContext ctx,
@@ -288,6 +290,8 @@ public sealed class ReferencePlacementService : IReferencePlacementService
         {
             Source = resolved.Resource.Ref.WithoutRevision(),
             Section = request.Section,
+            SourceApp = resolved.Resource.FormatType,
+            OriginalName = resolved.Resource.Title,
             SectionDeleted = false,
             RefreshFailed = false,
             RefreshFailureReason = null,
@@ -666,6 +670,316 @@ public sealed class ReferencePlacementService : IReferencePlacementService
         "reason:" + reason
     ];
 
+    public async Task<ReferenceInspectorView> GetInspectorAsync(string placementId, RequestContext ctx,
+        CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(placementId, nameof(placementId));
+        var placement = await ReadOwnedAsync(placementId, ctx, ct).ConfigureAwait(false);
+        var details = await GetSourceDetailsAsync(placementId, ctx, ct).ConfigureAwait(false);
+        var accessDecision = await _permissions.EvaluateAsync(
+            new AuthorizationRequest(ctx.Principal, ctx.SessionId, "resource.read", V10Contract.Version,
+                placement.Source.WithoutRevision(), ctx.Scope, ["read"], EffectClass.LocalRead),
+            ctx,
+            ct).ConfigureAwait(false);
+        var access = accessDecision.Kind == PolicyDecisionKind.Allow ? "allowed" : "denied";
+        var resolution = await ResolveAsync(placementId, ctx, ct).ConfigureAwait(false);
+        var active = placement.State == "active";
+        var actions = new[]
+        {
+            "open-original",
+            "reveal-in-files",
+            "change-section",
+            "make-independent-copy",
+            "remove-appearance"
+        };
+        return new ReferenceInspectorView(
+            placement.PlacementId,
+            "Source details: " + placement.HostObject,
+            $"{details.OriginalName} ({placement.Source.ResourceId})",
+            details.SelectedSection,
+            details.PolicyLabel,
+            access,
+            placement.State == "removed" ? "removed" : resolution.Label,
+            actions,
+            CanOpenOriginal: active && access == "allowed",
+            CanRevealInFiles: active,
+            CanChangeSection: active,
+            CanMakeIndependentCopy: active,
+            CanRemoveAppearance: active,
+            DateTimeOffset.UtcNow);
+    }
+
+    public async Task<ReferenceSectionPreview> PreviewSectionChangeAsync(ReferenceSectionChangeRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.NotNull(request, nameof(request));
+        V10Guard.Required(request.PreviewId, nameof(request.PreviewId));
+        V10Guard.Required(request.PlacementId, nameof(request.PlacementId));
+        if (string.IsNullOrWhiteSpace(request.NewSection))
+        {
+            throw V10Guard.Validation("inspector.section_required", "F-INFO",
+                "A section change preview requires the new eligible section.");
+        }
+
+        var placement = await ReadOwnedAsync(request.PlacementId, ctx, ct).ConfigureAwait(false);
+        if (placement.State == "removed")
+        {
+            throw V10Guard.Conflict("placement.removed", "F-INFO",
+                "A removed placement cannot preview a section change.", ctx.TraceId);
+        }
+
+        var chosen = request.NewOriginal?.WithoutRevision() ?? placement.Source.WithoutRevision();
+        var sameOriginal = string.Equals(chosen.IdentityKey, placement.Source.IdentityKey, StringComparison.Ordinal);
+        var resolved = await _resources.ResolveAsync(chosen, ctx, ct).ConfigureAwait(false);
+        if (resolved.Availability != ResourceAvailability.Available || resolved.Resource is null)
+        {
+            throw V10Guard.Validation("inspector.section_target_unavailable", "F-INFO",
+                "The selected original or section target is not eligible for the reference placement.");
+        }
+
+        var hostWrite = await _permissions.EvaluateAsync(
+            new AuthorizationRequest(ctx.Principal, ctx.SessionId, "resource.write", V10Contract.Version,
+                placement.Host.WithoutRevision(), ctx.Scope, ["write"], EffectClass.LocalWrite),
+            ctx,
+            ct).ConfigureAwait(false);
+        if (hostWrite.Kind != PolicyDecisionKind.Allow)
+        {
+            throw V10Guard.Denied("placement.host_write_denied", "F-INFO",
+                "The principal is not authorised to change the host placement.", ctx.TraceId);
+        }
+
+        var preview = new StoredSectionPreview
+        {
+            PreviewId = request.PreviewId,
+            PrincipalId = ctx.Principal.PrincipalId,
+            PlacementId = placement.PlacementId,
+            HostId = placement.Host.ResourceId,
+            Original = chosen,
+            SameOriginal = sameOriginal,
+            DeliberatelyReselectedOriginal = !sameOriginal,
+            NewSection = request.NewSection.Trim(),
+            State = "preview",
+            Applied = false,
+            Message = "Preview of the new eligible section; not applied until Apply reference.",
+            At = DateTimeOffset.UtcNow
+        };
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await _state.MutateAsync(state =>
+            {
+                if (state.Previews.ContainsKey(preview.PreviewId))
+                {
+                    throw V10Guard.Conflict("inspector.preview_exists", "F-INFO",
+                        "A reference section preview with this identity already exists.", ctx.TraceId);
+                }
+
+                state.Previews[preview.PreviewId] = preview;
+                return true;
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+
+        await AuditAsync("placement.section_change_previewed", ctx, placement, preview.PreviewId, ct).ConfigureAwait(false);
+        return ToPreview(preview);
+    }
+
+    public async Task<ReferenceSectionPreview> ApplySectionChangeAsync(string previewId, RequestContext ctx,
+        CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(previewId, nameof(previewId));
+        var preview = await _state.ReadAsync(persisted =>
+            persisted.Previews.TryGetValue(previewId, out var found) ? found : null, ct).ConfigureAwait(false);
+        if (preview is null)
+        {
+            throw V10Guard.NotFound("inspector.preview_not_found", "F-INFO",
+                "The reference section preview does not exist.");
+        }
+
+        if (!string.Equals(preview.PrincipalId, ctx.Principal.PrincipalId, StringComparison.Ordinal))
+        {
+            throw V10Guard.Denied("inspector.preview_permission_denied", "F-INFO",
+                "The reference section preview belongs to another principal.", ctx.TraceId);
+        }
+
+        if (preview.Applied)
+        {
+            throw V10Guard.Conflict("inspector.preview_already_applied", "F-INFO",
+                "The section preview was already applied.", ctx.TraceId);
+        }
+
+        _ = await LocateSourceAsync(preview.PlacementId,
+            new ReferenceLocateRequest(preview.Original, preview.NewSection, ExplicitChoice: true, PreviewShown: true),
+            ctx, ct).ConfigureAwait(false);
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await _state.MutateAsync(persisted =>
+            {
+                if (persisted.Previews.TryGetValue(previewId, out var current))
+                {
+                    current.Applied = true;
+                    current.State = "applied";
+                    current.Message = "Section change applied after preview and Apply reference.";
+                    current.At = DateTimeOffset.UtcNow;
+                    return true;
+                }
+
+                return false;
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+
+        var applied = await _state.ReadAsync(persisted =>
+            persisted.Previews.TryGetValue(previewId, out var found) ? found : preview, ct).ConfigureAwait(false);
+        return ToPreview(applied);
+    }
+
+    public async Task<ReferencePlacement> RestoreAppearanceAsync(string placementId, RequestContext ctx,
+        CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(placementId, nameof(placementId));
+        var placement = await ReadOwnedAsync(placementId, ctx, ct).ConfigureAwait(false);
+        if (placement.State != "removed")
+        {
+            throw V10Guard.Conflict("placement.not_removed", "F-INFO",
+                "Only a removed placement appearance can be restored from undo.", ctx.TraceId);
+        }
+
+        var updated = placement with { State = "active", At = DateTimeOffset.UtcNow };
+        await StoreAsync(updated, ct).ConfigureAwait(false);
+        await AuditAsync("placement.appearance_restored", ctx, updated, "active", ct).ConfigureAwait(false);
+        return updated;
+    }
+
+    public async Task<ReferenceInspectorRemoval> RemoveAppearanceUndoableAsync(string placementId,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(placementId, nameof(placementId));
+        var placement = await ReadOwnedAsync(placementId, ctx, ct).ConfigureAwait(false);
+        if (placement.State == "removed")
+        {
+            throw V10Guard.Conflict("placement.removed", "F-INFO",
+                "The placement appearance is already removed.", ctx.TraceId);
+        }
+
+        var hostWrite = await _permissions.EvaluateAsync(
+            new AuthorizationRequest(ctx.Principal, ctx.SessionId, "resource.write", V10Contract.Version,
+                placement.Host.WithoutRevision(), ctx.Scope, ["write"], EffectClass.LocalWrite),
+            ctx,
+            ct).ConfigureAwait(false);
+        if (hostWrite.Kind != PolicyDecisionKind.Allow)
+        {
+            throw V10Guard.Denied("placement.host_write_denied", "F-INFO",
+                "The principal is not authorised to edit the host placement.", ctx.TraceId);
+        }
+
+        var hostResolved = await _resources.ResolveAsync(placement.Host, ctx, ct).ConfigureAwait(false);
+        if (hostResolved.Availability != ResourceAvailability.Available || hostResolved.Resource is null)
+        {
+            throw V10Guard.NotFound("placement.host_unavailable", "F-INFO", "The host document is not available.");
+        }
+
+        var sourceBefore = await _resources.ResolveAsync(placement.Source, ctx, ct).ConfigureAwait(false);
+        var grantsBefore = (await _permissions.ListGrantsAsync(null, placement.Source, ctx, ct).ConfigureAwait(false))
+            .Select(item => item.GrantId).OrderBy(item => item, StringComparer.Ordinal).ToArray();
+        var otherActiveBefore = await _state.ReadAsync(persisted => persisted.Placements.Values.Any(item =>
+            !string.Equals(item.PlacementId, placementId, StringComparison.Ordinal) &&
+            item.State == "active" &&
+            string.Equals(item.Source.IdentityKey, placement.Source.IdentityKey, StringComparison.Ordinal)), ct).ConfigureAwait(false);
+        var removed = await RemoveAppearanceAsync(placementId, ctx, ct).ConfigureAwait(false);
+        var hostRevision = hostResolved.Resource.Ref.Revision ?? string.Empty;
+        await _undo.RegisterOwnerAsync(new PlacementUndoOwner(placement.Host.Owner, this), ctx, ct).ConfigureAwait(false);
+        var receipt = await _undo.RecordAsync(
+            new UndoGroup("placement-removal-" + placementId, placement.Host, hostRevision, hostRevision, [],
+                "placement.restore:" + placementId, "reference-inspector"), ctx, ct).ConfigureAwait(false);
+        var sourceAfter = await _resources.ResolveAsync(placement.Source, ctx, ct).ConfigureAwait(false);
+        var grantsAfter = (await _permissions.ListGrantsAsync(null, placement.Source, ctx, ct).ConfigureAwait(false))
+            .Select(item => item.GrantId).OrderBy(item => item, StringComparer.Ordinal).ToArray();
+        var sourceUnchanged = sourceBefore.Availability == ResourceAvailability.Available &&
+                              sourceAfter.Availability == ResourceAvailability.Available &&
+                              sourceBefore.Resource?.Content == sourceAfter.Resource?.Content &&
+                              sourceBefore.Resource?.Ref.Revision == sourceAfter.Resource?.Ref.Revision;
+        var otherActiveAfter = await _state.ReadAsync(persisted => persisted.Placements.Values.Any(item =>
+            !string.Equals(item.PlacementId, placementId, StringComparison.Ordinal) &&
+            item.State == "active" &&
+            string.Equals(item.Source.IdentityKey, placement.Source.IdentityKey, StringComparison.Ordinal)), ct).ConfigureAwait(false);
+        var result = new ReferenceInspectorRemoval(
+            placementId,
+            placement.Host.ResourceId,
+            Removed: removed.State == "removed",
+            UndoRecorded: true,
+            receipt.ReceiptId,
+            SourceDeleted: !sourceUnchanged,
+            SourceAccessRevoked: !grantsBefore.SequenceEqual(grantsAfter, StringComparer.Ordinal),
+            OtherAppearancesAccessRevoked: otherActiveBefore && !otherActiveAfter,
+            removed.State,
+            "The appearance was removed as an undoable host edit; the source and other appearances' access were not deleted or revoked.",
+            DateTimeOffset.UtcNow);
+        await AuditAsync("placement.appearance_removed_undoable", ctx, removed, result.State, ct).ConfigureAwait(false);
+        return result;
+    }
+
+    private static ReferenceSectionPreview ToPreview(StoredSectionPreview preview) =>
+        new(
+            preview.PreviewId,
+            preview.PlacementId,
+            preview.HostId,
+            preview.Original,
+            preview.SameOriginal,
+            preview.DeliberatelyReselectedOriginal,
+            preview.NewSection,
+            Eligible: true,
+            preview.Applied,
+            preview.State,
+            preview.Message,
+            preview.At);
+
+    private sealed class PlacementUndoOwner : IUndoOwner
+    {
+        private readonly ReferencePlacementService _service;
+
+        public PlacementUndoOwner(string ownerId, ReferencePlacementService service)
+        {
+            OwnerId = ownerId;
+            _service = service;
+        }
+
+        public string OwnerId { get; }
+
+        public async Task<string?> ApplyInverseAsync(UndoGroup group, string direction, RequestContext ctx,
+            CancellationToken ct = default)
+        {
+            var inverseRef = group.InverseCommandRef ?? string.Empty;
+            if (!inverseRef.StartsWith("placement.restore:", StringComparison.Ordinal))
+            {
+                throw V10Guard.Unsupported("placement.undo_reference_invalid", "F-INFO",
+                    "The reference placement undo entry does not identify its appearance.");
+            }
+
+            var placementId = inverseRef["placement.restore:".Length..];
+            if (direction == "undo")
+            {
+                _ = await _service.RestoreAppearanceAsync(placementId, ctx, ct).ConfigureAwait(false);
+                return group.BeforeRevision;
+            }
+
+            _ = await _service.RemoveAppearanceAsync(placementId, ctx, ct).ConfigureAwait(false);
+            return group.AfterRevision;
+        }
+    }
+
     private async Task<ReferencePlacement> ReadOwnedAsync(string placementId, RequestContext ctx, CancellationToken ct)
     {
         var placement = await _state.ReadAsync(state =>
@@ -716,5 +1030,22 @@ public sealed class ReferencePlacementService : IReferencePlacementService
     {
         public Dictionary<string, ReferencePlacement> Placements { get; set; } = new(StringComparer.Ordinal);
         public Dictionary<string, OwnedObjectRecord> OwnedObjects { get; set; } = new(StringComparer.Ordinal);
+        public Dictionary<string, StoredSectionPreview> Previews { get; set; } = new(StringComparer.Ordinal);
+    }
+
+    private sealed class StoredSectionPreview
+    {
+        public string PreviewId { get; set; } = string.Empty;
+        public string PrincipalId { get; set; } = string.Empty;
+        public string PlacementId { get; set; } = string.Empty;
+        public string HostId { get; set; } = string.Empty;
+        public ResourceRef Original { get; set; } = new("", "", "");
+        public bool SameOriginal { get; set; }
+        public bool DeliberatelyReselectedOriginal { get; set; }
+        public string NewSection { get; set; } = string.Empty;
+        public bool Applied { get; set; }
+        public string State { get; set; } = "preview";
+        public string? Message { get; set; }
+        public DateTimeOffset At { get; set; }
     }
 }

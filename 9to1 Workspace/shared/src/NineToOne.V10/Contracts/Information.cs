@@ -1670,7 +1670,61 @@ public interface IReferencePlacementService
     Task<OwnedObjectRecord> CreateOwnedObjectAsync(OwnedObjectRequest request, RequestContext ctx, CancellationToken ct = default);
     Task<OwnedObjectRecord> UpdateOwnedObjectAsync(string objectId, string content, RequestContext ctx, CancellationToken ct = default);
     Task<OwnedObjectRecord> InspectOwnedObjectAsync(string objectId, RequestContext ctx, CancellationToken ct = default);
+    Task<ReferenceInspectorView> GetInspectorAsync(string placementId, RequestContext ctx, CancellationToken ct = default);
+    Task<ReferenceSectionPreview> PreviewSectionChangeAsync(ReferenceSectionChangeRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<ReferenceSectionPreview> ApplySectionChangeAsync(string previewId, RequestContext ctx, CancellationToken ct = default);
+    Task<ReferencePlacement> RestoreAppearanceAsync(string placementId, RequestContext ctx, CancellationToken ct = default);
+    Task<ReferenceInspectorRemoval> RemoveAppearanceUndoableAsync(string placementId, RequestContext ctx, CancellationToken ct = default);
 }
+
+public sealed record ReferenceInspectorView(
+    string PlacementId,
+    string Header,
+    string Original,
+    string Section,
+    string RevisionPolicy,
+    string Access,
+    string UpdateState,
+    IReadOnlyList<string> ActionRows,
+    bool CanOpenOriginal,
+    bool CanRevealInFiles,
+    bool CanChangeSection,
+    bool CanMakeIndependentCopy,
+    bool CanRemoveAppearance,
+    DateTimeOffset At);
+
+public sealed record ReferenceSectionChangeRequest(
+    string PreviewId,
+    string PlacementId,
+    string NewSection,
+    ResourceRef? NewOriginal = null);
+
+public sealed record ReferenceSectionPreview(
+    string PreviewId,
+    string PlacementId,
+    string HostId,
+    ResourceRef Original,
+    bool SameOriginal,
+    bool DeliberatelyReselectedOriginal,
+    string NewSection,
+    bool Eligible,
+    bool Applied,
+    string State,
+    string? Message,
+    DateTimeOffset At);
+
+public sealed record ReferenceInspectorRemoval(
+    string PlacementId,
+    string HostId,
+    bool Removed,
+    bool UndoRecorded,
+    string? UndoRecordId,
+    bool SourceDeleted,
+    bool SourceAccessRevoked,
+    bool OtherAppearancesAccessRevoked,
+    string State,
+    string? Message,
+    DateTimeOffset At);
 
 /// <summary>Proportionate linking. Live references are offered only where the
 /// host can display the source meaningfully and the relationship is useful;

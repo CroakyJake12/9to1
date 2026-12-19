@@ -287,6 +287,9 @@
     ],
     "trust.anchored-comments": [
       "V10-REQ-00424"
+    ],
+    "info.reference-inspector": [
+      "V10-REQ-00406"
     ]
   },
   "product_checks": [

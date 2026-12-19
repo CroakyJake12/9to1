@@ -84,6 +84,7 @@ public sealed class VerificationRunner
         await Add(checks, "intel.training-boundary", TrainingBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "trust.failure-contract", FailureContractAsync).ConfigureAwait(false);
         await Add(checks, "info.reference-placements", ReferencePlacementsAsync).ConfigureAwait(false);
+        await Add(checks, "info.reference-inspector", ReferenceInspectorAsync).ConfigureAwait(false);
         await Add(checks, "info.proportionate-linking", ProportionateLinkingAsync).ConfigureAwait(false);
         await Add(checks, "info.placement-ownership", PlacementOwnershipAsync).ConfigureAwait(false);
         await Add(checks, "trust.optional-media", OptionalMediaAsync).ConfigureAwait(false);
@@ -5174,6 +5175,230 @@ public sealed class VerificationRunner
             "placement.not_found", "unknown placement inspect").ConfigureAwait(false);
 
         return "missing source, deleted section, denied access, offline cached content and failed refresh carry distinct labels; cached content shows its revision and last successful update only under retention and current access; retry re-resolves the same target; locate source requires explicit choice and preview; revocation removes content from rendered references, search and agent context while the placement keeps permitted metadata and remains inspectable";
+    }
+
+    private async Task<string> ReferenceInspectorAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var ownerId = rt.Owner.PrincipalId;
+        var host = new ResourceRef("verify-insp-host", ownerId, "document");
+        var orig = new ResourceRef("verify-insp-orig", ownerId, "document");
+        var otherOrig = new ResourceRef("verify-insp-other", ownerId, "document");
+        _ = await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(host, "Inspector Host", "document", "1.0.0", "document",
+                Classification.Private, "host inspector content", null, null), owner).ConfigureAwait(false);
+        var origRecord = await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(orig, "Inspector Original", "document", "1.0.0", "document",
+                Classification.Private, "inspector original content", null, null), owner).ConfigureAwait(false);
+        var otherRecord = await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(otherOrig, "Other Original", "document", "1.0.0", "document",
+                Classification.Private, "other original content", null, null), owner).ConfigureAwait(false);
+        var origRev = origRecord.Ref.Revision ?? "1";
+        var otherRev = otherRecord.Ref.Revision ?? "1";
+
+        _ = await rt.ReferencePlacements.CreateAsync(
+            new ReferencePlacementRequest("verify-insp-placement", host, "host-object-inspector", orig,
+                "section-one", "pinned", PinnedRevision: origRev, SourceApp: "Docs",
+                OriginalName: "Inspector Original"), owner).ConfigureAwait(false);
+        _ = await rt.ReferencePlacements.CreateAsync(
+            new ReferencePlacementRequest("verify-insp-placement-2", host, "host-object-inspector-2", orig,
+                "section-one", "live", SourceApp: "Docs", OriginalName: "Inspector Original"),
+            owner).ConfigureAwait(false);
+
+        var inspector = await rt.ReferencePlacements.GetInspectorAsync("verify-insp-placement", owner).ConfigureAwait(false);
+        Expect(inspector.PlacementId == "verify-insp-placement" &&
+               inspector.Header.Contains("host-object-inspector", StringComparison.Ordinal) &&
+               inspector.Header.Contains("Source details", StringComparison.OrdinalIgnoreCase) &&
+               inspector.Original.Contains("Inspector Original", StringComparison.Ordinal) &&
+               inspector.Original.Contains(orig.ResourceId, StringComparison.Ordinal) &&
+               inspector.Section == "section-one" && inspector.RevisionPolicy == "Pinned" &&
+               inspector.Access == "allowed" && inspector.UpdateState == "available" &&
+               inspector.ActionRows.SequenceEqual(
+                   ["open-original", "reveal-in-files", "change-section", "make-independent-copy", "remove-appearance"],
+                   StringComparer.Ordinal) &&
+               inspector.CanOpenOriginal && inspector.CanRevealInFiles &&
+               inspector.CanChangeSection && inspector.CanMakeIndependentCopy &&
+               inspector.CanRemoveAppearance,
+            "reference inspector did not expose placement header, labelled fields and separate action rows");
+        var grantsOrigBefore = (await rt.Permissions.ListGrantsAsync(null, orig, owner).ConfigureAwait(false))
+            .Select(item => item.GrantId).OrderBy(item => item, StringComparer.Ordinal).ToArray();
+
+        var previewSame = await rt.ReferencePlacements.PreviewSectionChangeAsync(
+            new ReferenceSectionChangeRequest("verify-insp-preview-same", "verify-insp-placement", "section-two"),
+            owner).ConfigureAwait(false);
+        Expect(previewSame.PreviewId == "verify-insp-preview-same" &&
+               previewSame.PlacementId == "verify-insp-placement" &&
+               previewSame.HostId == host.ResourceId &&
+               previewSame.Original.IdentityKey == orig.IdentityKey &&
+               previewSame.SameOriginal && !previewSame.DeliberatelyReselectedOriginal &&
+               previewSame.NewSection == "section-two" && previewSame.Eligible &&
+               !previewSame.Applied && previewSame.State == "preview" &&
+               (previewSame.Message ?? string.Empty).Contains("Apply reference", StringComparison.OrdinalIgnoreCase),
+            "change section preview for the same original did not remain unapplied before Apply reference");
+        var stillOne = await rt.ReferencePlacements.InspectAsync("verify-insp-placement", owner).ConfigureAwait(false);
+        Expect(stillOne.Section == "section-one", "preview applied the section change before Apply reference");
+        var appliedSame = await rt.ReferencePlacements.ApplySectionChangeAsync("verify-insp-preview-same", owner).ConfigureAwait(false);
+        Expect(appliedSame.Applied && appliedSame.State == "applied" &&
+               appliedSame.SameOriginal && appliedSame.NewSection == "section-two" &&
+               (appliedSame.Message ?? string.Empty).Contains("Apply reference", StringComparison.OrdinalIgnoreCase),
+            "Apply reference did not apply the previewed unchanged-original section change");
+        var afterSame = await rt.ReferencePlacements.InspectAsync("verify-insp-placement", owner).ConfigureAwait(false);
+        var otherAfterSame = await rt.ReferencePlacements.InspectAsync("verify-insp-placement-2", owner).ConfigureAwait(false);
+        var origAfterSame = await rt.Resources.ResolveAsync(orig, owner).ConfigureAwait(false);
+        Expect(afterSame.Section == "section-two" && afterSame.Source.IdentityKey == orig.IdentityKey &&
+               otherAfterSame.State == "active" && otherAfterSame.Section == "section-one" &&
+               origAfterSame.Resource?.Content == "inspector original content" &&
+               origAfterSame.Resource.Ref.Revision == origRev,
+            "applied section change updated the wrong placement or changed the original source");
+        var grantsOrigAfterSame = (await rt.Permissions.ListGrantsAsync(null, orig, owner).ConfigureAwait(false))
+            .Select(item => item.GrantId).OrderBy(item => item, StringComparer.Ordinal).ToArray();
+        Expect(grantsOrigAfterSame.SequenceEqual(grantsOrigBefore, StringComparer.Ordinal),
+            "section change altered source permissions");
+
+        await ExpectV10Async(
+            () => rt.ReferencePlacements.PreviewSectionChangeAsync(
+                new ReferenceSectionChangeRequest("verify-insp-preview-same", "verify-insp-placement", "section-dup"),
+                owner),
+            "inspector.preview_exists", "duplicate reference section preview identity").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ReferencePlacements.ApplySectionChangeAsync("verify-insp-preview-same", owner),
+            "inspector.preview_already_applied", "applying an already applied section preview").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ReferencePlacements.ApplySectionChangeAsync("verify-insp-preview-missing", owner),
+            "inspector.preview_not_found", "applying an unknown section preview").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ReferencePlacements.PreviewSectionChangeAsync(
+                new ReferenceSectionChangeRequest("verify-insp-preview-empty", "verify-insp-placement", ""),
+                owner),
+            "inspector.section_required", "empty section change").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ReferencePlacements.PreviewSectionChangeAsync(
+                new ReferenceSectionChangeRequest("verify-insp-preview-unavailable", "verify-insp-placement", "section-x",
+                    new ResourceRef("verify-insp-missing-orig", ownerId, "document")), owner),
+            "inspector.section_target_unavailable", "ineligible reselected original").ConfigureAwait(false);
+
+        var grantsOtherBefore = (await rt.Permissions.ListGrantsAsync(null, otherOrig, owner).ConfigureAwait(false))
+            .Select(item => item.GrantId).OrderBy(item => item, StringComparer.Ordinal).ToArray();
+        var previewNew = await rt.ReferencePlacements.PreviewSectionChangeAsync(
+            new ReferenceSectionChangeRequest("verify-insp-preview-new", "verify-insp-placement", "section-three",
+                otherOrig), owner).ConfigureAwait(false);
+        Expect(previewNew.Original.IdentityKey == otherOrig.IdentityKey &&
+               !previewNew.SameOriginal && previewNew.DeliberatelyReselectedOriginal &&
+               previewNew.NewSection == "section-three" && previewNew.Eligible &&
+               !previewNew.Applied && previewNew.State == "preview",
+            "change section preview did not identify the deliberately reselected original");
+        var beforeReselect = await rt.ReferencePlacements.InspectAsync("verify-insp-placement", owner).ConfigureAwait(false);
+        Expect(beforeReselect.Source.IdentityKey == orig.IdentityKey && beforeReselect.Section == "section-two",
+            "preview applied the reselected source before Apply reference");
+        var appliedNew = await rt.ReferencePlacements.ApplySectionChangeAsync("verify-insp-preview-new", owner).ConfigureAwait(false);
+        Expect(appliedNew.Applied && appliedNew.State == "applied" &&
+               !appliedNew.SameOriginal && appliedNew.DeliberatelyReselectedOriginal &&
+               appliedNew.Original.IdentityKey == otherOrig.IdentityKey &&
+               appliedNew.NewSection == "section-three",
+            "Apply reference did not apply the deliberately reselected original section");
+        var afterReselect = await rt.ReferencePlacements.InspectAsync("verify-insp-placement", owner).ConfigureAwait(false);
+        var origAfterReselect = await rt.Resources.ResolveAsync(orig, owner).ConfigureAwait(false);
+        var otherAfterReselect = await rt.Resources.ResolveAsync(otherOrig, owner).ConfigureAwait(false);
+        var otherPlacementAfterReselect = await rt.ReferencePlacements.InspectAsync("verify-insp-placement-2", owner).ConfigureAwait(false);
+        var grantsOtherAfter = (await rt.Permissions.ListGrantsAsync(null, otherOrig, owner).ConfigureAwait(false))
+            .Select(item => item.GrantId).OrderBy(item => item, StringComparer.Ordinal).ToArray();
+        Expect(afterReselect.Source.IdentityKey == otherOrig.IdentityKey &&
+               afterReselect.Section == "section-three" &&
+               origAfterReselect.Resource?.Content == "inspector original content" &&
+               origAfterReselect.Resource.Ref.Revision == origRev &&
+               otherAfterReselect.Resource?.Content == "other original content" &&
+               otherAfterReselect.Resource.Ref.Revision == otherRev &&
+               otherPlacementAfterReselect.State == "active" &&
+               otherPlacementAfterReselect.Source.IdentityKey == orig.IdentityKey &&
+               grantsOtherBefore.SequenceEqual(grantsOtherAfter, StringComparer.Ordinal),
+            "reselected section change modified an original, another placement or source permissions");
+
+        var host2 = new ResourceRef("verify-insp-undo-host", ownerId, "document");
+        var source2 = new ResourceRef("verify-insp-undo-orig", ownerId, "document");
+        _ = await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(host2, "Undo Host", "document", "1.0.0", "document",
+                Classification.Private, "undo host content", null, null), owner).ConfigureAwait(false);
+        var source2Record = await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(source2, "Undo Source", "document", "1.0.0", "document",
+                Classification.Private, "undo source content", null, null), owner).ConfigureAwait(false);
+        var source2Rev = source2Record.Ref.Revision ?? "1";
+        var undoOwner = await rt.RegisterAndAuthenticateAsync("user:verify-insp-undo-owner", PrincipalKind.User,
+            "Inspector Undo Owner", "insp-undo-pass").ConfigureAwait(false);
+        var undoOwnerId = undoOwner.Principal.PrincipalId;
+        _ = await rt.Permissions.IssueGrantAsync(
+            new GrantInput(undoOwnerId, "resource.read", host2.IdentityKey, ["read"]), owner).ConfigureAwait(false);
+        _ = await rt.Permissions.IssueGrantAsync(
+            new GrantInput(undoOwnerId, "resource.write", host2.IdentityKey, ["write"]), owner).ConfigureAwait(false);
+        _ = await rt.Permissions.IssueGrantAsync(
+            new GrantInput(undoOwnerId, "resource.read", source2.IdentityKey, ["read"]), owner).ConfigureAwait(false);
+        _ = await rt.ReferencePlacements.CreateAsync(
+            new ReferencePlacementRequest("verify-insp-undo-placement", host2, "undo-host-object", source2,
+                "undo-section", "live", SourceApp: "Docs", OriginalName: "Undo Source"), undoOwner).ConfigureAwait(false);
+        _ = await rt.ReferencePlacements.CreateAsync(
+            new ReferencePlacementRequest("verify-insp-undo-other", host2, "undo-other-object", source2,
+                "undo-other-section", "live", SourceApp: "Docs", OriginalName: "Undo Source"), owner).ConfigureAwait(false);
+        var source2GrantsBefore = (await rt.Permissions.ListGrantsAsync(null, source2, owner).ConfigureAwait(false))
+            .Select(item => item.GrantId).OrderBy(item => item, StringComparer.Ordinal).ToArray();
+        var undoRemoval = await rt.ReferencePlacements.RemoveAppearanceUndoableAsync(
+            "verify-insp-undo-placement", undoOwner).ConfigureAwait(false);
+        Expect(undoRemoval.Removed && undoRemoval.State == "removed" &&
+               undoRemoval.UndoRecorded && !string.IsNullOrWhiteSpace(undoRemoval.UndoRecordId) &&
+               !undoRemoval.SourceDeleted && !undoRemoval.SourceAccessRevoked &&
+               !undoRemoval.OtherAppearancesAccessRevoked &&
+               (undoRemoval.Message ?? string.Empty).Contains("undoable host edit", StringComparison.OrdinalIgnoreCase),
+            "remove appearance was not recorded as an undoable host edit or affected source permissions");
+        var source2AfterRemoval = await rt.Resources.ResolveAsync(source2, owner).ConfigureAwait(false);
+        var otherAfterRemoval = await rt.ReferencePlacements.InspectAsync("verify-insp-undo-other", owner).ConfigureAwait(false);
+        var undoHistoryBefore = await rt.Undo.InspectAsync(undoOwner.Scope, undoOwner).ConfigureAwait(false);
+        Expect(source2AfterRemoval.Resource?.Content == "undo source content" &&
+               source2AfterRemoval.Resource.Ref.Revision == source2Rev &&
+               otherAfterRemoval.State == "active" && undoHistoryBefore.Undoable.Count == 1 &&
+               undoHistoryBefore.Undoable[0].Resource.IdentityKey == host2.IdentityKey,
+            "undoable removal deleted the source, revoked another appearance or did not record host undo");
+        var undone = await rt.Undo.UndoAsync(undoOwner.Scope, undoOwner).ConfigureAwait(false);
+        Expect(undone.Action == "undo" && undone.PreservedExternalEffects is not null &&
+               undone.PreservedExternalEffects.Count == 0,
+            "canonical undo did not apply the reference appearance inverse");
+        var restored = await rt.ReferencePlacements.InspectAsync("verify-insp-undo-placement", undoOwner).ConfigureAwait(false);
+        var source2AfterUndo = await rt.Resources.ResolveAsync(source2, owner).ConfigureAwait(false);
+        var otherAfterUndo = await rt.ReferencePlacements.InspectAsync("verify-insp-undo-other", owner).ConfigureAwait(false);
+        Expect(restored.State == "active" && restored.Section == "undo-section" &&
+               restored.Source.IdentityKey == source2.IdentityKey &&
+               source2AfterUndo.Resource?.Content == "undo source content" &&
+               source2AfterUndo.Resource.Ref.Revision == source2Rev &&
+               otherAfterUndo.State == "active",
+            "undo did not restore the appearance while preserving the source and another appearance");
+        var redone = await rt.Undo.RedoAsync(undoOwner.Scope, undoOwner).ConfigureAwait(false);
+        Expect(redone.Action == "redo", "canonical redo did not reapply the host removal");
+        var afterRedo = await rt.ReferencePlacements.InspectAsync("verify-insp-undo-placement", undoOwner).ConfigureAwait(false);
+        var source2AfterRedo = await rt.Resources.ResolveAsync(source2, owner).ConfigureAwait(false);
+        Expect(afterRedo.State == "removed" &&
+               source2AfterRedo.Resource?.Content == "undo source content" &&
+               source2AfterRedo.Resource.Ref.Revision == source2Rev,
+            "redo did not reapply removal or changed the original source");
+        var source2GrantsAfter = (await rt.Permissions.ListGrantsAsync(null, source2, owner).ConfigureAwait(false))
+            .Select(item => item.GrantId).OrderBy(item => item, StringComparer.Ordinal).ToArray();
+        Expect(source2GrantsAfter.SequenceEqual(source2GrantsBefore, StringComparer.Ordinal),
+            "undoable removal or undo/redo changed source permissions");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-insp-stranger", PrincipalKind.User, "Inspector Stranger", "insp-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ReferencePlacements.GetInspectorAsync("verify-insp-placement", stranger),
+            "placement.permission_denied", "foreign reference inspector").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ReferencePlacements.PreviewSectionChangeAsync(
+                new ReferenceSectionChangeRequest("verify-insp-stranger-preview", "verify-insp-placement", "section-z"),
+                stranger),
+            "placement.permission_denied", "foreign section preview").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ReferencePlacements.ApplySectionChangeAsync("verify-insp-preview-same", stranger),
+            "inspector.preview_permission_denied", "foreign section preview apply").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ReferencePlacements.RemoveAppearanceUndoableAsync("verify-insp-placement", stranger),
+            "placement.permission_denied", "foreign undoable appearance removal").ConfigureAwait(false);
+
+        return "Source details opens in the right inspector with placement header, Original/Section/Revision policy/Access/Update state labelled fields and separate Open original/Reveal in Files/Change section/Make independent copy/Remove appearance rows; Change section previews eligible regions of the same or deliberately reselected original and applies only through Apply reference; removing an appearance is an undoable host edit that neither deletes the source nor revokes another appearance's access";
     }
 
     private async Task<string> ProportionateLinkingAsync()
