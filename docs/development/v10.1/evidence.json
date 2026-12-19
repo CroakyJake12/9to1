@@ -290,6 +290,9 @@
     ],
     "info.reference-inspector": [
       "V10-REQ-00406"
+    ],
+    "info.uncertain-effects-retries": [
+      "V10-REQ-00503"
     ]
   },
   "product_checks": [

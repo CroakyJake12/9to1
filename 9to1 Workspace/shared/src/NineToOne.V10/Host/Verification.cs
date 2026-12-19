@@ -98,6 +98,7 @@ public sealed class VerificationRunner
         await Add(checks, "trust.questions-approvals", QuestionsApprovalsAsync).ConfigureAwait(false);
         await Add(checks, "info.sharing-references", SharingReferencesAsync).ConfigureAwait(false);
         await Add(checks, "trust.anchored-comments", AnchoredCommentsAsync).ConfigureAwait(false);
+        await Add(checks, "info.uncertain-effects-retries", UncertainEffectRetriesAsync).ConfigureAwait(false);
         await Add(checks, "trust.useful-without-ai", UsefulWithoutAiAsync).ConfigureAwait(false);
         await Add(checks, "intel.dulche-boundary", DulcheBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "intel.memory-tools-compute-routing-residency", MemoryToolsComputeRoutingAsync).ConfigureAwait(false);
@@ -7677,6 +7678,241 @@ public sealed class VerificationRunner
             "comments.composer_not_found", "unknown comment composer").ConfigureAwait(false);
 
         return "Add comment opens from the selection context menu and Document tools in the right panel with the selected content quoted above the input; Post saves comment/anchor/mentions and Cancel leaves the document unchanged; Reply/Resolve/Reopen are explicit thread actions; a removed anchor shows Original location unavailable with only the permitted captured excerpt; deleting a comment requires the comment's own permission and leaves selected content and the document intact; mentions resolve the explicitly selected person rather than an arbitrary matching name";
+    }
+
+    private async Task<string> UncertainEffectRetriesAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var ownerId = rt.Owner.PrincipalId;
+        var target = new ResourceRef("verify-eff-target", ownerId, "document");
+        UncertainEffectEventRequest Event(string suffix, string revision = "1", string scope = "scope:main",
+            string expected = "effect:send") => new("verify-eff-" + suffix, "verify-eff-task", "mail.send", target,
+            revision, "receipt-e1-" + suffix, expected, "uncertain effect " + suffix, scope);
+
+        var e1 = await rt.UncertainEffects.RaiseAsync(Event("e1"), owner).ConfigureAwait(false);
+        var expectedRows = new[] { "Event", "Submitted receipt", "Expected target", "Current effect" };
+        Expect(e1.State == "uncertain" && e1.Unresolved && !e1.ConfirmedResult &&
+               !e1.NewAttemptCreated && !e1.DuplicateSubmissionCreated &&
+               e1.CalloutVisible && e1.CalloutPlacement == "beneath-evidence-actions" &&
+               e1.HighlightedEdge && !e1.DrawerOpen &&
+               e1.CalloutExplanation.Contains("No new attempt", StringComparison.OrdinalIgnoreCase) &&
+               e1.CalloutExplanation.Contains("reconcile", StringComparison.OrdinalIgnoreCase) &&
+               e1.CalloutActionLabel == "Reconcile result" &&
+               e1.CalloutActionIcon == "magnifying-glass-check" &&
+               e1.CalloutActionKind == "reconcile-before-retry" &&
+               e1.Attempts.Count == 1 && e1.Attempts[0].AttemptNumber == 1 &&
+               e1.Attempts[0].State == "uncertain" &&
+               e1.Attempts[0].SubmittedReceipt == "receipt-e1-e1" &&
+               e1.PropertyRows.Select(row => row.Label).SequenceEqual(expectedRows, StringComparer.Ordinal) &&
+               e1.PropertyRows[0].Value == "verify-eff-e1" &&
+               e1.PropertyRows[1].Value == "receipt-e1-e1" &&
+               e1.PropertyRows[2].Value == target.ResourceId + "@1" &&
+               e1.PropertyRows[3].Value == "uncertain effect e1" &&
+               !e1.RetryAsNewAttemptVisible && e1.RetryExplanation is null &&
+               e1.FailedRecordRetained is false &&
+               (e1.Message ?? string.Empty).Contains("no new attempt", StringComparison.OrdinalIgnoreCase),
+            "uncertain effect did not show the Reconcile before retry callout with highlighted edge and no new attempt");
+
+        await ExpectV10Async(
+            () => rt.UncertainEffects.RaiseAsync(Event("e1"), owner),
+            "effect.event_exists", "duplicate uncertain-effect event identity").ConfigureAwait(false);
+
+        var drawer = await rt.UncertainEffects.OpenReconcileDrawerAsync("verify-eff-e1", owner).ConfigureAwait(false);
+        Expect(drawer.DrawerOpen && drawer.DrawerTitle == "Reconcile uncertain effect" &&
+               drawer.PropertyRows.Select(row => row.Label).SequenceEqual(expectedRows, StringComparer.Ordinal) &&
+               drawer.PropertyRows[1].Value == "receipt-e1-e1" &&
+               drawer.PropertyRows[2].Value == target.ResourceId + "@1" &&
+               drawer.PropertyRows[3].Value == "uncertain effect e1" &&
+               drawer.CheckResultActionVisible && drawer.CloseWithoutRetryVisible &&
+               drawer.CheckResultIcon == drawer.CalloutActionIcon &&
+               drawer.CheckResultIcon == "magnifying-glass-check" &&
+               drawer.Attempts.Count == 1 && !drawer.NewAttemptCreated,
+            "Reconcile uncertain effect drawer did not show property rows above Check result/Close without retry with the same icon");
+
+        var closedNoRetry = await rt.UncertainEffects.CloseWithoutRetryAsync("verify-eff-e1", owner).ConfigureAwait(false);
+        Expect(!closedNoRetry.DrawerOpen && closedNoRetry.State == "uncertain" &&
+               closedNoRetry.Unresolved && !closedNoRetry.NewAttemptCreated &&
+               !closedNoRetry.DuplicateSubmissionCreated &&
+               closedNoRetry.Attempts.Count == 1 &&
+               (closedNoRetry.Message ?? string.Empty).Contains("Closed without retry", StringComparison.OrdinalIgnoreCase) &&
+               (closedNoRetry.Message ?? string.Empty).Contains("no new attempt", StringComparison.OrdinalIgnoreCase),
+            "Close without retry created an attempt or changed the pending decision");
+
+        await ExpectV10Async(
+            () => rt.UncertainEffects.CheckResultAsync("verify-eff-e1",
+                new EffectObservationRequest("maybe"), owner),
+            "effect.observation_invalid", "invalid effect observation").ConfigureAwait(false);
+        var unknown = await rt.UncertainEffects.CheckResultAsync("verify-eff-e1",
+            new EffectObservationRequest("unknown", "no receipt found yet"), owner).ConfigureAwait(false);
+        Expect(unknown.State == "unresolved" && unknown.Unresolved && !unknown.ConfirmedResult &&
+               !unknown.NewAttemptCreated && !unknown.DuplicateSubmissionCreated &&
+               unknown.CurrentEffect == "unknown" && unknown.Attempts.Count == 1 &&
+               unknown.Attempts[0].State == "unresolved" &&
+               unknown.Attempts[0].Result == "no receipt found yet" &&
+               !unknown.RetryAsNewAttemptVisible &&
+               (unknown.CalloutExplanation ?? string.Empty).Contains("Unknown observations leave", StringComparison.OrdinalIgnoreCase) &&
+               (unknown.Message ?? string.Empty).Contains("unresolved", StringComparison.OrdinalIgnoreCase),
+            "unknown observation did not leave the operation unresolved without a new attempt");
+        await ExpectV10Async(
+            () => rt.UncertainEffects.RetryAsNewAttemptAsync("verify-eff-e1",
+                new EffectRetryAttemptRequest("verify-eff-e1-early", "scope:main", "1", []), owner),
+            "effect.retry_not_eligible", "retry while the effect is still unresolved").ConfigureAwait(false);
+
+        var absent = await rt.UncertainEffects.CheckResultAsync("verify-eff-e1",
+            new EffectObservationRequest("absence-verified", "owner confirms no send occurred"), owner).ConfigureAwait(false);
+        Expect(absent.State == "failed" && !absent.ConfirmedResult && !absent.Unresolved &&
+               absent.CurrentEffect == "effect absent" && !absent.NewAttemptCreated &&
+               !absent.DuplicateSubmissionCreated && absent.RetryAsNewAttemptVisible &&
+               absent.FailedRecordRetained && absent.Attempts.Count == 1 &&
+               absent.Attempts[0].State == "failed" &&
+               absent.Attempts[0].Result == "owner confirms no send occurred" &&
+               (absent.RetryExplanation ?? string.Empty).Contains("failed record is retained", StringComparison.OrdinalIgnoreCase) &&
+               (absent.RetryExplanation ?? string.Empty).Contains("new attributable attempt", StringComparison.OrdinalIgnoreCase) &&
+               absent.RetryActionIcon == "circular-arrow" &&
+               (absent.Message ?? string.Empty).Contains("eligible for another attributable attempt", StringComparison.OrdinalIgnoreCase),
+            "verified absence did not make the failed operation eligible for a new attributable attempt with failed record retained");
+
+        var retried = await rt.UncertainEffects.RetryAsNewAttemptAsync("verify-eff-e1",
+            new EffectRetryAttemptRequest("verify-eff-e1-a2", "scope:main", "1", ["effect:other"]), owner).ConfigureAwait(false);
+        Expect(retried.Outcome == "retry-created" && retried.NewAttemptCreated &&
+               !retried.ConfirmedResult && !retried.DuplicateSubmissionCreated &&
+               !retried.RequiresOwnReview && !retried.InheritsObsoleteApproval &&
+               retried.Review is not null &&
+               retried.Review.ReviewId == "retry-review-verify-eff-e1-a2" &&
+               retried.Review.Approved && !retried.Review.InheritedFromObsoleteApproval &&
+               retried.Review.PreviousApprovalRef is null && retried.Review.State == "approved" &&
+               retried.Review.TargetRevision == "1" && retried.Review.ScopeKey == "scope:main" &&
+               retried.Review.CompletedEffects.SequenceEqual(["effect:other"], StringComparer.Ordinal) &&
+               retried.Event.State == "retry-pending" && retried.Event.NewAttemptCreated &&
+               !retried.Event.RetryAsNewAttemptVisible && retried.Event.FailedRecordRetained &&
+               retried.Event.Attempts.Count == 2 &&
+               retried.Event.Attempts[0].AttemptId == "attempt-1-verify-eff-e1" &&
+               retried.Event.Attempts[0].AttemptNumber == 1 &&
+               retried.Event.Attempts[0].State == "failed" &&
+               retried.Event.Attempts[1].AttemptId == "verify-eff-e1-a2" &&
+               retried.Event.Attempts[1].AttemptNumber == 2 &&
+               retried.Event.Attempts[1].State == "pending" &&
+               retried.Event.ActiveReview?.ReviewId == "retry-review-verify-eff-e1-a2" &&
+               (retried.Message ?? string.Empty).Contains("earlier attempts are retained", StringComparison.OrdinalIgnoreCase),
+            "Retry as new attempt did not create an attributable attempt after rechecking scope/revision/effects while retaining history");
+
+        var retryFailedAgain = await rt.UncertainEffects.CheckResultAsync("verify-eff-e1",
+            new EffectObservationRequest("absence-verified", "new attempt was not sent"), owner).ConfigureAwait(false);
+        Expect(retryFailedAgain.State == "failed" && retryFailedAgain.Attempts.Count == 2 &&
+               retryFailedAgain.Attempts[1].State == "failed" &&
+               retryFailedAgain.ActiveReview?.ReviewId == "retry-review-verify-eff-e1-a2" &&
+               retryFailedAgain.ActiveReview.Approved && retryFailedAgain.RetryAsNewAttemptVisible &&
+               retryFailedAgain.FailedRecordRetained &&
+               retryFailedAgain.Attempts[0].State == "failed",
+            "second failed absence did not preserve attempt history and obsolete approval state");
+        var changedRevision = await rt.UncertainEffects.RetryAsNewAttemptAsync("verify-eff-e1",
+            new EffectRetryAttemptRequest("verify-eff-e1-a3", "scope:main", "2", []), owner).ConfigureAwait(false);
+        Expect(changedRevision.Outcome == "review-required" && !changedRevision.NewAttemptCreated &&
+               !changedRevision.ConfirmedResult && !changedRevision.DuplicateSubmissionCreated &&
+               changedRevision.RequiresOwnReview && !changedRevision.InheritsObsoleteApproval &&
+               changedRevision.Review is not null &&
+               changedRevision.Review.ReviewId == "retry-review-verify-eff-e1-a3" &&
+               changedRevision.Review.ReviewId != "retry-review-verify-eff-e1-a2" &&
+               !changedRevision.Review.Approved && !changedRevision.Review.InheritedFromObsoleteApproval &&
+               changedRevision.Review.PreviousApprovalRef == "retry-review-verify-eff-e1-a2" &&
+               changedRevision.Review.State == "pending-review" &&
+               changedRevision.Review.TargetRevision == "2" &&
+               changedRevision.Review.Reason.Contains("target revision differs", StringComparison.OrdinalIgnoreCase) &&
+               changedRevision.Event.State == "review-required" &&
+               !changedRevision.Event.NewAttemptCreated &&
+               changedRevision.Event.Attempts.Count == 2 &&
+               changedRevision.Event.Attempts[0].AttemptId == "attempt-1-verify-eff-e1" &&
+               changedRevision.Event.Attempts[1].AttemptId == "verify-eff-e1-a2" &&
+               changedRevision.Event.ActiveReview?.ReviewId == "retry-review-verify-eff-e1-a3" &&
+               changedRevision.Event.ActiveReview.PreviousApprovalRef == "retry-review-verify-eff-e1-a2" &&
+               (changedRevision.Message ?? string.Empty).Contains("does not inherit", StringComparison.OrdinalIgnoreCase),
+            "changed target revision inherited obsolete approval or erased earlier attempts");
+
+        var e4 = await rt.UncertainEffects.RaiseAsync(Event("e4", "1", "scope:original"), owner).ConfigureAwait(false);
+        _ = await rt.UncertainEffects.CheckResultAsync("verify-eff-e4",
+            new EffectObservationRequest("absence-verified"), owner).ConfigureAwait(false);
+        var changedScope = await rt.UncertainEffects.RetryAsNewAttemptAsync("verify-eff-e4",
+            new EffectRetryAttemptRequest("verify-eff-e4-a2", "scope:changed", "1", []), owner).ConfigureAwait(false);
+        Expect(changedScope.Outcome == "review-required" && !changedScope.NewAttemptCreated &&
+               changedScope.RequiresOwnReview && !changedScope.InheritsObsoleteApproval &&
+               changedScope.Review is not null && !changedScope.Review.Approved &&
+               changedScope.Review.State == "pending-review" &&
+               changedScope.Review.ScopeKey == "scope:changed" &&
+               changedScope.Review.Reason.Contains("scope differs", StringComparison.OrdinalIgnoreCase) &&
+               changedScope.Event.State == "review-required" &&
+               changedScope.Event.Attempts.Count == 1 &&
+               changedScope.Event.Attempts[0].AttemptId == "attempt-1-verify-eff-e4",
+            "changed scope did not produce its own applicable retry review");
+
+        var e3 = await rt.UncertainEffects.RaiseAsync(Event("e3", "1", "scope:main", "effect:e3"), owner).ConfigureAwait(false);
+        _ = await rt.UncertainEffects.CheckResultAsync("verify-eff-e3",
+            new EffectObservationRequest("absence-verified"), owner).ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.UncertainEffects.RetryAsNewAttemptAsync("verify-eff-e3",
+                new EffectRetryAttemptRequest("attempt-1-verify-eff-e3", "scope:main", "1", []), owner),
+            "effect.attempt_exists", "retry reusing an existing attempt identity").ConfigureAwait(false);
+        var completedExists = await rt.UncertainEffects.RetryAsNewAttemptAsync("verify-eff-e3",
+            new EffectRetryAttemptRequest("verify-eff-e3-a2", "scope:main", "1", ["effect:e3"]), owner).ConfigureAwait(false);
+        Expect(completedExists.Outcome == "confirmed-existing-effect" &&
+               !completedExists.NewAttemptCreated && completedExists.ConfirmedResult &&
+               !completedExists.DuplicateSubmissionCreated && !completedExists.RequiresOwnReview &&
+               !completedExists.InheritsObsoleteApproval &&
+               completedExists.RetriedCompletedEffects.SequenceEqual(["effect:e3"], StringComparer.Ordinal) &&
+               completedExists.Event.State == "confirmed" && completedExists.Event.ConfirmedResult &&
+               !completedExists.Event.Unresolved && !completedExists.Event.NewAttemptCreated &&
+               !completedExists.Event.DuplicateSubmissionCreated &&
+               completedExists.Event.CurrentEffect == "completed effect already exists" &&
+               completedExists.Event.Attempts.Count == 1 &&
+               completedExists.Event.Attempts[0].AttemptId == "attempt-1-verify-eff-e3" &&
+               (completedExists.Message ?? string.Empty).Contains("no new attempt was created", StringComparison.OrdinalIgnoreCase),
+            "completed effect recheck did not confirm without duplicate submission or created a new attempt");
+
+        var e5 = await rt.UncertainEffects.RaiseAsync(Event("e5"), owner).ConfigureAwait(false);
+        _ = await rt.UncertainEffects.OpenReconcileDrawerAsync("verify-eff-e5", owner).ConfigureAwait(false);
+        var confirmed = await rt.UncertainEffects.CheckResultAsync("verify-eff-e5",
+            new EffectObservationRequest("existing-effect-verified", "owner receipt confirms the send"), owner).ConfigureAwait(false);
+        Expect(confirmed.State == "confirmed" && confirmed.ConfirmedResult && !confirmed.Unresolved &&
+               confirmed.CurrentEffect == "confirmed existing effect" &&
+               !confirmed.NewAttemptCreated && !confirmed.DuplicateSubmissionCreated &&
+               !confirmed.DrawerOpen && !confirmed.RetryAsNewAttemptVisible &&
+               confirmed.Attempts.Count == 1 && confirmed.Attempts[0].State == "confirmed" &&
+               confirmed.Attempts[0].Result == "owner receipt confirms the send" &&
+               (confirmed.Message ?? string.Empty).Contains("without duplicate submission", StringComparison.OrdinalIgnoreCase) &&
+               (confirmed.CalloutExplanation ?? string.Empty).Contains("confirmed without duplicate submission", StringComparison.OrdinalIgnoreCase),
+            "verified existing effect did not become a confirmed result without duplicate submission");
+        await ExpectV10Async(
+            () => rt.UncertainEffects.CheckResultAsync("verify-eff-e5",
+                new EffectObservationRequest("unknown"), owner),
+            "effect.already_confirmed", "observing an already confirmed effect").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.UncertainEffects.RetryAsNewAttemptAsync("verify-eff-e5",
+                new EffectRetryAttemptRequest("verify-eff-e5-a2", "scope:main", "1", []), owner),
+            "effect.retry_not_eligible", "retry on a confirmed effect").ConfigureAwait(false);
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-eff-stranger", PrincipalKind.User, "Effect Stranger", "eff-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.UncertainEffects.InspectAsync("verify-eff-e1", stranger),
+            "effect.permission_denied", "foreign uncertain effect inspect").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.UncertainEffects.OpenReconcileDrawerAsync("verify-eff-e1", stranger),
+            "effect.permission_denied", "foreign reconcile drawer").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.UncertainEffects.CloseWithoutRetryAsync("verify-eff-e1", stranger),
+            "effect.permission_denied", "foreign close without retry").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.UncertainEffects.CheckResultAsync("verify-eff-e1",
+                new EffectObservationRequest("unknown"), stranger),
+            "effect.permission_denied", "foreign effect check").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.UncertainEffects.RetryAsNewAttemptAsync("verify-eff-e1",
+                new EffectRetryAttemptRequest("verify-eff-stranger-a2", "scope:main", "1", []), stranger),
+            "effect.permission_denied", "foreign effect retry").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.UncertainEffects.InspectAsync("verify-eff-missing", owner),
+            "effect.not_found", "unknown uncertain-effect event").ConfigureAwait(false);
+
+        return "uncertain effects show a Reconcile before retry callout beneath evidence actions with highlighted edge and no new attempt; the drawer exposes Event/Submitted receipt/Expected target/Current effect rows above Check result and Close without retry; unknown observations stay unresolved; verified existing effects confirm without duplicate submission; verified absence makes failed work eligible for a new attributable attempt after scope/revision/completed-effect checks while preserving all earlier attempts; changed revision/scope produces a fresh review without inheriting obsolete approval";
     }
 
     private async Task<string> UsefulWithoutAiAsync()

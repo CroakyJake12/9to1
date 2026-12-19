@@ -100,6 +100,7 @@ public sealed class V10Runtime
         Questions = new QuestionApprovalService(dataDirectory, Audit);
         SharingReferences = new SharingReferencesService(dataDirectory, Permissions, Audit);
         Comments = new AnchoredCommentService(dataDirectory, Resources, Permissions, Audit);
+        UncertainEffects = new UncertainEffectRetryService(dataDirectory, Audit);
         Devices = new DeviceRegistry(dataDirectory, Permissions, Audit);
         DeviceScopes = new DeviceScopeService(dataDirectory, Permissions, Audit);
         ServiceHealth = new ServiceHealthMonitor(dataDirectory, Permissions, Audit);
@@ -208,6 +209,7 @@ public sealed class V10Runtime
     public IQuestionApprovalService Questions { get; }
     public ISharingReferencesService SharingReferences { get; }
     public IAnchoredCommentService Comments { get; }
+    public IUncertainEffectRetryService UncertainEffects { get; }
     public IDeviceRegistry Devices { get; }
     public IDeviceScopeService DeviceScopes { get; }
     public IServiceHealthMonitor ServiceHealth { get; }

@@ -2448,3 +2448,120 @@ public interface IAnchoredCommentService
     Task<CommentThreadState> RemoveAnchorAsync(string commentId, RequestContext ctx, CancellationToken ct = default);
     Task<CommentDeleteResult> DeleteAsync(string commentId, string entryId, RequestContext ctx, CancellationToken ct = default);
 }
+
+/// <summary>Uncertain external-effect events and retries. An uncertain event
+/// shows a Reconcile before retry callout beneath its evidence actions with
+/// a highlighted edge and no new attempt yet; the drawer exposes Event,
+/// Submitted receipt, Expected target and Current effect rows above the
+/// Check result and Close without retry actions. Unknown observations stay
+/// unresolved; verified existing effects become confirmed without duplicate
+/// submission; verified absence makes the failed operation eligible for a
+/// new attributable attempt after rechecking scope, target revision and
+/// completed effects. Changed revisions require their own review rather
+/// than inheriting obsolete approval, and earlier attempts are never erased.</summary>
+public sealed record UncertainEffectEventRequest(
+    string EventId,
+    string TaskId,
+    string ActionId,
+    ResourceRef Target,
+    string TargetRevision,
+    string SubmittedReceipt,
+    string ExpectedEffect,
+    string CurrentEffect,
+    string ScopeKey);
+
+public sealed record EffectPropertyRow(string Label, string Value);
+
+public sealed record EffectAttemptView(
+    string AttemptId,
+    int AttemptNumber,
+    string TargetRevision,
+    string ScopeKey,
+    string State,
+    string? SubmittedReceipt,
+    string? Result,
+    string? Detail,
+    DateTimeOffset At);
+
+public sealed record EffectRetryReview(
+    string ReviewId,
+    string EventId,
+    string TargetRevision,
+    string ScopeKey,
+    IReadOnlyList<string> CompletedEffects,
+    bool Approved,
+    bool InheritedFromObsoleteApproval,
+    string? PreviousApprovalRef,
+    string State,
+    string Reason,
+    DateTimeOffset At);
+
+public sealed record UncertainEffectEventView(
+    string EventId,
+    string PrincipalId,
+    string TaskId,
+    string ActionId,
+    ResourceRef Target,
+    string TargetRevision,
+    string ScopeKey,
+    string SubmittedReceipt,
+    string ExpectedEffect,
+    string CurrentEffect,
+    string State,
+    bool ConfirmedResult,
+    bool Unresolved,
+    bool NewAttemptCreated,
+    bool DuplicateSubmissionCreated,
+    bool CalloutVisible,
+    string CalloutPlacement,
+    bool HighlightedEdge,
+    string CalloutExplanation,
+    string CalloutActionLabel,
+    string CalloutActionIcon,
+    string CalloutActionKind,
+    bool DrawerOpen,
+    string DrawerTitle,
+    IReadOnlyList<EffectPropertyRow> PropertyRows,
+    bool CheckResultActionVisible,
+    string CheckResultIcon,
+    bool CloseWithoutRetryVisible,
+    bool RetryAsNewAttemptVisible,
+    string RetryActionIcon,
+    string? RetryExplanation,
+    bool FailedRecordRetained,
+    IReadOnlyList<EffectAttemptView> Attempts,
+    EffectRetryReview? ActiveReview,
+    string? Message,
+    DateTimeOffset At);
+
+public sealed record EffectObservationRequest(string Observation, string? Detail = null);
+
+public sealed record EffectRetryAttemptRequest(
+    string NewAttemptId,
+    string CurrentScopeKey,
+    string CurrentTargetRevision,
+    IReadOnlyList<string> CompletedEffects);
+
+public sealed record EffectRetryResult(
+    string EventId,
+    string Outcome,
+    bool NewAttemptCreated,
+    bool ConfirmedResult,
+    bool DuplicateSubmissionCreated,
+    bool RequiresOwnReview,
+    bool InheritsObsoleteApproval,
+    EffectRetryReview? Review,
+    IReadOnlyList<string> RetriedCompletedEffects,
+    UncertainEffectEventView Event,
+    string Message,
+    DateTimeOffset At);
+
+public interface IUncertainEffectRetryService
+{
+    Task<UncertainEffectEventView> RaiseAsync(UncertainEffectEventRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<UncertainEffectEventView> InspectAsync(string eventId, RequestContext ctx, CancellationToken ct = default);
+    Task<UncertainEffectEventView> OpenReconcileDrawerAsync(string eventId, RequestContext ctx, CancellationToken ct = default);
+    Task<UncertainEffectEventView> CloseWithoutRetryAsync(string eventId, RequestContext ctx, CancellationToken ct = default);
+    Task<UncertainEffectEventView> CheckResultAsync(string eventId, EffectObservationRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<EffectRetryResult> RetryAsNewAttemptAsync(string eventId, EffectRetryAttemptRequest request, RequestContext ctx, CancellationToken ct = default);
+}
