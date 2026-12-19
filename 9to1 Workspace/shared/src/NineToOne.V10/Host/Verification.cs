@@ -48,6 +48,7 @@ public sealed class VerificationRunner
         await Add(checks, "info.ai-proposal-review", AiProposalReviewAsync).ConfigureAwait(false);
         await Add(checks, "info.external-effects", ExternalEffectsAsync).ConfigureAwait(false);
         await Add(checks, "info.concurrent-edits", ConcurrentEditsAsync).ConfigureAwait(false);
+        await Add(checks, "info.revocation-narrowing", RevocationNarrowingAsync).ConfigureAwait(false);
         await Add(checks, "info.search-filtering-and-anchors", SearchAsync).ConfigureAwait(false);
         await Add(checks, "info.transactions-sync-undo-transfer", TransactionsSyncUndoTransferAsync).ConfigureAwait(false);
         await Add(checks, "info.transfer-payload-copy-move-cancel", TransferPayloadAsync).ConfigureAwait(false);
@@ -1373,6 +1374,104 @@ public sealed class VerificationRunner
             "info.permission_denied", "unpermitted concurrent edit").ConfigureAwait(false);
 
         return "stale expected revision produces inspectable conflict with current/incoming content and never overwrites independent work; preserve-both keeps both versions with conflict provenance; merge retains source/merged revisions and recovery record; recovery restores pre-merge content as a new revision; stale merge refuses and preserves newer revision; unpermitted inspect/edit denied";
+    }
+
+    private async Task<string> RevocationNarrowingAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.Owner.PrincipalId;
+        var member = await rt.RegisterAndAuthenticateAsync("user:verify-revoke-member", PrincipalKind.User, "Revoke Member", "revoke-member-pass").ConfigureAwait(false);
+        var docRef = new ResourceRef("verify-revoke-doc", owner, "document");
+        await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(docRef, "Revocation document", "document", "1.0.0", "document", Classification.Private, "protected content", null, null),
+            rt.OwnerContext).ConfigureAwait(false);
+        var originalGrant = await rt.Permissions.IssueGrantAsync(
+            new GrantInput(member.Principal.PrincipalId, "resource.*", $"{owner}/document/{docRef.ResourceId}", ["read", "write"]),
+            rt.OwnerContext).ConfigureAwait(false);
+        var writeBefore = await rt.Permissions.EvaluateAsync(
+            new AuthorizationRequest(member.Principal, member.SessionId, "resource.write", "10.1.0", docRef, member.Scope, ["write"], EffectClass.LocalWrite),
+            member).ConfigureAwait(false);
+        Expect(writeBefore.Kind == PolicyDecisionKind.Allow, "initial member grant did not allow a protected write");
+
+        var narrowed = await rt.Revocations.NarrowGrantAsync(
+            new NarrowGrantRequest(originalGrant.GrantId, ["read"],
+                [new RevocationPeer("verify-peer-flight", "in-flight"), new RevocationPeer("verify-peer-offline", "offline")]),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(narrowed.LocalState == "revoked-local" && narrowed.OriginalGrantId == originalGrant.GrantId &&
+               narrowed.NarrowedGrantId != originalGrant.GrantId && narrowed.PrincipalId == member.Principal.PrincipalId &&
+               narrowed.PreviousScopes.SequenceEqual(["read", "write"], StringComparer.Ordinal) &&
+               narrowed.RemainingScopes.SequenceEqual(["read"], StringComparer.Ordinal) &&
+               narrowed.Cleanup.Count == 2 &&
+               narrowed.Cleanup.All(item => item.State == "pending" && !item.ConfirmedErased && item.ConfirmedAt is null) &&
+               narrowed.Cleanup.Any(item => item.PeerId == "verify-peer-flight" && item.Kind == "in-flight") &&
+               narrowed.Cleanup.Any(item => item.PeerId == "verify-peer-offline" && item.Kind == "offline") &&
+               narrowed.RemoteCopiesStatus == "pending-peer-confirmation" && !narrowed.RemoteCopiesErased,
+            "grant narrowing did not revoke the original, issue the narrowed grant and keep in-flight/offline cleanup pending");
+        var writeAfter = await rt.Permissions.EvaluateAsync(
+            new AuthorizationRequest(member.Principal, member.SessionId, "resource.write", "10.1.0", docRef, member.Scope, ["write"], EffectClass.LocalWrite),
+            member).ConfigureAwait(false);
+        var readAfter = await rt.Permissions.EvaluateAsync(
+            new AuthorizationRequest(member.Principal, member.SessionId, "resource.read", "10.1.0", docRef, member.Scope, ["read"], EffectClass.LocalRead),
+            member).ConfigureAwait(false);
+        Expect(writeAfter.Kind == PolicyDecisionKind.Deny && readAfter.Kind == PolicyDecisionKind.Allow,
+            "narrowing did not prevent subsequent protected writes while preserving the remaining read scope");
+
+        var afterFlight = await rt.Revocations.ConfirmPeerAsync(narrowed.NarrowingId, "verify-peer-flight", true, rt.OwnerContext).ConfigureAwait(false);
+        Expect(afterFlight.Cleanup.Single(item => item.PeerId == "verify-peer-flight").State == "confirmed" &&
+               afterFlight.Cleanup.Single(item => item.PeerId == "verify-peer-flight").ConfirmedErased &&
+               afterFlight.Cleanup.Single(item => item.PeerId == "verify-peer-offline").State == "pending" &&
+               afterFlight.RemoteCopiesStatus == "pending-peer-confirmation" && !afterFlight.RemoteCopiesErased,
+            "an unavailable peer did not remain pending while the in-flight peer confirmed");
+        var afterOffline = await rt.Revocations.ConfirmPeerAsync(narrowed.NarrowingId, "verify-peer-offline", false, rt.OwnerContext).ConfigureAwait(false);
+        Expect(afterOffline.Cleanup.Single(item => item.PeerId == "verify-peer-offline").State == "confirmed-not-erased" &&
+               !afterOffline.Cleanup.Single(item => item.PeerId == "verify-peer-offline").ConfirmedErased &&
+               afterOffline.RemoteCopiesStatus == "confirmed-not-erased" && !afterOffline.RemoteCopiesErased,
+            "a peer that did not erase cleanup was reported as fully erased");
+        var inspected = await rt.Revocations.InspectAsync(narrowed.NarrowingId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(inspected.NarrowingId == narrowed.NarrowingId && inspected.LocalState == "revoked-local" &&
+               !inspected.RemoteCopiesErased && inspected.RemoteCopiesStatus == "confirmed-not-erased" &&
+               inspected.Cleanup.Count == 2 &&
+               inspected.Cleanup.Single(item => item.PeerId == "verify-peer-flight").State == "confirmed" &&
+               inspected.Cleanup.Single(item => item.PeerId == "verify-peer-offline").State == "confirmed-not-erased",
+            "narrowing cleanup state was not persisted separately from the local revocation");
+
+        var docTwo = new ResourceRef("verify-revoke-doc-2", owner, "document");
+        await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(docTwo, "Revocation document 2", "document", "1.0.0", "document", Classification.Private, "second protected content", null, null),
+            rt.OwnerContext).ConfigureAwait(false);
+        var secondGrant = await rt.Permissions.IssueGrantAsync(
+            new GrantInput(member.Principal.PrincipalId, "resource.*", $"{owner}/document/{docTwo.ResourceId}", ["read", "write"]),
+            rt.OwnerContext).ConfigureAwait(false);
+        var localOnly = await rt.Revocations.NarrowGrantAsync(
+            new NarrowGrantRequest(secondGrant.GrantId, ["read"]), rt.OwnerContext).ConfigureAwait(false);
+        Expect(localOnly.Cleanup.Count == 0 && localOnly.RemoteCopiesStatus == "unconfirmed-local-only" &&
+               !localOnly.RemoteCopiesErased && localOnly.LocalState == "revoked-local",
+            "a local-only revocation claimed remote copies were erased without peer confirmation");
+
+        var docThree = new ResourceRef("verify-revoke-doc-3", owner, "document");
+        await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(docThree, "Revocation document 3", "document", "1.0.0", "document", Classification.Private, "third protected content", null, null),
+            rt.OwnerContext).ConfigureAwait(false);
+        var thirdGrant = await rt.Permissions.IssueGrantAsync(
+            new GrantInput(member.Principal.PrincipalId, "resource.read", $"{owner}/document/{docThree.ResourceId}", ["read"]),
+            rt.OwnerContext).ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Revocations.NarrowGrantAsync(new NarrowGrantRequest(thirdGrant.GrantId, ["read", "admin"]), rt.OwnerContext),
+            "revocation.scope_widening", "narrowing that adds a scope").ConfigureAwait(false);
+        var thirdRead = await rt.Permissions.EvaluateAsync(
+            new AuthorizationRequest(member.Principal, member.SessionId, "resource.read", "10.1.0", docThree, member.Scope, ["read"], EffectClass.LocalRead),
+            member).ConfigureAwait(false);
+        Expect(thirdRead.Kind == PolicyDecisionKind.Allow, "a refused widening changed the original active grant");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-revoke-stranger", PrincipalKind.User, "Revoke Stranger", "revoke-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Revocations.NarrowGrantAsync(new NarrowGrantRequest(thirdGrant.GrantId, ["read"]), stranger),
+            "info.permission_denied", "unpermitted grant narrowing").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Revocations.ConfirmPeerAsync(narrowed.NarrowingId, "verify-peer-flight", true, stranger),
+            "info.permission_denied", "unpermitted peer cleanup confirmation").ConfigureAwait(false);
+
+        return "grant narrowing revokes the original and issues narrowed scopes so subsequent protected writes are denied while read remains; in-flight/offline cleanup stays separate and pending until peer confirmation; peers that don't erase are not claimed erased; local-only revocation never claims remote copies erased; widening is refused and unpermitted narrow/confirm are denied";
     }
 
     private async Task<string> SearchAsync()

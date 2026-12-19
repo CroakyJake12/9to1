@@ -583,6 +583,44 @@ public interface IConcurrentEditService
     Task<ConcurrentEditResult> UndoMergeAsync(string conflictId, RequestContext ctx, CancellationToken ct = default);
 }
 
+/// <summary>Grant narrowing and revocation cleanup. Narrowing revokes the original grant so
+/// subsequent protected operations are prevented; in-flight and offline peer cleanup remains
+/// separate and pending until the peer confirms; remote copies are never claimed erased on the
+/// basis of a local revocation alone.</summary>
+public sealed record RevocationPeer(string PeerId, string Kind);
+
+public sealed record NarrowGrantRequest(
+    string GrantId,
+    IReadOnlyList<string> RemainingScopes,
+    IReadOnlyList<RevocationPeer>? Peers = null);
+
+public sealed record RevocationCleanupItem(
+    string PeerId,
+    string Kind,
+    string State,
+    bool ConfirmedErased,
+    DateTimeOffset? ConfirmedAt = null);
+
+public sealed record GrantNarrowingRecord(
+    string NarrowingId,
+    string OriginalGrantId,
+    string NarrowedGrantId,
+    string PrincipalId,
+    IReadOnlyList<string> PreviousScopes,
+    IReadOnlyList<string> RemainingScopes,
+    string LocalState,
+    IReadOnlyList<RevocationCleanupItem> Cleanup,
+    string RemoteCopiesStatus,
+    bool RemoteCopiesErased,
+    DateTimeOffset At);
+
+public interface IRevocationScopeService
+{
+    Task<GrantNarrowingRecord> NarrowGrantAsync(NarrowGrantRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<GrantNarrowingRecord> ConfirmPeerAsync(string narrowingId, string peerId, bool confirmedErased, RequestContext ctx, CancellationToken ct = default);
+    Task<GrantNarrowingRecord> InspectAsync(string narrowingId, RequestContext ctx, CancellationToken ct = default);
+}
+
 public sealed record SearchFilter(string? Type = null, string? Owner = null, DateTimeOffset? ModifiedSince = null);
 
 public sealed record SearchQuery(
