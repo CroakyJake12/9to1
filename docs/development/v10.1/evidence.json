@@ -42,6 +42,23 @@
       "V10-REQ-00308",
       "V10-REQ-00310"
     ],
+    "info.replay-review-agent-continuation": [
+      "V10-REQ-00304",
+      "V10-REQ-00306",
+      "V10-REQ-00307",
+      "V10-REQ-00309"
+    ],
+    "info.ai-search-evidence": [
+      "V10-REQ-00280",
+      "V10-REQ-00281",
+      "V10-REQ-00286",
+      "V10-REQ-00287",
+      "V10-REQ-00288",
+      "V10-REQ-00289",
+      "V10-REQ-00290",
+      "V10-REQ-02830",
+      "V10-REQ-02898"
+    ],
     "platform.windows-workspaces-jobs": [
       "V10-ADD-005",
       "V10-ADD-009"

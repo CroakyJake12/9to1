@@ -1054,6 +1054,312 @@ public sealed class ReplayService : IReplayService, IReplayResourceObserver
         }
     }
 
+    public async Task<ReplayCapture> FailCaptureAsync(string captureId, string reason, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(captureId, nameof(captureId));
+        V10Guard.Required(reason, nameof(reason));
+        await RequireControlAsync(captureId, ctx, ct).ConfigureAwait(false);
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var failed = await _state.MutateAsync(state =>
+            {
+                var capture = RequireCapture(state, captureId, ctx);
+                if (capture.State is "Ready" or "Incomplete" or "Error")
+                {
+                    throw V10Guard.Conflict("replay.capture_already_finalised", "F-INFO", "The capture already has a final or error state.", ctx.TraceId);
+                }
+
+                var now = DateTimeOffset.UtcNow;
+                capture.State = "Error";
+                capture.FinalisedAt = now;
+                AppendStateEvent(capture, "Capture error: " + reason.Trim(), ctx.Principal, now);
+                return capture;
+            }, ct).ConfigureAwait(false);
+            await AuditAsync("replay.capture_error", ctx, new ResourceRef(captureId, "replay", "capture"), "error", ct).ConfigureAwait(false);
+            return ToContract(failed);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<ReplayIncludedMaterial> ReviewIncludedMaterialAsync(string captureId, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(captureId, nameof(captureId));
+        var capture = await ReadCaptureAsync(captureId, ct).ConfigureAwait(false);
+        await RequireViewAsync(capture, ctx, ct).ConfigureAwait(false);
+        return await BuildIncludedMaterialAsync(capture, ctx, ct).ConfigureAwait(false);
+    }
+
+    public async Task<ReplayIncludedMaterial> SetEventIncludedAsync(string captureId, string eventId, bool included, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(captureId, nameof(captureId));
+        V10Guard.Required(eventId, nameof(eventId));
+        await RequireControlAsync(captureId, ctx, ct).ConfigureAwait(false);
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await _state.MutateAsync(state =>
+            {
+                var capture = RequireCapture(state, captureId, ctx);
+                var index = capture.Events.FindIndex(item => string.Equals(item.EventId, eventId, StringComparison.Ordinal));
+                if (index < 0)
+                {
+                    throw V10Guard.NotFound("replay.event_not_found", "F-INFO", "The recorded Replay event is not present in this capture.");
+                }
+
+                capture.Events[index] = capture.Events[index] with { IncludedInShare = included };
+                return true;
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+
+        var capture = await ReadCaptureAsync(captureId, ct).ConfigureAwait(false);
+        await AuditAsync(included ? "replay.event_included" : "replay.event_excluded", ctx, new ResourceRef(captureId, "replay", "capture"), "allowed", ct).ConfigureAwait(false);
+        return await BuildIncludedMaterialAsync(capture, ctx, ct).ConfigureAwait(false);
+    }
+
+    public async Task<ReplaySharePreview> PreviewShareAsync(string captureId, string deliveryMode, long? toSequence, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(captureId, nameof(captureId));
+        V10Guard.Required(deliveryMode, nameof(deliveryMode));
+        var normalizedMode = deliveryMode.Trim().ToLowerInvariant().Replace('_', '-');
+        if (normalizedMode is not ("snapshot" or "live-reference"))
+        {
+            throw V10Guard.Validation("replay.share_mode_invalid", "F-INFO", "Replay sharing must state whether recipients receive a snapshot or a live reference.");
+        }
+
+        var capture = await ReadCaptureAsync(captureId, ct).ConfigureAwait(false);
+        await RequireViewAsync(capture, ctx, ct).ConfigureAwait(false);
+        var view = await BuildViewAsync(capture, toSequence, ctx, ct).ConfigureAwait(false);
+        var included = view.Events.Where(item => item.IncludedInShare).ToArray();
+        var excluded = view.Events.Where(item => !item.IncludedInShare).ToArray();
+        var redacted = view.Events.Where(item => item.Redacted).Select(item => item.EventId).ToArray();
+        var permissions = normalizedMode == "snapshot"
+            ? new[] { "captured-material.read" }
+            : new[] { "captured-material.read", "resource.read" };
+        var limitations = new List<string>();
+        if (normalizedMode == "snapshot")
+        {
+            limitations.Add("Recipients receive retained captured content; live original sources are not opened by this share scope.");
+        }
+        else
+        {
+            limitations.Add("Recipients receive a live reference; current source permissions are rechecked separately from captured-material access.");
+        }
+
+        if (excluded.Length > 0)
+        {
+            limitations.Add("Excluded events are outside the shared Replay scope; the original source change remains intact.");
+        }
+
+        if (redacted.Length > 0)
+        {
+            limitations.Add("Redacted content and dependent previews, thumbnails, transcripts and searchable material are excluded from the shared scope.");
+        }
+
+        limitations.Add("Hiding or excluding a timeline event is not permanent removal from the original source.");
+        var preview = new ReplaySharePreview(
+            $"replay-share-{Guid.NewGuid():N}",
+            captureId,
+            view.Events.Select(item => item.Sequence).DefaultIfEmpty(0).Max(),
+            normalizedMode,
+            included,
+            excluded,
+            redacted,
+            permissions,
+            limitations,
+            DateTimeOffset.UtcNow);
+        await AuditAsync("replay.share_previewed", ctx, new ResourceRef(captureId, "replay", "capture"), normalizedMode, ct).ConfigureAwait(false);
+        return preview;
+    }
+
+    public async Task<ReplayAgentContext> BuildAgentContextAsync(string captureId, long toSequence, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(captureId, nameof(captureId));
+        var capture = await ReadCaptureAsync(captureId, ct).ConfigureAwait(false);
+        await RequireViewAsync(capture, ctx, ct).ConfigureAwait(false);
+        var view = await BuildViewAsync(capture, toSequence, ctx, ct).ConfigureAwait(false);
+        var citations = view.Events.Where(item => item.IncludedInShare && item.Sequence <= toSequence &&
+            item.Kind is ReplayEventKind.Annotation or ReplayEventKind.ExternalEffect or ReplayEventKind.ResourceCommitted or ReplayEventKind.ResourceRestored or ReplayEventKind.ResourceCreated).ToArray();
+        var gaps = view.Events.Where(item => item.Kind == ReplayEventKind.Gap).Select(item => $"{item.Sequence}: {item.Summary}").ToList();
+        gaps.AddRange(view.Reconstructed.Where(item => !item.Complete && item.Gap is not null).Select(item => $"{item.Resource.IdentityKey}: {item.Gap}"));
+        var limitations = new List<string>
+        {
+            "The contextual Agent must cite this captured revision and associated included tracks; current original content is never substituted.",
+            "No hidden current-file link bypasses captured or current source permissions.",
+            "Agent answers are read-only with respect to the Replay recording."
+        };
+        if (view.State is "Incomplete" or "Error")
+        {
+            limitations.Add("Replay material is incomplete; named gaps are not inferred or filled from the current original.");
+        }
+
+        var context = new ReplayAgentContext(
+            capture.CaptureId,
+            Math.Min(toSequence, capture.NextSequence),
+            view.State,
+            view.Reconstructed,
+            citations,
+            gaps.Distinct(StringComparer.Ordinal).ToArray(),
+            limitations,
+            UsesCurrentOriginal: false,
+            DateTimeOffset.UtcNow);
+        await AuditAsync("replay.agent_context_built", ctx, new ResourceRef(captureId, "replay", "capture"), "read-only", ct).ConfigureAwait(false);
+        return context;
+    }
+
+    public async Task<ReplayContinuationPreview> PreviewContinuationAsync(string captureId, long toSequence, string destination, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(captureId, nameof(captureId));
+        V10Guard.Required(destination, nameof(destination));
+        await RequireControlAsync(captureId, ctx, ct).ConfigureAwait(false);
+        var capture = await ReadCaptureAsync(captureId, ct).ConfigureAwait(false);
+        var view = await BuildViewAsync(capture, toSequence, ctx, ct).ConfigureAwait(false);
+        var usable = view.Reconstructed.Where(item => item.Complete && item.Content is not null).ToArray();
+        if (usable.Length == 0)
+        {
+            throw V10Guard.Conflict("replay.continuation_incomplete", "F-INFO", "No complete captured state is available at this checkpoint for an independent continuation.", ctx.TraceId);
+        }
+
+        var dependencies = usable.Select(item => item.Resource.WithoutRevision()).DistinctBy(item => item.IdentityKey).ToArray();
+        var now = DateTimeOffset.UtcNow;
+        var preview = new ReplayContinuationPreviewState
+        {
+            PreviewId = $"replay-continuation-{Guid.NewGuid():N}",
+            CaptureId = captureId,
+            Sequence = Math.Min(toSequence, capture.NextSequence),
+            Destination = destination.Trim(),
+            StartedByPrincipalId = ctx.Principal.PrincipalId,
+            Dependencies = dependencies.ToList(),
+            CapturedState = usable.ToList(),
+            ExpiresAt = now.AddMinutes(10)
+        };
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await _state.MutateAsync(state =>
+            {
+                state.Continuations[preview.PreviewId] = preview;
+                return true;
+            }, ct).ConfigureAwait(false);
+            await AuditAsync("replay.continuation_previewed", ctx, new ResourceRef(captureId, "replay", "capture"), "allowed", ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+
+        return new ReplayContinuationPreview(preview.PreviewId, preview.CaptureId, preview.Sequence, preview.Destination, dependencies, usable, preview.ExpiresAt);
+    }
+
+    public async Task<ReplayContinuationReceipt> ConfirmContinuationAsync(string previewId, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(previewId, nameof(previewId));
+        var preview = await _state.ReadAsync(state => state.Continuations.TryGetValue(previewId, out var found) ? found : null, ct).ConfigureAwait(false);
+        if (preview is null || preview.StartedByPrincipalId != ctx.Principal.PrincipalId)
+        {
+            throw V10Guard.NotFound("replay.continuation_not_found", "F-INFO", "The requested continuation preview is not available.");
+        }
+
+        if (preview.ExpiresAt <= DateTimeOffset.UtcNow)
+        {
+            throw V10Guard.Conflict("replay.continuation_expired", "F-INFO", "The continuation preview expired; preview the destination again.", ctx.TraceId);
+        }
+
+        var state = preview.CapturedState.FirstOrDefault(item => item.Complete && item.Content is not null)
+            ?? throw V10Guard.Conflict("replay.continuation_incomplete", "F-INFO", "The continuation has no complete captured state to copy.", ctx.TraceId);
+        var createdRef = new ResourceRef($"replay-copy-{Guid.NewGuid():N}", ctx.Principal.PrincipalId, "document");
+        var metadata = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["replay.sourceCaptureId"] = preview.CaptureId,
+            ["replay.sourceRevision"] = state.Revision ?? "",
+            ["replay.destination"] = preview.Destination
+        };
+        var created = await _resources.RegisterAsync(
+            new RegisterResourceRequest(createdRef, "Replay continuation — " + state.Resource.Type, "document", "1.0.0", "document", Classification.Private, state.Content, null, metadata),
+            ctx,
+            ct).ConfigureAwait(false);
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await _state.MutateAsync(stored =>
+            {
+                stored.Continuations.Remove(previewId);
+                return true;
+            }, ct).ConfigureAwait(false);
+            await AuditAsync("replay.continuation_confirmed", ctx, created.Ref, "independent-copy", ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+
+        return new ReplayContinuationReceipt(
+            $"replay-continuation-receipt-{Guid.NewGuid():N}",
+            previewId,
+            created.Ref,
+            preview.Dependencies.ToArray(),
+            OriginalsUnchanged: true,
+            DateTimeOffset.UtcNow);
+    }
+
+    private async Task<ReplayIncludedMaterial> BuildIncludedMaterialAsync(ReplayCaptureState capture, RequestContext ctx, CancellationToken ct)
+    {
+        var view = await BuildViewAsync(capture, null, ctx, ct).ConfigureAwait(false);
+        var excluded = view.Events.Where(item => !item.IncludedInShare).ToArray();
+        var limitations = new List<string>();
+        if (excluded.Length > 0)
+        {
+            limitations.Add("Excluded events change only the shared Replay scope; the original source and its change remain intact.");
+        }
+
+        if (view.Events.Any(item => item.Redacted))
+        {
+            limitations.Add("Redacted events keep their payload unavailable in the shared material.");
+        }
+
+        if (view.State is "Incomplete" or "Error")
+        {
+            limitations.Add("Replay material is incomplete; named source gaps remain explicit.");
+        }
+
+        return new ReplayIncludedMaterial(
+            capture.CaptureId,
+            view.State,
+            view.SourceTracks,
+            view.Events,
+            excluded,
+            view.Media,
+            view.Checkpoints,
+            excluded.Select(item => $"{item.Sequence}: {item.Summary}").ToArray(),
+            limitations,
+            DateTimeOffset.UtcNow);
+    }
+
+    private async Task<ReplayCaptureState> ReadCaptureAsync(string captureId, CancellationToken ct)
+    {
+        var capture = await _state.ReadAsync(state => state.Captures.TryGetValue(captureId, out var found) ? found : null, ct).ConfigureAwait(false);
+        if (capture is null || capture.Deleted)
+        {
+            throw V10Guard.NotFound("replay.capture_not_found", "F-INFO", "The requested Replay record is not available.");
+        }
+
+        return capture;
+    }
+
     public async Task ObserveCommitAsync(ResourceCommitObservation observation, RequestContext ctx, CancellationToken ct = default)
     {
         V10Guard.NotNull(observation, nameof(observation));
@@ -1405,6 +1711,19 @@ public sealed class ReplayService : IReplayService, IReplayResourceObserver
     {
         public Dictionary<string, ReplayPreviewState> Previews { get; set; } = new(StringComparer.Ordinal);
         public Dictionary<string, ReplayCaptureState> Captures { get; set; } = new(StringComparer.Ordinal);
+        public Dictionary<string, ReplayContinuationPreviewState> Continuations { get; set; } = new(StringComparer.Ordinal);
+    }
+
+    private sealed class ReplayContinuationPreviewState
+    {
+        public string PreviewId { get; set; } = "";
+        public string CaptureId { get; set; } = "";
+        public long Sequence { get; set; }
+        public string Destination { get; set; } = "";
+        public string StartedByPrincipalId { get; set; } = "";
+        public List<ResourceRef> Dependencies { get; set; } = [];
+        public List<ReplayReconstructedSource> CapturedState { get; set; } = [];
+        public DateTimeOffset ExpiresAt { get; set; }
     }
 
     private sealed class ReplayPreviewState

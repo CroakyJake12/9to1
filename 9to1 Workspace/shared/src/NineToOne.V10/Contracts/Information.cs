@@ -170,6 +170,65 @@ public interface ISearchService
     Task<AnchorResolution> ResolveAnchorAsync(string resultId, string anchorId, RequestContext ctx, CancellationToken ct = default);
 }
 
+public sealed record SearchSessionRequest(
+    string Query,
+    string Mode,
+    IReadOnlyList<string> ScopeKeys,
+    int Limit = 20,
+    string? ModelRouteId = null);
+
+public sealed record GroundedSearchSource(
+    string ResultId,
+    ResourceRef Resource,
+    string IndexRevision,
+    string Title,
+    string Snippet,
+    string? MatchedAnchor,
+    double Score,
+    string MatchKind,
+    string SourceRevisionStatus,
+    string OwnerApp);
+
+public sealed record GroundedSearchAnswer(
+    string Text,
+    IReadOnlyList<GroundedSearchSource> Citations,
+    IReadOnlyList<string> Uncertainties,
+    IReadOnlyList<string> Limitations,
+    bool NoSourceFound);
+
+public sealed record GroundedSearchTask(
+    string TaskId,
+    string Query,
+    string Mode,
+    string State,
+    bool ReadOnly,
+    string? ModelRouteId,
+    IReadOnlyList<string> ScopeKeys,
+    IReadOnlyList<GroundedSearchSource> Sources,
+    GroundedSearchAnswer? Answer,
+    IReadOnlyList<string> FollowUpActions,
+    DateTimeOffset StartedAt,
+    DateTimeOffset? CompletedAt,
+    string? Message = null);
+
+public sealed record SearchModeDraft(
+    string Query,
+    string Mode,
+    bool Submitted,
+    DateTimeOffset At);
+
+public interface IGroundedSearchService
+{
+    Task<GroundedSearchTask> SearchAsync(SearchSessionRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<GroundedSearchTask> BeginAskAsync(SearchSessionRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<GroundedSearchTask> CompleteAskAsync(string taskId, RequestContext ctx, CancellationToken ct = default);
+    Task<GroundedSearchTask> AskAsync(SearchSessionRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<GroundedSearchTask> GetAsync(string taskId, RequestContext ctx, CancellationToken ct = default);
+    Task<GroundedSearchTask> CancelAsync(string taskId, RequestContext ctx, CancellationToken ct = default);
+    Task<GroundedSearchSource> OpenSourceAsync(string taskId, string resultId, RequestContext ctx, CancellationToken ct = default);
+    Task<SearchModeDraft> SwitchModeAsync(string taskId, string mode, RequestContext ctx, CancellationToken ct = default);
+}
+
 public sealed record SyncChange(ResourceRef Resource, string? ExpectedRevision, ChangeSet Change);
 
 public sealed record SyncReceipt(string ReceiptId, string ParticipantId, int Pushed, DateTimeOffset At, IReadOnlyList<string> Conflicts);
@@ -622,7 +681,66 @@ public interface IReplayService
     Task<ReplayView> ReconstructAsync(string captureId, long toSequence, RequestContext ctx, CancellationToken ct = default);
     Task<IReadOnlyList<ReplayCapture>> ListCapturesAsync(RequestContext ctx, CancellationToken ct = default);
     Task<ReplayDeletionReceipt> DeleteCaptureAsync(string captureId, RequestContext ctx, CancellationToken ct = default);
+    Task<ReplayCapture> FailCaptureAsync(string captureId, string reason, RequestContext ctx, CancellationToken ct = default);
+    Task<ReplayIncludedMaterial> ReviewIncludedMaterialAsync(string captureId, RequestContext ctx, CancellationToken ct = default);
+    Task<ReplayIncludedMaterial> SetEventIncludedAsync(string captureId, string eventId, bool included, RequestContext ctx, CancellationToken ct = default);
+    Task<ReplaySharePreview> PreviewShareAsync(string captureId, string deliveryMode, long? toSequence, RequestContext ctx, CancellationToken ct = default);
+    Task<ReplayAgentContext> BuildAgentContextAsync(string captureId, long toSequence, RequestContext ctx, CancellationToken ct = default);
+    Task<ReplayContinuationPreview> PreviewContinuationAsync(string captureId, long toSequence, string destination, RequestContext ctx, CancellationToken ct = default);
+    Task<ReplayContinuationReceipt> ConfirmContinuationAsync(string previewId, RequestContext ctx, CancellationToken ct = default);
 }
+
+public sealed record ReplayIncludedMaterial(
+    string CaptureId,
+    string State,
+    IReadOnlyList<ReplaySourceTrack> Sources,
+    IReadOnlyList<ReplayRecordingEvent> Events,
+    IReadOnlyList<ReplayRecordingEvent> ExcludedEvents,
+    IReadOnlyList<ReplayMediaTrack> Media,
+    IReadOnlyList<ReplayCheckpoint> Checkpoints,
+    IReadOnlyList<string> ExcludedIntervals,
+    IReadOnlyList<string> Limitations,
+    DateTimeOffset At);
+
+public sealed record ReplaySharePreview(
+    string PreviewId,
+    string CaptureId,
+    long Sequence,
+    string DeliveryMode,
+    IReadOnlyList<ReplayRecordingEvent> IncludedEvents,
+    IReadOnlyList<ReplayRecordingEvent> ExcludedEvents,
+    IReadOnlyList<string> RedactedEventIds,
+    IReadOnlyList<string> RequiredPermissions,
+    IReadOnlyList<string> Limitations,
+    DateTimeOffset At);
+
+public sealed record ReplayAgentContext(
+    string CaptureId,
+    long Sequence,
+    string State,
+    IReadOnlyList<ReplayReconstructedSource> Sources,
+    IReadOnlyList<ReplayRecordingEvent> Citations,
+    IReadOnlyList<string> Gaps,
+    IReadOnlyList<string> Limitations,
+    bool UsesCurrentOriginal,
+    DateTimeOffset At);
+
+public sealed record ReplayContinuationPreview(
+    string PreviewId,
+    string CaptureId,
+    long Sequence,
+    string Destination,
+    IReadOnlyList<ResourceRef> Dependencies,
+    IReadOnlyList<ReplayReconstructedSource> CapturedState,
+    DateTimeOffset ExpiresAt);
+
+public sealed record ReplayContinuationReceipt(
+    string ReceiptId,
+    string PreviewId,
+    ResourceRef Created,
+    IReadOnlyList<ResourceRef> Originals,
+    bool OriginalsUnchanged,
+    DateTimeOffset At);
 
 /// <summary>Optional observer used by the resource registry to capture canonical revisions for Replay without owning them.</summary>
 public sealed record ResourceCommitObservation(

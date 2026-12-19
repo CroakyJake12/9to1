@@ -43,6 +43,8 @@ public sealed class VerificationRunner
         await Add(checks, "info.transfer-payload-copy-move-cancel", TransferPayloadAsync).ConfigureAwait(false);
         await Add(checks, "info.offline-partial-failure", OfflinePartialAsync).ConfigureAwait(false);
         await Add(checks, "info.references-backlinks-replay", ReferencesBacklinksReplayAsync).ConfigureAwait(false);
+        await Add(checks, "info.replay-review-agent-continuation", ReplayReviewAgentContinuationAsync).ConfigureAwait(false);
+        await Add(checks, "info.ai-search-evidence", AiSearchEvidenceAsync).ConfigureAwait(false);
         await Add(checks, "platform.windows-workspaces-jobs", PlatformWindowsJobsAsync).ConfigureAwait(false);
         await Add(checks, "platform.leases-updates-devices-distributed", PlatformLeasesUpdatesDevicesAsync).ConfigureAwait(false);
         await Add(checks, "platform.subcomputer-admission-suspend-recovery", SubComputerAdmissionAsync).ConfigureAwait(false);
@@ -706,6 +708,222 @@ public sealed class VerificationRunner
             "deleted replay record").ConfigureAwait(false);
 
         return "one source-of-truth owner per type; stable identity across rename/move; stale pinned revision surfaced; backlink count/filter permission-first; placement removal preserved original; missing target explicit and recoverable; capture preview exact sources/media; opt-in media; automatic commit/restore capture; pause stopped subscriptions; source attach/detach boundaries; external effect recorded not repeated; secret redaction; read-only checkpoint reconstruction; interrupted incomplete gap; permission-change capture limit; replay deletion preserved source artifacts";
+    }
+
+    private async Task<string> ReplayReviewAgentContinuationAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.Owner.PrincipalId;
+        async Task<ResourceRef> Register(string id, string title, string content)
+        {
+            var r = new ResourceRef(id, owner, "document");
+            var registered = await rt.Resources.RegisterAsync(
+                new RegisterResourceRequest(r, title, "document", "1.0.0", "document", Classification.Private, content, null, null),
+                rt.OwnerContext).ConfigureAwait(false);
+            return registered.Ref;
+        }
+
+        var e = await Register("verify-replay-e", "Replay E", "E v1 content").ConfigureAwait(false);
+        var preview = await rt.Replay.PreviewCaptureAsync([e], "review-replay", null, rt.OwnerContext).ConfigureAwait(false);
+        var capture = await rt.Replay.BeginCaptureAsync(
+            new BeginReplayCaptureRequest(preview.PreviewId, preview.SelectedSources, preview.Destination, null),
+            rt.OwnerContext).ConfigureAwait(false);
+        await rt.Resources.CommitAsync(e, "1", new ChangeSet("E v2", "E v2 content"), rt.OwnerContext).ConfigureAwait(false);
+        var annotation = await rt.Replay.RecordEventAsync(
+            capture.CaptureId,
+            new ReplayEventInput(ReplayEventKind.Annotation, e, "Included annotation"),
+            rt.OwnerContext).ConfigureAwait(false);
+
+        var review = await rt.Replay.ReviewIncludedMaterialAsync(capture.CaptureId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(review.Events.Any(item => item.EventId == annotation.EventId) && review.Checkpoints.Count >= 2, "included-material review did not list retained events and checkpoints");
+        Expect(!review.ExcludedEvents.Any() && review.Media.Count == 3, "included-material review did not start with complete media scope");
+        var excluded = await rt.Replay.SetEventIncludedAsync(capture.CaptureId, annotation.EventId, false, rt.OwnerContext).ConfigureAwait(false);
+        Expect(excluded.ExcludedEvents.Any(item => item.EventId == annotation.EventId), "excluding a recorded event did not change the shared Replay scope");
+        var eStillThere = await rt.Resources.ResolveAsync(e.WithoutRevision(), rt.OwnerContext).ConfigureAwait(false);
+        Expect(eStillThere.Resource?.Content == "E v2 content", "excluding a Replay event changed the original source");
+
+        var snapshot = await rt.Replay.PreviewShareAsync(capture.CaptureId, "snapshot", null, rt.OwnerContext).ConfigureAwait(false);
+        Expect(snapshot.DeliveryMode == "snapshot" && snapshot.RequiredPermissions.SequenceEqual(["captured-material.read"], StringComparer.Ordinal), "snapshot share did not state retained delivery and its permission");
+        Expect(snapshot.ExcludedEvents.Any(item => item.EventId == annotation.EventId) && snapshot.IncludedEvents.Any(item => item.EventId != annotation.EventId), "share preview did not separate included and excluded events");
+        Expect(snapshot.Limitations.Any(item => item.Contains("not permanent removal", StringComparison.OrdinalIgnoreCase)), "share preview did not disclose that exclusion is not permanent removal");
+        var liveReference = await rt.Replay.PreviewShareAsync(capture.CaptureId, "live-reference", null, rt.OwnerContext).ConfigureAwait(false);
+        Expect(liveReference.RequiredPermissions.Contains("resource.read", StringComparer.Ordinal), "live-reference share did not require current source permission");
+        await ExpectV10Async(
+            () => rt.Replay.PreviewShareAsync(capture.CaptureId, "live", null, rt.OwnerContext),
+            "replay.share_mode_invalid",
+            "invalid Replay share mode").ConfigureAwait(false);
+
+        var view = await rt.Replay.InspectAsync(capture.CaptureId, null, rt.OwnerContext).ConfigureAwait(false);
+        var finalSequence = view.Events.Max(item => item.Sequence);
+        var agent = await rt.Replay.BuildAgentContextAsync(capture.CaptureId, finalSequence, rt.OwnerContext).ConfigureAwait(false);
+        Expect(!agent.UsesCurrentOriginal && agent.Sources.Any(item => item.Complete && item.Content == "E v2 content"), "contextual Agent context did not use the retained captured revision");
+        Expect(agent.Citations.All(item => item.EventId != annotation.EventId) && agent.Citations.Any(item => item.Kind == ReplayEventKind.ResourceCommitted), "contextual Agent citations did not follow included material");
+        Expect(agent.Limitations.Any(item => item.Contains("captured revision", StringComparison.OrdinalIgnoreCase)), "contextual Agent context did not state the captured-revision evidence boundary");
+
+        var continuation = await rt.Replay.PreviewContinuationAsync(capture.CaptureId, finalSequence, "replay-destination", rt.OwnerContext).ConfigureAwait(false);
+        Expect(continuation.Dependencies.Any(item => item.IdentityKey == e.IdentityKey) &&
+               continuation.CapturedState.Any(item => item.Resource.IdentityKey == e.IdentityKey && item.Content == "E v2 content"),
+            "continuation preview did not name destination dependencies and captured state");
+        var continued = await rt.Replay.ConfirmContinuationAsync(continuation.PreviewId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(continued.OriginalsUnchanged && continued.Created.IdentityKey != e.IdentityKey && continued.Created.Revision == "1", "continuation did not create an independent owning-app copy");
+        var originalAfter = await rt.Resources.ResolveAsync(e.WithoutRevision(), rt.OwnerContext).ConfigureAwait(false);
+        var copyAfter = await rt.Resources.ResolveAsync(continued.Created, rt.OwnerContext).ConfigureAwait(false);
+        Expect(originalAfter.Resource?.Content == "E v2 content" && copyAfter.Resource?.Content == "E v2 content" && copyAfter.Resource.Ref.IdentityKey != e.IdentityKey,
+            "continuation overwrote the original or failed to copy the captured state");
+        await ExpectV10Async(
+            () => rt.Replay.ConfirmContinuationAsync(continuation.PreviewId, rt.OwnerContext),
+            "replay.continuation_not_found",
+            "reused continuation preview").ConfigureAwait(false);
+
+        var g = await Register("verify-replay-g", "Replay G", "G v1 content").ConfigureAwait(false);
+        var gPreview = await rt.Replay.PreviewCaptureAsync([g], "error-replay", null, rt.OwnerContext).ConfigureAwait(false);
+        var gCapture = await rt.Replay.BeginCaptureAsync(
+            new BeginReplayCaptureRequest(gPreview.PreviewId, gPreview.SelectedSources, gPreview.Destination, null),
+            rt.OwnerContext).ConfigureAwait(false);
+        await rt.Resources.CommitAsync(g, "1", new ChangeSet("G v2", "G v2 content"), rt.OwnerContext).ConfigureAwait(false);
+        var errored = await rt.Replay.FailCaptureAsync(gCapture.CaptureId, "source capture adapter stopped", rt.OwnerContext).ConfigureAwait(false);
+        Expect(errored.State == "Error" && errored.FinalisedAt is not null, "capture error state was not distinct from ready or incomplete");
+        var errorView = await rt.Replay.InspectAsync(gCapture.CaptureId, null, rt.OwnerContext).ConfigureAwait(false);
+        Expect(errorView.Events.Any(item => item.Kind == ReplayEventKind.ResourceCommitted) && errorView.Checkpoints.Count >= 2, "capture error discarded retained checkpoints or events");
+
+        return "included-material review lists events/media/checkpoints; exclusion changes shared scope only; snapshot/live-reference share states permissions and redaction; contextual Agent uses captured revision and cites included events without current-source substitution; continuation previews dependencies then creates an independent copy without overwriting original; capture Error state retains events";
+    }
+
+    private async Task<string> AiSearchEvidenceAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.Owner.PrincipalId;
+        async Task<ResourceRef> Index(string id, string title, string content)
+        {
+            var r = new ResourceRef(id, owner, "document");
+            var registered = await rt.Resources.RegisterAsync(
+                new RegisterResourceRequest(r, title, "document", "1.0.0", "document", Classification.Private, content, null, null),
+                rt.OwnerContext).ConfigureAwait(false);
+            var revision = registered.Ref.Revision!;
+            await rt.Search.UpsertAsync(
+                new SearchDocument(registered.Ref, revision, Classification.Private, owner, title, content,
+                    new Dictionary<string, string>(StringComparer.Ordinal),
+                    [new SearchAnchor("anchor", "Exact anchor", 0, Math.Max(1, Math.Min(12, title.Length)))]),
+                rt.OwnerContext).ConfigureAwait(false);
+            return registered.Ref;
+        }
+
+        var doc1 = await Index("verify-ai-doc-1", "Atlas launch checklist", "The launch checklist requires signed review before publishing. alpha evidence").ConfigureAwait(false);
+        var doc2 = await Index("verify-ai-doc-2", "Private launch plan", "The launch checklist is private; do not leak private beta plan.").ConfigureAwait(false);
+        var doc4 = await Index("verify-ai-doc-4", "Freshness control sheet", "freshness checklist current revision with fresh gamma evidence.").ConfigureAwait(false);
+        var doc3 = await Index("verify-ai-doc-3", "Freshness stale sheet", "freshness checklist original indexed revision").ConfigureAwait(false);
+        await rt.Resources.CommitAsync(doc3, "1", new ChangeSet("Revised freshness source", "freshness checklist revised source content"), rt.OwnerContext).ConfigureAwait(false);
+        var beforeResources = (await rt.Resources.ListAsync(rt.OwnerScope, rt.OwnerContext).ConfigureAwait(false)).Count;
+
+        var search = await rt.GroundedSearch.SearchAsync(
+            new SearchSessionRequest("launch checklist", "search", ["document"], 20),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(search.State == "Completed" && search.ReadOnly && search.Answer is null && search.FollowUpActions.Count == 0, "Search mode did not return read-only direct results without an AI answer");
+        Expect(search.Sources.Count >= 2 && search.Sources.All(item => item.Resource.Type == "document"), "search scope did not return the selected document scope");
+        var folderScope = await rt.GroundedSearch.SearchAsync(
+            new SearchSessionRequest("launch checklist", "search", ["folder"], 20),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(folderScope.Sources.Count == 0, "folder scope leaked document results");
+        await ExpectV10Async(
+            () => rt.GroundedSearch.SearchAsync(new SearchSessionRequest("launch checklist", "ask", ["document"]), rt.OwnerContext),
+            "search.mode_mismatch",
+            "Search operation with Ask mode").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.GroundedSearch.SearchAsync(new SearchSessionRequest("launch checklist", "search", []), rt.OwnerContext),
+            "search.scope_required",
+            "search without scope").ConfigureAwait(false);
+
+        var reader = await rt.RegisterAndAuthenticateAsync("user:verify-ai-reader", PrincipalKind.User, "AI Search Reader", "ai-search-reader-pass-1234").ConfigureAwait(false);
+        await rt.Permissions.IssueGrantAsync(
+            new GrantInput(reader.Principal.PrincipalId, "resource.read", $"{doc1.Owner}/{doc1.Type}/{doc1.ResourceId}", ["read", "search"]),
+            rt.OwnerContext).ConfigureAwait(false);
+        var readerSearch = await rt.GroundedSearch.SearchAsync(
+            new SearchSessionRequest("launch checklist", "search", ["document"], 20),
+            reader).ConfigureAwait(false);
+        var rawSearch = await rt.Search.QueryAsync(new SearchQuery("launch checklist", null, reader.Scope, 20), reader).ConfigureAwait(false);
+        Expect(readerSearch.Sources.Count == 1 && readerSearch.Sources[0].Resource.IdentityKey == doc1.IdentityKey,
+            $"search did not filter results before titles and snippets: count={readerSearch.Sources.Count} doc1={doc1.IdentityKey} actual={V10Json.Serialize(readerSearch.Sources.Select(item => item.Resource.IdentityKey).ToArray())} raw={V10Json.Serialize(rawSearch.Results.Select(item => item.Resource.IdentityKey).ToArray())}");
+        var readerAsk = await rt.GroundedSearch.AskAsync(
+            new SearchSessionRequest("launch checklist", "ask", ["document"], 20, "local-route"),
+            reader).ConfigureAwait(false);
+        Expect(readerAsk.State == "Completed" && readerAsk.Answer is { NoSourceFound: false } && readerAsk.Answer.Citations.Count == 1, "Ask did not answer only from the authorised source");
+        var readerAnswer = readerAsk.Answer!;
+        var readerAnswerJson = V10Json.Serialize(readerAnswer);
+        Expect(!readerAnswerJson.Contains("Private launch plan", StringComparison.Ordinal) && !readerAnswerJson.Contains("private beta plan", StringComparison.Ordinal), "AI answer leaked a denied source title or snippet");
+        Expect(readerAsk.ReadOnly && readerAnswer.Text.Contains("[1]", StringComparison.Ordinal) && readerAnswer.Citations[0].ResultId.Contains("@", StringComparison.Ordinal), "answer did not cite the exact authorised source/result");
+
+        var draft = await rt.GroundedSearch.SwitchModeAsync(search.TaskId, "ask", rt.OwnerContext).ConfigureAwait(false);
+        Expect(draft.Query == "launch checklist" && draft.Mode == "ask" && !draft.Submitted, "switching search mode did not preserve the query without auto-submitting");
+
+        var running = await rt.GroundedSearch.BeginAskAsync(
+            new SearchSessionRequest("launch checklist", "ask", ["document"], 20, "local-route"),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(running.State == "Running" && running.Answer is null && running.Sources.Count >= 2, "Ask did not expose a running task with completed retrieval results");
+        var observedRunning = await rt.GroundedSearch.GetAsync(running.TaskId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(observedRunning.State == "Running", "running Ask progress was not persisted");
+        var cancelled = await rt.GroundedSearch.CancelAsync(running.TaskId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(cancelled.State == "Cancelled" && cancelled.Query == "launch checklist" && cancelled.Sources.Count == running.Sources.Count && cancelled.Answer is null,
+            "stopping Ask did not preserve completed results and query");
+        var afterCancel = await rt.GroundedSearch.CompleteAskAsync(running.TaskId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(afterCancel.State == "Cancelled" && afterCancel.Answer is null, "cancelled Ask continued answer generation");
+
+        var answered = await rt.GroundedSearch.AskAsync(
+            new SearchSessionRequest("launch checklist", "ask", ["document"], 20, "local-route"),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(answered.State == "Completed" && answered.ReadOnly && answered.Answer is { NoSourceFound: false } && answered.Answer.Citations.Count > 0,
+            "Ask did not complete with source-backed evidence");
+        var answeredAnswer = answered.Answer!;
+        Expect(answeredAnswer.Text.StartsWith("Authorised evidence:", StringComparison.Ordinal), "answer was not presented as direct authorised evidence");
+        Expect(answered.FollowUpActions.Contains("Add to document", StringComparer.Ordinal) &&
+               answered.FollowUpActions.Contains("Open as agent task", StringComparer.Ordinal) &&
+               !answered.FollowUpActions.Contains("Executed", StringComparer.Ordinal),
+            "follow-up actions were not separate labelled actions");
+        var afterResources = (await rt.Resources.ListAsync(rt.OwnerScope, rt.OwnerContext).ConfigureAwait(false)).Count;
+        Expect(afterResources == beforeResources, "search or Ask modified canonical resources as a side effect");
+
+        var noSource = await rt.GroundedSearch.AskAsync(
+            new SearchSessionRequest("zz-no-such-query-term", "ask", ["document"], 20),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(noSource.State == "Completed" && noSource.Answer is { NoSourceFound: true } && noSource.Answer.Citations.Count == 0,
+            "no-source result was not represented as a valid no-source answer");
+        var noSourceAnswer = noSource.Answer!;
+        Expect(noSourceAnswer.Text.Contains("No authorised source", StringComparison.OrdinalIgnoreCase), "no-source answer fabricated evidence");
+
+        var fresh = await rt.GroundedSearch.AskAsync(
+            new SearchSessionRequest("freshness", "ask", ["document"], 20),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(fresh.Answer is { NoSourceFound: false } && fresh.Answer.Limitations.Any(item => item.Contains("Updated since search", StringComparison.OrdinalIgnoreCase)),
+            "changed indexed source did not disclose Updated since search");
+        var freshAnswer = fresh.Answer!;
+        Expect(freshAnswer.Citations.Count == 1 && freshAnswer.Citations[0].Resource.IdentityKey == doc4.IdentityKey &&
+               freshAnswer.Text.Contains("fresh gamma evidence", StringComparison.OrdinalIgnoreCase) &&
+               !freshAnswer.Text.Contains("original indexed revision", StringComparison.OrdinalIgnoreCase),
+            "answer used stale indexed content instead of the current revision or dropped the fresh source");
+        var staleSource = fresh.Sources.Single(item => item.Resource.IdentityKey == doc3.IdentityKey);
+        Expect(staleSource.SourceRevisionStatus == "updated", "changed source was not reported as updated since search");
+        var openedStale = await rt.GroundedSearch.OpenSourceAsync(fresh.TaskId, staleSource.ResultId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(openedStale.SourceRevisionStatus == "updated" && openedStale.Snippet.Contains("revised source content", StringComparison.OrdinalIgnoreCase), "opening a changed source did not resolve the current permitted revision");
+        var currentSource = freshAnswer.Citations[0];
+        var openedCurrent = await rt.GroundedSearch.OpenSourceAsync(fresh.TaskId, currentSource.ResultId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(openedCurrent.SourceRevisionStatus == "current" && openedCurrent.Title == "Freshness control sheet", "opening a current source did not resolve its exact indexed revision");
+
+        var readerGrants = await rt.Permissions.ListGrantsAsync(reader.Principal.PrincipalId, null, rt.OwnerContext).ConfigureAwait(false);
+        var grant = readerGrants.Single(item => item.ResourcePattern == $"{doc1.Owner}/{doc1.Type}/{doc1.ResourceId}" && item.State == GrantState.Effective);
+        var pendingAsk = await rt.GroundedSearch.BeginAskAsync(
+            new SearchSessionRequest("launch checklist", "ask", ["document"], 20),
+            reader).ConfigureAwait(false);
+        Expect(pendingAsk.State == "Running" && pendingAsk.Sources.Count == 1, "Ask did not begin under the temporary reader grant");
+        await rt.Permissions.RevokeGrantAsync(grant.GrantId, "AI search permission recheck", rt.OwnerContext).ConfigureAwait(false);
+        var revokedAnswerTask = await rt.GroundedSearch.CompleteAskAsync(pendingAsk.TaskId, reader).ConfigureAwait(false);
+        Expect(revokedAnswerTask.Answer is { NoSourceFound: true, Citations.Count: 0 }, "revoked source remained in the answer context");
+        var revokedAnswer = revokedAnswerTask.Answer!;
+        Expect(revokedAnswerTask.Sources.Count == 1 && revokedAnswerTask.Sources[0].SourceRevisionStatus == "denied" &&
+               revokedAnswerTask.Sources[0].Title.Length == 0 && revokedAnswerTask.Sources[0].Snippet.Length == 0,
+            "revoked source leaked its title or snippet after permission recheck");
+        Expect(revokedAnswer.Limitations.Any(item => item.Contains("no longer available", StringComparison.OrdinalIgnoreCase)),
+            "revoked source did not appear as an answer limitation");
+
+        return "search scope and mode; read-only direct results; source-backed Ask citations; denied title/snippet filtering; mode switch preserved without submit; running/cancel preserved results; no-source answer valid; Updated since search and opening current revision; revoked source excluded and marked denied";
     }
 
     private async Task<string> PlatformWindowsJobsAsync()

@@ -57,6 +57,7 @@ public sealed class V10Runtime
         Replay = replay;
         References = new ReferenceService(dataDirectory, Resources, Permissions, Provenance, Audit);
         Search = new SearchService(dataDirectory, Permissions);
+        GroundedSearch = new GroundedSearchService(dataDirectory, Search, Resources, Permissions, Audit);
         Sync = new SyncCoordinator(dataDirectory);
         Files = new FileService(Resources, Provenance);
         Transactions = new TransactionCoordinator(dataDirectory, Permissions, Audit);
@@ -122,6 +123,7 @@ public sealed class V10Runtime
     public ISandboxService Sandbox { get; }
     public IOperationRuntime Operations { get; }
     public ISearchService Search { get; }
+    public IGroundedSearchService GroundedSearch { get; }
     public SyncCoordinator Sync { get; }
     public FileService Files { get; }
     public ITransactionCoordinator Transactions { get; }
