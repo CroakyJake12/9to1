@@ -408,3 +408,244 @@ public interface IOfflinePartialService
     Task<PartialOperationResult> RecordPartialAsync(string operationId, IReadOnlyList<PartialStep> steps, RequestContext ctx, CancellationToken ct = default);
     Task<IReadOnlyList<LocalDraft>> InspectDraftsAsync(string sessionId, RequestContext ctx, CancellationToken ct = default);
 }
+
+public sealed record SourceOfTruthPolicy(
+    string ResourceType,
+    string Owner,
+    string ContractId,
+    IReadOnlyList<string> PropagationModes,
+    int SchemaVersion = 1);
+
+public sealed record CreateReferenceRequest(
+    ResourceRef Source,
+    ResourceRef Target,
+    string Relation,
+    string? Anchor = null,
+    string? TargetRevision = null);
+
+public sealed record ReferenceRecord(
+    string ReferenceId,
+    ResourceRef Source,
+    ResourceRef Target,
+    string Relation,
+    string? Anchor,
+    string? PinnedTargetRevision,
+    string? TargetTitleAtCreation,
+    string? TargetLocationAtCreation,
+    string SourceOfTruthOwner,
+    string State,
+    DateTimeOffset CreatedAt,
+    PrincipalRef CreatedBy,
+    string? ProvenanceRecordId = null);
+
+public sealed record ReferenceResolution(
+    ReferenceRecord Reference,
+    ResourceAvailability TargetAvailability,
+    string? CurrentTargetRevision = null,
+    string? CurrentTargetTitle = null,
+    bool TargetMovedOrRenamed = false,
+    string? Message = null);
+
+public sealed record ReferenceRemovalReceipt(
+    string ReceiptId,
+    string ReferenceId,
+    DateTimeOffset At,
+    bool TargetUnchanged,
+    bool CopiedPlacementRemoved);
+
+public interface IReferenceService
+{
+    Task<SourceOfTruthPolicy> RegisterSourceOfTruthAsync(SourceOfTruthPolicy policy, RequestContext ctx, CancellationToken ct = default);
+    Task<SourceOfTruthPolicy?> ResolveSourceOfTruthAsync(string resourceType, RequestContext ctx, CancellationToken ct = default);
+    Task<ReferenceRecord> CreateAsync(CreateReferenceRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<ReferenceRemovalReceipt> RemoveAsync(string referenceId, RequestContext ctx, CancellationToken ct = default);
+    Task<IReadOnlyList<ReferenceResolution>> ListForSourceAsync(ResourceRef source, RequestContext ctx, CancellationToken ct = default);
+    Task<IReadOnlyList<ReferenceResolution>> ListBacklinksAsync(ResourceRef target, RequestContext ctx, CancellationToken ct = default);
+    Task<ReferenceResolution> ResolveAsync(string referenceId, RequestContext ctx, CancellationToken ct = default);
+    Task<int> ReconcileTargetAsync(ResourceRef target, RequestContext ctx, CancellationToken ct = default);
+}
+
+public enum ReplayEventKind
+{
+    CaptureStarted,
+    ResourceCreated,
+    ResourceCommitted,
+    ResourceRestored,
+    ResourceLifecycleChanged,
+    Annotation,
+    ExternalEffect,
+    CaptureStateChanged,
+    SourceAttached,
+    SourceDetached,
+    Gap
+}
+
+public enum ReplayControlAction
+{
+    Pause,
+    Resume,
+    Finalise,
+    Interrupt
+}
+
+public sealed record ReplayCapturePreview(
+    string PreviewId,
+    IReadOnlyList<ResourceRef> SelectedSources,
+    IReadOnlyList<string> AvailableSemanticEvents,
+    string Destination,
+    IReadOnlyList<string> OptionalMedia,
+    bool OtherOpenTabsIncluded,
+    DateTimeOffset CreatedAt);
+
+public sealed record BeginReplayCaptureRequest(
+    string PreviewId,
+    IReadOnlyList<ResourceRef> SelectedSources,
+    string Destination,
+    IReadOnlyList<string>? EnabledMedia = null);
+
+public sealed record ReplayMediaTrack(
+    string Kind,
+    bool Enabled,
+    bool OptInRequired,
+    string Status);
+
+public sealed record ReplaySourceTrack(
+    ResourceRef Source,
+    string? BaseRevision,
+    long EventCount,
+    DateTimeOffset AttachedAt,
+    DateTimeOffset? DetachedAt = null,
+    bool Complete = true,
+    string? Limit = null);
+
+public sealed record ReplayCapture(
+    string CaptureId,
+    string PreviewId,
+    IReadOnlyList<ResourceRef> Sources,
+    string Destination,
+    string State,
+    DateTimeOffset StartedAt,
+    DateTimeOffset? FinalisedAt,
+    IReadOnlyList<ReplayMediaTrack> Media,
+    PrincipalRef StartedBy);
+
+public sealed record ReplayEventInput(
+    ReplayEventKind Kind,
+    ResourceRef Resource,
+    string Summary,
+    string? Revision = null,
+    string? Content = null,
+    bool ExternalEffect = false,
+    Classification Classification = Classification.Private,
+    bool IncludedInShare = true);
+
+public sealed record ReplayRecordingEvent(
+    string EventId,
+    string CaptureId,
+    long Sequence,
+    ReplayEventKind Kind,
+    ResourceRef Resource,
+    string? Revision,
+    string? ParentRevision,
+    string? ContentHash,
+    string? Content,
+    string? Summary,
+    bool IsExternalEffect,
+    Classification Classification,
+    DateTimeOffset CapturedAt,
+    PrincipalRef Actor,
+    bool Redacted,
+    bool IncludedInShare);
+
+public sealed record ReplayCheckpoint(
+    string CheckpointId,
+    string CaptureId,
+    long Sequence,
+    ResourceRef Resource,
+    string? Revision,
+    DateTimeOffset At,
+    bool Complete,
+    string? Gap = null);
+
+public sealed record ReplayReconstructedSource(
+    ResourceRef Resource,
+    string? Revision,
+    string? Content,
+    bool Complete,
+    string? Gap = null);
+
+public sealed record ReplaySourceAccess(
+    ResourceRef Source,
+    bool CapturedMaterialAllowed,
+    bool CurrentReadAllowed,
+    string Note);
+
+public sealed record ReplayView(
+    string CaptureId,
+    string State,
+    string Destination,
+    DateTimeOffset StartedAt,
+    DateTimeOffset? FinalisedAt,
+    IReadOnlyList<ReplaySourceTrack> SourceTracks,
+    IReadOnlyList<ReplayMediaTrack> Media,
+    IReadOnlyList<ReplayCheckpoint> Checkpoints,
+    IReadOnlyList<ReplayRecordingEvent> Events,
+    IReadOnlyList<ReplayReconstructedSource> Reconstructed,
+    IReadOnlyList<string> RecordedExternalEffects,
+    bool SideEffectsRepeated,
+    IReadOnlyList<ReplaySourceAccess> CurrentSourceAccess,
+    DateTimeOffset ViewedAt);
+
+public sealed record ReplayDeletionReceipt(
+    string ReceiptId,
+    string CaptureId,
+    DateTimeOffset At,
+    bool SourceArtifactsPreserved,
+    IReadOnlyList<string> DeletedReplayAssets,
+    IReadOnlyList<string> PreservedSourceArtifacts);
+
+public interface IReplayService
+{
+    Task<ReplayCapturePreview> PreviewCaptureAsync(
+        IReadOnlyList<ResourceRef> sources,
+        string destination,
+        IReadOnlyList<string>? optionalMedia,
+        RequestContext ctx,
+        CancellationToken ct = default);
+
+    Task<ReplayCapture> BeginCaptureAsync(BeginReplayCaptureRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<ReplayCapture> AddSourceAsync(string captureId, ResourceRef source, RequestContext ctx, CancellationToken ct = default);
+    Task<ReplayCapture> RemoveSourceAsync(string captureId, string sourceIdentityKey, RequestContext ctx, CancellationToken ct = default);
+    Task<ReplayCapture> ControlCaptureAsync(string captureId, ReplayControlAction action, RequestContext ctx, CancellationToken ct = default);
+    Task<ReplayRecordingEvent> RecordEventAsync(string captureId, ReplayEventInput input, RequestContext ctx, CancellationToken ct = default);
+    Task<ReplayView> InspectAsync(string captureId, long? toSequence, RequestContext ctx, CancellationToken ct = default);
+    Task<ReplayView> ReconstructAsync(string captureId, long toSequence, RequestContext ctx, CancellationToken ct = default);
+    Task<IReadOnlyList<ReplayCapture>> ListCapturesAsync(RequestContext ctx, CancellationToken ct = default);
+    Task<ReplayDeletionReceipt> DeleteCaptureAsync(string captureId, RequestContext ctx, CancellationToken ct = default);
+}
+
+/// <summary>Optional observer used by the resource registry to capture canonical revisions for Replay without owning them.</summary>
+public sealed record ResourceCommitObservation(
+    ResourceRef Resource,
+    string Revision,
+    string? ParentRevision,
+    bool Created,
+    string Title,
+    string? Content,
+    string ContentHash,
+    string Message,
+    DateTimeOffset At,
+    Classification Classification,
+    PrincipalRef Actor);
+
+public sealed record ResourceLifecycleObservation(
+    ResourceRef Resource,
+    string Lifecycle,
+    DateTimeOffset At,
+    PrincipalRef Actor);
+
+public interface IReplayResourceObserver
+{
+    Task ObserveCommitAsync(ResourceCommitObservation observation, RequestContext ctx, CancellationToken ct = default);
+    Task ObserveLifecycleAsync(ResourceLifecycleObservation observation, RequestContext ctx, CancellationToken ct = default);
+}

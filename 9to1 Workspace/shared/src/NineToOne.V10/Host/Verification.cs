@@ -42,6 +42,7 @@ public sealed class VerificationRunner
         await Add(checks, "info.transactions-sync-undo-transfer", TransactionsSyncUndoTransferAsync).ConfigureAwait(false);
         await Add(checks, "info.transfer-payload-copy-move-cancel", TransferPayloadAsync).ConfigureAwait(false);
         await Add(checks, "info.offline-partial-failure", OfflinePartialAsync).ConfigureAwait(false);
+        await Add(checks, "info.references-backlinks-replay", ReferencesBacklinksReplayAsync).ConfigureAwait(false);
         await Add(checks, "platform.windows-workspaces-jobs", PlatformWindowsJobsAsync).ConfigureAwait(false);
         await Add(checks, "platform.leases-updates-devices-distributed", PlatformLeasesUpdatesDevicesAsync).ConfigureAwait(false);
         await Add(checks, "platform.subcomputer-admission-suspend-recovery", SubComputerAdmissionAsync).ConfigureAwait(false);
@@ -502,6 +503,209 @@ public sealed class VerificationRunner
         var ss = await rt.OfflinePartial.GoOfflineAsync("main", stranger).ConfigureAwait(false);
         await ExpectV10Async(() => rt.OfflinePartial.SaveLocalDraftAsync(ss.SessionId, d1, "1", "x", stranger), "info.permission_denied", "unpermitted offline draft").ConfigureAwait(false);
         return "offline draft preserved without claiming remote success; reconnect surfaced conflict before push; clean reconnect reconciled to revision 2; offline revocation closed cached access; partial per-owner outcomes and recovery options; confirmed effects not repeated; unpermitted draft denied";
+    }
+
+    private async Task<string> ReferencesBacklinksReplayAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.Owner.PrincipalId;
+        async Task<ResourceRef> Register(string id, string type, string title, string content, string? location = null)
+        {
+            var reference = new ResourceRef(id, owner, type);
+            var metadata = location is null ? null : new Dictionary<string, string>(StringComparer.Ordinal) { ["location"] = location };
+            var registered = await rt.Resources.RegisterAsync(
+                new RegisterResourceRequest(reference, title, type, "1.0.0", type, Classification.Private, content, null, metadata),
+                rt.OwnerContext).ConfigureAwait(false);
+            return registered.Ref;
+        }
+
+        var sourceFolder = await Register("verify-ref-folder", "folder", "Collections", "", "/Boards").ConfigureAwait(false);
+        var target = await Register("verify-ref-target", "document", "Target document", "target v1", "/Boards/Original").ConfigureAwait(false);
+        var placement = await rt.References.CreateAsync(
+            new CreateReferenceRequest(sourceFolder, target, "collection", "item-1", null),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(placement.SourceOfTruthOwner == "files" && placement.State == "active", "placement did not use the registered source-of-truth owner");
+        Expect(placement.Source.IdentityKey == sourceFolder.IdentityKey && placement.Target.IdentityKey == target.IdentityKey, "placement did not retain stable source and target identity");
+        var duplicate = await rt.References.CreateAsync(
+            new CreateReferenceRequest(sourceFolder, target, "collection", "item-1", null),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(duplicate.ReferenceId == placement.ReferenceId, "duplicate placement created a second reference identity");
+
+        var backlinks = await rt.References.ListBacklinksAsync(target, rt.OwnerContext).ConfigureAwait(false);
+        Expect(backlinks.Count == 1 && backlinks[0].Reference.ReferenceId == placement.ReferenceId, "backlink was not resolved from the canonical target identity");
+        Expect(backlinks[0].TargetAvailability == ResourceAvailability.Available && backlinks[0].CurrentTargetRevision == "1", "backlink did not expose the live target revision");
+
+        var renamed = await rt.Resources.CommitAsync(
+            target,
+            "1",
+            new ChangeSet(
+                "Rename and move original",
+                null,
+                new Dictionary<string, string>(StringComparer.Ordinal) { ["location"] = "/Boards/Moved" },
+                Title: "Target document renamed"),
+            rt.OwnerContext).ConfigureAwait(false);
+        var resolvedPlacement = await rt.References.ResolveAsync(placement.ReferenceId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(resolvedPlacement.TargetMovedOrRenamed && resolvedPlacement.CurrentTargetTitle == "Target document renamed", "rename/move of the original broke or copied the placement");
+        Expect(resolvedPlacement.Reference.State == "active" && resolvedPlacement.CurrentTargetRevision == "2", "following placement did not follow the live target revision");
+
+        var pinned = await rt.References.CreateAsync(
+            new CreateReferenceRequest(sourceFolder, target, "embed", "card-2", "1"),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(pinned.State == "stale" && pinned.PinnedTargetRevision == "1", "pinned placement did not retain its exact stale revision");
+        var pinnedResolved = await rt.References.ResolveAsync(pinned.ReferenceId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(pinnedResolved.Reference.State == "stale" && pinnedResolved.CurrentTargetRevision == "2", "stale pinned placement did not surface the current target revision");
+
+        await ExpectV10Async(
+            () => rt.References.RegisterSourceOfTruthAsync(new SourceOfTruthPolicy("document", "boards", "conflict/1", ["reference"], 1), rt.OwnerContext),
+            "info.source_of_truth_conflict",
+            "conflicting source-of-truth owner").ConfigureAwait(false);
+
+        var reader = await rt.RegisterAndAuthenticateAsync("user:verify-reference-reader", PrincipalKind.User, "Reference Reader", "reference-reader-pass-1234").ConfigureAwait(false);
+        await rt.Permissions.IssueGrantAsync(
+            new GrantInput(reader.Principal.PrincipalId, "resource.read", $"{sourceFolder.Owner}/{sourceFolder.Type}/{sourceFolder.ResourceId}", ["read"]),
+            rt.OwnerContext).ConfigureAwait(false);
+        var hiddenBacklinks = await rt.References.ListBacklinksAsync(target, reader).ConfigureAwait(false);
+        Expect(hiddenBacklinks.Count == 0, "backlink query disclosed a target or count without target permission");
+        var visiblePlacements = await rt.References.ListForSourceAsync(sourceFolder, reader).ConfigureAwait(false);
+        Expect(visiblePlacements.Count == 2, "source reader did not receive both permitted placement records");
+        Expect(visiblePlacements.All(item => item.Reference.State == "denied" && item.CurrentTargetTitle is null), "source reader received target metadata without target permission");
+        Expect(!V10Json.Serialize(visiblePlacements).Contains("Target document renamed", StringComparison.Ordinal), "denied target title leaked through backlink resolution");
+        var readerResolved = await rt.References.ResolveAsync(placement.ReferenceId, reader).ConfigureAwait(false);
+        Expect(readerResolved.Reference.State == "denied" && readerResolved.TargetAvailability == ResourceAvailability.Denied && readerResolved.CurrentTargetTitle is null, "single placement resolution leaked denied target metadata");
+
+        await ExpectV10Async(
+            () => rt.References.RemoveAsync(placement.ReferenceId, reader),
+            "info.permission_denied",
+            "unpermitted placement removal").ConfigureAwait(false);
+        await rt.Permissions.IssueGrantAsync(
+            new GrantInput(reader.Principal.PrincipalId, "resource.write", $"{sourceFolder.Owner}/{sourceFolder.Type}/{sourceFolder.ResourceId}", ["write"]),
+            rt.OwnerContext).ConfigureAwait(false);
+        var removal = await rt.References.RemoveAsync(placement.ReferenceId, reader).ConfigureAwait(false);
+        Expect(removal.TargetUnchanged && removal.CopiedPlacementRemoved, "removing a placement did not preserve the original target");
+        var canonicalTargetRef = target.WithoutRevision();
+        var targetAfterPlacementRemoval = await rt.Resources.ResolveAsync(canonicalTargetRef, rt.OwnerContext).ConfigureAwait(false);
+        Expect(targetAfterPlacementRemoval.Availability == ResourceAvailability.Available && targetAfterPlacementRemoval.Resource!.Title == "Target document renamed", "placement removal changed the canonical target");
+        Expect(!(await rt.References.ListBacklinksAsync(canonicalTargetRef, rt.OwnerContext)).Any(item => item.Reference.ReferenceId == placement.ReferenceId), "removed placement remained in backlinks");
+
+        await rt.Files.TrashAsync(canonicalTargetRef, "2", rt.OwnerContext).ConfigureAwait(false);
+        await rt.Files.DeleteAsync(canonicalTargetRef, "2", rt.OwnerContext).ConfigureAwait(false);
+        var missingBacklinks = await rt.References.ListBacklinksAsync(canonicalTargetRef, rt.OwnerContext).ConfigureAwait(false);
+        Expect(missingBacklinks.Count == 1 && missingBacklinks[0].TargetAvailability == ResourceAvailability.Missing, "deleted original did not remain an explicit missing target");
+        Expect(missingBacklinks[0].Reference.State == "target_missing" && missingBacklinks[0].CurrentTargetTitle is null, "missing target state was not explicit and neutral");
+        var reconciledBacklinks = await rt.References.ReconcileTargetAsync(target, rt.OwnerContext).ConfigureAwait(false);
+        Expect(reconciledBacklinks >= 1, "target reconciliation did not persist missing placement state");
+        var afterReconcile = await rt.References.ResolveAsync(pinned.ReferenceId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(afterReconcile.Reference.State == "target_missing" && afterReconcile.TargetAvailability == ResourceAvailability.Missing, "reconciled missing target state was not retained");
+
+        var a = await Register("verify-replay-a", "document", "Replay A", "A v1", "/Replay").ConfigureAwait(false);
+        var b = await Register("verify-replay-b", "document", "Replay B", "B v1", "/Replay").ConfigureAwait(false);
+        var preview = await rt.Replay.PreviewCaptureAsync([a, b], "local-replay", ["microphone", "screen"], rt.OwnerContext).ConfigureAwait(false);
+        Expect(preview.SelectedSources.Count == 2 && preview.Destination == "local-replay", "capture preview did not list the explicit selected sources and destination");
+        Expect(preview.AvailableSemanticEvents.Contains("resource-committed") && preview.AvailableSemanticEvents.Contains("annotation"), "capture preview did not list available semantic events");
+        Expect(preview.OptionalMedia.SequenceEqual(["microphone", "screen"], StringComparer.Ordinal) && !preview.OtherOpenTabsIncluded, "capture preview included other tabs or offered media implicitly");
+        await ExpectV10Async(
+            () => rt.Replay.BeginCaptureAsync(new BeginReplayCaptureRequest(preview.PreviewId, [a], preview.Destination, ["microphone"]), rt.OwnerContext),
+            "replay.selected_sources_mismatch",
+            "capture with a different source selection").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Replay.BeginCaptureAsync(new BeginReplayCaptureRequest(preview.PreviewId, preview.SelectedSources, preview.Destination, ["camera"]), rt.OwnerContext),
+            "replay.media_not_offered",
+            "capture with unoffered media").ConfigureAwait(false);
+        var capture = await rt.Replay.BeginCaptureAsync(
+            new BeginReplayCaptureRequest(preview.PreviewId, preview.SelectedSources, preview.Destination, ["microphone"]),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(capture.State == "Recording" && capture.Media.Count == 3, "capture did not begin in Recording state with explicit media tracks");
+        Expect(capture.Media.Single(item => item.Kind == "microphone").Enabled && capture.Media.Single(item => item.Kind == "microphone").OptInRequired, "opted-in microphone was not enabled with explicit opt-in");
+        Expect(!capture.Media.Single(item => item.Kind == "screen").Enabled && capture.Media.Single(item => item.Kind == "camera").Status == "unavailable", "media capture was enabled implicitly or falsely offered");
+
+        var commitA = await rt.Resources.CommitAsync(a, "1", new ChangeSet("A v2", "A v2 content"), rt.OwnerContext).ConfigureAwait(false);
+        var restoreA = await rt.Resources.RestoreRevisionAsync(a, "1", rt.OwnerContext).ConfigureAwait(false);
+        Expect(restoreA.Revision == "3", "replay source restore did not append revision 3");
+
+        await rt.Replay.ControlCaptureAsync(capture.CaptureId, ReplayControlAction.Pause, rt.OwnerContext).ConfigureAwait(false);
+        var pausedBefore = await rt.Replay.InspectAsync(capture.CaptureId, null, rt.OwnerContext).ConfigureAwait(false);
+        Expect(pausedBefore.State == "Paused", "capture pause state was not retained");
+        await rt.Resources.CommitAsync(a, "3", new ChangeSet("A paused commit", "A v4 while paused"), rt.OwnerContext).ConfigureAwait(false);
+        var pausedAfter = await rt.Replay.InspectAsync(capture.CaptureId, null, rt.OwnerContext).ConfigureAwait(false);
+        Expect(pausedAfter.Events.Count == pausedBefore.Events.Count, "paused capture subscribed to new source commits");
+        await rt.Replay.ControlCaptureAsync(capture.CaptureId, ReplayControlAction.Resume, rt.OwnerContext).ConfigureAwait(false);
+
+        var c = await Register("verify-replay-c", "document", "Replay C", "C v1", "/Replay").ConfigureAwait(false);
+        await rt.Replay.AddSourceAsync(capture.CaptureId, c, rt.OwnerContext).ConfigureAwait(false);
+        await rt.Replay.RemoveSourceAsync(capture.CaptureId, b.IdentityKey, rt.OwnerContext).ConfigureAwait(false);
+
+        var external = await rt.Replay.RecordEventAsync(
+            capture.CaptureId,
+            new ReplayEventInput(ReplayEventKind.ExternalEffect, c, "Outbound message recorded; not executed", Content: "outbound-send-payload", ExternalEffect: true, IncludedInShare: true),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(external.IsExternalEffect && external.Content == "outbound-send-payload", "recorded external effect was not retained as historical evidence");
+        var secret = await rt.Replay.RecordEventAsync(
+            capture.CaptureId,
+            new ReplayEventInput(ReplayEventKind.Annotation, a, "Secret annotation", Content: "top-secret-annotation-value", Classification: Classification.Secret),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(secret.Redacted && secret.Content is null && !V10Json.Serialize(secret).Contains("top-secret-annotation-value", StringComparison.Ordinal), "secret annotation content was retained in Replay");
+        var ready = await rt.Replay.ControlCaptureAsync(capture.CaptureId, ReplayControlAction.Finalise, rt.OwnerContext).ConfigureAwait(false);
+        Expect(ready.State == "Ready" && ready.FinalisedAt is not null, "complete capture did not finalise as Ready");
+        await ExpectV10Async(
+            () => rt.Replay.RecordEventAsync(capture.CaptureId, new ReplayEventInput(ReplayEventKind.Annotation, a, "Late annotation"), rt.OwnerContext),
+            "replay.capture_not_recording",
+            "event after finalisation").ConfigureAwait(false);
+
+        var view = await rt.Replay.InspectAsync(capture.CaptureId, null, rt.OwnerContext).ConfigureAwait(false);
+        Expect(!view.SideEffectsRepeated && view.RecordedExternalEffects.Count == 1, "replay view did not retain historical effects without repeating them");
+        Expect(view.Events.Any(item => item.Kind == ReplayEventKind.ResourceRestored) && view.Events.Any(item => item.Kind == ReplayEventKind.SourceAttached) && view.Events.Any(item => item.Kind == ReplayEventKind.SourceDetached), "automatic capture did not record restore and source boundaries");
+        Expect(view.SourceTracks.Single(item => item.Source.IdentityKey == b.IdentityKey).DetachedAt is not null, "removed source track did not retain its detach boundary");
+        var reconstructedA = view.Reconstructed.Single(item => item.Resource.IdentityKey == a.IdentityKey);
+        Expect(reconstructedA.Complete && reconstructedA.Content == "A v1" && reconstructedA.Revision == "3", "read-only reconstruction did not rebuild the captured source revision");
+        var commitEvent = view.Events.First(item => item.Resource.IdentityKey == a.IdentityKey && item.Kind == ReplayEventKind.ResourceCommitted);
+        var early = await rt.Replay.ReconstructAsync(capture.CaptureId, commitEvent.Sequence - 1, rt.OwnerContext).ConfigureAwait(false);
+        var earlyA = early.Reconstructed.Single(item => item.Resource.IdentityKey == a.IdentityKey);
+        Expect(earlyA.Revision == "1" && earlyA.Content == "A v1" && earlyA.Complete, "historical seek did not reconstruct the earlier checkpoint");
+        Expect(!early.Events.Any(item => item.Sequence > commitEvent.Sequence - 1), "historical reconstruction exposed future events");
+
+        var d = await Register("verify-replay-d", "document", "Replay D", "D v1", "/Replay").ConfigureAwait(false);
+        var interruptedPreview = await rt.Replay.PreviewCaptureAsync([d], "interrupted-replay", null, rt.OwnerContext).ConfigureAwait(false);
+        var interruptedCapture = await rt.Replay.BeginCaptureAsync(
+            new BeginReplayCaptureRequest(interruptedPreview.PreviewId, interruptedPreview.SelectedSources, interruptedPreview.Destination, null),
+            rt.OwnerContext).ConfigureAwait(false);
+        await rt.Resources.CommitAsync(d, "1", new ChangeSet("D v2", "D v2 content"), rt.OwnerContext).ConfigureAwait(false);
+        var interrupted = await rt.Replay.ControlCaptureAsync(interruptedCapture.CaptureId, ReplayControlAction.Interrupt, rt.OwnerContext).ConfigureAwait(false);
+        Expect(interrupted.State == "Incomplete" && interrupted.FinalisedAt is not null, "interrupted capture did not report an incomplete finalised state");
+        var interruptedView = await rt.Replay.InspectAsync(interruptedCapture.CaptureId, null, rt.OwnerContext).ConfigureAwait(false);
+        Expect(interruptedView.Events.Any(item => item.Kind == ReplayEventKind.Gap) && interruptedView.Checkpoints.Count >= 2, "interrupted capture lost checkpoints or failed to expose its gap");
+        Expect(interruptedView.Reconstructed.Single(item => item.Resource.IdentityKey == d.IdentityKey) is { Complete: false, Gap: not null }, "interrupted reconstruction presented incomplete material as complete");
+        Expect(interruptedView.SourceTracks.Single(item => item.Source.IdentityKey == d.IdentityKey).Limit is not null, "interrupted capture did not name its unretained interval limit");
+
+        var third = await rt.RegisterAndAuthenticateAsync("user:verify-replay-third", PrincipalKind.User, "Replay Third", "replay-third-pass-1234").ConfigureAwait(false);
+        await rt.Permissions.IssueGrantAsync(
+            new GrantInput(third.Principal.PrincipalId, "resource.read", $"{d.Owner}/{d.Type}/*", ["read"]),
+            rt.OwnerContext).ConfigureAwait(false);
+        var thirdPreview = await rt.Replay.PreviewCaptureAsync([d], "third-party-replay", null, third).ConfigureAwait(false);
+        var thirdCapture = await rt.Replay.BeginCaptureAsync(
+            new BeginReplayCaptureRequest(thirdPreview.PreviewId, thirdPreview.SelectedSources, thirdPreview.Destination, null),
+            third).ConfigureAwait(false);
+        var thirdGrants = await rt.Permissions.ListGrantsAsync(third.Principal.PrincipalId, null, rt.OwnerContext).ConfigureAwait(false);
+        var temporaryGrant = thirdGrants.Single(item => item.ResourcePattern == $"{d.Owner}/{d.Type}/*" && item.State == GrantState.Effective);
+        await rt.Permissions.RevokeGrantAsync(temporaryGrant.GrantId, "verification permission change", rt.OwnerContext).ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Replay.RecordEventAsync(thirdCapture.CaptureId, new ReplayEventInput(ReplayEventKind.Annotation, d, "Protected capture after revocation"), third),
+            "replay.capture_source_denied",
+            "protected capture after permission change").ConfigureAwait(false);
+        var limitedView = await rt.Replay.InspectAsync(thirdCapture.CaptureId, null, third).ConfigureAwait(false);
+        Expect(limitedView.SourceTracks.Single(item => item.Source.IdentityKey == d.IdentityKey).Limit is not null && limitedView.Events.Any(item => item.Kind == ReplayEventKind.Gap), "permission change did not stop future protected capture or disclose the limit");
+        Expect(limitedView.CurrentSourceAccess.Any(item => item.Source.IdentityKey == d.IdentityKey && item.CapturedMaterialAllowed && !item.CurrentReadAllowed), "captured-content access was not kept distinct from current-source access");
+
+        var deletedCapture = await rt.Replay.DeleteCaptureAsync(capture.CaptureId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(deletedCapture.SourceArtifactsPreserved && deletedCapture.PreservedSourceArtifacts.Contains(a.IdentityKey, StringComparer.Ordinal), "Replay-owned deletion did not preserve source artifacts");
+        Expect(deletedCapture.DeletedReplayAssets.Count >= 2, "Replay-owned deletion did not identify the deleted recording assets");
+        var aStillThere = await rt.Resources.ResolveAsync(a.WithoutRevision(), rt.OwnerContext).ConfigureAwait(false);
+        Expect(aStillThere.Availability == ResourceAvailability.Available, "Replay-owned deletion removed a canonical source resource");
+        await ExpectV10Async(
+            () => rt.Replay.InspectAsync(capture.CaptureId, null, rt.OwnerContext),
+            "replay.capture_not_found",
+            "deleted replay record").ConfigureAwait(false);
+
+        return "one source-of-truth owner per type; stable identity across rename/move; stale pinned revision surfaced; backlink count/filter permission-first; placement removal preserved original; missing target explicit and recoverable; capture preview exact sources/media; opt-in media; automatic commit/restore capture; pause stopped subscriptions; source attach/detach boundaries; external effect recorded not repeated; secret redaction; read-only checkpoint reconstruction; interrupted incomplete gap; permission-change capture limit; replay deletion preserved source artifacts";
     }
 
     private async Task<string> PlatformWindowsJobsAsync()

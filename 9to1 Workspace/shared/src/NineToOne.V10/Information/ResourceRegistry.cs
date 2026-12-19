@@ -15,19 +15,28 @@ public sealed class ResourceRegistry : IResourceRegistry
     private readonly IProvenanceService _provenance;
     private readonly IAuditService _audit;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private IReplayResourceObserver? _replayObserver;
 
     public ResourceRegistry(
         string rootDirectory,
         IPermissionAuthority permissions,
         IRetentionGuard retention,
         IProvenanceService provenance,
-        IAuditService audit)
+        IAuditService audit,
+        IReplayResourceObserver? replayObserver = null)
     {
         _state = new JsonState<RegistryState>(rootDirectory, "info.resources");
         _permissions = permissions;
         _retention = retention;
         _provenance = provenance;
         _audit = audit;
+        _replayObserver = replayObserver;
+    }
+
+    public void AttachReplayObserver(IReplayResourceObserver observer)
+    {
+        V10Guard.NotNull(observer, nameof(observer));
+        _replayObserver = observer;
     }
 
     public async Task<ResourceTypeDescriptor> RegisterTypeAsync(ResourceTypeDescriptor descriptor, RequestContext ctx, CancellationToken ct = default)
@@ -126,6 +135,10 @@ public sealed class ResourceRegistry : IResourceRegistry
                 return created;
             }, ct).ConfigureAwait(false);
             await AuditAsync("resource.created", ctx, record.Ref, "allowed", ct).ConfigureAwait(false);
+            await ObserveCommitAsync(
+                new ResourceCommitObservation(record.Ref, record.Ref.Revision!, null, true, record.Title, record.Content, record.ContentHash, "Created", record.CreatedAt, record.Classification, ctx.Principal),
+                ctx,
+                ct).ConfigureAwait(false);
             return record;
         }
         finally
@@ -182,6 +195,9 @@ public sealed class ResourceRegistry : IResourceRegistry
         V10Guard.NotNull(reference, nameof(reference));
         V10Guard.NotNull(change, nameof(change));
         await RequireAsync("resource.write", reference, ["write"], ctx, ct).ConfigureAwait(false);
+        string? committedContent = null;
+        string? committedTitle = null;
+        Classification committedClassification = Classification.Private;
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
@@ -206,6 +222,8 @@ public sealed class ResourceRegistry : IResourceRegistry
 
                 var now = DateTimeOffset.UtcNow;
                 var content = change.Content ?? entity.Contents[current.Ref.Revision!];
+                committedContent = content;
+                committedClassification = current.Classification;
                 var hash = change.ContentHash ?? V10Hash(content);
                 var next = (++entity.RevisionCounter).ToString(System.Globalization.CultureInfo.InvariantCulture);
                 var metadata = new Dictionary<string, string>(current.Metadata ?? new Dictionary<string, string>(), StringComparer.Ordinal);
@@ -232,9 +250,14 @@ public sealed class ResourceRegistry : IResourceRegistry
                 entity.Current = updated;
                 entity.History.Add(new RevisionRecord(next, current.Ref.Revision, now, ctx.Principal, change.Message, hash, updated.ProvenanceRecordId));
                 entity.Contents[next] = content;
+                committedTitle = updated.Title;
                 return new CommitReceipt(reference.WithRevision(next), next, current.Ref.Revision, now, false, hash);
             }, ct).ConfigureAwait(false);
             await AuditAsync("resource.committed", ctx, receipt.Ref, "allowed", ct).ConfigureAwait(false);
+            await ObserveCommitAsync(
+                new ResourceCommitObservation(receipt.Ref, receipt.Revision, receipt.ParentRevision, false, committedTitle ?? receipt.Ref.IdentityKey, committedContent, receipt.ContentHash, change.Message, receipt.At, committedClassification, ctx.Principal),
+                ctx,
+                ct).ConfigureAwait(false);
             return receipt;
         }
         finally
@@ -266,6 +289,9 @@ public sealed class ResourceRegistry : IResourceRegistry
         V10Guard.EnsureContext(ctx, ct);
         V10Guard.Required(toRevision, nameof(toRevision));
         await RequireAsync("resource.write", reference, ["write"], ctx, ct).ConfigureAwait(false);
+        string? restoredContent = null;
+        string? restoredTitle = null;
+        Classification restoredClassification = Classification.Private;
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
@@ -282,6 +308,8 @@ public sealed class ResourceRegistry : IResourceRegistry
                 }
 
                 var current = entity.Current;
+                restoredContent = content;
+                restoredClassification = current.Classification;
                 var now = DateTimeOffset.UtcNow;
                 var next = (++entity.RevisionCounter).ToString(System.Globalization.CultureInfo.InvariantCulture);
                 var hash = V10Hash(content);
@@ -295,11 +323,16 @@ public sealed class ResourceRegistry : IResourceRegistry
                     ContentHash = hash
                 };
                 entity.Current = updated;
+                restoredTitle = updated.Title;
                 entity.History.Add(new RevisionRecord(next, current.Ref.Revision, now, ctx.Principal, $"Restore revision {toRevision}", hash, updated.ProvenanceRecordId));
                 entity.Contents[next] = content;
                 return new CommitReceipt(reference.WithRevision(next), next, current.Ref.Revision, now, false, hash);
             }, ct).ConfigureAwait(false);
             await AuditAsync("resource.restored_revision", ctx, receipt.Ref, "allowed", ct).ConfigureAwait(false);
+            await ObserveCommitAsync(
+                new ResourceCommitObservation(receipt.Ref, receipt.Revision, receipt.ParentRevision, false, restoredTitle ?? receipt.Ref.IdentityKey, restoredContent, receipt.ContentHash, $"Restore revision {toRevision}", receipt.At, restoredClassification, ctx.Principal),
+                ctx,
+                ct).ConfigureAwait(false);
             return receipt;
         }
         finally
@@ -377,6 +410,10 @@ public sealed class ResourceRegistry : IResourceRegistry
                 return true;
             }, ct).ConfigureAwait(false);
             await AuditAsync("resource.lifecycle_changed", ctx, reference, lifecycle, ct).ConfigureAwait(false);
+            await ObserveLifecycleAsync(
+                new ResourceLifecycleObservation(reference.WithoutRevision(), lifecycle, DateTimeOffset.UtcNow, ctx.Principal),
+                ctx,
+                ct).ConfigureAwait(false);
         }
         finally
         {
@@ -470,6 +507,22 @@ public sealed class ResourceRegistry : IResourceRegistry
             ctx,
             ct).ConfigureAwait(false);
         return decision.Kind == PolicyDecisionKind.Allow;
+    }
+
+    private async Task ObserveCommitAsync(ResourceCommitObservation observation, RequestContext ctx, CancellationToken ct)
+    {
+        if (_replayObserver is not null)
+        {
+            await _replayObserver.ObserveCommitAsync(observation, ctx, ct).ConfigureAwait(false);
+        }
+    }
+
+    private async Task ObserveLifecycleAsync(ResourceLifecycleObservation observation, RequestContext ctx, CancellationToken ct)
+    {
+        if (_replayObserver is not null)
+        {
+            await _replayObserver.ObserveLifecycleAsync(observation, ctx, ct).ConfigureAwait(false);
+        }
     }
 
     private async Task AuditAsync(string action, RequestContext ctx, ResourceRef target, string outcome, CancellationToken ct)

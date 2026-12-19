@@ -52,6 +52,10 @@ public sealed class V10Runtime
         DataExporter.Registry = Resources;
         Sandbox = new SandboxService(dataDirectory, Permissions, Audit);
         Operations = new OperationRuntime(dataDirectory, Permissions, Audit);
+        var replay = new ReplayService(dataDirectory, Resources, Permissions, Audit);
+        Resources.AttachReplayObserver(replay);
+        Replay = replay;
+        References = new ReferenceService(dataDirectory, Resources, Permissions, Provenance, Audit);
         Search = new SearchService(dataDirectory, Permissions);
         Sync = new SyncCoordinator(dataDirectory);
         Files = new FileService(Resources, Provenance);
@@ -113,6 +117,8 @@ public sealed class V10Runtime
     public RegistryDataExporter DataExporter { get; }
     public PrivacyService Privacy { get; }
     public ResourceRegistry Resources { get; }
+    public IReferenceService References { get; }
+    public IReplayService Replay { get; }
     public ISandboxService Sandbox { get; }
     public IOperationRuntime Operations { get; }
     public ISearchService Search { get; }
@@ -240,6 +246,29 @@ public sealed class V10Runtime
 
             OwnerSession = auth.Session;
             OwnerContext = RequestContext.For(Owner, OwnerScope, auth.Session.SessionId);
+        }
+
+        await EnsureReferencePoliciesAsync().ConfigureAwait(false);
+    }
+
+    private async Task EnsureReferencePoliciesAsync()
+    {
+        foreach (var type in new[] { "folder", "document", "file", "note" })
+        {
+            var existing = await References.ResolveSourceOfTruthAsync(type, OwnerContext).ConfigureAwait(false);
+            if (existing is not null && existing.Owner == "files")
+            {
+                continue;
+            }
+
+            await References.RegisterSourceOfTruthAsync(
+                new SourceOfTruthPolicy(
+                    type,
+                    "files",
+                    "v10.resource-reference/1.0",
+                    ["reference", "copy", "fork", "move", "delete", "restore"],
+                    1),
+                OwnerContext).ConfigureAwait(false);
         }
     }
 

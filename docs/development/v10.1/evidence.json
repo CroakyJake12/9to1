@@ -32,6 +32,16 @@
       "V10-ADD-021",
       "V10-ADD-053"
     ],
+    "info.references-backlinks-replay": [
+      "V10-REQ-01323",
+      "V10-REQ-00279",
+      "V10-REQ-00293",
+      "V10-REQ-00295",
+      "V10-REQ-00297",
+      "V10-REQ-00301",
+      "V10-REQ-00308",
+      "V10-REQ-00310"
+    ],
     "platform.windows-workspaces-jobs": [
       "V10-ADD-005",
       "V10-ADD-009"
