@@ -749,3 +749,37 @@ public interface ITaskContinuationService
         IReadOnlyList<string> operationIdsToReconcile, RequestContext ctx, CancellationToken ct = default);
     Task<TaskContinuationState> InspectAsync(string taskId, RequestContext ctx, CancellationToken ct = default);
 }
+
+/// <summary>Durable work state. Queued, starting, running, waiting for a user
+/// decision, waiting for approval, paused, completed, failed and stopped remain
+/// distinguishable. The interface view shows the current activity or wait beside
+/// the task together with the relevant intervention action. Closing a background
+/// run's panel never declares that run stopped.</summary>
+public sealed record WorkStateStartRequest(
+    string WorkId,
+    string TaskId,
+    string Title,
+    string Activity);
+
+public sealed record WorkStateView(
+    string WorkId,
+    string TaskId,
+    string PrincipalId,
+    string Title,
+    string State,
+    bool PanelOpen,
+    string Activity,
+    string WaitReason,
+    IReadOnlyList<string> InterventionActions,
+    DateTimeOffset UpdatedAt);
+
+public interface IWorkStateService
+{
+    Task<WorkStateView> RegisterAsync(WorkStateStartRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<WorkStateView> TransitionAsync(string workId, string state, string? activity, string? waitReason,
+        RequestContext ctx, CancellationToken ct = default);
+    Task<WorkStateView> OpenPanelAsync(string workId, RequestContext ctx, CancellationToken ct = default);
+    Task<WorkStateView> ClosePanelAsync(string workId, RequestContext ctx, CancellationToken ct = default);
+    Task<WorkStateView> InterveneAsync(string workId, string action, RequestContext ctx, CancellationToken ct = default);
+    Task<WorkStateView> InspectAsync(string workId, RequestContext ctx, CancellationToken ct = default);
+}

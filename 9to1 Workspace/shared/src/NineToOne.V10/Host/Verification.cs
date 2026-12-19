@@ -77,6 +77,7 @@ public sealed class VerificationRunner
         await Add(checks, "intel.user-direction", UserDirectionAsync).ConfigureAwait(false);
         await Add(checks, "intel.shared-agent-identities", SharedAgentIdentitiesAsync).ConfigureAwait(false);
         await Add(checks, "intel.task-continuation", TaskContinuationAsync).ConfigureAwait(false);
+        await Add(checks, "intel.work-state", WorkStateAsync).ConfigureAwait(false);
         await Add(checks, "trust.useful-without-ai", UsefulWithoutAiAsync).ConfigureAwait(false);
         await Add(checks, "intel.dulche-boundary", DulcheBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "intel.memory-tools-compute-routing-residency", MemoryToolsComputeRoutingAsync).ConfigureAwait(false);
@@ -4055,6 +4056,142 @@ public sealed class VerificationRunner
             "continuation.permission_denied", "another principal resuming the continued task").ConfigureAwait(false);
 
         return "resumed/compacted task retains objective, accepted decisions, outstanding questions, source references, approvals, confirmed effects and action log; missing context is retrieved only within the task permission scope; action log reconciliation skips the confirmed operation (no retry/effect repeat) before listing unknown work for retry; foreign inspect/resume refused";
+    }
+
+    private async Task<string> WorkStateAsync()
+    {
+        var rt = _runtime;
+        var member = await rt.RegisterAndAuthenticateAsync("user:verify-work-state", PrincipalKind.User, "Work State User", "work-state-pass").ConfigureAwait(false);
+        var observed = new List<string>();
+
+        var queued = await rt.WorkStates.RegisterAsync(
+            new WorkStateStartRequest("verify-work-queued", "verify-task-1", "Background analysis", "Queued for a worker"),
+            member).ConfigureAwait(false);
+        observed.Add(queued.State);
+        Expect(queued.State == "queued" && queued.TaskId == "verify-task-1" && queued.Title == "Background analysis" &&
+               queued.PanelOpen && !string.IsNullOrWhiteSpace(queued.Activity) && queued.WaitReason == "none" &&
+               queued.InterventionActions.SequenceEqual(["start", "stop"], StringComparer.Ordinal),
+            "queued work did not expose a distinguishable state, activity and start/stop interventions");
+        await ExpectV10Async(
+            () => rt.WorkStates.RegisterAsync(
+                new WorkStateStartRequest("verify-work-queued", "verify-task-1", "Duplicate", "Duplicate"), member),
+            "work.state_exists", "duplicate work registration").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.WorkStates.TransitionAsync("verify-work-queued", "running", "Skipped starting", null, member),
+            "work.state_transition_invalid", "queued work skipping straight to running").ConfigureAwait(false);
+
+        var starting = await rt.WorkStates.TransitionAsync("verify-work-queued", "starting", "Preparing worker", null, member).ConfigureAwait(false);
+        observed.Add(starting.State);
+        Expect(starting.State == "starting" && starting.Activity == "Preparing worker" &&
+               starting.InterventionActions.SequenceEqual(["stop"], StringComparer.Ordinal),
+            "starting work did not show its activity and applicable intervention");
+        var running = await rt.WorkStates.TransitionAsync("verify-work-queued", "running", "Scanning documents", null, member).ConfigureAwait(false);
+        observed.Add(running.State);
+        Expect(running.State == "running" && running.Activity == "Scanning documents" &&
+               running.InterventionActions.SequenceEqual(["pause", "stop"], StringComparer.Ordinal),
+            "running work did not show its current activity and pause/stop interventions");
+
+        var closed = await rt.WorkStates.ClosePanelAsync("verify-work-queued", member).ConfigureAwait(false);
+        Expect(!closed.PanelOpen && closed.State == "running" && closed.Activity == "Scanning documents" &&
+               closed.WaitReason == "none" && closed.InterventionActions.SequenceEqual(["pause", "stop"], StringComparer.Ordinal),
+            "closing the panel stopped or changed the background run");
+        var inspectedClosed = await rt.WorkStates.InspectAsync("verify-work-queued", member).ConfigureAwait(false);
+        Expect(!inspectedClosed.PanelOpen && inspectedClosed.State == "running" &&
+               inspectedClosed.Activity == "Scanning documents",
+            "background run was declared stopped simply because its panel closed");
+        var reopened = await rt.WorkStates.OpenPanelAsync("verify-work-queued", member).ConfigureAwait(false);
+        Expect(reopened.PanelOpen && reopened.State == "running" && reopened.TaskId == "verify-task-1" &&
+               reopened.Title == "Background analysis",
+            "reopening the panel lost the background run's state or task context");
+
+        var waitingDecision = await rt.WorkStates.TransitionAsync("verify-work-queued", "waiting-user-decision",
+            null, null, member).ConfigureAwait(false);
+        observed.Add(waitingDecision.State);
+        Expect(waitingDecision.State == "waiting-user-decision" && waitingDecision.WaitReason == "user-decision" &&
+               waitingDecision.Activity == "Waiting for the user to decide" &&
+               waitingDecision.InterventionActions.SequenceEqual(["provide-decision", "stop"], StringComparer.Ordinal),
+            "waiting for a user decision was not distinguishable or lacked its relevant intervention");
+        var afterDecision = await rt.WorkStates.InterveneAsync("verify-work-queued", "provide-decision", member).ConfigureAwait(false);
+        Expect(afterDecision.State == "running" && afterDecision.WaitReason == "none" &&
+               afterDecision.Activity == "Running",
+            "providing the user decision did not return the work to running");
+
+        var waitingApproval = await rt.WorkStates.TransitionAsync("verify-work-queued", "waiting-approval",
+            null, "publish changes", member).ConfigureAwait(false);
+        observed.Add(waitingApproval.State);
+        Expect(waitingApproval.State == "waiting-approval" && waitingApproval.WaitReason == "publish changes" &&
+               waitingApproval.Activity == "Waiting for approval" &&
+               waitingApproval.InterventionActions.SequenceEqual(["review-approval", "stop"], StringComparer.Ordinal),
+            "waiting for approval was not distinguishable or lacked its relevant intervention");
+        var afterApproval = await rt.WorkStates.InterveneAsync("verify-work-queued", "review-approval", member).ConfigureAwait(false);
+        Expect(afterApproval.State == "running" && afterApproval.WaitReason == "none",
+            "approval review intervention did not return the work to running");
+
+        var paused = await rt.WorkStates.InterveneAsync("verify-work-queued", "pause", member).ConfigureAwait(false);
+        observed.Add(paused.State);
+        Expect(paused.State == "paused" && paused.Activity == "Paused" &&
+               paused.InterventionActions.SequenceEqual(["resume", "stop"], StringComparer.Ordinal),
+            "paused work was not distinguishable or lacked resume/stop interventions");
+        var resumed = await rt.WorkStates.InterveneAsync("verify-work-queued", "resume", member).ConfigureAwait(false);
+        Expect(resumed.State == "running" && resumed.InterventionActions.SequenceEqual(["pause", "stop"], StringComparer.Ordinal),
+            "resuming paused work did not restore running state and interventions");
+
+        var completed = await rt.WorkStates.TransitionAsync("verify-work-queued", "completed", "Analysis complete", null, member).ConfigureAwait(false);
+        observed.Add(completed.State);
+        Expect(completed.State == "completed" && completed.Activity == "Analysis complete" &&
+               completed.InterventionActions.Count == 0,
+            "completed work was not distinguishable or still offered interventions");
+        await ExpectV10Async(
+            () => rt.WorkStates.TransitionAsync("verify-work-queued", "running", "Restart", null, member),
+            "work.state_transition_invalid", "completed work restarting").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.WorkStates.InterveneAsync("verify-work-queued", "start", member),
+            "work.intervention_invalid", "intervention on completed work").ConfigureAwait(false);
+
+        _ = await rt.WorkStates.RegisterAsync(
+            new WorkStateStartRequest("verify-work-failed", "verify-task-2", "Failing run", "Queued"), member).ConfigureAwait(false);
+        _ = await rt.WorkStates.TransitionAsync("verify-work-failed", "starting", "Preparing", null, member).ConfigureAwait(false);
+        var failed = await rt.WorkStates.TransitionAsync("verify-work-failed", "failed", "Worker failed", null, member).ConfigureAwait(false);
+        observed.Add(failed.State);
+        Expect(failed.State == "failed" && failed.InterventionActions.Count == 0,
+            "failed work was not distinguishable from other terminal states");
+
+        _ = await rt.WorkStates.RegisterAsync(
+            new WorkStateStartRequest("verify-work-stopped", "verify-task-3", "Stopped run", "Queued"), member).ConfigureAwait(false);
+        var stopped = await rt.WorkStates.InterveneAsync("verify-work-stopped", "stop", member).ConfigureAwait(false);
+        observed.Add(stopped.State);
+        Expect(stopped.State == "stopped" && stopped.PanelOpen &&
+               stopped.InterventionActions.Count == 0,
+            "explicit stop did not move queued work to a distinguishable stopped state");
+        await ExpectV10Async(
+            () => rt.WorkStates.TransitionAsync("verify-work-stopped", "running", "Restart", null, member),
+            "work.state_transition_invalid", "stopped work restarting").ConfigureAwait(false);
+
+        _ = await rt.WorkStates.RegisterAsync(
+            new WorkStateStartRequest("verify-work-stop-live", "verify-task-4", "Stoppable run", "Queued"), member).ConfigureAwait(false);
+        _ = await rt.WorkStates.TransitionAsync("verify-work-stop-live", "starting", "Preparing", null, member).ConfigureAwait(false);
+        _ = await rt.WorkStates.TransitionAsync("verify-work-stop-live", "running", "Working", null, member).ConfigureAwait(false);
+        var stoppedLive = await rt.WorkStates.InterveneAsync("verify-work-stop-live", "stop", member).ConfigureAwait(false);
+        Expect(stoppedLive.State == "stopped" && stoppedLive.InterventionActions.Count == 0,
+            "explicit stop on a live run did not produce stopped state");
+
+        Expect(WorkStateService.States.All(state => observed.Contains(state, StringComparer.Ordinal)) &&
+               observed.Distinct(StringComparer.Ordinal).Count() == 9,
+            "not all nine work states were distinguishable: " + string.Join(",", observed));
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-work-state-stranger", PrincipalKind.User, "Work State Stranger", "work-state-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.WorkStates.InspectAsync("verify-work-queued", stranger),
+            "work.state_permission_denied", "foreign inspect").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.WorkStates.ClosePanelAsync("verify-work-queued", stranger),
+            "work.state_permission_denied", "foreign close panel").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.WorkStates.InterveneAsync("verify-work-queued", "pause", stranger),
+            "work.state_permission_denied", "foreign intervention").ConfigureAwait(false);
+        _ = stranger;
+
+        return "queued/starting/running/waiting-user-decision/waiting-approval/paused/completed/failed/stopped are distinguishable with activity or wait and the relevant intervention; invalid transitions and interventions refused; closing the panel leaves the background run running and reopening restores its task context; foreign inspect/close/intervene refused";
     }
 
     private async Task<string> UsefulWithoutAiAsync()

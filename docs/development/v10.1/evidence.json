@@ -161,6 +161,9 @@
     "intel.task-continuation": [
       "V10-REQ-00211"
     ],
+    "intel.work-state": [
+      "V10-REQ-00210"
+    ],
     "trust.useful-without-ai": [
       "V10-REQ-00065"
     ],

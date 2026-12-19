@@ -108,6 +108,7 @@ public sealed class V10Runtime
         SharedAgents = new SharedAgentIdentityService(dataDirectory, Identity, Permissions, Threads, Audit);
         ManualLocal = new ManualLocalCapabilityService(dataDirectory, Audit);
         TaskContinuations = new TaskContinuationService(dataDirectory, Operations, Resources, Permissions, Audit);
+        WorkStates = new WorkStateService(dataDirectory, Audit);
         TaskRegister = new DurableTaskRegister(dataDirectory, Threads, Permissions, Operations, Audit);
         Context = new ContextService(dataDirectory, TaskRegister);
         Memory = new MemoryService(dataDirectory, Permissions, Audit);
@@ -195,6 +196,7 @@ public sealed class V10Runtime
     public ISharedAgentIdentityService SharedAgents { get; }
     public IManualLocalCapabilityService ManualLocal { get; }
     public ITaskContinuationService TaskContinuations { get; }
+    public IWorkStateService WorkStates { get; }
     public IDurableTaskRegister TaskRegister { get; }
     public IContextService Context { get; }
     public IMemoryService Memory { get; }
