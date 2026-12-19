@@ -308,6 +308,9 @@
     ],
     "trust.assumption-cards-provenance": [
       "V10-REQ-00496"
+    ],
+    "info.assumptions-bank-filters": [
+      "V10-REQ-00495"
     ]
   },
   "product_checks": [

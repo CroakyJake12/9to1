@@ -6,7 +6,7 @@ namespace NineToOne.V10.Intelligence;
 /// <summary>Assumption card actions, exact confirmations, dismiss-review
 /// state, inset correction editor with authorised scopes and retention of
 /// old propositions/history.</summary>
-public sealed class AssumptionReviewService : IAssumptionReviewService
+public sealed class AssumptionReviewService : IAssumptionReviewService, IAssumptionBankService
 {
     private readonly JsonState<AssumptionReviewStore> _state;
     private readonly IAuditService _audit;
@@ -31,6 +31,7 @@ public sealed class AssumptionReviewService : IAssumptionReviewService
         V10Guard.Required(request.SourceRevision, nameof(request.SourceRevision));
         V10Guard.NotNull(request.AuthorisedScopes, nameof(request.AuthorisedScopes));
         V10Guard.NotNull(request.AffectedFutureWork, nameof(request.AffectedFutureWork));
+        V10Guard.Required(request.BankSupport, nameof(request.BankSupport));
         if (!request.AuthorisedScopes.Contains(request.Scope, StringComparer.Ordinal))
         {
             throw V10Guard.Validation("assumption.scope_unauthorised", "F-INTEL",
@@ -80,6 +81,7 @@ public sealed class AssumptionReviewService : IAssumptionReviewService
             EvidenceReferences = (request.EvidenceReferences ?? []).Distinct(StringComparer.Ordinal).ToArray(),
             AffectedStepCards = BuildStepCards(request),
             PlanId = $"plan-{request.TaskId}",
+            BankSupport = NormalizeBankSupport(request.BankSupport),
             At = DateTimeOffset.UtcNow
         };
         await _gate.WaitAsync(ct).ConfigureAwait(false);
@@ -139,6 +141,7 @@ public sealed class AssumptionReviewService : IAssumptionReviewService
             }
 
             current.Confirmed = true;
+            current.BankSupport = "Confirmed";
             current.ConfirmedProposition = displayedProposition;
             current.ConfirmedScope = displayedScope;
             current.ConfirmedRevision = displayedRevision;
@@ -274,6 +277,7 @@ public sealed class AssumptionReviewService : IAssumptionReviewService
             current.PreviousRevision = oldRevision;
             current.CorrectionId = $"correction-{current.AssumptionId}-r{nextRevision}";
             current.CorrectionState = "received";
+            current.BankSupport = "Corrected";
             current.PendingDraftRevision ??= "draft-1";
             current.DrawerOpen = false;
             current.AdoptedPlanReferences = [];
@@ -506,6 +510,7 @@ public sealed class AssumptionReviewService : IAssumptionReviewService
         {
             current.SourceAvailable = false;
             current.SourceState = "revoked";
+            current.BankSupport = "Stale";
             current.SourceUnavailableReason = reason;
             current.SourceText = null;
             current.Message = "The source was revoked; the source action now shows Evidence unavailable and no source text is reconstructable.";
@@ -615,6 +620,336 @@ public sealed class AssumptionReviewService : IAssumptionReviewService
             CurrentRevision: current.Revision,
             Blocks: blocks,
             DateTimeOffset.UtcNow);
+    }
+
+    public async Task<AssumptionBankView> OpenAsync(AssumptionBankOpenRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.NotNull(request, nameof(request));
+        V10Guard.Required(request.TaskId, nameof(request.TaskId));
+        V10Guard.NotNull(request.Support, nameof(request.Support));
+        V10Guard.NotNull(request.Review, nameof(request.Review));
+        V10Guard.NotNull(request.Support, nameof(request.Support));
+        var supportOptions = new[]
+        {
+            new AssumptionBankOption("All", "All"),
+            new AssumptionBankOption("Tentative", "Tentative"),
+            new AssumptionBankOption("Confirmed", "Confirmed"),
+            new AssumptionBankOption("Corrected", "Corrected"),
+            new AssumptionBankOption("Stale", "Stale"),
+            new AssumptionBankOption("Retracted", "Retracted")
+        };
+        var reviewOptions = new[]
+        {
+            new AssumptionBankOption("All", "All"),
+            new AssumptionBankOption("Unreviewed", "Unreviewed"),
+            new AssumptionBankOption("Reviewed", "Reviewed"),
+            new AssumptionBankOption("Dismissed", "Dismissed")
+        };
+        var priorityOptions = new[]
+        {
+            new AssumptionBankOption("All", "All"),
+            new AssumptionBankOption("High", "High"),
+            new AssumptionBankOption("Normal", "Normal"),
+            new AssumptionBankOption("Low", "Low")
+        };
+        var timeOptions = new[]
+        {
+            new AssumptionBankOption("All", "All"),
+            new AssumptionBankOption("Today", "Today"),
+            new AssumptionBankOption("Last 7 days", "Last 7 days"),
+            new AssumptionBankOption("Last 30 days", "Last 30 days")
+        };
+        var supportFilter = request.ClearFilters
+            ? "All"
+            : NormalizeBankFilter(request.Support, supportOptions, "support");
+        var reviewFilter = request.ClearFilters
+            ? "All"
+            : NormalizeBankFilter(request.Review, reviewOptions, "review");
+        var priorityFilter = request.ClearFilters
+            ? "All"
+            : NormalizeOptionalBankFilter(request.ReviewPriority, priorityOptions, "review priority");
+        var timeFilter = request.ClearFilters
+            ? "All"
+            : NormalizeOptionalBankFilter(request.Time, timeOptions, "time");
+        var searchText = request.ClearFilters ? null : request.Search?.Trim();
+        if (string.IsNullOrWhiteSpace(searchText))
+        {
+            searchText = null;
+        }
+
+        var scopeFilter = request.ClearFilters ? null : request.Scope?.Trim();
+        if (string.IsNullOrWhiteSpace(scopeFilter) ||
+            string.Equals(scopeFilter, "All", StringComparison.OrdinalIgnoreCase))
+        {
+            scopeFilter = null;
+        }
+
+        var projectConversationFilter = request.ClearFilters
+            ? null
+            : request.ProjectConversation?.Trim();
+        if (string.IsNullOrWhiteSpace(projectConversationFilter))
+        {
+            projectConversationFilter = null;
+        }
+
+        var affectedWorkFilter = request.ClearFilters ? null : request.AffectedWork?.Trim();
+        if (string.IsNullOrWhiteSpace(affectedWorkFilter))
+        {
+            affectedWorkFilter = null;
+        }
+
+        var taskRecords = await _state.ReadAsync(persisted =>
+            persisted.Assumptions.Values
+                .Where(item => string.Equals(item.PrincipalId, ctx.Principal.PrincipalId, StringComparison.Ordinal))
+                .Where(item => string.Equals(item.TaskId, request.TaskId, StringComparison.Ordinal))
+                .OrderBy(item => item.RecordedAt)
+                .ThenBy(item => item.AssumptionId, StringComparer.Ordinal)
+                .ToList(), ct).ConfigureAwait(false);
+
+        var scopeValues = taskRecords
+            .Select(item => item.Scope)
+            .Where(scope => !string.IsNullOrWhiteSpace(scope))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(scope => scope, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var scopeOptions = new List<AssumptionBankOption> { new("All", "All") };
+        scopeOptions.AddRange(scopeValues.Select(scope => new AssumptionBankOption(scope, scope)));
+
+        IEnumerable<StoredAssumption> filtered = taskRecords;
+        if (searchText is not null)
+        {
+            filtered = filtered.Where(item => MatchesBankSearch(item, searchText));
+        }
+
+        if (scopeFilter is not null)
+        {
+            filtered = filtered.Where(item =>
+                string.Equals(item.Scope, scopeFilter, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (!string.Equals(supportFilter, "All", StringComparison.Ordinal))
+        {
+            filtered = filtered.Where(item =>
+                string.Equals(item.BankSupport, supportFilter, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (!string.Equals(reviewFilter, "All", StringComparison.Ordinal))
+        {
+            filtered = filtered.Where(item =>
+                string.Equals(BankReviewOf(item), reviewFilter, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (!string.Equals(priorityFilter, "All", StringComparison.Ordinal))
+        {
+            filtered = filtered.Where(item =>
+                string.Equals(item.Priority, priorityFilter, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (projectConversationFilter is not null)
+        {
+            filtered = filtered.Where(item =>
+                (item.ProjectId + " / " + item.ConversationId)
+                    .Contains(projectConversationFilter, StringComparison.OrdinalIgnoreCase) ||
+                item.ProjectId.Contains(projectConversationFilter, StringComparison.OrdinalIgnoreCase) ||
+                item.ConversationId.Contains(projectConversationFilter, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (affectedWorkFilter is not null)
+        {
+            filtered = filtered.Where(item =>
+                item.AffectedFutureWork.Any(step =>
+                    step.Contains(affectedWorkFilter, StringComparison.OrdinalIgnoreCase)) ||
+                item.AffectedStepCards.Any(card =>
+                    card.StepId.Contains(affectedWorkFilter, StringComparison.OrdinalIgnoreCase)));
+        }
+
+        if (!string.Equals(timeFilter, "All", StringComparison.Ordinal))
+        {
+            var now = DateTimeOffset.UtcNow;
+            var cutoff = timeFilter switch
+            {
+                "Today" => new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero),
+                "Last 7 days" => now.AddDays(-7),
+                "Last 30 days" => now.AddDays(-30),
+                _ => now.AddYears(-100)
+            };
+            filtered = filtered.Where(item => item.RecordedAt >= cutoff);
+        }
+
+        var matched = filtered.ToList();
+        var cards = matched.Select(item => new AssumptionBankCardView(
+            item.AssumptionId,
+            item.Proposition,
+            BuildBankSnippet(item),
+            item.Scope,
+            item.BankSupport,
+            BankReviewOf(item),
+            BadgeLabelForPriority(item.Priority))).ToArray();
+        var count = cards.Length;
+        var active = searchText is not null || scopeFilter is not null ||
+            !string.Equals(supportFilter, "All", StringComparison.Ordinal) ||
+            !string.Equals(reviewFilter, "All", StringComparison.Ordinal) ||
+            priorityFilter != "All" || projectConversationFilter is not null ||
+            affectedWorkFilter is not null || timeFilter != "All";
+        var clearAction = new AssumptionActionView("clear-filters", "Clear filters", "x", active, true);
+        var firstFilters = new[]
+        {
+            new AssumptionBankFilter("search", "Search", "search",
+                "Search assumptions or evidence", [], searchText ?? string.Empty),
+            new AssumptionBankFilter("scope", "Scope", "select", null,
+                scopeOptions, scopeFilter ?? "All"),
+            new AssumptionBankFilter("support", "Support", "select", null,
+                supportOptions, supportFilter),
+            new AssumptionBankFilter("review", "Review", "select", null,
+                reviewOptions, reviewFilter)
+        };
+        var moreFilters = new[]
+        {
+            new AssumptionBankFilter("review-priority", "Review priority", "select", null,
+                priorityOptions, priorityFilter),
+            new AssumptionBankFilter("project-conversation", "Project / conversation", "text",
+                "Project / conversation", [], projectConversationFilter ?? string.Empty),
+            new AssumptionBankFilter("affected-work", "Affected work", "text",
+                "Affected work", [], affectedWorkFilter ?? string.Empty),
+            new AssumptionBankFilter("time", "Time", "select", null,
+                timeOptions, timeFilter)
+        };
+        var disclosure = new AssumptionBankDisclosure(
+            "more-filters",
+            "More filters",
+            InitiallyExpanded: true,
+            Expanded: request.MoreFiltersExpanded,
+            moreFilters,
+            clearAction,
+            active);
+        var empty = count == 0;
+        var main = new AssumptionBankMain(
+            request.TaskScope ?? $"task:{request.TaskId}",
+            "above-heading",
+            "Assumptions Bank",
+            new AssumptionActionView("knowledge-workspace", "Knowledge workspace", "book-marked", true, false),
+            "upper-right",
+            firstFilters,
+            disclosure,
+            count,
+            count == 1 ? "1 matching assumption" : $"{count} matching assumptions",
+            cards,
+            empty,
+            empty ? "No assumptions match" : null,
+            empty
+                ? "Adjust or clear the filters to see assumptions within your authorised scope."
+                : null,
+            empty
+                ? new AssumptionActionView("empty-clear-filters", "Clear filters", "x", true, true)
+                : null);
+        var rows = new[]
+        {
+            new AssumptionBankNavigationRow("goal-plan", "Goal & Plan", "flag", false),
+            new AssumptionBankNavigationRow("action-log", "Action Log", "list", false),
+            new AssumptionBankNavigationRow("assumptions", "Assumptions", "book", true),
+            new AssumptionBankNavigationRow("outputs", "Outputs", "file", false),
+            new AssumptionBankNavigationRow("compaction", "Compaction", "compress", false)
+        };
+        var sidebar = new AssumptionBankSidebar(
+            "adjacent-left",
+            "shared-space-navigation",
+            UsesSharedSpaceNavigation: true,
+            request.AgentName ?? "Agent",
+            "outlined-monitor-clicking-pointer",
+            request.TaskTitle ?? request.TaskId,
+            request.TaskId,
+            "smaller",
+            rows,
+            "assumptions");
+        var rail = new AssumptionBankSpaceRail("far-left", "narrow", "narrow", true);
+        return new AssumptionBankView(
+            "task-record-workspace",
+            UsesTaskRecordWorkspace: true,
+            rail,
+            sidebar,
+            main,
+            FilterLayout: request.NarrowLayout ? "single-column" : "first-row",
+            LayoutMode: request.NarrowLayout ? "narrow-single-column" : "regular",
+            FilteringEditedAssumptions: false,
+            DateTimeOffset.UtcNow);
+    }
+
+    private static string NormalizeBankSupport(string support) => support.Trim().ToLowerInvariant() switch
+    {
+        "tentative" => "Tentative",
+        "confirmed" => "Confirmed",
+        "corrected" => "Corrected",
+        "stale" => "Stale",
+        "retracted" => "Retracted",
+        _ => throw V10Guard.Validation("assumption.bank_support_invalid", "F-INTEL",
+            "Assumption bank support must be Tentative, Confirmed, Corrected, Stale or Retracted.")
+    };
+
+    private static string NormalizeBankFilter(string value, IReadOnlyList<AssumptionBankOption> options,
+        string filterName)
+    {
+        var match = options.FirstOrDefault(option =>
+            string.Equals(option.Value, value?.Trim(), StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(option.Label, value?.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (match is null)
+        {
+            throw V10Guard.Validation("assumption.bank_filter_invalid", "F-INFO",
+                $"The {filterName} filter value is not one of the offered options.");
+        }
+
+        return match.Value;
+    }
+
+    private static string NormalizeOptionalBankFilter(string? value, IReadOnlyList<AssumptionBankOption> options,
+        string filterName)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return "All";
+        }
+
+        return NormalizeBankFilter(value, options, filterName);
+    }
+
+    private static bool MatchesBankSearch(StoredAssumption item, string search) =>
+        item.Proposition.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+        item.AssumptionId.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+        item.EvidenceExplanation.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+        item.EvidenceReferences.Any(reference =>
+            reference.Contains(search, StringComparison.OrdinalIgnoreCase)) ||
+        item.Consequence.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+        item.Reversibility.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+        item.TaskId.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+        item.ConversationId.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+        item.ProjectId.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+        item.SourceRevision.Contains(search, StringComparison.OrdinalIgnoreCase);
+
+    private static string BankReviewOf(StoredAssumption item)
+    {
+        if (string.Equals(item.ReviewState, "dismissed", StringComparison.Ordinal))
+        {
+            return "Dismissed";
+        }
+
+        if (item.Confirmed)
+        {
+            return "Reviewed";
+        }
+
+        return "Unreviewed";
+    }
+
+    private static string BuildBankSnippet(StoredAssumption item)
+    {
+        var text = item.Proposition + " — " + item.EvidenceExplanation;
+        if (text.Length <= 140)
+        {
+            return text;
+        }
+
+        return text[..137] + "...";
     }
 
     private static IReadOnlyList<StoredStepCard> BuildStepCards(AssumptionCreateRequest request)
@@ -930,6 +1265,7 @@ public sealed class AssumptionReviewService : IAssumptionReviewService
         public string Consequence { get; set; } = string.Empty;
         public string Reversibility { get; set; } = string.Empty;
         public string Support { get; set; } = "supported";
+        public string BankSupport { get; set; } = "Tentative";
         public string Priority { get; set; } = "normal";
         public string ProjectId { get; set; } = string.Empty;
         public string RecordedBy { get; set; } = string.Empty;

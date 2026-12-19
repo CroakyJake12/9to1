@@ -1290,7 +1290,8 @@ public sealed record AssumptionCreateRequest(
     string? EvidenceExplanation = null,
     string? SourceExplanation = null,
     IReadOnlyList<string>? EvidenceReferences = null,
-    IReadOnlyList<AffectedStepDeclaration>? AffectedStepDeclarations = null);
+    IReadOnlyList<AffectedStepDeclaration>? AffectedStepDeclarations = null,
+    string BankSupport = "Tentative");
 
 public sealed record AffectedStepDeclaration(
     string StepId,
@@ -1381,6 +1382,124 @@ public sealed record AssumptionHistoryDrawer(
     string CurrentRevision,
     IReadOnlyList<AssumptionRevisionBlock> Blocks,
     DateTimeOffset At);
+
+/// <summary>Assumptions Bank placement and filters. The Bank uses the
+/// task-record workspace with the narrow Space rail at the far left and the
+/// shared Space navigation sidebar showing the Agent name with an outlined
+/// monitor and clicking pointer, selected task title/TaskID and Goal &amp; Plan,
+/// Action Log, Assumptions (selected), Outputs and Compaction. The main area
+/// places the current task scope above the Assumptions Bank heading with a
+/// book-marked Knowledge workspace action at the upper right. First-row
+/// Search, Scope, Support and Review filters are followed by an initially
+/// expanded More filters disclosure (Review priority, Project / conversation,
+/// Affected work, Time) and X-marked Clear filters. A matching-record count
+/// sits above the cards; filtering changes inspected records without editing
+/// assumptions; empty results show No assumptions match with adjust/clear
+/// guidance; narrow layouts keep the same labelled controls in a single
+/// column. Counts and snippets remain within the principal's authorised
+/// scope.</summary>
+public sealed record AssumptionBankOpenRequest(
+    string TaskId,
+    string? TaskTitle = null,
+    string? AgentName = null,
+    string? TaskScope = null,
+    string? Search = null,
+    string? Scope = null,
+    string Support = "All",
+    string Review = "All",
+    string? ReviewPriority = null,
+    string? ProjectConversation = null,
+    string? AffectedWork = null,
+    string? Time = null,
+    bool MoreFiltersExpanded = true,
+    bool NarrowLayout = false,
+    bool ClearFilters = false);
+
+public sealed record AssumptionBankOption(
+    string Value,
+    string Label);
+
+public sealed record AssumptionBankFilter(
+    string FilterId,
+    string Label,
+    string Kind,
+    string? Placeholder,
+    IReadOnlyList<AssumptionBankOption> Options,
+    string SelectedValue);
+
+public sealed record AssumptionBankDisclosure(
+    string DisclosureId,
+    string Label,
+    bool InitiallyExpanded,
+    bool Expanded,
+    IReadOnlyList<AssumptionBankFilter> Filters,
+    AssumptionActionView ClearFiltersAction,
+    bool ClearFiltersEnabled);
+
+public sealed record AssumptionBankSpaceRail(
+    string Position,
+    string Appearance,
+    string Width,
+    bool Narrow);
+
+public sealed record AssumptionBankNavigationRow(
+    string RowId,
+    string Label,
+    string Icon,
+    bool Selected);
+
+public sealed record AssumptionBankSidebar(
+    string Position,
+    string Appearance,
+    bool UsesSharedSpaceNavigation,
+    string AgentName,
+    string AgentIcon,
+    string SelectedTaskTitle,
+    string TaskId,
+    string TaskIdTextSize,
+    IReadOnlyList<AssumptionBankNavigationRow> Rows,
+    string SelectedRowId);
+
+public sealed record AssumptionBankCardView(
+    string AssumptionId,
+    string Heading,
+    string Snippet,
+    string Scope,
+    string Support,
+    string Review,
+    string Priority);
+
+public sealed record AssumptionBankMain(
+    string TaskScope,
+    string TaskScopePosition,
+    string Heading,
+    AssumptionActionView KnowledgeWorkspaceAction,
+    string KnowledgeWorkspaceActionPosition,
+    IReadOnlyList<AssumptionBankFilter> FirstFilterRow,
+    AssumptionBankDisclosure MoreFilters,
+    int MatchingRecordCount,
+    string MatchingRecordCountLabel,
+    IReadOnlyList<AssumptionBankCardView> Cards,
+    bool Empty,
+    string? EmptyStateTitle,
+    string? EmptyStateGuidance,
+    AssumptionActionView? EmptyStateClearFiltersAction);
+
+public sealed record AssumptionBankView(
+    string Workspace,
+    bool UsesTaskRecordWorkspace,
+    AssumptionBankSpaceRail SpaceRail,
+    AssumptionBankSidebar Sidebar,
+    AssumptionBankMain Main,
+    string FilterLayout,
+    string LayoutMode,
+    bool FilteringEditedAssumptions,
+    DateTimeOffset At);
+
+public interface IAssumptionBankService
+{
+    Task<AssumptionBankView> OpenAsync(AssumptionBankOpenRequest request, RequestContext ctx, CancellationToken ct = default);
+}
 
 public sealed record AssumptionActionView(
     string ActionId,

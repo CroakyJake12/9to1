@@ -104,6 +104,7 @@ public sealed class VerificationRunner
         await Add(checks, "trust.assumption-review-actions", AssumptionReviewActionsAsync).ConfigureAwait(false);
         await Add(checks, "trust.correction-received-apply", CorrectionReceivedApplyAsync).ConfigureAwait(false);
         await Add(checks, "trust.assumption-cards-provenance", AssumptionCardsProvenanceAsync).ConfigureAwait(false);
+        await Add(checks, "info.assumptions-bank-filters", AssumptionsBankFiltersAsync).ConfigureAwait(false);
         await Add(checks, "trust.useful-without-ai", UsefulWithoutAiAsync).ConfigureAwait(false);
         await Add(checks, "intel.dulche-boundary", DulcheBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "intel.memory-tools-compute-routing-residency", MemoryToolsComputeRoutingAsync).ConfigureAwait(false);
@@ -8480,6 +8481,284 @@ public sealed class VerificationRunner
             "assumption.not_found", "unknown assumption").ConfigureAwait(false);
 
         return "Confirm displayed revision/Correct/Dismiss review/History & provenance form the card action row; Confirm is disabled once confirmed and bound to the exact displayed proposition/scope/revision; Dismiss review changes only review state; Correct opens an inset editor limited to authorised scopes, and Save retains the old proposition, records a new revision and marks affected future work for review; failed/stale/unauthorised saves keep editor text and scope intact with visible explanation; Cancel leaves the saved proposition unchanged; no action grants source access or external-effect permission";
+    }
+
+    private async Task<string> AssumptionsBankFiltersAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        static AssumptionCreateRequest BankRequest(string id, string proposition, string scope,
+            string bankSupport, string priority, string project, string conversation,
+            string affectedStep, string evidenceExplanation) =>
+            new(
+                id,
+                "task-bank-1",
+                conversation,
+                proposition,
+                scope,
+                "source-" + id,
+                ["project", "team"],
+                [affectedStep],
+                SourceAvailable: true,
+                EvidenceExplanation: evidenceExplanation,
+                ProjectId: project,
+                RecordedBy: "actor-bank",
+                BankSupport: bankSupport,
+                Priority: priority);
+
+        _ = await rt.AssumptionReviews.CreateAsync(
+            BankRequest("bank-a", "The roadmap uses local data", "project", "Tentative", "high",
+                "proj-atlas", "conv-alpha", "plan-step-1", "Local evidence and plan step one."), owner).ConfigureAwait(false);
+        _ = await rt.AssumptionReviews.CreateAsync(
+            BankRequest("bank-b", "The roadmap uses remote data", "team", "Confirmed", "normal",
+                "proj-beta", "conv-beta", "review-step-2", "Remote evidence and review step two."), owner).ConfigureAwait(false);
+        _ = await rt.AssumptionReviews.ConfirmAsync("bank-b", "The roadmap uses remote data", "team", "1", owner).ConfigureAwait(false);
+        _ = await rt.AssumptionReviews.CreateAsync(
+            BankRequest("bank-c", "The roadmap uses shared data", "project", "Tentative", "low",
+                "proj-atlas", "conv-gamma", "correction-step-3", "Shared evidence and correction step three."), owner).ConfigureAwait(false);
+        _ = await rt.AssumptionReviews.OpenCorrectionAsync("bank-c", owner).ConfigureAwait(false);
+        _ = await rt.AssumptionReviews.SaveCorrectionAsync("bank-c",
+            new CorrectionSaveRequest("The roadmap uses reviewed shared data", "project", "1"), owner).ConfigureAwait(false);
+        _ = await rt.AssumptionReviews.CreateAsync(
+            BankRequest("bank-d", "The roadmap uses legacy data", "team", "Stale", "normal",
+                "proj-gamma", "conv-delta", "legacy-step-4", "Legacy evidence and step four."), owner).ConfigureAwait(false);
+        _ = await rt.AssumptionReviews.DismissReviewAsync("bank-d", owner).ConfigureAwait(false);
+        _ = await rt.AssumptionReviews.CreateAsync(
+            BankRequest("bank-e", "The roadmap uses withdrawn data", "project", "Retracted", "normal",
+                "proj-delta", "conv-epsilon", "withdrawn-step-5", "Withdrawn evidence and step five."), owner).ConfigureAwait(false);
+        _ = await rt.AssumptionReviews.CreateAsync(
+            new AssumptionCreateRequest("bank-other-task", "task-bank-2", "conv-other",
+                "The other task roadmap assumption", "project", "source-other", ["project"], ["other-step"],
+                EvidenceExplanation: "Other task evidence.", ProjectId: "proj-other"), owner).ConfigureAwait(false);
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-assumption-bank-stranger",
+            PrincipalKind.User, "Assumption Bank Stranger", "assumption-bank-stranger-pass").ConfigureAwait(false);
+        _ = await rt.AssumptionReviews.CreateAsync(
+            new AssumptionCreateRequest("bank-foreign", "task-bank-1", "conv-foreign",
+                "Secret foreign assumption roadmap", "project", "source-foreign", ["project"], ["secret-step"],
+                EvidenceExplanation: "Secret foreign evidence.", ProjectId: "proj-foreign",
+                BankSupport: "Tentative"), stranger).ConfigureAwait(false);
+
+        var before = await rt.AssumptionReviews.InspectAsync("bank-a", owner).ConfigureAwait(false);
+        var bank = await rt.AssumptionBank.OpenAsync(
+            new AssumptionBankOpenRequest("task-bank-1", TaskTitle: "Quarterly planning",
+                AgentName: "Atlas Agent", TaskScope: "project:atlas / task-bank-1"), owner).ConfigureAwait(false);
+        Expect(bank.Workspace == "task-record-workspace" && bank.UsesTaskRecordWorkspace &&
+               bank.SpaceRail.Position == "far-left" && bank.SpaceRail.Appearance == "narrow" &&
+               bank.SpaceRail.Width == "narrow" && bank.SpaceRail.Narrow &&
+               bank.Sidebar.Position == "adjacent-left" &&
+               bank.Sidebar.Appearance == "shared-space-navigation" &&
+               bank.Sidebar.UsesSharedSpaceNavigation &&
+               bank.Sidebar.AgentName == "Atlas Agent" &&
+               bank.Sidebar.AgentIcon == "outlined-monitor-clicking-pointer" &&
+               bank.Sidebar.SelectedTaskTitle == "Quarterly planning" &&
+               bank.Sidebar.TaskId == "task-bank-1" &&
+               bank.Sidebar.TaskIdTextSize == "smaller" &&
+               bank.Sidebar.SelectedRowId == "assumptions" &&
+               bank.Sidebar.Rows.Select(row => row.Label).SequenceEqual(
+                   ["Goal & Plan", "Action Log", "Assumptions", "Outputs", "Compaction"], StringComparer.Ordinal) &&
+               bank.Sidebar.Rows.Count(row => row.Selected) == 1 &&
+               bank.Sidebar.Rows.Single(row => row.Selected).RowId == "assumptions" &&
+               bank.Main.TaskScope == "project:atlas / task-bank-1" &&
+               bank.Main.TaskScopePosition == "above-heading" &&
+               bank.Main.Heading == "Assumptions Bank" &&
+               bank.Main.KnowledgeWorkspaceAction.ActionId == "knowledge-workspace" &&
+               bank.Main.KnowledgeWorkspaceAction.Label == "Knowledge workspace" &&
+               bank.Main.KnowledgeWorkspaceAction.Icon == "book-marked" &&
+               bank.Main.KnowledgeWorkspaceAction.Enabled &&
+               bank.Main.KnowledgeWorkspaceActionPosition == "upper-right" &&
+               !bank.Main.Empty && bank.Main.MatchingRecordCount == 5 &&
+               bank.Main.MatchingRecordCountLabel == "5 matching assumptions" &&
+               bank.Main.Cards.Count == 5 &&
+               bank.Main.Cards.All(card => card.AssumptionId != "bank-foreign" &&
+                   card.AssumptionId != "bank-other-task" &&
+                   !card.Snippet.Contains("Secret", StringComparison.OrdinalIgnoreCase)) &&
+               !bank.FilteringEditedAssumptions,
+            "Assumptions Bank did not render task-record workspace, Space rail/sidebar selection, heading/Knowledge action or authorised-scoped count/cards");
+
+        var firstRow = bank.Main.FirstFilterRow;
+        Expect(firstRow.Count == 4 &&
+               firstRow.Select(filter => filter.Label).SequenceEqual(
+                   ["Search", "Scope", "Support", "Review"], StringComparer.Ordinal) &&
+               firstRow[0].Kind == "search" &&
+               firstRow[0].Placeholder == "Search assumptions or evidence" &&
+               firstRow[1].Options.Select(option => option.Label).SequenceEqual(
+                   ["All", "project", "team"], StringComparer.Ordinal) &&
+               firstRow[2].Options.Select(option => option.Label).SequenceEqual(
+                   ["All", "Tentative", "Confirmed", "Corrected", "Stale", "Retracted"], StringComparer.Ordinal) &&
+               firstRow[3].Options.Select(option => option.Label).SequenceEqual(
+                   ["All", "Unreviewed", "Reviewed", "Dismissed"], StringComparer.Ordinal) &&
+               firstRow[2].SelectedValue == "All" && firstRow[3].SelectedValue == "All",
+            "first filter row did not place Search/Scope/Support/Review with the required placeholders and option sets");
+        var more = bank.Main.MoreFilters;
+        Expect(more.DisclosureId == "more-filters" && more.Label == "More filters" &&
+               more.InitiallyExpanded && more.Expanded &&
+               more.Filters.Select(filter => filter.Label).SequenceEqual(
+                   ["Review priority", "Project / conversation", "Affected work", "Time"], StringComparer.Ordinal) &&
+               more.ClearFiltersAction.ActionId == "clear-filters" &&
+               more.ClearFiltersAction.Label == "Clear filters" &&
+               more.ClearFiltersAction.Icon == "x" &&
+               !more.ClearFiltersAction.Enabled && more.ClearFiltersAction.Quieter,
+            "initially expanded More filters did not contain priority/project-conversation/affected-work/time filters and X-marked Clear filters");
+
+        async Task<AssumptionBankView> Query(string? search = null, string? scope = null,
+            string support = "All", string review = "All", string? priority = null,
+            string? projectConversation = null, string? affectedWork = null, string? time = null,
+            bool moreExpanded = true, bool narrow = false, bool clear = false) =>
+            await rt.AssumptionBank.OpenAsync(
+                new AssumptionBankOpenRequest("task-bank-1", TaskTitle: "Quarterly planning",
+                    AgentName: "Atlas Agent", TaskScope: "project:atlas / task-bank-1",
+                    Search: search, Scope: scope, Support: support, Review: review,
+                    ReviewPriority: priority, ProjectConversation: projectConversation,
+                    AffectedWork: affectedWork, Time: time, MoreFiltersExpanded: moreExpanded,
+                    NarrowLayout: narrow, ClearFilters: clear), owner).ConfigureAwait(false);
+
+        var bySearch = await Query(search: "remote").ConfigureAwait(false);
+        Expect(bySearch.Main.MatchingRecordCount == 1 && bySearch.Main.Cards.Count == 1 &&
+               bySearch.Main.Cards[0].AssumptionId == "bank-b" &&
+               bySearch.Main.Cards[0].Snippet.Contains("remote", StringComparison.OrdinalIgnoreCase) &&
+               bySearch.Main.FirstFilterRow[0].SelectedValue == "remote" &&
+               bySearch.Main.MoreFilters.ClearFiltersAction.Enabled,
+            "Search did not filter to the matching record or expose its snippet");
+        var byScope = await Query(scope: "team").ConfigureAwait(false);
+        Expect(byScope.Main.MatchingRecordCount == 2 &&
+               byScope.Main.Cards.Select(card => card.AssumptionId).OrderBy(id => id, StringComparer.Ordinal)
+                   .SequenceEqual(["bank-b", "bank-d"], StringComparer.Ordinal) &&
+               byScope.Main.Cards.All(card => card.Scope == "team") &&
+               byScope.Main.FirstFilterRow[1].SelectedValue == "team",
+            "Scope filter did not restrict inspected records to the team scope");
+        var supportExpectations = new Dictionary<string, string>
+        {
+            ["Tentative"] = "bank-a",
+            ["Confirmed"] = "bank-b",
+            ["Corrected"] = "bank-c",
+            ["Stale"] = "bank-d",
+            ["Retracted"] = "bank-e"
+        };
+        foreach (var pair in supportExpectations)
+        {
+            var supportView = await Query(support: pair.Key).ConfigureAwait(false);
+            Expect(supportView.Main.MatchingRecordCount == 1 &&
+                   supportView.Main.Cards.Count == 1 &&
+                   supportView.Main.Cards[0].AssumptionId == pair.Value &&
+                   supportView.Main.Cards[0].Support == pair.Key,
+                $"Support filter {pair.Key} did not return its single matching record");
+        }
+
+        var byReviewed = await Query(review: "Reviewed").ConfigureAwait(false);
+        Expect(byReviewed.Main.MatchingRecordCount == 1 && byReviewed.Main.Cards[0].AssumptionId == "bank-b",
+            "Review Reviewed filter did not return the confirmed record");
+        var byDismissed = await Query(review: "Dismissed").ConfigureAwait(false);
+        Expect(byDismissed.Main.MatchingRecordCount == 1 && byDismissed.Main.Cards[0].AssumptionId == "bank-d",
+            "Review Dismissed filter did not return the dismissed-record review");
+        var byUnreviewed = await Query(review: "Unreviewed").ConfigureAwait(false);
+        Expect(byUnreviewed.Main.MatchingRecordCount == 3 &&
+               byUnreviewed.Main.Cards.All(card => card.AssumptionId != "bank-b" && card.AssumptionId != "bank-d") &&
+               byUnreviewed.Main.Cards.All(card => card.Review == "Unreviewed"),
+            "Review Unreviewed filter did not exclude reviewed and dismissed records");
+
+        var byPriority = await Query(priority: "High").ConfigureAwait(false);
+        Expect(byPriority.Main.MatchingRecordCount == 1 && byPriority.Main.Cards[0].AssumptionId == "bank-a" &&
+               byPriority.Main.Cards[0].Priority == "High priority",
+            "Review priority filter did not restrict records");
+        var byProject = await Query(projectConversation: "proj-atlas").ConfigureAwait(false);
+        Expect(byProject.Main.MatchingRecordCount == 2 &&
+               byProject.Main.Cards.Select(card => card.AssumptionId).OrderBy(id => id, StringComparer.Ordinal)
+                   .SequenceEqual(["bank-a", "bank-c"], StringComparer.Ordinal),
+            "Project / conversation filter did not restrict records");
+        var byConversation = await Query(projectConversation: "conv-gamma").ConfigureAwait(false);
+        Expect(byConversation.Main.MatchingRecordCount == 1 && byConversation.Main.Cards[0].AssumptionId == "bank-c",
+            "Project / conversation filter did not match the conversation identity");
+        var byAffected = await Query(affectedWork: "correction-step-3").ConfigureAwait(false);
+        Expect(byAffected.Main.MatchingRecordCount == 1 && byAffected.Main.Cards[0].AssumptionId == "bank-c",
+            "Affected work filter did not match the dependent work step");
+        foreach (var timeLabel in new[] { "Today", "Last 7 days", "Last 30 days", "All" })
+        {
+            var byTime = await Query(time: timeLabel).ConfigureAwait(false);
+            Expect(byTime.Main.MatchingRecordCount == 5,
+                $"Time filter {timeLabel} did not retain the recent records");
+        }
+
+        var combined = await Query(scope: "team", support: "Stale", review: "Dismissed").ConfigureAwait(false);
+        Expect(combined.Main.MatchingRecordCount == 1 && combined.Main.Cards[0].AssumptionId == "bank-d",
+            "combined filters did not intersect to the matching record");
+        var cleared = await Query(search: "no-such-assumption", support: "Retracted", clear: true).ConfigureAwait(false);
+        Expect(cleared.Main.MatchingRecordCount == 5 &&
+               cleared.Main.FirstFilterRow[0].SelectedValue == string.Empty &&
+               cleared.Main.FirstFilterRow[1].SelectedValue == "All" &&
+               cleared.Main.FirstFilterRow[2].SelectedValue == "All" &&
+               cleared.Main.FirstFilterRow[3].SelectedValue == "All" &&
+               !cleared.Main.MoreFilters.ClearFiltersEnabled &&
+               !cleared.Main.MoreFilters.ClearFiltersAction.Enabled,
+            "Clear filters did not restore unfiltered records and reset filter selections");
+
+        var empty = await Query(search: "no-matching-assumption-xyz").ConfigureAwait(false);
+        Expect(empty.Main.Empty && empty.Main.MatchingRecordCount == 0 &&
+               empty.Main.Cards.Count == 0 &&
+               empty.Main.EmptyStateTitle == "No assumptions match" &&
+               (empty.Main.EmptyStateGuidance ?? string.Empty).Contains("Adjust or clear", StringComparison.OrdinalIgnoreCase) &&
+               empty.Main.EmptyStateClearFiltersAction is not null &&
+               empty.Main.EmptyStateClearFiltersAction.Label == "Clear filters" &&
+               empty.Main.EmptyStateClearFiltersAction.Icon == "x" &&
+               empty.Main.MatchingRecordCountLabel == "0 matching assumptions",
+            "empty collection did not show No assumptions match with adjust/clear guidance");
+
+        var collapsed = await Query(moreExpanded: false).ConfigureAwait(false);
+        Expect(!collapsed.Main.MoreFilters.Expanded &&
+               collapsed.Main.MoreFilters.Filters.Select(filter => filter.Label).SequenceEqual(
+                   ["Review priority", "Project / conversation", "Affected work", "Time"], StringComparer.Ordinal),
+            "More filters disclosure did not retain its labelled controls when collapsed");
+
+        var narrow = await Query(scope: "team", narrow: true).ConfigureAwait(false);
+        Expect(narrow.FilterLayout == "single-column" &&
+               narrow.LayoutMode == "narrow-single-column" &&
+               narrow.Main.FirstFilterRow.Select(filter => filter.Label).SequenceEqual(
+                   firstRow.Select(filter => filter.Label), StringComparer.Ordinal) &&
+               narrow.Main.FirstFilterRow.Select(filter => filter.FilterId).SequenceEqual(
+                   firstRow.Select(filter => filter.FilterId), StringComparer.Ordinal) &&
+               narrow.Main.FirstFilterRow[2].Options.Select(option => option.Label).SequenceEqual(
+                   firstRow[2].Options.Select(option => option.Label), StringComparer.Ordinal) &&
+               narrow.Main.FirstFilterRow[3].Options.Select(option => option.Label).SequenceEqual(
+                   firstRow[3].Options.Select(option => option.Label), StringComparer.Ordinal) &&
+               narrow.Main.MoreFilters.Filters.Select(filter => filter.Label).SequenceEqual(
+                   more.Filters.Select(filter => filter.Label), StringComparer.Ordinal) &&
+               narrow.Main.MatchingRecordCount == 2,
+            "narrow layout did not retain the same labelled controls in a single column");
+
+        var after = await rt.AssumptionReviews.InspectAsync("bank-a", owner).ConfigureAwait(false);
+        Expect(after.Proposition == before.Proposition && after.Revision == before.Revision &&
+               after.ReviewState == before.ReviewState &&
+               after.Badges is not null && before.Badges is not null &&
+               after.Badges.SequenceEqual(before.Badges) &&
+               after.Confirmed == before.Confirmed,
+            "filtering or opening the Assumptions Bank edited an assumption record");
+
+        var strangerBank = await rt.AssumptionBank.OpenAsync(
+            new AssumptionBankOpenRequest("task-bank-1"), stranger).ConfigureAwait(false);
+        Expect(strangerBank.Main.MatchingRecordCount == 1 &&
+               strangerBank.Main.Cards.Count == 1 &&
+               strangerBank.Main.Cards[0].AssumptionId == "bank-foreign" &&
+               strangerBank.Main.Cards.All(card => card.AssumptionId != "bank-a" &&
+                   !card.Heading.Contains("roadmap uses local", StringComparison.OrdinalIgnoreCase)),
+            "foreign principal count or cards included another principal's assumptions");
+        var ownerSecret = await Query(search: "Secret foreign").ConfigureAwait(false);
+        Expect(ownerSecret.Main.MatchingRecordCount == 0 && ownerSecret.Main.Empty,
+            "owner search found a foreign principal's assumption or snippet");
+
+        await ExpectV10Async(
+            () => rt.AssumptionBank.OpenAsync(new AssumptionBankOpenRequest("task-bank-1", Support: "Bogus"), owner),
+            "assumption.bank_filter_invalid", "invalid Support filter").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.AssumptionBank.OpenAsync(new AssumptionBankOpenRequest("task-bank-1", Review: "Bogus"), owner),
+            "assumption.bank_filter_invalid", "invalid Review filter").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.AssumptionReviews.CreateAsync(
+                new AssumptionCreateRequest("bank-invalid-support", "task-bank-1", "conv-invalid",
+                    "Invalid support assumption", "project", "source-invalid", ["project"], [],
+                    BankSupport: "Bogus"), owner),
+            "assumption.bank_support_invalid", "invalid bank support category").ConfigureAwait(false);
+
+        return "Assumptions Bank uses the task-record workspace with the narrow Space rail at the far left and the adjacent shared Space navigation sidebar showing the Agent name with an outlined monitor/clicking pointer, selected task title and smaller TaskID, Goal & Plan, Action Log, Assumptions (selected), Outputs and Compaction; the main area places the current task scope above the Assumptions Bank heading with a book-marked Knowledge workspace action at the upper right; the first filter row has Search (placeholder Search assumptions or evidence), Scope, Support (All/Tentative/Confirmed/Corrected/Stale/Retracted) and Review (All/Unreviewed/Reviewed/Dismissed); the initially expanded More filters disclosure holds Review priority, Project / conversation, Affected work and Time followed by X-marked Clear filters; a matching-record count sits above the card collection; filtering changes only inspected records with counts/snippets restricted to the principal's authorised scope and never edits assumptions; no matches shows No assumptions match with adjust/clear guidance; narrow layouts keep the same labelled controls in a single column";
     }
 
     private async Task<string> AssumptionCardsProvenanceAsync()

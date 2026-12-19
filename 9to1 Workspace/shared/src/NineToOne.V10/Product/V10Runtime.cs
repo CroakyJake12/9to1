@@ -104,6 +104,7 @@ public sealed class V10Runtime
         PlanContinuation = new PlanContinuationService(dataDirectory, Audit);
         WorkControl = new TaskWorkControlService(dataDirectory, Audit);
         AssumptionReviews = new AssumptionReviewService(dataDirectory, Audit);
+        AssumptionBank = (IAssumptionBankService)AssumptionReviews;
         Devices = new DeviceRegistry(dataDirectory, Permissions, Audit);
         DeviceScopes = new DeviceScopeService(dataDirectory, Permissions, Audit);
         ServiceHealth = new ServiceHealthMonitor(dataDirectory, Permissions, Audit);
@@ -216,6 +217,7 @@ public sealed class V10Runtime
     public IPlanContinuationService PlanContinuation { get; }
     public ITaskWorkControlService WorkControl { get; }
     public IAssumptionReviewService AssumptionReviews { get; }
+    public IAssumptionBankService AssumptionBank { get; }
     public IDeviceRegistry Devices { get; }
     public IDeviceScopeService DeviceScopes { get; }
     public IServiceHealthMonitor ServiceHealth { get; }
