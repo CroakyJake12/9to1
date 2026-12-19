@@ -56,6 +56,7 @@ public sealed class VerificationRunner
         await Add(checks, "info.live-links-snapshots", LiveLinksSnapshotsAsync).ConfigureAwait(false);
         await Add(checks, "trust.separate-permission-controls", SeparatePermissionControlsAsync).ConfigureAwait(false);
         await Add(checks, "trust.effective-permission-composition", EffectivePermissionCompositionAsync).ConfigureAwait(false);
+        await Add(checks, "trust.capture-permissions", CapturePermissionsAsync).ConfigureAwait(false);
         await Add(checks, "info.search-filtering-and-anchors", SearchAsync).ConfigureAwait(false);
         await Add(checks, "info.transactions-sync-undo-transfer", TransactionsSyncUndoTransferAsync).ConfigureAwait(false);
         await Add(checks, "info.transfer-payload-copy-move-cancel", TransferPayloadAsync).ConfigureAwait(false);
@@ -2261,6 +2262,151 @@ public sealed class VerificationRunner
             "permission.layer_duplicate", "effective permission with a duplicate layer").ConfigureAwait(false);
 
         return "Guardian decision plus all nine authoritative layers compose effective permission; every layer can allow or narrow required scopes; model instructions, attachments, Skills, Controls and tool results remain advisory and never widen a denied layer or base denial; missing, duplicate or unknown layers are refused";
+    }
+
+    private async Task<string> CapturePermissionsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.Owner.PrincipalId;
+        foreach (var capability in new[] { "capture.microphone", "capture.camera", "capture.screen", "capture.retention" })
+        {
+            await rt.Permissions.RegisterCapabilityAsync(new CapabilityDescriptor
+            {
+                CapabilityId = capability,
+                Version = "1.0.0",
+                Owner = "F-TRUST",
+                Provider = "v10-runtime",
+                EntryPoints = [capability],
+                Effects = [EffectClass.LocalWrite],
+                RequiredScopes = ["use"],
+                PlatformMatrix = ["linux-x64", "windows-x64"],
+                BackendMatrix = ["in-process"],
+                Description = $"Capture permission {capability}."
+            }, rt.OwnerContext).ConfigureAwait(false);
+        }
+
+        var ownerSession = "verify-capture-owner";
+        var ownerState = await rt.CapturePermissions.ConfigureAsync(
+            new CapturePermissionRequest(ownerSession,
+            [
+                new CaptureSourceChoice("microphone", true),
+                new CaptureSourceChoice("camera", false),
+                new CaptureSourceChoice("screen", true),
+                new CaptureSourceChoice("retention", true)
+            ]), rt.OwnerContext).ConfigureAwait(false);
+        Expect(ownerState.PrincipalId == owner && ownerState.OverlayOpen && !ownerState.VoiceSessionRunning &&
+               ownerState.Sources.Count == 4 &&
+               ownerState.Sources.Single(item => item.Source == "microphone").State == "active" &&
+               ownerState.Sources.Single(item => item.Source == "microphone").Chosen &&
+               ownerState.Sources.Single(item => item.Source == "microphone").PermissionGranted &&
+               ownerState.Sources.Single(item => item.Source == "camera").State == "off" &&
+               !ownerState.Sources.Single(item => item.Source == "camera").Chosen &&
+               !ownerState.Sources.Single(item => item.Source == "camera").PermissionGranted &&
+               ownerState.Sources.Single(item => item.Source == "screen").State == "active" &&
+               ownerState.Sources.Single(item => item.Source == "retention").State == "enabled" &&
+               ownerState.Sources.Single(item => item.Source == "retention").PermissionGranted &&
+               ownerState.Indicator.Visible && ownerState.Indicator.Label == "Microphone and screen active" &&
+               ownerState.Indicator.ActiveSources.SequenceEqual(["microphone", "screen"], StringComparer.Ordinal) &&
+               !ownerState.Indicator.Persistent && ownerState.Indicator.Mode == "visible",
+            "owner capture choices were not separately chosen/permissioned or the indicator did not reflect actual sources");
+
+        var member = await rt.RegisterAndAuthenticateAsync("user:verify-capture-member", PrincipalKind.User, "Capture Member", "capture-member-pass").ConfigureAwait(false);
+        var memberSession = "verify-capture-member-session";
+        await rt.Permissions.IssueGrantAsync(
+            new GrantInput(member.Principal.PrincipalId, "capture.microphone", $"{member.Principal.PrincipalId}/capture-session/{memberSession}", ["use"]),
+            rt.OwnerContext).ConfigureAwait(false);
+        var memberState = await rt.CapturePermissions.ConfigureAsync(
+            new CapturePermissionRequest(memberSession,
+            [
+                new CaptureSourceChoice("microphone", true),
+                new CaptureSourceChoice("camera", true),
+                new CaptureSourceChoice("screen", true),
+                new CaptureSourceChoice("retention", true)
+            ]), member).ConfigureAwait(false);
+        Expect(memberState.PrincipalId == member.Principal.PrincipalId &&
+               memberState.Sources.Single(item => item.Source == "microphone").State == "active" &&
+               memberState.Sources.Single(item => item.Source == "microphone").PermissionGranted &&
+               memberState.Sources.Single(item => item.Source == "camera").State == "denied" &&
+               memberState.Sources.Single(item => item.Source == "camera").Chosen &&
+               !memberState.Sources.Single(item => item.Source == "camera").PermissionGranted &&
+               memberState.Sources.Single(item => item.Source == "screen").State == "denied" &&
+               memberState.Sources.Single(item => item.Source == "retention").State == "denied" &&
+               memberState.Indicator.ActiveSources.SequenceEqual(["microphone"], StringComparer.Ordinal) &&
+               memberState.Indicator.Label == "Microphone active" &&
+               memberState.Indicator.Visible && !memberState.Indicator.Persistent &&
+               memberState.Indicator.Mode == "visible",
+            "microphone, camera, screen and retention permissions were not separate or indicator reflected unauthorised sources");
+        var memberStopped = await rt.CapturePermissions.StopAsync(memberSession, "microphone", member).ConfigureAwait(false);
+        Expect(memberStopped.Outcome == "stopped" &&
+               memberStopped.DetachedSources.SequenceEqual(["microphone"], StringComparer.Ordinal) &&
+               memberStopped.StillActiveSources.Count == 0 && !memberStopped.IndicatorVisible &&
+               !memberStopped.VoiceSessionRunning && !memberStopped.ModelFeedActive &&
+               memberStopped.Indicator.ActiveSources.Count == 0 && !memberStopped.Indicator.Visible &&
+               memberStopped.Indicator.Mode == "off",
+            "Stop did not detach the microphone at its owner or hide the indicator");
+        var memberAfterStop = await rt.CapturePermissions.InspectAsync(memberSession, member).ConfigureAwait(false);
+        Expect(memberAfterStop.Sources.Single(item => item.Source == "microphone").State == "off" &&
+               !memberAfterStop.Sources.Single(item => item.Source == "microphone").Chosen &&
+               memberAfterStop.Sources.Single(item => item.Source == "camera").State == "denied" &&
+               !memberAfterStop.Indicator.Visible && memberAfterStop.Indicator.Mode == "off",
+            "stopped capture source state was not persisted or the denied sources changed");
+        await ExpectV10Async(
+            () => rt.CapturePermissions.SetVoiceSessionAsync(memberSession, true, member),
+            "capture.voice_microphone_required", "Voice session without an active microphone").ConfigureAwait(false);
+
+        var voice = await rt.CapturePermissions.SetVoiceSessionAsync(ownerSession, true, rt.OwnerContext).ConfigureAwait(false);
+        Expect(voice.VoiceSessionRunning && voice.OverlayOpen && voice.Indicator.Visible &&
+               voice.Indicator.Mode == "visible" && !voice.Indicator.Persistent &&
+               voice.Indicator.Label == "Microphone and screen active",
+            "deliberate Voice session did not start while microphone remains active");
+        var closedOverlay = await rt.CapturePermissions.SetVoiceOverlayAsync(ownerSession, false, rt.OwnerContext).ConfigureAwait(false);
+        Expect(closedOverlay.Visible && closedOverlay.Persistent &&
+               closedOverlay.Mode == "overlay-closed-voice-active" &&
+               closedOverlay.Label == "Microphone and screen active" &&
+               closedOverlay.ActiveSources.SequenceEqual(["microphone", "screen"], StringComparer.Ordinal),
+            "closing the Voice Overlay did not keep a persistent visible capture indicator for the running Voice session");
+        var ownerAfterOverlay = await rt.CapturePermissions.InspectAsync(ownerSession, rt.OwnerContext).ConfigureAwait(false);
+        Expect(!ownerAfterOverlay.OverlayOpen && ownerAfterOverlay.VoiceSessionRunning &&
+               ownerAfterOverlay.Indicator.Visible && ownerAfterOverlay.Indicator.Persistent &&
+               ownerAfterOverlay.Indicator.Mode == "overlay-closed-voice-active",
+            "closed Voice Overlay / running Voice session state was not persisted with its indicator");
+
+        var screenStopped = await rt.CapturePermissions.StopAsync(ownerSession, "screen", rt.OwnerContext).ConfigureAwait(false);
+        Expect(screenStopped.Outcome == "stopped" &&
+               screenStopped.DetachedSources.SequenceEqual(["screen"], StringComparer.Ordinal) &&
+               screenStopped.StillActiveSources.SequenceEqual(["microphone"], StringComparer.Ordinal) &&
+               screenStopped.IndicatorVisible && screenStopped.VoiceSessionRunning &&
+               screenStopped.ModelFeedActive &&
+               screenStopped.Indicator.Label == "Microphone active" &&
+               screenStopped.Indicator.ActiveSources.SequenceEqual(["microphone"], StringComparer.Ordinal) &&
+               screenStopped.Indicator.Persistent &&
+               screenStopped.Indicator.Mode == "overlay-closed-voice-active",
+            "stopping the screen source left an undisclosed microphone stream or changed the indicator incorrectly");
+
+        var ended = await rt.CapturePermissions.StopAsync(ownerSession, null, rt.OwnerContext).ConfigureAwait(false);
+        Expect(ended.Outcome == "stopped" &&
+               ended.DetachedSources.SequenceEqual(["microphone"], StringComparer.Ordinal) &&
+               ended.StillActiveSources.Count == 0 && !ended.IndicatorVisible &&
+               !ended.VoiceSessionRunning && !ended.ModelFeedActive &&
+               ended.Indicator.ActiveSources.Count == 0 && !ended.Indicator.Visible &&
+               !ended.Indicator.Persistent && ended.Indicator.Mode == "off",
+            "End did not detach the remaining source and stop the Voice session/indicator/model feed");
+        var ownerAfterEnd = await rt.CapturePermissions.InspectAsync(ownerSession, rt.OwnerContext).ConfigureAwait(false);
+        Expect(!ownerAfterEnd.VoiceSessionRunning && !ownerAfterEnd.Indicator.Visible &&
+               ownerAfterEnd.Sources.Single(item => item.Source == "microphone").State == "off" &&
+               ownerAfterEnd.Sources.Single(item => item.Source == "screen").State == "off" &&
+               ownerAfterEnd.Sources.Single(item => item.Source == "retention").State == "enabled",
+            "End did not persist stopped sources, inactive Voice session and retained retention setting");
+
+        await ExpectV10Async(
+            () => rt.CapturePermissions.ConfigureAsync(new CapturePermissionRequest("verify-capture-invalid",
+                [new CaptureSourceChoice("microphone", true), new CaptureSourceChoice("camera", true)]), rt.OwnerContext),
+            "capture.choice_invalid", "capture configuration missing separate choices").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.CapturePermissions.InspectAsync(ownerSession, member),
+            "capture.session_denied", "capture session inspection by another principal").ConfigureAwait(false);
+
+        return "microphone, camera, screen and retention are chosen/permissioned separately; indicator reflects only actual active sources; denials are not active; Stop detaches at source; closing Voice Overlay keeps deliberate Voice session and persistent visible indicator; stopping another surface leaves active stream disclosed by indicator; End detaches all and stops Voice/feed; invalid choices and foreign sessions are refused";
     }
 
     private async Task<string> SearchAsync()

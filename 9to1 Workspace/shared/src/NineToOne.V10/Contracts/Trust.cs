@@ -434,3 +434,57 @@ public interface IEffectivePermissionService
 {
     Task<EffectivePermissionDecision> EvaluateAsync(EffectivePermissionRequest request, RequestContext ctx, CancellationToken ct = default);
 }
+
+/// <summary>Microphone, camera, screen sharing and retention are chosen and permissioned
+/// separately. The active capture indicator always reflects actual active sources; Stop or
+/// End detaches the source; closing the Voice Overlay may keep a deliberately running
+/// Voice session with a persistent visible indicator; no active stream remains undisclosed.</summary>
+public sealed record CaptureSourceChoice(string Source, bool Chosen);
+
+public sealed record CapturePermissionRequest(string SessionId, IReadOnlyList<CaptureSourceChoice> Choices);
+
+public sealed record CaptureSourceState(
+    string Source,
+    bool Chosen,
+    bool PermissionGranted,
+    string State,
+    string PrincipalId,
+    DateTimeOffset At);
+
+public sealed record CaptureIndicator(
+    string SessionId,
+    IReadOnlyList<string> ActiveSources,
+    bool Visible,
+    string Label,
+    bool Persistent,
+    string Mode,
+    DateTimeOffset At);
+
+public sealed record CapturePermissionState(
+    string SessionId,
+    string PrincipalId,
+    IReadOnlyList<CaptureSourceState> Sources,
+    CaptureIndicator Indicator,
+    bool OverlayOpen,
+    bool VoiceSessionRunning,
+    DateTimeOffset At);
+
+public sealed record CaptureStopResult(
+    string Outcome,
+    string SessionId,
+    IReadOnlyList<string> DetachedSources,
+    IReadOnlyList<string> StillActiveSources,
+    bool IndicatorVisible,
+    bool VoiceSessionRunning,
+    bool ModelFeedActive,
+    CaptureIndicator Indicator,
+    string? Message = null);
+
+public interface ICapturePermissionService
+{
+    Task<CapturePermissionState> ConfigureAsync(CapturePermissionRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<CapturePermissionState> InspectAsync(string sessionId, RequestContext ctx, CancellationToken ct = default);
+    Task<CaptureStopResult> StopAsync(string sessionId, string? source, RequestContext ctx, CancellationToken ct = default);
+    Task<CaptureIndicator> SetVoiceOverlayAsync(string sessionId, bool open, RequestContext ctx, CancellationToken ct = default);
+    Task<CapturePermissionState> SetVoiceSessionAsync(string sessionId, bool running, RequestContext ctx, CancellationToken ct = default);
+}

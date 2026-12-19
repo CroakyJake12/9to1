@@ -45,6 +45,7 @@ public sealed class V10Runtime
         Permissions = new PermissionAuthority(dataDirectory, Audit);
         PermissionControls = new PermissionControlService(dataDirectory, Permissions, Audit);
         EffectivePermissions = new EffectivePermissionService(dataDirectory, Permissions, Audit);
+        CapturePermissions = new CapturePermissionService(dataDirectory, Permissions, Audit);
         Identity = new IdentityService(dataDirectory, Audit);
         Provenance = new ProvenanceService(dataDirectory, Audit);
         Vault = new SecretsVault(dataDirectory, Audit);
@@ -130,6 +131,7 @@ public sealed class V10Runtime
     public IPermissionAuthority Permissions { get; }
     public IPermissionControlService PermissionControls { get; }
     public IEffectivePermissionService EffectivePermissions { get; }
+    public ICapturePermissionService CapturePermissions { get; }
     public IIdentityService Identity { get; }
     public IProvenanceService Provenance { get; }
     public ISecretsVault Vault { get; }
