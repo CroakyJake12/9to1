@@ -242,6 +242,9 @@
     ],
     "intel.training-boundary": [
       "V10-REQ-00214"
+    ],
+    "trust.failure-contract": [
+      "V10-REQ-00265"
     ]
   },
   "product_checks": [

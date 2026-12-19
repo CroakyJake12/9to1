@@ -82,6 +82,7 @@ public sealed class VerificationRunner
         await Add(checks, "intel.live-time", LiveTimeAsync).ConfigureAwait(false);
         await Add(checks, "plat.service-health-telemetry", ServiceHealthTelemetryAsync).ConfigureAwait(false);
         await Add(checks, "intel.training-boundary", TrainingBoundaryAsync).ConfigureAwait(false);
+        await Add(checks, "trust.failure-contract", FailureContractAsync).ConfigureAwait(false);
         await Add(checks, "trust.useful-without-ai", UsefulWithoutAiAsync).ConfigureAwait(false);
         await Add(checks, "intel.dulche-boundary", DulcheBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "intel.memory-tools-compute-routing-residency", MemoryToolsComputeRoutingAsync).ConfigureAwait(false);
@@ -4821,6 +4822,168 @@ public sealed class VerificationRunner
             "stranger's own memory outcome was not isolated from trained parameters");
 
         return "memory edits, preference feedback, reflection and trained parameters remain separate outcomes; changed weights require a promoted Agent/Train run with passed held-out evaluation, serving qualification and recorded checkpoint artifact; framework settings, saved feedback items, memory edits, reflections and UI actions cannot claim a weight change; outcomes are persisted and principal-isolated";
+    }
+
+    private async Task<string> FailureContractAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var notificationsBefore = (await rt.Notifications.ListAsync(owner.Principal.PrincipalId, owner)).Count;
+        var surfaces = new List<FailureSurface>();
+        var kinds = new[]
+        {
+            "invalid-input", "unsupported-capability", "missing-dependency", "permission-required",
+            "permission-denied", "revision-conflict", "unavailable-resource", "quota-exceeded", "cancelled",
+            "unknown-outcome"
+        };
+        foreach (var kind in kinds)
+        {
+            var failureId = "verify-failure-" + kind;
+            var input = kind == "invalid-input"
+                ? new FailureContractInput(failureId, kind, "submit", "Draft retained at the field", "field",
+                    FieldPath: "title", ResourceId: "verify-failure-resource", ResourceRevision: "7",
+                    DurableState: "draft-saved")
+                : new FailureContractInput(failureId, kind, "submit", "Draft retained");
+            var surface = await rt.FailureContracts.RecordAsync(input, owner).ConfigureAwait(false);
+            Expect(surface.Kind == kind && surface.Category == kind && surface.FailedStage == "submit" &&
+                   !string.IsNullOrWhiteSpace(surface.RetainedWork) &&
+                   surface.RetainedWork == input.RetainedWork && !string.IsNullOrWhiteSpace(surface.NextAction) &&
+                   surface.SafeDiagnosticsExpandable && surface.InternalDetailsRedacted,
+                $"failure kind {kind} did not expose a distinguishable category, stage, retained work and next action");
+            if (kind == "invalid-input")
+            {
+                Expect(surface.ErrorCategory == ErrorCategory.Validation && !surface.Retryable &&
+                       surface.PresentationMode == "field" && surface.NotificationId is null &&
+                       surface.FieldValidation is not null &&
+                       surface.FieldValidation.FieldPath == "title" &&
+                       surface.FieldValidation.ResourceId == "verify-failure-resource" &&
+                       surface.FieldValidation.NextAction == surface.NextAction &&
+                       surface.FieldValidation.Message == surface.NextAction &&
+                       surface.ResourceId == "verify-failure-resource" &&
+                       surface.ResourceRevision == "7" && surface.DurableState == "draft-saved",
+                    "field-level validation was not kept at the affected resource without disturbing the workflow");
+            }
+            else
+            {
+                Expect(surface.NotificationId is not null && surface.FieldValidation is null &&
+                       surface.PresentationMode == "notification",
+                    $"user-facing {kind} failure was not routed through the shared notification presentation");
+            }
+
+            surfaces.Add(surface);
+        }
+
+        Expect(surfaces.Select(item => item.Kind).Distinct(StringComparer.Ordinal).Count() == 10 &&
+               surfaces.Select(item => item.Category).Distinct(StringComparer.Ordinal).Count() == 10,
+            "failure kinds/categories were not all distinguishable");
+        var notificationsAfterKinds = await rt.Notifications.ListAsync(owner.Principal.PrincipalId, owner);
+        Expect(notificationsAfterKinds.Count == notificationsBefore + 9,
+            "field validation duplicated a disruptive error notification");
+        var unknown = surfaces.First(item => item.Kind == "unknown-outcome");
+        Expect(unknown.NextAction.Contains("Reconcile", StringComparison.OrdinalIgnoreCase) &&
+               unknown.ErrorCategory == ErrorCategory.Timeout && !unknown.Retryable,
+            "unknown outcome did not require owning-service reconciliation before retry");
+
+        var resourceState = await rt.FailureContracts.RecordAsync(
+            new FailureContractInput("verify-failure-resource-state", "revision-conflict", "save",
+                "Local edits retained", "resource-state", NextAction: "Reload the current revision or save a copy.",
+                ResourceId: "verify-failure-resource", ResourceRevision: "7", DurableState: "conflict-unresolved"),
+            owner).ConfigureAwait(false);
+        Expect(resourceState.PresentationMode == "resource-state" && resourceState.NotificationId is null &&
+               resourceState.FieldValidation is null && resourceState.ResourceId == "verify-failure-resource" &&
+               resourceState.ResourceRevision == "7" && resourceState.DurableState == "conflict-unresolved" &&
+               resourceState.NextAction == "Reload the current revision or save a copy." &&
+               resourceState.SafeDiagnosticsExpandable && resourceState.InternalDetailsRedacted,
+            "durable state conflict was not kept at the affected resource with truthful status");
+        var notificationsAfterResourceState = await rt.Notifications.ListAsync(owner.Principal.PrincipalId, owner);
+        Expect(notificationsAfterResourceState.Count == notificationsAfterKinds.Count,
+            "durable resource state duplicated a disruptive error notification");
+
+        var diagnostics = await rt.FailureContracts.RecordAsync(
+            new FailureContractInput("verify-failure-diagnostics", "unavailable-resource", "load",
+                "Retained draft", "notification", NextAction: "Retry later.",
+                SafeDiagnostics: new Dictionary<string, string>
+                {
+                    ["errorClass"] = "unavailable-resource",
+                    ["stage"] = "load",
+                    ["token"] = "sk-live-secret",
+                    ["traceId"] = "trace-internal-123",
+                    ["requestId"] = "req-internal-456",
+                    ["sessionId"] = "session-private-789",
+                    ["detail"] = "internal-diagnostic-secret"
+                },
+                InternalDetail: "internal-raw-secret-999"), owner).ConfigureAwait(false);
+        var diagnosticsText = V10Json.Serialize(diagnostics);
+        Expect(diagnostics.SafeDiagnosticsExpandable && diagnostics.InternalDetailsRedacted &&
+               diagnostics.SafeDiagnostics.ContainsKey("errorClass") &&
+               diagnostics.SafeDiagnostics.ContainsKey("stage") &&
+               !diagnostics.SafeDiagnostics.Keys.Any(key =>
+                   key.Contains("token", StringComparison.OrdinalIgnoreCase) ||
+                   key.Contains("trace", StringComparison.OrdinalIgnoreCase) ||
+                   key.Contains("request", StringComparison.OrdinalIgnoreCase) ||
+                   key.Contains("session", StringComparison.OrdinalIgnoreCase)) &&
+               !diagnosticsText.Contains("sk-live-secret", StringComparison.Ordinal) &&
+               !diagnosticsText.Contains("trace-internal-123", StringComparison.Ordinal) &&
+               !diagnosticsText.Contains("req-internal-456", StringComparison.Ordinal) &&
+               !diagnosticsText.Contains("session-private-789", StringComparison.Ordinal) &&
+               !diagnosticsText.Contains("internal-diagnostic-secret", StringComparison.Ordinal) &&
+               !diagnosticsText.Contains("internal-raw-secret-999", StringComparison.Ordinal),
+            "safe expandable diagnostics leaked secrets or unnecessary internal identifiers");
+        var routedNotification = (await rt.Notifications.ListAsync(owner.Principal.PrincipalId, owner))
+            .LastOrDefault(item => item.DedupeKey == "verify-failure-diagnostics");
+        Expect(routedNotification is not null && routedNotification.NotificationId == diagnostics.NotificationId &&
+               routedNotification.Origin == "failure-contract" &&
+               routedNotification.Body.Contains("load", StringComparison.Ordinal) &&
+               routedNotification.Body.Contains("Retained draft", StringComparison.Ordinal) &&
+               routedNotification.Body.Contains("Retry later.", StringComparison.Ordinal) &&
+               !routedNotification.Body.Contains("sk-live-secret", StringComparison.Ordinal) &&
+               !routedNotification.Body.Contains("trace-internal-123", StringComparison.Ordinal) &&
+               !routedNotification.Body.Contains("internal-raw-secret-999", StringComparison.Ordinal),
+            "user-facing operation error was not routed through the shared notification presentation with safe content");
+
+        await ExpectV10Async(
+            () => rt.FailureContracts.RecordAsync(
+                new FailureContractInput("verify-failure-bad-kind", "crash", "submit", "x"), owner),
+            "failure.kind_invalid", "unknown failure kind").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.FailureContracts.RecordAsync(
+                new FailureContractInput("verify-failure-bad-mode", "unavailable-resource", "submit", "x", "ad-hoc-panel"), owner),
+            "failure.presentation_invalid", "ad hoc error panel presentation").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.FailureContracts.RecordAsync(
+                new FailureContractInput("verify-failure-bad-field", "invalid-input", "submit", "x", "field",
+                    ResourceId: "verify-failure-resource"), owner),
+            "failure.field_required", "field validation without field path").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.FailureContracts.RecordAsync(
+                new FailureContractInput("verify-failure-bad-resource-state", "revision-conflict", "submit", "x",
+                    "resource-state", ResourceId: "verify-failure-resource"), owner),
+            "failure.resource_state_required", "resource state without durable state").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.FailureContracts.RecordAsync(
+                new FailureContractInput("verify-failure-unavailable-resource", "unavailable-resource", "load", "x"), owner),
+            "failure.exists", "duplicate failure surface identity").ConfigureAwait(false);
+
+        var inspected = await rt.FailureContracts.InspectAsync("verify-failure-diagnostics", owner).ConfigureAwait(false);
+        Expect(inspected.NotificationId == diagnostics.NotificationId &&
+               inspected.SafeDiagnostics["errorClass"] == "unavailable-resource" &&
+               inspected.SafeDiagnosticsExpandable && inspected.InternalDetailsRedacted,
+            "failure surface was not persisted with its safe expandable diagnostics");
+        var listed = await rt.FailureContracts.ListAsync(owner).ConfigureAwait(false);
+        Expect(listed.Any(item => item.FailureId == "verify-failure-invalid-input" && item.PresentationMode == "field") &&
+               listed.Any(item => item.FailureId == "verify-failure-unknown-outcome") &&
+               listed.Any(item => item.FailureId == "verify-failure-resource-state") &&
+               listed.Any(item => item.FailureId == "verify-failure-diagnostics"),
+            "failure surface list did not retain notifications, field validation and durable state entries");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-failure-stranger", PrincipalKind.User, "Failure Stranger", "failure-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.FailureContracts.InspectAsync("verify-failure-diagnostics", stranger),
+            "failure.permission_denied", "foreign failure surface inspect").ConfigureAwait(false);
+        var strangerList = await rt.FailureContracts.ListAsync(stranger).ConfigureAwait(false);
+        Expect(strangerList.Count == 0, "foreign principal listed another principal's failure surfaces");
+
+        return "invalid input, unsupported capability, missing dependency, required/denied permission, revision conflict, unavailable resource, quota, cancellation and unknown outcome are distinguishable with failed stage, retained work and next action; user-facing operation errors route through shared notification presentation; field validation and durable state stay at the affected resource without duplicate disruptive messages; expandable safe diagnostics exclude secrets and internal identifiers; surfaces are persisted and principal-isolated";
     }
 
     private async Task<string> UsefulWithoutAiAsync()

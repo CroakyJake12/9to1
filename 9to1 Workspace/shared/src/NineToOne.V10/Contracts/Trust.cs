@@ -607,3 +607,60 @@ public interface IRemoteOperationService
     Task<RemoteOperationView> ReconnectAsync(string operationId, RequestContext ctx, CancellationToken ct = default);
     Task<RemoteOperationView> InspectAsync(string operationId, RequestContext ctx, CancellationToken ct = default);
 }
+
+/// <summary>Shared operation failure contract. Invalid input, unsupported
+/// capability, missing dependency, required/denied permission, revision
+/// conflict, unavailable resource, quota, cancellation and unknown outcome
+/// remain distinguishable. The surface reports failed stage, retained work,
+/// applicable next action and expandable safe diagnostics; user-facing
+/// operation errors route through the shared notification presentation, while
+/// field validation and durable state remain attached to the affected resource.</summary>
+public sealed record FailureContractInput(
+    string FailureId,
+    string Kind,
+    string Stage,
+    string RetainedWork,
+    string PresentationMode = "notification",
+    string? NextAction = null,
+    string? ErrorCode = null,
+    string? FieldPath = null,
+    string? ResourceId = null,
+    string? ResourceRevision = null,
+    string? DurableState = null,
+    IReadOnlyDictionary<string, string>? SafeDiagnostics = null,
+    string? InternalDetail = null);
+
+public sealed record FieldValidationState(
+    string FieldPath,
+    string Message,
+    string ResourceId,
+    string? ResourceRevision,
+    string NextAction);
+
+public sealed record FailureSurface(
+    string FailureId,
+    string PrincipalId,
+    string Kind,
+    string Category,
+    ErrorCategory ErrorCategory,
+    bool Retryable,
+    string FailedStage,
+    string RetainedWork,
+    string NextAction,
+    string PresentationMode,
+    string? NotificationId,
+    FieldValidationState? FieldValidation,
+    string? ResourceId,
+    string? ResourceRevision,
+    string? DurableState,
+    Dictionary<string, string> SafeDiagnostics,
+    bool SafeDiagnosticsExpandable,
+    bool InternalDetailsRedacted,
+    DateTimeOffset RecordedAt);
+
+public interface IFailureContractService
+{
+    Task<FailureSurface> RecordAsync(FailureContractInput input, RequestContext ctx, CancellationToken ct = default);
+    Task<FailureSurface> InspectAsync(string failureId, RequestContext ctx, CancellationToken ct = default);
+    Task<IReadOnlyList<FailureSurface>> ListAsync(RequestContext ctx, CancellationToken ct = default);
+}

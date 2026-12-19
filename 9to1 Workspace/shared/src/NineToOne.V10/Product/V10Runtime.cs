@@ -111,6 +111,7 @@ public sealed class V10Runtime
         TaskContinuations = new TaskContinuationService(dataDirectory, Operations, Resources, Permissions, Audit);
         WorkStates = new WorkStateService(dataDirectory, Audit);
         RemoteOperations = new RemoteOperationService(dataDirectory, DeviceScopes, Audit);
+        FailureContracts = new FailureContractService(dataDirectory, Notifications, Audit);
         LiveTime = new LiveTimeService(dataDirectory);
         TaskRegister = new DurableTaskRegister(dataDirectory, Threads, Permissions, Operations, Audit);
         Context = new ContextService(dataDirectory, TaskRegister);
@@ -203,6 +204,7 @@ public sealed class V10Runtime
     public ITaskContinuationService TaskContinuations { get; }
     public IWorkStateService WorkStates { get; }
     public IRemoteOperationService RemoteOperations { get; }
+    public IFailureContractService FailureContracts { get; }
     public ILiveTimeService LiveTime { get; }
     public IDurableTaskRegister TaskRegister { get; }
     public IContextService Context { get; }

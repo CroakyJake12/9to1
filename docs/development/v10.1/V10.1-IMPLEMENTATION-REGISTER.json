@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.persistent-implementation-register/1.0",
-  "generated_at": "2026-12-19T16:30:59.561779+00:00",
+  "generated_at": "2026-12-19T16:42:48.595085+00:00",
   "baseline": {
     "specification": "9to1 V10.1",
     "spec_deliverables": "/home/jacob/9to1-v10-specification/v10.1/deliverables",
@@ -11,18 +11,18 @@
   },
   "summary": {
     "requirement_statuses": {
-      "NOT_STARTED": 2882,
-      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 90,
+      "NOT_STARTED": 2881,
+      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 91,
       "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE": 6
     },
     "work_package_statuses": {
-      "NOT_STARTED": 258,
-      "IN_PROGRESS": 10,
+      "NOT_STARTED": 257,
+      "IN_PROGRESS": 11,
       "BLOCKED_OWNER_DECISION": 12
     },
     "foundation_runtime_status_requirements_by_foundation": {
       "F-INFO": 25,
-      "F-TRUST": 24,
+      "F-TRUST": 25,
       "F-INTEL": 5,
       "F-PLAT": 3,
       "GOVERNANCE": 33
@@ -37,9 +37,9 @@
     ],
     "product_parity_verdict": "NOT COMPLETE \u2014 foundation runtime implemented and runtime-verified; one real Haven desktop Files workflow (create/rename/persist) verified as the first product consumer; the remaining product experiences, Atlas and acceptance contracts remain",
     "runtime_verification": {
-      "passed": 56,
+      "passed": 57,
       "failed": 0,
-      "total": 56,
+      "total": 57,
       "report": "docs/development/v10.1/evidence/runtime-verification.json"
     },
     "architecture_valid": true,
@@ -1060,12 +1060,16 @@
         "WP-CONTRACT-CORE"
       ],
       "blocked_by_decisions": [],
-      "status": "NOT_STARTED",
+      "status": "IN_PROGRESS",
       "covered_requirement_count": 4,
-      "foundation_runtime_verified_requirements": [],
-      "remaining_requirement_count": 4,
-      "evidence_checks": [],
-      "note": "Not started in the shared foundation runtime programme."
+      "foundation_runtime_verified_requirements": [
+        "V10-REQ-00265"
+      ],
+      "remaining_requirement_count": 3,
+      "evidence_checks": [
+        "trust.failure-contract"
+      ],
+      "note": "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
     },
     {
       "task_id": "WP-TRUST-AUDIT-PROVENANCE",
@@ -8732,9 +8736,11 @@
       "owning_capability": "CAP-TRUST-SECRETS",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "trust.failure-contract"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-00266",
