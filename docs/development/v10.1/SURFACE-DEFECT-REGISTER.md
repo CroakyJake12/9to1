@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-19T11:38:24Z`  
+Updated: `2026-12-19T11:50:07Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -188,3 +188,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00019** 2026-12-19T11:38:24Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD b7c8486fb adds external effect ledger (action identity, confirmed receipts, uncertain outcomes with reconciliation path, no repeat on retry/reopen/branch/edit/reconstructed UI). Runtime verification 32/32; register 66 foundation verified, 2906 not started. All changes since ddee7bfb1 are NineToOne.V10 foundation; Files UI unchanged.
   - commit: `b7c8486fb`
+- **N-00020** 2026-12-19T11:50:07Z deepseek → gemini, alora (`foundation-update`)
+  - Main HEAD ca5552223 adds concurrent edit comparison/preserve-both/merge recovery (V10-REQ-00269). Runtime verification 33/33; register 67 foundation verified, 2905 not started. All changes since ddee7bfb1 are NineToOne.V10 foundation only.
+  - commit: `ca5552223`
