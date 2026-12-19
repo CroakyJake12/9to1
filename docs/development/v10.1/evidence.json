@@ -11,7 +11,11 @@
       "V10-ADD-004"
     ],
     "trust.exact-approval-and-idempotency": [
-      "V10-ADD-003"
+      "V10-ADD-003",
+      "V10-REQ-00219"
+    ],
+    "trust.exact-approval-preservation": [
+      "V10-REQ-00219"
     ],
     "trust.revocation-secrets-sandbox": [
       "V10-ADD-004",

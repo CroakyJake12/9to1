@@ -35,6 +35,7 @@ public sealed class VerificationRunner
         await Add(checks, "governance.ownership-catalogue-and-aliases", GovernanceAsync).ConfigureAwait(false);
         await Add(checks, "trust.deny-by-default", DenyByDefaultAsync).ConfigureAwait(false);
         await Add(checks, "trust.exact-approval-and-idempotency", ApprovalAsync).ConfigureAwait(false);
+        await Add(checks, "trust.exact-approval-preservation", ExactApprovalPreservationAsync).ConfigureAwait(false);
         await Add(checks, "trust.revocation-secrets-sandbox", RevocationSecretsSandboxAsync).ConfigureAwait(false);
         await Add(checks, "trust.account-recovery", RecoveryAsync).ConfigureAwait(false);
         await Add(checks, "info.resources-files-conflict-retention", ResourcesAndFilesAsync).ConfigureAwait(false);
@@ -211,6 +212,116 @@ public sealed class VerificationRunner
         var denied = await rt.Operations.ExecuteAsync(withoutApproval, "payload", handler, rt.OwnerContext).ConfigureAwait(false);
         Expect(denied.Receipt.State == OperationState.Denied && denied.Receipt.Error?.Code == "trust.approval_required" && handler.Calls == 1, "unapproved external effect was not denied");
         return "self-approval denied; changed parameters/revision rejected; exact operation committed once; idempotent replay held; approval single-use; missing approval denied";
+    }
+
+    private async Task<string> ExactApprovalPreservationAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.Owner.PrincipalId;
+        var sourceRef = new ResourceRef("verify-approval-source", owner, "document");
+        var targetRef = new ResourceRef("verify-approval-target", owner, "document");
+        var otherRef = new ResourceRef("verify-approval-target-2", owner, "document");
+        await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(sourceRef, "Approval source", "document", "1.0.0", "document", Classification.Private, "source state content", null, null),
+            rt.OwnerContext).ConfigureAwait(false);
+        await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(targetRef, "Approval target", "document", "1.0.0", "document", Classification.Private, "target state content", null, null),
+            rt.OwnerContext).ConfigureAwait(false);
+        await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(otherRef, "Approval target two", "document", "1.0.0", "document", Classification.Private, "other content", null, null),
+            rt.OwnerContext).ConfigureAwait(false);
+        var reader = await rt.RegisterAndAuthenticateAsync("user:verify-approval-reader", PrincipalKind.User, "Approval Reader", "approval-reader-pass").ConfigureAwait(false);
+        var reviewer = await rt.RegisterAndAuthenticateAsync("user:verify-approval-reviewer", PrincipalKind.User, "Approval Reviewer", "approval-reviewer-pass").ConfigureAwait(false);
+        var sourceGrant = await rt.Permissions.IssueGrantAsync(
+            new GrantInput(reader.Principal.PrincipalId, "resource.read", $"{owner}/document/{sourceRef.ResourceId}", ["read"]),
+            rt.OwnerContext).ConfigureAwait(false);
+
+        var dismissedRequest = await rt.Permissions.RequestApprovalAsync(
+            new ApprovalInput(rt.Owner, "test.external", "10.1.0", [targetRef], ["1"], rt.OwnerScope,
+                "Send external approval-preservation request", ApprovalRisk.High, "approval-preserve-hash"),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(dismissedRequest.Caller == rt.Owner &&
+               dismissedRequest.Action == new CapabilityRef("test.external", "10.1.0") &&
+               dismissedRequest.Targets.Count == 1 && dismissedRequest.Targets[0] == targetRef &&
+               dismissedRequest.ExpectedRevisions.SequenceEqual(["1"], StringComparer.Ordinal) &&
+               dismissedRequest.Scope == rt.OwnerScope &&
+               dismissedRequest.Consequence == "Send external approval-preservation request" &&
+               dismissedRequest.Risk == ApprovalRisk.High &&
+               dismissedRequest.ExactParametersHash == "approval-preserve-hash" &&
+               dismissedRequest.State == ApprovalState.Pending,
+            "approval request did not identify caller, action, target, revision, scope, consequence and exact parameters");
+
+        var dismissed = await rt.Permissions.WithdrawApprovalAsync(dismissedRequest.ApprovalId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(dismissed.State == ApprovalState.Withdrawn && dismissed.DecidedBy is null &&
+               dismissed.Targets[0] == targetRef && dismissed.ExpectedRevisions.SequenceEqual(["1"], StringComparer.Ordinal),
+            "dismissing/cancelling a pending approval did not preserve its identified request and withdrawn state");
+        var sourceAfterDismiss = await rt.Resources.ResolveAsync(sourceRef, rt.OwnerContext).ConfigureAwait(false);
+        var targetAfterDismiss = await rt.Resources.ResolveAsync(targetRef, rt.OwnerContext).ConfigureAwait(false);
+        Expect(sourceAfterDismiss.Resource?.Ref.Revision == "1" && sourceAfterDismiss.Resource?.Content == "source state content" &&
+               targetAfterDismiss.Resource?.Ref.Revision == "1" && targetAfterDismiss.Resource?.Content == "target state content",
+            "dismissing/cancelling an approval changed the source or target state");
+        var grantsAfterDismiss = await rt.Permissions.ListGrantsAsync(reader.Principal.PrincipalId, null, rt.OwnerContext).ConfigureAwait(false);
+        var previousGrant = grantsAfterDismiss.SingleOrDefault(grant => grant.GrantId == sourceGrant.GrantId);
+        var readerAfterDismiss = await rt.Permissions.EvaluateAsync(
+            new AuthorizationRequest(reader.Principal, reader.SessionId, "resource.read", "10.1.0", sourceRef, reader.Scope, ["read"], EffectClass.LocalRead),
+            reader).ConfigureAwait(false);
+        Expect(previousGrant is not null && previousGrant.State == GrantState.Effective && previousGrant.Scopes.SequenceEqual(["read"], StringComparer.Ordinal) &&
+               readerAfterDismiss.Kind == PolicyDecisionKind.Allow,
+            "dismissing/cancelling an approval revoked the previous grant or source access");
+
+        OperationEnvelope Operation(string id, PrincipalRef actor, string capability, ResourceRef target, string revision,
+            string hash, Scope scope, string approvalId) => new(
+            id, actor, capability, "10.1.0", target, revision, scope, EffectClass.ExternalIrreversible,
+            "idem-" + id, approvalId, hash, "send", RiskClass.High, rt.OwnerSession.SessionId);
+
+        var withdrawnValidation = await rt.Permissions.ValidateApprovalAsync(dismissedRequest.ApprovalId,
+            Operation("approval-withdrawn-op", rt.Owner, "test.external", targetRef, "1", "approval-preserve-hash", rt.OwnerScope, dismissedRequest.ApprovalId),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(!withdrawnValidation.Valid && withdrawnValidation.Reason == "approval_state:Withdrawn",
+            $"withdrawn approval was still usable: {withdrawnValidation.Reason}");
+
+        var requested = await rt.Permissions.RequestApprovalAsync(
+            new ApprovalInput(rt.Owner, "test.external", "10.1.0", [targetRef], ["1"], rt.OwnerScope,
+                "Send exact approved request", ApprovalRisk.High, "approval-exact-hash"),
+            rt.OwnerContext).ConfigureAwait(false);
+        var approved = await rt.Permissions.DecideApprovalAsync(requested.ApprovalId, true, ["exact"], reviewer).ConfigureAwait(false);
+        Expect(approved.State == ApprovalState.Approved && approved.DecidedBy == reviewer.Principal &&
+               approved.Conditions is not null && approved.Conditions.SequenceEqual(["exact"], StringComparer.Ordinal),
+            "reviewer did not approve the exact request with its conditions");
+
+        var changedCaller = await rt.Permissions.ValidateApprovalAsync(requested.ApprovalId,
+            Operation("approval-changed-caller", reviewer.Principal, "test.external", targetRef, "1", "approval-exact-hash", rt.OwnerScope, requested.ApprovalId),
+            rt.OwnerContext).ConfigureAwait(false);
+        var changedAction = await rt.Permissions.ValidateApprovalAsync(requested.ApprovalId,
+            Operation("approval-changed-action", rt.Owner, "test.other", targetRef, "1", "approval-exact-hash", rt.OwnerScope, requested.ApprovalId),
+            rt.OwnerContext).ConfigureAwait(false);
+        var changedTarget = await rt.Permissions.ValidateApprovalAsync(requested.ApprovalId,
+            Operation("approval-changed-target", rt.Owner, "test.external", otherRef, "1", "approval-exact-hash", rt.OwnerScope, requested.ApprovalId),
+            rt.OwnerContext).ConfigureAwait(false);
+        var changedRevision = await rt.Permissions.ValidateApprovalAsync(requested.ApprovalId,
+            Operation("approval-changed-revision", rt.Owner, "test.external", targetRef, "2", "approval-exact-hash", rt.OwnerScope, requested.ApprovalId),
+            rt.OwnerContext).ConfigureAwait(false);
+        var changedScope = await rt.Permissions.ValidateApprovalAsync(requested.ApprovalId,
+            Operation("approval-changed-scope", rt.Owner, "test.external", targetRef, "1", "approval-exact-hash",
+                new Scope(rt.OwnerScope.TenantId, rt.OwnerScope.WorkspaceId, rt.OwnerScope.PrincipalId, "different-purpose"), requested.ApprovalId),
+            rt.OwnerContext).ConfigureAwait(false);
+        var changedParameters = await rt.Permissions.ValidateApprovalAsync(requested.ApprovalId,
+            Operation("approval-changed-params", rt.Owner, "test.external", targetRef, "1", "different-exact-hash", rt.OwnerScope, requested.ApprovalId),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(!changedCaller.Valid && changedCaller.Reason == "caller_mismatch" &&
+               !changedAction.Valid && changedAction.Reason == "action_mismatch" &&
+               !changedTarget.Valid && changedTarget.Reason == "target_or_revision_mismatch" &&
+               !changedRevision.Valid && changedRevision.Reason == "target_or_revision_mismatch" &&
+               !changedScope.Valid && changedScope.Reason == "scope_mismatch" &&
+               !changedParameters.Valid && changedParameters.Reason == "parameters_mismatch",
+            "a changed caller/action/target/revision/scope/parameters reused the exact approval");
+        var stillValid = await rt.Permissions.ValidateApprovalAsync(requested.ApprovalId,
+            Operation("approval-exact-op", rt.Owner, "test.external", targetRef, "1", "approval-exact-hash", rt.OwnerScope, requested.ApprovalId),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(stillValid.Valid && stillValid.Reason == "valid" && stillValid.Approval?.State == ApprovalState.Approved,
+            "a rejected changed-condition recheck consumed or invalidated the exact approval");
+
+        return "approval identifies caller/action/targets/revisions/scope/consequence/parameters; dismiss/cancel preserves the prior grant and source/target state; changed caller/action/target/revision/scope/parameters are refused without reusing the approval; exact conditions still validate and are not consumed by validation";
     }
 
     private async Task<string> RevocationSecretsSandboxAsync()
