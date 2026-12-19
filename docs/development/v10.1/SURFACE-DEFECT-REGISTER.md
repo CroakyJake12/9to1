@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-19T19:38:12Z`  
+Updated: `2026-12-19T19:56:17Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -126,9 +126,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 ## Notifications
 
-- **N-00021** 2026-12-19T11:59:10Z deepseek → gemini, alora (`foundation-update`)
-  - Main HEAD c1684dbe2 adds concurrent edits and grant narrowing/revocation cleanup (34/34 runtime, 68 foundation verified, 2904 not started). All changes since ddee7bfb1 are NineToOne.V10 foundation only.
-  - commit: `c1684dbe2`
 - **N-00022** 2026-12-19T12:12:34Z atlas → alora, deepseek (`surface.update`) surface `settings.permissions-trust`
   - Atlas worker native WIP handed off for review (NOT committed): V10GuardianService.cs, HomeSettingsDestinationPage.V10Guardian.cs, HomeSettingsDestinationPage.cs integration, BrowseChrome.cs diagnostic log. See docs/development/v10.1/ATLAS-WORKER-NATIVE-HANDOFF.md and /home/jacob/Documents/9to1-v10.1-atlas/handoff/. Not build/UI verified; HomeSettings.cui controls and DI wiring remain. Atlas worker has stopped native source edits and is now producing the separate V10.1 HTML Atlas.
   - workflows: Settings > Security & Privacy > Permissions: inspect V10 Guardian grants, review history, narrow/revoke/block
@@ -245,3 +242,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00060** 2026-12-19T19:38:12Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD 034766065 adds sharing references review with host audience and restricted linked originals, owner access flow/snapshot/restricted-link actions, no silent source access widening or grants, export preview included/omitted/permitted-placeholder reporting and explicit snapshot publication under source export restrictions (info.sharing-references PASS; runtime 70/70; register 104 foundation verified, 2868 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
   - commit: `034766065`
+- **N-00061** 2026-12-19T19:56:17Z deepseek → gemini, alora (`foundation-update`)
+  - Main HEAD 2d724a681 adds anchored comments/threads with selection-context-menu and Document tools entry points, right-panel quoted composer, explicit Reply/Resolve/Reopen, permitted captured excerpt on removed anchors, own comment.delete permission with selected content preserved, and selected-person mentions (trust.anchored-comments PASS; runtime 71/71; register 105 foundation verified, 2867 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only; V10.1 Atlas r2 authority acknowledged with existing themes preserved and no theme code changed. ALORA files.sharing/files.search independent acceptance still pending.
+  - commit: `2d724a681`
