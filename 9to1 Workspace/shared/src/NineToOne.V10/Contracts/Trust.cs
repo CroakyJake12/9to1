@@ -401,3 +401,36 @@ public interface IPermissionControlService
     Task<PermissionControlState> EvaluateAsync(PermissionControlRequest request, RequestContext ctx, CancellationToken ct = default);
     Task<PermissionControlState?> InspectAsync(ResourceRef target, RequestContext ctx, CancellationToken ct = default);
 }
+
+/// <summary>Effective permission composition. Platform/device rules, account/organisation
+/// policy, app grants, source access, conversation/resource scope, delegated scope and
+/// provider capabilities all constrain the Guardian decision; a narrower scope may restrict
+/// it, while model instructions, attachments, Skills, Controls and tool results are
+/// advisory only and cannot widen it.</summary>
+public sealed record PermissionConstraintLayer(string Kind, IReadOnlyList<string> AllowedScopes);
+
+public sealed record EffectivePermissionRequest(
+    ResourceRef Target,
+    string CapabilityId,
+    IReadOnlyList<string> RequiredScopes,
+    IReadOnlyList<PermissionConstraintLayer> Constraints,
+    IReadOnlyList<string>? AdvisoryClaims = null);
+
+public sealed record EffectivePermissionDecision(
+    bool Allowed,
+    string Decision,
+    string ReasonCode,
+    ResourceRef Target,
+    string CapabilityId,
+    IReadOnlyList<string> RequiredScopes,
+    IReadOnlyList<string> EffectiveScopes,
+    IReadOnlyList<string> AllowedByLayers,
+    IReadOnlyList<string> DeniedByLayers,
+    IReadOnlyList<string> AdvisoryOnlyInputs,
+    string Message,
+    DateTimeOffset At);
+
+public interface IEffectivePermissionService
+{
+    Task<EffectivePermissionDecision> EvaluateAsync(EffectivePermissionRequest request, RequestContext ctx, CancellationToken ct = default);
+}

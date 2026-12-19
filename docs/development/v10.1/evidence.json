@@ -75,6 +75,9 @@
     "trust.separate-permission-controls": [
       "V10-REQ-00218"
     ],
+    "trust.effective-permission-composition": [
+      "V10-REQ-00217"
+    ],
     "info.search-filtering-and-anchors": [
       "V10-ADD-019"
     ],

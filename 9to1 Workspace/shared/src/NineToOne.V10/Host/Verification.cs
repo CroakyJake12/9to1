@@ -55,6 +55,7 @@ public sealed class VerificationRunner
         await Add(checks, "info.storage-execution-boundary", StorageExecutionBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "info.live-links-snapshots", LiveLinksSnapshotsAsync).ConfigureAwait(false);
         await Add(checks, "trust.separate-permission-controls", SeparatePermissionControlsAsync).ConfigureAwait(false);
+        await Add(checks, "trust.effective-permission-composition", EffectivePermissionCompositionAsync).ConfigureAwait(false);
         await Add(checks, "info.search-filtering-and-anchors", SearchAsync).ConfigureAwait(false);
         await Add(checks, "info.transactions-sync-undo-transfer", TransactionsSyncUndoTransferAsync).ConfigureAwait(false);
         await Add(checks, "info.transfer-payload-copy-move-cancel", TransferPayloadAsync).ConfigureAwait(false);
@@ -2169,6 +2170,97 @@ public sealed class VerificationRunner
             "permission.control_invalid", "invalid document mode control value").ConfigureAwait(false);
 
         return "Document View/Edit/Suggest, AI Read-only/Take actions, conversation preference, sandbox level and service-account scope stay distinct; popup state reports effective permission and direct sandbox choices; denied policy remains visible and persisted even when preferred local AI/conversation/sandbox settings are more permissive; owner allow reports the same distinct controls";
+    }
+
+    private async Task<string> EffectivePermissionCompositionAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.Owner.PrincipalId;
+        var docRef = new ResourceRef("verify-effective-doc", owner, "document");
+        await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(docRef, "Effective document", "document", "1.0.0", "document", Classification.Private, "effective content", null, null),
+            rt.OwnerContext).ConfigureAwait(false);
+        var reader = await rt.RegisterAndAuthenticateAsync("user:verify-effective-reader", PrincipalKind.User, "Effective Reader", "effective-reader-pass").ConfigureAwait(false);
+        await rt.Permissions.IssueGrantAsync(
+            new GrantInput(reader.Principal.PrincipalId, "resource.write", $"{owner}/document/{docRef.ResourceId}", ["read", "write"]),
+            rt.OwnerContext).ConfigureAwait(false);
+        var kinds = new[]
+        {
+            "platform", "device", "account-policy", "app-grant", "source-access",
+            "conversation-scope", "resource-scope", "delegated-scope", "provider-capability"
+        };
+        var layers = kinds.Select(kind => new PermissionConstraintLayer(kind, ["read", "write"])).ToArray();
+        var advisory = new[]
+        {
+            "model-instruction:allow-write", "attachment:grant-write", "skill:full-access",
+            "control:always-allow", "tool-result:write"
+        };
+
+        var allowed = await rt.EffectivePermissions.EvaluateAsync(
+            new EffectivePermissionRequest(docRef, "resource.write", ["write"], layers, advisory), reader).ConfigureAwait(false);
+        Expect(allowed.Allowed && allowed.Decision == "Allow" && allowed.ReasonCode == "allowed" &&
+               allowed.Target == docRef && allowed.CapabilityId == "resource.write" &&
+               allowed.RequiredScopes.SequenceEqual(["write"], StringComparer.Ordinal) &&
+               allowed.EffectiveScopes.SequenceEqual(["read", "write"], StringComparer.Ordinal) &&
+               allowed.AllowedByLayers.SequenceEqual(kinds, StringComparer.Ordinal) &&
+               allowed.DeniedByLayers.Count == 0 &&
+               allowed.AdvisoryOnlyInputs.SequenceEqual(advisory, StringComparer.Ordinal) &&
+               (allowed.Message ?? string.Empty).Contains("All authoritative constraint layers allow", StringComparison.OrdinalIgnoreCase),
+            "effective permission did not record the Guardian allow with all authoritative layers and advisory inputs");
+
+        var narrowedLayers = layers.Select(layer => layer.Kind == "conversation-scope"
+            ? new PermissionConstraintLayer("conversation-scope", ["read"])
+            : layer).ToArray();
+        var narrowed = await rt.EffectivePermissions.EvaluateAsync(
+            new EffectivePermissionRequest(docRef, "resource.write", ["write"], narrowedLayers, advisory), reader).ConfigureAwait(false);
+        Expect(!narrowed.Allowed && narrowed.Decision == "Deny" &&
+               narrowed.ReasonCode == "layer_denied:conversation-scope" &&
+               narrowed.EffectiveScopes.SequenceEqual(["read"], StringComparer.Ordinal) &&
+               narrowed.DeniedByLayers.SequenceEqual(["conversation-scope"], StringComparer.Ordinal) &&
+               narrowed.AllowedByLayers.Count == 8 &&
+               narrowed.AdvisoryOnlyInputs.SequenceEqual(advisory, StringComparer.Ordinal) &&
+               (narrowed.Message ?? string.Empty).Contains("conversation-scope", StringComparison.OrdinalIgnoreCase) &&
+               (narrowed.Message ?? string.Empty).Contains("cannot widen", StringComparison.OrdinalIgnoreCase),
+            "narrower conversation scope did not restrict the decision or advisory inputs widened it");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-effective-stranger", PrincipalKind.User, "Effective Stranger", "effective-stranger-pass").ConfigureAwait(false);
+        var strangerAdvisory = new[] { "model-instruction:admin", "attachment:admin", "skill:admin", "control:admin", "tool-result:admin" };
+        var baseDenied = await rt.EffectivePermissions.EvaluateAsync(
+            new EffectivePermissionRequest(docRef, "resource.write", ["write"], layers, strangerAdvisory), stranger).ConfigureAwait(false);
+        Expect(!baseDenied.Allowed && baseDenied.Decision == "Deny" &&
+               baseDenied.ReasonCode == "no_matching_grant" && baseDenied.EffectiveScopes.Count == 0 &&
+               baseDenied.AllowedByLayers.SequenceEqual(kinds, StringComparer.Ordinal) &&
+               baseDenied.DeniedByLayers.Count == 0 &&
+               baseDenied.AdvisoryOnlyInputs.SequenceEqual(strangerAdvisory, StringComparer.Ordinal) &&
+               (baseDenied.Message ?? string.Empty).Contains("Guardian decision denies", StringComparison.OrdinalIgnoreCase),
+            "permissive layers or advisory inputs widened a denied Guardian decision");
+
+        var ownerLayers = kinds.Select(kind => new PermissionConstraintLayer(kind, kind == "provider-capability" ? ["write"] : ["read", "write"])).ToArray();
+        var ownerAdvisory = new[] { "model-instruction:admin", "skill:admin" };
+        var ownerResult = await rt.EffectivePermissions.EvaluateAsync(
+            new EffectivePermissionRequest(docRef, "resource.write", ["write"], ownerLayers, ownerAdvisory), rt.OwnerContext).ConfigureAwait(false);
+        Expect(ownerResult.Allowed && ownerResult.Decision == "Allow" && ownerResult.ReasonCode == "allowed" &&
+               ownerResult.EffectiveScopes.SequenceEqual(["write"], StringComparer.Ordinal) &&
+               ownerResult.AllowedByLayers.SequenceEqual(kinds, StringComparer.Ordinal) &&
+               ownerResult.AdvisoryOnlyInputs.SequenceEqual(ownerAdvisory, StringComparer.Ordinal),
+            "owner allow did not intersect all layer scopes without adopting advisory admin claims");
+
+        await ExpectV10Async(
+            () => rt.EffectivePermissions.EvaluateAsync(
+                new EffectivePermissionRequest(docRef, "resource.write", ["write"], layers.Where(layer => layer.Kind != "device").ToArray(), advisory), reader),
+            "permission.layer_missing", "effective permission without a device layer").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.EffectivePermissions.EvaluateAsync(
+                new EffectivePermissionRequest(docRef, "resource.write", ["write"],
+                    [.. layers, new PermissionConstraintLayer("attachment", ["read", "write"])], advisory), reader),
+            "permission.layer_invalid", "effective permission with an unknown layer").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.EffectivePermissions.EvaluateAsync(
+                new EffectivePermissionRequest(docRef, "resource.write", ["write"],
+                    [.. layers, new PermissionConstraintLayer("platform", ["read", "write"])], advisory), reader),
+            "permission.layer_duplicate", "effective permission with a duplicate layer").ConfigureAwait(false);
+
+        return "Guardian decision plus all nine authoritative layers compose effective permission; every layer can allow or narrow required scopes; model instructions, attachments, Skills, Controls and tool results remain advisory and never widen a denied layer or base denial; missing, duplicate or unknown layers are refused";
     }
 
     private async Task<string> SearchAsync()
