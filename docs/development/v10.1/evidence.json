@@ -302,6 +302,9 @@
     ],
     "trust.assumption-review-actions": [
       "V10-REQ-00497"
+    ],
+    "trust.correction-received-apply": [
+      "V10-REQ-00498"
     ]
   },
   "product_checks": [

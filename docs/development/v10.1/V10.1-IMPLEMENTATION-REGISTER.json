@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.persistent-implementation-register/1.0",
-  "generated_at": "2026-12-19T21:18:40.852882+00:00",
+  "generated_at": "2026-12-19T21:32:17.019461+00:00",
   "baseline": {
     "specification": "9to1 V10.1",
     "spec_deliverables": "/home/jacob/9to1-v10-specification/v10.1/deliverables",
@@ -11,8 +11,8 @@
   },
   "summary": {
     "requirement_statuses": {
-      "NOT_STARTED": 2862,
-      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 110,
+      "NOT_STARTED": 2861,
+      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 111,
       "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE": 6
     },
     "work_package_statuses": {
@@ -22,7 +22,7 @@
     },
     "foundation_runtime_status_requirements_by_foundation": {
       "F-INFO": 28,
-      "F-TRUST": 41,
+      "F-TRUST": 42,
       "F-INTEL": 5,
       "F-PLAT": 3,
       "GOVERNANCE": 33
@@ -37,9 +37,9 @@
     ],
     "product_parity_verdict": "NOT COMPLETE \u2014 foundation runtime implemented and runtime-verified; one real Haven desktop Files workflow (create/rename/persist) verified as the first product consumer; the remaining product experiences, Atlas and acceptance contracts remain",
     "runtime_verification": {
-      "passed": 76,
+      "passed": 77,
       "failed": 0,
-      "total": 76,
+      "total": 77,
       "report": "docs/development/v10.1/evidence/runtime-verification.json"
     },
     "architecture_valid": true,
@@ -1040,10 +1040,11 @@
         "V10-REQ-00490",
         "V10-REQ-00491",
         "V10-REQ-00497",
+        "V10-REQ-00498",
         "V10-REQ-00527",
         "V10-REQ-02677"
       ],
-      "remaining_requirement_count": 95,
+      "remaining_requirement_count": 94,
       "evidence_checks": [
         "info.canonical-artifact-links",
         "info.clipboard-payload",
@@ -1073,6 +1074,7 @@
         "trust.assumption-review-actions",
         "trust.browser-native-scope",
         "trust.capture-permissions",
+        "trust.correction-received-apply",
         "trust.document-modes-locks",
         "trust.edit-transaction-boundaries",
         "trust.effective-permission-composition",
@@ -11429,9 +11431,11 @@
       "owning_capability": "CAP-GUARDIAN",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "trust.correction-received-apply"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-00499",

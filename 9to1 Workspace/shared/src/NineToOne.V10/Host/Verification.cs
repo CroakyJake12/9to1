@@ -102,6 +102,7 @@ public sealed class VerificationRunner
         await Add(checks, "info.plan-continue-work", PlanContinueWorkAsync).ConfigureAwait(false);
         await Add(checks, "trust.inspect-control-work", InspectControlWorkAsync).ConfigureAwait(false);
         await Add(checks, "trust.assumption-review-actions", AssumptionReviewActionsAsync).ConfigureAwait(false);
+        await Add(checks, "trust.correction-received-apply", CorrectionReceivedApplyAsync).ConfigureAwait(false);
         await Add(checks, "trust.useful-without-ai", UsefulWithoutAiAsync).ConfigureAwait(false);
         await Add(checks, "intel.dulche-boundary", DulcheBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "intel.memory-tools-compute-routing-residency", MemoryToolsComputeRoutingAsync).ConfigureAwait(false);
@@ -8478,6 +8479,164 @@ public sealed class VerificationRunner
             "assumption.not_found", "unknown assumption").ConfigureAwait(false);
 
         return "Confirm displayed revision/Correct/Dismiss review/History & provenance form the card action row; Confirm is disabled once confirmed and bound to the exact displayed proposition/scope/revision; Dismiss review changes only review state; Correct opens an inset editor limited to authorised scopes, and Save retains the old proposition, records a new revision and marks affected future work for review; failed/stale/unauthorised saves keep editor text and scope intact with visible explanation; Cancel leaves the saved proposition unchanged; no action grants source access or external-effect permission";
+    }
+
+    private async Task<string> CorrectionReceivedApplyAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var a5 = await rt.AssumptionReviews.CreateAsync(
+            new AssumptionCreateRequest("verify-correction-assumption-5", "verify-correction-task-5",
+                "verify-correction-conv-5", "The cache is remote", "project", "source-rev-5",
+                ["project", "team"], ["step-x", "step-y"], ["output-1", "output-2"],
+                ["receipt-1", "receipt-2"], ["unrelated-step"], CompactionCandidate: true), owner).ConfigureAwait(false);
+        _ = await rt.AssumptionReviews.OpenCorrectionAsync("verify-correction-assumption-5", owner).ConfigureAwait(false);
+        var saved = await rt.AssumptionReviews.SaveCorrectionAsync("verify-correction-assumption-5",
+            new CorrectionSaveRequest("The cache is local with TTL", "team", "1"), owner).ConfigureAwait(false);
+        Expect(saved.Saved && saved.Assumption.CorrectionState == "received" &&
+               saved.Assumption.CorrectionStateLabel == "Correction Received" &&
+               saved.Assumption.CorrectionCalloutVisible &&
+               saved.Assumption.CorrectionCalloutPlacement == "below-evidence-above-actions" &&
+               (saved.Assumption.CorrectionCalloutExplanation ?? string.Empty).Contains("pending work has not yet adopted", StringComparison.OrdinalIgnoreCase) &&
+               saved.Assumption.ReviewAffectedWorkActionVisible &&
+               saved.Assumption.ReviewAffectedWorkActionLabel == "Review affected work" &&
+               saved.Assumption.ReviewAffectedWorkIcon == "comparison-arrows" &&
+               saved.Assumption.PendingApplicationButtonVisible &&
+               !saved.Assumption.CorrectionApplied &&
+               saved.Assumption.CorrectionId == "correction-verify-correction-assumption-5-r2" &&
+               saved.Assumption.PreviousProposition == "The cache is remote" &&
+               saved.Assumption.PreviousRevision == "1" &&
+               saved.Assumption.PendingDraftRevision == "draft-1" &&
+               saved.Assumption.CompactionCandidateHeld &&
+               (saved.Assumption.CompactionHeldReason ?? string.Empty).Contains("repair and audit", StringComparison.OrdinalIgnoreCase) &&
+               saved.Assumption.CompletedOutputs is not null &&
+               saved.Assumption.CompletedOutputs.SequenceEqual(["output-1", "output-2"], StringComparer.Ordinal) &&
+               saved.Assumption.EarlierReceipts is not null &&
+               saved.Assumption.EarlierReceipts.SequenceEqual(["receipt-1", "receipt-2"], StringComparer.Ordinal) &&
+               saved.Assumption.UnrelatedWork is not null &&
+               saved.Assumption.UnrelatedWork.SequenceEqual(["unrelated-step"], StringComparer.Ordinal),
+            "saved correction did not add Correction Received callout/Review affected work or retain history/outputs/unrelated work");
+
+        var drawer = await rt.AssumptionReviews.OpenApplyCorrectionDrawerAsync("verify-correction-assumption-5", owner).ConfigureAwait(false);
+        Expect(drawer.DrawerOpen && drawer.Title == "Apply correction to pending work" &&
+               drawer.PanelLocation == "right" &&
+               drawer.CorrectionId == "correction-verify-correction-assumption-5-r2" &&
+               drawer.Revision == "2" && drawer.State == "received" && drawer.Scope == "team" &&
+               drawer.EarlierInterpretation == "The cache is remote" && drawer.EarlierRevision == "1" &&
+               drawer.CurrentCorrection == "The cache is local with TTL" && drawer.CurrentRevision == "2" &&
+               drawer.AffectedFutureWork.SequenceEqual(["step-x", "step-y"], StringComparer.Ordinal) &&
+               drawer.DependentStepStates.SequenceEqual(
+                   ["step-x:waiting-for-correction", "step-y:waiting-for-correction"], StringComparer.Ordinal) &&
+               drawer.PendingDraftChangeExplanation.Contains("proposed pending-draft change", StringComparison.OrdinalIgnoreCase) &&
+               drawer.Actions.Count == 2 &&
+               drawer.Actions[0] == new AssumptionActionView("apply-pending-draft", "Apply to pending draft", "check", true, false) &&
+               drawer.Actions[1] == new AssumptionActionView("leave-received", "Leave received", "x", true, true) &&
+               drawer.PendingApplicationButtonVisible && drawer.LeaveReceivedButtonVisible &&
+               (drawer.HeldCompactionReason ?? string.Empty).Contains("repair and audit", StringComparison.OrdinalIgnoreCase) &&
+               (drawer.HeldCompactionReason ?? string.Empty).Contains("stale context", StringComparison.OrdinalIgnoreCase),
+            "Review affected work did not open the right-side Apply correction drawer with paired cards, dependent states/actions and held compaction");
+
+        var leftReceived = await rt.AssumptionReviews.LeaveReceivedAsync("verify-correction-assumption-5", owner).ConfigureAwait(false);
+        Expect(!leftReceived.DrawerOpen && leftReceived.CorrectionState == "received" &&
+               !leftReceived.CorrectionApplied && leftReceived.PendingApplicationButtonVisible &&
+               (leftReceived.Message ?? string.Empty).Contains("pending work has not adopted", StringComparison.OrdinalIgnoreCase),
+            "Leave received did not close the drawer while keeping the correction pending adoption");
+
+        _ = await rt.AssumptionReviews.OpenApplyCorrectionDrawerAsync("verify-correction-assumption-5", owner).ConfigureAwait(false);
+        var applied = await rt.AssumptionReviews.ApplyToPendingDraftAsync("verify-correction-assumption-5",
+            "draft-1", owner).ConfigureAwait(false);
+        Expect(applied.Outcome == "applied" && applied.Applied && applied.DraftRevision == "draft-2" &&
+               applied.AdoptedPlanReferences.SequenceEqual(
+                   ["step-x@draft-2", "step-y@draft-2"], StringComparer.Ordinal) &&
+               applied.AttributableActionId == "apply-correction-verify-correction-assumption-5-draft-2" &&
+               applied.CompletedOutputsPreserved && applied.EarlierReceiptsPreserved &&
+               !applied.UnrelatedWorkCancelled && applied.CompactionCandidateHeld &&
+               (applied.HeldReason ?? string.Empty).Contains("repair and audit", StringComparison.OrdinalIgnoreCase) &&
+               applied.Assumption.CorrectionState == "applied" &&
+               applied.Assumption.CorrectionStateLabel == "Correction Applied" &&
+               applied.Assumption.CorrectionApplied &&
+               !applied.Assumption.PendingApplicationButtonVisible &&
+               !applied.Assumption.ReviewAffectedWorkActionVisible &&
+               !applied.Assumption.CorrectionCalloutVisible &&
+               !applied.Assumption.DrawerOpen &&
+               applied.Assumption.PendingDraftRevision == "draft-2" &&
+               applied.Assumption.AdoptedPlanReferences is not null &&
+               applied.Assumption.AdoptedPlanReferences.SequenceEqual(
+                   ["step-x@draft-2", "step-y@draft-2"], StringComparer.Ordinal) &&
+               applied.Assumption.CompletedOutputs is not null &&
+               applied.Assumption.CompletedOutputs.SequenceEqual(["output-1", "output-2"], StringComparer.Ordinal) &&
+               applied.Assumption.EarlierReceipts is not null &&
+               applied.Assumption.EarlierReceipts.SequenceEqual(["receipt-1", "receipt-2"], StringComparer.Ordinal) &&
+               applied.Assumption.UnrelatedWork is not null &&
+               applied.Assumption.UnrelatedWork.SequenceEqual(["unrelated-step"], StringComparer.Ordinal) &&
+               applied.Message.Contains("new draft revision", StringComparison.OrdinalIgnoreCase) &&
+               applied.Message.Contains("attributable action", StringComparison.OrdinalIgnoreCase) &&
+               applied.Message.Contains("unrelated work is not cancelled", StringComparison.OrdinalIgnoreCase),
+            "Apply to pending draft did not create a new draft revision, update future plan references or preserve outputs/receipts/unrelated work");
+        var inspectedApplied = await rt.AssumptionReviews.InspectAsync("verify-correction-assumption-5", owner).ConfigureAwait(false);
+        Expect(inspectedApplied.CorrectionState == "applied" &&
+               inspectedApplied.CorrectionStateLabel == "Correction Applied" &&
+               !inspectedApplied.PendingApplicationButtonVisible &&
+               inspectedApplied.PendingDraftRevision == "draft-2" &&
+               inspectedApplied.CompletedOutputs is not null &&
+               inspectedApplied.CompletedOutputs.Count == 2 &&
+               inspectedApplied.EarlierReceipts is not null &&
+               inspectedApplied.EarlierReceipts.Count == 2 &&
+               inspectedApplied.UnrelatedWork is not null &&
+               inspectedApplied.UnrelatedWork.Count == 1,
+            "applied correction state and retained outputs/receipts were not persisted");
+        await ExpectV10Async(
+            () => rt.AssumptionReviews.ApplyToPendingDraftAsync("verify-correction-assumption-5", "draft-2", owner),
+            "assumption.no_received_correction", "applying an already applied correction").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.AssumptionReviews.OpenApplyCorrectionDrawerAsync("verify-correction-assumption-5", owner),
+            "assumption.no_received_correction", "opening apply drawer after correction applied").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.AssumptionReviews.LeaveReceivedAsync("verify-correction-assumption-5", owner),
+            "assumption.no_received_correction", "leaving received after correction applied").ConfigureAwait(false);
+
+        _ = await rt.AssumptionReviews.CreateAsync(
+            new AssumptionCreateRequest("verify-correction-assumption-6", "verify-correction-task-6",
+                "verify-correction-conv-6", "The queue is remote", "project", "source-rev-6",
+                ["project", "team"], ["step-z"]), owner).ConfigureAwait(false);
+        _ = await rt.AssumptionReviews.OpenCorrectionAsync("verify-correction-assumption-6", owner).ConfigureAwait(false);
+        _ = await rt.AssumptionReviews.SaveCorrectionAsync("verify-correction-assumption-6",
+            new CorrectionSaveRequest("The queue is local", "team", "1"), owner).ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.AssumptionReviews.ApplyToPendingDraftAsync("verify-correction-assumption-6", "draft-99", owner),
+            "assumption.stale_draft_revision", "applying against a stale pending draft revision").ConfigureAwait(false);
+        var normalApplied = await rt.AssumptionReviews.ApplyToPendingDraftAsync("verify-correction-assumption-6",
+            "draft-1", owner).ConfigureAwait(false);
+        Expect(normalApplied.Applied && normalApplied.DraftRevision == "draft-2" &&
+               normalApplied.AdoptedPlanReferences.SequenceEqual(["step-z@draft-2"], StringComparer.Ordinal) &&
+               !normalApplied.CompactionCandidateHeld && normalApplied.HeldReason is null &&
+               normalApplied.Assumption.CorrectionStateLabel == "Correction Applied" &&
+               normalApplied.Assumption.CompactionHeldReason is null,
+            "normal correction application did not update its dependent plan reference or falsely held compaction");
+
+        var noReceived = await rt.AssumptionReviews.CreateAsync(
+            new AssumptionCreateRequest("verify-correction-assumption-7", "verify-correction-task-7",
+                "verify-correction-conv-7", "Uncorrected assumption", "project", "source-rev-7",
+                ["project"], ["step-u"]), owner).ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.AssumptionReviews.OpenApplyCorrectionDrawerAsync("verify-correction-assumption-7", owner),
+            "assumption.no_received_correction", "opening drawer without a received correction").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.AssumptionReviews.ApplyToPendingDraftAsync("verify-correction-assumption-7", "draft-1", owner),
+            "assumption.no_received_correction", "applying without a received correction").ConfigureAwait(false);
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-correction-stranger", PrincipalKind.User, "Correction Stranger", "correction-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.AssumptionReviews.OpenApplyCorrectionDrawerAsync("verify-correction-assumption-6", stranger),
+            "assumption.permission_denied", "foreign apply drawer").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.AssumptionReviews.ApplyToPendingDraftAsync("verify-correction-assumption-6", "draft-2", stranger),
+            "assumption.permission_denied", "foreign apply correction").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.AssumptionReviews.LeaveReceivedAsync("verify-correction-assumption-6", stranger),
+            "assumption.permission_denied", "foreign leave received").ConfigureAwait(false);
+
+        return "A saved correction adds a Correction Received callout inside the card between evidence and editing actions with an explanation that interpretation is recorded but pending work has not adopted it; Review affected work opens the right-side Apply correction drawer with correction identity/revision/state/scope first, paired Earlier interpretation/Current correction cards, exact dependent steps/states and proposed pending-draft explanation; bottom actions Apply to pending draft and Leave received; applying within the authorised pending draft creates a new draft revision, updates dependent future plan references and records an attributable action; the card then shows Correction Applied and stops offering pending application; completed outputs and earlier receipts remain inspectable, unrelated work is not cancelled, and affected compaction candidates stay held for repair/audit";
     }
 
     private async Task<string> UsefulWithoutAiAsync()

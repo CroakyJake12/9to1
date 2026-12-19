@@ -52,6 +52,11 @@ public sealed class AssumptionReviewService : IAssumptionReviewService
             AuthorisedScopes = request.AuthorisedScopes.Distinct(StringComparer.Ordinal).ToArray(),
             AffectedFutureWork = request.AffectedFutureWork.Distinct(StringComparer.Ordinal).ToArray(),
             AffectedFutureWorkForReview = request.AffectedFutureWork.Distinct(StringComparer.Ordinal).ToArray(),
+            CompletedOutputs = (request.CompletedOutputs ?? []).Distinct(StringComparer.Ordinal).ToArray(),
+            EarlierReceipts = (request.EarlierReceipts ?? []).Distinct(StringComparer.Ordinal).ToArray(),
+            UnrelatedWork = (request.UnrelatedWork ?? []).Distinct(StringComparer.Ordinal).ToArray(),
+            CompactionCandidate = request.CompactionCandidate,
+            CorrectionState = "none",
             At = DateTimeOffset.UtcNow
         };
         await _gate.WaitAsync(ct).ConfigureAwait(false);
@@ -213,9 +218,12 @@ public sealed class AssumptionReviewService : IAssumptionReviewService
                 return current;
             }
 
-            current.PropositionHistory.Add($"r{current.Revision}:{current.Proposition}");
-            current.Revision = (int.Parse(current.Revision, System.Globalization.CultureInfo.InvariantCulture) + 1)
+            var oldProposition = current.Proposition;
+            var oldRevision = current.Revision;
+            var nextRevision = (int.Parse(current.Revision, System.Globalization.CultureInfo.InvariantCulture) + 1)
                 .ToString(System.Globalization.CultureInfo.InvariantCulture);
+            current.PropositionHistory.Add($"r{oldRevision}:{oldProposition}");
+            current.Revision = nextRevision;
             current.Proposition = request.CorrectedInterpretation;
             current.Scope = request.Scope;
             current.Confirmed = false;
@@ -228,6 +236,13 @@ public sealed class AssumptionReviewService : IAssumptionReviewService
             current.CorrectionStatusExplanation = null;
             current.LastCorrectionOutcome = "saved";
             current.AffectedFutureWorkForReview = current.AffectedFutureWork.ToArray();
+            current.PreviousProposition = oldProposition;
+            current.PreviousRevision = oldRevision;
+            current.CorrectionId = $"correction-{current.AssumptionId}-r{nextRevision}";
+            current.CorrectionState = "received";
+            current.PendingDraftRevision ??= "draft-1";
+            current.DrawerOpen = false;
+            current.AdoptedPlanReferences = [];
             current.Message = "Correction saved; the old proposition was retained, a new revision was recorded and affected future work was marked for review.";
             return current;
         }, ct).ConfigureAwait(false);
@@ -280,8 +295,151 @@ public sealed class AssumptionReviewService : IAssumptionReviewService
         return ToView(updated);
     }
 
+    public async Task<CorrectionApplyDrawer> OpenApplyCorrectionDrawerAsync(string assumptionId,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(assumptionId, nameof(assumptionId));
+        var updated = await MutateOwnedAsync(assumptionId, ctx, current =>
+        {
+            if (current.CorrectionState != "received")
+            {
+                throw V10Guard.Conflict("assumption.no_received_correction", "F-INTEL",
+                    "Only a saved Correction Received can be reviewed for application to pending work.", ctx.TraceId);
+            }
+
+            current.DrawerOpen = true;
+            current.At = DateTimeOffset.UtcNow;
+            return current;
+        }, ct).ConfigureAwait(false);
+        await AuditAsync("assumption.correction_drawer_opened", ctx, updated, "received", ct).ConfigureAwait(false);
+        var actions = new[]
+        {
+            new AssumptionActionView("apply-pending-draft", "Apply to pending draft", "check", true, false),
+            new AssumptionActionView("leave-received", "Leave received", "x", true, true)
+        };
+        return new CorrectionApplyDrawer(
+            updated.AssumptionId,
+            DrawerOpen: true,
+            Title: "Apply correction to pending work",
+            PanelLocation: "right",
+            CorrectionId: updated.CorrectionId ?? string.Empty,
+            Revision: updated.Revision,
+            State: updated.CorrectionState,
+            Scope: updated.Scope,
+            EarlierInterpretation: updated.PreviousProposition ?? string.Empty,
+            EarlierRevision: updated.PreviousRevision ?? string.Empty,
+            CurrentCorrection: updated.Proposition,
+            CurrentRevision: updated.Revision,
+            AffectedFutureWork: updated.AffectedFutureWork,
+            DependentStepStates: updated.AffectedFutureWork
+                .Select(step => step + ":waiting-for-correction").ToArray(),
+            PendingDraftChangeExplanation: $"The proposed pending-draft change will create a new revision of {updated.PendingDraftRevision} and update dependent future plan references.",
+            Actions: actions,
+            PendingApplicationButtonVisible: true,
+            LeaveReceivedButtonVisible: true,
+            HeldCompactionReason: updated.CompactionCandidate ? CompactionHeldReason : null,
+            DateTimeOffset.UtcNow);
+    }
+
+    public async Task<CorrectionApplyResult> ApplyToPendingDraftAsync(string assumptionId,
+        string expectedDraftRevision, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(assumptionId, nameof(assumptionId));
+        V10Guard.Required(expectedDraftRevision, nameof(expectedDraftRevision));
+        var updated = await MutateOwnedAsync(assumptionId, ctx, current =>
+        {
+            if (current.CorrectionState != "received")
+            {
+                throw V10Guard.Conflict("assumption.no_received_correction", "F-INTEL",
+                    "Only a saved Correction Received can be applied to the pending draft.", ctx.TraceId);
+            }
+
+            if (!string.Equals(current.PendingDraftRevision, expectedDraftRevision, StringComparison.Ordinal))
+            {
+                throw V10Guard.Conflict("assumption.stale_draft_revision", "F-INTEL",
+                    "The pending draft revision changed; apply requires the current draft revision.", ctx.TraceId);
+            }
+
+            if (!current.AuthorisedScopes.Contains(current.Scope, StringComparer.Ordinal))
+            {
+                throw V10Guard.Conflict("assumption.scope_unauthorised", "F-INTEL",
+                    "The correction scope is not authorised for this pending draft.", ctx.TraceId);
+            }
+
+            var newDraftRevision = NextDraftRevision(current.PendingDraftRevision!);
+            current.PendingDraftRevision = newDraftRevision;
+            current.AdoptedPlanReferences = current.AffectedFutureWork
+                .Select(step => step + "@" + newDraftRevision).ToArray();
+            current.AttributableActionId = $"apply-correction-{current.AssumptionId}-{newDraftRevision}";
+            current.CorrectionState = "applied";
+            current.DrawerOpen = false;
+            current.At = DateTimeOffset.UtcNow;
+            current.Message = "Correction applied within the authorised pending draft: a new draft revision was created, dependent future plan references were updated and an attributable action was recorded; completed outputs and earlier receipts remain inspectable; unrelated work is not cancelled.";
+            return current;
+        }, ct).ConfigureAwait(false);
+        await AuditAsync("assumption.correction_applied", ctx, updated, updated.PendingDraftRevision ?? "applied", ct).ConfigureAwait(false);
+        var view = ToView(updated);
+        return new CorrectionApplyResult(
+            assumptionId,
+            "applied",
+            Applied: true,
+            updated.PendingDraftRevision ?? string.Empty,
+            updated.AdoptedPlanReferences,
+            updated.AttributableActionId,
+            CompletedOutputsPreserved: true,
+            EarlierReceiptsPreserved: true,
+            UnrelatedWorkCancelled: false,
+            CompactionCandidateHeld: updated.CompactionCandidate,
+            HeldReason: updated.CompactionCandidate ? CompactionHeldReason : null,
+            view,
+            updated.Message ?? "Correction applied.",
+            DateTimeOffset.UtcNow);
+    }
+
+    public async Task<AssumptionView> LeaveReceivedAsync(string assumptionId, RequestContext ctx,
+        CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(assumptionId, nameof(assumptionId));
+        var updated = await MutateOwnedAsync(assumptionId, ctx, current =>
+        {
+            if (current.CorrectionState != "received")
+            {
+                throw V10Guard.Conflict("assumption.no_received_correction", "F-INTEL",
+                    "Only a saved Correction Received can be left pending application.", ctx.TraceId);
+            }
+
+            current.DrawerOpen = false;
+            current.Message = "Correction left received; pending work has not adopted it yet.";
+            current.At = DateTimeOffset.UtcNow;
+            return current;
+        }, ct).ConfigureAwait(false);
+        await AuditAsync("assumption.correction_left_received", ctx, updated, "received", ct).ConfigureAwait(false);
+        return ToView(updated);
+    }
+
+    private const string CompactionHeldReason =
+        "An affected compaction candidate stays held for repair and audit rather than silently adopting stale context.";
+
+    private static string NextDraftRevision(string draftRevision)
+    {
+        const string prefix = "draft-";
+        if (draftRevision.StartsWith(prefix, StringComparison.Ordinal) &&
+            int.TryParse(draftRevision[prefix.Length..], System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture, out var number))
+        {
+            return prefix + (number + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        return draftRevision + "-next";
+    }
+
     private static AssumptionView ToView(StoredAssumption current)
     {
+        var received = current.CorrectionState == "received";
+        var applied = current.CorrectionState == "applied";
         var actionRow = current.CorrectionEditorOpen
             ? Array.Empty<AssumptionActionView>()
             : new[]
@@ -320,7 +478,31 @@ public sealed class AssumptionReviewService : IAssumptionReviewService
             GrantsSourceAccess: false,
             GrantsExternalEffectPermission: false,
             current.Message,
-            current.At);
+            current.At,
+            CorrectionId: current.CorrectionId,
+            CorrectionState: current.CorrectionState,
+            CorrectionStateLabel: applied ? "Correction Applied" : received ? "Correction Received" : "None",
+            CorrectionCalloutVisible: received,
+            CorrectionCalloutPlacement: received ? "below-evidence-above-actions" : null,
+            CorrectionCalloutExplanation: received
+                ? "The corrected interpretation is recorded, but pending work has not yet adopted it."
+                : null,
+            ReviewAffectedWorkActionVisible: received,
+            ReviewAffectedWorkActionLabel: received ? "Review affected work" : null,
+            ReviewAffectedWorkIcon: received ? "comparison-arrows" : null,
+            PendingApplicationButtonVisible: received,
+            CorrectionApplied: applied,
+            DrawerOpen: current.DrawerOpen,
+            PreviousProposition: current.PreviousProposition,
+            PreviousRevision: current.PreviousRevision,
+            PendingDraftRevision: current.PendingDraftRevision,
+            AdoptedPlanReferences: current.AdoptedPlanReferences,
+            CompletedOutputs: current.CompletedOutputs,
+            EarlierReceipts: current.EarlierReceipts,
+            UnrelatedWork: current.UnrelatedWork,
+            CompactionCandidateHeld: current.CompactionCandidate,
+            CompactionHeldReason: current.CompactionCandidate ? CompactionHeldReason : null,
+            AttributableActionId: current.AttributableActionId);
     }
 
     private async Task<StoredAssumption> ReadOwnedAsync(string assumptionId, RequestContext ctx,
@@ -412,6 +594,18 @@ public sealed class AssumptionReviewService : IAssumptionReviewService
         public IReadOnlyList<string> AffectedFutureWork { get; set; } = [];
         public IReadOnlyList<string> AffectedFutureWorkForReview { get; set; } = [];
         public List<string> PropositionHistory { get; set; } = [];
+        public string? PreviousProposition { get; set; }
+        public string? PreviousRevision { get; set; }
+        public string? CorrectionId { get; set; }
+        public string CorrectionState { get; set; } = "none";
+        public string? PendingDraftRevision { get; set; }
+        public bool DrawerOpen { get; set; }
+        public IReadOnlyList<string> AdoptedPlanReferences { get; set; } = [];
+        public IReadOnlyList<string> CompletedOutputs { get; set; } = [];
+        public IReadOnlyList<string> EarlierReceipts { get; set; } = [];
+        public IReadOnlyList<string> UnrelatedWork { get; set; } = [];
+        public bool CompactionCandidate { get; set; }
+        public string? AttributableActionId { get; set; }
         public string? Message { get; set; }
         public DateTimeOffset At { get; set; }
     }

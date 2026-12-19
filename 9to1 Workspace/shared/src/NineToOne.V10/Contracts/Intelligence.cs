@@ -1271,7 +1271,11 @@ public sealed record AssumptionCreateRequest(
     string Scope,
     string SourceRevision,
     IReadOnlyList<string> AuthorisedScopes,
-    IReadOnlyList<string> AffectedFutureWork);
+    IReadOnlyList<string> AffectedFutureWork,
+    IReadOnlyList<string>? CompletedOutputs = null,
+    IReadOnlyList<string>? EarlierReceipts = null,
+    IReadOnlyList<string>? UnrelatedWork = null,
+    bool CompactionCandidate = false);
 
 public sealed record AssumptionActionView(
     string ActionId,
@@ -1308,6 +1312,66 @@ public sealed record AssumptionView(
     bool GrantsSourceAccess,
     bool GrantsExternalEffectPermission,
     string? Message,
+    DateTimeOffset At,
+    string? CorrectionId = null,
+    string CorrectionState = "none",
+    string CorrectionStateLabel = "None",
+    bool CorrectionCalloutVisible = false,
+    string? CorrectionCalloutPlacement = null,
+    string? CorrectionCalloutExplanation = null,
+    bool ReviewAffectedWorkActionVisible = false,
+    string? ReviewAffectedWorkActionLabel = null,
+    string? ReviewAffectedWorkIcon = null,
+    bool PendingApplicationButtonVisible = false,
+    bool CorrectionApplied = false,
+    bool DrawerOpen = false,
+    string? PreviousProposition = null,
+    string? PreviousRevision = null,
+    string? PendingDraftRevision = null,
+    IReadOnlyList<string>? AdoptedPlanReferences = null,
+    IReadOnlyList<string>? CompletedOutputs = null,
+    IReadOnlyList<string>? EarlierReceipts = null,
+    IReadOnlyList<string>? UnrelatedWork = null,
+    bool CompactionCandidateHeld = false,
+    string? CompactionHeldReason = null,
+    string? AttributableActionId = null);
+
+public sealed record CorrectionApplyDrawer(
+    string AssumptionId,
+    bool DrawerOpen,
+    string Title,
+    string PanelLocation,
+    string CorrectionId,
+    string Revision,
+    string State,
+    string Scope,
+    string EarlierInterpretation,
+    string EarlierRevision,
+    string CurrentCorrection,
+    string CurrentRevision,
+    IReadOnlyList<string> AffectedFutureWork,
+    IReadOnlyList<string> DependentStepStates,
+    string PendingDraftChangeExplanation,
+    IReadOnlyList<AssumptionActionView> Actions,
+    bool PendingApplicationButtonVisible,
+    bool LeaveReceivedButtonVisible,
+    string? HeldCompactionReason,
+    DateTimeOffset At);
+
+public sealed record CorrectionApplyResult(
+    string AssumptionId,
+    string Outcome,
+    bool Applied,
+    string DraftRevision,
+    IReadOnlyList<string> AdoptedPlanReferences,
+    string? AttributableActionId,
+    bool CompletedOutputsPreserved,
+    bool EarlierReceiptsPreserved,
+    bool UnrelatedWorkCancelled,
+    bool CompactionCandidateHeld,
+    string? HeldReason,
+    AssumptionView Assumption,
+    string Message,
     DateTimeOffset At);
 
 public sealed record CorrectionSaveRequest(
@@ -1344,4 +1408,8 @@ public interface IAssumptionReviewService
     Task<CorrectionSaveResult> SaveCorrectionAsync(string assumptionId, CorrectionSaveRequest request,
         RequestContext ctx, CancellationToken ct = default);
     Task<AssumptionView> CancelCorrectionAsync(string assumptionId, RequestContext ctx, CancellationToken ct = default);
+    Task<CorrectionApplyDrawer> OpenApplyCorrectionDrawerAsync(string assumptionId, RequestContext ctx, CancellationToken ct = default);
+    Task<CorrectionApplyResult> ApplyToPendingDraftAsync(string assumptionId, string expectedDraftRevision,
+        RequestContext ctx, CancellationToken ct = default);
+    Task<AssumptionView> LeaveReceivedAsync(string assumptionId, RequestContext ctx, CancellationToken ct = default);
 }
