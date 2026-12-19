@@ -363,6 +363,66 @@ public interface ISyncOperationService
     Task<SyncReconnectResult> ReconnectAsync(string participantId, IReadOnlyList<string> confirmedOperationIds, RequestContext ctx, CancellationToken ct = default);
 }
 
+/// <summary>Device pairing and account scope: pairing keeps an authenticated device identity,
+/// trust record and explicit declared capabilities; personal and organisation scopes stay separate,
+/// and a paired/reachable device never automatically exposes files, memory, models or desktop control.</summary>
+public sealed record DevicePairingRequest(
+    string DeviceId,
+    string Kind,
+    string DisplayName,
+    IReadOnlyList<string> Capabilities);
+
+public sealed record DeviceScopeGrant(
+    string ScopeId,
+    string DeviceId,
+    string Domain,
+    string ScopeKind,
+    string ResourceOwner,
+    IReadOnlyList<string> Capabilities,
+    string State,
+    DateTimeOffset GrantedAt);
+
+public sealed record DeviceTrustRecord(
+    string DeviceId,
+    string Kind,
+    string DisplayName,
+    string TrustState,
+    string? BoundPrincipalId,
+    IReadOnlyList<string> DeclaredCapabilities,
+    IReadOnlyList<DeviceScopeGrant> Grants,
+    DateTimeOffset PairedAt,
+    DateTimeOffset? RevokedAt = null,
+    string? RevocationReason = null);
+
+public sealed record DeviceScopeGrantRequest(
+    string DeviceId,
+    string Domain,
+    string ScopeKind,
+    string ResourceOwner,
+    IReadOnlyList<string> Capabilities);
+
+public sealed record DeviceAccessRequest(
+    string DeviceId,
+    string Domain,
+    string ScopeKind,
+    string ResourceOwner,
+    string Capability);
+
+public sealed record DeviceAccessDecision(
+    bool Allowed,
+    string Reason,
+    string? ScopeId = null,
+    string? Message = null);
+
+public interface IDeviceScopeService
+{
+    Task<DeviceTrustRecord> PairAsync(DevicePairingRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<DeviceTrustRecord> InspectAsync(string deviceId, RequestContext ctx, CancellationToken ct = default);
+    Task<DeviceScopeGrant> GrantScopeAsync(DeviceScopeGrantRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<DeviceAccessDecision> AuthorizeAsync(DeviceAccessRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<DeviceTrustRecord> RevokeAsync(string deviceId, string reason, RequestContext ctx, CancellationToken ct = default);
+}
+
 public sealed record SearchFilter(string? Type = null, string? Owner = null, DateTimeOffset? ModifiedSince = null);
 
 public sealed record SearchQuery(

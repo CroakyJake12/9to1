@@ -43,6 +43,7 @@ public sealed class VerificationRunner
         await Add(checks, "info.draft-save-contract", DraftSaveContractAsync).ConfigureAwait(false);
         await Add(checks, "info.host-composition", HostCompositionAsync).ConfigureAwait(false);
         await Add(checks, "info.sync-operations", SyncOperationsAsync).ConfigureAwait(false);
+        await Add(checks, "info.device-scope", DeviceScopeAsync).ConfigureAwait(false);
         await Add(checks, "info.search-filtering-and-anchors", SearchAsync).ConfigureAwait(false);
         await Add(checks, "info.transactions-sync-undo-transfer", TransactionsSyncUndoTransferAsync).ConfigureAwait(false);
         await Add(checks, "info.transfer-payload-copy-move-cancel", TransferPayloadAsync).ConfigureAwait(false);
@@ -854,6 +855,112 @@ public sealed class VerificationRunner
             "info.permission_denied", "unpermitted sync operation queue").ConfigureAwait(false);
 
         return "sync retains operation identity, source/base revisions, content hash and separate queued/transferred/confirmed states; duplicate operation/confirm/reconnect never duplicates content; stale update records base/local/incoming conflict evidence and never displaces newer local revision; reconnect reconciles confirmed work before retry list; denied queue is refused";
+    }
+
+    private async Task<string> DeviceScopeAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.Owner.PrincipalId;
+        const string deviceId = "verify-device-001";
+        const string orgOwner = "org.verify";
+        var capabilities = new[] { "files.read", "files.list", "memory.read", "models.load", "desktop.control" };
+        var paired = await rt.DeviceScopes.PairAsync(
+            new DevicePairingRequest(deviceId, "laptop", "Verify Laptop", capabilities),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(paired.DeviceId == deviceId && paired.Kind == "laptop" && paired.DisplayName == "Verify Laptop" &&
+               paired.TrustState == "trusted" && paired.BoundPrincipalId == owner &&
+               paired.DeclaredCapabilities.SequenceEqual(capabilities.OrderBy(item => item, StringComparer.Ordinal), StringComparer.Ordinal) &&
+               paired.Grants.Count == 0 && paired.RevokedAt is null,
+            "device pairing did not retain the trusted identity, declared capabilities and no automatic scope");
+
+        var initialFiles = await rt.DeviceScopes.AuthorizeAsync(
+            new DeviceAccessRequest(deviceId, "files", "personal", owner, "files.read"), rt.OwnerContext).ConfigureAwait(false);
+        var initialMemory = await rt.DeviceScopes.AuthorizeAsync(
+            new DeviceAccessRequest(deviceId, "memory", "personal", owner, "memory.read"), rt.OwnerContext).ConfigureAwait(false);
+        var initialModels = await rt.DeviceScopes.AuthorizeAsync(
+            new DeviceAccessRequest(deviceId, "models", "personal", owner, "models.load"), rt.OwnerContext).ConfigureAwait(false);
+        var initialDesktop = await rt.DeviceScopes.AuthorizeAsync(
+            new DeviceAccessRequest(deviceId, "desktop", "personal", owner, "desktop.control"), rt.OwnerContext).ConfigureAwait(false);
+        Expect(!initialFiles.Allowed && initialFiles.Reason == "not_exposed" &&
+               !initialMemory.Allowed && initialMemory.Reason == "not_exposed" &&
+               !initialModels.Allowed && initialModels.Reason == "not_exposed" &&
+               !initialDesktop.Allowed && initialDesktop.Reason == "not_exposed",
+            "pairing or reachability automatically exposed files, memory, models or desktop controls");
+
+        await ExpectV10Async(
+            () => rt.DeviceScopes.GrantScopeAsync(new DeviceScopeGrantRequest(deviceId, "files", "personal", orgOwner, ["files.read"]), rt.OwnerContext),
+            "device.personal_owner_mismatch", "personal device scope on an organisation owner").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DeviceScopes.GrantScopeAsync(new DeviceScopeGrantRequest(deviceId, "files", "organisation", owner, ["files.read"]), rt.OwnerContext),
+            "device.organisation_owner_mismatch", "organisation device scope on the personal principal").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DeviceScopes.GrantScopeAsync(new DeviceScopeGrantRequest(deviceId, "files", "personal", owner, ["memory.read"]), rt.OwnerContext),
+            "device.capability_not_declared", "device scope capability outside its domain").ConfigureAwait(false);
+
+        var personalGrant = await rt.DeviceScopes.GrantScopeAsync(
+            new DeviceScopeGrantRequest(deviceId, "files", "personal", owner, ["files.read"]),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(personalGrant.State == "active" && personalGrant.Domain == "files" && personalGrant.ScopeKind == "personal" &&
+               personalGrant.ResourceOwner == owner && personalGrant.Capabilities.SequenceEqual(["files.read"], StringComparer.Ordinal),
+            "personal files scope grant was not retained as an explicit active scope");
+        var allowedPersonal = await rt.DeviceScopes.AuthorizeAsync(
+            new DeviceAccessRequest(deviceId, "files", "personal", owner, "files.read"), rt.OwnerContext).ConfigureAwait(false);
+        Expect(allowedPersonal.Allowed && allowedPersonal.Reason == "explicit_scope_grant" && allowedPersonal.ScopeId == personalGrant.ScopeId,
+            "explicit personal scope grant did not authorise its declared capability");
+        var unlisted = await rt.DeviceScopes.AuthorizeAsync(
+            new DeviceAccessRequest(deviceId, "files", "personal", owner, "files.list"), rt.OwnerContext).ConfigureAwait(false);
+        var orgOnPersonal = await rt.DeviceScopes.AuthorizeAsync(
+            new DeviceAccessRequest(deviceId, "files", "organisation", orgOwner, "files.read"), rt.OwnerContext).ConfigureAwait(false);
+        var memoryStillDenied = await rt.DeviceScopes.AuthorizeAsync(
+            new DeviceAccessRequest(deviceId, "memory", "personal", owner, "memory.read"), rt.OwnerContext).ConfigureAwait(false);
+        var modelsStillDenied = await rt.DeviceScopes.AuthorizeAsync(
+            new DeviceAccessRequest(deviceId, "models", "personal", owner, "models.load"), rt.OwnerContext).ConfigureAwait(false);
+        var desktopStillDenied = await rt.DeviceScopes.AuthorizeAsync(
+            new DeviceAccessRequest(deviceId, "desktop", "personal", owner, "desktop.control"), rt.OwnerContext).ConfigureAwait(false);
+        Expect(!unlisted.Allowed && unlisted.Reason == "not_exposed" &&
+               !orgOnPersonal.Allowed && orgOnPersonal.Reason == "not_exposed" &&
+               !memoryStillDenied.Allowed && !modelsStillDenied.Allowed && !desktopStillDenied.Allowed,
+            "unlisted capability/domain, organisation scope or other controls were exposed by the personal files grant");
+
+        var orgGrant = await rt.DeviceScopes.GrantScopeAsync(
+            new DeviceScopeGrantRequest(deviceId, "files", "organisation", orgOwner, ["files.list"]),
+            rt.OwnerContext).ConfigureAwait(false);
+        var allowedOrg = await rt.DeviceScopes.AuthorizeAsync(
+            new DeviceAccessRequest(deviceId, "files", "organisation", orgOwner, "files.list"), rt.OwnerContext).ConfigureAwait(false);
+        var personalOnOrg = await rt.DeviceScopes.AuthorizeAsync(
+            new DeviceAccessRequest(deviceId, "files", "personal", orgOwner, "files.list"), rt.OwnerContext).ConfigureAwait(false);
+        var orgReadOnOrg = await rt.DeviceScopes.AuthorizeAsync(
+            new DeviceAccessRequest(deviceId, "files", "organisation", orgOwner, "files.read"), rt.OwnerContext).ConfigureAwait(false);
+        var personalReadStillAllowed = await rt.DeviceScopes.AuthorizeAsync(
+            new DeviceAccessRequest(deviceId, "files", "personal", owner, "files.read"), rt.OwnerContext).ConfigureAwait(false);
+        Expect(allowedOrg.Allowed && allowedOrg.ScopeId == orgGrant.ScopeId && !personalOnOrg.Allowed &&
+               personalOnOrg.Reason == "scope_separated" && !orgReadOnOrg.Allowed && orgReadOnOrg.Reason == "not_exposed" &&
+               personalReadStillAllowed.Allowed,
+            "personal and organisation scopes were not kept separate or bled into each other");
+
+        var inspected = await rt.DeviceScopes.InspectAsync(deviceId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(inspected.Grants.Count == 2 &&
+               inspected.Grants.Any(item => item.ScopeKind == "personal" && item.ResourceOwner == owner && item.State == "active") &&
+               inspected.Grants.Any(item => item.ScopeKind == "organisation" && item.ResourceOwner == orgOwner && item.State == "active"),
+            "device trust record did not persist separate personal and organisation grants");
+
+        var revoked = await rt.DeviceScopes.RevokeAsync(deviceId, "lost device", rt.OwnerContext).ConfigureAwait(false);
+        Expect(revoked.TrustState == "revoked" && revoked.RevokedAt is not null && revoked.RevocationReason == "lost device" &&
+               revoked.Grants.All(item => item.State == "revoked"),
+            "revoking device trust did not revoke trust and active scopes");
+        var afterRevoke = await rt.DeviceScopes.AuthorizeAsync(
+            new DeviceAccessRequest(deviceId, "files", "personal", owner, "files.read"), rt.OwnerContext).ConfigureAwait(false);
+        Expect(!afterRevoke.Allowed && afterRevoke.Reason == "device_untrusted",
+            "revoked device still authorised an explicit scope capability");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-device-stranger", PrincipalKind.User, "Device Stranger", "device-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DeviceScopes.PairAsync(new DevicePairingRequest("verify-device-denied", "phone", "Denied Phone", ["files.read"]), stranger),
+            "info.permission_denied", "unpermitted device pairing").ConfigureAwait(false);
+        await ExpectV10Async(() => rt.DeviceScopes.InspectAsync(deviceId, stranger),
+            "device.permission_denied", "device inspection by another principal").ConfigureAwait(false);
+
+        return "pairing retains authenticated device identity, trust record and declared capabilities with no automatic exposure; explicit personal and organisation scopes stay separate; files grant does not expose memory/models/desktop or unlisted capability; revocation blocks all future authorisation; foreign pairing/inspection refused";
     }
 
     private async Task<string> SearchAsync()

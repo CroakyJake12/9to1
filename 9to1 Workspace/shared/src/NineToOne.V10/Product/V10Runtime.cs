@@ -76,6 +76,7 @@ public sealed class V10Runtime
         Leases = new ResourceLeaseService(dataDirectory, Audit);
         Jobs = new DurableJobService(dataDirectory, Audit, Operations);
         Devices = new DeviceRegistry(dataDirectory, Permissions, Audit);
+        DeviceScopes = new DeviceScopeService(dataDirectory, Permissions, Audit);
         Signatures = new HmacSignatureService(LoadOrCreateSigningKey(dataDirectory));
         Updates = new UpdateService(dataDirectory, Signatures, Permissions, Audit);
         Aliases = new MigrationAliasRegistry(dataDirectory);
@@ -146,6 +147,7 @@ public sealed class V10Runtime
     public IResourceLeaseService Leases { get; }
     public IDurableJobService Jobs { get; }
     public IDeviceRegistry Devices { get; }
+    public IDeviceScopeService DeviceScopes { get; }
     public HmacSignatureService Signatures { get; }
     public IUpdateService Updates { get; }
     public IMigrationAliasRegistry Aliases { get; }
