@@ -239,6 +239,9 @@
     ],
     "plat.service-health-telemetry": [
       "V10-REQ-00213"
+    ],
+    "intel.training-boundary": [
+      "V10-REQ-00214"
     ]
   },
   "product_checks": [

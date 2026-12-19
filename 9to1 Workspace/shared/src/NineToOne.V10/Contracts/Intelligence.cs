@@ -875,3 +875,38 @@ public interface ILiveTimeService
     Task<DurableDeadline> DeclareDeadlineAsync(string deadlineId, DateTimeOffset wallClockInstant, RequestContext ctx, CancellationToken ct = default);
     Task<DurableDeadline> InspectDeadlineAsync(string deadlineId, RequestContext ctx, CancellationToken ct = default);
 }
+
+/// <summary>Training boundary separating memory edits, preference feedback,
+/// reflection and trained parameters. Only an Agent/Train run that passed
+/// independent evaluation, serving qualification and promotion with a recorded
+/// checkpoint artifact can record changed model weights; framework settings,
+/// saved feedback items and successful UI actions cannot claim a weight change.</summary>
+public sealed record TrainingBoundaryOutcomeInput(
+    string OutcomeId,
+    string Kind,
+    string SubjectId,
+    string Description,
+    string Source,
+    bool ClaimsModelWeightChange = false,
+    string? TrainingRunId = null,
+    string? ArtifactHash = null);
+
+public sealed record TrainingBoundaryOutcome(
+    string OutcomeId,
+    string PrincipalId,
+    string Kind,
+    string SubjectId,
+    string Description,
+    string Source,
+    bool ModelWeightsChanged,
+    string WeightChangeAuthority,
+    string? TrainingRunId,
+    string? ArtifactHash,
+    DateTimeOffset RecordedAt);
+
+public interface ITrainingBoundaryService
+{
+    Task<TrainingBoundaryOutcome> RecordOutcomeAsync(TrainingBoundaryOutcomeInput input, RequestContext ctx, CancellationToken ct = default);
+    Task<TrainingBoundaryOutcome> InspectOutcomeAsync(string outcomeId, RequestContext ctx, CancellationToken ct = default);
+    Task<IReadOnlyList<TrainingBoundaryOutcome>> ListOutcomesAsync(RequestContext ctx, CancellationToken ct = default);
+}

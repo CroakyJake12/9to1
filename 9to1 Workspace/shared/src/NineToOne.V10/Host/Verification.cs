@@ -81,6 +81,7 @@ public sealed class VerificationRunner
         await Add(checks, "trust.remote-operations", RemoteOperationsAsync).ConfigureAwait(false);
         await Add(checks, "intel.live-time", LiveTimeAsync).ConfigureAwait(false);
         await Add(checks, "plat.service-health-telemetry", ServiceHealthTelemetryAsync).ConfigureAwait(false);
+        await Add(checks, "intel.training-boundary", TrainingBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "trust.useful-without-ai", UsefulWithoutAiAsync).ConfigureAwait(false);
         await Add(checks, "intel.dulche-boundary", DulcheBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "intel.memory-tools-compute-routing-residency", MemoryToolsComputeRoutingAsync).ConfigureAwait(false);
@@ -4675,6 +4676,151 @@ public sealed class VerificationRunner
             "health.permission_denied", "foreign resource telemetry report").ConfigureAwait(false);
 
         return "shared services report actual starting/ready/degraded/restarting/stopped states and unreported services are not assumed ready; resource monitor distinguishes measured availability/use/live throughput/last-request; missing telemetry is unavailable with per-metric last known freshness or none; sample values are refused and never presented as measurements; foreign health/telemetry access denied";
+    }
+
+    private async Task<string> TrainingBoundaryAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var unpromoted = await rt.Training.AdmitAsync(
+            new TrainingAdmissionRequest("verify-tb-base-unpromoted", "sha256:tb-base-unpromoted", "ALORA",
+                "licence:apache-2.0", true, "dataset:owned", ["gate", "up", "down"], ["router", "shared-experts"],
+                "{\"rank\":8}", "dulche-verify"), owner).ConfigureAwait(false);
+        _ = await rt.Training.RunAsync(unpromoted.TrainingRunId, owner).ConfigureAwait(false);
+        _ = await rt.Training.CheckpointAsync(unpromoted.TrainingRunId, "artifact:tb-unpromoted-step-1",
+            "optimizer+sampler+state", owner).ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.TrainingBoundary.RecordOutcomeAsync(
+                new TrainingBoundaryOutcomeInput("verify-tb-outcome-early", "trained-parameters", "model:verify-tb",
+                    "Unpromoted weights claim", "agent-train", true, unpromoted.TrainingRunId,
+                    "artifact:tb-unpromoted-step-1"), owner),
+            "training.run_not_promoted", "trained-parameters outcome before evaluation/service qualification/promotion").ConfigureAwait(false);
+
+        var admitted = await rt.Training.AdmitAsync(
+            new TrainingAdmissionRequest("verify-tb-base-promoted", "sha256:tb-base-promoted", "ALORA",
+                "licence:apache-2.0", true, "dataset:owned", ["gate", "up", "down"], ["router", "shared-experts"],
+                "{\"rank\":8}", "dulche-verify"), owner).ConfigureAwait(false);
+        _ = await rt.Training.RunAsync(admitted.TrainingRunId, owner).ConfigureAwait(false);
+        _ = await rt.Training.CheckpointAsync(admitted.TrainingRunId, "artifact:tb-promoted-step-1",
+            "optimizer+sampler+state", owner).ConfigureAwait(false);
+        var evaluation = await rt.Training.EvaluateAsync(
+            new EvaluationRequest(admitted.TrainingRunId, ["held-out-tb-1", "held-out-tb-2"], "baseline", 0.70, 0.80,
+                "evidence:eval:tb-heldout", false), owner).ConfigureAwait(false);
+        Expect(evaluation.Passed, "test precondition failed: held-out training evaluation did not pass");
+        _ = await rt.Training.QualifyServingAsync(admitted.TrainingRunId, owner).ConfigureAwait(false);
+        var promoted = await rt.Training.PromoteAsync(admitted.TrainingRunId, owner).ConfigureAwait(false);
+        Expect(promoted.Promoted && promoted.Evaluation is { Passed: true } && promoted.ServingQualified,
+            "test precondition failed: training run was not promoted through Agent/Train evaluation and qualification");
+
+        await ExpectV10Async(
+            () => rt.TrainingBoundary.RecordOutcomeAsync(
+                new TrainingBoundaryOutcomeInput("verify-tb-outcome-wrong-artifact", "trained-parameters", "model:verify-tb",
+                    "Unknown checkpoint artifact", "agent-train", true, promoted.TrainingRunId,
+                    "artifact:tb-never-recorded"), owner),
+            "training.artifact_unverified", "trained-parameters outcome with unrecorded checkpoint artifact").ConfigureAwait(false);
+
+        var memory = await rt.TrainingBoundary.RecordOutcomeAsync(
+            new TrainingBoundaryOutcomeInput("verify-tb-memory", "memory-edit", "memory:verify-tb-1",
+                "Updated a memory note", "memory-service"), owner).ConfigureAwait(false);
+        Expect(memory.Kind == "memory-edit" && !memory.ModelWeightsChanged &&
+               memory.WeightChangeAuthority == "none" && memory.TrainingRunId is null &&
+               memory.ArtifactHash is null && memory.Source == "memory-service",
+            "memory edit was conflated with trained parameters or claimed changed model weights");
+        var feedback = await rt.TrainingBoundary.RecordOutcomeAsync(
+            new TrainingBoundaryOutcomeInput("verify-tb-feedback", "preference-feedback", "feedback:verify-tb-1",
+                "Saved preference feedback item", "ui-action"), owner).ConfigureAwait(false);
+        Expect(feedback.Kind == "preference-feedback" && !feedback.ModelWeightsChanged &&
+               feedback.WeightChangeAuthority == "none" && feedback.TrainingRunId is null &&
+               feedback.ArtifactHash is null,
+            "saved preference feedback item claimed or bound trained parameters");
+        var reflection = await rt.TrainingBoundary.RecordOutcomeAsync(
+            new TrainingBoundaryOutcomeInput("verify-tb-reflection", "reflection", "thread:verify-tb-1",
+                "Reflection summary", "reflection-service"), owner).ConfigureAwait(false);
+        Expect(reflection.Kind == "reflection" && !reflection.ModelWeightsChanged &&
+               reflection.WeightChangeAuthority == "none" && reflection.TrainingRunId is null,
+            "reflection was conflated with trained parameters or claimed changed model weights");
+        var setting = await rt.TrainingBoundary.RecordOutcomeAsync(
+            new TrainingBoundaryOutcomeInput("verify-tb-setting", "preference-feedback", "setting:verify-tb-1",
+                "Framework setting changed", "framework-setting"), owner).ConfigureAwait(false);
+        Expect(!setting.ModelWeightsChanged && setting.WeightChangeAuthority == "none" &&
+               setting.TrainingRunId is null && setting.ArtifactHash is null,
+            "framework setting claimed or bound a model weight change");
+
+        var trained = await rt.TrainingBoundary.RecordOutcomeAsync(
+            new TrainingBoundaryOutcomeInput("verify-tb-trained", "trained-parameters", "model:verify-tb",
+                "Promoted adapter weights", "agent-train", true, promoted.TrainingRunId,
+                "artifact:tb-promoted-step-1"), owner).ConfigureAwait(false);
+        Expect(trained.Kind == "trained-parameters" && trained.ModelWeightsChanged &&
+               trained.WeightChangeAuthority == "agent-train-promotion" &&
+               trained.TrainingRunId == promoted.TrainingRunId &&
+               trained.ArtifactHash == "artifact:tb-promoted-step-1" && trained.Source == "agent-train",
+            "promoted Agent/Train run with recorded checkpoint did not record the trained-parameters outcome");
+
+        foreach (var claim in new[]
+                 {
+                     new TrainingBoundaryOutcomeInput("verify-tb-bad-memory", "memory-edit", "memory:verify-tb-2",
+                         "Memory edit claiming weight change", "memory-service", ClaimsModelWeightChange: true),
+                     new TrainingBoundaryOutcomeInput("verify-tb-bad-feedback", "preference-feedback", "feedback:verify-tb-2",
+                         "Saved feedback claiming weight change", "ui-action", ClaimsModelWeightChange: true),
+                     new TrainingBoundaryOutcomeInput("verify-tb-bad-reflection", "reflection", "thread:verify-tb-2",
+                         "Reflection claiming weight change", "reflection-service", ClaimsModelWeightChange: true),
+                     new TrainingBoundaryOutcomeInput("verify-tb-bad-setting", "preference-feedback", "setting:verify-tb-2",
+                         "Framework setting claiming weight change", "framework-setting", ClaimsModelWeightChange: true)
+                 })
+        {
+            await ExpectV10Async(
+                () => rt.TrainingBoundary.RecordOutcomeAsync(claim, owner),
+                "training.weights_claim_refused", "non-training outcome claiming changed weights").ConfigureAwait(false);
+        }
+
+        await ExpectV10Async(
+            () => rt.TrainingBoundary.RecordOutcomeAsync(
+                new TrainingBoundaryOutcomeInput("verify-tb-bad-binding", "memory-edit", "memory:verify-tb-3",
+                    "Memory edit bound to training run", "memory-service", false, promoted.TrainingRunId, null), owner),
+            "training.non_training_run_binding", "memory edit binding a training run").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.TrainingBoundary.RecordOutcomeAsync(
+                new TrainingBoundaryOutcomeInput("verify-tb-bad-kind", "fine-tune", "model:verify-tb",
+                    "Unknown outcome kind", "agent-train"), owner),
+            "training.outcome_kind_invalid", "unknown training-boundary outcome kind").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.TrainingBoundary.RecordOutcomeAsync(
+                new TrainingBoundaryOutcomeInput("verify-tb-memory", "memory-edit", "memory:verify-tb-4",
+                    "Duplicate outcome identity", "memory-service"), owner),
+            "training.outcome_exists", "duplicate training-boundary outcome identity").ConfigureAwait(false);
+
+        var listed = await rt.TrainingBoundary.ListOutcomesAsync(owner).ConfigureAwait(false);
+        var kinds = listed.Select(item => item.Kind).Distinct(StringComparer.Ordinal).ToArray();
+        Expect(listed.Any(item => item.OutcomeId == "verify-tb-memory") &&
+               listed.Any(item => item.OutcomeId == "verify-tb-feedback") &&
+               listed.Any(item => item.OutcomeId == "verify-tb-reflection") &&
+               listed.Any(item => item.OutcomeId == "verify-tb-trained") &&
+               listed.All(item => item.OutcomeId is not ("verify-tb-bad-memory" or "verify-tb-bad-feedback" or "verify-tb-bad-reflection" or "verify-tb-bad-setting")) &&
+               kinds.Contains("memory-edit") && kinds.Contains("preference-feedback") &&
+               kinds.Contains("reflection") && kinds.Contains("trained-parameters") &&
+               listed.Where(item => item.Kind == "trained-parameters").All(item => item.ModelWeightsChanged && item.TrainingRunId is not null && item.ArtifactHash is not null) &&
+               listed.Where(item => item.Kind != "trained-parameters").All(item => !item.ModelWeightsChanged && item.WeightChangeAuthority == "none" && item.TrainingRunId is null && item.ArtifactHash is null),
+            "listed outcomes did not keep memory edits, preference feedback, reflection and trained parameters separate");
+        var inspected = await rt.TrainingBoundary.InspectOutcomeAsync("verify-tb-trained", owner).ConfigureAwait(false);
+        Expect(inspected.OutcomeId == "verify-tb-trained" && inspected.ModelWeightsChanged &&
+               inspected.TrainingRunId == promoted.TrainingRunId &&
+               inspected.WeightChangeAuthority == "agent-train-promotion",
+            "trained-parameters outcome was not persisted with its promoting run authority");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-tb-stranger", PrincipalKind.User, "Training Boundary Stranger", "tb-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.TrainingBoundary.InspectOutcomeAsync("verify-tb-trained", stranger),
+            "training.boundary_permission_denied", "foreign training-boundary outcome inspect").ConfigureAwait(false);
+        var strangerList = await rt.TrainingBoundary.ListOutcomesAsync(stranger).ConfigureAwait(false);
+        Expect(strangerList.Count == 0, "foreign principal listed another principal's training-boundary outcomes");
+        var strangerOutcome = await rt.TrainingBoundary.RecordOutcomeAsync(
+            new TrainingBoundaryOutcomeInput("verify-tb-stranger-memory", "memory-edit", "memory:verify-tb-stranger",
+                "Stranger memory edit", "memory-service"), stranger).ConfigureAwait(false);
+        Expect(strangerOutcome.PrincipalId == stranger.Principal.PrincipalId &&
+               !strangerOutcome.ModelWeightsChanged,
+            "stranger's own memory outcome was not isolated from trained parameters");
+
+        return "memory edits, preference feedback, reflection and trained parameters remain separate outcomes; changed weights require a promoted Agent/Train run with passed held-out evaluation, serving qualification and recorded checkpoint artifact; framework settings, saved feedback items, memory edits, reflections and UI actions cannot claim a weight change; outcomes are persisted and principal-isolated";
     }
 
     private async Task<string> UsefulWithoutAiAsync()

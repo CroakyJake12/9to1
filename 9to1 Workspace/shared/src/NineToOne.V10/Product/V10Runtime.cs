@@ -126,6 +126,7 @@ public sealed class V10Runtime
         Providers = new ProviderRegistry(dataDirectory);
         Blitz = new BlitzSessionService(dataDirectory, Threads, Permissions, Operations, Audit);
         Training = new TrainingService(dataDirectory);
+        TrainingBoundary = new TrainingBoundaryService(dataDirectory, Training, Audit);
 
         Extensions = new ExtensionHost(dataDirectory, Signatures, Audit);
         Sources = new SourceWorkspace(Resources);
@@ -217,6 +218,7 @@ public sealed class V10Runtime
     public IProviderRegistry Providers { get; }
     public IBlitzSessionService Blitz { get; }
     public ITrainingService Training { get; }
+    public ITrainingBoundaryService TrainingBoundary { get; }
     public IExtensionHost Extensions { get; }
     public ISourceWorkspace Sources { get; }
     public IBuildService Builds { get; }

@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.persistent-implementation-register/1.0",
-  "generated_at": "2026-12-19T16:21:50.775339+00:00",
+  "generated_at": "2026-12-19T16:30:59.561779+00:00",
   "baseline": {
     "specification": "9to1 V10.1",
     "spec_deliverables": "/home/jacob/9to1-v10-specification/v10.1/deliverables",
@@ -11,19 +11,19 @@
   },
   "summary": {
     "requirement_statuses": {
-      "NOT_STARTED": 2883,
-      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 89,
+      "NOT_STARTED": 2882,
+      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 90,
       "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE": 6
     },
     "work_package_statuses": {
       "NOT_STARTED": 258,
-      "IN_PROGRESS": 9,
-      "BLOCKED_OWNER_DECISION": 13
+      "IN_PROGRESS": 10,
+      "BLOCKED_OWNER_DECISION": 12
     },
     "foundation_runtime_status_requirements_by_foundation": {
       "F-INFO": 25,
       "F-TRUST": 24,
-      "F-INTEL": 4,
+      "F-INTEL": 5,
       "F-PLAT": 3,
       "GOVERNANCE": 33
     },
@@ -37,13 +37,13 @@
     ],
     "product_parity_verdict": "NOT COMPLETE \u2014 foundation runtime implemented and runtime-verified; one real Haven desktop Files workflow (create/rename/persist) verified as the first product consumer; the remaining product experiences, Atlas and acceptance contracts remain",
     "runtime_verification": {
-      "passed": 55,
+      "passed": 56,
       "failed": 0,
-      "total": 55,
+      "total": 56,
       "report": "docs/development/v10.1/evidence/runtime-verification.json"
     },
     "architecture_valid": true,
-    "owner_decision_blocked_work_packages": 13
+    "owner_decision_blocked_work_packages": 12
   },
   "evidence": {
     "runtime_verification": "docs/development/v10.1/evidence/runtime-verification.json",
@@ -814,12 +814,16 @@
         "OWN-REQ-00247",
         "OWN-REQ-00252"
       ],
-      "status": "BLOCKED_OWNER_DECISION",
+      "status": "IN_PROGRESS",
       "covered_requirement_count": 16,
-      "foundation_runtime_verified_requirements": [],
-      "remaining_requirement_count": 16,
-      "evidence_checks": [],
-      "note": "Blocked on the recorded owner decision(s); no assumption made."
+      "foundation_runtime_verified_requirements": [
+        "V10-REQ-00214"
+      ],
+      "remaining_requirement_count": 15,
+      "evidence_checks": [
+        "intel.training-boundary"
+      ],
+      "note": "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
     },
     {
       "task_id": "WP-INTEL-PROVIDER-MULTIMODAL",
@@ -8144,9 +8148,11 @@
       "owning_capability": "CAP-INTEL-TRAIN",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "intel.training-boundary"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-00215",
