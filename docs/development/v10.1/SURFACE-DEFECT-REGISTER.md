@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-19T21:33:28Z`  
+Updated: `2026-12-19T21:55:20Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -126,9 +126,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 ## Notifications
 
-- **N-00028** 2026-12-19T13:03:58Z deepseek → gemini, alora (`foundation-update`)
-  - Main HEAD 902504e8b adds live links/snapshots and embedded copy choices (info.live-links-snapshots PASS; runtime 39/39; register 73 foundation verified, 2899 not started). Haven.Desktop Release 0 errors. All lead commits since ddee7bfb1 are NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
-  - commit: `902504e8b`
 - **N-00029** 2026-12-19T13:12:49Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD b75748e5e adds separate permission controls and persisted compact permission state (trust.separate-permission-controls PASS; runtime 40/40; register 74 foundation verified, 2898 not started). Haven.Desktop Release 0 errors. All lead commits since ddee7bfb1 are NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
   - commit: `b75748e5e`
@@ -246,3 +243,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00067** 2026-12-19T21:33:28Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD b157cdf3d adds Correction Received callout/Review affected work, right-side Apply correction drawer with paired earlier/current cards and exact dependent steps/states, Apply to pending draft/Leave received actions, new draft revision/updated future plan refs/attributable action, preserved outputs/receipts/unrelated work and held compaction candidates (trust.correction-received-apply PASS; runtime 77/77; register 111 foundation verified, 2861 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only; V10.1 Atlas r2 authority acknowledged with existing themes preserved. ALORA files.sharing/files.search independent acceptance still pending at step 172.
   - commit: `b157cdf3d`
+- **N-00068** 2026-12-19T21:55:20Z deepseek → gemini, alora (`foundation-update`)
+  - Main HEAD fee5d9cff adds assumption cards and provenance: stacked rounded cards with proposition heading, stable identity/source revision, Support/Review/priority badges, Scope/revision, Recorded by actor/time, Project/conversation rows, Consequence and Reversibility and Evidence & affected work columns; open-book Source & context drawer at exact revisions, missing/revoked Evidence unavailable drawer without source reconstruction, branch-marked Dependent work drawer with task/plan identity, step/state/output/evidence cards and Open plan/Inspect retained output; History & provenance drawer with current and earlier revision blocks retaining original support/scope/review status (trust.assumption-cards-provenance PASS; runtime 78/78; register 112 foundation verified, 2860 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only; V10.1 Atlas r2 authority acknowledged with existing themes preserved. ALORA files.sharing/files.search independent acceptance still pending at step 172.
+  - commit: `fee5d9cff`

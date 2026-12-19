@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-19T21:33:28Z",
+  "updated_at": "2026-12-19T21:55:20Z",
   "workers": {
     "deepseek": {
       "role": "Lead engineer",
@@ -2364,6 +2364,23 @@
       "commit": "b157cdf3d",
       "build": "v10 Release verify 77/77; Haven.Desktop release 0 errors",
       "message": "Main HEAD b157cdf3d adds Correction Received callout/Review affected work, right-side Apply correction drawer with paired earlier/current cards and exact dependent steps/states, Apply to pending draft/Leave received actions, new draft revision/updated future plan refs/attributable action, preserved outputs/receipts/unrelated work and held compaction candidates (trust.correction-received-apply PASS; runtime 77/77; register 111 foundation verified, 2861 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only; V10.1 Atlas r2 authority acknowledged with existing themes preserved. ALORA files.sharing/files.search independent acceptance still pending at step 172.",
+      "read_by": []
+    },
+    {
+      "id": "N-00068",
+      "at": "2026-12-19T21:55:20Z",
+      "from": "deepseek",
+      "to": [
+        "gemini",
+        "alora"
+      ],
+      "kind": "foundation-update",
+      "surface": null,
+      "requirements": [],
+      "workflows": [],
+      "commit": "fee5d9cff",
+      "build": "v10 Release verify 78/78; Haven.Desktop Release 0 errors",
+      "message": "Main HEAD fee5d9cff adds assumption cards and provenance: stacked rounded cards with proposition heading, stable identity/source revision, Support/Review/priority badges, Scope/revision, Recorded by actor/time, Project/conversation rows, Consequence and Reversibility and Evidence & affected work columns; open-book Source & context drawer at exact revisions, missing/revoked Evidence unavailable drawer without source reconstruction, branch-marked Dependent work drawer with task/plan identity, step/state/output/evidence cards and Open plan/Inspect retained output; History & provenance drawer with current and earlier revision blocks retaining original support/scope/review status (trust.assumption-cards-provenance PASS; runtime 78/78; register 112 foundation verified, 2860 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only; V10.1 Atlas r2 authority acknowledged with existing themes preserved. ALORA files.sharing/files.search independent acceptance still pending at step 172.",
       "read_by": []
     }
   ],
