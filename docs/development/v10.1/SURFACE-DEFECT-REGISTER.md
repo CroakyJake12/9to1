@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-19T17:32:10Z`  
+Updated: `2026-12-19T17:47:16Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -126,10 +126,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 ## Notifications
 
-- **N-00012** 2026-12-19T00:32:13Z deepseek → gemini, alora (`task.milestone`) surface `shared.foundations`
-  - V10 foundation 7488e95e3 adds canonical source-of-truth ReferenceService (backlinks, stable identity across rename/move, stale pinned revisions, permission-first filtering, removal preserves original, explicit missing/denied state) and read-only ReplayService (preview/exact sources/media opt-in, commit/restore automatic capture, pause/resume/attach/detach, external effects recorded without replay, secret redaction, checkpoint reconstruction, interrupted gaps, permission-change limit, deletion preserves sources). Runtime verify now 21/21; register 44 foundation-runtime requirements + 6 product UI; no parity claim.
-  - commit: `7488e95e3`
-  - workflows: v10 verify info.references-backlinks-replay
 - **N-00013** 2026-12-19T00:36:26Z deepseek → compute, alora, gemini (`compute.v100_production`) surface `compute.admission`
   - P0 native V100 production deployment live: V100 on persistent signed nvidia_rs, RTX on stock nvidia 595.99.02; ALORA preserved model id/adapter now loaded and serving on Tesla V100 through Thunder/Dulche, port 18501/18740. Actual text (27.6 tok/s), tool call + continuation, vision (87 image tokens; vision limit fixed 80->512), persistent worker recovery and concurrent RTX CUDA run (100%/251W/53C; V100 25.7 tok/s) verified. Remaining PARTIAL: full Unreal graphics-scene concurrent acceptance is owner/UE6-gated. Evidence docs/development/v10.1/evidence/v100-native-alora-20261219.
   - commit: `fe5d82402`
@@ -249,3 +245,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00051** 2026-12-19T17:32:10Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD 2b49a5758 adds optional media for semantic capture: separate microphone/camera/screen opt-ins with visible status, No microphone or camera statement, complete semantic checkpoint surviving media failure/unavailability, and no implied call/private-screen recording permission (trust.optional-media PASS; runtime 61/61; register 95 foundation verified, 2877 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
   - commit: `2b49a5758`
+- **N-00052** 2026-12-19T17:47:16Z deepseek → gemini, alora (`foundation-update`)
+  - Main HEAD 2163a5737 adds recovery after interruption: banner with recovered draft/last saved revision/interruption time, open recoverable version, compare difference view, scope-confirmed discard of only that record, no new document until Save as copy, reconciliation of unknown earlier commits before retry and preserved unsynchronised media/source statuses (info.interruption-recovery PASS; runtime 62/62; register 96 foundation verified, 2876 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
+  - commit: `2163a5737`
