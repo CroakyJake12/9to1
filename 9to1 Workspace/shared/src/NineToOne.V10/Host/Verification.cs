@@ -4316,6 +4316,22 @@ public sealed class VerificationRunner
         Expect(lostAfterComplete.State == "completed" && lostAfterComplete.Duplicate && liveCalls == 1,
             "connection-loss report reopened or replayed a completed remote action");
 
+        var notAppliedCalls = 0;
+        var notAppliedHandler = new RemoteCountingHandler(() => { notAppliedCalls++; return "applied"; });
+        _ = await rt.RemoteOperations.AdmitAsync(Request("verify-remote-not-applied", "view-only"), member).ConfigureAwait(false);
+        var uncertainNotApplied = await rt.RemoteOperations.ConnectionLostAsync("verify-remote-not-applied", member).ConfigureAwait(false);
+        Expect(uncertainNotApplied.State == "uncertain" && !uncertainNotApplied.Confirmed,
+            "explicit connection loss did not leave the admitted operation uncertain");
+        var reconciledNotApplied = await rt.RemoteOperations.ReconcileAsync("verify-remote-not-applied", "not-applied",
+            "owning service confirms the action never ran", member).ConfigureAwait(false);
+        Expect(reconciledNotApplied.State == "admitted" && reconciledNotApplied.Outcome == "not-applied" &&
+               reconciledNotApplied.Confirmed && notAppliedCalls == 0,
+            "owning service confirmation that the action was not applied did not distinguish it from a completed receipt");
+        _ = await rt.RemoteOperations.ReconnectAsync("verify-remote-not-applied", member).ConfigureAwait(false);
+        var appliedLater = await rt.RemoteOperations.ExecuteAsync("verify-remote-not-applied", notAppliedHandler, member).ConfigureAwait(false);
+        Expect(appliedLater.State == "completed" && appliedLater.Confirmed && notAppliedCalls == 1,
+            "an operation confirmed not-applied by its owning service could not execute after reconnect");
+
         var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-remote-ops-stranger", PrincipalKind.User, "Remote Ops Stranger", "remote-ops-stranger-pass").ConfigureAwait(false);
         await ExpectV10Async(
             () => rt.RemoteOperations.InspectAsync("verify-remote-view", stranger),
