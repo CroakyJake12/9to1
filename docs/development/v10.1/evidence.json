@@ -69,6 +69,9 @@
     "info.storage-execution-boundary": [
       "V10-REQ-00275"
     ],
+    "info.live-links-snapshots": [
+      "V10-REQ-00270"
+    ],
     "info.search-filtering-and-anchors": [
       "V10-ADD-019"
     ],

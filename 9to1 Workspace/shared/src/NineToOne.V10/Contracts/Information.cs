@@ -837,6 +837,56 @@ public interface IStorageExecutionService
     Task<ConversationProcessingResult> RecordProcessingAsync(ConversationProcessingRequest request, RequestContext ctx, CancellationToken ct = default);
 }
 
+/// <summary>Live links and snapshots retain source identity, update rule and availability.
+/// A live link follows the target's current revision; a snapshot stays bound to its captured
+/// revision. Copying embedded content states whether it keeps a source link or creates an
+/// independent object, and missing access never reveals a cached preview.</summary>
+public sealed record LiveReferenceRequest(
+    ResourceRef Source,
+    ResourceRef Target,
+    string UpdateRule,
+    string? CapturedRevision = null,
+    string Relation = "embed",
+    string? Anchor = "embed");
+
+public sealed record LiveReference(
+    string LinkId,
+    ResourceRef Source,
+    ResourceRef Target,
+    string Relation,
+    string? Anchor,
+    string UpdateRule,
+    string RevisionPolicy,
+    string? CapturedRevision,
+    string State,
+    DateTimeOffset At);
+
+public sealed record LiveReferenceResolution(
+    bool Available,
+    string State,
+    string UpdateRule,
+    string? Revision,
+    string? Title,
+    string? Content,
+    bool SnapshotBound,
+    bool FollowsLatest,
+    string? Message = null);
+
+public sealed record LiveReferenceCopyResult(
+    string Outcome,
+    bool RetainsSourceLink,
+    string? CopyLinkId,
+    ResourceRef? IndependentCopy,
+    LiveReferenceResolution Source,
+    string? Message = null);
+
+public interface ILiveReferenceService
+{
+    Task<LiveReference> CreateAsync(LiveReferenceRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<LiveReferenceResolution> ResolveAsync(string linkId, RequestContext ctx, CancellationToken ct = default);
+    Task<LiveReferenceCopyResult> CopyAsync(string linkId, bool keepSourceLink, RequestContext ctx, CancellationToken ct = default);
+}
+
 public sealed record SearchFilter(string? Type = null, string? Owner = null, DateTimeOffset? ModifiedSince = null);
 
 public sealed record SearchQuery(

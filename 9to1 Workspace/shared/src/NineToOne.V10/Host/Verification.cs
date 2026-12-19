@@ -53,6 +53,7 @@ public sealed class VerificationRunner
         await Add(checks, "info.canonical-artifact-links", CanonicalArtifactLinksAsync).ConfigureAwait(false);
         await Add(checks, "info.typed-operations", TypedOperationsAsync).ConfigureAwait(false);
         await Add(checks, "info.storage-execution-boundary", StorageExecutionBoundaryAsync).ConfigureAwait(false);
+        await Add(checks, "info.live-links-snapshots", LiveLinksSnapshotsAsync).ConfigureAwait(false);
         await Add(checks, "info.search-filtering-and-anchors", SearchAsync).ConfigureAwait(false);
         await Add(checks, "info.transactions-sync-undo-transfer", TransactionsSyncUndoTransferAsync).ConfigureAwait(false);
         await Add(checks, "info.transfer-payload-copy-move-cancel", TransferPayloadAsync).ConfigureAwait(false);
@@ -1976,6 +1977,128 @@ public sealed class VerificationRunner
             "permitted execution change did not update only execution location");
 
         return "storage and execution locations stay separate; changing either names destination, affected records and permission requirements and leaves the other untouched; authorised remote model processing of locally stored conversation keeps it stored locally with distinct execution label; explicit storage change updates storage only; denied changes do not alter locations";
+    }
+
+    private async Task<string> LiveLinksSnapshotsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.Owner.PrincipalId;
+        var source = new ResourceRef("verify-live-host", owner, "document");
+        var target = new ResourceRef("verify-live-target", owner, "document");
+        await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(source, "Live link host", "document", "1.0.0", "document", Classification.Private, "host content", null, null),
+            rt.OwnerContext).ConfigureAwait(false);
+        await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(target, "Target document", "document", "1.0.0", "document", Classification.Private, "target v1", null, null),
+            rt.OwnerContext).ConfigureAwait(false);
+
+        var live = await rt.LiveReferences.CreateAsync(
+            new LiveReferenceRequest(source, target, "follow-latest"), rt.OwnerContext).ConfigureAwait(false);
+        Expect(live.Source == source && live.Target == target && live.Relation == "embed" &&
+               live.Anchor == "embed" && live.UpdateRule == "follow-latest" &&
+               live.RevisionPolicy == "live" && live.CapturedRevision is null && live.State == "active",
+            "live link did not retain source identity, declared update rule and live policy");
+        var liveResolved = await rt.LiveReferences.ResolveAsync(live.LinkId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(liveResolved.Available && liveResolved.State == "active" && liveResolved.UpdateRule == "follow-latest" &&
+               liveResolved.Revision == "1" && liveResolved.Title == "Target document" &&
+               liveResolved.Content == "target v1" && !liveResolved.SnapshotBound && liveResolved.FollowsLatest,
+            "follow-latest link did not resolve the current target revision");
+
+        await rt.Resources.CommitAsync(target, "1", new ChangeSet("Target second revision", "target v2", Title: "Target document v2"), rt.OwnerContext).ConfigureAwait(false);
+        var liveAfterChange = await rt.LiveReferences.ResolveAsync(live.LinkId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(liveAfterChange.Available && liveAfterChange.Revision == "2" &&
+               liveAfterChange.Title == "Target document v2" && liveAfterChange.Content == "target v2" &&
+               liveAfterChange.FollowsLatest && !liveAfterChange.SnapshotBound,
+            "follow-latest link did not show the target change under its update rule");
+
+        var snapshot = await rt.LiveReferences.CreateAsync(
+            new LiveReferenceRequest(source, target, "snapshot", "2"), rt.OwnerContext).ConfigureAwait(false);
+        Expect(snapshot.UpdateRule == "snapshot" && snapshot.RevisionPolicy == "snapshot" &&
+               snapshot.CapturedRevision == "2" && snapshot.Target == target,
+            "snapshot link did not retain its captured revision and policy");
+        var snapshotResolved = await rt.LiveReferences.ResolveAsync(snapshot.LinkId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(snapshotResolved.Available && snapshotResolved.State == "snapshot" &&
+               snapshotResolved.UpdateRule == "snapshot" && snapshotResolved.Revision == "2" &&
+               snapshotResolved.Title == "Target document v2" && snapshotResolved.Content == "target v2" &&
+               snapshotResolved.SnapshotBound && !snapshotResolved.FollowsLatest,
+            "snapshot link did not resolve its captured revision");
+
+        await rt.Resources.CommitAsync(target, "2", new ChangeSet("Target third revision", "target v3", Title: "Target document v3"), rt.OwnerContext).ConfigureAwait(false);
+        var liveAtThree = await rt.LiveReferences.ResolveAsync(live.LinkId, rt.OwnerContext).ConfigureAwait(false);
+        var snapshotAtThree = await rt.LiveReferences.ResolveAsync(snapshot.LinkId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(liveAtThree.Revision == "3" && liveAtThree.Title == "Target document v3" &&
+               liveAtThree.Content == "target v3" && liveAtThree.FollowsLatest &&
+               snapshotAtThree.Revision == "2" && snapshotAtThree.Title == "Target document v2" &&
+               snapshotAtThree.Content == "target v2" && snapshotAtThree.SnapshotBound &&
+               !snapshotAtThree.FollowsLatest,
+            "snapshot did not stay bound to revision 2 while the live link followed revision 3");
+
+        var reader = await rt.RegisterAndAuthenticateAsync("user:verify-live-reader", PrincipalKind.User, "Live Reader", "live-reader-pass").ConfigureAwait(false);
+        var grant = await rt.Permissions.IssueGrantAsync(
+            new GrantInput(reader.Principal.PrincipalId, "resource.read", $"{owner}/document/{target.ResourceId}", ["read"]),
+            rt.OwnerContext).ConfigureAwait(false);
+        var readerLive = await rt.LiveReferences.ResolveAsync(live.LinkId, reader).ConfigureAwait(false);
+        var readerSnapshot = await rt.LiveReferences.ResolveAsync(snapshot.LinkId, reader).ConfigureAwait(false);
+        Expect(readerLive.Available && readerLive.Revision == "3" && readerLive.Title == "Target document v3" &&
+               readerLive.Content == "target v3" && readerSnapshot.Available &&
+               readerSnapshot.Revision == "2" && readerSnapshot.Content == "target v2",
+            "permitted reader did not receive the live or snapshot preview");
+        await rt.Permissions.RevokeGrantAsync(grant.GrantId, "revoked live target read", rt.OwnerContext).ConfigureAwait(false);
+        var deniedLive = await rt.LiveReferences.ResolveAsync(live.LinkId, reader).ConfigureAwait(false);
+        var deniedSnapshot = await rt.LiveReferences.ResolveAsync(snapshot.LinkId, reader).ConfigureAwait(false);
+        Expect(!deniedLive.Available && deniedLive.State == "denied" && deniedLive.Revision is null &&
+               deniedLive.Title is null && deniedLive.Content is null &&
+               deniedLive.Message == "The embedded object is not available to this principal." &&
+               !V10Json.Serialize(deniedLive).Contains("Target document v3", StringComparison.Ordinal) &&
+               !V10Json.Serialize(deniedLive).Contains("target v3", StringComparison.Ordinal),
+            "missing target access revealed the live cached preview");
+        Expect(!deniedSnapshot.Available && deniedSnapshot.State == "denied" &&
+               deniedSnapshot.Revision is null && deniedSnapshot.Title is null && deniedSnapshot.Content is null &&
+               deniedSnapshot.Message == "The embedded object is not available to this principal." &&
+               !V10Json.Serialize(deniedSnapshot).Contains("Target document v2", StringComparison.Ordinal) &&
+               !V10Json.Serialize(deniedSnapshot).Contains("target v2", StringComparison.Ordinal),
+            "missing target access revealed the cached snapshot preview");
+
+        var linkedCopy = await rt.LiveReferences.CopyAsync(live.LinkId, keepSourceLink: true, rt.OwnerContext).ConfigureAwait(false);
+        Expect(linkedCopy.Outcome == "linked" && linkedCopy.RetainsSourceLink &&
+               linkedCopy.CopyLinkId is not null && linkedCopy.CopyLinkId != live.LinkId &&
+               linkedCopy.IndependentCopy is null && linkedCopy.Source.Available &&
+               (linkedCopy.Message ?? string.Empty).Contains("keeps a source link", StringComparison.OrdinalIgnoreCase),
+            "copying embedded content with a source link did not state its link relationship");
+        var linkedCopyResolved = await rt.LiveReferences.ResolveAsync(linkedCopy.CopyLinkId!, rt.OwnerContext).ConfigureAwait(false);
+        Expect(linkedCopyResolved.Available && linkedCopyResolved.Revision == "3" &&
+               linkedCopyResolved.Title == "Target document v3" &&
+               linkedCopyResolved.Content == "target v3",
+            "linked copy did not keep a live source link to the same target");
+
+        var independentCopy = await rt.LiveReferences.CopyAsync(live.LinkId, keepSourceLink: false, rt.OwnerContext).ConfigureAwait(false);
+        Expect(independentCopy.Outcome == "independent" && !independentCopy.RetainsSourceLink &&
+               independentCopy.CopyLinkId is null && independentCopy.IndependentCopy is not null &&
+               independentCopy.IndependentCopy.IdentityKey != target.IdentityKey &&
+               independentCopy.IndependentCopy.Owner == target.Owner &&
+               independentCopy.IndependentCopy.Type == target.Type &&
+               (independentCopy.Message ?? string.Empty).Contains("independent object", StringComparison.OrdinalIgnoreCase),
+            "copying embedded content as an independent object did not state its link relationship");
+        var independentResolved = await rt.Resources.ResolveAsync(independentCopy.IndependentCopy!, rt.OwnerContext).ConfigureAwait(false);
+        Expect(independentResolved.Availability == ResourceAvailability.Available &&
+               independentResolved.Resource?.Content == "target v3" &&
+               independentResolved.Resource?.Title == "Target document v3" &&
+               independentResolved.Resource?.Metadata?["copiedFrom"] == target.IdentityKey &&
+               independentResolved.Resource?.Metadata?["fromLinkId"] == live.LinkId &&
+               independentResolved.Resource?.Metadata?["sourceRevision"] == "3",
+            "independent embedded copy did not retain content or provenance metadata");
+        var targetAfterCopy = await rt.Resources.ResolveAsync(target, rt.OwnerContext).ConfigureAwait(false);
+        Expect(targetAfterCopy.Resource?.Ref.Revision == "3" && targetAfterCopy.Resource?.Content == "target v3",
+            "copying embedded content changed the canonical target");
+
+        await ExpectV10Async(
+            () => rt.LiveReferences.CreateAsync(new LiveReferenceRequest(source, target, "snapshot"), rt.OwnerContext),
+            "live-link.captured_revision_required", "snapshot live link without captured revision").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.LiveReferences.CreateAsync(new LiveReferenceRequest(source, target, "always-refresh"), rt.OwnerContext),
+            "live-link.update_rule_invalid", "live link with undeclared update rule").ConfigureAwait(false);
+
+        return "live link retains source identity, update rule and live policy and shows target changes; snapshot stays bound to revision 2 while live follows revision 3; missing target access denies live and cached snapshot previews without leaking title/content; copy states source-link retention or independent object with provenance; invalid update rules or missing captured revision are refused";
     }
 
     private async Task<string> SearchAsync()
