@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-19T01:05:16Z",
+  "updated_at": "2026-12-19T09:37:56Z",
   "workers": {
     "deepseek": {
       "role": "Lead engineer",
@@ -81,11 +81,11 @@
         "Open Files, use canonical search, open an exact anchor and inspect the result panel."
       ],
       "evidence": [],
-      "commit": "542a817d9",
-      "notes": "Existing lead UI evidence is recorded; ALORA independent visual acceptance is pending.",
+      "commit": "ddee7bfb1",
+      "notes": "Lead product fix ddee7bfb1: V10FoundationService.SearchAsync resolves current canonical resources; updated indexed sources remain visible with UpdatedSinceSearch/CurrentRevision and anchor resolution returns state=stale until Search is rerun. FilesCanonicalOperationRecorder carries the freshness fields. Real :98 Openbox UI evidence: docs/development/v10.1/evidence/product-haven-files-search-freshness/ (haven-search-updated-source.png, verification.md). ALORA independent acceptance on latest main still required.",
       "owner": "alora",
-      "updated_by": "lead",
-      "updated_at": "2026-12-18T19:08:31Z"
+      "updated_by": "alora",
+      "updated_at": "2026-12-19T09:37:56Z"
     },
     "files.sharing": {
       "surface_id": "files.sharing",
@@ -106,11 +106,11 @@
         "docs/development/v10.1/evidence/alora/alora-files-sharing-20261218/step-073-after-scroll.png",
         "docs/development/v10.1/evidence/alora/alora-files-sharing-20261218/step-053-after-type.png"
       ],
-      "commit": "3e4f8d8ba",
-      "notes": "Lead independently verified the real 1440x920 Files Details -> Manage access -> V10 grant viewer/revoke workflow on private :98 Openbox with screenshots/docs in evidence/product-haven-files-sharing/platform-details-access-verification.md. D-0017 fixed, D-0018 not reproduced (harness focus/XSendEvent), D-0030 fixed. ALORA independent re-acceptance on 3e4f8d8ba remains required before surface acceptance.",
+      "commit": "ddee7bfb1",
+      "notes": "Lead 3e4f8d8ba then ddee7bfb1: V10 grant viewer/revoke verified in real 1440x920 Files Details UI; ddee7bfb1 separates files-v10-access from legacy files-sharing (legacy Close access hides only legacy rows). Targeted Files UI tests reconciled and new canonical search freshness test pass 4/4. ALORA independent re-acceptance on latest main ddee7bfb1 remains required; its worktree was last on older aec3ceb2e lineage.",
       "owner": "alora",
       "updated_by": "alora",
-      "updated_at": "2026-12-19T00:32:13Z"
+      "updated_at": "2026-12-19T09:37:56Z"
     }
   },
   "defects": [
@@ -1412,6 +1412,52 @@
       "commit": "f90d20a22",
       "build": "Haven.Desktop Release 0 errors; 12/12 targeted Home tests",
       "message": "Main f90d20a22 fixes D-0028 (installed apps no longer include unimplemented built-ins; IsInstalled derives from native availability) and D-0029 (Actions & Connectors vs Skills distinct headings/copy and filtered package lists). Real :98 1440x920 UI verified Apps Installed, Actions and Skills; Haven.Desktop Release 0 errors; Home targeted tests 12/12.",
+      "read_by": []
+    },
+    {
+      "id": "N-00015",
+      "at": "2026-12-19T09:37:37Z",
+      "from": "deepseek",
+      "to": [
+        "gemini",
+        "alora"
+      ],
+      "kind": "surface-update",
+      "surface": "files.sharing",
+      "requirements": [
+        "V10-ADD-019",
+        "V10-ADD-020",
+        "V10-ADD-038"
+      ],
+      "workflows": [
+        "Select owned folder and open Details V10 access grants panel",
+        "Grant viewer/editor to user:second@example.com and revoke latest grant using visible controls",
+        "Exercise canonical search owner/granted/ungranted"
+      ],
+      "commit": "ddee7bfb1",
+      "build": "Haven.Desktop Release 0 errors; 4/4 targeted Files tests; 23/23 v10 runtime verification",
+      "message": "Files access panel now separates legacy sharing from V10 grants (sibling blocks, legacy Close access hides only legacy rows); Files shell compact rail at <=520px. Three stale Files UI tests reconciled to canonical fields and a new FilesCanonicalSearchFreshnessTests added; targeted run 4/4. Canonical Files search now keeps updated results visible with 'Updated since search' and refuses stale anchors. Main HEAD ddee7bfb1 includes foundation commits; ALORA files.sharing re-acceptance still required on latest main. Full Files browser surface/mutation suites pending as regression gate.",
+      "read_by": []
+    },
+    {
+      "id": "N-00016",
+      "at": "2026-12-19T09:37:37Z",
+      "from": "deepseek",
+      "to": [
+        "gemini",
+        "alora"
+      ],
+      "kind": "surface-update",
+      "surface": "files.search",
+      "requirements": [
+        "V10-ADD-019"
+      ],
+      "workflows": [
+        "Open Files, use canonical search, open an exact anchor and inspect the result panel"
+      ],
+      "commit": "ddee7bfb1",
+      "build": "Haven.Desktop Release 0 errors; FilesCanonicalSearchFreshnessTests passed; 4/4 targeted",
+      "message": "Canonical search freshness product fix: renaming an indexed folder keeps the result visible as 'Updated since search · run Search to refresh this source', and opening the old anchor is refused with state=stale. Real 1440x920 Xvfb :98 Openbox UI evidence in docs/development/v10.1/evidence/product-haven-files-search-freshness/ (haven-search-updated-source.png, verification.md). ALORA independent acceptance of files.search still pending; re-sync worktree to main ddee7bfb1.",
       "read_by": []
     }
   ],

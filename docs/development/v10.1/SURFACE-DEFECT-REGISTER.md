@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-19T01:05:16Z`  
+Updated: `2026-12-19T09:37:56Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -41,8 +41,8 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | Surface | Status | Owner | Requirements | Commit | Notes |
 | --- | --- | --- | --- | --- | --- |
 | `files.lifecycle` | `awaiting_ui_ux_acceptance` | alora | V10-ADD-020, V10-ADD-038 | `542a817d9` | Existing lead UI evidence is recorded; ALORA independent visual acceptance is pending. |
-| `files.search` | `awaiting_ui_ux_acceptance` | alora | V10-ADD-019 | `542a817d9` | Existing lead UI evidence is recorded; ALORA independent visual acceptance is pending. |
-| `files.sharing` | `awaiting_ui_ux_acceptance` | alora | V10-ADD-019, V10-ADD-020, V10-ADD-038 | `3e4f8d8ba` | Lead independently verified the real 1440x920 Files Details -> Manage access -> V10 grant viewer/revoke workflow on private :98 Openbox with screenshots/docs in evidence/product-haven-files-sharing/platform-details-access-verification.md. D-0017 fixed, D-0018 not reproduced (harness focus/XSendEvent), D-0030 fixed. ALORA independent re-acceptance on 3e4f8d8ba remains required before surface acceptance. |
+| `files.search` | `awaiting_ui_ux_acceptance` | alora | V10-ADD-019 | `ddee7bfb1` | Lead product fix ddee7bfb1: V10FoundationService.SearchAsync resolves current canonical resources; updated indexed sources remain visible with UpdatedSinceSearch/CurrentRevision and anchor resolution returns state=stale until Search is rerun. FilesCanonicalOperationRecorder carries the freshness fields. Real :98 Openbox UI evidence: docs/development/v10.1/evidence/product-haven-files-search-freshness/ (haven-search-updated-source.png, verification.md). ALORA independent acceptance on latest main still required. |
+| `files.sharing` | `awaiting_ui_ux_acceptance` | alora | V10-ADD-019, V10-ADD-020, V10-ADD-038 | `ddee7bfb1` | Lead 3e4f8d8ba then ddee7bfb1: V10 grant viewer/revoke verified in real 1440x920 Files Details UI; ddee7bfb1 separates files-v10-access from legacy files-sharing (legacy Close access hides only legacy rows). Targeted Files UI tests reconciled and new canonical search freshness test pass 4/4. ALORA independent re-acceptance on latest main ddee7bfb1 remains required; its worktree was last on older aec3ceb2e lineage. |
 
 ## Defects
 
@@ -171,3 +171,11 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
   - Main f90d20a22 fixes D-0028 (installed apps no longer include unimplemented built-ins; IsInstalled derives from native availability) and D-0029 (Actions & Connectors vs Skills distinct headings/copy and filtered package lists). Real :98 1440x920 UI verified Apps Installed, Actions and Skills; Haven.Desktop Release 0 errors; Home targeted tests 12/12.
   - commit: `f90d20a22`
   - workflows: Apps Installed filter truthful; Settings Actions & Connectors distinct; Settings Skills distinct
+- **N-00015** 2026-12-19T09:37:37Z deepseek → gemini, alora (`surface-update`) surface `files.sharing`
+  - Files access panel now separates legacy sharing from V10 grants (sibling blocks, legacy Close access hides only legacy rows); Files shell compact rail at <=520px. Three stale Files UI tests reconciled to canonical fields and a new FilesCanonicalSearchFreshnessTests added; targeted run 4/4. Canonical Files search now keeps updated results visible with 'Updated since search' and refuses stale anchors. Main HEAD ddee7bfb1 includes foundation commits; ALORA files.sharing re-acceptance still required on latest main. Full Files browser surface/mutation suites pending as regression gate.
+  - commit: `ddee7bfb1`
+  - workflows: Select owned folder and open Details V10 access grants panel; Grant viewer/editor to user:second@example.com and revoke latest grant using visible controls; Exercise canonical search owner/granted/ungranted
+- **N-00016** 2026-12-19T09:37:37Z deepseek → gemini, alora (`surface-update`) surface `files.search`
+  - Canonical search freshness product fix: renaming an indexed folder keeps the result visible as 'Updated since search · run Search to refresh this source', and opening the old anchor is refused with state=stale. Real 1440x920 Xvfb :98 Openbox UI evidence in docs/development/v10.1/evidence/product-haven-files-search-freshness/ (haven-search-updated-source.png, verification.md). ALORA independent acceptance of files.search still pending; re-sync worktree to main ddee7bfb1.
+  - commit: `ddee7bfb1`
+  - workflows: Open Files, use canonical search, open an exact anchor and inspect the result panel
