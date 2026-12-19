@@ -71,6 +71,7 @@ public sealed class V10Runtime
         Open = new ResourceOpenService(Resources, References, Files, PlatformHost, Permissions, Audit);
         Exports = new ExportContractService(dataDirectory, Resources, Audit);
         Drafts = new DraftSaveService(dataDirectory, Resources, Provenance, PlatformHost, Permissions, Audit);
+        Hosting = new HostCompositionService(dataDirectory, PlatformHost, Permissions, Audit);
         Leases = new ResourceLeaseService(dataDirectory, Audit);
         Jobs = new DurableJobService(dataDirectory, Audit, Operations);
         Devices = new DeviceRegistry(dataDirectory, Permissions, Audit);
@@ -132,6 +133,7 @@ public sealed class V10Runtime
     public IResourceOpenService Open { get; }
     public IExportService Exports { get; }
     public IDraftSaveService Drafts { get; }
+    public IHostCompositionService Hosting { get; }
     public ITransactionCoordinator Transactions { get; }
     public IUndoService Undo { get; }
     public ITransferService Transfers { get; }

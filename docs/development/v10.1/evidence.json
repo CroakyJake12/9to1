@@ -33,6 +33,9 @@
     "info.draft-save-contract": [
       "V10-REQ-00268"
     ],
+    "info.host-composition": [
+      "V10-REQ-00263"
+    ],
     "info.search-filtering-and-anchors": [
       "V10-ADD-019"
     ],

@@ -267,6 +267,49 @@ public interface IDraftSaveService
     Task<ResourceDraft> DiscardAsync(string draftId, RequestContext ctx, CancellationToken ct = default);
 }
 
+/// <summary>Host composition for one owning app. Hosted views omit Haven-supplied browser
+/// chrome; standalone compositions provide the controls needed to use the same app independently.</summary>
+public sealed record HostComposition(
+    string CompositionId,
+    string AppId,
+    string Mode,
+    bool BrowserTabs,
+    bool AddressBar,
+    bool ProfileControls,
+    bool ModelSelector,
+    IReadOnlyList<string> ProvidedControls,
+    IReadOnlyList<string> OmittedHavenChrome);
+
+public sealed record OpenHostViewRequest(
+    string AppId,
+    string Mode,
+    ResourceRef? Resource = null,
+    string? RunId = null);
+
+public sealed record HostView(
+    string ViewId,
+    string CompositionId,
+    string AppId,
+    string Mode,
+    string DocumentId,
+    ResourceRef? Resource,
+    string RunId,
+    string ServiceStateId,
+    string State,
+    bool CopiedDocument,
+    bool ResubmittedRun,
+    DateTimeOffset OpenedAt,
+    DateTimeOffset UpdatedAt);
+
+public interface IHostCompositionService
+{
+    Task<HostComposition> ResolveCompositionAsync(string appId, string mode, RequestContext ctx, CancellationToken ct = default);
+    Task<HostView> OpenViewAsync(OpenHostViewRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<HostView> DetachAsync(string viewId, RequestContext ctx, CancellationToken ct = default);
+    Task<HostView> ReattachAsync(string viewId, string mode, RequestContext ctx, CancellationToken ct = default);
+    Task<HostView> InspectViewAsync(string viewId, RequestContext ctx, CancellationToken ct = default);
+}
+
 public sealed record SearchFilter(string? Type = null, string? Owner = null, DateTimeOffset? ModifiedSince = null);
 
 public sealed record SearchQuery(

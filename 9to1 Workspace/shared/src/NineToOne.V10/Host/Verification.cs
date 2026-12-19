@@ -41,6 +41,7 @@ public sealed class VerificationRunner
         await Add(checks, "info.resource-open-contract", ResourceOpenContractAsync).ConfigureAwait(false);
         await Add(checks, "info.export-contract", ExportContractAsync).ConfigureAwait(false);
         await Add(checks, "info.draft-save-contract", DraftSaveContractAsync).ConfigureAwait(false);
+        await Add(checks, "info.host-composition", HostCompositionAsync).ConfigureAwait(false);
         await Add(checks, "info.search-filtering-and-anchors", SearchAsync).ConfigureAwait(false);
         await Add(checks, "info.transactions-sync-undo-transfer", TransactionsSyncUndoTransferAsync).ConfigureAwait(false);
         await Add(checks, "info.transfer-payload-copy-move-cancel", TransferPayloadAsync).ConfigureAwait(false);
@@ -664,6 +665,85 @@ public sealed class VerificationRunner
             "a discarded draft was surfaced as recoverable work");
 
         return "edit creates recoverable pending draft before canonical change; owner save commits revision 2 as saved locally with separate sync pending; reopen surfaces recoverable draft without overwrite; stale save reports base/local/incoming conflict and never overwrites newer revision; denied save is read-only retaining draft and offering a permitted save-copy destination; save copy creates independent resource with provenance; discarded draft is not recoverable";
+    }
+
+    private async Task<string> HostCompositionAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.Owner.PrincipalId;
+        const string appId = "app.hosted";
+        await rt.PlatformHost.RegisterApplicationAsync(
+            new ApplicationRegistration(appId, "Hosted Notes", "1.0.0", ["main"], ["resource.read", "resource.write", "platform.app.activate"], ["document"], ["linux-x64", "windows-x64"]),
+            rt.OwnerContext).ConfigureAwait(false);
+        var hosted = await rt.Hosting.ResolveCompositionAsync(appId, "hosted", rt.OwnerContext).ConfigureAwait(false);
+        Expect(hosted.CompositionId == $"composition:{appId}:hosted" && hosted.Mode == "hosted" &&
+               !hosted.BrowserTabs && !hosted.AddressBar && !hosted.ProfileControls && !hosted.ModelSelector &&
+               hosted.ProvidedControls.Count == 0 &&
+               hosted.OmittedHavenChrome.SequenceEqual(["browser-tabs", "address-bar", "profile-controls", "model-selector"], StringComparer.Ordinal),
+            "hosted composition did not omit duplicate browser tabs, address bar, profile controls and model selector");
+        var standalone = await rt.Hosting.ResolveCompositionAsync(appId, "standalone", rt.OwnerContext).ConfigureAwait(false);
+        Expect(standalone.CompositionId == $"composition:{appId}:standalone" && standalone.Mode == "standalone" &&
+               standalone.BrowserTabs && standalone.AddressBar && standalone.ProfileControls && standalone.ModelSelector &&
+               standalone.ProvidedControls.SequenceEqual(["browser-tabs", "address-bar", "profile-controls", "model-selector", "window-controls"], StringComparer.Ordinal) &&
+               standalone.OmittedHavenChrome.Count == 0,
+            "standalone composition did not provide the controls needed to use the app independently");
+        await ExpectV10Async(
+            () => rt.Hosting.ResolveCompositionAsync("app.missing", "hosted", rt.OwnerContext),
+            "host.app_not_registered", "host composition for an unregistered app").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Hosting.ResolveCompositionAsync(appId, "floating", rt.OwnerContext),
+            "host.mode_invalid", "invalid host composition mode").ConfigureAwait(false);
+
+        var docRef = new ResourceRef("host-document", owner, "document");
+        await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(docRef, "Hosted document", "document", "1.0.0", "document", Classification.Private, "host v1", null, null),
+            rt.OwnerContext).ConfigureAwait(false);
+        var first = await rt.Hosting.OpenViewAsync(
+            new OpenHostViewRequest(appId, "hosted", Resource: docRef, RunId: "host-run-1"), rt.OwnerContext).ConfigureAwait(false);
+        Expect(first.State == "attached" && first.Mode == "hosted" && first.CompositionId == $"composition:{appId}:hosted" &&
+               first.Resource == docRef && first.RunId == "host-run-1" && !string.IsNullOrWhiteSpace(first.DocumentId) &&
+               !string.IsNullOrWhiteSpace(first.ServiceStateId) && !first.CopiedDocument && !first.ResubmittedRun,
+            "hosted view did not attach to the shared document, run and service state");
+        var second = await rt.Hosting.OpenViewAsync(
+            new OpenHostViewRequest(appId, "hosted", Resource: docRef), rt.OwnerContext).ConfigureAwait(false);
+        Expect(second.ViewId != first.ViewId && second.DocumentId == first.DocumentId && second.RunId == first.RunId &&
+               second.ServiceStateId == first.ServiceStateId && !second.CopiedDocument && !second.ResubmittedRun,
+            "opening another view copied the document or resubmitted the run");
+        var standaloneView = await rt.Hosting.OpenViewAsync(
+            new OpenHostViewRequest(appId, "standalone", Resource: docRef, RunId: "host-run-1"), rt.OwnerContext).ConfigureAwait(false);
+        Expect(standaloneView.ViewId != first.ViewId && standaloneView.Mode == "standalone" &&
+               standaloneView.CompositionId == $"composition:{appId}:standalone" &&
+               standaloneView.DocumentId == first.DocumentId && standaloneView.RunId == first.RunId &&
+               standaloneView.ServiceStateId == first.ServiceStateId && !standaloneView.CopiedDocument && !standaloneView.ResubmittedRun,
+            "standalone view did not reconnect the same resource and service state");
+        await ExpectV10Async(
+            () => rt.Hosting.OpenViewAsync(new OpenHostViewRequest(appId, "hosted", Resource: docRef, RunId: "host-run-other"), rt.OwnerContext),
+            "host.run_mismatch", "opening the resource with a different run id").ConfigureAwait(false);
+
+        var detached = await rt.Hosting.DetachAsync(first.ViewId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(detached.State == "detached" && detached.DocumentId == first.DocumentId && detached.RunId == first.RunId &&
+               detached.ServiceStateId == first.ServiceStateId && !detached.CopiedDocument && !detached.ResubmittedRun,
+            "detaching changed the document, run or service state");
+        var inspectedDetached = await rt.Hosting.InspectViewAsync(first.ViewId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(inspectedDetached.State == "detached", "detached view state was not persisted");
+        var reattached = await rt.Hosting.ReattachAsync(first.ViewId, "standalone", rt.OwnerContext).ConfigureAwait(false);
+        Expect(reattached.State == "attached" && reattached.Mode == "standalone" &&
+               reattached.CompositionId == $"composition:{appId}:standalone" &&
+               reattached.DocumentId == first.DocumentId && reattached.RunId == first.RunId &&
+               reattached.ServiceStateId == first.ServiceStateId && !reattached.CopiedDocument && !reattached.ResubmittedRun,
+            "reattaching as standalone did not reconnect the same document, run and service state");
+        var runOnly = await rt.Hosting.OpenViewAsync(
+            new OpenHostViewRequest(appId, "hosted", RunId: "host-run-1"), rt.OwnerContext).ConfigureAwait(false);
+        Expect(runOnly.DocumentId == first.DocumentId && runOnly.ServiceStateId == first.ServiceStateId &&
+               runOnly.RunId == "host-run-1" && runOnly.Resource == docRef && !runOnly.CopiedDocument && !runOnly.ResubmittedRun,
+            "opening another view through the run did not reconnect the same document and service state");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-host-stranger", PrincipalKind.User, "Host Stranger", "host-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Hosting.OpenViewAsync(new OpenHostViewRequest(appId, "hosted", Resource: docRef), stranger),
+            "info.permission_denied", "unpermitted host view on a resource").ConfigureAwait(false);
+
+        return "hosted views omit duplicate browser tabs/address bar/profile controls/model selector; standalone views provide standalone controls; opening another view, detaching, reattaching and opening by run reconnect the same document, run and service state without copying or resubmitting; a different run is rejected; denied resource view is refused";
     }
 
     private async Task<string> SearchAsync()
