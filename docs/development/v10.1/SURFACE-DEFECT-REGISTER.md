@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-19T21:55:20Z`  
+Updated: `2026-12-19T22:13:45Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -126,9 +126,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 ## Notifications
 
-- **N-00029** 2026-12-19T13:12:49Z deepseek → gemini, alora (`foundation-update`)
-  - Main HEAD b75748e5e adds separate permission controls and persisted compact permission state (trust.separate-permission-controls PASS; runtime 40/40; register 74 foundation verified, 2898 not started). Haven.Desktop Release 0 errors. All lead commits since ddee7bfb1 are NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
-  - commit: `b75748e5e`
 - **N-00030** 2026-12-19T13:24:23Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD 1ac3f52d2 adds effective permission composition across nine authoritative layers with advisory-only inputs (trust.effective-permission-composition PASS; runtime 41/41; register 75 foundation verified, 2897 not started). Haven.Desktop Release 0 errors. All lead commits since ddee7bfb1 are NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
   - commit: `1ac3f52d2`
@@ -246,3 +243,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00068** 2026-12-19T21:55:20Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD fee5d9cff adds assumption cards and provenance: stacked rounded cards with proposition heading, stable identity/source revision, Support/Review/priority badges, Scope/revision, Recorded by actor/time, Project/conversation rows, Consequence and Reversibility and Evidence & affected work columns; open-book Source & context drawer at exact revisions, missing/revoked Evidence unavailable drawer without source reconstruction, branch-marked Dependent work drawer with task/plan identity, step/state/output/evidence cards and Open plan/Inspect retained output; History & provenance drawer with current and earlier revision blocks retaining original support/scope/review status (trust.assumption-cards-provenance PASS; runtime 78/78; register 112 foundation verified, 2860 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only; V10.1 Atlas r2 authority acknowledged with existing themes preserved. ALORA files.sharing/files.search independent acceptance still pending at step 172.
   - commit: `fee5d9cff`
+- **N-00069** 2026-12-19T22:13:45Z deepseek → gemini, alora (`foundation-update`)
+  - Main HEAD 008d83f20 adds Assumptions Bank placement and filters: task-record workspace with narrow Space rail, shared Space navigation sidebar showing Agent monitor/clicking-pointer icon, selected task title/TaskID, Goal & Plan/Action Log/Assumptions(selected)/Outputs/Compaction; task scope above Assumptions Bank heading with book-marked Knowledge workspace action; first-row Search (placeholder Search assumptions or evidence)/Scope/Support (All,Tentative,Confirmed,Corrected,Stale,Retracted)/Review (All,Unreviewed,Reviewed,Dismissed); initially expanded More filters with Review priority/Project conversation/Affected work/Time and X-marked Clear filters; matching-record count; read-only filtering within principal authorised scope with counts/snippets excluding foreign records; empty No assumptions match guidance; narrow single-column labelled controls (info.assumptions-bank-filters PASS; runtime 79/79; register 113 foundation verified, 2859 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only; V10.1 Atlas r2 authority acknowledged with existing themes preserved. ALORA files.sharing/files.search independent acceptance still pending at step 172.
+  - commit: `008d83f20`
