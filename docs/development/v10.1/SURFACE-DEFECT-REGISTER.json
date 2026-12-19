@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-19T10:26:13Z",
+  "updated_at": "2026-12-19T10:26:33Z",
   "workers": {
     "deepseek": {
       "role": "Lead engineer",
@@ -85,7 +85,7 @@
       "notes": "Lead product fix ddee7bfb1 (on top of 3e4f8d8ba): V10FoundationService.SearchAsync resolves current canonical resources; updated indexed sources remain visible with UpdatedSinceSearch/CurrentRevision and anchor resolution returns state=stale until Search is rerun. FilesCanonicalOperationRecorder carries freshness fields. Real :98 Openbox UI evidence: docs/development/v10.1/evidence/product-haven-files-search-freshness/ (haven-search-updated-source.png, verification.md). Targeted Files tests 4/4 passed; full FilesNativeBrowser run 81/85 with 4 failures in FilesNativeBrowserRegisteredDownloadTests (NativeFilesWorkspaceAuthority.CaptureCommitAuthorityAsync ownership check) in a path untouched by ddee7bfb1. ALORA independent acceptance on latest main 8a444fa38 still required.",
       "owner": "alora",
       "updated_by": "alora",
-      "updated_at": "2026-12-19T10:26:13Z"
+      "updated_at": "2026-12-19T10:26:33Z"
     },
     "files.sharing": {
       "surface_id": "files.sharing",
