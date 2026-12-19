@@ -87,6 +87,7 @@ public sealed class VerificationRunner
         await Add(checks, "info.proportionate-linking", ProportionateLinkingAsync).ConfigureAwait(false);
         await Add(checks, "info.placement-ownership", PlacementOwnershipAsync).ConfigureAwait(false);
         await Add(checks, "trust.optional-media", OptionalMediaAsync).ConfigureAwait(false);
+        await Add(checks, "info.interruption-recovery", InterruptionRecoveryAsync).ConfigureAwait(false);
         await Add(checks, "trust.useful-without-ai", UsefulWithoutAiAsync).ConfigureAwait(false);
         await Add(checks, "intel.dulche-boundary", DulcheBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "intel.memory-tools-compute-routing-residency", MemoryToolsComputeRoutingAsync).ConfigureAwait(false);
@@ -5524,6 +5525,193 @@ public sealed class VerificationRunner
             "media.permission_denied", "foreign optional media failure").ConfigureAwait(false);
 
         return "microphone, camera and screen are separate opt-in capabilities with visible status; semantic capture can state No microphone or camera and remains complete/valid when optional media is denied, unavailable or fails; semantic capture never implies or allows recording a call or private screen";
+    }
+
+    private async Task<string> InterruptionRecoveryAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var ownerId = rt.Owner.PrincipalId;
+        var artifact = new ResourceRef("verify-rec-artifact", ownerId, "document");
+        var artifactRecord = await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(artifact, "Interrupted Document", "document", "1.0.0", "document",
+                Classification.Private, "saved revision content", null, null), owner).ConfigureAwait(false);
+        var artifactRevision = artifactRecord.Ref.Revision ?? "1";
+
+        var operationHandler = new CountingOperationHandler();
+        var operationTarget = new ResourceRef("verify-rec-op-target", ownerId, "document");
+        var committedOperation = await rt.Operations.ExecuteAsync(
+            new OperationEnvelope("verify-rec-op-committed", rt.Owner, "resource.write", "10.1.0", operationTarget,
+                "1", rt.OwnerScope, EffectClass.LocalWrite, "verify-rec-op-idem", null, "args", "recovery",
+                RiskClass.Medium, rt.OwnerSession.SessionId), "args", operationHandler, owner).ConfigureAwait(false);
+        Expect(committedOperation.Receipt.State == OperationState.Committed && operationHandler.Calls == 1,
+            "test precondition failed: confirmed earlier commit was not recorded");
+
+        var interruptedAt = new DateTimeOffset(2026, 12, 19, 16, 0, 0, TimeSpan.Zero);
+        var unsynchronised = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["media:voice-note"] = "unsynchronised-media",
+            ["source:embedded-1"] = "source-edit-pending"
+        };
+        var record = await rt.InterruptionRecoveries.RecordInterruptionAsync(
+            new InterruptionRecordRequest("verify-rec-r1", artifact, "recovered unsaved edits", artifactRevision,
+                interruptedAt, unsynchronised, ["verify-rec-op-committed", "verify-rec-op-unknown"]),
+            owner).ConfigureAwait(false);
+        Expect(record.RecoveryId == "verify-rec-r1" && record.PrincipalId == ownerId &&
+               record.Recoverable && record.State == "recoverable" &&
+               record.Resource.IdentityKey == artifact.IdentityKey &&
+               record.LastSavedRevision == artifactRevision &&
+               record.InterruptionTime == interruptedAt &&
+               record.UnsynchronisedStatuses.Count == 2 && !record.ReconciledOwners.Any(),
+            "interruption recovery record did not retain draft, saved revision, interruption time and media/source statuses");
+        await ExpectV10Async(
+            () => rt.InterruptionRecoveries.RecordInterruptionAsync(
+                new InterruptionRecordRequest("verify-rec-r1", artifact, "duplicate", artifactRevision), owner),
+            "recovery.exists", "duplicate recovery record identity").ConfigureAwait(false);
+
+        var banner = await rt.InterruptionRecoveries.ReopenArtifactAsync(artifact, owner).ConfigureAwait(false);
+        Expect(banner.RecoveryId == "verify-rec-r1" && banner.DraftId == "recovered-draft-verify-rec-r1" &&
+               banner.RecoveredDraft.Contains("recovered-draft-verify-rec-r1", StringComparison.Ordinal) &&
+               banner.LastSavedRevision == artifactRevision && banner.InterruptionTimeKnown &&
+               banner.InterruptionTime == interruptedAt && banner.Recoverable &&
+               !banner.CreatesNewDocument && !banner.GenericSavedMessage &&
+               banner.UnsynchronisedStatuses["media:voice-note"] == "unsynchronised-media" &&
+               banner.UnsynchronisedStatuses["source:embedded-1"] == "source-edit-pending" &&
+               (banner.Message ?? string.Empty).Contains("unsynchronised", StringComparison.OrdinalIgnoreCase),
+            "reopened artifact recovery banner did not identify draft, saved revision, interruption time and own statuses");
+        var inspectedBanner = await rt.InterruptionRecoveries.InspectBannerAsync("verify-rec-r1", owner).ConfigureAwait(false);
+        Expect(inspectedBanner.RecoveryId == "verify-rec-r1" &&
+               inspectedBanner.DraftId == banner.DraftId &&
+               inspectedBanner.LastSavedRevision == artifactRevision &&
+               inspectedBanner.InterruptionTime == interruptedAt &&
+               inspectedBanner.UnsynchronisedStatuses.Count == 2,
+            "inspected recovery banner did not retain the identified draft context");
+
+        var opened = await rt.InterruptionRecoveries.OpenRecoveredDraftAsync("verify-rec-r1", owner).ConfigureAwait(false);
+        Expect(opened.RecoveryId == "verify-rec-r1" && opened.DraftId == banner.DraftId &&
+               opened.Content == "recovered unsaved edits" && opened.Recoverable &&
+               opened.State == "opened" && !opened.CreatesNewDocument &&
+               !opened.GenericSavedMessage &&
+               opened.UnsynchronisedStatuses["media:voice-note"] == "unsynchronised-media" &&
+               opened.UnsynchronisedStatuses["source:embedded-1"] == "source-edit-pending",
+            "open recovered draft did not show the recoverable version with its own media/source statuses");
+
+        var comparison = await rt.InterruptionRecoveries.CompareAsync("verify-rec-r1", owner).ConfigureAwait(false);
+        Expect(comparison.RecoveryId == "verify-rec-r1" && comparison.HasSavedVersion &&
+               comparison.SavedRevision == artifactRevision &&
+               comparison.SavedContent == "saved revision content" &&
+               comparison.RecoveredContent == "recovered unsaved edits" &&
+               comparison.HasDifferences && comparison.OpensDifferenceView &&
+               comparison.Differences.Count > 0 &&
+               comparison.UnsynchronisedStatuses.Count == 2,
+            "compare did not open a difference view between saved revision and recovered draft");
+        var artifactAfterCompare = await rt.Resources.ResolveAsync(artifact, owner).ConfigureAwait(false);
+        Expect(artifactAfterCompare.Availability == ResourceAvailability.Available &&
+               artifactAfterCompare.Resource?.Content == "saved revision content" &&
+               artifactAfterCompare.Resource.Ref.Revision == artifactRevision,
+            "recovery open/compare created or modified the artifact as a new document");
+
+        var copyRef = new ResourceRef("verify-rec-copy", ownerId, "document");
+        var copyAbsent = await rt.Resources.ResolveAsync(copyRef, owner).ConfigureAwait(false);
+        Expect(copyAbsent.Availability == ResourceAvailability.Missing,
+            "recovery created a new document before the user chose Save as copy");
+
+        _ = await rt.InterruptionRecoveries.RecordInterruptionAsync(
+            new InterruptionRecordRequest("verify-rec-r2", artifact, "second recovery draft", artifactRevision,
+                interruptedAt.AddMinutes(5)), owner).ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.InterruptionRecoveries.DiscardRecoveredDraftAsync("verify-rec-r2", false, owner),
+            "recovery.discard_scope_confirmation_required", "discard without scope confirmation").ConfigureAwait(false);
+        var discard = await rt.InterruptionRecoveries.DiscardRecoveredDraftAsync("verify-rec-r2", true, owner).ConfigureAwait(false);
+        Expect(discard.State == "discarded" && discard.DiscardConfirmed &&
+               discard.RecordRemoved && discard.ResourceUnchanged && discard.OtherRecoveriesRetained,
+            "discard did not remove only the confirmed recovery record while preserving the resource and other recoveries");
+        var bannerR2 = await rt.InterruptionRecoveries.InspectBannerAsync("verify-rec-r2", owner).ConfigureAwait(false);
+        Expect(bannerR2.State == "discarded" && !bannerR2.Recoverable,
+            "discarded recovery record was still presented as recoverable");
+        var listedAfterDiscard = await rt.InterruptionRecoveries.ListRecoveriesAsync(owner).ConfigureAwait(false);
+        Expect(listedAfterDiscard.Any(item => item.RecoveryId == "verify-rec-r1") &&
+               listedAfterDiscard.All(item => item.RecoveryId != "verify-rec-r2"),
+            "discarding one recovery record affected another recoverable recovery");
+        var artifactAfterDiscard = await rt.Resources.ResolveAsync(artifact, owner).ConfigureAwait(false);
+        Expect(artifactAfterDiscard.Resource?.Content == "saved revision content" &&
+               artifactAfterDiscard.Resource.Ref.Revision == artifactRevision,
+            "discarding the recovered draft modified the artifact");
+
+        var reconcilePending = await rt.InterruptionRecoveries.ReconcileBeforeRetryAsync("verify-rec-r1", owner).ConfigureAwait(false);
+        Expect(reconcilePending.ConfirmedOperations.SequenceEqual(["verify-rec-op-committed"], StringComparer.Ordinal) &&
+               reconcilePending.UnresolvedOperations.SequenceEqual(["verify-rec-op-unknown"], StringComparer.Ordinal) &&
+               reconcilePending.BlockedRetryOperations.SequenceEqual(["verify-rec-op-unknown"], StringComparer.Ordinal) &&
+               reconcilePending.SafeToRetryOperations.Count == 0 && !reconcilePending.RetryAllowed &&
+               operationHandler.Calls == 1,
+            "unknown earlier commits were not reconciled/blocked before retry");
+        await ExpectV10Async(
+            () => rt.InterruptionRecoveries.ReconcileUnknownCommitAsync("verify-rec-r1",
+                new RecoveryReconcileUnknownRequest("verify-rec-op-unknown", "maybe"), owner),
+            "recovery.owning_outcome_invalid", "invalid owning-service reconciliation outcome").ConfigureAwait(false);
+        var reconciled = await rt.InterruptionRecoveries.ReconcileUnknownCommitAsync("verify-rec-r1",
+            new RecoveryReconcileUnknownRequest("verify-rec-op-unknown", "not-committed"), owner).ConfigureAwait(false);
+        Expect(reconciled.ConfirmedOperations.SequenceEqual(["verify-rec-op-committed"], StringComparer.Ordinal) &&
+               reconciled.SafeToRetryOperations.SequenceEqual(["verify-rec-op-unknown"], StringComparer.Ordinal) &&
+               reconciled.UnresolvedOperations.Count == 0 && reconciled.BlockedRetryOperations.Count == 0 &&
+               reconciled.RetryAllowed && operationHandler.Calls == 1 &&
+               reconciled.Message.Contains("reconciled", StringComparison.OrdinalIgnoreCase),
+            "reconciled unknown commit did not allow only unconfirmed work to retry without repeating confirmed work");
+
+        var savedCopy = await rt.InterruptionRecoveries.SaveAsCopyAsync("verify-rec-r1", "verify-rec-copy",
+            "Recovered copy", owner).ConfigureAwait(false);
+        Expect(savedCopy.Outcome == "saved-copy" && savedCopy.CreatedNewDocument &&
+               savedCopy.NewDocument is not null &&
+               savedCopy.NewDocument.ResourceId == "verify-rec-copy" &&
+               savedCopy.OriginalUnchanged &&
+               savedCopy.UnsynchronisedStatuses["media:voice-note"] == "unsynchronised-media" &&
+               savedCopy.UnsynchronisedStatuses["source:embedded-1"] == "source-edit-pending",
+            "Save as copy did not create a new document with recovered draft content and own statuses");
+        var copyResolved = await rt.Resources.ResolveAsync(savedCopy.NewDocument!, owner).ConfigureAwait(false);
+        Expect(copyResolved.Availability == ResourceAvailability.Available &&
+               copyResolved.Resource?.Content == "recovered unsaved edits" &&
+               copyResolved.Resource.Metadata is not null &&
+               copyResolved.Resource.Metadata.TryGetValue("recovered-from", out var recoveredFrom) &&
+               recoveredFrom == "verify-rec-r1",
+            "saved copy did not start from the recovered draft with provenance");
+        var artifactAfterCopy = await rt.Resources.ResolveAsync(artifact, owner).ConfigureAwait(false);
+        Expect(artifactAfterCopy.Resource?.Content == "saved revision content" &&
+               artifactAfterCopy.Resource.Ref.Revision == artifactRevision,
+            "Save as copy modified the original artifact");
+        var bannerAfterCopy = await rt.InterruptionRecoveries.InspectBannerAsync("verify-rec-r1", owner).ConfigureAwait(false);
+        Expect(bannerAfterCopy.State == "saved-as-copy" && !bannerAfterCopy.Recoverable,
+            "recovery record did not record the Save as copy outcome");
+        var listedAfterCopy = await rt.InterruptionRecoveries.ListRecoveriesAsync(owner).ConfigureAwait(false);
+        Expect(listedAfterCopy.All(item => item.RecoveryId != "verify-rec-r1"),
+            "saved-as-copy recovery record remained listed as recoverable");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-rec-stranger", PrincipalKind.User, "Recovery Stranger", "rec-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.InterruptionRecoveries.InspectBannerAsync("verify-rec-r1", stranger),
+            "recovery.permission_denied", "foreign recovery banner inspect").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.InterruptionRecoveries.ReopenArtifactAsync(artifact, stranger),
+            "recovery.not_found", "foreign artifact recovery reopen").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.InterruptionRecoveries.OpenRecoveredDraftAsync("verify-rec-r1", stranger),
+            "recovery.permission_denied", "foreign recovered draft open").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.InterruptionRecoveries.CompareAsync("verify-rec-r1", stranger),
+            "recovery.permission_denied", "foreign recovery compare").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.InterruptionRecoveries.DiscardRecoveredDraftAsync("verify-rec-r1", true, stranger),
+            "recovery.permission_denied", "foreign recovery discard").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.InterruptionRecoveries.SaveAsCopyAsync("verify-rec-r1", "verify-rec-stranger-copy", null, stranger),
+            "recovery.permission_denied", "foreign recovery Save as copy").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.InterruptionRecoveries.ReconcileBeforeRetryAsync("verify-rec-r1", stranger),
+            "recovery.permission_denied", "foreign recovery reconcile").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.InterruptionRecoveries.InspectBannerAsync("verify-rec-missing", owner),
+            "recovery.not_found", "unknown recovery record").ConfigureAwait(false);
+
+        return "reopening an interrupted artifact shows a recovery banner with the recovered draft, last saved revision and interruption time; open shows the recoverable version; compare opens a difference view; discard requires scope confirmation and removes only that recovery record; recovery creates no new document until Save as copy; unknown earlier commits block retry until reconciled and confirmed work is not retried; unsynchronised media/source edits retain their own status";
     }
 
     private async Task<string> UsefulWithoutAiAsync()

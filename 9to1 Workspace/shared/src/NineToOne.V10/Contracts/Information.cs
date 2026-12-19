@@ -1711,3 +1711,120 @@ public interface IProportionateLinkingService
     Task<ProportionateLinkOffer> EvaluateOfferAsync(string hostKind, string targetType, RequestContext ctx, CancellationToken ct = default);
     Task<LinkAppearanceRemoval> RemoveAppearanceAsync(string placementId, RequestContext ctx, CancellationToken ct = default);
 }
+
+/// <summary>Recovery after interruption. Reopening an interrupted artifact
+/// shows a recovery banner naming the recovered draft, last saved revision and
+/// interruption time when known. Open shows the recoverable version, Compare
+/// opens a difference view, and Discard removes only that recovery record
+/// after scope confirmation. Recovery is not a new document unless Save as
+/// copy is chosen. Unknown earlier commits are reconciled before retry, and
+/// unsynchronised media/source edits retain their own status.</summary>
+public sealed record InterruptionRecordRequest(
+    string RecoveryId,
+    ResourceRef Resource,
+    string DraftContent,
+    string? LastSavedRevision = null,
+    DateTimeOffset? InterruptionTime = null,
+    IReadOnlyDictionary<string, string>? UnsynchronisedStatuses = null,
+    IReadOnlyList<string>? PendingOperationIds = null);
+
+public sealed record InterruptionRecoveryRecord(
+    string RecoveryId,
+    string PrincipalId,
+    ResourceRef Resource,
+    string DraftId,
+    string DraftContent,
+    string? LastSavedRevision,
+    DateTimeOffset? InterruptionTime,
+    string State,
+    bool Recoverable,
+    Dictionary<string, string> UnsynchronisedStatuses,
+    IReadOnlyList<string> PendingOperationIds,
+    Dictionary<string, string> ReconciledOwners,
+    DateTimeOffset UpdatedAt);
+
+public sealed record RecoveryBanner(
+    string RecoveryId,
+    string DraftId,
+    ResourceRef Resource,
+    string RecoveredDraft,
+    string? LastSavedRevision,
+    DateTimeOffset? InterruptionTime,
+    bool InterruptionTimeKnown,
+    string State,
+    bool Recoverable,
+    Dictionary<string, string> UnsynchronisedStatuses,
+    bool GenericSavedMessage,
+    string? Message,
+    bool CreatesNewDocument,
+    DateTimeOffset At);
+
+public sealed record RecoveredDraftView(
+    string RecoveryId,
+    string DraftId,
+    ResourceRef Resource,
+    string Content,
+    bool Recoverable,
+    string State,
+    bool CreatesNewDocument,
+    Dictionary<string, string> UnsynchronisedStatuses,
+    bool GenericSavedMessage,
+    string? Message,
+    DateTimeOffset At);
+
+public sealed record RecoveryComparison(
+    string RecoveryId,
+    ResourceRef Resource,
+    bool HasSavedVersion,
+    string? SavedRevision,
+    string? SavedContent,
+    string RecoveredContent,
+    bool HasDifferences,
+    IReadOnlyList<string> Differences,
+    bool OpensDifferenceView,
+    Dictionary<string, string> UnsynchronisedStatuses,
+    DateTimeOffset At);
+
+public sealed record RecoveryDiscardResult(
+    string RecoveryId,
+    string State,
+    bool DiscardConfirmed,
+    bool RecordRemoved,
+    bool ResourceUnchanged,
+    bool OtherRecoveriesRetained,
+    DateTimeOffset At);
+
+public sealed record RecoverySaveCopyResult(
+    string Outcome,
+    string RecoveryId,
+    ResourceRef? NewDocument,
+    bool CreatedNewDocument,
+    bool OriginalUnchanged,
+    Dictionary<string, string> UnsynchronisedStatuses,
+    DateTimeOffset At);
+
+public sealed record RecoveryReconcileUnknownRequest(string OperationId, string OwningOutcome);
+
+public sealed record RecoveryReconcileResult(
+    string RecoveryId,
+    IReadOnlyList<string> ConfirmedOperations,
+    IReadOnlyList<string> SafeToRetryOperations,
+    IReadOnlyList<string> UnresolvedOperations,
+    IReadOnlyList<string> BlockedRetryOperations,
+    bool RetryAllowed,
+    string Message,
+    DateTimeOffset At);
+
+public interface IInterruptionRecoveryService
+{
+    Task<InterruptionRecoveryRecord> RecordInterruptionAsync(InterruptionRecordRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<RecoveryBanner> ReopenArtifactAsync(ResourceRef resource, RequestContext ctx, CancellationToken ct = default);
+    Task<RecoveryBanner> InspectBannerAsync(string recoveryId, RequestContext ctx, CancellationToken ct = default);
+    Task<RecoveredDraftView> OpenRecoveredDraftAsync(string recoveryId, RequestContext ctx, CancellationToken ct = default);
+    Task<RecoveryComparison> CompareAsync(string recoveryId, RequestContext ctx, CancellationToken ct = default);
+    Task<RecoveryDiscardResult> DiscardRecoveredDraftAsync(string recoveryId, bool scopeConfirmed, RequestContext ctx, CancellationToken ct = default);
+    Task<RecoverySaveCopyResult> SaveAsCopyAsync(string recoveryId, string newDocumentId, string? title, RequestContext ctx, CancellationToken ct = default);
+    Task<RecoveryReconcileResult> ReconcileBeforeRetryAsync(string recoveryId, RequestContext ctx, CancellationToken ct = default);
+    Task<RecoveryReconcileResult> ReconcileUnknownCommitAsync(string recoveryId, RecoveryReconcileUnknownRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<IReadOnlyList<RecoveryBanner>> ListRecoveriesAsync(RequestContext ctx, CancellationToken ct = default);
+}

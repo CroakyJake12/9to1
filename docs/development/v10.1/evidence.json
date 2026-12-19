@@ -257,6 +257,9 @@
     ],
     "trust.optional-media": [
       "V10-REQ-00296"
+    ],
+    "info.interruption-recovery": [
+      "V10-REQ-00437"
     ]
   },
   "product_checks": [
