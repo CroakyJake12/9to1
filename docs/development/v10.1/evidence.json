@@ -51,6 +51,9 @@
     "info.external-effects": [
       "V10-REQ-00060"
     ],
+    "info.concurrent-edits": [
+      "V10-REQ-00269"
+    ],
     "info.search-filtering-and-anchors": [
       "V10-ADD-019"
     ],

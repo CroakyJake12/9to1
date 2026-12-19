@@ -47,6 +47,7 @@ public sealed class VerificationRunner
         await Add(checks, "info.app-registration", AppRegistrationAsync).ConfigureAwait(false);
         await Add(checks, "info.ai-proposal-review", AiProposalReviewAsync).ConfigureAwait(false);
         await Add(checks, "info.external-effects", ExternalEffectsAsync).ConfigureAwait(false);
+        await Add(checks, "info.concurrent-edits", ConcurrentEditsAsync).ConfigureAwait(false);
         await Add(checks, "info.search-filtering-and-anchors", SearchAsync).ConfigureAwait(false);
         await Add(checks, "info.transactions-sync-undo-transfer", TransactionsSyncUndoTransferAsync).ConfigureAwait(false);
         await Add(checks, "info.transfer-payload-copy-move-cancel", TransferPayloadAsync).ConfigureAwait(false);
@@ -1268,6 +1269,110 @@ public sealed class VerificationRunner
             "info.permission_denied", "unpermitted external effect begin").ConfigureAwait(false);
 
         return "external effects retain action identity and confirmed receipt across send/purchase/publish/execute/grant/delete; uncertain acknowledgement is explicit with reconciliation path; retry/reopen/branch/edit/reconstructed UI never repeats a confirmed effect; reconcile as confirmed uses owner receipt and as not-applied returns to pending; unpermitted begin is denied";
+    }
+
+    private async Task<string> ConcurrentEditsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.Owner.PrincipalId;
+        var docRef = new ResourceRef("verify-concurrent-doc", owner, "document");
+        await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(docRef, "Verify concurrent doc", "document", "1.0.0", "document", Classification.Private, "base content", null, null),
+            rt.OwnerContext).ConfigureAwait(false);
+
+        var committed = await rt.ConcurrentEdits.EditAsync(
+            new ConcurrentEditRequest(docRef, "1", "local independent edit"), rt.OwnerContext).ConfigureAwait(false);
+        Expect(committed.Outcome == "committed" && committed.Committed?.Ref.Revision == "2" &&
+               committed.Committed.Content == "local independent edit" && committed.Comparison is null,
+            "current edit did not commit revision 2");
+
+        var conflict = await rt.ConcurrentEdits.EditAsync(
+            new ConcurrentEditRequest(docRef, "1", "stale network edit", "Network incoming title"), rt.OwnerContext).ConfigureAwait(false);
+        Expect(conflict.Outcome == "conflict" && conflict.Comparison is not null &&
+               conflict.Comparison.State == "conflict" && conflict.Comparison.Resource == docRef &&
+               conflict.Comparison.BaseRevision == "1" && conflict.Comparison.CurrentRevision == "2" &&
+               conflict.Comparison.CurrentContent == "local independent edit" &&
+               conflict.Comparison.CurrentTitle == "Verify concurrent doc" &&
+               conflict.Comparison.IncomingContent == "stale network edit" &&
+               conflict.Comparison.IncomingTitle == "Network incoming title",
+            "stale expected revision did not produce an inspectable current/incoming conflict");
+        var afterConflict = await rt.Resources.ResolveAsync(docRef, rt.OwnerContext).ConfigureAwait(false);
+        Expect(afterConflict.Resource?.Ref.Revision == "2" && afterConflict.Resource?.Content == "local independent edit",
+            "a later network message overwrote independently edited work");
+        var inspected = await rt.ConcurrentEdits.InspectAsync(conflict.Comparison!.ConflictId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(inspected == conflict.Comparison, "conflict comparison was not persisted for inspection");
+
+        var preserved = await rt.ConcurrentEdits.PreserveBothAsync(conflict.Comparison.ConflictId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(preserved.Outcome == "preserved" && preserved.PreservedVersion is not null &&
+               preserved.PreservedVersion.Owner == docRef.Owner &&
+               preserved.PreservedVersion.IdentityKey != docRef.IdentityKey &&
+               preserved.Comparison is not null && preserved.Comparison.State == "preserved" &&
+               preserved.Comparison.PreservedVersion == preserved.PreservedVersion,
+            "preserve-both did not retain both versions as distinct identities");
+        var preservedResolved = await rt.Resources.ResolveAsync(preserved.PreservedVersion!, rt.OwnerContext).ConfigureAwait(false);
+        Expect(preservedResolved.Availability == ResourceAvailability.Available &&
+               preservedResolved.Resource?.Content == "stale network edit" &&
+               preservedResolved.Resource?.Title == "Network incoming title" &&
+               preservedResolved.Resource?.Metadata?["conflictId"] == conflict.Comparison.ConflictId &&
+               preservedResolved.Resource?.Metadata?["baseRevision"] == "1" &&
+               preservedResolved.Resource?.Metadata?["currentRevision"] == "2" &&
+               preservedResolved.Resource?.Metadata?["preservedFrom"] == "incoming",
+            "preserved incoming version did not retain its content, title or conflict provenance");
+        var sourceAfterPreserve = await rt.Resources.ResolveAsync(docRef, rt.OwnerContext).ConfigureAwait(false);
+        Expect(sourceAfterPreserve.Resource?.Ref.Revision == "2" && sourceAfterPreserve.Resource?.Content == "local independent edit",
+            "preserving both versions changed the current resource");
+
+        var merged = await rt.ConcurrentEdits.MergeAsync(conflict.Comparison.ConflictId,
+            "merged content from both", "Merged title", rt.OwnerContext).ConfigureAwait(false);
+        Expect(merged.Outcome == "merged" && merged.Merge is not null &&
+               merged.Merge.BaseRevision == "1" && merged.Merge.CurrentRevision == "2" &&
+               merged.Merge.MergedRevision == "3" && merged.Merge.UndoAvailable &&
+               merged.Merge.RevertedRevision is null && merged.Committed?.Ref.Revision == "3" &&
+               merged.Committed.Content == "merged content from both" && merged.Committed.Title == "Merged title" &&
+               merged.Comparison is not null && merged.Comparison.State == "merged" &&
+               merged.Comparison.MergedRevision == "3" && merged.Comparison.UndoRecordId == merged.Merge.MergeId,
+            "merge did not retain its source revisions, merged revision and recovery record");
+
+        var reverted = await rt.ConcurrentEdits.UndoMergeAsync(conflict.Comparison.ConflictId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(reverted.Outcome == "reverted" && reverted.Merge is not null &&
+               reverted.Merge.RevertedRevision == "4" && !reverted.Merge.UndoAvailable &&
+               reverted.Merge.BaseRevision == "1" && reverted.Merge.CurrentRevision == "2" &&
+               reverted.Merge.MergedRevision == "3" &&
+               reverted.Committed?.Ref.Revision == "4" && reverted.Committed.Content == "local independent edit" &&
+               reverted.Comparison is not null && reverted.Comparison.State == "reverted" &&
+               reverted.Comparison.UndoRecordId == reverted.Merge.MergeId,
+            "merge recovery record did not restore the pre-merge current content as a new revision");
+        var history = await rt.Resources.HistoryAsync(docRef, rt.OwnerContext).ConfigureAwait(false);
+        Expect(history.Count == 4 && history.Any(item => item.Revision == "1") && history.Any(item => item.Revision == "2") &&
+               history.Any(item => item.Revision == "3") && history.Any(item => item.Revision == "4"),
+            "merge/recovery did not retain all source revisions in history");
+
+        var secondRef = new ResourceRef("verify-concurrent-doc-2", owner, "document");
+        await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(secondRef, "Verify concurrent doc 2", "document", "1.0.0", "document", Classification.Private, "base two", null, null),
+            rt.OwnerContext).ConfigureAwait(false);
+        await rt.ConcurrentEdits.EditAsync(new ConcurrentEditRequest(secondRef, "1", "branch a"), rt.OwnerContext).ConfigureAwait(false);
+        var secondConflict = await rt.ConcurrentEdits.EditAsync(new ConcurrentEditRequest(secondRef, "1", "branch b"), rt.OwnerContext).ConfigureAwait(false);
+        Expect(secondConflict.Outcome == "conflict" && secondConflict.Comparison is not null &&
+               secondConflict.Comparison.CurrentContent == "branch a" && secondConflict.Comparison.IncomingContent == "branch b",
+            "second stale edit did not capture competing versions");
+        await rt.Resources.CommitAsync(secondRef, "2", new ChangeSet("Newer local edit", "newer local content"), rt.OwnerContext).ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ConcurrentEdits.MergeAsync(secondConflict.Comparison!.ConflictId, "unsafe merge", null, rt.OwnerContext),
+            "concurrent.merge_stale", "merge after a newer local revision").ConfigureAwait(false);
+        var secondAfter = await rt.Resources.ResolveAsync(secondRef, rt.OwnerContext).ConfigureAwait(false);
+        Expect(secondAfter.Resource?.Ref.Revision == "3" && secondAfter.Resource?.Content == "newer local content",
+            "a stale merge overwrote a newer local revision");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-concurrent-stranger", PrincipalKind.User, "Concurrent Stranger", "concurrent-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ConcurrentEdits.InspectAsync(conflict.Comparison.ConflictId, stranger),
+            "info.permission_denied", "conflict inspection without resource permission").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ConcurrentEdits.EditAsync(new ConcurrentEditRequest(docRef, "4", "denied edit"), stranger),
+            "info.permission_denied", "unpermitted concurrent edit").ConfigureAwait(false);
+
+        return "stale expected revision produces inspectable conflict with current/incoming content and never overwrites independent work; preserve-both keeps both versions with conflict provenance; merge retains source/merged revisions and recovery record; recovery restores pre-merge content as a new revision; stale merge refuses and preserves newer revision; unpermitted inspect/edit denied";
     }
 
     private async Task<string> SearchAsync()

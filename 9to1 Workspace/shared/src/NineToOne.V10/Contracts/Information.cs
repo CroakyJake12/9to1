@@ -531,6 +531,58 @@ public interface IExternalEffectService
     Task<ExternalEffect> InspectAsync(string operationId, RequestContext ctx, CancellationToken ct = default);
 }
 
+/// <summary>Concurrent edit comparison. A stale expected revision yields a conflict with
+/// inspectable current/incoming versions; preserving keeps both versions; a later network
+/// message never overwrites independent work; merging retains source revisions and a recovery record.</summary>
+public sealed record ConcurrentEditRequest(
+    ResourceRef Resource,
+    string ExpectedRevision,
+    string Content,
+    string? Title = null);
+
+public sealed record EditComparison(
+    string ConflictId,
+    ResourceRef Resource,
+    string BaseRevision,
+    string CurrentRevision,
+    string CurrentContent,
+    string CurrentTitle,
+    string IncomingContent,
+    string? IncomingTitle,
+    string State,
+    DateTimeOffset At,
+    string? MergedRevision = null,
+    ResourceRef? PreservedVersion = null,
+    string? UndoRecordId = null);
+
+public sealed record ConcurrentMergeRecord(
+    string MergeId,
+    string ConflictId,
+    ResourceRef Resource,
+    string BaseRevision,
+    string CurrentRevision,
+    string MergedRevision,
+    string? RevertedRevision,
+    bool UndoAvailable,
+    DateTimeOffset At);
+
+public sealed record ConcurrentEditResult(
+    string Outcome,
+    EditComparison? Comparison = null,
+    ResourceRecord? Committed = null,
+    ResourceRef? PreservedVersion = null,
+    ConcurrentMergeRecord? Merge = null,
+    string? Message = null);
+
+public interface IConcurrentEditService
+{
+    Task<ConcurrentEditResult> EditAsync(ConcurrentEditRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<EditComparison> InspectAsync(string conflictId, RequestContext ctx, CancellationToken ct = default);
+    Task<ConcurrentEditResult> PreserveBothAsync(string conflictId, RequestContext ctx, CancellationToken ct = default);
+    Task<ConcurrentEditResult> MergeAsync(string conflictId, string mergedContent, string? mergedTitle, RequestContext ctx, CancellationToken ct = default);
+    Task<ConcurrentEditResult> UndoMergeAsync(string conflictId, RequestContext ctx, CancellationToken ct = default);
+}
+
 public sealed record SearchFilter(string? Type = null, string? Owner = null, DateTimeOffset? ModifiedSince = null);
 
 public sealed record SearchQuery(

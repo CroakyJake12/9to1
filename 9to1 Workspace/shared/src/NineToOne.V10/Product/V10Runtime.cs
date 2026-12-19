@@ -62,6 +62,7 @@ public sealed class V10Runtime
         SyncOps = new SyncOperationService(dataDirectory, Resources, Permissions, Audit);
         AiProposals = new AiProposalService(dataDirectory, Resources, Permissions, Audit);
         ExternalEffects = new ExternalEffectService(dataDirectory, Permissions, Audit);
+        ConcurrentEdits = new ConcurrentEditService(dataDirectory, Resources, Provenance, Permissions, Audit);
         Files = new FileService(Resources, Provenance);
         Transactions = new TransactionCoordinator(dataDirectory, Permissions, Audit);
         Undo = new UndoService(dataDirectory, Resources, Permissions, Audit);
@@ -136,6 +137,7 @@ public sealed class V10Runtime
     public ISyncOperationService SyncOps { get; }
     public IAiProposalService AiProposals { get; }
     public IExternalEffectService ExternalEffects { get; }
+    public IConcurrentEditService ConcurrentEdits { get; }
     public FileService Files { get; }
     public IResourceOpenService Open { get; }
     public IExportService Exports { get; }
