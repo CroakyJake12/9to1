@@ -668,3 +668,38 @@ public interface ISharedAgentIdentityService
     Task<AgentEntryView> DelegateAgentAsync(DelegatedAgentRegistrationRequest request, RequestContext ctx, CancellationToken ct = default);
     Task<AgentEntryView> OpenDelegatedAgentAsync(string delegatedAgentId, string entryPoint, RequestContext ctx, CancellationToken ct = default);
 }
+
+/// <summary>Manual authoring, local opening, saving and recovery remain usable when
+/// optional model, account connection or network services are unavailable. Actions
+/// requiring a missing service identify that dependency; unrelated controls and
+/// available local work stay usable.</summary>
+public sealed record ServiceAvailability(bool ModelAvailable, bool AccountAvailable, bool NetworkAvailable);
+
+public sealed record ManualActionRequest(string Action, string? Content = null);
+
+public sealed record ManualDraft(
+    string DraftId,
+    string PrincipalId,
+    string Content,
+    string State,
+    DateTimeOffset At);
+
+public sealed record ManualActionDecision(
+    bool Available,
+    string Action,
+    string Outcome,
+    string? MissingDependency,
+    bool LocalWorkUsable,
+    bool UnrelatedControlsUsable,
+    IReadOnlyList<string> UnrelatedControls,
+    string? Message,
+    ManualDraft? Draft = null,
+    DateTimeOffset At = default);
+
+public interface IManualLocalCapabilityService
+{
+    Task<ManualActionDecision> EvaluateAsync(ManualActionRequest request, ServiceAvailability availability, RequestContext ctx, CancellationToken ct = default);
+    Task<ManualActionDecision> SaveLocalAsync(string draftId, string content, ServiceAvailability availability, RequestContext ctx, CancellationToken ct = default);
+    Task<ManualActionDecision> RecoverAsync(string draftId, ServiceAvailability availability, RequestContext ctx, CancellationToken ct = default);
+    Task<ManualDraft?> InspectDraftAsync(string draftId, RequestContext ctx, CancellationToken ct = default);
+}

@@ -158,6 +158,9 @@
     "intel.shared-agent-identities": [
       "V10-REQ-00078"
     ],
+    "trust.useful-without-ai": [
+      "V10-REQ-00065"
+    ],
     "intel.dulche-boundary": [
       "V10-REQ-00076"
     ],

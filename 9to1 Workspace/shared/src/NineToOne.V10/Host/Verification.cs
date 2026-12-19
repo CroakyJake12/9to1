@@ -75,6 +75,7 @@ public sealed class VerificationRunner
         await Add(checks, "intel.thread-goal-checkpoint", ThreadGoalCheckpointAsync).ConfigureAwait(false);
         await Add(checks, "intel.user-direction", UserDirectionAsync).ConfigureAwait(false);
         await Add(checks, "intel.shared-agent-identities", SharedAgentIdentitiesAsync).ConfigureAwait(false);
+        await Add(checks, "trust.useful-without-ai", UsefulWithoutAiAsync).ConfigureAwait(false);
         await Add(checks, "intel.dulche-boundary", DulcheBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "intel.memory-tools-compute-routing-residency", MemoryToolsComputeRoutingAsync).ConfigureAwait(false);
         await Add(checks, "intel.blitz-and-training", BlitzTrainingAsync).ConfigureAwait(false);
@@ -3878,6 +3879,95 @@ public sealed class VerificationRunner
             "agent.permission_denied", "another principal configuring the assistant").ConfigureAwait(false);
 
         return "assistant retains persistent identity/configuration/conversations/sources/grants across Home/Spaces/Editor/AI Studio with no clone; configure and attach conversation keep the same identity/grants and persist across entry points; specialist retains reusable definition/scoped sources/grants across entry points; delegated agent joins its parent task as a participant and uses its scoped grant across entry points without cloning; invalid entry point/sources/foreign configuration refused";
+    }
+
+    private async Task<string> UsefulWithoutAiAsync()
+    {
+        var rt = _runtime;
+        var offline = new ServiceAvailability(ModelAvailable: false, AccountAvailable: false, NetworkAvailable: false);
+        var localControls = new[] { "manual-author", "open-local", "save-local", "recover", "settings", "history" };
+        foreach (var action in new[] { "open-local", "manual-author", "recover" })
+        {
+            var local = await rt.ManualLocal.EvaluateAsync(new ManualActionRequest(action), offline, rt.OwnerContext).ConfigureAwait(false);
+            Expect(local.Available && local.Outcome == "allowed" && local.MissingDependency is null &&
+                   local.LocalWorkUsable && local.UnrelatedControlsUsable &&
+                   local.UnrelatedControls.SequenceEqual(localControls, StringComparer.Ordinal) &&
+                   (local.Message ?? string.Empty).Contains("local work is available", StringComparison.OrdinalIgnoreCase),
+                $"manual/local action {action} was not usable when optional services were unavailable");
+        }
+
+        foreach (var (action, dependency, phrase) in new[]
+        {
+            ("summarize", "model", "model service is unavailable"),
+            ("generate", "model", "model service is unavailable"),
+            ("connect-account", "account", "account connection is unavailable"),
+            ("publish-online", "network", "network service is unavailable")
+        })
+        {
+            var blocked = await rt.ManualLocal.EvaluateAsync(new ManualActionRequest(action), offline, rt.OwnerContext).ConfigureAwait(false);
+            Expect(!blocked.Available && blocked.Outcome == "unavailable" &&
+                   blocked.MissingDependency == dependency && blocked.Action == action &&
+                   blocked.LocalWorkUsable && blocked.UnrelatedControlsUsable &&
+                   blocked.UnrelatedControls.SequenceEqual(localControls, StringComparer.Ordinal) &&
+                   (blocked.Message ?? string.Empty).Contains(phrase, StringComparison.OrdinalIgnoreCase) &&
+                   (blocked.Message ?? string.Empty).Contains("remain available", StringComparison.OrdinalIgnoreCase) &&
+                   blocked.Draft is null,
+                $"action {action} did not identify its missing {dependency} dependency beside the action while keeping local work usable");
+        }
+
+        var saveWithoutDraft = await rt.ManualLocal.EvaluateAsync(new ManualActionRequest("save-local"), offline, rt.OwnerContext).ConfigureAwait(false);
+        Expect(!saveWithoutDraft.Available && saveWithoutDraft.Outcome == "unavailable" &&
+               saveWithoutDraft.MissingDependency == "draft" &&
+               saveWithoutDraft.LocalWorkUsable && saveWithoutDraft.UnrelatedControlsUsable &&
+               (saveWithoutDraft.Message ?? string.Empty).Contains("draft identity", StringComparison.OrdinalIgnoreCase),
+            "save action without a draft identity did not identify its dependency");
+        await ExpectV10Async(
+            () => rt.ManualLocal.EvaluateAsync(new ManualActionRequest("delete-everything"), offline, rt.OwnerContext),
+            "manual.action_invalid", "undeclared manual action").ConfigureAwait(false);
+
+        var partial = new ServiceAvailability(ModelAvailable: true, AccountAvailable: false, NetworkAvailable: false);
+        var summarize = await rt.ManualLocal.EvaluateAsync(new ManualActionRequest("summarize"), partial, rt.OwnerContext).ConfigureAwait(false);
+        var connectBlocked = await rt.ManualLocal.EvaluateAsync(new ManualActionRequest("connect-account"), partial, rt.OwnerContext).ConfigureAwait(false);
+        var publishBlocked = await rt.ManualLocal.EvaluateAsync(new ManualActionRequest("publish-online"), partial, rt.OwnerContext).ConfigureAwait(false);
+        var manualStill = await rt.ManualLocal.EvaluateAsync(new ManualActionRequest("manual-author"), partial, rt.OwnerContext).ConfigureAwait(false);
+        Expect(summarize.Available && summarize.Outcome == "allowed" && summarize.MissingDependency is null &&
+               !connectBlocked.Available && connectBlocked.MissingDependency == "account" &&
+               !publishBlocked.Available && publishBlocked.MissingDependency == "network" &&
+               manualStill.Available && manualStill.Outcome == "allowed",
+            "partially available optional services did not identify only the missing dependency or disabled local work");
+
+        var saved = await rt.ManualLocal.SaveLocalAsync("verify-manual-draft", "manual draft content", offline, rt.OwnerContext).ConfigureAwait(false);
+        Expect(saved.Available && saved.Action == "save-local" && saved.Outcome == "saved_local" &&
+               saved.MissingDependency is null && saved.LocalWorkUsable && saved.UnrelatedControlsUsable &&
+               saved.Draft is not null && saved.Draft.DraftId == "verify-manual-draft" &&
+               saved.Draft.PrincipalId == rt.Owner.PrincipalId &&
+               saved.Draft.Content == "manual draft content" && saved.Draft.State == "saved_local" &&
+               (saved.Message ?? string.Empty).Contains("without requiring", StringComparison.OrdinalIgnoreCase),
+            "local save did not work without optional services or retain the local draft");
+        var inspected = await rt.ManualLocal.InspectDraftAsync("verify-manual-draft", rt.OwnerContext).ConfigureAwait(false);
+        Expect(inspected is not null && inspected.Content == "manual draft content" &&
+               inspected.State == "saved_local" && inspected.PrincipalId == rt.Owner.PrincipalId,
+            "local draft was not persisted for local opening");
+        var recovered = await rt.ManualLocal.RecoverAsync("verify-manual-draft", offline, rt.OwnerContext).ConfigureAwait(false);
+        Expect(recovered.Available && recovered.Action == "recover" && recovered.Outcome == "recovered" &&
+               recovered.MissingDependency is null && recovered.LocalWorkUsable && recovered.UnrelatedControlsUsable &&
+               recovered.Draft is not null && recovered.Draft.DraftId == "verify-manual-draft" &&
+               recovered.Draft.Content == "manual draft content" &&
+               (recovered.Message ?? string.Empty).Contains("not required", StringComparison.OrdinalIgnoreCase),
+            "local recovery did not work without optional services or return the saved draft");
+        var updatedDraft = await rt.ManualLocal.SaveLocalAsync("verify-manual-draft", "updated manual draft", offline, rt.OwnerContext).ConfigureAwait(false);
+        Expect(updatedDraft.Draft is not null && updatedDraft.Draft.DraftId == "verify-manual-draft" &&
+               updatedDraft.Draft.Content == "updated manual draft",
+            "second local save did not update the same local draft while offline");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-manual-stranger", PrincipalKind.User, "Manual Stranger", "manual-stranger-pass").ConfigureAwait(false);
+        Expect(await rt.ManualLocal.InspectDraftAsync("verify-manual-draft", stranger).ConfigureAwait(false) is null,
+            "another principal inspected the local draft");
+        await ExpectV10Async(
+            () => rt.ManualLocal.RecoverAsync("verify-manual-draft", offline, stranger),
+            "manual.draft_not_found", "another principal recovering the local draft").ConfigureAwait(false);
+
+        return "manual authoring, local opening, saving and recovery remain usable with model/account/network unavailable; actions requiring a missing service identify that dependency beside the action while local work and unrelated controls remain usable; partial availability disables only the missing dependency; local drafts save/update/recover and are isolated per principal";
     }
 
     private async Task<string> DulcheBoundaryAsync()
