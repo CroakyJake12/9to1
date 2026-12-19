@@ -192,7 +192,8 @@ internal sealed class HomeAtlasSettingsView : UserControl, ICuiActionDispatcher,
                 case "settings-layout":ShowLegacy("appearance");break;
                 case "settings-ai":add("browse://home/models","Model routes","Choose a local model and a performance profile.");break;
                 case "settings-personalisation":ShowLegacy("privacy");break;
-                case "settings-plugins":case "settings-skills":ShowLegacy("extensions");break;
+                case "settings-plugins":ShowLegacy("extensions","actions");break;
+                case "settings-skills":ShowLegacy("extensions","skills");break;
                 case "settings-voice":ShowLegacy("voice");break;
                 case "settings-security-general":case "settings-permissions":case "settings-sandbox":ShowLegacy("permissions");break;
                 case "settings-privacy":ShowLegacy("privacy");break;
@@ -232,7 +233,7 @@ internal sealed class HomeAtlasSettingsView : UserControl, ICuiActionDispatcher,
 
     }
     private void Description(string text){_bindings.Set("Description",text);_bindings.Set("HasDescription",true);}
-    private void ShowLegacy(string section){_legacy??=_legacyFactory();_legacy.ShowAtlasSection(section);_owner.Child=_legacy;}
+    private void ShowLegacy(string section,string? extensionScope=null){_legacy??=_legacyFactory();_legacy.ShowAtlasSection(section,extensionScope);_owner.Child=_legacy;}
     private void ObserveDevice()
     {
         var epoch=_generation;

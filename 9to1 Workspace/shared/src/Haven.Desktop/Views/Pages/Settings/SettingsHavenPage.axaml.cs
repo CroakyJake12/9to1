@@ -40,6 +40,9 @@ public sealed partial class SettingsHavenPage : UserControl, IDisposable
     private IReadOnlyList<ExtensionSource> _extensionSources = [];
     private IReadOnlyList<DiscoveredExtensionPackage> _availableExtensions = [];
     private IReadOnlyList<InstalledExtensionPackage> _installedExtensions = [];
+    private IReadOnlyList<DiscoveredExtensionPackage> _visibleAvailableExtensions = [];
+    private IReadOnlyList<InstalledExtensionPackage> _visibleInstalledExtensions = [];
+    private string _extensionScope = "all";
     private string? _permissionReviewPackageId;
     private Guid? _uninstallConfirmationId;
     private bool _disposed;
@@ -88,7 +91,16 @@ public sealed partial class SettingsHavenPage : UserControl, IDisposable
     }
 
     internal SettingsHavenScene Route => _route;
-    internal void ShowAtlasSection(string key) => _route.ShowAtlasSection(key);
+    internal void ShowAtlasSection(string key, string? extensionScope = null)
+    {
+        _extensionScope = extensionScope is "actions" or "skills" ? extensionScope : "all";
+        _route.ShowAtlasSection(key);
+        if (string.Equals(key, "extensions", StringComparison.OrdinalIgnoreCase))
+        {
+            _route.SetExtensionScope(_extensionScope);
+            RenderExtensionsForScope();
+        }
+    }
     internal HavenSceneControl SceneHost => Scene;
     internal HavenElement SceneRoot => _route.Root;
 
@@ -449,6 +461,27 @@ public sealed partial class SettingsHavenPage : UserControl, IDisposable
         _bus.Fire("Settings.Personalisation.DefaultTabChanged");
     }
 
+    private bool MatchesExtensionScope(ExtensionPackageType type) => _extensionScope switch
+    {
+        "actions" => type is ExtensionPackageType.Plugin or ExtensionPackageType.PluginAndSkills,
+        "skills" => type is ExtensionPackageType.Skill or ExtensionPackageType.PluginAndSkills,
+        _ => true
+    };
+
+    private void RenderExtensionsForScope(int availableIndex = 0, int installedIndex = 0)
+    {
+        _visibleAvailableExtensions = _availableExtensions.Where(package => MatchesExtensionScope(package.Manifest.PackageType)).ToArray();
+        _visibleInstalledExtensions = _installedExtensions.Where(package => MatchesExtensionScope(package.Manifest.PackageType)).ToArray();
+        _route.SetAvailableExtensions(
+            _visibleAvailableExtensions.Select(package => $"{PackageTypeLabel(package.Manifest.PackageType)} · {package.Manifest.DisplayName} · {package.Manifest.Version} · {package.State}").ToArray(),
+            availableIndex);
+        _route.SetInstalledExtensions(
+            _visibleInstalledExtensions.Select(package => $"{PackageTypeLabel(package.Manifest.PackageType)} · {package.Manifest.DisplayName} · {package.Manifest.Version}").ToArray(),
+            installedIndex);
+        ShowSelectedAvailableExtension();
+        ShowSelectedInstalledExtension();
+    }
+
     private async Task RefreshExtensionsAsync()
     {
         if (_extensionManager is null)
@@ -461,9 +494,8 @@ public sealed partial class SettingsHavenPage : UserControl, IDisposable
             _extensionSources = await _extensionManager.GetSourcesAsync(_lifetime.Token);
             _installedExtensions = await _extensionManager.GetInstalledAsync(_lifetime.Token);
             _route.SetExtensionSources(_extensionSources.Select(source => $"{source.DisplayName} · {source.UpdateMode}").ToArray(), _route.ExtensionSourceSelect.SelectedIndex);
-            _route.SetInstalledExtensions(_installedExtensions.Select(package => $"{PackageTypeLabel(package.Manifest.PackageType)} · {package.Manifest.DisplayName} · {package.Manifest.Version}").ToArray(), _route.InstalledExtensionSelect.SelectedIndex);
-            ShowSelectedInstalledExtension();
-            _route.ExtensionStatusText.Content = $"{_extensionSources.Count} source(s), {_installedExtensions.Count} installed package(s).";
+            RenderExtensionsForScope(Math.Max(0, _route.AvailableExtensionSelect.SelectedIndex), Math.Max(0, _route.InstalledExtensionSelect.SelectedIndex));
+            _route.ExtensionStatusText.Content = $"{_extensionSources.Count} source(s), {_visibleAvailableExtensions.Count} available, {_visibleInstalledExtensions.Count} installed package(s).";
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         catch (Exception ex) { _route.ExtensionStatusText.Content = "Could not load Plugins & Skills: " + ex.Message; }
@@ -504,10 +536,9 @@ public sealed partial class SettingsHavenPage : UserControl, IDisposable
             _availableExtensions = await _extensionManager.RefreshAsync(source.Id, _lifetime.Token);
             _permissionReviewPackageId = null;
             _route.ExtensionInstallButton.Content = "Review permissions";
-            _route.SetAvailableExtensions(_availableExtensions.Select(package => $"{PackageTypeLabel(package.Manifest.PackageType)} · {package.Manifest.DisplayName} · {package.Manifest.Version} · {package.State}").ToArray(), 0);
-            ShowSelectedAvailableExtension();
+            RenderExtensionsForScope(0, Math.Max(0, _route.InstalledExtensionSelect.SelectedIndex));
             await RefreshExtensionsAsync();
-            _route.ExtensionStatusText.Content = $"Discovered {_availableExtensions.Count} validated package(s) from {source.DisplayName}.";
+            _route.ExtensionStatusText.Content = $"Discovered {_visibleAvailableExtensions.Count} validated package(s) from {source.DisplayName}.";
         }
         catch (Exception ex) { _route.ExtensionStatusText.Content = "Repository refresh failed: " + ex.Message; }
     }
@@ -517,13 +548,13 @@ public sealed partial class SettingsHavenPage : UserControl, IDisposable
         if (_extensionManager is null || Selected(_extensionSources, _route.ExtensionSourceSelect.SelectedIndex) is not { } source) return;
         await _extensionManager.RemoveSourceAsync(source.Id, _lifetime.Token);
         _availableExtensions = _availableExtensions.Where(package => package.SourceId != source.Id).ToArray();
-        _route.SetAvailableExtensions(_availableExtensions.Select(package => package.Manifest.DisplayName).ToArray(), 0);
+        RenderExtensionsForScope(0, Math.Max(0, _route.InstalledExtensionSelect.SelectedIndex));
         await RefreshExtensionsAsync();
     }
 
     private void ShowSelectedAvailableExtension()
     {
-        var package = Selected(_availableExtensions, _route.AvailableExtensionSelect.SelectedIndex);
+        var package = Selected(_visibleAvailableExtensions, _route.AvailableExtensionSelect.SelectedIndex);
         if (package is null)
         {
             _route.AvailableExtensionDetails.Content = "Refresh a source to discover validated packages.";
@@ -536,7 +567,7 @@ public sealed partial class SettingsHavenPage : UserControl, IDisposable
 
     private async Task InstallSelectedExtensionAsync()
     {
-        if (_extensionManager is null || Selected(_availableExtensions, _route.AvailableExtensionSelect.SelectedIndex) is not { } package) return;
+        if (_extensionManager is null || Selected(_visibleAvailableExtensions, _route.AvailableExtensionSelect.SelectedIndex) is not { } package) return;
         if (_permissionReviewPackageId != package.Manifest.PackageId)
         {
             _permissionReviewPackageId = package.Manifest.PackageId;
@@ -558,7 +589,7 @@ public sealed partial class SettingsHavenPage : UserControl, IDisposable
 
     private void ShowSelectedInstalledExtension()
     {
-        var package = Selected(_installedExtensions, _route.InstalledExtensionSelect.SelectedIndex);
+        var package = Selected(_visibleInstalledExtensions, _route.InstalledExtensionSelect.SelectedIndex);
         if (package is null)
         {
             _route.InstalledExtensionDetails.Content = "No installed packages.";
@@ -571,14 +602,14 @@ public sealed partial class SettingsHavenPage : UserControl, IDisposable
 
     private async Task ToggleSelectedExtensionAsync()
     {
-        if (_extensionManager is null || Selected(_installedExtensions, _route.InstalledExtensionSelect.SelectedIndex) is not { } package) return;
+        if (_extensionManager is null || Selected(_visibleInstalledExtensions, _route.InstalledExtensionSelect.SelectedIndex) is not { } package) return;
         await _extensionManager.SetEnabledAsync(package.Id, !package.IsEnabled, _lifetime.Token);
         await RefreshExtensionsAsync();
     }
 
     private async Task UninstallSelectedExtensionAsync()
     {
-        if (_extensionManager is null || Selected(_installedExtensions, _route.InstalledExtensionSelect.SelectedIndex) is not { } package) return;
+        if (_extensionManager is null || Selected(_visibleInstalledExtensions, _route.InstalledExtensionSelect.SelectedIndex) is not { } package) return;
         if (_uninstallConfirmationId != package.Id)
         {
             _uninstallConfirmationId = package.Id;

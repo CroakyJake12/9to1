@@ -256,9 +256,11 @@ internal sealed class HomeExploreDestinationPage : UserControl, ICuiActionDispat
                 .Where(group => group.Count() != 1).Select(group => group.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
             _catalogue = HomeAppHubCatalogue.Catalogue(modes.Where(HomeAppHubCatalogue.IsAppRecord).Select(mode =>
             {
-                var available = mode.IsEnabled && !duplicateKeys.Contains(mode.Key) && _available(mode);
+                var nativeAvailable = !duplicateKeys.Contains(mode.Key) && _available(mode);
+                var available = mode.IsEnabled && nativeAvailable;
                 return new HomeAppItem(mode.Key, mode.Name, mode.Description, mode.IconKey,
                     CanonicalId: mode.Id, Source: mode.Source, IsAvailable: available,
+                    IsInstalled: nativeAvailable,
                     AvailabilityNote: !mode.IsEnabled ? "Disabled in this profile." : !available ? "This app has no available native workspace." : string.Empty,
                     InstallState: mode.InstallState,
                     UnavailableReason: !mode.IsEnabled ? HomeAppUnavailableReason.DisabledInProfile :

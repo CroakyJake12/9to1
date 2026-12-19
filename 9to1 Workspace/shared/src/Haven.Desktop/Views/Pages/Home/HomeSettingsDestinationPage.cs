@@ -294,7 +294,8 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         if (_legacyFactory is not null && LegacySection(_category) is { } section)
         {
             _legacy ??= _legacyFactory();
-            _legacy.ShowAtlasSection(section);
+            var extensionScope = _category switch { "ai-plugins" => "actions", "ai-skills" => "skills", _ => null };
+            _legacy.ShowAtlasSection(section, extensionScope);
             _legacyHost.Child = _legacy;
         }
     }

@@ -191,6 +191,11 @@ internal sealed partial class SettingsHavenScene : IDisposable
     public HavenButton ExtensionToggleButton { get; private set; } = null!;
     public HavenButton ExtensionUninstallButton { get; private set; } = null!;
     public HavenText ExtensionStatusText { get; private set; } = null!;
+    private HavenText _extensionSourcesHeading = null!;
+    private HavenText _extensionSourcesDescription = null!;
+    private HavenText _availableExtensionsHeading = null!;
+    private HavenText _installedExtensionsHeading = null!;
+    private string _extensionScope = "all";
 
     public Toggle LocalOnlyToggle { get; private set; } = null!;
     public Toggle BackgroundLearningToggle { get; private set; } = null!;
@@ -648,8 +653,10 @@ internal sealed partial class SettingsHavenScene : IDisposable
     {
         var section = Section("Settings.Extensions");
         var source = Card("Settings.Extensions.Sources");
-        source.Add(Heading("Settings.Extensions.Sources.Heading", "Sources / Repositories", 18));
-        source.Add(Muted("Settings.Extensions.Sources.Description", "A GitHub repository may publish multiple Actions & Connectors (MIP), multiple Skills, or combined bundles. Private sources use an existing connected-account reference; 9to1 never requests a GitHub password."));
+        _extensionSourcesHeading = Heading("Settings.Extensions.Sources.Heading", "Sources / Repositories", 18);
+        _extensionSourcesDescription = Muted("Settings.Extensions.Sources.Description", "A GitHub repository may publish multiple Actions & Connectors (MIP), multiple Skills, or combined bundles. Private sources use an existing connected-account reference; 9to1 never requests a GitHub password.");
+        source.Add(_extensionSourcesHeading);
+        source.Add(_extensionSourcesDescription);
         ExtensionSourceNameInput = new Input { Name = "Settings.Extensions.SourceName", Placeholder = "Source name" };
         ExtensionSourceUriInput = new Input { Name = "Settings.Extensions.SourceUri", Placeholder = "https://github.com/owner/repository" };
         ExtensionPrivateToggle = new Toggle { Name = "Settings.Extensions.Private" };
@@ -671,7 +678,8 @@ internal sealed partial class SettingsHavenScene : IDisposable
         section.Add(source);
 
         var available = Card("Settings.Extensions.Available");
-        available.Add(Heading("Settings.Extensions.Available.Heading", "Available Actions & Skills", 18));
+        _availableExtensionsHeading = Heading("Settings.Extensions.Available.Heading", "Available Actions & Skills", 18);
+        available.Add(_availableExtensionsHeading);
         AvailableExtensionSelect = NewSelect("Settings.Extensions.AvailableSelect", []);
         AvailableExtensionDetails = Muted("Settings.Extensions.AvailableDetails", "Refresh a source to discover validated packages.");
         ExtensionInstallButton = new HavenButton { Name = "Settings.Extensions.Install", Content = "Review permissions", Variant = ButtonVariant.Primary };
@@ -681,7 +689,8 @@ internal sealed partial class SettingsHavenScene : IDisposable
         section.Add(available);
 
         var installed = Card("Settings.Extensions.Installed");
-        installed.Add(Heading("Settings.Extensions.Installed.Heading", "Installed Actions & Skills", 18));
+        _installedExtensionsHeading = Heading("Settings.Extensions.Installed.Heading", "Installed Actions & Skills", 18);
+        installed.Add(_installedExtensionsHeading);
         InstalledExtensionSelect = NewSelect("Settings.Extensions.InstalledSelect", []);
         InstalledExtensionDetails = Muted("Settings.Extensions.InstalledDetails", "No installed packages loaded.");
         ExtensionToggleButton = new HavenButton { Name = "Settings.Extensions.Toggle", Content = "Enable / disable", Variant = ButtonVariant.Secondary };
@@ -711,6 +720,24 @@ internal sealed partial class SettingsHavenScene : IDisposable
     {
         InstalledExtensionSelect.Items = values;
         InstalledExtensionSelect.SelectedIndex = values.Count == 0 ? -1 : Math.Clamp(selectedIndex, 0, values.Count - 1);
+    }
+
+    public void SetExtensionScope(string? scope)
+    {
+        _extensionScope = scope is "actions" or "skills" ? scope : "all";
+        var actions = _extensionScope == "actions";
+        var skills = _extensionScope == "skills";
+        _extensionSourcesHeading.Content = actions ? "Sources for Actions & Connectors"
+            : skills ? "Sources for Skills" : "Sources / Repositories";
+        _extensionSourcesDescription.Content = actions
+            ? "Repositories that publish Actions & Connectors (MIP). One repository may publish several actions or combined bundles. Private sources use an existing connected-account reference; 9to1 never requests a GitHub password."
+            : skills
+                ? "Repositories that publish reusable Skills. One repository may publish several skills or combined bundles. Private sources use an existing connected-account reference; 9to1 never requests a GitHub password."
+                : "A GitHub repository may publish multiple Actions & Connectors (MIP), multiple Skills, or combined bundles. Private sources use an existing connected-account reference; 9to1 never requests a GitHub password.";
+        _availableExtensionsHeading.Content = actions ? "Available Actions & Connectors (MIP)"
+            : skills ? "Available Skills" : "Available Actions & Skills";
+        _installedExtensionsHeading.Content = actions ? "Installed Actions & Connectors (MIP)"
+            : skills ? "Installed Skills" : "Installed Actions & Skills";
     }
 
     private Container BuildVoice()

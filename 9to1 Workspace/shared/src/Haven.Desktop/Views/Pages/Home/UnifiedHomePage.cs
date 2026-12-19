@@ -445,6 +445,7 @@ internal sealed partial class UnifiedHomePage : UserControl, ICuiActionDispatche
                     return new HomeAppItem(mode.Key, mode.Name, mode.Description, mode.IconKey,
                         CanonicalId: mode.Id, Source: mode.Source,
                         IsAvailable: mode.IsEnabled && nativeAvailable,
+                        IsInstalled: nativeAvailable,
                         AvailabilityNote: !mode.IsEnabled ? "Disabled in this profile." :
                             !nativeAvailable ? "This app has no available native workspace." : string.Empty,
                         InstallState: mode.InstallState,
