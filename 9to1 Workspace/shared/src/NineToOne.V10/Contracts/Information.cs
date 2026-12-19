@@ -208,6 +208,65 @@ public interface IExportService
     Task<ExportDownload> DownloadAsync(string outputId, RequestContext ctx, CancellationToken ct = default);
 }
 
+/// <summary>Editable draft over an owning resource. Saving first updates a recoverable draft
+/// and then commits through the owning resource registry; a local save never claims a remote upload.</summary>
+public sealed record EditResourceDraftRequest(
+    ResourceRef Resource,
+    string Content,
+    string? BaseRevision = null,
+    string? Title = null);
+
+public sealed record ResourceDraft(
+    string DraftId,
+    string PrincipalId,
+    ResourceRef Resource,
+    string? BaseRevision,
+    string Content,
+    string? Title,
+    string State,
+    string SaveState,
+    string SyncState,
+    string? CommittedRevision,
+    string? LastError,
+    DateTimeOffset UpdatedAt);
+
+public sealed record DraftConflict(
+    string? BaseRevision,
+    string LocalContent,
+    string? IncomingRevision,
+    string? IncomingContent);
+
+public sealed record DraftSaveOffer(string Kind, string Action, string Description, string? DestinationOwner = null);
+
+public sealed record DraftSaveResult(
+    string Outcome,
+    ResourceDraft Draft,
+    string SaveState,
+    string SyncState,
+    DraftConflict? Conflict = null,
+    bool RetryAvailable = false,
+    bool DraftRetained = true,
+    IReadOnlyList<DraftSaveOffer>? Offers = null,
+    string? Message = null,
+    ResourceRecord? Committed = null);
+
+public sealed record ResourceDraftOpen(
+    ResourceDraft? Draft,
+    bool RecoverableWork,
+    string? CurrentRevision,
+    string? DraftBaseRevision,
+    bool RequiresReconciliation,
+    bool OverwroteNewerCommittedVersion);
+
+public interface IDraftSaveService
+{
+    Task<ResourceDraft> EditAsync(EditResourceDraftRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<ResourceDraftOpen> ReopenAsync(ResourceRef resource, RequestContext ctx, CancellationToken ct = default);
+    Task<DraftSaveResult> SaveAsync(string draftId, RequestContext ctx, CancellationToken ct = default);
+    Task<DraftSaveResult> SaveCopyAsync(string draftId, string destinationOwner, string? title, RequestContext ctx, CancellationToken ct = default);
+    Task<ResourceDraft> DiscardAsync(string draftId, RequestContext ctx, CancellationToken ct = default);
+}
+
 public sealed record SearchFilter(string? Type = null, string? Owner = null, DateTimeOffset? ModifiedSince = null);
 
 public sealed record SearchQuery(

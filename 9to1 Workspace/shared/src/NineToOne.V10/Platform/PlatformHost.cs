@@ -63,6 +63,13 @@ public sealed class PlatformHost : IPlatformHost
             state => state.Apps.TryGetValue(appId, out var registration) ? registration : null, ct).ConfigureAwait(false);
     }
 
+    public async Task<IReadOnlyList<ApplicationRegistration>> ListApplicationsAsync(RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        return await _state.ReadAsync(
+            state => state.Apps.Values.OrderBy(app => app.AppId, StringComparer.Ordinal).ToArray(), ct).ConfigureAwait(false);
+    }
+
     public async Task<RuntimeInstance> ActivateAsync(string appId, string entryPoint, RequestContext ctx, CancellationToken ct = default)
     {
         V10Guard.EnsureContext(ctx, ct);

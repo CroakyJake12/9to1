@@ -70,6 +70,7 @@ public sealed class V10Runtime
         PlatformHost = new PlatformHost(dataDirectory, Permissions, Audit);
         Open = new ResourceOpenService(Resources, References, Files, PlatformHost, Permissions, Audit);
         Exports = new ExportContractService(dataDirectory, Resources, Audit);
+        Drafts = new DraftSaveService(dataDirectory, Resources, Provenance, PlatformHost, Permissions, Audit);
         Leases = new ResourceLeaseService(dataDirectory, Audit);
         Jobs = new DurableJobService(dataDirectory, Audit, Operations);
         Devices = new DeviceRegistry(dataDirectory, Permissions, Audit);
@@ -130,6 +131,7 @@ public sealed class V10Runtime
     public FileService Files { get; }
     public IResourceOpenService Open { get; }
     public IExportService Exports { get; }
+    public IDraftSaveService Drafts { get; }
     public ITransactionCoordinator Transactions { get; }
     public IUndoService Undo { get; }
     public ITransferService Transfers { get; }

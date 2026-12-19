@@ -40,6 +40,7 @@ public sealed class VerificationRunner
         await Add(checks, "info.resources-files-conflict-retention", ResourcesAndFilesAsync).ConfigureAwait(false);
         await Add(checks, "info.resource-open-contract", ResourceOpenContractAsync).ConfigureAwait(false);
         await Add(checks, "info.export-contract", ExportContractAsync).ConfigureAwait(false);
+        await Add(checks, "info.draft-save-contract", DraftSaveContractAsync).ConfigureAwait(false);
         await Add(checks, "info.search-filtering-and-anchors", SearchAsync).ConfigureAwait(false);
         await Add(checks, "info.transactions-sync-undo-transfer", TransactionsSyncUndoTransferAsync).ConfigureAwait(false);
         await Add(checks, "info.transfer-payload-copy-move-cancel", TransferPayloadAsync).ConfigureAwait(false);
@@ -552,6 +553,117 @@ public sealed class VerificationRunner
         Expect(!deniedDownload.Available && deniedDownload.Path is null, "denied export output became downloadable");
 
         return "export plan identifies source revisions, format, range, options and destination; output has its own saved state and exists only when written; failed export retains source intent/options; retry without refresh refuses changed source and explicit refresh exports the current revision; download only for existing output; denied failure stays neutral";
+    }
+
+    private async Task<string> DraftSaveContractAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.Owner.PrincipalId;
+        const string alternateOwner = "app.alternate";
+        await rt.PlatformHost.RegisterApplicationAsync(
+            new ApplicationRegistration(alternateOwner, "Alternate Documents", "1.0.0", ["main"], ["resource.read", "resource.create", "resource.write"], ["document"], ["linux-x64", "windows-x64"]),
+            rt.OwnerContext).ConfigureAwait(false);
+        await rt.Resources.RegisterTypeAsync(
+            new ResourceTypeDescriptor("document", "1.0.0", "document", alternateOwner, ["title"], ["resource.read", "resource.write", "resource.create"]),
+            rt.OwnerContext).ConfigureAwait(false);
+        var docRef = new ResourceRef("verify-draft-doc", owner, "document");
+        await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(docRef, "Base draft document", "document", "1.0.0", "document", Classification.Private, "base content", null, null),
+            rt.OwnerContext).ConfigureAwait(false);
+
+        var edited = await rt.Drafts.EditAsync(new EditResourceDraftRequest(docRef, "local edit 1"), rt.OwnerContext).ConfigureAwait(false);
+        Expect(edited.State == "recoverable" && edited.SaveState == "pending_changes" && edited.SyncState == "not_applicable" &&
+               edited.BaseRevision == "1" && edited.Content == "local edit 1" && edited.CommittedRevision is null,
+            "editing did not first create a recoverable pending draft");
+        var unchanged = await rt.Resources.ResolveAsync(docRef, rt.OwnerContext).ConfigureAwait(false);
+        Expect(unchanged.Resource?.Content == "base content" && unchanged.Resource?.Ref.Revision == "1", "editing a draft modified the canonical resource before save");
+        var editedAgain = await rt.Drafts.EditAsync(new EditResourceDraftRequest(docRef, "local edit 2"), rt.OwnerContext).ConfigureAwait(false);
+        Expect(editedAgain.DraftId == edited.DraftId && editedAgain.BaseRevision == "1" && editedAgain.Content == "local edit 2" &&
+               editedAgain.SaveState == "pending_changes" && editedAgain.State == "recoverable",
+            "re-editing did not update the same recoverable draft or preserved its base revision");
+        var reopenedBeforeSave = await rt.Drafts.ReopenAsync(docRef, rt.OwnerContext).ConfigureAwait(false);
+        Expect(reopenedBeforeSave.Draft is not null && reopenedBeforeSave.RecoverableWork &&
+               reopenedBeforeSave.Draft.Content == "local edit 2" && reopenedBeforeSave.CurrentRevision == "1" &&
+               reopenedBeforeSave.DraftBaseRevision == "1" && !reopenedBeforeSave.RequiresReconciliation &&
+               !reopenedBeforeSave.OverwroteNewerCommittedVersion,
+            "reopening did not surface the recoverable draft without overwriting the committed version");
+
+        var saved = await rt.Drafts.SaveAsync(editedAgain.DraftId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(saved.Outcome == "saved_local" && saved.SaveState == "saved_local" && saved.SyncState == "sync_pending" &&
+               saved.Draft.State == "committed" && saved.Draft.CommittedRevision == "2" && saved.Committed?.Content == "local edit 2" &&
+               saved.Committed?.Ref.Revision == "2" && saved.Conflict is null && !saved.RetryAvailable && saved.DraftRetained,
+            "owner save did not commit revision 2 as saved locally with separate sync-pending state");
+        Expect(saved.SyncState != "synced", "a local save claimed a remote upload");
+        var committedNow = await rt.Resources.ResolveAsync(docRef, rt.OwnerContext).ConfigureAwait(false);
+        Expect(committedNow.Resource?.Ref.Revision == "2" && committedNow.Resource?.Content == "local edit 2", "saved draft content was not committed to the canonical resource");
+        var reopenedAfterSave = await rt.Drafts.ReopenAsync(docRef, rt.OwnerContext).ConfigureAwait(false);
+        Expect(!reopenedAfterSave.RecoverableWork && reopenedAfterSave.Draft?.SaveState == "saved_local" &&
+               reopenedAfterSave.CurrentRevision == "2" && !reopenedAfterSave.OverwroteNewerCommittedVersion,
+            "reopening a saved draft still reported recoverable work or overwrote a newer revision");
+
+        var conflictDraft = await rt.Drafts.EditAsync(new EditResourceDraftRequest(docRef, "local conflicting edit"), rt.OwnerContext).ConfigureAwait(false);
+        Expect(conflictDraft.DraftId != edited.DraftId && conflictDraft.BaseRevision == "2" && conflictDraft.SaveState == "pending_changes",
+            "new edit after save did not start from the committed revision 2");
+        await rt.Resources.CommitAsync(docRef, "2", new ChangeSet("Remote view commit", "remote revision three"), rt.OwnerContext).ConfigureAwait(false);
+        var conflicted = await rt.Drafts.SaveAsync(conflictDraft.DraftId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(conflicted.Outcome == "conflict" && conflicted.SaveState == "conflict" && conflicted.DraftRetained &&
+               conflicted.Draft.State == "recoverable" && conflicted.Draft.SaveState == "conflict" &&
+               conflicted.Draft.Content == "local conflicting edit" && !conflicted.RetryAvailable &&
+               conflicted.Conflict?.BaseRevision == "2" && conflicted.Conflict?.LocalContent == "local conflicting edit" &&
+               conflicted.Conflict?.IncomingRevision == "3" && conflicted.Conflict?.IncomingContent == "remote revision three" &&
+               conflicted.Offers is { Count: >= 1 } && conflicted.Offers.Any(offer => offer.Action == "rebase-draft"),
+            "stale save did not report base/local/incoming conflict while retaining the editable draft");
+        var afterConflict = await rt.Resources.ResolveAsync(docRef, rt.OwnerContext).ConfigureAwait(false);
+        Expect(afterConflict.Resource?.Ref.Revision == "3" && afterConflict.Resource?.Content == "remote revision three",
+            "conflicting local draft overwrote the newer committed revision");
+        var reopenedConflict = await rt.Drafts.ReopenAsync(docRef, rt.OwnerContext).ConfigureAwait(false);
+        Expect(reopenedConflict.RecoverableWork && reopenedConflict.CurrentRevision == "3" &&
+               reopenedConflict.DraftBaseRevision == "2" && reopenedConflict.RequiresReconciliation &&
+               !reopenedConflict.OverwroteNewerCommittedVersion && reopenedConflict.Draft?.Content == "local conflicting edit",
+            "reopening the conflicting draft did not surface recoverable work without overwriting revision 3");
+
+        var reader = await rt.RegisterAndAuthenticateAsync("user:verify-draft-reader", PrincipalKind.User, "Draft Reader", "draft-reader-pass").ConfigureAwait(false);
+        var readerGrant = await rt.Permissions.IssueGrantAsync(
+            new GrantInput(reader.Principal.PrincipalId, "resource.*", $"{owner}/document/{docRef.ResourceId}", ["read", "write"]),
+            rt.OwnerContext).ConfigureAwait(false);
+        await rt.Permissions.IssueGrantAsync(
+            new GrantInput(reader.Principal.PrincipalId, "resource.*", $"{alternateOwner}/document/*", ["create", "write", "read"]),
+            rt.OwnerContext).ConfigureAwait(false);
+        var readerDraft = await rt.Drafts.EditAsync(new EditResourceDraftRequest(docRef, "reader local edit"), reader).ConfigureAwait(false);
+        Expect(readerDraft.State == "recoverable" && readerDraft.SaveState == "pending_changes" && readerDraft.BaseRevision == "3" &&
+               readerDraft.PrincipalId == reader.Principal.PrincipalId,
+            "permitted reader did not get a recoverable draft based on revision 3");
+        await rt.Permissions.RevokeGrantAsync(readerGrant.GrantId, "revoked before draft save", rt.OwnerContext).ConfigureAwait(false);
+        var readOnly = await rt.Drafts.SaveAsync(readerDraft.DraftId, reader).ConfigureAwait(false);
+        Expect(readOnly.Outcome == "read_only" && readOnly.SaveState == "read_only" && readOnly.Draft.State == "recoverable" &&
+               readOnly.Draft.Content == "reader local edit" && readOnly.DraftRetained && !readOnly.RetryAvailable &&
+               readOnly.Offers is { Count: >= 1 } &&
+               readOnly.Offers.Any(offer => offer.Kind == "save-copy" && offer.DestinationOwner == alternateOwner),
+            "permission-denied save did not retain the editable draft, read-only status and permitted save-copy offer");
+        var stillNotSaved = await rt.Resources.ResolveAsync(docRef, rt.OwnerContext).ConfigureAwait(false);
+        Expect(stillNotSaved.Resource?.Ref.Revision == "3" && stillNotSaved.Resource?.Content == "remote revision three",
+            "read-only failed save changed the canonical resource");
+
+        var copied = await rt.Drafts.SaveCopyAsync(readerDraft.DraftId, alternateOwner, "Reader draft copy", reader).ConfigureAwait(false);
+        Expect(copied.Outcome == "saved_copy" && copied.Committed is not null && copied.Committed.Ref.Owner == alternateOwner &&
+               copied.Committed.Ref.IdentityKey != docRef.IdentityKey && copied.Committed.Content == "reader local edit" &&
+               copied.Committed.Metadata?["copiedFrom"] == docRef.IdentityKey && copied.Committed.Metadata?["draftId"] == readerDraft.DraftId &&
+               copied.Draft.State == "recoverable" && copied.DraftRetained,
+            "save-copy did not create an independent destination resource with provenance and draft identity");
+        var copiedResolved = await rt.Resources.ResolveAsync(copied.Committed!.Ref, reader).ConfigureAwait(false);
+        Expect(copiedResolved.Availability == ResourceAvailability.Available && copiedResolved.Resource?.Content == "reader local edit",
+            "permitted reader could not resolve the saved copy or content was lost");
+        var sourceAfterCopy = await rt.Resources.ResolveAsync(docRef, rt.OwnerContext).ConfigureAwait(false);
+        Expect(sourceAfterCopy.Resource?.Content == "remote revision three" && sourceAfterCopy.Resource?.Ref.Revision == "3",
+            "save-copy changed the original resource or committed reader draft");
+
+        var discarded = await rt.Drafts.DiscardAsync(readerDraft.DraftId, reader).ConfigureAwait(false);
+        Expect(discarded.State == "discarded", "discarding a draft did not mark it discarded");
+        var reopenedAfterDiscard = await rt.Drafts.ReopenAsync(docRef, reader).ConfigureAwait(false);
+        Expect(reopenedAfterDiscard.Draft is null && !reopenedAfterDiscard.RecoverableWork,
+            "a discarded draft was surfaced as recoverable work");
+
+        return "edit creates recoverable pending draft before canonical change; owner save commits revision 2 as saved locally with separate sync pending; reopen surfaces recoverable draft without overwrite; stale save reports base/local/incoming conflict and never overwrites newer revision; denied save is read-only retaining draft and offering a permitted save-copy destination; save copy creates independent resource with provenance; discarded draft is not recoverable";
     }
 
     private async Task<string> SearchAsync()

@@ -1,161 +1,167 @@
 {
   "runtimeVersion": "10.1.0",
-  "startedAt": "2026-12-19T10:23:43.3132569+00:00",
-  "finishedAt": "2026-12-19T10:23:44.6437468+00:00",
-  "dataDirectory": "/tmp/v10-verify-bef57c8d017047fd841294e825d79886",
+  "startedAt": "2026-12-19T10:43:02.3673668+00:00",
+  "finishedAt": "2026-12-19T10:43:03.8356116+00:00",
+  "dataDirectory": "/tmp/v10-verify-66e6404412e046379435970b18db5771",
   "checks": [
     {
       "name": "governance.ownership-catalogue-and-aliases",
       "passed": true,
       "detail": "0 ownership issues; 10 legacy aliases; duplicate-owner refused",
-      "elapsedMs": 9.9997
+      "elapsedMs": 10.0662
     },
     {
       "name": "trust.deny-by-default",
       "passed": true,
       "detail": "unpermitted principal denied (no grant), unregistered capability denied, revoked session invalid",
-      "elapsedMs": 32.7283
+      "elapsedMs": 33.7074
     },
     {
       "name": "trust.exact-approval-and-idempotency",
       "passed": true,
       "detail": "self-approval denied; changed parameters/revision rejected; exact operation committed once; idempotent replay held; approval single-use; missing approval denied",
-      "elapsedMs": 54.2871
+      "elapsedMs": 54.9914
     },
     {
       "name": "trust.revocation-secrets-sandbox",
       "passed": true,
       "detail": "grant revocation fenced; secret brokered without value leakage; deletion limitations disclosed; sandbox violation terminated; widening required a new Guardian decision",
-      "elapsedMs": 82.1627
+      "elapsedMs": 79.0617
     },
     {
       "name": "trust.account-recovery",
       "passed": true,
       "detail": "real recovery-contact challenge; wrong contact/code refused; old sessions revoked; old password refused; new password accepted",
-      "elapsedMs": 82.4337
+      "elapsedMs": 87.9842
     },
     {
       "name": "info.resources-files-conflict-retention",
       "passed": true,
       "detail": "identity retained across move; stale commit conflicted; restore created a new revision; denied resolve leaked nothing; file move/copy/trash/restore/delete; legal hold blocked then released",
-      "elapsedMs": 86.6909
+      "elapsedMs": 112.6326
     },
     {
       "name": "info.resource-open-contract",
       "passed": true,
       "detail": "open request identifies resource/provider reference, owner, revision policy and view/edit mode; original, follow-reference and independent copy are distinct; stale pinned open reports current revision and preserves source; missing owner preserves target with install/connect/repair offers; denied open is neutral with no title leak",
-      "elapsedMs": 65.2856
+      "elapsedMs": 74.0808
     },
     {
       "name": "info.export-contract",
       "passed": true,
       "detail": "export plan identifies source revisions, format, range, options and destination; output has its own saved state and exists only when written; failed export retains source intent/options; retry without refresh refuses changed source and explicit refresh exports the current revision; download only for existing output; denied failure stays neutral",
-      "elapsedMs": 49.721
+      "elapsedMs": 66.74
+    },
+    {
+      "name": "info.draft-save-contract",
+      "passed": true,
+      "detail": "edit creates recoverable pending draft before canonical change; owner save commits revision 2 as saved locally with separate sync pending; reopen surfaces recoverable draft without overwrite; stale save reports base/local/incoming conflict and never overwrites newer revision; denied save is read-only retaining draft and offering a permitted save-copy destination; save copy creates independent resource with provenance; discarded draft is not recoverable",
+      "elapsedMs": 58.8488
     },
     {
       "name": "info.search-filtering-and-anchors",
       "passed": true,
       "detail": "search filtered before names/counts/snippets; exact anchor resolved; denied anchor neutral; reindex read-only",
-      "elapsedMs": 40.1908
+      "elapsedMs": 54.707
     },
     {
       "name": "info.transactions-sync-undo-transfer",
       "passed": true,
       "detail": "partial transaction preserved confirmed participant; sync conflict and remote reconciliation; undo/redo preserved external effects with stale conflict; import created resource; export wrote bundle without mutating source",
-      "elapsedMs": 36.7881
+      "elapsedMs": 41.5275
     },
     {
       "name": "info.transfer-payload-copy-move-cancel",
       "passed": true,
       "detail": "typed payload hashed; permission-checked copy committed with provenance and unchanged source; move removed source only after target acceptance; unknown format preserved as unsupported; cancel changed nothing; unpermitted principal denied",
-      "elapsedMs": 47.4326
+      "elapsedMs": 49.6705
     },
     {
       "name": "info.offline-partial-failure",
       "passed": true,
       "detail": "offline draft preserved without claiming remote success; reconnect surfaced conflict before push; clean reconnect reconciled to revision 2; offline revocation closed cached access; partial per-owner outcomes and recovery options; confirmed effects not repeated; unpermitted draft denied",
-      "elapsedMs": 48.0857
+      "elapsedMs": 46.2129
     },
     {
       "name": "info.references-backlinks-replay",
       "passed": true,
       "detail": "one source-of-truth owner per type; stable identity across rename/move; stale pinned revision surfaced; backlink count/filter permission-first; placement removal preserved original; missing target explicit and recoverable; capture preview exact sources/media; opt-in media; automatic commit/restore capture; pause stopped subscriptions; source attach/detach boundaries; external effect recorded not repeated; secret redaction; read-only checkpoint reconstruction; interrupted incomplete gap; permission-change capture limit; replay deletion preserved source artifacts",
-      "elapsedMs": 137.8158
+      "elapsedMs": 137.0187
     },
     {
       "name": "info.replay-review-agent-continuation",
       "passed": true,
       "detail": "included-material review lists events/media/checkpoints; exclusion changes shared scope only; snapshot/live-reference share states permissions and redaction; contextual Agent uses captured revision and cites included events without current-source substitution; continuation previews dependencies then creates an independent copy without overwriting original; capture Error state retains events",
-      "elapsedMs": 28.3534
+      "elapsedMs": 25.9845
     },
     {
       "name": "info.ai-search-evidence",
       "passed": true,
       "detail": "search scope and mode; read-only direct results; source-backed Ask citations; denied title/snippet filtering; mode switch preserved without submit; running/cancel preserved results; no-source answer valid; Updated since search and opening current revision; revoked source excluded and marked denied",
-      "elapsedMs": 96.412
+      "elapsedMs": 94.2853
     },
     {
       "name": "platform.windows-workspaces-jobs",
       "passed": true,
       "detail": "workspace save/restore and stale conflict; window close did not disturb durable job/checkpoint; cancel/stop/delete states distinct",
-      "elapsedMs": 29.3516
+      "elapsedMs": 30.8103
     },
     {
       "name": "platform.leases-updates-devices-distributed",
       "passed": true,
       "detail": "leases bounded with owner accounting; update staged/applied/rolled back with signature gate; discovery did not bind; revoked device refused; unknown distributed outcome reconciled once",
-      "elapsedMs": 27.4374
+      "elapsedMs": 28.4069
     },
     {
       "name": "platform.subcomputer-admission-suspend-recovery",
       "passed": true,
       "detail": "Sub-Computer admitted through shared Compute with idempotent request; foreground fence held; suspend released capacity and preserved effects; resume re-admitted without replay; heartbeat capped; disable suspended, revoke released, recovery preserved inspectable records",
-      "elapsedMs": 24.0236
+      "elapsedMs": 28.1104
     },
     {
       "name": "interface.themes-and-commands",
       "passed": true,
       "detail": "theme propagation/window override/inherited reset; one command handler; permission-aware availability; unpermitted invocation refused; shortcut conflicts visible and rebind persisted",
-      "elapsedMs": 39.3806
+      "elapsedMs": 40.2153
     },
     {
       "name": "interface.notifications-a11y-editor-ui",
       "passed": true,
       "detail": "notification dedupe/stale/review/redaction; accessibility tree/focus/announcement/reduced motion; one editor draft with shared undo/redo and unsupported-source preservation; 9UI mount/unmount semantics",
-      "elapsedMs": 22.5678
+      "elapsedMs": 22.069
     },
     {
       "name": "intel.thread-goal-checkpoint",
       "passed": true,
       "detail": "ThreadID stable across reopen/mode/model changes; delegated child scoped; goals require evidence; failed compression retained prior snapshot; checkpoint invalidated stale approval and reconciled confirmed effect without replaying it",
-      "elapsedMs": 60.3751
+      "elapsedMs": 56.3574
     },
     {
       "name": "intel.memory-tools-compute-routing-residency",
       "passed": true,
       "detail": "GMP compartments/classification inheritance/permission-first search; MIP tool discovery/invoke/idempotency; compute fencing/bounds; Fluid identity invalidation; deterministic specialist/fallback/dense/no-fallback routing; residency separate from availability; provider privacy eligibility",
-      "elapsedMs": 104.0698
+      "elapsedMs": 104.2732
     },
     {
       "name": "intel.blitz-and-training",
       "passed": true,
       "detail": "Blitz fallback disclosed; monotonic observations; stale target/review gates; approved action ack; interrupt/takeover/recording/close; ALORA only selected experts train; checkpoints; held-out evaluation; serving qualification before promotion",
-      "elapsedMs": 53.5988
+      "elapsedMs": 53.2817
     },
     {
       "name": "dev.extensions-projects-sources",
       "passed": true,
       "detail": "signed extension install/enable/capabilities/uninstall with tampered refusal; project setup draft vs created source; one source identity across two views; optimistic save and conflict; versioned diagnostic range",
-      "elapsedMs": 18.5527
+      "elapsedMs": 25.408
     },
     {
       "name": "dev.build-deploy-redaction-diagnostics",
       "passed": true,
       "detail": "build progress/cancellation/failure retains last valid artifact; fixture tests labelled; deployment hash/approval/target receipt/rollback; secret redaction absent from logs/audit; deterministic vs heuristic diagnostics",
-      "elapsedMs": 52.2858
+      "elapsedMs": 51.1503
     }
   ],
   "allPassed": true,
-  "passedCount": 25,
+  "passedCount": 26,
   "failedCount": 0
 }
