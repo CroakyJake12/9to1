@@ -1537,3 +1537,80 @@ public interface IReplayResourceObserver
     Task ObserveCommitAsync(ResourceCommitObservation observation, RequestContext ctx, CancellationToken ct = default);
     Task ObserveLifecycleAsync(ResourceLifecycleObservation observation, RequestContext ctx, CancellationToken ct = default);
 }
+
+/// <summary>Reference placements and their failure/access states. Missing source,
+/// deleted section, denied access, offline cached content and failed refresh stay
+/// distinctly labelled. Cached content shows its revision and last successful
+/// update and appears only while retention and access permit it. Revoking access
+/// removes unauthorised content from search, agent context and rendered
+/// references while the placement retains permitted metadata explaining why it
+/// is unavailable.</summary>
+public sealed record ReferencePlacementRequest(
+    string PlacementId,
+    ResourceRef Host,
+    string HostObject,
+    ResourceRef Source,
+    string Section,
+    string UpdatePolicy,
+    string? PinnedRevision = null,
+    int Width = 400,
+    int Margin = 0,
+    string? CachedContent = null,
+    string? CachedRevision = null,
+    DateTimeOffset? LastSuccessfulUpdate = null,
+    bool RetainCache = true);
+
+public sealed record ReferencePlacement(
+    string PlacementId,
+    string PrincipalId,
+    ResourceRef Host,
+    string HostObject,
+    ResourceRef Source,
+    string Section,
+    string UpdatePolicy,
+    string? PinnedRevision,
+    int Width,
+    int Margin,
+    string State,
+    string? CachedContent,
+    string? CachedRevision,
+    DateTimeOffset? LastSuccessfulUpdate,
+    bool RetainCache,
+    bool Offline,
+    bool RefreshFailed,
+    string? RefreshFailureReason,
+    bool SectionDeleted,
+    DateTimeOffset At);
+
+public sealed record ReferencePlacementResolution(
+    string PlacementId,
+    string Label,
+    bool Available,
+    bool ContentVisible,
+    string? Revision,
+    string? Content,
+    DateTimeOffset? LastSuccessfulUpdate,
+    IReadOnlyList<string> PermittedMetadata,
+    string? Message,
+    bool SearchVisible,
+    bool AgentContextVisible,
+    DateTimeOffset At);
+
+public sealed record ReferenceLocateRequest(
+    ResourceRef NewSource,
+    string Section,
+    bool ExplicitChoice,
+    bool PreviewShown);
+
+public interface IReferencePlacementService
+{
+    Task<ReferencePlacement> CreateAsync(ReferencePlacementRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<ReferencePlacement> InspectAsync(string placementId, RequestContext ctx, CancellationToken ct = default);
+    Task<ReferencePlacementResolution> ResolveAsync(string placementId, RequestContext ctx, CancellationToken ct = default);
+    Task<ReferencePlacementResolution> RetryAsync(string placementId, RequestContext ctx, CancellationToken ct = default);
+    Task<ReferencePlacementResolution> LocateSourceAsync(string placementId, ReferenceLocateRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<ReferencePlacementResolution> SetOfflineAsync(string placementId, bool offline, RequestContext ctx, CancellationToken ct = default);
+    Task<ReferencePlacementResolution> ReportRefreshFailureAsync(string placementId, string reason, RequestContext ctx, CancellationToken ct = default);
+    Task<ReferencePlacement> MarkSectionDeletedAsync(string placementId, string section, RequestContext ctx, CancellationToken ct = default);
+    Task<ReferencePlacement> RemoveAppearanceAsync(string placementId, RequestContext ctx, CancellationToken ct = default);
+}

@@ -245,6 +245,9 @@
     ],
     "trust.failure-contract": [
       "V10-REQ-00265"
+    ],
+    "info.reference-placements": [
+      "V10-REQ-00409"
     ]
   },
   "product_checks": [

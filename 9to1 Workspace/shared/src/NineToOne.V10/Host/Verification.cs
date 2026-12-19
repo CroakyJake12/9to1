@@ -83,6 +83,7 @@ public sealed class VerificationRunner
         await Add(checks, "plat.service-health-telemetry", ServiceHealthTelemetryAsync).ConfigureAwait(false);
         await Add(checks, "intel.training-boundary", TrainingBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "trust.failure-contract", FailureContractAsync).ConfigureAwait(false);
+        await Add(checks, "info.reference-placements", ReferencePlacementsAsync).ConfigureAwait(false);
         await Add(checks, "trust.useful-without-ai", UsefulWithoutAiAsync).ConfigureAwait(false);
         await Add(checks, "intel.dulche-boundary", DulcheBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "intel.memory-tools-compute-routing-residency", MemoryToolsComputeRoutingAsync).ConfigureAwait(false);
@@ -4984,6 +4985,182 @@ public sealed class VerificationRunner
         Expect(strangerList.Count == 0, "foreign principal listed another principal's failure surfaces");
 
         return "invalid input, unsupported capability, missing dependency, required/denied permission, revision conflict, unavailable resource, quota, cancellation and unknown outcome are distinguishable with failed stage, retained work and next action; user-facing operation errors route through shared notification presentation; field validation and durable state stay at the affected resource without duplicate disruptive messages; expandable safe diagnostics exclude secrets and internal identifiers; surfaces are persisted and principal-isolated";
+    }
+
+    private async Task<string> ReferencePlacementsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var ownerId = rt.Owner.PrincipalId;
+        var source = new ResourceRef("verify-ref-source", ownerId, "document");
+        var host = new ResourceRef("verify-ref-host", ownerId, "document");
+        var source2 = new ResourceRef("verify-ref-source-2", ownerId, "document");
+        var source3 = new ResourceRef("verify-ref-source-3", ownerId, "document");
+        var sourceRecord = await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(source, "Source Doc", "document", "1.0.0", "document", Classification.Private,
+                "original-v1 content", null, null), owner).ConfigureAwait(false);
+        _ = await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(host, "Host Doc", "document", "1.0.0", "document", Classification.Private,
+                "host content", null, null), owner).ConfigureAwait(false);
+        _ = await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(source2, "Replacement Doc", "document", "1.0.0", "document",
+                Classification.Private, "replacement content", null, null), owner).ConfigureAwait(false);
+        var source3Record = await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(source3, "Missing Soon Doc", "document", "1.0.0", "document",
+                Classification.Private, "missing source content", null, null), owner).ConfigureAwait(false);
+
+        var member = await rt.RegisterAndAuthenticateAsync("user:verify-ref-member", PrincipalKind.User, "Reference Member", "ref-member-pass").ConfigureAwait(false);
+        var memberId = member.Principal.PrincipalId;
+        foreach (var target in new[] { source, source2, source3 })
+        {
+            _ = await rt.Permissions.IssueGrantAsync(
+                new GrantInput(memberId, "resource.read", target.IdentityKey, ["read"]), owner).ConfigureAwait(false);
+        }
+
+        _ = await rt.Permissions.IssueGrantAsync(
+            new GrantInput(memberId, "resource.write", host.IdentityKey, ["write"]), owner).ConfigureAwait(false);
+
+        var cachedAt = new DateTimeOffset(2026, 12, 19, 15, 0, 0, TimeSpan.Zero);
+        var main = await rt.ReferencePlacements.CreateAsync(
+            new ReferencePlacementRequest("verify-ref-placement", host, "host-object-1", source, "section-a", "live",
+                CachedContent: "stale-cache", CachedRevision: "0", LastSuccessfulUpdate: cachedAt, RetainCache: true,
+                Width: 320, Margin: 16), member).ConfigureAwait(false);
+        Expect(main.PrincipalId == memberId && main.State == "active" &&
+               main.Source.IdentityKey == source.IdentityKey &&
+               main.Host.IdentityKey == host.IdentityKey &&
+               main.Section == "section-a" && main.UpdatePolicy == "live" &&
+               main.Width == 320 && main.Margin == 16 && main.RetainCache,
+            "reference placement did not retain host, source, section, layout and cache settings separately");
+
+        var available = await rt.ReferencePlacements.ResolveAsync("verify-ref-placement", member).ConfigureAwait(false);
+        var sourceRevision = sourceRecord.Ref.Revision ?? "1";
+        Expect(available.Label == "available" && available.Available && available.ContentVisible &&
+               available.Content == "original-v1 content" && available.Revision == sourceRevision &&
+               available.LastSuccessfulUpdate is not null && available.SearchVisible &&
+               available.AgentContextVisible &&
+               available.PermittedMetadata.Any(item => item == "placement:verify-ref-placement") &&
+               available.PermittedMetadata.Any(item => item == "reason:available"),
+            "available reference placement did not resolve the original content and metadata");
+
+        var committed = await rt.Resources.CommitAsync(source, sourceRevision,
+            new ChangeSet("Update source", "original-v2 content"), owner).ConfigureAwait(false);
+        var failedRefresh = await rt.ReferencePlacements.ReportRefreshFailureAsync("verify-ref-placement",
+            "provider timeout", member).ConfigureAwait(false);
+        Expect(failedRefresh.Label == "failed-refresh" && !failedRefresh.Available &&
+               !failedRefresh.ContentVisible && failedRefresh.Content is null &&
+               failedRefresh.PermittedMetadata.Any(item => item == "reason:failed-refresh"),
+            "failed refresh was not distinctly labelled with permitted placement metadata");
+
+        var retried = await rt.ReferencePlacements.RetryAsync("verify-ref-placement", member).ConfigureAwait(false);
+        Expect(retried.Label == "available" && retried.Available && retried.ContentVisible &&
+               retried.Content == "original-v2 content" && retried.Revision == committed.Revision &&
+               retried.SearchVisible && retried.AgentContextVisible,
+            "retry did not re-resolve the same target and refresh the source content");
+        var retriedPlacement = await rt.ReferencePlacements.InspectAsync("verify-ref-placement", member).ConfigureAwait(false);
+        Expect(retriedPlacement.Source.IdentityKey == source.IdentityKey &&
+               retriedPlacement.Section == "section-a" &&
+               retriedPlacement.CachedContent == "original-v2 content" &&
+               retriedPlacement.CachedRevision == committed.Revision &&
+               retriedPlacement.LastSuccessfulUpdate is not null,
+            "retry changed the reference target or did not update the cached revision/last successful update");
+
+        var offline = await rt.ReferencePlacements.SetOfflineAsync("verify-ref-placement", true, member).ConfigureAwait(false);
+        Expect(offline.Label == "offline-cached" && offline.Available && offline.ContentVisible &&
+               offline.Content == "original-v2 content" && offline.Revision == committed.Revision &&
+               offline.LastSuccessfulUpdate is not null &&
+               offline.PermittedMetadata.Any(item => item == "reason:offline-cached"),
+            "offline cached content did not display its revision, last successful update and metadata");
+
+        var revoked = await rt.Permissions.RevokeAccessAsync(memberId, source, "revoked for verification", owner).ConfigureAwait(false);
+        Expect(revoked.Fenced, "test precondition failed: access grant was not revoked");
+        var denied = await rt.ReferencePlacements.ResolveAsync("verify-ref-placement", member).ConfigureAwait(false);
+        var deniedText = V10Json.Serialize(denied);
+        Expect(denied.Label == "denied-access" && !denied.Available && !denied.ContentVisible &&
+               denied.Content is null && denied.Revision is null && !denied.SearchVisible &&
+               !denied.AgentContextVisible &&
+               denied.PermittedMetadata.Any(item => item == "reason:denied-access") &&
+               denied.PermittedMetadata.Any(item => item == "section:section-a") &&
+               !deniedText.Contains("original-v2 content", StringComparison.Ordinal) &&
+               !deniedText.Contains("stale-cache", StringComparison.Ordinal),
+            "revoked access did not remove cached/original content from rendered references, search and agent context while keeping permitted placement metadata");
+        var remaining = await rt.ReferencePlacements.InspectAsync("verify-ref-placement", member).ConfigureAwait(false);
+        Expect(remaining.State == "active" && remaining.Section == "section-a" &&
+               remaining.HostObject == "host-object-1",
+            "remaining placement lost its permitted metadata after access revocation");
+        var onlineAgain = await rt.ReferencePlacements.SetOfflineAsync("verify-ref-placement", false, member).ConfigureAwait(false);
+        Expect(onlineAgain.Label == "denied-access" && !onlineAgain.ContentVisible && onlineAgain.Content is null,
+            "revoked access became visible again after leaving offline cached content");
+
+        await ExpectV10Async(
+            () => rt.ReferencePlacements.LocateSourceAsync("verify-ref-placement",
+                new ReferenceLocateRequest(source2, "section-new", ExplicitChoice: false, PreviewShown: true), member),
+            "reference.locate_requires_choice", "locate source without explicit choice").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ReferencePlacements.LocateSourceAsync("verify-ref-placement",
+                new ReferenceLocateRequest(source2, "section-new", ExplicitChoice: true, PreviewShown: false), member),
+            "reference.locate_requires_choice", "locate source without preview").ConfigureAwait(false);
+        var located = await rt.ReferencePlacements.LocateSourceAsync("verify-ref-placement",
+            new ReferenceLocateRequest(source2, "section-new", ExplicitChoice: true, PreviewShown: true), member).ConfigureAwait(false);
+        Expect(located.Label == "available" && located.Content == "replacement content" &&
+               located.PermittedMetadata.Any(item => item == "section:section-new"),
+            "explicit locate source choice and preview did not re-resolve the newly selected source: " + V10Json.Serialize(located));
+        var locatedPlacement = await rt.ReferencePlacements.InspectAsync("verify-ref-placement", member).ConfigureAwait(false);
+        Expect(locatedPlacement.Source.IdentityKey == source2.IdentityKey && locatedPlacement.Section == "section-new",
+            "locate source did not apply the explicitly selected original and section");
+
+        _ = await rt.ReferencePlacements.CreateAsync(
+            new ReferencePlacementRequest("verify-ref-placement-deleted", host, "host-object-2", source2, "section-b", "live"),
+            member).ConfigureAwait(false);
+        _ = await rt.ReferencePlacements.ReportRefreshFailureAsync("verify-ref-placement-deleted", "simulate", member).ConfigureAwait(false);
+        var markedDeleted = await rt.ReferencePlacements.MarkSectionDeletedAsync("verify-ref-placement-deleted", "section-b", member).ConfigureAwait(false);
+        Expect(markedDeleted.SectionDeleted, "section deletion was not recorded on the placement");
+        var deletedSection = await rt.ReferencePlacements.ResolveAsync("verify-ref-placement-deleted", member).ConfigureAwait(false);
+        Expect(deletedSection.Label == "deleted-section" && !deletedSection.Available &&
+               !deletedSection.ContentVisible && deletedSection.Content is null &&
+               deletedSection.PermittedMetadata.Any(item => item == "reason:deleted-section"),
+            "deleted section was not distinctly labelled with permitted placement metadata");
+
+        _ = await rt.ReferencePlacements.CreateAsync(
+            new ReferencePlacementRequest("verify-ref-placement-missing", host, "host-object-3", source3, "section-c", "live"),
+            member).ConfigureAwait(false);
+        await rt.Resources.SetLifecycleAsync(source3, "trashed", source3Record.Ref.Revision, owner).ConfigureAwait(false);
+        var trashedSource3 = await rt.Resources.ResolveAsync(source3, owner).ConfigureAwait(false);
+        await rt.Resources.SetLifecycleAsync(source3, "deleted",
+            trashedSource3.Resource?.Ref.Revision ?? source3Record.Ref.Revision, owner).ConfigureAwait(false);
+        var missingSource = await rt.ReferencePlacements.ResolveAsync("verify-ref-placement-missing", member).ConfigureAwait(false);
+        Expect(missingSource.Label == "missing-source" && !missingSource.Available &&
+               !missingSource.ContentVisible && missingSource.Content is null &&
+               !missingSource.SearchVisible && !missingSource.AgentContextVisible &&
+               missingSource.PermittedMetadata.Any(item => item == "reason:missing-source") &&
+               missingSource.PermittedMetadata.Any(item => item == "section:section-c"),
+            "missing source was not distinctly labelled with permitted placement metadata");
+
+        var unretained = await rt.ReferencePlacements.CreateAsync(
+            new ReferencePlacementRequest("verify-ref-placement-unretained", host, "host-object-4", source2, "section-d", "live",
+                CachedContent: "not-retained", CachedRevision: "1", LastSuccessfulUpdate: cachedAt, RetainCache: false),
+            member).ConfigureAwait(false);
+        Expect(!unretained.RetainCache && unretained.CachedContent is null && unretained.CachedRevision is null &&
+               unretained.LastSuccessfulUpdate is null,
+            "unretained placement retained cached content against its retention setting");
+        var offlineUnavailable = await rt.ReferencePlacements.SetOfflineAsync("verify-ref-placement-unretained", true, member).ConfigureAwait(false);
+        Expect(offlineUnavailable.Label == "offline-unavailable" && !offlineUnavailable.Available &&
+               !offlineUnavailable.ContentVisible && offlineUnavailable.Content is null &&
+               offlineUnavailable.Revision is null &&
+               offlineUnavailable.PermittedMetadata.Any(item => item == "reason:offline-unavailable"),
+            "offline placement without permitted retention did not hide cached content");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-ref-stranger", PrincipalKind.User, "Reference Stranger", "ref-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ReferencePlacements.InspectAsync("verify-ref-placement", stranger),
+            "placement.permission_denied", "foreign placement inspect").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ReferencePlacements.ResolveAsync("verify-ref-placement", stranger),
+            "placement.permission_denied", "foreign placement resolve").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ReferencePlacements.InspectAsync("verify-ref-placement-unknown", member),
+            "placement.not_found", "unknown placement inspect").ConfigureAwait(false);
+
+        return "missing source, deleted section, denied access, offline cached content and failed refresh carry distinct labels; cached content shows its revision and last successful update only under retention and current access; retry re-resolves the same target; locate source requires explicit choice and preview; revocation removes content from rendered references, search and agent context while the placement keeps permitted metadata and remains inspectable";
     }
 
     private async Task<string> UsefulWithoutAiAsync()
