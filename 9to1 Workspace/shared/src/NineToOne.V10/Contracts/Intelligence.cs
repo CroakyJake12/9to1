@@ -1129,3 +1129,123 @@ public interface IPlanContinuationService
     Task<BlockedEndReview> RequestBlockedEndAsync(string taskId, string reason, RequestContext ctx, CancellationToken ct = default);
     Task<BlockedEndReview> DecideBlockedEndAsync(string taskId, string reviewerAgentId, bool approve, RequestContext ctx, CancellationToken ct = default);
 }
+
+/// <summary>Inspecting and controlling task work. A blocked, failed or
+/// recovering task opens with its reason, last reliable checkpoint and
+/// unfinished work visible. A Goal stopped for a genuine blocker includes
+/// the separate agent's review. Pause/Stop/Resume act on the selected task
+/// and identify affected child work or recurring checks. Connection, model
+/// route and permission changes identify affected work and update effective
+/// configuration; revoked access is no longer available through an
+/// already-open worker.</summary>
+public sealed record OpenWorkerBindingRequest(
+    string WorkerId,
+    string ConnectionConfig,
+    string ModelRoute,
+    IReadOnlyList<string> Permissions);
+
+public sealed record WorkerEffectiveState(
+    string WorkerId,
+    string ConnectionConfig,
+    string ModelRoute,
+    IReadOnlyList<string> Permissions,
+    bool RevokedAccessAvailable);
+
+public sealed record WorkTaskOpenRequest(
+    string TaskId,
+    string State,
+    string Reason,
+    string? CheckpointId,
+    string? CheckpointRevision,
+    string? CheckpointSummary,
+    DateTimeOffset? CheckpointAt,
+    IReadOnlyList<string> UnfinishedWork,
+    IReadOnlyList<string>? ChildWork = null,
+    IReadOnlyList<string>? RecurringChecks = null,
+    IReadOnlyList<OpenWorkerBindingRequest>? OpenWorkers = null,
+    string Control = "Goal");
+
+public sealed record TaskAgentReviewView(
+    string ReviewId,
+    string? ReviewerAgentId,
+    bool? ConfirmsGenuineBlocker,
+    string? Summary,
+    string State,
+    DateTimeOffset At);
+
+public sealed record TaskWorkInspectView(
+    string TaskId,
+    string PrincipalId,
+    string State,
+    string Reason,
+    string Control,
+    bool ShowsInspectionDetails,
+    string? VisibleReason,
+    string? LastReliableCheckpoint,
+    string? CheckpointRevision,
+    string? CheckpointSummary,
+    DateTimeOffset? CheckpointAt,
+    bool UnfinishedWorkVisible,
+    IReadOnlyList<string> UnfinishedWork,
+    IReadOnlyList<string> ChildWork,
+    IReadOnlyList<string> RecurringChecks,
+    bool RequiresSeparateAgentReview,
+    TaskAgentReviewView? SeparateAgentReview,
+    string EffectiveConnectionConfig,
+    string EffectiveModelRoute,
+    IReadOnlyList<string> EffectivePermissions,
+    IReadOnlyList<string> RevokedPermissions,
+    IReadOnlyList<WorkerEffectiveState> OpenWorkers,
+    bool RevokedAccessAvailableToOpenWorker,
+    string? Message,
+    DateTimeOffset At);
+
+public sealed record WorkControlResult(
+    string TaskId,
+    string Action,
+    string Outcome,
+    string TaskState,
+    IReadOnlyList<string> AffectedChildWork,
+    IReadOnlyList<string> AffectedRecurringChecks,
+    string Message,
+    DateTimeOffset At);
+
+public sealed record WorkConfigChangeRequest(
+    string ChangeId,
+    string? ConnectionConfig = null,
+    string? ModelRoute = null,
+    IReadOnlyList<string>? Permissions = null,
+    IReadOnlyList<string>? RevokedPermissions = null);
+
+public sealed record WorkConfigChangeResult(
+    string TaskId,
+    string ChangeId,
+    IReadOnlyList<string> AffectedWork,
+    bool ConfigurationUpdated,
+    string EffectiveConnectionConfig,
+    string EffectiveModelRoute,
+    IReadOnlyList<string> EffectivePermissions,
+    IReadOnlyList<string> RevokedPermissions,
+    IReadOnlyList<WorkerEffectiveState> OpenWorkers,
+    bool RevokedAccessStillAvailableToOpenWorker,
+    TaskWorkInspectView Task,
+    string Message,
+    DateTimeOffset At);
+
+public sealed record TaskAgentReviewResult(
+    string TaskId,
+    TaskAgentReviewView Review,
+    TaskWorkInspectView Task,
+    string Message,
+    DateTimeOffset At);
+
+public interface ITaskWorkControlService
+{
+    Task<TaskWorkInspectView> OpenAsync(WorkTaskOpenRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<TaskWorkInspectView> InspectAsync(string taskId, RequestContext ctx, CancellationToken ct = default);
+    Task<WorkControlResult> PauseAsync(string taskId, RequestContext ctx, CancellationToken ct = default);
+    Task<WorkControlResult> StopAsync(string taskId, RequestContext ctx, CancellationToken ct = default);
+    Task<WorkControlResult> ResumeAsync(string taskId, RequestContext ctx, CancellationToken ct = default);
+    Task<WorkConfigChangeResult> ChangeConfigurationAsync(string taskId, WorkConfigChangeRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<TaskAgentReviewResult> RecordAgentReviewAsync(string taskId, string reviewerAgentId, bool confirmsGenuineBlocker, string summary, RequestContext ctx, CancellationToken ct = default);
+}

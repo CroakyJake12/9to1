@@ -100,6 +100,7 @@ public sealed class VerificationRunner
         await Add(checks, "trust.anchored-comments", AnchoredCommentsAsync).ConfigureAwait(false);
         await Add(checks, "info.uncertain-effects-retries", UncertainEffectRetriesAsync).ConfigureAwait(false);
         await Add(checks, "info.plan-continue-work", PlanContinueWorkAsync).ConfigureAwait(false);
+        await Add(checks, "trust.inspect-control-work", InspectControlWorkAsync).ConfigureAwait(false);
         await Add(checks, "trust.useful-without-ai", UsefulWithoutAiAsync).ConfigureAwait(false);
         await Add(checks, "intel.dulche-boundary", DulcheBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "intel.memory-tools-compute-routing-residency", MemoryToolsComputeRoutingAsync).ConfigureAwait(false);
@@ -8105,6 +8106,176 @@ public sealed class VerificationRunner
             "plan.permission_denied", "foreign Plan blocked-end decision").ConfigureAwait(false);
 
         return "Plan rows show order/title/state badge/dependencies; waiting reasons stay labelled on affected rows while independent authorised steps keep their own action; question answers update future work without replaying completed steps; all-waiting tasks show the actual header reason; Goal blocked-end requires the separate review-agent decision; history and validation/access boundaries are preserved";
+    }
+
+    private async Task<string> InspectControlWorkAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var ownerId = rt.Owner.PrincipalId;
+        var checkpointAt = new DateTimeOffset(2026, 12, 19, 19, 0, 0, TimeSpan.Zero);
+        var taskA = await rt.WorkControl.OpenAsync(
+            new WorkTaskOpenRequest("verify-work-a", "blocked", "Waiting for database", "checkpoint-a-1", "4",
+                "Completed source mapping", checkpointAt, ["finish schema migration", "update docs"],
+                ["child-worker-1"], ["check-backup"],
+                [new OpenWorkerBindingRequest("worker-open-1", "conn-old", "route-old",
+                    ["files.read", "model.invoke", "docs.write"])]), owner).ConfigureAwait(false);
+        Expect(taskA.ShowsInspectionDetails && taskA.VisibleReason == "Waiting for database" &&
+               taskA.LastReliableCheckpoint == "checkpoint-a-1" &&
+               taskA.CheckpointRevision == "4" && taskA.CheckpointSummary == "Completed source mapping" &&
+               taskA.CheckpointAt == checkpointAt && taskA.UnfinishedWorkVisible &&
+               taskA.UnfinishedWork.SequenceEqual(["finish schema migration", "update docs"], StringComparer.Ordinal) &&
+               taskA.ChildWork.SequenceEqual(["child-worker-1"], StringComparer.Ordinal) &&
+               taskA.RecurringChecks.SequenceEqual(["check-backup"], StringComparer.Ordinal) &&
+               !taskA.RequiresSeparateAgentReview && taskA.SeparateAgentReview is null &&
+               taskA.EffectiveConnectionConfig == "conn-old" &&
+               taskA.EffectiveModelRoute == "route-old" &&
+               taskA.OpenWorkers.Single() is { WorkerId: "worker-open-1", RevokedAccessAvailable: false } &&
+               !taskA.RevokedAccessAvailableToOpenWorker,
+            "blocked task did not open with reason, last reliable checkpoint and unfinished work visible");
+
+        var paused = await rt.WorkControl.PauseAsync("verify-work-a", owner).ConfigureAwait(false);
+        Expect(paused.Action == "pause" && paused.Outcome == "paused" && paused.TaskState == "paused" &&
+               paused.AffectedChildWork.SequenceEqual(["child-worker-1"], StringComparer.Ordinal) &&
+               paused.AffectedRecurringChecks.SequenceEqual(["check-backup"], StringComparer.Ordinal) &&
+               paused.Message.Contains("affected child work and recurring checks", StringComparison.OrdinalIgnoreCase),
+            "Pause did not act on the selected task or identify affected child work/recurring checks");
+        var resumed = await rt.WorkControl.ResumeAsync("verify-work-a", owner).ConfigureAwait(false);
+        Expect(resumed.Action == "resume" && resumed.Outcome == "resumed" && resumed.TaskState == "running" &&
+               resumed.AffectedChildWork.SequenceEqual(["child-worker-1"], StringComparer.Ordinal) &&
+               resumed.AffectedRecurringChecks.SequenceEqual(["check-backup"], StringComparer.Ordinal),
+            "Resume did not act on the selected task or identify affected child work/recurring checks");
+        var stopped = await rt.WorkControl.StopAsync("verify-work-a", owner).ConfigureAwait(false);
+        Expect(stopped.Action == "stop" && stopped.Outcome == "stopped" && stopped.TaskState == "stopped" &&
+               stopped.AffectedChildWork.SequenceEqual(["child-worker-1"], StringComparer.Ordinal) &&
+               stopped.AffectedRecurringChecks.SequenceEqual(["check-backup"], StringComparer.Ordinal),
+            "Stop did not act on the selected task or identify affected child work/recurring checks");
+        await ExpectV10Async(
+            () => rt.WorkControl.PauseAsync("verify-work-a", owner),
+            "work.action_not_allowed", "pausing a stopped task").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.WorkControl.StopAsync("verify-work-a", owner),
+            "work.action_not_allowed", "stopping an already stopped task").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.WorkControl.ResumeAsync("verify-work-a", owner),
+            "work.action_not_allowed", "resuming a stopped task").ConfigureAwait(false);
+        var inspectedA = await rt.WorkControl.InspectAsync("verify-work-a", owner).ConfigureAwait(false);
+        Expect(inspectedA.State == "stopped" && !inspectedA.ShowsInspectionDetails &&
+               inspectedA.UnfinishedWork.SequenceEqual(["finish schema migration", "update docs"], StringComparer.Ordinal),
+            "task state or unfinished work was not persisted after Stop");
+
+        var taskB = await rt.WorkControl.OpenAsync(
+            new WorkTaskOpenRequest("verify-work-b", "goal-stopped-blocker",
+                "External service outage - genuine blocker", "checkpoint-b-1", "2", "Saved work", checkpointAt,
+                ["contact service owner"], [], ["retry-check"], null, "Goal"), owner).ConfigureAwait(false);
+        Expect(taskB.ShowsInspectionDetails && (taskB.VisibleReason ?? string.Empty).Contains("genuine blocker", StringComparison.Ordinal) &&
+               taskB.LastReliableCheckpoint == "checkpoint-b-1" &&
+               taskB.UnfinishedWork.SequenceEqual(["contact service owner"], StringComparer.Ordinal) &&
+               taskB.RequiresSeparateAgentReview && taskB.SeparateAgentReview is not null &&
+               taskB.SeparateAgentReview.ReviewId == "blocker-review-verify-work-b" &&
+               taskB.SeparateAgentReview.State == "pending" &&
+               taskB.SeparateAgentReview.ConfirmsGenuineBlocker is null &&
+               taskB.SeparateAgentReview.ReviewerAgentId is null,
+            "Goal task stopped for a genuine blocker did not include the separate agent review");
+        var reviewed = await rt.WorkControl.RecordAgentReviewAsync("verify-work-b", "verify-goal-agent", true,
+            "Confirmed genuine external outage", owner).ConfigureAwait(false);
+        Expect(reviewed.Review.State == "confirmed" && reviewed.Review.ConfirmsGenuineBlocker == true &&
+               reviewed.Review.ReviewerAgentId == "verify-goal-agent" &&
+               reviewed.Review.Summary == "Confirmed genuine external outage" &&
+               reviewed.Review.ReviewId == "blocker-review-verify-work-b" &&
+               reviewed.Task.SeparateAgentReview?.State == "confirmed" &&
+               reviewed.Task.UnfinishedWork.SequenceEqual(["contact service owner"], StringComparer.Ordinal) &&
+               reviewed.Message.Contains("separate agent review", StringComparison.OrdinalIgnoreCase),
+            "separate agent review did not record confirmation of the Goal genuine blocker");
+        await ExpectV10Async(
+            () => rt.WorkControl.RecordAgentReviewAsync("verify-work-a", "agent", true, "Not a Goal blocker", owner),
+            "work.no_blocker_review", "blocker review on a non-Goal-stop task").ConfigureAwait(false);
+
+        var taskC = await rt.WorkControl.OpenAsync(
+            new WorkTaskOpenRequest("verify-work-c", "recovering", "Reconnecting after failure",
+                "checkpoint-c-1", "3", "Uploaded half", checkpointAt, ["finish upload"], ["child-c"],
+                ["check-c"], [new OpenWorkerBindingRequest("worker-open-c", "conn-old", "route-old",
+                    ["files.read", "model.invoke", "docs.write"])], "Goal"), owner).ConfigureAwait(false);
+        Expect(taskC.State == "recovering" && taskC.ShowsInspectionDetails &&
+               taskC.VisibleReason == "Reconnecting after failure" &&
+               taskC.LastReliableCheckpoint == "checkpoint-c-1" &&
+               taskC.UnfinishedWorkVisible && taskC.UnfinishedWork.SequenceEqual(["finish upload"], StringComparer.Ordinal) &&
+               taskC.OpenWorkers.Single().Permissions.SequenceEqual(
+                   ["files.read", "model.invoke", "docs.write"], StringComparer.Ordinal),
+            "recovering task did not open with its checkpoint, unfinished work and open worker configuration");
+        var changed = await rt.WorkControl.ChangeConfigurationAsync("verify-work-c",
+            new WorkConfigChangeRequest("verify-config-1", ConnectionConfig: "conn-new", ModelRoute: "route-local",
+                Permissions: ["files.read", "model.invoke", "docs.write"], RevokedPermissions: ["files.read"]),
+            owner).ConfigureAwait(false);
+        Expect(changed.ConfigurationUpdated &&
+               changed.EffectiveConnectionConfig == "conn-new" && changed.EffectiveModelRoute == "route-local" &&
+               changed.EffectivePermissions.SequenceEqual(["model.invoke", "docs.write"], StringComparer.Ordinal) &&
+               changed.RevokedPermissions.SequenceEqual(["files.read"], StringComparer.Ordinal) &&
+               changed.AffectedWork.Contains("finish upload", StringComparer.Ordinal) &&
+               changed.AffectedWork.Contains("child-c", StringComparer.Ordinal) &&
+               changed.AffectedWork.Contains("check-c", StringComparer.Ordinal) &&
+               changed.AffectedWork.Contains("worker-open-c", StringComparer.Ordinal) &&
+               changed.OpenWorkers.Single() is
+               {
+                   WorkerId: "worker-open-c",
+                   ConnectionConfig: "conn-new",
+                   ModelRoute: "route-local",
+                   RevokedAccessAvailable: false
+               } &&
+               changed.OpenWorkers.Single().Permissions.SequenceEqual(["model.invoke", "docs.write"], StringComparer.Ordinal) &&
+               !changed.RevokedAccessStillAvailableToOpenWorker &&
+               !changed.Task.RevokedAccessAvailableToOpenWorker &&
+               changed.Task.EffectiveConnectionConfig == "conn-new" &&
+               changed.Task.EffectiveModelRoute == "route-local" &&
+               changed.Task.EffectivePermissions.SequenceEqual(["model.invoke", "docs.write"], StringComparer.Ordinal) &&
+               changed.Message.Contains("revoked access is no longer available", StringComparison.OrdinalIgnoreCase),
+            "configuration change did not identify affected work, update effective config or revoke open-worker access");
+        var inspectedC = await rt.WorkControl.InspectAsync("verify-work-c", owner).ConfigureAwait(false);
+        Expect(inspectedC.EffectiveConnectionConfig == "conn-new" &&
+               inspectedC.EffectiveModelRoute == "route-local" &&
+               inspectedC.EffectivePermissions.SequenceEqual(["model.invoke", "docs.write"], StringComparer.Ordinal) &&
+               inspectedC.RevokedPermissions.SequenceEqual(["files.read"], StringComparer.Ordinal) &&
+               inspectedC.OpenWorkers.Single().RevokedAccessAvailable == false,
+            "updated effective configuration or revoked access state was not persisted");
+
+        await ExpectV10Async(
+            () => rt.WorkControl.ChangeConfigurationAsync("verify-work-c",
+                new WorkConfigChangeRequest("verify-config-empty"), owner),
+            "work.config_change_empty", "empty configuration change").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.WorkControl.OpenAsync(
+                new WorkTaskOpenRequest("verify-work-bad-state", "flying", "Reason", null, null, null, null, []), owner),
+            "work.state_invalid", "invalid task work state").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.WorkControl.OpenAsync(
+                new WorkTaskOpenRequest("verify-work-a", "blocked", "Duplicate", null, null, null, null, []), owner),
+            "work.exists", "duplicate task work identity").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.WorkControl.InspectAsync("verify-work-missing", owner),
+            "work.not_found", "unknown task work record").ConfigureAwait(false);
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-work-control-stranger", PrincipalKind.User, "Work Control Stranger", "work-control-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.WorkControl.InspectAsync("verify-work-a", stranger),
+            "work.permission_denied", "foreign task work inspect").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.WorkControl.PauseAsync("verify-work-a", stranger),
+            "work.permission_denied", "foreign task work pause").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.WorkControl.StopAsync("verify-work-a", stranger),
+            "work.permission_denied", "foreign task work stop").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.WorkControl.ResumeAsync("verify-work-a", stranger),
+            "work.permission_denied", "foreign task work resume").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.WorkControl.ChangeConfigurationAsync("verify-work-c",
+                new WorkConfigChangeRequest("verify-config-stranger", ModelRoute: "route-x"), stranger),
+            "work.permission_denied", "foreign task work configuration change").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.WorkControl.RecordAgentReviewAsync("verify-work-b", "agent", true, "foreign", stranger),
+            "work.permission_denied", "foreign Goal blocker agent review").ConfigureAwait(false);
+
+        return "blocked/failed/recovering tasks open with reason, last reliable checkpoint and unfinished work visible; Goal tasks stopped for genuine blockers include a separate pending agent review that can confirm/decline; Pause/Stop/Resume act on the selected task and identify affected child work and recurring checks; connection/model route/permission changes identify affected work, update effective configuration and remove revoked access from already-open workers";
     }
 
     private async Task<string> UsefulWithoutAiAsync()

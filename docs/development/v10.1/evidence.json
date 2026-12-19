@@ -296,6 +296,9 @@
     ],
     "info.plan-continue-work": [
       "V10-REQ-00491"
+    ],
+    "trust.inspect-control-work": [
+      "V10-REQ-00527"
     ]
   },
   "product_checks": [
