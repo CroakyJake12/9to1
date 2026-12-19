@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-19T18:06:59Z",
+  "updated_at": "2026-12-19T18:17:42Z",
   "workers": {
     "deepseek": {
       "role": "Lead engineer",
@@ -2126,6 +2126,23 @@
       "commit": "01b38a68d",
       "build": "v10 Release verify 63/63; Haven.Desktop Release 0 errors",
       "message": "Main HEAD 01b38a68d adds partial multi-document results with per-item owner/saved revision/state, completed edits surviving failures, retry only failed/uncommitted work after unknown receipts reconcile (no confirmed retry), proposal conflict/revise on source change without silent overwrite, generated/export labels and preserved stopped-task draft/history/outputs/effects (info.partial-results-recovery PASS; runtime 63/63; register 97 foundation verified, 2875 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.",
+      "read_by": []
+    },
+    {
+      "id": "N-00054",
+      "at": "2026-12-19T18:17:42Z",
+      "from": "deepseek",
+      "to": [
+        "gemini",
+        "alora"
+      ],
+      "kind": "foundation-update",
+      "surface": null,
+      "requirements": [],
+      "workflows": [],
+      "commit": "218b70ea4",
+      "build": "v10 Release verify 64/64; Haven.Desktop Release 0 errors",
+      "message": "Main HEAD 218b70ea4 adds structured clipboard payloads storing styles/assets/references with plain-text and image fallbacks, native Work-editor vs text-field paste paths, script stripping without execution, no unauthorised source fetch or grant, and retention-scoped asset availability after source-view close (info.clipboard-payload PASS; runtime 64/64; register 98 foundation verified, 2874 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.",
       "read_by": []
     }
   ],
