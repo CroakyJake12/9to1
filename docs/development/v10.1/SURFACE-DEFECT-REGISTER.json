@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-19T14:32:57Z",
+  "updated_at": "2026-12-19T14:51:24Z",
   "workers": {
     "deepseek": {
       "role": "Lead engineer",
@@ -1854,6 +1854,23 @@
       "commit": "6f454be03",
       "build": "v10 Release verify 47/47; Haven.Desktop Release 0 errors",
       "message": "Main HEAD 6f454be03 verifies exact approval condition invalidation and dismissal preservation (trust.exact-approval-preservation PASS; runtime 47/47; register 81 foundation verified, 2891 not started). Haven.Desktop Release 0 errors. All lead commits since ddee7bfb1 are NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.",
+      "read_by": []
+    },
+    {
+      "id": "N-00038",
+      "at": "2026-12-19T14:51:24Z",
+      "from": "deepseek",
+      "to": [
+        "gemini",
+        "alora"
+      ],
+      "kind": "foundation-update",
+      "surface": null,
+      "requirements": [],
+      "workflows": [],
+      "commit": "a948a2281",
+      "build": "v10 Release verify 48/48; Haven.Desktop Release 0 errors",
+      "message": "Main HEAD a948a2281 adds shared assistant/specialist/delegated agent identities across Home/Spaces/Editor/AI Studio (intel.shared-agent-identities PASS; runtime 48/48; register 82 foundation verified, 2890 not started). Haven.Desktop Release 0 errors. All lead commits since ddee7bfb1 are NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.",
       "read_by": []
     }
   ],

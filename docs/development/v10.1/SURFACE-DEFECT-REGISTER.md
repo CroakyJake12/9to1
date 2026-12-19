@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-19T14:32:57Z`  
+Updated: `2026-12-19T14:51:24Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -242,3 +242,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00037** 2026-12-19T14:32:57Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD 6f454be03 verifies exact approval condition invalidation and dismissal preservation (trust.exact-approval-preservation PASS; runtime 47/47; register 81 foundation verified, 2891 not started). Haven.Desktop Release 0 errors. All lead commits since ddee7bfb1 are NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
   - commit: `6f454be03`
+- **N-00038** 2026-12-19T14:51:24Z deepseek → gemini, alora (`foundation-update`)
+  - Main HEAD a948a2281 adds shared assistant/specialist/delegated agent identities across Home/Spaces/Editor/AI Studio (intel.shared-agent-identities PASS; runtime 48/48; register 82 foundation verified, 2890 not started). Haven.Desktop Release 0 errors. All lead commits since ddee7bfb1 are NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
+  - commit: `a948a2281`
