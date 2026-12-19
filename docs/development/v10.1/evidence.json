@@ -311,6 +311,9 @@
     ],
     "info.assumptions-bank-filters": [
       "V10-REQ-00495"
+    ],
+    "info.action-log-discovery-filters": [
+      "V10-REQ-00499"
     ]
   },
   "product_checks": [

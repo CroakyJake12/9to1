@@ -105,6 +105,7 @@ public sealed class VerificationRunner
         await Add(checks, "trust.correction-received-apply", CorrectionReceivedApplyAsync).ConfigureAwait(false);
         await Add(checks, "trust.assumption-cards-provenance", AssumptionCardsProvenanceAsync).ConfigureAwait(false);
         await Add(checks, "info.assumptions-bank-filters", AssumptionsBankFiltersAsync).ConfigureAwait(false);
+        await Add(checks, "info.action-log-discovery-filters", ActionLogDiscoveryFiltersAsync).ConfigureAwait(false);
         await Add(checks, "trust.useful-without-ai", UsefulWithoutAiAsync).ConfigureAwait(false);
         await Add(checks, "intel.dulche-boundary", DulcheBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "intel.memory-tools-compute-routing-residency", MemoryToolsComputeRoutingAsync).ConfigureAwait(false);
@@ -8481,6 +8482,363 @@ public sealed class VerificationRunner
             "assumption.not_found", "unknown assumption").ConfigureAwait(false);
 
         return "Confirm displayed revision/Correct/Dismiss review/History & provenance form the card action row; Confirm is disabled once confirmed and bound to the exact displayed proposition/scope/revision; Dismiss review changes only review state; Correct opens an inset editor limited to authorised scopes, and Save retains the old proposition, records a new revision and marks affected future work for review; failed/stale/unauthorised saves keep editor text and scope intact with visible explanation; Cancel leaves the saved proposition unchanged; no action grants source access or external-effect permission";
+    }
+
+    private async Task<string> ActionLogDiscoveryFiltersAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var now = DateTimeOffset.UtcNow;
+        async Task Record(string eventId, string taskId, string action, string actor, string tool,
+            string outcome, string stateBadge, string runId, string attemptId, string target,
+            string receipt, string? groupId = null, string? groupName = null,
+            bool pendingApproval = false)
+        {
+            await rt.ActionLogs.RecordAsync(new ActionLogEventRequest(
+                eventId, taskId, "conv-log-1", action, actor, tool, outcome, runId, attemptId,
+                target, receipt, StateBadge: stateBadge, At: now, GroupId: groupId,
+                GroupName: groupName, PendingApproval: pendingApproval), owner).ConfigureAwait(false);
+        }
+
+        await Record("log-ev-1", "task-log-1", "files.write", "actor-maya", "Files",
+            "succeeded", "Completed", "run-a", "attempt-1", "doc-1", "receipt-101").ConfigureAwait(false);
+        await Record("log-ev-2", "task-log-1", "files.delete", "actor-liam", "Files",
+            "failed", "Failed", "run-a", "attempt-1", "doc-2", "receipt-102",
+            "grp-1", "Batch edit").ConfigureAwait(false);
+        await Record("log-ev-3", "task-log-1", "files.rename", "actor-maya", "Browser",
+            "succeeded", "Completed", "run-b", "attempt-2", "doc-3", "receipt-103",
+            "grp-1", "Batch edit").ConfigureAwait(false);
+        await Record("log-ev-4", "task-log-1", "boards.publish", "actor-noah", "Boards",
+            "pending", "Held", "run-b", "attempt-3", "board-9", "receipt-104",
+            pendingApproval: true).ConfigureAwait(false);
+        await Record("log-ev-other", "task-log-2", "files.search", "actor-maya", "Files",
+            "succeeded", "Completed", "run-c", "attempt-4", "doc-x", "receipt-201").ConfigureAwait(false);
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-action-log-stranger",
+            PrincipalKind.User, "Action Log Stranger", "action-log-stranger-pass").ConfigureAwait(false);
+        _ = await rt.ActionLogs.RecordAsync(new ActionLogEventRequest(
+            "log-foreign", "task-log-1", "conv-foreign", "secret.action", "stranger-actor",
+            "SecretTool", "succeeded", "SecretRun", "secret-attempt", "secret-target",
+            "secret-receipt", StateBadge: "Completed", At: now), stranger).ConfigureAwait(false);
+
+        async Task<ActionLogView> Query(string? search = null, string? task = null,
+            string? run = null, string? attempt = null, string? actor = null, string? tool = null,
+            string? outcome = null, string? time = null, bool expanded = true,
+            bool groupRelated = true, bool clear = false, string? selected = null,
+            int page = 1, int pageSize = 2, IReadOnlyList<string>? expandedGroups = null) =>
+            await rt.ActionLogs.OpenAsync(new ActionLogOpenRequest(
+                "task-log-1", TaskScope: "project:atlas / task-log-1", Search: search,
+                Task: task, Run: run, Attempt: attempt, Actor: actor, Tool: tool,
+                Outcome: outcome, Time: time, EventFiltersExpanded: expanded,
+                GroupRelatedEvents: groupRelated, ClearFilters: clear,
+                SelectedEventId: selected, Page: page, PageSize: pageSize,
+                ExpandedGroupIds: expandedGroups), owner).ConfigureAwait(false);
+
+        var log = await Query(selected: "log-ev-1").ConfigureAwait(false);
+        Expect(log.Workspace == "task-record-workspace" && log.UsesTaskRecordWorkspace &&
+               log.ReachableFromConversationActivity &&
+               log.EntryPoints.SequenceEqual(["task-record-workspace", "conversation-activity"], StringComparer.Ordinal) &&
+               log.Heading == "Action Log" && log.TaskScope == "project:atlas / task-log-1" &&
+               log.TaskScopePosition == "above-heading" && log.FilterRowPosition == "below-heading" &&
+               log.EventListPosition == "left" && log.EventListWidth == "narrower" &&
+               log.DetailPane.Position == "right-of-event-list" &&
+               log.DetailPane.SelectedEventId == "log-ev-1" && log.DetailPane.Placeholder is null &&
+               !log.InspectionExecutedOperation && !log.FilteringExecutedOperation &&
+               !log.Empty,
+            "Action Log did not open in the task-record workspace with heading/task scope above filters, event list left of detail pane, or claimed to execute an operation");
+
+        var first = log.FirstFilterRow;
+        Expect(first.Count == 4 &&
+               first.Select(filter => filter.Label).SequenceEqual(
+                   ["Search", "Task", "Run", "Attempt"], StringComparer.Ordinal) &&
+               first[0].Kind == "search" && first[0].Placeholder == "Action, actor, target or receipt" &&
+               first[1].Kind == "select" && first[1].Options.Any(option => option.Value == "task-log-1") &&
+               first[1].Options.Any(option => option.Value == "task-log-2") &&
+               first[1].SelectedValue == "task-log-1" &&
+               first[2].Options.Any(option => option.Value == "run-a") &&
+               first[2].Options.Any(option => option.Value == "run-b") &&
+               first[2].Options.Any(option => option.Value == "run-c") &&
+               first[3].Options.Any(option => option.Value == "attempt-1") &&
+               first[3].SelectedValue == "All",
+            "first filter row did not place Search/Task/Run/Attempt with the required placeholder and options");
+        var disclosure = log.EventFiltersGrouping;
+        Expect(disclosure.DisclosureId == "event-filters-grouping" &&
+               disclosure.Label == "Event filters & grouping" &&
+               disclosure.InitiallyExpanded && disclosure.Expanded &&
+               disclosure.Filters.Count == 4 &&
+               disclosure.Filters.Select(filter => filter.Label).SequenceEqual(
+                   ["Actor / worker", "Tool / app", "Outcome", "Time"], StringComparer.Ordinal) &&
+               disclosure.Filters[0].Options.Any(option => option.Value == "actor-maya") &&
+               disclosure.Filters[1].Options.Any(option => option.Value == "Boards") &&
+               disclosure.Filters[2].Options.Any(option => option.Value == "succeeded") &&
+               disclosure.Filters[3].Options.Select(option => option.Label).SequenceEqual(
+                   ["All", "Today", "Last 7 days", "Last 30 days"], StringComparer.Ordinal) &&
+               disclosure.GroupRelatedEvents.CheckboxId == "group-related-events" &&
+               disclosure.GroupRelatedEvents.Label == "Group related events" &&
+               disclosure.GroupRelatedEvents.Checked &&
+               disclosure.ClearFiltersAction.ActionId == "clear-filters" &&
+               disclosure.ClearFiltersAction.Label == "Clear filters" &&
+               disclosure.ClearFiltersAction.Icon == "x" &&
+               !disclosure.ClearFiltersAction.Enabled && disclosure.ClearFiltersAction.Quieter,
+            "initially expanded Event filters & grouping did not contain actor/tool/outcome/time selectors, Group related events checkbox and X-marked Clear filters");
+
+        var strip = log.PendingApprovalStrip;
+        Expect(strip.Visible && strip.Position == "above-event-list" &&
+               strip.AttentionIcon == "shield-question" &&
+               strip.PendingApprovalEventId == "log-ev-4" &&
+               strip.ActionPosition == "right" &&
+               strip.OpenAction.ActionId == "open-pending-approval" &&
+               strip.OpenAction.Label == "Open pending approval" &&
+               strip.OpenAction.Enabled &&
+               strip.Message.Contains("not executed", StringComparison.OrdinalIgnoreCase),
+            "pending approval did not add a shield-question attention strip above the list with Open pending approval at its right");
+
+        Expect(log.EventList.Count == 2 && log.EventList[0].Kind == "event" &&
+               log.EventList[0].Event is not null &&
+               log.EventList[0].Event!.EventId == "log-ev-1" &&
+               log.EventList[0].Event!.Action == "files.write" &&
+               log.EventList[0].Event!.ActionStyle == "bold" &&
+               log.EventList[0].Event!.MetaStyle == "smaller" &&
+               log.EventList[0].Event!.ActorTimeAttemptLine.Contains("actor-maya", StringComparison.Ordinal) &&
+               log.EventList[0].Event!.ActorTimeAttemptLine.Contains("attempt-1", StringComparison.Ordinal) &&
+               log.EventList[0].Event!.StateBadge == "Completed" &&
+               log.EventList[0].Event!.StateBadgePosition == "right" &&
+               log.EventList[0].Event!.Selected && log.EventList[0].Event!.Tinted &&
+               log.EventList[0].Event!.RowBackground == "tinted" &&
+               log.EventList[1].Kind == "group" && log.EventList[1].Group is not null &&
+               log.EventList[1].Group!.GroupId == "grp-1" &&
+               log.EventList[1].Group!.GroupName == "Batch edit" &&
+               log.EventList[1].Group!.EventCount == 2 &&
+               log.EventList[1].Group!.ChevronIcon == "chevron-right" &&
+               log.EventList[1].Group!.ChevronDirection == "right" &&
+               !log.EventList[1].Group!.Expanded &&
+               log.EventList[1].Group!.Children.Count == 2 &&
+               log.EventList[1].Group!.Children.All(child => !child.Visible && !child.Indented) &&
+               log.Pagination.Position == "bottom" &&
+               log.Pagination.Layout == "previous-pagecount-next" &&
+               log.Pagination.Page == 1 && log.Pagination.PageSize == 2 &&
+               log.Pagination.PageCount == 2 && log.Pagination.TotalEventCount == 4 &&
+               log.Pagination.PageLabel == "Page 1 of 2" &&
+               log.Pagination.Previous.ActionId == "previous" &&
+               log.Pagination.Previous.Label == "Previous" &&
+               log.Pagination.Previous.Icon == "chevron-left" &&
+               !log.Pagination.Previous.Enabled &&
+               log.Pagination.Next.ActionId == "next" &&
+               log.Pagination.Next.Label == "Next" &&
+               log.Pagination.Next.Icon == "chevron-right" &&
+               log.Pagination.Next.Enabled,
+            "event rows, grouped operation row, tinted selection or Previous/Next pagination did not match the required presentation");
+
+        var page2 = await Query(selected: "log-ev-4", page: 2).ConfigureAwait(false);
+        Expect(page2.Pagination.Page == 2 && page2.Pagination.PageCount == 2 &&
+               page2.Pagination.PageLabel == "Page 2 of 2" &&
+               page2.Pagination.Previous.Enabled && !page2.Pagination.Next.Enabled &&
+               page2.EventList.Count == 1 && page2.EventList[0].Kind == "event" &&
+               page2.EventList[0].Event is not null &&
+               page2.EventList[0].Event!.EventId == "log-ev-4" &&
+               page2.EventList[0].Event!.Selected && page2.EventList[0].Event!.Tinted &&
+               page2.DetailPane.SelectedEventId == "log-ev-4",
+            "Next page did not show the remaining event with Previous enabled and Next disabled");
+
+        var expandedGroup = await Query(selected: "log-ev-2", expandedGroups: ["grp-1"]).ConfigureAwait(false);
+        var expandedRow = expandedGroup.EventList.FirstOrDefault(entry => entry.Kind == "group");
+        Expect(expandedRow?.Group is not null &&
+               expandedRow.Group!.Expanded &&
+               expandedRow.Group!.ChevronIcon == "chevron-down" &&
+               expandedRow.Group!.ChevronDirection == "down" &&
+               expandedRow.Group!.EventCount == 2 &&
+               expandedRow.Group!.Children.Count == 2 &&
+               expandedRow.Group!.Children.All(child => child.Visible && child.Indented) &&
+               expandedRow.Group!.Children[0].EventId == "log-ev-2" &&
+               expandedRow.Group!.Children[0].Selected && expandedRow.Group!.Children[0].Tinted &&
+               expandedRow.Group!.Children[1].EventId == "log-ev-3" &&
+               !expandedRow.Group!.Children[1].Selected &&
+               expandedGroup.DetailPane.SelectedEventId == "log-ev-2",
+            "expanding a grouped operation did not reveal indented child events with down chevron and preserved selection tint");
+
+        var flat = await Query(groupRelated: false).ConfigureAwait(false);
+        Expect(!flat.EventFiltersGrouping.GroupRelatedEvents.Checked &&
+               flat.EventFiltersGrouping.ClearFiltersAction.Enabled &&
+               flat.EventList.All(entry => entry.Kind == "event") &&
+               flat.Pagination.TotalEventCount == 4 && flat.Pagination.PageCount == 2 &&
+               flat.EventList.Count == 2 &&
+               flat.EventList[0].Event!.EventId == "log-ev-1" &&
+               flat.EventList[1].Event!.EventId == "log-ev-2" &&
+               !flat.EventList[1].Event!.Indented,
+            "unchecking Group related events did not flatten grouped operations");
+
+        var collapseDisclosure = await Query(expanded: false).ConfigureAwait(false);
+        Expect(!collapseDisclosure.EventFiltersGrouping.Expanded &&
+               collapseDisclosure.EventFiltersGrouping.InitiallyExpanded &&
+               collapseDisclosure.EventFiltersGrouping.Filters.Select(filter => filter.Label).SequenceEqual(
+                   ["Actor / worker", "Tool / app", "Outcome", "Time"], StringComparer.Ordinal) &&
+               collapseDisclosure.EventFiltersGrouping.GroupRelatedEvents.Label == "Group related events",
+            "collapsing Event filters & grouping lost its labelled controls");
+
+        var byAction = await Query(search: "files.rename").ConfigureAwait(false);
+        Expect(byAction.Pagination.TotalEventCount == 1 &&
+               byAction.DetailPane.SelectedEventId == "log-ev-3" &&
+               byAction.EventList.Any(entry => entry.Kind == "group" &&
+                   entry.Group!.EventCount == 1 &&
+                   entry.Group.Children.Count == 1 &&
+                   entry.Group.Children[0].EventId == "log-ev-3" &&
+                   entry.Group.Children[0].Selected),
+            "Search did not match an action");
+        var byActor = await Query(search: "actor-liam").ConfigureAwait(false);
+        Expect(byActor.Pagination.TotalEventCount == 1 && byActor.DetailPane.SelectedEventId == "log-ev-2",
+            "Search did not match an actor");
+        var byTarget = await Query(search: "board-9").ConfigureAwait(false);
+        Expect(byTarget.Pagination.TotalEventCount == 1 && byTarget.DetailPane.SelectedEventId == "log-ev-4" &&
+               byTarget.EventList.Any(entry => entry.Event?.EventId == "log-ev-4" && entry.Event.Selected),
+            "Search did not match a target");
+        var byReceipt = await Query(search: "receipt-101").ConfigureAwait(false);
+        Expect(byReceipt.Pagination.TotalEventCount == 1 && byReceipt.DetailPane.SelectedEventId == "log-ev-1" &&
+               byReceipt.FirstFilterRow[0].SelectedValue == "receipt-101",
+            "Search did not match a receipt or expose the selected search value");
+
+        var byTask2 = await Query(task: "task-log-2").ConfigureAwait(false);
+        Expect(byTask2.Pagination.TotalEventCount == 1 &&
+               byTask2.DetailPane.SelectedEventId == "log-ev-other" &&
+               byTask2.FirstFilterRow[1].SelectedValue == "task-log-2" &&
+               byTask2.PendingApprovalStrip.Visible,
+            "Task filter did not filter to the second task while retaining the pending approval strip");
+        var allTasks = await Query(task: "All", pageSize: 20).ConfigureAwait(false);
+        Expect(allTasks.Pagination.TotalEventCount == 5 &&
+               allTasks.FirstFilterRow[1].SelectedValue == "All",
+            "Task All filter did not include all authorised task events");
+        var byRun = await Query(run: "run-a").ConfigureAwait(false);
+        Expect(byRun.Pagination.TotalEventCount == 2 &&
+               byRun.EventList.Any(entry => entry.Group?.GroupId == "grp-1" && entry.Group.EventCount == 1) &&
+               byRun.DetailPane.SelectedEventId == "log-ev-1" &&
+               byRun.FirstFilterRow[2].SelectedValue == "run-a",
+            "Run filter did not restrict events or preserve grouping");
+        var byAttempt = await Query(attempt: "attempt-3").ConfigureAwait(false);
+        Expect(byAttempt.Pagination.TotalEventCount == 1 &&
+               byAttempt.DetailPane.SelectedEventId == "log-ev-4" &&
+               byAttempt.FirstFilterRow[3].SelectedValue == "attempt-3",
+            "Attempt filter did not restrict events");
+        var byActorFilter = await Query(actor: "actor-liam").ConfigureAwait(false);
+        Expect(byActorFilter.Pagination.TotalEventCount == 1 &&
+               byActorFilter.DetailPane.SelectedEventId == "log-ev-2" &&
+               byActorFilter.EventFiltersGrouping.Filters[0].SelectedValue == "actor-liam",
+            "Actor / worker filter did not restrict events");
+        var byTool = await Query(tool: "Boards").ConfigureAwait(false);
+        Expect(byTool.Pagination.TotalEventCount == 1 &&
+               byTool.DetailPane.SelectedEventId == "log-ev-4" &&
+               byTool.EventFiltersGrouping.Filters[1].SelectedValue == "Boards",
+            "Tool / app filter did not restrict events");
+        var byOutcome = await Query(outcome: "failed").ConfigureAwait(false);
+        Expect(byOutcome.Pagination.TotalEventCount == 1 &&
+               byOutcome.DetailPane.SelectedEventId == "log-ev-2" &&
+               byOutcome.EventFiltersGrouping.Filters[2].SelectedValue == "failed" &&
+               byOutcome.PendingApprovalStrip.Visible &&
+               byOutcome.PendingApprovalStrip.PendingApprovalEventId == "log-ev-4" &&
+               byOutcome.EventList.All(entry => entry.Event?.EventId != "log-ev-4" &&
+                   entry.Group?.Children.All(child => child.EventId != "log-ev-4") != false),
+            "Outcome filter did not restrict events or dropped the pending approval strip when filters excluded that event");
+        foreach (var timeLabel in new[] { "Today", "Last 7 days", "Last 30 days", "All" })
+        {
+            var byTime = await Query(time: timeLabel).ConfigureAwait(false);
+            Expect(byTime.Pagination.TotalEventCount == 4,
+                $"Time filter {timeLabel} did not retain recent log events");
+        }
+
+        var combined = await Query(actor: "actor-maya", tool: "Browser").ConfigureAwait(false);
+        Expect(combined.Pagination.TotalEventCount == 1 &&
+               combined.DetailPane.SelectedEventId == "log-ev-3" &&
+               combined.EventFiltersGrouping.ClearFiltersAction.Enabled,
+            "combined filters did not intersect to the matching event");
+
+        var excludingPending = await Query(outcome: "succeeded").ConfigureAwait(false);
+        Expect(excludingPending.Pagination.TotalEventCount == 2 &&
+               excludingPending.EventList.All(entry => entry.Event?.EventId != "log-ev-4") &&
+               excludingPending.PendingApprovalStrip.Visible &&
+               excludingPending.PendingApprovalStrip.PendingApprovalEventId == "log-ev-4",
+            "pending approval strip disappeared when filters excluded its event");
+        var pendingView = await rt.ActionLogs.OpenPendingApprovalAsync("task-log-1", owner).ConfigureAwait(false);
+        Expect(pendingView.EventId == "log-ev-4" && pendingView.TaskId == "task-log-1" &&
+               pendingView.Action == "boards.publish" && pendingView.StateBadge == "Held" &&
+               pendingView.ApprovalState == "pending" && pendingView.Title == "Pending approval" &&
+               !pendingView.ExecutedOperation &&
+               pendingView.Message.Contains("without executing", StringComparison.OrdinalIgnoreCase),
+            "Open pending approval did not expose the held record without executing it");
+        var afterPending = await Query(outcome: "failed").ConfigureAwait(false);
+        Expect(afterPending.Pagination.TotalEventCount == 1 &&
+               afterPending.PendingApprovalStrip.Visible &&
+               afterPending.PendingApprovalStrip.PendingApprovalEventId == "log-ev-4",
+            "opening the pending approval changed the log or executed the held event");
+        await ExpectV10Async(
+            () => rt.ActionLogs.OpenPendingApprovalAsync("task-log-2", owner),
+            "actionlog.no_pending_approval", "opening pending approval when none exists").ConfigureAwait(false);
+
+        var cleared = await Query(search: "no-such-event", run: "run-a", groupRelated: false, clear: true,
+            selected: "log-ev-1").ConfigureAwait(false);
+        Expect(cleared.Pagination.TotalEventCount == 4 &&
+               cleared.FirstFilterRow[0].SelectedValue == string.Empty &&
+               cleared.FirstFilterRow[1].SelectedValue == "task-log-1" &&
+               cleared.FirstFilterRow[2].SelectedValue == "All" &&
+               cleared.FirstFilterRow[3].SelectedValue == "All" &&
+               cleared.EventFiltersGrouping.Filters.All(filter => filter.SelectedValue == "All") &&
+               cleared.EventFiltersGrouping.GroupRelatedEvents.Checked &&
+               !cleared.EventFiltersGrouping.ClearFiltersEnabled &&
+               !cleared.EventFiltersGrouping.ClearFiltersAction.Enabled,
+            "Clear filters did not reset search/task/run/attempt/actor/tool/outcome/time and grouping");
+
+        var empty = await Query(search: "no-matching-event-xyz").ConfigureAwait(false);
+        Expect(empty.Empty && empty.Pagination.TotalEventCount == 0 &&
+               empty.EventList.Count == 0 &&
+               empty.EmptyStateTitle == "No matching events" &&
+               (empty.EmptyStateGuidance ?? string.Empty).Contains("Adjust or clear", StringComparison.OrdinalIgnoreCase) &&
+               empty.Pagination.Page == 1 && empty.Pagination.PageCount == 1 &&
+               empty.Pagination.PageLabel == "Page 1 of 1" &&
+               !empty.Pagination.Previous.Enabled && !empty.Pagination.Next.Enabled &&
+               empty.DetailPane.SelectedEventId is null &&
+               empty.DetailPane.Placeholder == "Select an event from the filtered list." &&
+               empty.PendingApprovalStrip.Visible &&
+               empty.PendingApprovalStrip.PendingApprovalEventId == "log-ev-4",
+            "empty results did not state No matching events with neutral selection placeholder and pending approval strip");
+        Expect(empty.Pagination.Previous.Icon == "chevron-left" && empty.Pagination.Next.Icon == "chevron-right",
+            "empty results lost chevron controls around page count");
+
+        var strangerLog = await rt.ActionLogs.OpenAsync(
+            new ActionLogOpenRequest("task-log-1", PageSize: 20), stranger).ConfigureAwait(false);
+        Expect(strangerLog.Pagination.TotalEventCount == 1 &&
+               strangerLog.DetailPane.SelectedEventId == "log-foreign" &&
+               strangerLog.EventList.All(entry => entry.Event?.EventId != "log-ev-1") &&
+               !strangerLog.PendingApprovalStrip.Visible,
+            "foreign principal saw another principal's action-log events or pending approval");
+        var ownerForeignSearch = await Query(search: "secret-receipt").ConfigureAwait(false);
+        Expect(ownerForeignSearch.Pagination.TotalEventCount == 0 && ownerForeignSearch.Empty,
+            "owner search found a foreign principal's action-log receipt");
+        await ExpectV10Async(
+            () => rt.ActionLogs.RecordAsync(new ActionLogEventRequest(
+                "log-ev-1", "task-log-1", "conv-log-1", "files.write", "actor-maya", "Files",
+                "succeeded", "run-a", "attempt-1", "doc-1", "receipt-101"), owner),
+            "actionlog.event_exists", "duplicate action-log event identity").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => Query(run: "bogus-run"),
+            "actionlog.filter_invalid", "invalid Run filter").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => Query(actor: "bogus-actor"),
+            "actionlog.filter_invalid", "invalid Actor / worker filter").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => Query(task: "bogus-task"),
+            "actionlog.filter_invalid", "invalid Task filter").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => Query(page: 0),
+            "actionlog.page_invalid", "invalid action-log page").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => Query(pageSize: 0),
+            "actionlog.page_size_invalid", "invalid action-log page size").ConfigureAwait(false);
+
+        var finalAll = await Query(task: "All", pageSize: 20).ConfigureAwait(false);
+        Expect(finalAll.Pagination.TotalEventCount == 5 &&
+               finalAll.EventList.All(entry => entry.Event?.EventId != "log-foreign") &&
+               finalAll.EventList.Where(entry => entry.Event is not null)
+                   .All(entry => !entry.Event!.Tinted == (entry.Event.EventId != finalAll.DetailPane.SelectedEventId)),
+            "inspection/filtering changed the recorded events, executed an operation or leaked foreign records");
+
+        return "Action Log opens in the selected task-record workspace and from conversation activity with heading and task scope above Search (placeholder Action, actor, target or receipt), Task, Run and Attempt filters; initially expanded Event filters & grouping holds Actor / worker, Tool / app, Outcome and Time selectors, Group related events checkbox and X-marked Clear filters; the narrower event list sits left of the selected event detail pane with bold action, smaller actor/time/attempt line, right-hand state badge and tinted selected row; grouped operations show group name, event count and right/down chevron with indented visible children when expanded; Previous/Next chevrons flank page count at the bottom; a shield-question pending approval strip with Open pending approval at its right stays above the list even when filters exclude that event and opens the held record without executing it; empty results state No matching events; inspection and filtering are read-only, principal-scoped and never execute an operation";
     }
 
     private async Task<string> AssumptionsBankFiltersAsync()

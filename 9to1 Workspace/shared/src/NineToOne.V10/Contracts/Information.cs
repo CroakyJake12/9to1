@@ -2565,3 +2565,184 @@ public interface IUncertainEffectRetryService
     Task<UncertainEffectEventView> CheckResultAsync(string eventId, EffectObservationRequest request, RequestContext ctx, CancellationToken ct = default);
     Task<EffectRetryResult> RetryAsNewAttemptAsync(string eventId, EffectRetryAttemptRequest request, RequestContext ctx, CancellationToken ct = default);
 }
+
+/// <summary>Action Log discovery and filters. Opens within the same selected
+/// task-record workspace and from conversation activity. The heading and task
+/// scope sit above first-row Search (Action, actor, target or receipt
+/// placeholder), Task, Run and Attempt filters. An initially expanded Event
+/// filters &amp; grouping disclosure holds Actor / worker, Tool / app, Outcome
+/// and Time selectors, a Group related events checkbox and X-marked Clear
+/// filters. The narrower event list sits left of the selected event's detail
+/// pane; rows carry bold action, smaller actor/time/attempt line and a
+/// right-hand state badge, with the selected row tinted. Grouped operations
+/// add group name, event count and right/down chevron with indented child
+/// events when expanded. Previous/Next chevrons flank the page count at the
+/// bottom. A pending approval adds a shield-question strip above the list
+/// with Open pending approval at its right even when filters exclude that
+/// event. Empty results state No matching events. Inspection and filtering
+/// never execute an operation.</summary>
+public sealed record ActionLogEventRequest(
+    string EventId,
+    string TaskId,
+    string ConversationId,
+    string Action,
+    string Actor,
+    string Tool,
+    string Outcome,
+    string RunId,
+    string AttemptId,
+    string Target,
+    string Receipt,
+    string? StateBadge = null,
+    DateTimeOffset? At = null,
+    string? GroupId = null,
+    string? GroupName = null,
+    bool PendingApproval = false,
+    string? DetailText = null);
+
+public sealed record ActionLogOpenRequest(
+    string TaskId,
+    string? TaskScope = null,
+    string? Search = null,
+    string? Task = null,
+    string? Run = null,
+    string? Attempt = null,
+    string? Actor = null,
+    string? Tool = null,
+    string? Outcome = null,
+    string? Time = null,
+    bool EventFiltersExpanded = true,
+    bool GroupRelatedEvents = true,
+    bool ClearFilters = false,
+    string? SelectedEventId = null,
+    int Page = 1,
+    int PageSize = 20,
+    IReadOnlyList<string>? ExpandedGroupIds = null);
+
+public sealed record ActionLogFilterOption(
+    string Value,
+    string Label);
+
+public sealed record ActionLogFilter(
+    string FilterId,
+    string Label,
+    string Kind,
+    string? Placeholder,
+    IReadOnlyList<ActionLogFilterOption> Options,
+    string SelectedValue);
+
+public sealed record ActionLogCheckbox(
+    string CheckboxId,
+    string Label,
+    bool Checked);
+
+public sealed record ActionLogEventFiltersDisclosure(
+    string DisclosureId,
+    string Label,
+    bool InitiallyExpanded,
+    bool Expanded,
+    IReadOnlyList<ActionLogFilter> Filters,
+    ActionLogCheckbox GroupRelatedEvents,
+    AssumptionActionView ClearFiltersAction,
+    bool ClearFiltersEnabled);
+
+public sealed record ActionLogEventRow(
+    string EventId,
+    string Action,
+    string ActionStyle,
+    string ActorTimeAttemptLine,
+    string MetaStyle,
+    string StateBadge,
+    string StateBadgePosition,
+    bool Selected,
+    bool Tinted,
+    string RowBackground,
+    string DetailText,
+    bool Indented,
+    bool Visible,
+    DateTimeOffset At);
+
+public sealed record ActionLogGroupRow(
+    string GroupId,
+    string GroupName,
+    int EventCount,
+    string ChevronIcon,
+    string ChevronDirection,
+    bool Expanded,
+    IReadOnlyList<ActionLogEventRow> Children);
+
+public sealed record ActionLogListEntry(
+    string Kind,
+    ActionLogEventRow? Event,
+    ActionLogGroupRow? Group);
+
+public sealed record ActionLogPagination(
+    string Position,
+    string Layout,
+    int Page,
+    int PageSize,
+    int PageCount,
+    int TotalEventCount,
+    string PageLabel,
+    AssumptionActionView Previous,
+    AssumptionActionView Next,
+    DateTimeOffset At);
+
+public sealed record ActionLogDetailPane(
+    string Position,
+    string Title,
+    string? SelectedEventId,
+    string? Placeholder,
+    DateTimeOffset At);
+
+public sealed record ActionLogPendingApprovalStrip(
+    bool Visible,
+    string Position,
+    string AttentionIcon,
+    string Message,
+    AssumptionActionView OpenAction,
+    string ActionPosition,
+    string? PendingApprovalEventId,
+    DateTimeOffset At);
+
+public sealed record ActionLogView(
+    string Workspace,
+    bool UsesTaskRecordWorkspace,
+    bool ReachableFromConversationActivity,
+    IReadOnlyList<string> EntryPoints,
+    string Heading,
+    string TaskScope,
+    string TaskScopePosition,
+    string FilterRowPosition,
+    IReadOnlyList<ActionLogFilter> FirstFilterRow,
+    ActionLogEventFiltersDisclosure EventFiltersGrouping,
+    ActionLogPendingApprovalStrip PendingApprovalStrip,
+    string EventListPosition,
+    string EventListWidth,
+    IReadOnlyList<ActionLogListEntry> EventList,
+    ActionLogDetailPane DetailPane,
+    ActionLogPagination Pagination,
+    bool Empty,
+    string? EmptyStateTitle,
+    string? EmptyStateGuidance,
+    bool InspectionExecutedOperation,
+    bool FilteringExecutedOperation,
+    DateTimeOffset At);
+
+public sealed record ActionLogPendingApprovalView(
+    string EventId,
+    string TaskId,
+    string Action,
+    string StateBadge,
+    string ApprovalState,
+    string Title,
+    string Message,
+    bool ExecutedOperation,
+    DateTimeOffset At);
+
+public interface IActionLogService
+{
+    Task<ActionLogView> RecordAsync(ActionLogEventRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<ActionLogView> OpenAsync(ActionLogOpenRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<ActionLogPendingApprovalView> OpenPendingApprovalAsync(string taskId, RequestContext ctx, CancellationToken ct = default);
+}
