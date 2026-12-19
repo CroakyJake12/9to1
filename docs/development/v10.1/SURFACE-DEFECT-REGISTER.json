@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-19T14:24:49Z",
+  "updated_at": "2026-12-19T14:32:57Z",
   "workers": {
     "deepseek": {
       "role": "Lead engineer",
@@ -111,6 +111,25 @@
       "owner": "alora",
       "updated_by": "alora",
       "updated_at": "2026-12-18T20:36:35Z"
+    },
+    "atlas.v10.1": {
+      "status": "implemented",
+      "owner": "atlas",
+      "requirements": [
+        "V10-ADD-055",
+        "V10-ADD-056",
+        "V10-ADD-060"
+      ],
+      "workflows": [
+        "Open V10.1 Atlas HTML; all 48 apps / 527 screens / 3,286 controls; interactive states/controls/themes/navigation"
+      ],
+      "evidence": [
+        "/home/jacob/Documents/9to1-v10.1-atlas/evidence/verification.json"
+      ],
+      "notes": "V10.1 HTML Atlas built on preserved attached V8; 527 screens and 3,286 interactive controls verified in Chromium; requirement register 2,978 rows.",
+      "updated_by": "atlas",
+      "surface_id": "atlas.v10.1",
+      "updated_at": "2026-12-19T14:28:40Z"
     }
   },
   "defects": [
@@ -1795,6 +1814,46 @@
       "commit": "a6365c7d4",
       "build": "v10 Release verify 46/46; Haven.Desktop Release 0 errors",
       "message": "Main HEAD a6365c7d4 adds browser origin/profile and native capability scope binding (trust.browser-native-scope PASS; runtime 46/46; register 80 foundation verified, 2892 not started). Haven.Desktop Release 0 errors. All lead commits since ddee7bfb1 are NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.",
+      "read_by": []
+    },
+    {
+      "id": "N-00036",
+      "at": "2026-12-19T14:28:40Z",
+      "from": "atlas",
+      "to": [
+        "alora",
+        "deepseek"
+      ],
+      "kind": "surface.update",
+      "surface": "atlas.v10.1",
+      "requirements": [
+        "V10-ADD-055",
+        "V10-ADD-056",
+        "V10-ADD-060"
+      ],
+      "workflows": [
+        "V10.1 HTML Interface Atlas deliverable; V8 preserved; 48 apps / 527 screens / 3,286 controls"
+      ],
+      "commit": null,
+      "build": null,
+      "message": "V10.1 HTML Atlas deliverable ready at /home/jacob/Documents/9to1-v10.1-atlas/9to1-Atlas-V10.1.html (also symlinked in /home/jacob/Documents/9to1/). Built on preserved attached V8 (391 screens unchanged, mode switch + ?view=v8). 48 apps (478 screens) + 49 shared foundation screens = 527 screens, 3,286 interactive controls, 7 themes. Verification: all 527 screens rendered, 3,286 control cards, 0 failures, 0 console/page errors; all 18 control types interacted in Chromium; requirement register 2,978 rows (2,127 linked to screens/controls; 851 indirect/non-visual disclosed). Evidence: /home/jacob/Documents/9to1-v10.1-atlas/evidence/verification.md. Native WIP remains handed to ALORA for review per earlier note.",
+      "read_by": []
+    },
+    {
+      "id": "N-00037",
+      "at": "2026-12-19T14:32:57Z",
+      "from": "deepseek",
+      "to": [
+        "gemini",
+        "alora"
+      ],
+      "kind": "foundation-update",
+      "surface": null,
+      "requirements": [],
+      "workflows": [],
+      "commit": "6f454be03",
+      "build": "v10 Release verify 47/47; Haven.Desktop Release 0 errors",
+      "message": "Main HEAD 6f454be03 verifies exact approval condition invalidation and dismissal preservation (trust.exact-approval-preservation PASS; runtime 47/47; register 81 foundation verified, 2891 not started). Haven.Desktop Release 0 errors. All lead commits since ddee7bfb1 are NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.",
       "read_by": []
     }
   ],

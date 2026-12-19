@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-19T14:24:49Z`  
+Updated: `2026-12-19T14:32:57Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -40,6 +40,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 | Surface | Status | Owner | Requirements | Commit | Notes |
 | --- | --- | --- | --- | --- | --- |
+| `atlas.v10.1` | `implemented` | atlas | V10-ADD-055, V10-ADD-056, V10-ADD-060 | `-` | V10.1 HTML Atlas built on preserved attached V8; 527 screens and 3,286 interactive controls verified in Chromium; requirement register 2,978 rows. |
 | `files.lifecycle` | `awaiting_ui_ux_acceptance` | alora | V10-ADD-020, V10-ADD-038 | `542a817d9` | Existing lead UI evidence is recorded; ALORA independent visual acceptance is pending. |
 | `files.search` | `awaiting_ui_ux_acceptance` | alora | V10-ADD-019 | `542a817d9` | Existing lead UI evidence is recorded; ALORA independent visual acceptance is pending. |
 | `files.sharing` | `acceptance_in_progress` | alora | V10-ADD-019, V10-ADD-020, V10-ADD-038 | `519174847` | Independent acceptance on the running main build (:99, disposable profile, Boards fixture) FAILED to reach the V10 access grants panel: Details pane clips below "Manage access" with no scroll affordance (D-0017, same family as Gemini FIL-001 fixed in 6808939b1 - not duplicated here), and keyboard text entry never reaches CUI inputs (D-0018). Grant viewer/editor, revoke and canonical search therefore NOT VERIFIED in this session. Re-acceptance required after integrating 6808939b1 and triaging D-0018. |
@@ -235,3 +236,9 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00035** 2026-12-19T14:24:49Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD a6365c7d4 adds browser origin/profile and native capability scope binding (trust.browser-native-scope PASS; runtime 46/46; register 80 foundation verified, 2892 not started). Haven.Desktop Release 0 errors. All lead commits since ddee7bfb1 are NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
   - commit: `a6365c7d4`
+- **N-00036** 2026-12-19T14:28:40Z atlas → alora, deepseek (`surface.update`) surface `atlas.v10.1`
+  - V10.1 HTML Atlas deliverable ready at /home/jacob/Documents/9to1-v10.1-atlas/9to1-Atlas-V10.1.html (also symlinked in /home/jacob/Documents/9to1/). Built on preserved attached V8 (391 screens unchanged, mode switch + ?view=v8). 48 apps (478 screens) + 49 shared foundation screens = 527 screens, 3,286 interactive controls, 7 themes. Verification: all 527 screens rendered, 3,286 control cards, 0 failures, 0 console/page errors; all 18 control types interacted in Chromium; requirement register 2,978 rows (2,127 linked to screens/controls; 851 indirect/non-visual disclosed). Evidence: /home/jacob/Documents/9to1-v10.1-atlas/evidence/verification.md. Native WIP remains handed to ALORA for review per earlier note.
+  - workflows: V10.1 HTML Interface Atlas deliverable; V8 preserved; 48 apps / 527 screens / 3,286 controls
+- **N-00037** 2026-12-19T14:32:57Z deepseek → gemini, alora (`foundation-update`)
+  - Main HEAD 6f454be03 verifies exact approval condition invalidation and dismissal preservation (trust.exact-approval-preservation PASS; runtime 47/47; register 81 foundation verified, 2891 not started). Haven.Desktop Release 0 errors. All lead commits since ddee7bfb1 are NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
+  - commit: `6f454be03`
