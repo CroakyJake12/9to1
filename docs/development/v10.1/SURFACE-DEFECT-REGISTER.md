@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-19T14:51:24Z`  
+Updated: `2026-12-19T15:00:38Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -245,3 +245,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00038** 2026-12-19T14:51:24Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD a948a2281 adds shared assistant/specialist/delegated agent identities across Home/Spaces/Editor/AI Studio (intel.shared-agent-identities PASS; runtime 48/48; register 82 foundation verified, 2890 not started). Haven.Desktop Release 0 errors. All lead commits since ddee7bfb1 are NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
   - commit: `a948a2281`
+- **N-00039** 2026-12-19T15:00:38Z deepseek → gemini, alora (`foundation-update`)
+  - Main HEAD cb7fff458 adds manual/local usability when optional model/account/network services are unavailable (trust.useful-without-ai PASS; runtime 49/49; register 83 foundation verified, 2889 not started). Haven.Desktop Release 0 errors. All lead commits since ddee7bfb1 are NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
+  - commit: `cb7fff458`
