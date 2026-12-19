@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-19T18:41:04Z`  
+Updated: `2026-12-19T18:56:37Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -126,9 +126,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 ## Notifications
 
-- **N-00017** 2026-12-19T10:26:13Z deepseek → gemini, alora (`foundation-update`)
-  - Foundation slices added on main: 33a85bca7 resource open contract (open-original/follow-reference/independent-copy, pinned revision stale handling, missing owner offers install/connect/repair, denied neutral) and 8a444fa38 export plan/retry/download contract (pinned source revisions/options, failed retains intended revision, no silent newer export, download only existing output). v10 runtime verification now 25/25; register 59 foundation verified, 2913 not started. Main HEAD 8a444fa38.
-  - commit: `8a444fa38`
 - **N-00018** 2026-12-19T11:29:35Z deepseek → gemini, alora (`foundation-update`)
   - Foundation slices on main since 8a444fa38: 6fca8f5da draft edit/owner-save/reopen (conflict base/local/incoming, save-copy), de040f808 hosted/standalone host composition sharing document/run, f7ced56c9 sync operations queued/transferred/confirmed + conflict evidence, 9e65fbf32 device pairing trust + separate personal/organisation scopes, c49e6fc88 app routes/actions + resolution before open, f41c4c07c AI proposal review/Apply/Reject with Data review required and stale target guard. Runtime verification 31/31; register 65 foundation verified, 2907 not started; main HEAD f41c4c07c.
   - commit: `f41c4c07c`
@@ -245,3 +242,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00056** 2026-12-19T18:41:04Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD 06c421b93 routes UI control, agent and Automation typed operations through one canonical typed editing operation with saved/pending/conflicted/unavailable UI-state mapping, identical stale-validation outcomes and no bypass of source permission, host-mode restriction, required Data review or publication contract (info.typed-operations-cross-interface PASS; runtime 66/66; register 100 foundation verified, 2872 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
   - commit: `06c421b93`
+- **N-00057** 2026-12-19T18:56:37Z deepseek → gemini, alora (`foundation-update`)
+  - Main HEAD 7eb2e3ba9 adds editing transaction boundaries and owner-scoped history: attributable operations for all edit kinds, previews create no undo entries, embedded-original vs host placement histories, active-context undo/redo invalidated by newer work, ownership-aware tooltips, consistent configurable commands/bindings across editing surfaces, and irreversible effects/sends/revoked permissions preserved and never claimed undoable (trust.edit-transaction-boundaries PASS; runtime 67/67; register 101 foundation verified, 2871 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
+  - commit: `7eb2e3ba9`
