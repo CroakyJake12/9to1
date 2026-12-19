@@ -60,6 +60,9 @@
     "info.collaboration-roles": [
       "V10-REQ-00271"
     ],
+    "info.canonical-artifact-links": [
+      "V10-REQ-00267"
+    ],
     "info.search-filtering-and-anchors": [
       "V10-ADD-019"
     ],

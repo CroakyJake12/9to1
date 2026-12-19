@@ -50,6 +50,7 @@ public sealed class VerificationRunner
         await Add(checks, "info.concurrent-edits", ConcurrentEditsAsync).ConfigureAwait(false);
         await Add(checks, "info.revocation-narrowing", RevocationNarrowingAsync).ConfigureAwait(false);
         await Add(checks, "info.collaboration-roles", CollaborationRolesAsync).ConfigureAwait(false);
+        await Add(checks, "info.canonical-artifact-links", CanonicalArtifactLinksAsync).ConfigureAwait(false);
         await Add(checks, "info.search-filtering-and-anchors", SearchAsync).ConfigureAwait(false);
         await Add(checks, "info.transactions-sync-undo-transfer", TransactionsSyncUndoTransferAsync).ConfigureAwait(false);
         await Add(checks, "info.transfer-payload-copy-move-cancel", TransferPayloadAsync).ConfigureAwait(false);
@@ -1605,6 +1606,139 @@ public sealed class VerificationRunner
             "a permission-denied suggestion changed the shared resource");
 
         return "View/Edit/Suggest roles govern presence/selection/comments/suggestions/apply independently of global AI permissions; presence, selection and comments identify participant and scope; Suggest cannot apply and View cannot suggest; applying rechecks revision (conflict) and permission (denied) before commit; leaving preserves local drafts, unrelated Guardian access and shared work while removing the collaboration role";
+    }
+
+    private async Task<string> CanonicalArtifactLinksAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.Owner.PrincipalId;
+        const string artifactApp = "app.artifacts";
+        const string otherApp = "app.other";
+        await rt.PlatformHost.RegisterApplicationAsync(
+            new ApplicationRegistration(artifactApp, "Artifacts", "1.0.0", ["main"], ["resource.read", "resource.write"], ["document"], ["linux-x64", "windows-x64"]),
+            rt.OwnerContext).ConfigureAwait(false);
+        await rt.Resources.RegisterTypeAsync(
+            new ResourceTypeDescriptor("document", "1.0.0", "document", artifactApp, ["title"], ["resource.read", "resource.write"]),
+            rt.OwnerContext).ConfigureAwait(false);
+        await rt.Resources.RegisterTypeAsync(
+            new ResourceTypeDescriptor("document", "1.0.0", "document", otherApp, ["title"], ["resource.read", "resource.write"]),
+            rt.OwnerContext).ConfigureAwait(false);
+
+        var artifactRef = new ResourceRef("canonical-artifact", artifactApp, "document");
+        await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(artifactRef, "Canonical artifact", "document", "1.0.0", "document", Classification.Private, "canonical body", null, null, ["artifact"]),
+            rt.OwnerContext).ConfigureAwait(false);
+        var sourceRef = new ResourceRef("other-app-source", otherApp, "document");
+        await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(sourceRef, "Other app source", "document", "1.0.0", "document", Classification.Private, "other app body", null, null),
+            rt.OwnerContext).ConfigureAwait(false);
+        var link = await rt.References.CreateAsync(
+            new CreateReferenceRequest(sourceRef, artifactRef, "embed", "link-1", null),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(link.Source == sourceRef && link.Target == artifactRef && link.State == "active" &&
+               link.TargetTitleAtCreation == "Canonical artifact",
+            "link from another app did not retain the canonical source/target and original title");
+
+        var renamed = await rt.Resources.CommitAsync(
+            artifactRef,
+            "1",
+            new ChangeSet(
+                "Rename and move canonical artifact",
+                null,
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["path"] = "/Projects/Alpha/artifact.txt",
+                    ["thumbnail"] = "thumb://canonical-artifact/v1",
+                    ["projectMembership"] = "project-alpha"
+                },
+                Title: "Canonical artifact renamed"),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(renamed.Revision == "2" && renamed.Ref.IdentityKey == artifactRef.IdentityKey,
+            "renaming or moving the canonical artifact changed its identity");
+        var artifact = await rt.Resources.ResolveAsync(artifactRef, rt.OwnerContext).ConfigureAwait(false);
+        Expect(artifact.Availability == ResourceAvailability.Available &&
+               artifact.Resource?.Ref.IdentityKey == artifactRef.IdentityKey &&
+               artifact.Resource?.Ref.Owner == artifactApp && artifact.Resource?.Ref.Type == "document" &&
+               artifact.Resource?.Ref.Revision == "2" && artifact.Resource?.Title == "Canonical artifact renamed" &&
+               artifact.Resource?.Metadata?["path"] == "/Projects/Alpha/artifact.txt" &&
+               artifact.Resource?.Metadata?["thumbnail"] == "thumb://canonical-artifact/v1" &&
+               artifact.Resource?.Metadata?["projectMembership"] == "project-alpha" &&
+               artifact.Resource?.Content == "canonical body",
+            "canonical artifact identity/owning app/type/revision or mutable title/path/thumbnail/membership were not retained");
+
+        var reader = await rt.RegisterAndAuthenticateAsync("user:verify-artifact-reader", PrincipalKind.User, "Artifact Reader", "artifact-reader-pass").ConfigureAwait(false);
+        var targetGrant = await rt.Permissions.IssueGrantAsync(
+            new GrantInput(reader.Principal.PrincipalId, "resource.*", $"{artifactApp}/document/{artifactRef.ResourceId}", ["read", "write"]),
+            rt.OwnerContext).ConfigureAwait(false);
+        await rt.Permissions.IssueGrantAsync(
+            new GrantInput(reader.Principal.PrincipalId, "resource.*", $"{otherApp}/document/{sourceRef.ResourceId}", ["read"]),
+            rt.OwnerContext).ConfigureAwait(false);
+
+        var resolvedLink = await rt.References.ResolveAsync(link.ReferenceId, reader).ConfigureAwait(false);
+        Expect(resolvedLink.TargetAvailability == ResourceAvailability.Available &&
+               resolvedLink.Reference.Source == sourceRef && resolvedLink.Reference.Target == artifactRef &&
+               resolvedLink.CurrentTargetRevision == "2" &&
+               resolvedLink.CurrentTargetTitle == "Canonical artifact renamed" &&
+               resolvedLink.TargetMovedOrRenamed,
+            "link resolution did not show the source artifact, current availability, revision and renamed title");
+        var openedLink = await rt.Open.OpenAsync(
+            new OpenResourceRequest(artifactApp, "latest", "view", "follow-reference", ReferenceId: link.ReferenceId),
+            reader).ConfigureAwait(false);
+        Expect(openedLink.Outcome == "opened" && openedLink.Target == artifactRef.WithRevision("2") &&
+               openedLink.OriginalTarget == artifactRef && openedLink.RetainsSourceLink &&
+               openedLink.ReferenceId == link.ReferenceId && openedLink.Owner == artifactApp,
+            "opening the link from another app did not re-resolve permission and follow the canonical artifact");
+
+        var readerChange = await rt.Resources.CommitAsync(
+            artifactRef,
+            "2",
+            new ChangeSet("Reader canonical change", "reader changed content"),
+            reader).ConfigureAwait(false);
+        Expect(readerChange.Revision == "3" && readerChange.Ref.IdentityKey == artifactRef.IdentityKey,
+            "permitted reader change did not create the next canonical revision");
+        var readerExport = await rt.Exports.PlanAsync(
+            new ExportPlanRequest([artifactRef], "json", "/Downloads/canonical-artifact.json"),
+            reader).ConfigureAwait(false);
+        Expect(readerExport.State == "ready" && readerExport.Sources.Count == 1 &&
+               readerExport.Sources[0].Available && readerExport.Sources[0].Revision == "3",
+            "export plan did not resolve current permission and revision");
+
+        await rt.Permissions.RevokeGrantAsync(targetGrant.GrantId, "revoked canonical artifact permission", rt.OwnerContext).ConfigureAwait(false);
+        var deniedLink = await rt.References.ResolveAsync(link.ReferenceId, reader).ConfigureAwait(false);
+        Expect(deniedLink.TargetAvailability == ResourceAvailability.Denied &&
+               deniedLink.Reference.State == "denied" && deniedLink.CurrentTargetRevision is null &&
+               deniedLink.CurrentTargetTitle is null && deniedLink.Reference.Source == sourceRef &&
+               (deniedLink.Message ?? string.Empty).Contains("not available", StringComparison.OrdinalIgnoreCase),
+            "link resolution did not recheck permission or leaked the denied target title");
+
+        var deniedOpen = await rt.Open.OpenAsync(
+            new OpenResourceRequest(artifactApp, "latest", "view", "follow-reference", ReferenceId: link.ReferenceId),
+            reader).ConfigureAwait(false);
+        Expect(deniedOpen.Outcome == "denied" && deniedOpen.Target is null &&
+               deniedOpen.OriginalTarget == artifactRef && deniedOpen.RetainsSourceLink &&
+               deniedOpen.Message == "The target is not available." &&
+               !V10Json.Serialize(deniedOpen).Contains("Canonical artifact renamed", StringComparison.Ordinal) &&
+               !V10Json.Serialize(deniedOpen).Contains("reader changed content", StringComparison.Ordinal),
+            "denied link open did not return a neutral result or leaked target metadata");
+        var deniedExport = await rt.Exports.PlanAsync(
+            new ExportPlanRequest([artifactRef], "json", "/Downloads/canonical-artifact-denied.json"),
+            reader).ConfigureAwait(false);
+        Expect(deniedExport.State == "blocked" && deniedExport.Sources.Count == 1 &&
+               !deniedExport.Sources[0].Available && deniedExport.Sources[0].Denied &&
+               deniedExport.Sources[0].Revision is null && deniedExport.Sources[0].Reason == "The source is not available." &&
+               !V10Json.Serialize(deniedExport).Contains("Canonical artifact renamed", StringComparison.Ordinal) &&
+               !V10Json.Serialize(deniedExport).Contains("reader changed content", StringComparison.Ordinal),
+            "denied export plan did not recheck target permission or leaked target metadata");
+        await ExpectV10Async(
+            () => rt.Resources.CommitAsync(artifactRef, "3", new ChangeSet("Denied change", "should not apply"), reader),
+            "info.permission_denied", "changing a link target after permission revocation").ConfigureAwait(false);
+        var afterDeniedChange = await rt.Resources.ResolveAsync(artifactRef, rt.OwnerContext).ConfigureAwait(false);
+        Expect(afterDeniedChange.Resource?.Ref.Revision == "3" &&
+               afterDeniedChange.Resource?.Content == "reader changed content" &&
+               afterDeniedChange.Resource?.Ref.IdentityKey == artifactRef.IdentityKey,
+            "a denied change modified the canonical artifact");
+
+        return "canonical artifact retains identity/owning app/type/revision across mutable title/path/thumbnail/project membership; link from another app shows source, availability, current revision/renamed title; permitted open/change/export succeed; after target permission revocation link/open/export re-resolve permission and return neutral results without leaking title/content or changing the artifact";
     }
 
     private async Task<string> SearchAsync()
