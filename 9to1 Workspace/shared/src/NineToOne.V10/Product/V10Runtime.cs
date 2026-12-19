@@ -95,6 +95,7 @@ public sealed class V10Runtime
         ClipboardPayloads = new ClipboardPayloadService(dataDirectory, Permissions, Audit);
         AgentContextScopes = new AgentContextScopeService(dataDirectory, Resources, Permissions, Audit);
         CrossInterfaceOperations = new CrossInterfaceOperationService(TypedOperations, Audit);
+        EditTransactions = new EditTransactionService(dataDirectory, Audit);
         Devices = new DeviceRegistry(dataDirectory, Permissions, Audit);
         DeviceScopes = new DeviceScopeService(dataDirectory, Permissions, Audit);
         ServiceHealth = new ServiceHealthMonitor(dataDirectory, Permissions, Audit);
@@ -198,6 +199,7 @@ public sealed class V10Runtime
     public IClipboardPayloadService ClipboardPayloads { get; }
     public IAgentContextScopeService AgentContextScopes { get; }
     public ICrossInterfaceOperationService CrossInterfaceOperations { get; }
+    public IEditTransactionService EditTransactions { get; }
     public IDeviceRegistry Devices { get; }
     public IDeviceScopeService DeviceScopes { get; }
     public IServiceHealthMonitor ServiceHealth { get; }

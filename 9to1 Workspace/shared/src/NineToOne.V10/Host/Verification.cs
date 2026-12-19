@@ -92,6 +92,7 @@ public sealed class VerificationRunner
         await Add(checks, "info.clipboard-payload", ClipboardPayloadAsync).ConfigureAwait(false);
         await Add(checks, "trust.agent-context-scope", AgentContextScopeAsync).ConfigureAwait(false);
         await Add(checks, "info.typed-operations-cross-interface", CrossInterfaceOperationsAsync).ConfigureAwait(false);
+        await Add(checks, "trust.edit-transaction-boundaries", EditTransactionBoundariesAsync).ConfigureAwait(false);
         await Add(checks, "trust.useful-without-ai", UsefulWithoutAiAsync).ConfigureAwait(false);
         await Add(checks, "intel.dulche-boundary", DulcheBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "intel.memory-tools-compute-routing-residency", MemoryToolsComputeRoutingAsync).ConfigureAwait(false);
@@ -6377,6 +6378,249 @@ public sealed class VerificationRunner
             "cross.host_mode_invalid", "unknown host mode").ConfigureAwait(false);
 
         return "UI controls, agents and Automations call the same canonical typed editing operation for an owner and receive content-level outcomes; stale validation has the same conflict/no-effect outcome across all interfaces; outcomes map to saved/pending/conflicted/unavailable states; alternative interfaces cannot bypass source permission, host-mode restrictions, required Data review or the publication contract";
+    }
+
+    private async Task<string> EditTransactionBoundariesAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var ownerId = rt.Owner.PrincipalId;
+        var host = new ResourceRef("verify-tx-host", ownerId, "document");
+        var original = new ResourceRef("verify-tx-original", ownerId, "document");
+
+        for (var frame = 1; frame <= 3; frame++)
+        {
+            var preview = await rt.EditTransactions.RecordOperationAsync(
+                new EditTransactionRequest("verify-tx-preview-" + frame, "ctx-host", host, "drag",
+                    "Drag preview " + frame, "1", "2", "width=300", "width=" + (300 + frame * 10),
+                    IsPreview: true, TargetPlacementId: "verify-tx-placement"), owner).ConfigureAwait(false);
+            Expect(preview.Action == "preview" && !preview.Applied &&
+                   preview.ResultingState == "width=" + (300 + frame * 10) &&
+                   (preview.Message ?? string.Empty).Contains("did not create an undo entry", StringComparison.OrdinalIgnoreCase),
+                "preview frame created an undo entry or was reported as committed");
+        }
+
+        await ExpectV10Async(
+            () => rt.EditTransactions.InspectHistoryAsync("ctx-host", host, owner),
+            "transaction.history_not_found", "history created only by preview frames").ConfigureAwait(false);
+
+        var placement = await rt.EditTransactions.RecordOperationAsync(
+            new EditTransactionRequest("verify-tx-op-host", "ctx-host", host, "placement-change",
+                "Resize placement", "1", "2", "width=300", "width=480",
+                TargetPlacementId: "verify-tx-placement",
+                IrreversibleExternalEffects: ["email.sent:verify"],
+                CompletedSends: ["message.send:verify"],
+                RevokedPermissions: ["grant.revoked:verify"]), owner).ConfigureAwait(false);
+        Expect(placement.Action == "recorded" && placement.Applied &&
+               placement.OperationId == "verify-tx-op-host" &&
+               placement.OperationDescription == "Resize placement" &&
+               placement.OwnerId == host.ResourceId &&
+               placement.IntendedTarget is not null &&
+               placement.IntendedTarget.Contains("Resize placement", StringComparison.Ordinal) &&
+               placement.IntendedTarget.Contains(host.ResourceId, StringComparison.Ordinal) &&
+               placement.IntendedTarget.Contains("verify-tx-op-host", StringComparison.Ordinal) &&
+               placement.CurrentState == "width=300" && placement.ResultingState == "width=480" &&
+               placement.PreservedEffects.Contains("email.sent:verify", StringComparer.Ordinal) &&
+               placement.PreservedEffects.Contains("message.send:verify", StringComparer.Ordinal) &&
+               placement.PreservedEffects.Contains("grant.revoked:verify", StringComparer.Ordinal) &&
+               (placement.Message ?? string.Empty).Contains("cannot be undone", StringComparison.OrdinalIgnoreCase),
+            "completed placement change did not record an attributable host operation with non-undoable effects stated");
+
+        var embedded = await rt.EditTransactions.RecordOperationAsync(
+            new EditTransactionRequest("verify-tx-op-embedded", "ctx-embedded", original, "typing-group",
+                "Type in embedded original", "1", "2", "typed", "typed more",
+                TargetPlacementId: "verify-tx-placement"), owner).ConfigureAwait(false);
+        Expect(embedded.Action == "recorded" && embedded.Applied &&
+               embedded.IntendedTarget is not null &&
+               embedded.IntendedTarget.Contains("Type in embedded original", StringComparison.Ordinal) &&
+               embedded.IntendedTarget.Contains(original.ResourceId, StringComparison.Ordinal) &&
+               embedded.PreservedEffects.Count == 0,
+            "embedded-original edit did not record an attributable owner operation");
+
+        var hostHistory = await rt.EditTransactions.InspectHistoryAsync("ctx-host", host, owner).ConfigureAwait(false);
+        var originalHistory = await rt.EditTransactions.InspectHistoryAsync("ctx-embedded", original, owner).ConfigureAwait(false);
+        Expect(hostHistory.OwnerId == host.ResourceId && hostHistory.Undoable.Count == 1 &&
+               hostHistory.Undoable[0].OperationId == "verify-tx-op-host" &&
+               hostHistory.Undoable[0].OwnerId == host.ResourceId &&
+               hostHistory.Undoable[0].Kind == "placement-change" &&
+               hostHistory.Undoable[0].Description == "Resize placement" &&
+               hostHistory.Undoable[0].ExpectedRevision == "1" &&
+               hostHistory.Undoable[0].ResultRevision == "2" &&
+               hostHistory.Undoable[0].PreservedEffects.Count == 3 &&
+               hostHistory.Redoable.Count == 0,
+            "host placement history did not contain only the host placement operation");
+        Expect(originalHistory.OwnerId == original.ResourceId && originalHistory.Undoable.Count == 1 &&
+               originalHistory.Undoable[0].OperationId == "verify-tx-op-embedded" &&
+               originalHistory.Undoable[0].OwnerId == original.ResourceId &&
+               originalHistory.Undoable[0].Kind == "typing-group" &&
+               originalHistory.Undoable[0].Description == "Type in embedded original" &&
+               originalHistory.Undoable[0].TargetPlacementId == "verify-tx-placement" &&
+               originalHistory.Redoable.Count == 0,
+            "embedded-original edit did not use the original owner's history rather than the host's");
+
+        var embeddedTooltip = await rt.EditTransactions.GetUndoTooltipAsync("ctx-embedded", original, host, owner).ConfigureAwait(false);
+        Expect(embeddedTooltip.UndoAvailable && embeddedTooltip.OwnersDiffer &&
+               embeddedTooltip.OperationId == "verify-tx-op-embedded" &&
+               embeddedTooltip.OperationDescription == "Type in embedded original" &&
+               embeddedTooltip.UndoTarget is not null &&
+               embeddedTooltip.UndoTarget.Contains("Type in embedded original", StringComparison.Ordinal) &&
+               embeddedTooltip.UndoTarget.Contains(original.ResourceId, StringComparison.Ordinal) &&
+               embeddedTooltip.Tooltip.Contains("Undo Type in embedded original", StringComparison.Ordinal) &&
+               embeddedTooltip.Tooltip.Contains("affected owner", StringComparison.OrdinalIgnoreCase) &&
+               embeddedTooltip.Tooltip.Contains(original.ResourceId, StringComparison.Ordinal),
+            "undo tooltip did not name the operation and affected owner when they differ");
+        var hostTooltip = await rt.EditTransactions.GetUndoTooltipAsync("ctx-host", host, host, owner).ConfigureAwait(false);
+        Expect(hostTooltip.UndoAvailable && !hostTooltip.OwnersDiffer &&
+               hostTooltip.OperationId == "verify-tx-op-host" &&
+               hostTooltip.Tooltip == "Undo Resize placement",
+            "same-owner undo tooltip did not name the operation without a differing owner");
+
+        var undoEmbedded = await rt.EditTransactions.UndoAsync("ctx-embedded", original, owner).ConfigureAwait(false);
+        Expect(undoEmbedded.Action == "undo" && undoEmbedded.Applied &&
+               undoEmbedded.OperationId == "verify-tx-op-embedded" &&
+               undoEmbedded.CurrentState == "typed more" && undoEmbedded.ResultingState == "typed" &&
+               undoEmbedded.IntendedTarget is not null &&
+               undoEmbedded.IntendedTarget.Contains("Type in embedded original", StringComparison.Ordinal) &&
+               undoEmbedded.IntendedTarget.Contains(original.ResourceId, StringComparison.Ordinal) &&
+               undoEmbedded.PreservedEffects.Count == 0 &&
+               (undoEmbedded.Message ?? string.Empty).Contains("Undid Type in embedded original", StringComparison.Ordinal),
+            "undo in embedded context did not reverse the embedded operation in that owner's history");
+        var originalAfterUndo = await rt.EditTransactions.InspectHistoryAsync("ctx-embedded", original, owner).ConfigureAwait(false);
+        var hostAfterUndo = await rt.EditTransactions.InspectHistoryAsync("ctx-host", host, owner).ConfigureAwait(false);
+        Expect(originalAfterUndo.Undoable.Count == 0 && originalAfterUndo.Redoable.Count == 1 &&
+               originalAfterUndo.Redoable[0].OperationId == "verify-tx-op-embedded" &&
+               hostAfterUndo.Undoable.Count == 1 && hostAfterUndo.Undoable[0].OperationId == "verify-tx-op-host" &&
+               hostAfterUndo.Redoable.Count == 0,
+            "undo in embedded context altered the host's history or another context's history");
+        var redoEmbedded = await rt.EditTransactions.RedoAsync("ctx-embedded", original, owner).ConfigureAwait(false);
+        Expect(redoEmbedded.Action == "redo" && redoEmbedded.Applied &&
+               redoEmbedded.OperationId == "verify-tx-op-embedded" &&
+               redoEmbedded.CurrentState == "typed" && redoEmbedded.ResultingState == "typed more" &&
+               (redoEmbedded.Message ?? string.Empty).Contains("Redid Type in embedded original", StringComparison.Ordinal),
+            "redo did not reapply the still-valid embedded operation");
+
+        var undoHost = await rt.EditTransactions.UndoAsync("ctx-host", host, owner).ConfigureAwait(false);
+        Expect(undoHost.Action == "undo" && undoHost.Applied &&
+               undoHost.OperationId == "verify-tx-op-host" &&
+               undoHost.OperationDescription == "Resize placement" &&
+               undoHost.CurrentState == "width=480" && undoHost.ResultingState == "width=300" &&
+               undoHost.IntendedTarget is not null &&
+               undoHost.IntendedTarget.Contains("Resize placement", StringComparison.Ordinal) &&
+               undoHost.IntendedTarget.Contains(host.ResourceId, StringComparison.Ordinal) &&
+               undoHost.PreservedEffects.Contains("email.sent:verify", StringComparer.Ordinal) &&
+               undoHost.PreservedEffects.Contains("message.send:verify", StringComparer.Ordinal) &&
+               undoHost.PreservedEffects.Contains("grant.revoked:verify", StringComparer.Ordinal) &&
+               (undoHost.Message ?? string.Empty).Contains("preserved and cannot be undone", StringComparison.OrdinalIgnoreCase),
+            "host undo did not reverse the operation, show its target or preserve non-undoable effects");
+        var redoHost = await rt.EditTransactions.RedoAsync("ctx-host", host, owner).ConfigureAwait(false);
+        Expect(redoHost.Action == "redo" && redoHost.Applied &&
+               redoHost.OperationId == "verify-tx-op-host" &&
+               redoHost.ResultingState == "width=480" &&
+               redoHost.PreservedEffects.Count == 3,
+            "redo did not reapply the host placement operation while preserving non-undoable effects");
+        _ = await rt.EditTransactions.UndoAsync("ctx-host", host, owner).ConfigureAwait(false);
+        var newer = await rt.EditTransactions.RecordOperationAsync(
+            new EditTransactionRequest("verify-tx-op-newer", "ctx-host", host, "paste",
+                "Paste text", "2", "3", "width=480", "width=480;text=b"), owner).ConfigureAwait(false);
+        Expect(newer.Action == "recorded" && newer.Applied, "newer work did not record after undo");
+        var staleRedo = await rt.EditTransactions.RedoAsync("ctx-host", host, owner).ConfigureAwait(false);
+        Expect(staleRedo.Action == "redo" && !staleRedo.Applied &&
+               (staleRedo.Message ?? string.Empty).Contains("no longer valid", StringComparison.OrdinalIgnoreCase),
+            "redo was not invalidated by newer work in the same editing context");
+        var hostAfterStaleRedo = await rt.EditTransactions.InspectHistoryAsync("ctx-host", host, owner).ConfigureAwait(false);
+        Expect(hostAfterStaleRedo.Undoable.Count == 1 &&
+               hostAfterStaleRedo.Undoable[0].OperationId == "verify-tx-op-newer" &&
+               hostAfterStaleRedo.Redoable.Count == 0,
+            "stale redo left an invalid redo entry or lost the newer operation");
+
+        var defaultDocs = await rt.EditTransactions.GetCommandsAsync("Documents", owner).ConfigureAwait(false);
+        Expect(defaultDocs.Surface == "Documents" && defaultDocs.BindingPreset == "default" &&
+               defaultDocs.Commands.Count == 2 &&
+               defaultDocs.Commands.Any(item => item.CommandId == "edit.undo" && item.Label == "Undo" &&
+                   item.Binding == "Ctrl+Z" && item.Enabled && item.Configurable &&
+                   item.Scope == "active-editor-history") &&
+               defaultDocs.Commands.Any(item => item.CommandId == "edit.redo" && item.Label == "Redo" &&
+                   item.Binding == "Ctrl+Shift+Z" && item.Enabled && item.Configurable &&
+                   item.Scope == "active-editor-history"),
+            "default Undo/Redo command bindings were not consistent or scoped to active editor history");
+        var configuredSheets = await rt.EditTransactions.ConfigureBindingsAsync(
+            new EditBindingsRequest("Sheets", "Ctrl+Z", "Ctrl+Y"), owner).ConfigureAwait(false);
+        Expect(configuredSheets.Surface == "Sheets" && configuredSheets.BindingPreset == "configured" &&
+               configuredSheets.Commands.Single(item => item.CommandId == "edit.undo").Binding == "Ctrl+Z" &&
+               configuredSheets.Commands.Single(item => item.CommandId == "edit.redo").Binding == "Ctrl+Y",
+            "configured keyboard bindings were not applied to the surface");
+        var stillDefaultDocs = await rt.EditTransactions.GetCommandsAsync("Documents", owner).ConfigureAwait(false);
+        Expect(stillDefaultDocs.BindingPreset == "default" &&
+               stillDefaultDocs.Commands.Single(item => item.CommandId == "edit.redo").Binding == "Ctrl+Shift+Z",
+            "configuring one surface changed another surface's bindings");
+        foreach (var surface in new[] { "Documents", "Sheets", "Boards", "Flow", "Canvas", "Slides", "Forms", "Decks" })
+        {
+            var set = await rt.EditTransactions.GetCommandsAsync(surface, owner).ConfigureAwait(false);
+            Expect(set.Commands.Select(item => item.CommandId).SequenceEqual(["edit.undo", "edit.redo"], StringComparer.Ordinal) &&
+                   set.Commands.All(item => item.Scope == "active-editor-history" && item.Enabled && item.Configurable),
+                $"editing surface {surface} did not expose the consistent Undo/Redo commands");
+        }
+
+        foreach (var kind in new[] { "typing-group", "drag", "paste", "style-application", "multi-object", "placement-change", "embedded-edit" })
+        {
+            var recordedKind = await rt.EditTransactions.RecordOperationAsync(
+                new EditTransactionRequest("verify-tx-kind-" + kind, "ctx-kind-" + kind, host, kind,
+                    "Operation " + kind, "1", "2", "before", "after"), owner).ConfigureAwait(false);
+            Expect(recordedKind.Action == "recorded" && recordedKind.Applied &&
+                   recordedKind.OperationDescription == "Operation " + kind &&
+                   recordedKind.IntendedTarget is not null &&
+                   recordedKind.IntendedTarget.Contains("Operation " + kind, StringComparison.Ordinal),
+                $"completed {kind} operation did not create an attributable document operation");
+            var kindHistory = await rt.EditTransactions.InspectHistoryAsync("ctx-kind-" + kind, host, owner).ConfigureAwait(false);
+            Expect(kindHistory.Undoable.Count == 1 && kindHistory.Undoable[0].Kind == kind,
+                $"{kind} operation was not recorded in the active context history");
+        }
+
+        await ExpectV10Async(
+            () => rt.EditTransactions.RecordOperationAsync(
+                new EditTransactionRequest("verify-tx-bad-kind", "ctx-bad-kind", host, "scroll", "Scroll",
+                    "1", "2", "before", "after"), owner),
+            "transaction.kind_invalid", "unsupported document operation kind").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.EditTransactions.RecordOperationAsync(
+                new EditTransactionRequest("verify-tx-kind-paste", "ctx-kind-paste", host, "drag", "Duplicate",
+                    "1", "2", "before", "after"), owner),
+            "transaction.exists", "duplicate operation identity").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.EditTransactions.GetCommandsAsync("UnknownSurface", owner),
+            "transaction.surface_invalid", "unsupported editing surface").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.EditTransactions.ConfigureBindingsAsync(new EditBindingsRequest("UnknownSurface", "Ctrl+Z", "Ctrl+Y"), owner),
+            "transaction.surface_invalid", "unsupported configuration surface").ConfigureAwait(false);
+        var emptyUndo = await rt.EditTransactions.UndoAsync("ctx-empty", host, owner).ConfigureAwait(false);
+        Expect(emptyUndo.Action == "undo" && !emptyUndo.Applied &&
+               (emptyUndo.Message ?? string.Empty).Contains("Nothing to undo", StringComparison.OrdinalIgnoreCase),
+            "undo in a context without history did not report nothing to undo");
+        var emptyRedo = await rt.EditTransactions.RedoAsync("ctx-empty", host, owner).ConfigureAwait(false);
+        Expect(emptyRedo.Action == "redo" && !emptyRedo.Applied &&
+               (emptyRedo.Message ?? string.Empty).Contains("no longer valid", StringComparison.OrdinalIgnoreCase),
+            "redo without history did not report an invalid redo");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-tx-stranger", PrincipalKind.User, "Transaction Stranger", "tx-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.EditTransactions.InspectHistoryAsync("ctx-host", host, stranger),
+            "transaction.permission_denied", "foreign history inspect").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.EditTransactions.UndoAsync("ctx-host", host, stranger),
+            "transaction.permission_denied", "foreign undo").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.EditTransactions.RedoAsync("ctx-host", host, stranger),
+            "transaction.permission_denied", "foreign redo").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.EditTransactions.GetUndoTooltipAsync("ctx-host", host, host, stranger),
+            "transaction.permission_denied", "foreign undo tooltip").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.EditTransactions.RecordOperationAsync(
+                new EditTransactionRequest("verify-tx-stranger-op", "ctx-host", host, "paste", "Foreign edit",
+                    "3", "4", "before", "after"), stranger),
+            "transaction.permission_denied", "foreign history record").ConfigureAwait(false);
+
+        return "completed typing-group/drag/paste/style-application/multi-object/placement-change/embedded-edit operations record attributable document operations; preview frames create no undo entries; embedded-original edits use the original's history while placement changes use the host's; undo/redo route by active context, redo is invalidated by newer work, tooltips name operation and affected owner when different, commands/bindings are consistent and configurable, and irreversible effects/completed sends/revoked permissions are preserved and never claimed undoable";
     }
 
     private async Task<string> UsefulWithoutAiAsync()

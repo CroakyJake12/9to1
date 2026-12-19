@@ -2039,3 +2039,102 @@ public interface ICrossInterfaceOperationService
     Task<CrossInterfaceOperationResult> ExecuteAsync(CrossInterfaceOperationRequest request,
         IOperationHandler handler, RequestContext ctx, CancellationToken ct = default);
 }
+
+/// <summary>Editing transaction boundaries and owner-scoped history. A
+/// completed typing group, drag, paste, style application or multi-object
+/// operation records an attributable document operation; Undo/Redo act in
+/// the active editor/selection history rather than a global stack. Preview
+/// frames create no undo entries; embedded-original edits use that owner's
+/// history while placement changes use the host's. Tooltips name the
+/// operation and affected owner when different, commands/bindings are
+/// consistent and configurable, and irreversible external effects,
+/// completed sends and revoked permissions are never claimed undoable.</summary>
+public sealed record EditTransactionRequest(
+    string OperationId,
+    string ContextId,
+    ResourceRef Owner,
+    string Kind,
+    string Description,
+    string ExpectedRevision,
+    string ResultRevision,
+    string BeforeState,
+    string AfterState,
+    bool IsPreview = false,
+    string? TargetPlacementId = null,
+    IReadOnlyList<string>? IrreversibleExternalEffects = null,
+    IReadOnlyList<string>? CompletedSends = null,
+    IReadOnlyList<string>? RevokedPermissions = null);
+
+public sealed record EditHistoryEntry(
+    string OperationId,
+    string OwnerId,
+    string Kind,
+    string Description,
+    string ExpectedRevision,
+    string ResultRevision,
+    string? TargetPlacementId,
+    IReadOnlyList<string> PreservedEffects,
+    DateTimeOffset RecordedAt);
+
+public sealed record EditHistoryView(
+    string ContextId,
+    string OwnerId,
+    IReadOnlyList<EditHistoryEntry> Undoable,
+    IReadOnlyList<EditHistoryEntry> Redoable,
+    DateTimeOffset At);
+
+public sealed record EditUndoTooltip(
+    string ContextId,
+    string OwnerId,
+    bool UndoAvailable,
+    bool RedoAvailable,
+    string? OperationId,
+    string? OperationDescription,
+    string? UndoTarget,
+    bool OwnersDiffer,
+    string Tooltip,
+    DateTimeOffset At);
+
+public sealed record EditUndoResult(
+    string Action,
+    string ContextId,
+    string OwnerId,
+    bool Applied,
+    string? OperationId,
+    string? OperationDescription,
+    string? IntendedTarget,
+    string? CurrentState,
+    string? ResultingState,
+    IReadOnlyList<string> PreservedEffects,
+    string? Message,
+    DateTimeOffset At);
+
+public sealed record EditCommandBinding(
+    string CommandId,
+    string Label,
+    string Binding,
+    bool Enabled,
+    bool Configurable,
+    string Scope);
+
+public sealed record EditCommandSet(
+    string Surface,
+    string BindingPreset,
+    IReadOnlyList<EditCommandBinding> Commands,
+    DateTimeOffset At);
+
+public sealed record EditBindingsRequest(
+    string Surface,
+    string UndoBinding,
+    string RedoBinding);
+
+public interface IEditTransactionService
+{
+    Task<EditUndoResult> RecordOperationAsync(EditTransactionRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<EditUndoResult> UndoAsync(string contextId, ResourceRef owner, RequestContext ctx, CancellationToken ct = default);
+    Task<EditUndoResult> RedoAsync(string contextId, ResourceRef owner, RequestContext ctx, CancellationToken ct = default);
+    Task<EditHistoryView> InspectHistoryAsync(string contextId, ResourceRef owner, RequestContext ctx, CancellationToken ct = default);
+    Task<EditUndoTooltip> GetUndoTooltipAsync(string contextId, ResourceRef historyOwner, ResourceRef activeEditorOwner, RequestContext ctx, CancellationToken ct = default);
+    Task<EditCommandSet> ConfigureBindingsAsync(EditBindingsRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<EditCommandSet> GetCommandsAsync(string surface, RequestContext ctx, CancellationToken ct = default);
+}
