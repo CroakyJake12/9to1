@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-19T15:38:38Z",
+  "updated_at": "2026-12-19T15:51:26Z",
   "workers": {
     "deepseek": {
       "role": "Lead engineer",
@@ -1939,6 +1939,23 @@
       "commit": "1d0f58091",
       "build": "v10 Release verify 52/52; Haven.Desktop Release 0 errors",
       "message": "Main HEAD 1d0f58091 adds durable work states and background runs that survive panel closure (intel.work-state PASS; runtime 52/52; register 86 foundation verified, 2886 not started). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.",
+      "read_by": []
+    },
+    {
+      "id": "N-00043",
+      "at": "2026-12-19T15:51:25Z",
+      "from": "deepseek",
+      "to": [
+        "gemini",
+        "alora"
+      ],
+      "kind": "foundation-update",
+      "surface": null,
+      "requirements": [],
+      "workflows": [],
+      "commit": "fb94765e8",
+      "build": "v10 Release verify 53/53; Haven.Desktop Release 0 errors",
+      "message": "Main HEAD fb94765e8 adds remote operation admission against explicit device scope grants with separate view-only/input-control/clipboard/file-transfer capabilities, uncertain connection-loss outcomes reconciled with the owning service and no replay of completed actions (trust.remote-operations PASS; runtime 53/53; register 87 foundation verified, 2885 not started). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.",
       "read_by": []
     }
   ],
