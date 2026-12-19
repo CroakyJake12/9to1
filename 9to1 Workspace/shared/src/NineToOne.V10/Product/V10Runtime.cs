@@ -104,6 +104,7 @@ public sealed class V10Runtime
         Threads = new ThreadService(dataDirectory, Audit);
         Goals = new GoalService(dataDirectory, Threads);
         UserDirection = new UserDirectionService(dataDirectory, Permissions, Audit);
+        SharedAgents = new SharedAgentIdentityService(dataDirectory, Identity, Permissions, Threads, Audit);
         TaskRegister = new DurableTaskRegister(dataDirectory, Threads, Permissions, Operations, Audit);
         Context = new ContextService(dataDirectory, TaskRegister);
         Memory = new MemoryService(dataDirectory, Permissions, Audit);
@@ -187,6 +188,7 @@ public sealed class V10Runtime
     public IThreadService Threads { get; }
     public IGoalService Goals { get; }
     public IUserDirectionService UserDirection { get; }
+    public ISharedAgentIdentityService SharedAgents { get; }
     public IDurableTaskRegister TaskRegister { get; }
     public IContextService Context { get; }
     public IMemoryService Memory { get; }

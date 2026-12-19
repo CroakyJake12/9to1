@@ -155,6 +155,9 @@
     "intel.user-direction": [
       "V10-REQ-00066"
     ],
+    "intel.shared-agent-identities": [
+      "V10-REQ-00078"
+    ],
     "intel.dulche-boundary": [
       "V10-REQ-00076"
     ],

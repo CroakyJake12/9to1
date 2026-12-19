@@ -616,3 +616,55 @@ public interface IDulcheBoundaryService
     Task<DulcheWorkState> InspectAsync(string workId, RequestContext ctx, CancellationToken ct = default);
     Task<DulcheWorkState> ReportRuntimeAsync(string workId, string state, string? resultSummary, RequestContext ctx, CancellationToken ct = default);
 }
+
+/// <summary>Shared people and agents: an Assistant keeps persistent identity,
+/// configuration and conversations; a Specialist keeps its reusable definition and
+/// scoped sources; a temporary delegated agent remains a participant in its parent
+/// task. All keep the same resources/grants across Home, Spaces, editors and AI Studio
+/// entry points and are never cloned by opening another entry point.</summary>
+public sealed record AssistantRegistrationRequest(
+    string AssistantId,
+    string DisplayName,
+    string Configuration,
+    IReadOnlyList<ResourceRef> Sources,
+    IReadOnlyList<string> Conversations);
+
+public sealed record SpecialistRegistrationRequest(
+    string SpecialistId,
+    string DisplayName,
+    string Definition,
+    IReadOnlyList<ResourceRef> Sources);
+
+public sealed record DelegatedAgentRegistrationRequest(
+    string DelegatedAgentId,
+    string ParentThreadId,
+    string DisplayName,
+    IReadOnlyList<ResourceRef> Sources);
+
+public sealed record AgentEntryView(
+    string EntityId,
+    string Kind,
+    string OwnerPrincipalId,
+    string EntryPoint,
+    string DisplayName,
+    string Configuration,
+    string? Definition,
+    IReadOnlyList<ResourceRef> Sources,
+    IReadOnlyList<string> Conversations,
+    IReadOnlyList<string> GrantIds,
+    string? ParentThreadId,
+    bool ParentTaskParticipant,
+    bool Cloned,
+    DateTimeOffset At);
+
+public interface ISharedAgentIdentityService
+{
+    Task<AgentEntryView> RegisterAssistantAsync(AssistantRegistrationRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<AgentEntryView> OpenAssistantAsync(string assistantId, string entryPoint, RequestContext ctx, CancellationToken ct = default);
+    Task<AgentEntryView> ConfigureAssistantAsync(string assistantId, string configuration, RequestContext ctx, CancellationToken ct = default);
+    Task<AgentEntryView> AttachConversationAsync(string assistantId, string conversationId, RequestContext ctx, CancellationToken ct = default);
+    Task<AgentEntryView> RegisterSpecialistAsync(SpecialistRegistrationRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<AgentEntryView> OpenSpecialistAsync(string specialistId, string entryPoint, RequestContext ctx, CancellationToken ct = default);
+    Task<AgentEntryView> DelegateAgentAsync(DelegatedAgentRegistrationRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<AgentEntryView> OpenDelegatedAgentAsync(string delegatedAgentId, string entryPoint, RequestContext ctx, CancellationToken ct = default);
+}

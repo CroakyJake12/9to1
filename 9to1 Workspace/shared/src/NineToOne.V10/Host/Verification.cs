@@ -74,6 +74,7 @@ public sealed class VerificationRunner
         await Add(checks, "interface.notifications-a11y-editor-ui", NotificationsAccessibilityEditorUiAsync).ConfigureAwait(false);
         await Add(checks, "intel.thread-goal-checkpoint", ThreadGoalCheckpointAsync).ConfigureAwait(false);
         await Add(checks, "intel.user-direction", UserDirectionAsync).ConfigureAwait(false);
+        await Add(checks, "intel.shared-agent-identities", SharedAgentIdentitiesAsync).ConfigureAwait(false);
         await Add(checks, "intel.dulche-boundary", DulcheBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "intel.memory-tools-compute-routing-residency", MemoryToolsComputeRoutingAsync).ConfigureAwait(false);
         await Add(checks, "intel.blitz-and-training", BlitzTrainingAsync).ConfigureAwait(false);
@@ -3723,6 +3724,160 @@ public sealed class VerificationRunner
             "info.permission_denied", "unpermitted user direction start").ConfigureAwait(false);
 
         return "user can inspect objective and clear instructions; pause/resume/redirect/stop interventions attach instructions; significant effects wait for review before the permission boundary and approve resumes / deny pauses; Control changes keep instructions attached and create no account grant or permission widening; invalid actions/controls and foreign access are refused";
+    }
+
+    private async Task<string> SharedAgentIdentitiesAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.Owner.PrincipalId;
+        var source = new ResourceRef("verify-shared-agent-source", owner, "document");
+        await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(source, "Shared agent source", "document", "1.0.0", "document", Classification.Private, "shared source content", null, null),
+            rt.OwnerContext).ConfigureAwait(false);
+        var entryPoints = new[] { "Home", "Spaces", "Editor", "AI Studio" };
+
+        var assistant = await rt.SharedAgents.RegisterAssistantAsync(
+            new AssistantRegistrationRequest("assistant-verify-1", "Verify Assistant", "config v1", [source], ["conv-1"]),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(assistant.EntityId == "assistant-verify-1" && assistant.Kind == "assistant" &&
+               assistant.OwnerPrincipalId == owner && assistant.EntryPoint == "Registration" &&
+               assistant.DisplayName == "Verify Assistant" && assistant.Configuration == "config v1" &&
+               assistant.Definition is null && assistant.Sources.SequenceEqual([source]) &&
+               assistant.Conversations.SequenceEqual(["conv-1"], StringComparer.Ordinal) &&
+               assistant.GrantIds.Count == 1 && assistant.ParentThreadId is null &&
+               !assistant.ParentTaskParticipant && !assistant.Cloned,
+            "assistant registration did not retain persistent identity, configuration, conversations, sources and grants");
+        var assistantGrantId = assistant.GrantIds[0];
+        foreach (var entryPoint in entryPoints)
+        {
+            var view = await rt.SharedAgents.OpenAssistantAsync("assistant-verify-1", entryPoint, rt.OwnerContext).ConfigureAwait(false);
+            Expect(view.EntityId == assistant.EntityId && view.Kind == "assistant" &&
+                   view.OwnerPrincipalId == owner && view.EntryPoint == entryPoint &&
+                   view.DisplayName == "Verify Assistant" && view.Configuration == "config v1" &&
+                   view.Conversations.SequenceEqual(["conv-1"], StringComparer.Ordinal) &&
+                   view.Sources.SequenceEqual([source]) &&
+                   view.GrantIds.SequenceEqual([assistantGrantId], StringComparer.Ordinal) &&
+                   !view.Cloned,
+                $"opening the assistant from {entryPoint} cloned it or changed identity/configuration/conversations/resources/grants");
+        }
+
+        var assistantPrincipal = new PrincipalRef("assistant-verify-1", PrincipalKind.Agent);
+        var assistantCtx = RequestContext.For(assistantPrincipal,
+            new Scope(rt.OwnerScope.TenantId, rt.OwnerScope.WorkspaceId, assistantPrincipal.PrincipalId));
+        var assistantRead = await rt.Permissions.EvaluateAsync(
+            new AuthorizationRequest(assistantPrincipal, null, "resource.read", "10.1.0", source, assistantCtx.Scope, ["read"], EffectClass.LocalRead),
+            assistantCtx).ConfigureAwait(false);
+        var assistantSnapshot = await rt.Permissions.DescribeEffectiveAsync(
+            assistantPrincipal, "resource.read", source, assistantCtx).ConfigureAwait(false);
+        var assistantWrite = await rt.Permissions.EvaluateAsync(
+            new AuthorizationRequest(assistantPrincipal, null, "resource.write", "10.1.0", source, assistantCtx.Scope, ["write"], EffectClass.LocalWrite),
+            assistantCtx).ConfigureAwait(false);
+        Expect(assistantRead.Kind == PolicyDecisionKind.Allow &&
+               assistantSnapshot.EffectiveScopes.SequenceEqual(["read"], StringComparer.Ordinal) &&
+               assistantSnapshot.AppliedGrantIds.Contains(assistantGrantId) &&
+               assistantWrite.Kind == PolicyDecisionKind.Deny,
+            "assistant did not use its same scoped resource grant across entry points");
+
+        var configured = await rt.SharedAgents.ConfigureAssistantAsync("assistant-verify-1", "config v2", rt.OwnerContext).ConfigureAwait(false);
+        Expect(configured.EntityId == "assistant-verify-1" && configured.Configuration == "config v2" &&
+               configured.Conversations.SequenceEqual(["conv-1"], StringComparer.Ordinal) &&
+               configured.Sources.SequenceEqual([source]) &&
+               configured.GrantIds.SequenceEqual([assistantGrantId], StringComparer.Ordinal) && !configured.Cloned,
+            "configuring the assistant changed identity/conversations/sources/grants or cloned it");
+        var attached = await rt.SharedAgents.AttachConversationAsync("assistant-verify-1", "conv-2", rt.OwnerContext).ConfigureAwait(false);
+        Expect(attached.Conversations.SequenceEqual(["conv-1", "conv-2"], StringComparer.Ordinal) &&
+               attached.EntityId == "assistant-verify-1" && attached.Configuration == "config v2" &&
+               attached.GrantIds.SequenceEqual([assistantGrantId], StringComparer.Ordinal) && !attached.Cloned,
+            "attaching a conversation did not retain identity/configuration/resources/grants");
+        var assistantAfter = await rt.SharedAgents.OpenAssistantAsync("assistant-verify-1", "AI Studio", rt.OwnerContext).ConfigureAwait(false);
+        Expect(assistantAfter.EntityId == "assistant-verify-1" && assistantAfter.Configuration == "config v2" &&
+               assistantAfter.Conversations.SequenceEqual(["conv-1", "conv-2"], StringComparer.Ordinal) &&
+               assistantAfter.Sources.SequenceEqual([source]) &&
+               assistantAfter.GrantIds.SequenceEqual([assistantGrantId], StringComparer.Ordinal) &&
+               assistantAfter.EntryPoint == "AI Studio" && !assistantAfter.Cloned,
+            "configured assistant conversations/identity/grants were not the same from another entry point");
+
+        var specialist = await rt.SharedAgents.RegisterSpecialistAsync(
+            new SpecialistRegistrationRequest("specialist-verify-1", "Verify Specialist", "reusable definition v1", [source]),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(specialist.EntityId == "specialist-verify-1" && specialist.Kind == "specialist" &&
+               specialist.OwnerPrincipalId == owner && specialist.EntryPoint == "Registration" &&
+               specialist.DisplayName == "Verify Specialist" &&
+               specialist.Definition == "reusable definition v1" &&
+               specialist.Sources.SequenceEqual([source]) &&
+               specialist.Conversations.Count == 0 && specialist.GrantIds.Count == 1 &&
+               specialist.ParentThreadId is null && !specialist.ParentTaskParticipant && !specialist.Cloned,
+            "specialist registration did not retain its reusable definition and scoped sources");
+        var specialistGrantId = specialist.GrantIds[0];
+        foreach (var entryPoint in new[] { "Home", "Editor", "AI Studio" })
+        {
+            var view = await rt.SharedAgents.OpenSpecialistAsync("specialist-verify-1", entryPoint, rt.OwnerContext).ConfigureAwait(false);
+            Expect(view.EntityId == specialist.EntityId && view.Kind == "specialist" &&
+                   view.EntryPoint == entryPoint && view.Definition == "reusable definition v1" &&
+                   view.Sources.SequenceEqual([source]) &&
+                   view.GrantIds.SequenceEqual([specialistGrantId], StringComparer.Ordinal) && !view.Cloned,
+                $"opening the specialist from {entryPoint} cloned it or changed its definition/sources/grants");
+        }
+
+        await ExpectV10Async(
+            () => rt.SharedAgents.RegisterSpecialistAsync(
+                new SpecialistRegistrationRequest("specialist-empty", "Empty Specialist", "definition", []), rt.OwnerContext),
+            "agent.sources_required", "specialist registration without scoped sources").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.SharedAgents.OpenAssistantAsync("assistant-verify-1", "Floating", rt.OwnerContext),
+            "agent.entry_point_invalid", "assistant opened from an undeclared entry point").ConfigureAwait(false);
+
+        var parentThread = await rt.Threads.CreateThreadAsync(
+            new CreateThreadRequest("Verify parent task", ThreadMode.Agent), rt.OwnerContext).ConfigureAwait(false);
+        var delegated = await rt.SharedAgents.DelegateAgentAsync(
+            new DelegatedAgentRegistrationRequest("delegated-verify-1", parentThread.ThreadId, "Delegated Helper", [source]),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(delegated.EntityId == "delegated-verify-1" && delegated.Kind == "delegated-agent" &&
+               delegated.OwnerPrincipalId == owner && delegated.EntryPoint == "ParentTask" &&
+               delegated.DisplayName == "Delegated Helper" && delegated.Definition is null &&
+               delegated.Sources.SequenceEqual([source]) &&
+               delegated.ParentThreadId == parentThread.ThreadId &&
+               delegated.ParentTaskParticipant && delegated.GrantIds.Count == 1 && !delegated.Cloned,
+            "temporary delegated agent did not remain a participant in its parent task with scoped resources/grants");
+        var delegatedGrantId = delegated.GrantIds[0];
+        var parentAfterDelegate = await rt.Threads.GetThreadAsync(parentThread.ThreadId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(parentAfterDelegate.Participants.Count(item => item.ParticipantId == "delegated-verify-1") == 1 &&
+               parentAfterDelegate.Participants.Single(item => item.ParticipantId == "delegated-verify-1").Kind == "delegated_agent" &&
+               parentAfterDelegate.Participants.Single(item => item.ParticipantId == "delegated-verify-1").Principal.PrincipalId == "delegated-verify-1",
+            "delegated agent was not added as a participant of its parent task");
+        foreach (var entryPoint in new[] { "Home", "Spaces", "Editor", "AI Studio" })
+        {
+            var view = await rt.SharedAgents.OpenDelegatedAgentAsync("delegated-verify-1", entryPoint, rt.OwnerContext).ConfigureAwait(false);
+            Expect(view.EntityId == delegated.EntityId && view.Kind == "delegated-agent" &&
+                   view.EntryPoint == entryPoint && view.ParentThreadId == parentThread.ThreadId &&
+                   view.ParentTaskParticipant && view.Sources.SequenceEqual([source]) &&
+                   view.GrantIds.SequenceEqual([delegatedGrantId], StringComparer.Ordinal) && !view.Cloned,
+                $"opening the delegated agent from {entryPoint} cloned it or changed parent/resources/grants");
+        }
+
+        var parentAfterEntries = await rt.Threads.GetThreadAsync(parentThread.ThreadId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(parentAfterEntries.Participants.Count(item => item.ParticipantId == "delegated-verify-1") == 1 &&
+               parentAfterEntries.Participants.Count == 2,
+            "opening delegated agent entry points cloned the agent participant or altered parent task membership");
+        var delegatedPrincipal = new PrincipalRef("delegated-verify-1", PrincipalKind.Agent);
+        var delegatedCtx = RequestContext.For(delegatedPrincipal,
+            new Scope(rt.OwnerScope.TenantId, rt.OwnerScope.WorkspaceId, delegatedPrincipal.PrincipalId));
+        var delegatedRead = await rt.Permissions.EvaluateAsync(
+            new AuthorizationRequest(delegatedPrincipal, null, "resource.read", "10.1.0", source, delegatedCtx.Scope, ["read"], EffectClass.LocalRead),
+            delegatedCtx).ConfigureAwait(false);
+        var delegatedSnapshot = await rt.Permissions.DescribeEffectiveAsync(
+            delegatedPrincipal, "resource.read", source, delegatedCtx).ConfigureAwait(false);
+        Expect(delegatedRead.Kind == PolicyDecisionKind.Allow &&
+               delegatedSnapshot.EffectiveScopes.SequenceEqual(["read"], StringComparer.Ordinal) &&
+               delegatedSnapshot.AppliedGrantIds.Contains(delegatedGrantId),
+            "delegated agent did not use its same Guardian read grant on its scoped source");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-shared-agent-stranger", PrincipalKind.User, "Shared Agent Stranger", "shared-agent-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.SharedAgents.ConfigureAssistantAsync("assistant-verify-1", "stolen config", stranger),
+            "agent.permission_denied", "another principal configuring the assistant").ConfigureAwait(false);
+
+        return "assistant retains persistent identity/configuration/conversations/sources/grants across Home/Spaces/Editor/AI Studio with no clone; configure and attach conversation keep the same identity/grants and persist across entry points; specialist retains reusable definition/scoped sources/grants across entry points; delegated agent joins its parent task as a participant and uses its scoped grant across entry points without cloning; invalid entry point/sources/foreign configuration refused";
     }
 
     private async Task<string> DulcheBoundaryAsync()
