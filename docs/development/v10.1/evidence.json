@@ -278,6 +278,9 @@
     ],
     "trust.document-modes-locks": [
       "V10-REQ-00367"
+    ],
+    "trust.questions-approvals": [
+      "V10-REQ-00490"
     ]
   },
   "product_checks": [

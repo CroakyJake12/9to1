@@ -94,6 +94,7 @@ public sealed class VerificationRunner
         await Add(checks, "info.typed-operations-cross-interface", CrossInterfaceOperationsAsync).ConfigureAwait(false);
         await Add(checks, "trust.edit-transaction-boundaries", EditTransactionBoundariesAsync).ConfigureAwait(false);
         await Add(checks, "trust.document-modes-locks", DocumentModesLocksAsync).ConfigureAwait(false);
+        await Add(checks, "trust.questions-approvals", QuestionsApprovalsAsync).ConfigureAwait(false);
         await Add(checks, "trust.useful-without-ai", UsefulWithoutAiAsync).ConfigureAwait(false);
         await Add(checks, "intel.dulche-boundary", DulcheBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "intel.memory-tools-compute-routing-residency", MemoryToolsComputeRoutingAsync).ConfigureAwait(false);
@@ -6851,6 +6852,196 @@ public sealed class VerificationRunner
             "modes.not_found", "unknown interaction document").ConfigureAwait(false);
 
         return "Edit/Suggest/View describe interaction; spatial lock blocks scene movement/resizing with a readable explanation while text editing remains separate; agent permission and source permissions are visible independent controls; View disables authoring commands with explanation; selecting Edit or raising agent permission grants no missing account access; agent proposals may be prepared while viewing but apply only under current authoring/access/lock/agent conditions; invalid modes/levels/operations/scopes and foreign access are refused";
+    }
+
+    private async Task<string> QuestionsApprovalsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var q1 = await rt.Questions.RaiseQuestionAsync(
+            new QuestionRequest("verify-q-1", "verify-task-q", "verify-conv-q",
+                "Which database should production use?", "Update deployment configuration",
+                ["PostgreSQL", "SQLite"]), owner).ConfigureAwait(false);
+        Expect(q1.State == "pending" && q1.Pending && q1.PendingBadge == "Pending answer" &&
+               !q1.ViewOpen && q1.Question == "Which database should production use?" &&
+               q1.AffectedWork == "Update deployment configuration" &&
+               q1.Choices.SequenceEqual(["PostgreSQL", "SQLite"], StringComparer.Ordinal) &&
+               q1.AllowWrittenAnswer &&
+               q1.ConversationCardLabel.Contains("Which database should production use?", StringComparison.Ordinal) &&
+               q1.ConversationCardLabel.Contains("pending", StringComparison.OrdinalIgnoreCase) &&
+               q1.TaskListRow.Contains("Questions/verify-task-q/verify-q-1", StringComparison.Ordinal) &&
+               q1.TaskListRow.Contains("pending", StringComparison.OrdinalIgnoreCase) &&
+               q1.EnteredAnswer is null && q1.AnswerState is null &&
+               !q1.ReceivedVisible && !q1.AppliedVisible && !q1.CountsAsAnswer,
+            "pending question did not appear as a labelled conversation card and task Questions row");
+
+        var opened = await rt.Questions.OpenQuestionViewAsync("verify-q-1", owner).ConfigureAwait(false);
+        Expect(opened.ViewOpen && opened.State == "pending" && opened.PendingBadge == "Pending answer" &&
+               opened.Question == "Which database should production use?" &&
+               opened.Choices.Contains("PostgreSQL", StringComparer.Ordinal) &&
+               opened.AllowWrittenAnswer && opened.AffectedWork == "Update deployment configuration",
+            "question detail view did not show question, pending badge, choices/answer field and affected work");
+        var closedPending = await rt.Questions.CloseQuestionViewAsync("verify-q-1", owner).ConfigureAwait(false);
+        Expect(!closedPending.ViewOpen && closedPending.State == "pending" && closedPending.Pending &&
+               closedPending.EnteredAnswer is null && closedPending.AnswerState is null &&
+               !closedPending.ReceivedVisible && !closedPending.AppliedVisible &&
+               !closedPending.CountsAsAnswer,
+            "closing the pending question view counted as an answer or changed its decision");
+
+        await ExpectV10Async(
+            () => rt.Questions.SubmitChoiceAsync("verify-q-1", "Oracle", owner),
+            "question.choice_invalid", "choice outside the visible choices").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Questions.ApplyAnswerAsync("verify-q-1", owner),
+            "question.answer_required", "applying before any received answer").ConfigureAwait(false);
+        var received = await rt.Questions.SubmitChoiceAsync("verify-q-1", "PostgreSQL", owner).ConfigureAwait(false);
+        Expect(received.State == "answered" && !received.Pending &&
+               received.EnteredAnswer == "PostgreSQL" && received.AnswerState == "received" &&
+               received.ReceivedVisible && !received.AppliedVisible && received.CountsAsAnswer,
+            "submitted answer did not show Received beside the saved answer");
+        var inspectedReceived = await rt.Questions.InspectQuestionAsync("verify-q-1", owner).ConfigureAwait(false);
+        Expect(inspectedReceived.AnswerState == "received" && inspectedReceived.EnteredAnswer == "PostgreSQL" &&
+               inspectedReceived.ReceivedVisible && !inspectedReceived.AppliedVisible,
+            "received answer state was not persisted");
+        var applied = await rt.Questions.ApplyAnswerAsync("verify-q-1", owner).ConfigureAwait(false);
+        Expect(applied.State == "applied" && applied.AnswerState == "applied" &&
+               applied.EnteredAnswer == "PostgreSQL" && applied.ReceivedVisible &&
+               applied.AppliedVisible && applied.CountsAsAnswer,
+            "incorporating the answer did not show Applied beside Received and the saved answer");
+
+        var q3 = await rt.Questions.RaiseQuestionAsync(
+            new QuestionRequest("verify-q-3", "verify-task-q-3", "verify-conv-q-3",
+                "Which database should staging use?", "Update staging config", ["A", "B"]), owner).ConfigureAwait(false);
+        _ = await rt.Questions.SubmitChoiceAsync("verify-q-3", "A", owner).ConfigureAwait(false);
+        var changed = await rt.Questions.ChangeQuestionAsync("verify-q-3",
+            "Which database should staging use now?", "Requirement changed after answer", owner).ConfigureAwait(false);
+        Expect(changed.Question == "Which database should staging use now?" &&
+               changed.State == "needs-review" && changed.AnswerState == "needs-review" &&
+               changed.EnteredAnswer == "A" && !changed.ReceivedVisible && !changed.AppliedVisible &&
+               !changed.CountsAsAnswer && !changed.Pending &&
+               (changed.ReviewExplanation ?? string.Empty).Contains("retained and needs review", StringComparison.OrdinalIgnoreCase) &&
+               (changed.ReviewExplanation ?? string.Empty).Contains("Requirement changed after answer", StringComparison.Ordinal) &&
+               changed.ChangeReason == "Requirement changed after answer",
+            "changed question did not retain the entered answer and explain why it needs review");
+
+        var q4 = await rt.Questions.RaiseQuestionAsync(
+            new QuestionRequest("verify-q-4", "verify-task-q-4", "verify-conv-q-4",
+                "Describe migration notes", "Write migration notes", [], AllowWrittenAnswer: true), owner).ConfigureAwait(false);
+        var written = await rt.Questions.SubmitWrittenAnswerAsync("verify-q-4",
+            "We should use SQLite for staging", owner).ConfigureAwait(false);
+        Expect(written.State == "answered" && written.AnswerState == "received" &&
+               written.EnteredAnswer == "We should use SQLite for staging" &&
+               written.ReceivedVisible && !written.AppliedVisible && written.AllowWrittenAnswer,
+            "labelled written-answer field did not save the answer with Received state");
+        var withdrawn = await rt.Questions.WithdrawQuestionAsync("verify-q-4",
+            "Owner withdrew the question", owner).ConfigureAwait(false);
+        Expect(withdrawn.AnswerState == "needs-review" && withdrawn.State == "needs-review" &&
+               withdrawn.EnteredAnswer == "We should use SQLite for staging" &&
+               !withdrawn.ReceivedVisible && !withdrawn.AppliedVisible && !withdrawn.CountsAsAnswer &&
+               (withdrawn.ReviewExplanation ?? string.Empty).Contains("retained and needs review", StringComparison.OrdinalIgnoreCase) &&
+               (withdrawn.ReviewExplanation ?? string.Empty).Contains("Owner withdrew the question", StringComparison.Ordinal),
+            "withdrawn question did not retain the entered answer and explain why it needs review");
+
+        await ExpectV10Async(
+            () => rt.Questions.RaiseQuestionAsync(
+                new QuestionRequest("verify-q-bad", "verify-task-q", "verify-conv-q", "No options",
+                    "Nothing affected", [], AllowWrittenAnswer: false), owner),
+            "question.options_required", "question without choices or written field").ConfigureAwait(false);
+        var q2 = await rt.Questions.RaiseQuestionAsync(
+            new QuestionRequest("verify-q-2", "verify-task-q-2", "verify-conv-q-2", "Pick one",
+                "Affect work", ["Only choice"], AllowWrittenAnswer: false), owner).ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Questions.SubmitWrittenAnswerAsync("verify-q-2", "Not offered here", owner),
+            "question.written_answer_not_allowed", "written answer when no labelled answer field exists").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Questions.RaiseQuestionAsync(
+                new QuestionRequest("verify-q-1", "verify-task-q", "verify-conv-q", "Duplicate",
+                    "Work", ["A"]), owner),
+            "question.exists", "duplicate question identity").ConfigureAwait(false);
+
+        var approval = await rt.Questions.RequestActionApprovalAsync(
+            new ActionApprovalRequest("verify-a-1", "verify-task-q", "deploy-prod-cluster", "Restart API pods"),
+            owner).ConfigureAwait(false);
+        Expect(approval.State == "pending" && approval.DecisionPending && approval.ViewOpen &&
+               approval.ExactTarget == "deploy-prod-cluster" &&
+               approval.ProposedEffect == "Restart API pods" &&
+               !approval.CountsAsPermission && !approval.CountsAsAnswer &&
+               (approval.Message ?? string.Empty).Contains("separate review", StringComparison.OrdinalIgnoreCase),
+            "action approval did not open a separate review of the exact target and proposed effect");
+        var closedApproval = await rt.Questions.CloseActionApprovalViewAsync("verify-a-1", owner).ConfigureAwait(false);
+        Expect(!closedApproval.ViewOpen && closedApproval.State == "pending" &&
+               closedApproval.DecisionPending && !closedApproval.CountsAsPermission &&
+               !closedApproval.CountsAsAnswer &&
+               closedApproval.ExactTarget == "deploy-prod-cluster" &&
+               closedApproval.ProposedEffect == "Restart API pods",
+            "closing the action approval view counted as a decision or permission");
+        var reopenedApproval = await rt.Questions.OpenActionApprovalViewAsync("verify-a-1", owner).ConfigureAwait(false);
+        Expect(reopenedApproval.ViewOpen && reopenedApproval.State == "pending" && reopenedApproval.DecisionPending,
+            "reopened approval view lost its pending decision");
+        var approved = await rt.Questions.DecideActionApprovalAsync("verify-a-1", true, owner).ConfigureAwait(false);
+        Expect(approved.State == "approved" && !approved.DecisionPending &&
+               approved.CountsAsPermission && !approved.CountsAsAnswer &&
+               approved.ExactTarget == "deploy-prod-cluster" &&
+               approved.ProposedEffect == "Restart API pods",
+            "separate action approval decision did not retain exact target/effect or count as a permission");
+        var inspectedApproval = await rt.Questions.InspectActionApprovalAsync("verify-a-1", owner).ConfigureAwait(false);
+        Expect(inspectedApproval.State == "approved" && !inspectedApproval.DecisionPending &&
+               inspectedApproval.CountsAsPermission && !inspectedApproval.CountsAsAnswer,
+            "approved action approval was not persisted separately");
+        await ExpectV10Async(
+            () => rt.Questions.DecideActionApprovalAsync("verify-a-1", false, owner),
+            "approval.already_decided", "second decision on an action approval").ConfigureAwait(false);
+
+        _ = await rt.Questions.RequestActionApprovalAsync(
+            new ActionApprovalRequest("verify-a-2", "verify-task-q", "delete-staging-db", "Drop staging tables"),
+            owner).ConfigureAwait(false);
+        var closedA2 = await rt.Questions.CloseActionApprovalViewAsync("verify-a-2", owner).ConfigureAwait(false);
+        Expect(closedA2.DecisionPending && !closedA2.CountsAsPermission,
+            "closing a second approval view altered its pending decision");
+        var denied = await rt.Questions.DecideActionApprovalAsync("verify-a-2", false, owner).ConfigureAwait(false);
+        Expect(denied.State == "denied" && !denied.DecisionPending &&
+               !denied.CountsAsPermission && !denied.CountsAsAnswer,
+            "denied action approval did not clear the pending decision without permission");
+        await ExpectV10Async(
+            () => rt.Questions.RequestActionApprovalAsync(
+                new ActionApprovalRequest("verify-a-1", "verify-task-q", "x", "y"), owner),
+            "approval.exists", "duplicate action approval identity").ConfigureAwait(false);
+
+        var q1AfterApprovals = await rt.Questions.InspectQuestionAsync("verify-q-1", owner).ConfigureAwait(false);
+        Expect(q1AfterApprovals.State == "applied" && q1AfterApprovals.AppliedVisible &&
+               q1AfterApprovals.EnteredAnswer == "PostgreSQL",
+            "separate action approvals changed the applied question state");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-question-stranger", PrincipalKind.User, "Question Stranger", "question-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Questions.InspectQuestionAsync("verify-q-1", stranger),
+            "question.permission_denied", "foreign question inspect").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Questions.CloseQuestionViewAsync("verify-q-1", stranger),
+            "question.permission_denied", "foreign question view close").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Questions.SubmitChoiceAsync("verify-q-1", "PostgreSQL", stranger),
+            "question.permission_denied", "foreign question answer").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Questions.ChangeQuestionAsync("verify-q-1", "x", "reason", stranger),
+            "question.permission_denied", "foreign question change").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Questions.InspectActionApprovalAsync("verify-a-1", stranger),
+            "question.permission_denied", "foreign action approval inspect").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Questions.CloseActionApprovalViewAsync("verify-a-1", stranger),
+            "question.permission_denied", "foreign action approval view close").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Questions.DecideActionApprovalAsync("verify-a-1", false, stranger),
+            "question.permission_denied", "foreign action approval decision").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Questions.InspectQuestionAsync("verify-q-missing", owner),
+            "question.not_found", "unknown question").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Questions.InspectActionApprovalAsync("verify-a-missing", owner),
+            "approval.not_found", "unknown action approval").ConfigureAwait(false);
+
+        return "pending questions appear as labelled conversation cards and task Questions rows with question/pending badge/choices/answer field/affected work; submitted answers show Received then Applied beside the saved answer; changed/withdrawn questions retain entered answers and explain why review is needed; action approval is a separate exact target/effect review whose closed view leaves the decision pending and counts as neither answer nor permission; foreign/duplicate/unknown cases are refused";
     }
 
     private async Task<string> UsefulWithoutAiAsync()

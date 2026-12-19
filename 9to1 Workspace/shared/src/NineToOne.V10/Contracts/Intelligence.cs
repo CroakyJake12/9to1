@@ -966,3 +966,81 @@ public interface IAgentContextScopeService
     Task<AgentContextView> ChangePageAsync(string scopeId, string newPage, bool refreshTarget,
         string? refreshedSelectionIdentifier, RequestContext ctx, CancellationToken ct = default);
 }
+
+/// <summary>Pending questions and action approvals. A pending question is a
+/// labelled conversation card and task Questions row; detail shows question,
+/// pending badge, choices/answer field and affected work; answers show
+/// Received then Applied; changed/withdrawn questions retain entered
+/// answers and explain why review is needed; action approval is a separate
+/// exact target/effect review; closing either view leaves the decision
+/// pending and counts as neither an answer nor a permission.</summary>
+public sealed record QuestionRequest(
+    string QuestionId,
+    string TaskId,
+    string ConversationId,
+    string Question,
+    string AffectedWork,
+    IReadOnlyList<string> Choices,
+    bool AllowWrittenAnswer = true);
+
+public sealed record QuestionState(
+    string QuestionId,
+    string PrincipalId,
+    string TaskId,
+    string ConversationId,
+    string Question,
+    string AffectedWork,
+    IReadOnlyList<string> Choices,
+    bool AllowWrittenAnswer,
+    string State,
+    bool Pending,
+    string PendingBadge,
+    bool ViewOpen,
+    string ConversationCardLabel,
+    string TaskListRow,
+    string? EnteredAnswer,
+    string? AnswerState,
+    bool ReceivedVisible,
+    bool AppliedVisible,
+    string? ReviewExplanation,
+    string? ChangeReason,
+    bool CountsAsAnswer,
+    DateTimeOffset At);
+
+public sealed record ActionApprovalRequest(
+    string ApprovalId,
+    string TaskId,
+    string ExactTarget,
+    string ProposedEffect);
+
+public sealed record ActionApprovalState(
+    string ApprovalId,
+    string PrincipalId,
+    string TaskId,
+    string ExactTarget,
+    string ProposedEffect,
+    string State,
+    bool DecisionPending,
+    bool ViewOpen,
+    bool CountsAsPermission,
+    bool CountsAsAnswer,
+    string? Message,
+    DateTimeOffset At);
+
+public interface IQuestionApprovalService
+{
+    Task<QuestionState> RaiseQuestionAsync(QuestionRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<QuestionState> InspectQuestionAsync(string questionId, RequestContext ctx, CancellationToken ct = default);
+    Task<QuestionState> OpenQuestionViewAsync(string questionId, RequestContext ctx, CancellationToken ct = default);
+    Task<QuestionState> CloseQuestionViewAsync(string questionId, RequestContext ctx, CancellationToken ct = default);
+    Task<QuestionState> SubmitChoiceAsync(string questionId, string choice, RequestContext ctx, CancellationToken ct = default);
+    Task<QuestionState> SubmitWrittenAnswerAsync(string questionId, string answer, RequestContext ctx, CancellationToken ct = default);
+    Task<QuestionState> ApplyAnswerAsync(string questionId, RequestContext ctx, CancellationToken ct = default);
+    Task<QuestionState> ChangeQuestionAsync(string questionId, string newQuestion, string reason, RequestContext ctx, CancellationToken ct = default);
+    Task<QuestionState> WithdrawQuestionAsync(string questionId, string reason, RequestContext ctx, CancellationToken ct = default);
+    Task<ActionApprovalState> RequestActionApprovalAsync(ActionApprovalRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<ActionApprovalState> InspectActionApprovalAsync(string approvalId, RequestContext ctx, CancellationToken ct = default);
+    Task<ActionApprovalState> OpenActionApprovalViewAsync(string approvalId, RequestContext ctx, CancellationToken ct = default);
+    Task<ActionApprovalState> CloseActionApprovalViewAsync(string approvalId, RequestContext ctx, CancellationToken ct = default);
+    Task<ActionApprovalState> DecideActionApprovalAsync(string approvalId, bool approved, RequestContext ctx, CancellationToken ct = default);
+}

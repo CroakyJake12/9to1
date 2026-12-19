@@ -97,6 +97,7 @@ public sealed class V10Runtime
         CrossInterfaceOperations = new CrossInterfaceOperationService(TypedOperations, Audit);
         EditTransactions = new EditTransactionService(dataDirectory, Audit);
         DocumentModes = new DocumentModeService(dataDirectory, Permissions, Audit);
+        Questions = new QuestionApprovalService(dataDirectory, Audit);
         Devices = new DeviceRegistry(dataDirectory, Permissions, Audit);
         DeviceScopes = new DeviceScopeService(dataDirectory, Permissions, Audit);
         ServiceHealth = new ServiceHealthMonitor(dataDirectory, Permissions, Audit);
@@ -202,6 +203,7 @@ public sealed class V10Runtime
     public ICrossInterfaceOperationService CrossInterfaceOperations { get; }
     public IEditTransactionService EditTransactions { get; }
     public IDocumentModeService DocumentModes { get; }
+    public IQuestionApprovalService Questions { get; }
     public IDeviceRegistry Devices { get; }
     public IDeviceScopeService DeviceScopes { get; }
     public IServiceHealthMonitor ServiceHealth { get; }
