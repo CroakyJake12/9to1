@@ -1,0 +1,320 @@
+{
+  "schema": "9to1.v100-native-alora-acceptance/1.0",
+  "verified_at": "2026-12-19T00:31:39Z",
+  "host_kernel": "7.0.0-44-generic",
+  "pci_driver_bindings": {
+    "rtx5080": "nvidia",
+    "v100": "nvidia_rs",
+    "lspci": "01:00.0 VGA compatible controller [0300]: NVIDIA Corporation Device [10de:2c02] (rev a1)\n\tSubsystem: Gigabyte Technology Co., Ltd Device [1458:4196]\n\tKernel driver in use: nvidia\n\tKernel modules: nvidiafb, nouveau, nvidia_drm, nvidia\n01:00.1 Audio device [0403]: NVIDIA Corporation Device [10de:22e9] (rev a1)\n\tSubsystem: NVIDIA Corporation Device [10de:0000]\n\tKernel driver in use: snd_hda_intel\n\tKernel modules: snd_hda_intel\n05:00.0 3D controller [0302]: NVIDIA Corporation GV100GL [Tesla V100 PCIe 16GB] [10de:1db4] (rev a1)\n\tSubsystem: NVIDIA Corporation GV100GL [Tesla V100 PCIe 16GB] [10de:1214]\n\tKernel driver in use: nvidia_rs\n\tKernel modules: nvidiafb, nouveau, nvidia_drm, nvidia\n"
+  },
+  "rtx_stock": {
+    "driver": "595.99.02",
+    "nvidia_smi": "NVIDIA GeForce RTX 5080, GPU-6cc11d2c-f0b1-4c95-d8f6-bfc3832655c2, 595.99.02, 37, 52.08 W, 360.00 W, 17 %, 7 %, 3524 MiB, 16303 MiB"
+  },
+  "v100_native": {
+    "telemetry": {
+      "schema": "9to1.v100-native-telemetry/v1",
+      "ts": 1797640299.6959531,
+      "sequence": 25600,
+      "simulated": false,
+      "driver_ok": true,
+      "name": "Tesla V100-PCIE-16GB",
+      "uuid": "GPU-b15521a1-14ac-96c1-7166-44abeb5db769",
+      "pci": "0000:05:00.0",
+      "temp": 37,
+      "temp_mem": null,
+      "temp_mem_independent": false,
+      "field82_raw": 37,
+      "field82_note": "device field 82 mirrors core temperature on this V100; not independent HBM",
+      "power": 48.631,
+      "power_limit": 165.0,
+      "power_limit_active": 165.0,
+      "power_limit_range": [
+        100.0,
+        250.0
+      ],
+      "util": 12,
+      "mem_util": 88,
+      "mem_used": 15600713728,
+      "mem_total": 17179869184,
+      "mem_clock_mhz": 877
+    },
+    "guard": {
+      "alora_unit": "alora-mm-thunder-v100-20261218.service",
+      "emergency_c": 82,
+      "field82_note": "field 82 is a core-temperature mirror on this V100; not independent HBM",
+      "halted": false,
+      "healthy": true,
+      "mem_available_kib": 13782064,
+      "mem_floor_kib": 8388608,
+      "power_limit_active_w": 165.0,
+      "power_limit_range_w": [
+        100.0,
+        250.0
+      ],
+      "power_limit_w": 165,
+      "schema": "9to1.alora-v100-guard/v1",
+      "state": "healthy",
+      "stop_c": 80,
+      "telemetry_error": null,
+      "telemetry_ok": true,
+      "temp_c": 38,
+      "updated_at": 1797640299.28836,
+      "warn_c": 75
+    },
+    "power_limit_w": 165.0,
+    "power_limit_policy_w": 165,
+    "hbm_clock_mhz": 877,
+    "uarch_note": "Volta sm_70; STRATA_SM70_TABLE supported; field82 mirrors core temp, no independent HBM claim"
+  },
+  "alora": {
+    "model_id": "qwen3.8-flash-next-alora-multimodal-rtx-20261128",
+    "unit": "alora-mm-thunder-v100-20261218.service",
+    "gpu": "Tesla V100",
+    "physical_devices": null,
+    "fixed_adapter": "alora-multimodal-0dca10a9cb13",
+    "adapter_path": "/home/jacob/Documents/Codex/2026-11-26/operation-alora-immediate-training-and-active/outputs/multimodal-model/adapter.gguf",
+    "runtime_adapter_path": null,
+    "source_sha256": "75d2500a9034d9bd945f46a56bd01c2a530ea5f5b37c25dc3de6c319ed9a1552",
+    "launcher_sha256": "010d664153b74e90f3449c6495f21d6ad72048e6dcb495953d91d5f0c1fa27ef",
+    "service": {
+      "MainPID": "2492461",
+      "MemoryCurrent": "69466120192",
+      "MemoryHigh": "73014444032",
+      "MemoryMax": "77309411328",
+      "ActiveState": "active",
+      "SubState": "running"
+    },
+    "dulche_status": "loaded",
+    "port": 18501,
+    "context": 524288,
+    "capabilities": [
+      "text",
+      "streaming",
+      "vision",
+      "tools",
+      "usage"
+    ],
+    "service_process_model": "Tesla V100-PCIE-16GB via native nvidia_rs and private 580.178.04 namespace"
+  },
+  "workflows": {
+    "text": {
+      "content": "V100 TEXT OK",
+      "tool_calls": null,
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 62,
+        "prompt_ms": 1314.8,
+        "prompt_per_token_ms": 21.206,
+        "prompt_per_second": 47.2,
+        "predicted_n": 42,
+        "predicted_ms": 1523.0,
+        "predicted_per_token_ms": 36.262,
+        "predicted_per_second": 27.6,
+        "draft_n": 39,
+        "draft_n_accepted": 29
+      },
+      "usage": {
+        "prompt_tokens": 62,
+        "completion_tokens": 42,
+        "total_tokens": 104,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 34
+        }
+      },
+      "elapsed_s": 2.851511865039356,
+      "model": "qwen3.8-flash-next-alora-multimodal-rtx-20261128"
+    },
+    "tool_call_emit": {
+      "content": null,
+      "tool_calls": [
+        {
+          "id": "call_33ad1f9dd7894ccebd3e26d0",
+          "type": "function",
+          "function": {
+            "name": "get_surface_status",
+            "arguments": "{\"surface\":\"files.search\"}"
+          }
+        }
+      ],
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 315,
+        "prompt_ms": 6027.2,
+        "prompt_per_token_ms": 19.134,
+        "prompt_per_second": 52.3,
+        "predicted_n": 64,
+        "predicted_ms": 2194.8,
+        "predicted_per_token_ms": 34.294,
+        "predicted_per_second": 29.2,
+        "draft_n": 55,
+        "draft_n_accepted": 47
+      },
+      "usage": {
+        "prompt_tokens": 315,
+        "completion_tokens": 64,
+        "total_tokens": 379,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 35
+        }
+      },
+      "elapsed_s": 8.236171557975467,
+      "model": "qwen3.8-flash-next-alora-multimodal-rtx-20261128"
+    },
+    "tool_call_followup": {
+      "content": "Inspected `files.search`:\n\n- **Requirement ID:** `V10-ADD-032`\n- Implementation: complete\n- UI acceptance: accepted",
+      "tool_calls": null,
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 430,
+        "prompt_ms": 6416.8,
+        "prompt_per_token_ms": 14.923,
+        "prompt_per_second": 67.0,
+        "predicted_n": 49,
+        "predicted_ms": 1890.5,
+        "predicted_per_token_ms": 38.582,
+        "predicted_per_second": 25.9,
+        "draft_n": 42,
+        "draft_n_accepted": 32
+      },
+      "usage": {
+        "prompt_tokens": 430,
+        "completion_tokens": 49,
+        "total_tokens": 479,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 13
+        }
+      },
+      "elapsed_s": 8.321307877951767,
+      "model": "qwen3.8-flash-next-alora-multimodal-rtx-20261128"
+    },
+    "vision": {
+      "content": "The Files window shows a top toolbar with back, Search, New Tab, and New Folder buttons, a left sidebar of location shortcuts, a main pane with a \"Show All\" toggle, filter chips (All, Folders, Documents, Archives, Pictures, Files, Apps, Other), a search box, and a folder list with per-item \"Show in Files\" buttons, plus a right-hand Details panel containing a folder icon and a \"New Folder\" button.",
+      "tool_calls": null,
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 125,
+        "prompt_ms": 2916.6,
+        "prompt_per_token_ms": 23.333,
+        "prompt_per_second": 42.9,
+        "predicted_n": 369,
+        "predicted_ms": 15476.4,
+        "predicted_per_token_ms": 44.092,
+        "predicted_per_second": 22.7,
+        "draft_n": 206,
+        "draft_n_accepted": 157
+      },
+      "usage": {
+        "prompt_tokens": 125,
+        "completion_tokens": 369,
+        "total_tokens": 494,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 273
+        }
+      },
+      "elapsed_s": 19.190565077995416,
+      "model": "qwen3.8-flash-next-alora-multimodal-rtx-20261128"
+    },
+    "concurrent_rtx_workload_v100_inference": {
+      "content": "V100 CONCURRENT OK",
+      "tool_calls": null,
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 63,
+        "prompt_ms": 1529.4,
+        "prompt_per_token_ms": 24.276,
+        "prompt_per_second": 41.2,
+        "predicted_n": 39,
+        "predicted_ms": 1518.5,
+        "predicted_per_token_ms": 38.936,
+        "predicted_per_second": 25.7,
+        "draft_n": 34,
+        "draft_n_accepted": 28
+      },
+      "usage": {
+        "prompt_tokens": 63,
+        "completion_tokens": 39,
+        "total_tokens": 102,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 30
+        }
+      },
+      "elapsed_s": 3.0766282550175674,
+      "model": "qwen3.8-flash-next-alora-multimodal-rtx-20261128"
+    },
+    "rtx_workload": {
+      "process_log": "device=NVIDIA GeForce RTX 5080 ms=6924.1 out=4360014.0 free_mib=11790 total_mib=15839",
+      "exit": "0",
+      "kind": "CUDA vector triad on RTX 5080 (representative CUDA workload, not a full Unreal Engine scene)"
+    }
+  },
+  "alora_worker_state": [
+    "Task alora-files-sharing-reaccept-20261218: Re-accept Files sharing on integrated build",
+    "  state: running  step=99  acceptance=-",
+    "  surface: files.sharing  requirements=[\"V10-ADD-019\", \"V10-ADD-020\", \"V10-ADD-038\"]",
+    "  branch: alora/task-alora-files-sharing-reaccept-20261218  commit=-  integration=none",
+    "  worktree: /tmp/opencode/alora-workspace",
+    "  base: 21dfefe601dab1cdc311141f809b54cb5338ba39",
+    "  result: -",
+    "  last_error: RuntimeError: ALORA HTTP 409: {\"message\": \"Native endpoint refused this request (HTTP 400)\", \"run_id\": \"9f9625ef8c51407283d0ad1ff3d3078f\", \"type\": \"failed\"}",
+    "  messages: 259 (active=259)",
+    "  evidence: docs/development/v10.1/evidence/alora/alora-files-sharing-reaccept-20261218"
+  ],
+  "acceptance": {
+    "both_gpus_native_cuda_available": {
+      "status": "PASS",
+      "evidence": "lspci drivers nvidia/nvidia_rs plus actual CUDA vector run on RTX and V100 ALORA inference"
+    },
+    "real_cuda_both_devices": {
+      "status": "PASS",
+      "evidence": "RTX CUDA kernel output and V100 actual ALORA text/tool/vision generation"
+    },
+    "alora_correct_trained_adapter": {
+      "status": "PASS",
+      "evidence": "fixed_adapter alora-multimodal-0dca10a9cb13 and runtime selected-experts sidecar active"
+    },
+    "actual_alora_generation_on_v100": {
+      "status": "PASS",
+      "evidence": "V100 text/tool/vision responses with timings; service process on nvidia_rs"
+    },
+    "text_multimodal_tool_workflows": {
+      "status": "PASS",
+      "evidence": "v100-text.json, v100-tool*.json, v100-vision.json"
+    },
+    "persistent_agent_recovery": {
+      "status": "PASS",
+      "evidence": "alora-worker.service resumed persisted task after V100 service/config restarts; task step advanced"
+    },
+    "measured_telemetry": {
+      "status": "PASS",
+      "evidence": "timings, telemetry, service RAM/VRAM, RTX and V100 temp/power/utilization captured"
+    },
+    "rtx_available_for_unreal": {
+      "status": "PASS",
+      "evidence": "RTX on stock nvidia with no ALORA process; V100 holds ALORA; memory 3.5GiB used of 16GiB"
+    },
+    "concurrent_rtx_graphics_v100_inference": {
+      "status": "PARTIAL",
+      "evidence": "Representative RTX CUDA workload at 100% util/251W/53C ran concurrently with V100 inference at 25.7 tok/s vs 27.6 tok/s baseline; full Unreal Engine graphics scene was not run tonight. UE6 remains owner/licence/platform blocked."
+    },
+    "persistent_config_restart_rollback": {
+      "status": "PASS",
+      "evidence": "systemd services enabled; V100 service restarted and recovered; rollback helper /usr/local/sbin/9to1-v100-native-production-rollback documented in tools/compute/README.md"
+    }
+  }
+}
