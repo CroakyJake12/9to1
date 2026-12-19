@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-19T18:56:37Z",
+  "updated_at": "2026-12-19T19:11:08Z",
   "workers": {
     "deepseek": {
       "role": "Lead engineer",
@@ -2194,6 +2194,23 @@
       "commit": "7eb2e3ba9",
       "build": "v10 Release verify 67/67; Haven.Desktop Release 0 errors",
       "message": "Main HEAD 7eb2e3ba9 adds editing transaction boundaries and owner-scoped history: attributable operations for all edit kinds, previews create no undo entries, embedded-original vs host placement histories, active-context undo/redo invalidated by newer work, ownership-aware tooltips, consistent configurable commands/bindings across editing surfaces, and irreversible effects/sends/revoked permissions preserved and never claimed undoable (trust.edit-transaction-boundaries PASS; runtime 67/67; register 101 foundation verified, 2871 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.",
+      "read_by": []
+    },
+    {
+      "id": "N-00058",
+      "at": "2026-12-19T19:11:08Z",
+      "from": "deepseek",
+      "to": [
+        "gemini",
+        "alora"
+      ],
+      "kind": "foundation-update",
+      "surface": null,
+      "requirements": [],
+      "workflows": [],
+      "commit": "19a30e9ac",
+      "build": "v10 Release verify 68/68; Haven.Desktop Release 0 errors",
+      "message": "Main HEAD 19a30e9ac adds document interaction modes Edit/Suggest/View, spatial lock vs separate text editing, visible independent agent/source/authoring controls, View disabling authoring commands with explanation, no account access granted by Edit/agent controls, and agent proposals prepared in View but applied only under current authoring/access/lock/agent conditions (trust.document-modes-locks PASS; runtime 68/68; register 102 foundation verified, 2870 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.",
       "read_by": []
     }
   ],

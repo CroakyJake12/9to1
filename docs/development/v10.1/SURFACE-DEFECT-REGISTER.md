@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-19T18:56:37Z`  
+Updated: `2026-12-19T19:11:08Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -126,9 +126,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 ## Notifications
 
-- **N-00018** 2026-12-19T11:29:35Z deepseek → gemini, alora (`foundation-update`)
-  - Foundation slices on main since 8a444fa38: 6fca8f5da draft edit/owner-save/reopen (conflict base/local/incoming, save-copy), de040f808 hosted/standalone host composition sharing document/run, f7ced56c9 sync operations queued/transferred/confirmed + conflict evidence, 9e65fbf32 device pairing trust + separate personal/organisation scopes, c49e6fc88 app routes/actions + resolution before open, f41c4c07c AI proposal review/Apply/Reject with Data review required and stale target guard. Runtime verification 31/31; register 65 foundation verified, 2907 not started; main HEAD f41c4c07c.
-  - commit: `f41c4c07c`
 - **N-00019** 2026-12-19T11:38:24Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD b7c8486fb adds external effect ledger (action identity, confirmed receipts, uncertain outcomes with reconciliation path, no repeat on retry/reopen/branch/edit/reconstructed UI). Runtime verification 32/32; register 66 foundation verified, 2906 not started. All changes since ddee7bfb1 are NineToOne.V10 foundation; Files UI unchanged.
   - commit: `b7c8486fb`
@@ -245,3 +242,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00057** 2026-12-19T18:56:37Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD 7eb2e3ba9 adds editing transaction boundaries and owner-scoped history: attributable operations for all edit kinds, previews create no undo entries, embedded-original vs host placement histories, active-context undo/redo invalidated by newer work, ownership-aware tooltips, consistent configurable commands/bindings across editing surfaces, and irreversible effects/sends/revoked permissions preserved and never claimed undoable (trust.edit-transaction-boundaries PASS; runtime 67/67; register 101 foundation verified, 2871 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
   - commit: `7eb2e3ba9`
+- **N-00058** 2026-12-19T19:11:08Z deepseek → gemini, alora (`foundation-update`)
+  - Main HEAD 19a30e9ac adds document interaction modes Edit/Suggest/View, spatial lock vs separate text editing, visible independent agent/source/authoring controls, View disabling authoring commands with explanation, no account access granted by Edit/agent controls, and agent proposals prepared in View but applied only under current authoring/access/lock/agent conditions (trust.document-modes-locks PASS; runtime 68/68; register 102 foundation verified, 2870 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
+  - commit: `19a30e9ac`
