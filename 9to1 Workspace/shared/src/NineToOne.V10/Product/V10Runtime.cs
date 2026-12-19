@@ -110,6 +110,7 @@ public sealed class V10Runtime
         TaskContinuations = new TaskContinuationService(dataDirectory, Operations, Resources, Permissions, Audit);
         WorkStates = new WorkStateService(dataDirectory, Audit);
         RemoteOperations = new RemoteOperationService(dataDirectory, DeviceScopes, Audit);
+        LiveTime = new LiveTimeService(dataDirectory);
         TaskRegister = new DurableTaskRegister(dataDirectory, Threads, Permissions, Operations, Audit);
         Context = new ContextService(dataDirectory, TaskRegister);
         Memory = new MemoryService(dataDirectory, Permissions, Audit);
@@ -199,6 +200,7 @@ public sealed class V10Runtime
     public ITaskContinuationService TaskContinuations { get; }
     public IWorkStateService WorkStates { get; }
     public IRemoteOperationService RemoteOperations { get; }
+    public ILiveTimeService LiveTime { get; }
     public IDurableTaskRegister TaskRegister { get; }
     public IContextService Context { get; }
     public IMemoryService Memory { get; }
@@ -417,9 +419,9 @@ public sealed class V10Runtime
                 RequiredScopes = ["use"],
                 PlatformMatrix = ["linux-x64", "windows-x64", "macos-arm64"],
                 BackendMatrix = ["dulche-runtime"],
-                Description = "Returns the actual current UTC instant with timezone provenance for a turn."
+                Description = "Returns a fresh read-only trusted current-time snapshot: local ISO date/time with UTC offset, weekday, IANA timezone, UTC instant, Unix timestamp and clock/timezone provenance."
             },
-            new CurrentTimeToolHandler(),
+            new CurrentTimeToolHandler(LiveTime),
             OwnerContext).ConfigureAwait(false);
     }
 
@@ -507,13 +509,21 @@ public sealed class RegistryDataExporter : IDataExporter
 
 public sealed class CurrentTimeToolHandler : IToolHandler
 {
-    public Task<string> InvokeAsync(string argsJson, OperationEnvelope operation, RequestContext ctx, CancellationToken ct = default)
+    private readonly ILiveTimeService? _liveTime;
+
+    public CurrentTimeToolHandler(ILiveTimeService? liveTime = null) => _liveTime = liveTime;
+
+    public async Task<string> InvokeAsync(string argsJson, OperationEnvelope operation, RequestContext ctx, CancellationToken ct = default)
     {
         _ = argsJson;
-        _ = operation;
-        _ = ctx;
         ct.ThrowIfCancellationRequested();
-        return Task.FromResult(DateTimeOffset.UtcNow.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+        if (_liveTime is not null)
+        {
+            var snapshot = await _liveTime.CaptureForToolAsync(operation, ctx, ct).ConfigureAwait(false);
+            return V10Json.Serialize(snapshot);
+        }
+
+        return DateTimeOffset.UtcNow.ToString("O", System.Globalization.CultureInfo.InvariantCulture);
     }
 }
 

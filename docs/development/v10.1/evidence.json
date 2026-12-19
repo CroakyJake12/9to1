@@ -233,6 +233,9 @@
     ],
     "trust.remote-operations": [
       "V10-REQ-02677"
+    ],
+    "intel.live-time": [
+      "V10-REQ-00215"
     ]
   },
   "product_checks": [

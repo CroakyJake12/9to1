@@ -783,3 +783,95 @@ public interface IWorkStateService
     Task<WorkStateView> InterveneAsync(string workId, string action, RequestContext ctx, CancellationToken ct = default);
     Task<WorkStateView> InspectAsync(string workId, RequestContext ctx, CancellationToken ct = default);
 }
+
+/// <summary>Live trusted time awareness. A native read-only get_current_time
+/// tool through the shared production tool registry returns a fresh actual
+/// instant with local ISO date/time, UTC offset, weekday, IANA timezone, UTC
+/// instant, Unix timestamp and clock/timezone provenance. Every model inference
+/// turn (including resumed objectives) receives a fresh injected snapshot;
+/// unavailable user/session timezone falls back explicitly rather than assuming
+/// the inference server timezone. Elapsed durations use monotonic timing while
+/// durable deadlines use explicit wall-clock instants.</summary>
+public sealed record TimeSnapshot(
+    string LocalIsoDateTime,
+    string UtcOffset,
+    string Weekday,
+    string TimeZoneId,
+    string UtcInstant,
+    long UnixTimestamp,
+    string Provenance,
+    string ClockSource,
+    bool Fallback,
+    string? FallbackReason,
+    bool ReadOnly,
+    string ToolCapabilityId,
+    bool HistoricalMessagesIncluded,
+    string ContextOrigin);
+
+public sealed record TimeZonePreference(
+    string TimeZoneId,
+    string Source,
+    string PrincipalId,
+    string SessionId,
+    string DeviceId,
+    string WorkspaceId,
+    bool Explicit);
+
+public sealed record TimeRouteDeclaration(
+    string RouteId,
+    string Kind,
+    bool SupportsTimeContext);
+
+public sealed record TimeTurnContext(
+    string TurnId,
+    string PrincipalId,
+    string SessionId,
+    string RouteId,
+    string RouteKind,
+    string? ResumedObjectiveId,
+    bool Resumed,
+    TimeSnapshot Snapshot,
+    bool Injected,
+    string ContextOrigin,
+    bool HistoricalMessagesIncluded,
+    DateTimeOffset InjectedAt);
+
+public sealed record TimeZoneOffsetObservation(
+    string TimeZoneId,
+    string InstantIso,
+    string UtcOffset,
+    bool DaylightSavingTime);
+
+public sealed record MonotonicMark(long Ticks, long Frequency, string Source);
+
+public sealed record ElapsedMeasurement(
+    long StartTicks,
+    long EndTicks,
+    long Frequency,
+    double ElapsedMilliseconds,
+    string ClockSource,
+    bool WallClockUsed);
+
+public sealed record DurableDeadline(
+    string DeadlineId,
+    string PrincipalId,
+    DateTimeOffset WallClockInstant,
+    string IsoInstant,
+    bool ExplicitWallClock,
+    DateTimeOffset RecordedAt);
+
+public interface ILiveTimeService
+{
+    Task<TimeSnapshot> CaptureAsync(RequestContext ctx, CancellationToken ct = default);
+    Task<TimeSnapshot> CaptureForToolAsync(OperationEnvelope operation, RequestContext ctx, CancellationToken ct = default);
+    Task<TimeZonePreference> SetSessionTimeZoneAsync(string timeZoneId, RequestContext ctx, CancellationToken ct = default);
+    Task<TimeZonePreference> SetUserTimeZoneAsync(string timeZoneId, RequestContext ctx, CancellationToken ct = default);
+    Task<TimeRouteDeclaration> DeclareRouteAsync(TimeRouteDeclaration route, RequestContext ctx, CancellationToken ct = default);
+    Task<TimeTurnContext> InjectTurnContextAsync(string turnId, string routeId, string? resumedObjectiveId, RequestContext ctx, CancellationToken ct = default);
+    Task<TimeTurnContext> InspectTurnContextAsync(string turnId, RequestContext ctx, CancellationToken ct = default);
+    Task<IReadOnlyList<TimeZoneOffsetObservation>> ObserveOffsetsAsync(string timeZoneId, IReadOnlyList<DateTimeOffset> instants, RequestContext ctx, CancellationToken ct = default);
+    MonotonicMark StartMonotonicTimer();
+    ElapsedMeasurement MeasureElapsed(MonotonicMark start);
+    Task<DurableDeadline> DeclareDeadlineAsync(string deadlineId, DateTimeOffset wallClockInstant, RequestContext ctx, CancellationToken ct = default);
+    Task<DurableDeadline> InspectDeadlineAsync(string deadlineId, RequestContext ctx, CancellationToken ct = default);
+}

@@ -79,6 +79,7 @@ public sealed class VerificationRunner
         await Add(checks, "intel.task-continuation", TaskContinuationAsync).ConfigureAwait(false);
         await Add(checks, "intel.work-state", WorkStateAsync).ConfigureAwait(false);
         await Add(checks, "trust.remote-operations", RemoteOperationsAsync).ConfigureAwait(false);
+        await Add(checks, "intel.live-time", LiveTimeAsync).ConfigureAwait(false);
         await Add(checks, "trust.useful-without-ai", UsefulWithoutAiAsync).ConfigureAwait(false);
         await Add(checks, "intel.dulche-boundary", DulcheBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "intel.memory-tools-compute-routing-residency", MemoryToolsComputeRoutingAsync).ConfigureAwait(false);
@@ -4351,6 +4352,188 @@ public sealed class VerificationRunner
             "remote.permission_denied", "foreign duplicate admission").ConfigureAwait(false);
 
         return "remote admission identifies selected device, device execution location, capability and current explicit scope grant; trusted device-list status without a grant is insufficient; view-only/input-control/clipboard/file-transfer are separate; connection loss yields uncertain outcome until owning-service reconciliation; reconnect/execute never replays a completed action; foreign inspect/execute/reconnect/connection-loss/admission refused";
+    }
+
+    private async Task<string> LiveTimeAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var discovered = await rt.Tools.DiscoverAsync("tools.get_current_time", null, owner).ConfigureAwait(false);
+        var descriptor = discovered.FirstOrDefault(item => item.CapabilityId == "tools.get_current_time");
+        Expect(descriptor is not null && descriptor.EntryPoints.SequenceEqual(["tools.get_current_time"], StringComparer.Ordinal) &&
+               descriptor.Effects.Count == 1 && descriptor.Effects[0] == EffectClass.Pure &&
+               descriptor.RequiredScopes.Contains("use", StringComparer.Ordinal),
+            "native read-only get_current_time tool was not exposed through the shared production tool registry");
+        OperationEnvelope ToolOp(string id, RequestContext context) => new(
+            "verify-live-time-" + id, context.Principal, "tools.get_current_time", descriptor!.Version,
+            new ResourceRef("time", "F-INTEL", "tool"), null, context.Scope, EffectClass.Pure,
+            "verify-live-time-idem-" + id, null, "{}", "verification live time", RiskClass.Low, context.SessionId);
+
+        var firstResult = await rt.Tools.InvokeAsync(ToolOp("first", owner), "{}", owner).ConfigureAwait(false);
+        Expect(firstResult.Receipt.State == OperationState.Committed && !string.IsNullOrWhiteSpace(firstResult.Data),
+            "registered get_current_time dispatch did not commit and return a snapshot");
+        var first = V10Json.Deserialize<TimeSnapshot>(firstResult.Data!);
+        Expect(!string.IsNullOrWhiteSpace(first.LocalIsoDateTime) && !string.IsNullOrWhiteSpace(first.UtcOffset) &&
+               !string.IsNullOrWhiteSpace(first.Weekday) && !string.IsNullOrWhiteSpace(first.TimeZoneId) &&
+               !string.IsNullOrWhiteSpace(first.UtcInstant) && first.UnixTimestamp > 0 &&
+               first.ReadOnly && first.ToolCapabilityId == "tools.get_current_time" &&
+               first.ClockSource == "system-utc" && first.ContextOrigin == "trusted-current-time" &&
+               !first.HistoricalMessagesIncluded && first.Fallback && first.TimeZoneId == "UTC" &&
+               first.Provenance == "fallback:UTC" &&
+               (first.FallbackReason ?? string.Empty).Contains("inference server", StringComparison.OrdinalIgnoreCase),
+            "get_current_time snapshot did not return local ISO date/time, offset, weekday, IANA timezone, UTC instant, Unix timestamp and explicit fallback provenance");
+        var parsedUtc = DateTimeOffset.Parse(first.UtcInstant, System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal);
+        Expect(Math.Abs((parsedUtc.ToUnixTimeSeconds() - first.UnixTimestamp)) <= 1 &&
+               DateTimeOffset.Parse(first.LocalIsoDateTime, System.Globalization.CultureInfo.InvariantCulture).UtcDateTime == parsedUtc.UtcDateTime &&
+               first.Weekday == parsedUtc.UtcDateTime.ToString("dddd", System.Globalization.CultureInfo.InvariantCulture),
+            "get_current_time local date/time, weekday, UTC instant and Unix timestamp were inconsistent");
+
+        await Task.Delay(1100).ConfigureAwait(false);
+        var secondResult = await rt.Tools.InvokeAsync(ToolOp("second", owner), "{}", owner).ConfigureAwait(false);
+        var second = V10Json.Deserialize<TimeSnapshot>(secondResult.Data!);
+        Expect(second.UnixTimestamp > first.UnixTimestamp && second.UtcInstant != first.UtcInstant &&
+               secondResult.Receipt.State == OperationState.Committed,
+            "repeated get_current_time invocations did not retrieve the actual fresh instant");
+
+        var sessionPreference = await rt.LiveTime.SetSessionTimeZoneAsync("America/New_York", owner).ConfigureAwait(false);
+        Expect(sessionPreference.Explicit && sessionPreference.TimeZoneId == "America/New_York" &&
+               sessionPreference.Source == "authenticated-session" &&
+               sessionPreference.PrincipalId == owner.Principal.PrincipalId &&
+               sessionPreference.SessionId == owner.SessionId,
+            "authenticated session timezone preference was not retained explicitly");
+        var sessionSnapshot = await rt.LiveTime.CaptureAsync(owner).ConfigureAwait(false);
+        var parsedSessionUtc = DateTimeOffset.Parse(sessionSnapshot.UtcInstant, System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal);
+        var newYork = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
+        var expectedNewYorkOffset = newYork.GetUtcOffset(parsedSessionUtc);
+        Expect(!sessionSnapshot.Fallback && sessionSnapshot.TimeZoneId == "America/New_York" &&
+               sessionSnapshot.Provenance == "authenticated-session:America/New_York" &&
+               DateTimeOffset.Parse(sessionSnapshot.LocalIsoDateTime, System.Globalization.CultureInfo.InvariantCulture).Offset == expectedNewYorkOffset &&
+               sessionSnapshot.UtcOffset == parsedSessionUtc.ToOffset(expectedNewYorkOffset).ToString("zzz", System.Globalization.CultureInfo.InvariantCulture) &&
+               sessionSnapshot.Weekday == parsedSessionUtc.ToOffset(expectedNewYorkOffset).ToString("dddd", System.Globalization.CultureInfo.InvariantCulture),
+            "session timezone snapshot did not respect the authenticated session timezone, its UTC offset and weekday");
+
+        var otherOwnerSession = RequestContext.For(rt.Owner, rt.OwnerScope, "session-verify-live-time-other");
+        var isolatedSession = await rt.LiveTime.CaptureAsync(otherOwnerSession).ConfigureAwait(false);
+        Expect(isolatedSession.Fallback && isolatedSession.TimeZoneId == "UTC" &&
+               isolatedSession.Provenance == "fallback:UTC" &&
+               (isolatedSession.FallbackReason ?? string.Empty).Contains("inference server", StringComparison.OrdinalIgnoreCase) &&
+               isolatedSession.TimeZoneId != "America/New_York",
+            "a different session inherited another session's timezone instead of identifying the explicit fallback");
+
+        _ = await rt.LiveTime.SetUserTimeZoneAsync("Asia/Tokyo", owner).ConfigureAwait(false);
+        var configuredUserSession = await rt.LiveTime.CaptureAsync(otherOwnerSession).ConfigureAwait(false);
+        Expect(!configuredUserSession.Fallback && configuredUserSession.TimeZoneId == "Asia/Tokyo" &&
+               configuredUserSession.Provenance == "configured-user:Asia/Tokyo" && configuredUserSession.UtcOffset == "+09:00" &&
+               configuredUserSession.LocalIsoDateTime.Contains("+09:00", StringComparison.Ordinal),
+            "configured user timezone did not apply to another session for the same principal");
+        var explicitSessionStillWins = await rt.LiveTime.CaptureAsync(owner).ConfigureAwait(false);
+        Expect(explicitSessionStillWins.TimeZoneId == "America/New_York" &&
+               explicitSessionStillWins.Provenance == "authenticated-session:America/New_York",
+            "authenticated session timezone did not take precedence over the configured user timezone");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-live-time-stranger", PrincipalKind.User, "Live Time Stranger", "live-time-stranger-pass").ConfigureAwait(false);
+        _ = await rt.LiveTime.SetUserTimeZoneAsync("Europe/London", stranger).ConfigureAwait(false);
+        var ownStrangerSnapshot = await rt.LiveTime.CaptureAsync(stranger).ConfigureAwait(false);
+        Expect(ownStrangerSnapshot.TimeZoneId == "Europe/London" && ownStrangerSnapshot.Provenance == "configured-user:Europe/London",
+            "another principal's configured timezone did not apply to that principal");
+        var ownerUnaffected = await rt.LiveTime.CaptureAsync(otherOwnerSession).ConfigureAwait(false);
+        Expect(ownerUnaffected.TimeZoneId == "Asia/Tokyo" && ownerUnaffected.Provenance == "configured-user:Asia/Tokyo",
+            "another principal's timezone preference leaked into the owner's snapshot");
+
+        await ExpectV10Async(
+            () => rt.LiveTime.SetUserTimeZoneAsync("Mars/Olympus_Mons", owner),
+            "time.invalid_zone", "invalid IANA timezone").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.LiveTime.ObserveOffsetsAsync("Mars/Olympus_Mons", [DateTimeOffset.UtcNow], owner),
+            "time.invalid_zone", "invalid IANA timezone observation").ConfigureAwait(false);
+
+        var winter = new DateTimeOffset(2026, 1, 15, 12, 0, 0, TimeSpan.Zero);
+        var summer = new DateTimeOffset(2026, 7, 15, 12, 0, 0, TimeSpan.Zero);
+        var transitions = await rt.LiveTime.ObserveOffsetsAsync("America/New_York", [winter, summer], owner).ConfigureAwait(false);
+        Expect(transitions.Count == 2 && transitions[0].UtcOffset == "-05:00" && !transitions[0].DaylightSavingTime &&
+               transitions[1].UtcOffset == "-04:00" && transitions[1].DaylightSavingTime &&
+               transitions[0].InstantIso == "2026-01-15T12:00:00Z" && transitions[1].InstantIso == "2026-07-15T12:00:00Z",
+            "IANA timezone transitions did not respect daylight saving offsets");
+
+        var routeTurns = new List<TimeTurnContext>();
+        foreach (var kind in new[] { "local", "remote", "embedded-app" })
+        {
+            var routeId = "verify-live-time-route-" + kind;
+            var declared = await rt.LiveTime.DeclareRouteAsync(new TimeRouteDeclaration(routeId, kind, true), owner).ConfigureAwait(false);
+            Expect(declared.Kind == kind && declared.SupportsTimeContext,
+                $"model route '{kind}' was not declared with time-context support");
+            var turn = await rt.LiveTime.InjectTurnContextAsync("verify-live-time-turn-" + kind, routeId, null, owner).ConfigureAwait(false);
+            routeTurns.Add(turn);
+            Expect(turn.Injected && turn.RouteKind == kind && turn.RouteId == routeId &&
+                   turn.ContextOrigin == "trusted-current-time" && !turn.HistoricalMessagesIncluded &&
+                   !turn.Resumed && turn.ResumedObjectiveId is null &&
+                   !turn.Snapshot.Fallback && turn.Snapshot.TimeZoneId == "America/New_York" &&
+                   turn.Snapshot.Provenance == "authenticated-session:America/New_York" &&
+                   turn.Snapshot.ReadOnly && turn.Snapshot.ToolCapabilityId == "tools.get_current_time" &&
+                   turn.Snapshot.UtcOffset == sessionSnapshot.UtcOffset &&
+                   turn.Snapshot.LocalIsoDateTime.Contains(turn.Snapshot.UtcOffset, StringComparison.Ordinal) &&
+                   turn.PrincipalId == owner.Principal.PrincipalId && turn.SessionId == owner.SessionId,
+                $"supported {kind} route did not receive the same scoped trusted current-time turn contract");
+        }
+
+        Expect(routeTurns.Select(item => item.Snapshot.TimeZoneId).Distinct().Count() == 1 &&
+               routeTurns.Select(item => item.Snapshot.Provenance).Distinct().Count() == 1 &&
+               routeTurns.All(item => !item.HistoricalMessagesIncluded && item.ContextOrigin == "trusted-current-time"),
+            "local, remote and embedded-app routes did not use the same scoped current-time contract");
+
+        await Task.Delay(1100).ConfigureAwait(false);
+        var resumedTurn = await rt.LiveTime.InjectTurnContextAsync("verify-live-time-turn-resumed",
+            "verify-live-time-route-local", "verify-live-time-resumed-objective", owner).ConfigureAwait(false);
+        Expect(resumedTurn.Injected && resumedTurn.Resumed &&
+               resumedTurn.ResumedObjectiveId == "verify-live-time-resumed-objective" &&
+               resumedTurn.ContextOrigin == "trusted-current-time" && !resumedTurn.HistoricalMessagesIncluded &&
+               resumedTurn.Snapshot.UnixTimestamp > routeTurns[0].Snapshot.UnixTimestamp &&
+               resumedTurn.Snapshot.TimeZoneId == "America/New_York" && !resumedTurn.Snapshot.Fallback,
+            "resumed objective turn did not receive a fresh trusted timestamp snapshot separated from historical messages");
+        var persistedTurn = await rt.LiveTime.InspectTurnContextAsync("verify-live-time-turn-resumed", owner).ConfigureAwait(false);
+        Expect(persistedTurn.TurnId == "verify-live-time-turn-resumed" && persistedTurn.Resumed &&
+               persistedTurn.Snapshot.UnixTimestamp == resumedTurn.Snapshot.UnixTimestamp &&
+               persistedTurn.ResumedObjectiveId == "verify-live-time-resumed-objective",
+            "injected turn context was not persisted for the owning principal");
+
+        _ = await rt.LiveTime.DeclareRouteAsync(new TimeRouteDeclaration("verify-live-time-route-missing", "remote", false), owner).ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.LiveTime.InjectTurnContextAsync("verify-live-time-turn-unsupported", "verify-live-time-route-missing", null, owner),
+            "time.route_unsupported", "route lacking time-context support").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.LiveTime.InjectTurnContextAsync("verify-live-time-turn-unknown", "verify-live-time-route-unknown", null, owner),
+            "time.route_unknown", "unknown inference route").ConfigureAwait(false);
+
+        await ExpectV10Async(
+            () => rt.LiveTime.InspectTurnContextAsync("verify-live-time-turn-local", stranger),
+            "time.turn_permission_denied", "foreign turn time context inspect").ConfigureAwait(false);
+        var strangerTool = await rt.Tools.InvokeAsync(ToolOp("stranger-tool", stranger), "{}", stranger).ConfigureAwait(false);
+        Expect(strangerTool.Receipt.State == OperationState.Denied,
+            "an unprivileged principal dispatched the get_current_time tool");
+
+        var mark = rt.LiveTime.StartMonotonicTimer();
+        await Task.Delay(25).ConfigureAwait(false);
+        var elapsed = rt.LiveTime.MeasureElapsed(mark);
+        Expect(!elapsed.WallClockUsed && elapsed.ClockSource == "monotonic:Stopwatch.GetTimestamp" &&
+               elapsed.Frequency > 0 && elapsed.EndTicks >= elapsed.StartTicks &&
+               elapsed.ElapsedMilliseconds >= 10 &&
+               Math.Abs(elapsed.ElapsedMilliseconds - ((double)(elapsed.EndTicks - elapsed.StartTicks) * 1000.0 / elapsed.Frequency)) < 0.001,
+            "elapsed duration did not use monotonic timing");
+        var deadlineAt = new DateTimeOffset(2026, 12, 20, 9, 30, 0, TimeSpan.Zero);
+        var deadline = await rt.LiveTime.DeclareDeadlineAsync("verify-live-time-deadline", deadlineAt, owner).ConfigureAwait(false);
+        var inspectedDeadline = await rt.LiveTime.InspectDeadlineAsync("verify-live-time-deadline", owner).ConfigureAwait(false);
+        Expect(deadline.ExplicitWallClock && deadline.WallClockInstant == deadlineAt &&
+               deadline.IsoInstant == "2026-12-20T09:30:00Z" &&
+               inspectedDeadline.WallClockInstant == deadlineAt && inspectedDeadline.ExplicitWallClock &&
+               inspectedDeadline.PrincipalId == owner.Principal.PrincipalId,
+            "durable deadline did not retain its explicit wall-clock instant");
+        await ExpectV10Async(
+            () => rt.LiveTime.InspectDeadlineAsync("verify-live-time-deadline", stranger),
+            "time.deadline_permission_denied", "foreign durable deadline inspect").ConfigureAwait(false);
+
+        return "registered read-only tools.get_current_time dispatch returns fresh local ISO date/time/offset/weekday/IANA timezone/UTC instant/Unix timestamp/provenance; repeated calls update; authenticated session/device or configured user timezone applies with DST transitions and explicit UTC fallback when unavailable; local/remote/embedded-app routes share the scoped turn contract, resumed objectives get fresh snapshots separated from historical messages; permissions and principal/session isolation preserved; monotonic elapsed timing and explicit wall-clock deadlines remain distinct";
     }
 
     private async Task<string> UsefulWithoutAiAsync()
