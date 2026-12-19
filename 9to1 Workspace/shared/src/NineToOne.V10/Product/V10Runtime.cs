@@ -60,6 +60,7 @@ public sealed class V10Runtime
         GroundedSearch = new GroundedSearchService(dataDirectory, Search, Resources, Permissions, Audit);
         Sync = new SyncCoordinator(dataDirectory);
         SyncOps = new SyncOperationService(dataDirectory, Resources, Permissions, Audit);
+        AiProposals = new AiProposalService(dataDirectory, Resources, Permissions, Audit);
         Files = new FileService(Resources, Provenance);
         Transactions = new TransactionCoordinator(dataDirectory, Permissions, Audit);
         Undo = new UndoService(dataDirectory, Resources, Permissions, Audit);
@@ -132,6 +133,7 @@ public sealed class V10Runtime
     public IGroundedSearchService GroundedSearch { get; }
     public SyncCoordinator Sync { get; }
     public ISyncOperationService SyncOps { get; }
+    public IAiProposalService AiProposals { get; }
     public FileService Files { get; }
     public IResourceOpenService Open { get; }
     public IExportService Exports { get; }

@@ -423,6 +423,71 @@ public interface IDeviceScopeService
     Task<DeviceTrustRecord> RevokeAsync(string deviceId, string reason, RequestContext ctx, CancellationToken ct = default);
 }
 
+/// <summary>An AI-proposed mutation identifies its target, expected revision, affected changes
+/// and originating run. Review shows before/proposed content before Apply; Reject preserves the
+/// source. Data mutations always require review per mutation, even under a Take actions preference.</summary>
+public sealed record AiProposalChangeRequest(string Kind, string After);
+
+public sealed record AiAffectedChange(string ChangeId, string Kind, string Before, string After);
+
+public sealed record AiProposalRequest(
+    ResourceRef Target,
+    string ExpectedRevision,
+    string OriginatingRunId,
+    IReadOnlyList<AiProposalChangeRequest> Changes,
+    string? ProposedTitle = null,
+    bool DataMutation = false);
+
+public sealed record AiMutationProposal(
+    string ProposalId,
+    ResourceRef Target,
+    string ExpectedRevision,
+    string OriginatingRunId,
+    string State,
+    string? ProposedTitle,
+    string BeforeTitle,
+    string BeforeContent,
+    string ProposedContent,
+    IReadOnlyList<AiAffectedChange> Changes,
+    bool ReviewRequired,
+    bool DataReviewRequired,
+    bool TakeActionsBypassAllowed,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset? ReviewedAt = null,
+    DateTimeOffset? AppliedAt = null,
+    DateTimeOffset? RejectedAt = null,
+    string? AppliedRevision = null,
+    string? ReviewShownContent = null);
+
+public sealed record AiProposalReview(
+    string ProposalId,
+    ResourceRef Target,
+    string ExpectedRevision,
+    string OriginatingRunId,
+    string BeforeTitle,
+    string BeforeContent,
+    string ProposedTitle,
+    string ProposedContent,
+    IReadOnlyList<AiAffectedChange> Changes,
+    bool ReviewRequired,
+    bool ShowsAffectedContentBeforeApply,
+    DateTimeOffset At);
+
+public sealed record AiProposalApplyResult(
+    string Outcome,
+    AiMutationProposal Proposal,
+    string? AppliedRevision = null,
+    string? Message = null);
+
+public interface IAiProposalService
+{
+    Task<AiMutationProposal> ProposeAsync(AiProposalRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<AiProposalReview> ReviewAsync(string proposalId, RequestContext ctx, CancellationToken ct = default);
+    Task<AiProposalApplyResult> ApplyAsync(string proposalId, bool takeActionsPreference, RequestContext ctx, CancellationToken ct = default);
+    Task<AiMutationProposal> RejectAsync(string proposalId, RequestContext ctx, CancellationToken ct = default);
+    Task<AiMutationProposal> InspectAsync(string proposalId, RequestContext ctx, CancellationToken ct = default);
+}
+
 public sealed record SearchFilter(string? Type = null, string? Owner = null, DateTimeOffset? ModifiedSince = null);
 
 public sealed record SearchQuery(

@@ -45,6 +45,7 @@ public sealed class VerificationRunner
         await Add(checks, "info.sync-operations", SyncOperationsAsync).ConfigureAwait(false);
         await Add(checks, "info.device-scope", DeviceScopeAsync).ConfigureAwait(false);
         await Add(checks, "info.app-registration", AppRegistrationAsync).ConfigureAwait(false);
+        await Add(checks, "info.ai-proposal-review", AiProposalReviewAsync).ConfigureAwait(false);
         await Add(checks, "info.search-filtering-and-anchors", SearchAsync).ConfigureAwait(false);
         await Add(checks, "info.transactions-sync-undo-transfer", TransactionsSyncUndoTransferAsync).ConfigureAwait(false);
         await Add(checks, "info.transfer-payload-copy-move-cancel", TransferPayloadAsync).ConfigureAwait(false);
@@ -1058,6 +1059,107 @@ public sealed class VerificationRunner
             "platform.action_capability_unknown", "app action requiring an undeclared capability").ConfigureAwait(false);
 
         return "app registration retains stable identity, version, resource types, create/open routes, actions and required capabilities; resource resolution returns routes/actions/capabilities before opening and reports not_registered/unsupported_type neutrally; registration does not start a runtime, open a window or grant access/capabilities; invalid routes/actions are refused";
+    }
+
+    private async Task<string> AiProposalReviewAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.Owner.PrincipalId;
+        var target = new ResourceRef("verify-ai-target", owner, "document");
+        await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(target, "AI target", "document", "1.0.0", "document", Classification.Private, "alpha beta", null, null),
+            rt.OwnerContext).ConfigureAwait(false);
+
+        var proposal = await rt.AiProposals.ProposeAsync(
+            new AiProposalRequest(target, "1", "ai-run-42",
+                [new AiProposalChangeRequest("replace", "gamma beta"), new AiProposalChangeRequest("append", " (reviewed)")],
+                ProposedTitle: "AI target updated", DataMutation: true),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(proposal.State == "proposed" && proposal.Target == target && proposal.ExpectedRevision == "1" &&
+               proposal.OriginatingRunId == "ai-run-42" && proposal.BeforeTitle == "AI target" &&
+               proposal.BeforeContent == "alpha beta" && proposal.ProposedTitle == "AI target updated" &&
+               proposal.ProposedContent == "gamma beta (reviewed)" && proposal.Changes.Count == 2 &&
+               proposal.Changes[0].Before == "alpha beta" && proposal.Changes[0].After == "gamma beta" &&
+               proposal.Changes[1].Before == "gamma beta" && proposal.Changes[1].After == "gamma beta (reviewed)" &&
+               proposal.ReviewRequired && proposal.DataReviewRequired && !proposal.TakeActionsBypassAllowed &&
+               proposal.ReviewedAt is null,
+            "AI proposal did not identify target, expected revision, affected changes and originating run");
+        var beforeApply = await rt.Resources.ResolveAsync(target, rt.OwnerContext).ConfigureAwait(false);
+        Expect(beforeApply.Resource?.Ref.Revision == "1" && beforeApply.Resource?.Content == "alpha beta",
+            "proposing a mutation changed the source before review/apply");
+
+        await ExpectV10Async(
+            () => rt.AiProposals.ApplyAsync(proposal.ProposalId, takeActionsPreference: true, rt.OwnerContext),
+            "proposal.review_required", "applying a Data AI mutation before review with Take actions preference").ConfigureAwait(false);
+        var stillBeforeReview = await rt.Resources.ResolveAsync(target, rt.OwnerContext).ConfigureAwait(false);
+        Expect(stillBeforeReview.Resource?.Ref.Revision == "1" && stillBeforeReview.Resource?.Content == "alpha beta",
+            "an unreviewed AI proposal bypassed review and changed the source");
+
+        var review = await rt.AiProposals.ReviewAsync(proposal.ProposalId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(review.ProposalId == proposal.ProposalId && review.Target == target && review.ExpectedRevision == "1" &&
+               review.OriginatingRunId == "ai-run-42" && review.BeforeTitle == "AI target" &&
+               review.BeforeContent == "alpha beta" && review.ProposedTitle == "AI target updated" &&
+               review.ProposedContent == "gamma beta (reviewed)" && review.Changes.Count == 2 &&
+               review.Changes[0].Before == "alpha beta" && review.Changes[1].After == "gamma beta (reviewed)" &&
+               review.ReviewRequired && review.ShowsAffectedContentBeforeApply,
+            "review did not show the affected before/proposed content and run before apply");
+        var reviewed = await rt.AiProposals.InspectAsync(proposal.ProposalId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(reviewed.State == "reviewed" && reviewed.ReviewedAt is not null &&
+               reviewed.ReviewShownContent == "gamma beta (reviewed)",
+            "review state or shown affected content was not persisted");
+
+        var applied = await rt.AiProposals.ApplyAsync(proposal.ProposalId, takeActionsPreference: true, rt.OwnerContext).ConfigureAwait(false);
+        Expect(applied.Outcome == "applied" && applied.AppliedRevision == "2" &&
+               applied.Proposal.State == "applied" && applied.Proposal.AppliedAt is not null &&
+               applied.Proposal.AppliedRevision == "2" && applied.Proposal.DataReviewRequired &&
+               !applied.Proposal.TakeActionsBypassAllowed,
+            "reviewed AI proposal was not applied as revision 2");
+        var afterApply = await rt.Resources.ResolveAsync(target, rt.OwnerContext).ConfigureAwait(false);
+        Expect(afterApply.Resource?.Ref.Revision == "2" && afterApply.Resource?.Content == "gamma beta (reviewed)" &&
+               afterApply.Resource?.Title == "AI target updated",
+            "applied AI proposal did not update the canonical target content/title");
+        await ExpectV10Async(
+            () => rt.AiProposals.RejectAsync(proposal.ProposalId, rt.OwnerContext),
+            "proposal.already_applied", "rejecting an already-applied AI proposal").ConfigureAwait(false);
+
+        var rejectedProposal = await rt.AiProposals.ProposeAsync(
+            new AiProposalRequest(target, "2", "ai-run-43",
+                [new AiProposalChangeRequest("replace", "rejected content")], DataMutation: true),
+            rt.OwnerContext).ConfigureAwait(false);
+        var rejected = await rt.AiProposals.RejectAsync(rejectedProposal.ProposalId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(rejected.State == "rejected" && rejected.RejectedAt is not null && rejected.AppliedAt is null,
+            "rejecting the AI proposal did not record a rejected state");
+        var afterReject = await rt.Resources.ResolveAsync(target, rt.OwnerContext).ConfigureAwait(false);
+        Expect(afterReject.Resource?.Ref.Revision == "2" && afterReject.Resource?.Content == "gamma beta (reviewed)",
+            "rejecting an AI proposal changed the source");
+        await ExpectV10Async(
+            () => rt.AiProposals.ApplyAsync(rejectedProposal.ProposalId, takeActionsPreference: true, rt.OwnerContext),
+            "proposal.rejected", "applying a rejected AI proposal").ConfigureAwait(false);
+
+        var staleProposal = await rt.AiProposals.ProposeAsync(
+            new AiProposalRequest(target, "2", "ai-run-44",
+                [new AiProposalChangeRequest("replace", "stale ai content")], DataMutation: true),
+            rt.OwnerContext).ConfigureAwait(false);
+        await rt.Resources.CommitAsync(target, "2", new ChangeSet("Newer target revision", "newer target content"), rt.OwnerContext).ConfigureAwait(false);
+        await rt.AiProposals.ReviewAsync(staleProposal.ProposalId, rt.OwnerContext).ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.AiProposals.ApplyAsync(staleProposal.ProposalId, takeActionsPreference: true, rt.OwnerContext),
+            "proposal.stale_target", "applying an AI proposal after the target changed").ConfigureAwait(false);
+        var afterStaleApply = await rt.Resources.ResolveAsync(target, rt.OwnerContext).ConfigureAwait(false);
+        Expect(afterStaleApply.Resource?.Ref.Revision == "3" && afterStaleApply.Resource?.Content == "newer target content",
+            "a stale AI proposal overwrote the newer target revision");
+        await ExpectV10Async(
+            () => rt.AiProposals.ProposeAsync(new AiProposalRequest(target, "2", "ai-run-45",
+                    [new AiProposalChangeRequest("replace", "stale proposal")], DataMutation: true), rt.OwnerContext),
+            "proposal.stale_target", "proposing against an old target revision").ConfigureAwait(false);
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-ai-proposal-stranger", PrincipalKind.User, "AI Proposal Stranger", "ai-proposal-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.AiProposals.ProposeAsync(new AiProposalRequest(target, "3", "ai-run-denied",
+                    [new AiProposalChangeRequest("replace", "denied")], DataMutation: true), stranger),
+            "info.permission_denied", "unpermitted AI proposal on a target").ConfigureAwait(false);
+
+        return "AI proposal identifies target, expected revision, affected changes and originating run; Data mutation before review is refused even with Take actions preference; review shows before/proposed content and changes; apply commits the reviewed proposal once; reject preserves the source; stale apply/propose refuses without overwriting newer revision; unpermitted proposal is refused";
     }
 
     private async Task<string> SearchAsync()

@@ -45,6 +45,9 @@
     "info.app-registration": [
       "V10-REQ-00261"
     ],
+    "info.ai-proposal-review": [
+      "V10-REQ-00212"
+    ],
     "info.search-filtering-and-anchors": [
       "V10-ADD-019"
     ],
