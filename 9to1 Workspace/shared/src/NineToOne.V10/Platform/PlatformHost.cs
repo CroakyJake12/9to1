@@ -37,6 +37,62 @@ public sealed class PlatformHost : IPlatformHost
             throw V10Guard.Validation("platform.version_invalid", "F-PLAT", "The application version must be a semantic version.");
         }
 
+        if (registration.ResourceTypes.Any(string.IsNullOrWhiteSpace) || registration.ResourceTypes.Count != registration.ResourceTypes.Distinct(StringComparer.Ordinal).Count())
+        {
+            throw V10Guard.Validation("platform.resource_types_invalid", "F-PLAT", "Application resource types must be distinct non-empty identities.");
+        }
+
+        if (registration.Routes is not null)
+        {
+            var routes = registration.Routes;
+            if (routes.Any(route => string.IsNullOrWhiteSpace(route.RouteId) || string.IsNullOrWhiteSpace(route.Kind) ||
+                                    string.IsNullOrWhiteSpace(route.ResourceType) || string.IsNullOrWhiteSpace(route.Target)) ||
+                routes.Select(route => route.RouteId).Distinct(StringComparer.Ordinal).Count() != routes.Count)
+            {
+                throw V10Guard.Validation("platform.route_invalid", "F-PLAT", "Every application route needs a unique identity, kind, resource type and target.");
+            }
+
+            if (routes.Any(route => route.Kind is not ("open" or "create")))
+            {
+                throw V10Guard.Validation("platform.route_invalid", "F-PLAT", "An application route kind must be open or create.");
+            }
+
+            if (routes.Any(route => !registration.ResourceTypes.Contains(route.ResourceType, StringComparer.Ordinal)))
+            {
+                throw V10Guard.Validation("platform.route_type_unknown", "F-PLAT", "An application route targets a resource type the app does not declare.");
+            }
+
+            foreach (var type in registration.ResourceTypes)
+            {
+                if (!routes.Any(route => route.Kind == "open" && route.ResourceType == type) ||
+                    !routes.Any(route => route.Kind == "create" && route.ResourceType == type))
+                {
+                    throw V10Guard.Validation("platform.routes_required", "F-PLAT", $"The application must declare open and create routes for resource type '{type}'.");
+                }
+            }
+        }
+
+        if (registration.Actions is not null)
+        {
+            var actions = registration.Actions;
+            if (actions.Any(action => string.IsNullOrWhiteSpace(action.ActionId) || string.IsNullOrWhiteSpace(action.DisplayName) ||
+                                      string.IsNullOrWhiteSpace(action.ResourceType) || action.RequiredCapabilities.Count == 0) ||
+                actions.Select(action => action.ActionId).Distinct(StringComparer.Ordinal).Count() != actions.Count)
+            {
+                throw V10Guard.Validation("platform.action_invalid", "F-PLAT", "Every application action needs a unique identity, display name, resource type and required capabilities.");
+            }
+
+            if (actions.Any(action => !registration.ResourceTypes.Contains(action.ResourceType, StringComparer.Ordinal)))
+            {
+                throw V10Guard.Validation("platform.action_type_unknown", "F-PLAT", "An application action targets a resource type the app does not declare.");
+            }
+
+            if (actions.Any(action => action.RequiredCapabilities.Any(capability => !registration.RequiredCapabilities.Contains(capability, StringComparer.Ordinal))))
+            {
+                throw V10Guard.Validation("platform.action_capability_unknown", "F-PLAT", "An application action requires a capability the app registration does not declare.");
+            }
+        }
+
         await RequireAsync("platform.app.register", new ResourceRef(registration.AppId, "platform", "application"), ctx, ct).ConfigureAwait(false);
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -68,6 +124,51 @@ public sealed class PlatformHost : IPlatformHost
         V10Guard.EnsureContext(ctx, ct);
         return await _state.ReadAsync(
             state => state.Apps.Values.OrderBy(app => app.AppId, StringComparer.Ordinal).ToArray(), ct).ConfigureAwait(false);
+    }
+
+    public async Task<ApplicationResourceResolution> ResolveResourceAsync(string appId, string resourceType, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(appId, nameof(appId));
+        V10Guard.Required(resourceType, nameof(resourceType));
+        var now = DateTimeOffset.UtcNow;
+        var app = await FindApplicationAsync(appId, ctx, ct).ConfigureAwait(false);
+        if (app is null)
+        {
+            return new ApplicationResourceResolution(false, appId, resourceType, "not_registered", At: now);
+        }
+
+        if (!app.ResourceTypes.Contains(resourceType, StringComparer.Ordinal))
+        {
+            return new ApplicationResourceResolution(false, appId, resourceType, "unsupported_type",
+                RequiredCapabilities: app.RequiredCapabilities, At: now);
+        }
+
+        var routes = app.Routes ?? [];
+        var open = routes.FirstOrDefault(route => route.Kind == "open" && route.ResourceType == resourceType);
+        var create = routes.FirstOrDefault(route => route.Kind == "create" && route.ResourceType == resourceType);
+        var actions = (app.Actions ?? [])
+            .Where(action => action.ResourceType == resourceType)
+            .Select(action => action.ActionId)
+            .ToArray();
+        var resolved = open is not null && create is not null;
+        return new ApplicationResourceResolution(
+            resolved,
+            appId,
+            resourceType,
+            resolved ? "resolved" : "routes_missing",
+            open?.RouteId,
+            create?.RouteId,
+            actions,
+            app.RequiredCapabilities,
+            now);
+    }
+
+    public async Task<IReadOnlyList<RuntimeInstance>> ListInstancesAsync(RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        return await _state.ReadAsync(
+            state => state.Instances.Values.OrderBy(instance => instance.InstanceId, StringComparer.Ordinal).ToArray(), ct).ConfigureAwait(false);
     }
 
     public async Task<RuntimeInstance> ActivateAsync(string appId, string entryPoint, RequestContext ctx, CancellationToken ct = default)

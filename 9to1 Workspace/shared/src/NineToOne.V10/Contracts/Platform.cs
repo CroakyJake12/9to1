@@ -11,6 +11,14 @@ public interface IRuntimeOwnershipRegistry
     Task<OwnershipValidationResult> ValidateAsync(RequestContext ctx, CancellationToken ct = default);
 }
 
+public sealed record ApplicationRoute(string RouteId, string Kind, string ResourceType, string Target);
+
+public sealed record ApplicationAction(
+    string ActionId,
+    string DisplayName,
+    string ResourceType,
+    IReadOnlyList<string> RequiredCapabilities);
+
 public sealed record ApplicationRegistration(
     string AppId,
     string DisplayName,
@@ -19,7 +27,20 @@ public sealed record ApplicationRegistration(
     IReadOnlyList<string> RequiredCapabilities,
     IReadOnlyList<string> ResourceTypes,
     IReadOnlyList<string> SupportedPlatforms,
-    string ContractVersion = "10.1.0");
+    string ContractVersion = "10.1.0",
+    IReadOnlyList<ApplicationRoute>? Routes = null,
+    IReadOnlyList<ApplicationAction>? Actions = null);
+
+public sealed record ApplicationResourceResolution(
+    bool Resolved,
+    string AppId,
+    string ResourceType,
+    string State,
+    string? OpenRouteId = null,
+    string? CreateRouteId = null,
+    IReadOnlyList<string>? Actions = null,
+    IReadOnlyList<string>? RequiredCapabilities = null,
+    DateTimeOffset At = default);
 
 public sealed record RuntimeInstance(
     string InstanceId,
@@ -97,6 +118,8 @@ public interface IPlatformHost
     Task<ApplicationRegistration> RegisterApplicationAsync(ApplicationRegistration registration, RequestContext ctx, CancellationToken ct = default);
     Task<ApplicationRegistration?> FindApplicationAsync(string appId, RequestContext ctx, CancellationToken ct = default);
     Task<IReadOnlyList<ApplicationRegistration>> ListApplicationsAsync(RequestContext ctx, CancellationToken ct = default);
+    Task<ApplicationResourceResolution> ResolveResourceAsync(string appId, string resourceType, RequestContext ctx, CancellationToken ct = default);
+    Task<IReadOnlyList<RuntimeInstance>> ListInstancesAsync(RequestContext ctx, CancellationToken ct = default);
     Task<RuntimeInstance> ActivateAsync(string appId, string entryPoint, RequestContext ctx, CancellationToken ct = default);
     Task<RuntimeInstance> DeactivateAsync(string instanceId, string mode, RequestContext ctx, CancellationToken ct = default);
     Task<Window> OpenWindowAsync(WindowRequest request, RequestContext ctx, CancellationToken ct = default);

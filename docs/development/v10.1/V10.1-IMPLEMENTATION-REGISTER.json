@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.persistent-implementation-register/1.0",
-  "generated_at": "2026-12-19T11:12:11.320153+00:00",
+  "generated_at": "2026-12-19T11:19:38.575742+00:00",
   "baseline": {
     "specification": "9to1 V10.1",
     "spec_deliverables": "/home/jacob/9to1-v10-specification/v10.1/deliverables",
@@ -11,8 +11,8 @@
   },
   "summary": {
     "requirement_statuses": {
-      "NOT_STARTED": 2909,
-      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 63,
+      "NOT_STARTED": 2908,
+      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 64,
       "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE": 6
     },
     "work_package_statuses": {
@@ -21,11 +21,11 @@
       "BLOCKED_OWNER_DECISION": 14
     },
     "foundation_runtime_status_requirements_by_foundation": {
+      "F-INTEL": 2,
       "F-INFO": 23,
       "F-TRUST": 4,
       "GOVERNANCE": 33,
-      "F-PLAT": 2,
-      "F-INTEL": 1
+      "F-PLAT": 2
     },
     "product_host_ui_workflow_verified_requirements": [
       "V10-ADD-002",
@@ -37,9 +37,9 @@
     ],
     "product_parity_verdict": "NOT COMPLETE \u2014 foundation runtime implemented and runtime-verified; one real Haven desktop Files workflow (create/rename/persist) verified as the first product consumer; the remaining product experiences, Atlas and acceptance contracts remain",
     "runtime_verification": {
-      "passed": 29,
+      "passed": 30,
       "failed": 0,
-      "total": 29,
+      "total": 30,
       "report": "docs/development/v10.1/evidence/runtime-verification.json"
     },
     "architecture_valid": true,
@@ -771,10 +771,12 @@
       "status": "IN_PROGRESS",
       "covered_requirement_count": 67,
       "foundation_runtime_verified_requirements": [
+        "V10-REQ-00261",
         "V10-ADD-030"
       ],
-      "remaining_requirement_count": 66,
+      "remaining_requirement_count": 65,
       "evidence_checks": [
+        "info.app-registration",
         "intel.memory-tools-compute-routing-residency"
       ],
       "note": "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
@@ -8581,9 +8583,11 @@
       "owning_capability": "CAP-MIP",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "info.app-registration"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-00262",

@@ -44,6 +44,7 @@ public sealed class VerificationRunner
         await Add(checks, "info.host-composition", HostCompositionAsync).ConfigureAwait(false);
         await Add(checks, "info.sync-operations", SyncOperationsAsync).ConfigureAwait(false);
         await Add(checks, "info.device-scope", DeviceScopeAsync).ConfigureAwait(false);
+        await Add(checks, "info.app-registration", AppRegistrationAsync).ConfigureAwait(false);
         await Add(checks, "info.search-filtering-and-anchors", SearchAsync).ConfigureAwait(false);
         await Add(checks, "info.transactions-sync-undo-transfer", TransactionsSyncUndoTransferAsync).ConfigureAwait(false);
         await Add(checks, "info.transfer-payload-copy-move-cancel", TransferPayloadAsync).ConfigureAwait(false);
@@ -961,6 +962,102 @@ public sealed class VerificationRunner
             "device.permission_denied", "device inspection by another principal").ConfigureAwait(false);
 
         return "pairing retains authenticated device identity, trust record and declared capabilities with no automatic exposure; explicit personal and organisation scopes stay separate; files grant does not expose memory/models/desktop or unlisted capability; revocation blocks all future authorisation; foreign pairing/inspection refused";
+    }
+
+    private async Task<string> AppRegistrationAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.Owner.PrincipalId;
+        const string appId = "app.studio";
+        var routes = new[]
+        {
+            new ApplicationRoute("open.document", "open", "document", "/studio/open/document"),
+            new ApplicationRoute("create.document", "create", "document", "/studio/create/document")
+        };
+        var actions = new[]
+        {
+            new ApplicationAction("edit", "Edit document", "document", ["resource.read", "resource.write"]),
+            new ApplicationAction("share", "Share document", "document", ["resource.read"])
+        };
+        var registered = await rt.PlatformHost.RegisterApplicationAsync(
+            new ApplicationRegistration(appId, "Studio", "1.2.0", ["main"], ["resource.read", "resource.write"], ["document"],
+                ["linux-x64", "windows-x64"], "10.1.0", routes, actions),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(registered.AppId == appId && registered.Version == "1.2.0" &&
+               registered.ResourceTypes.SequenceEqual(["document"], StringComparer.Ordinal) &&
+               registered.RequiredCapabilities.SequenceEqual(["resource.read", "resource.write"], StringComparer.Ordinal) &&
+               registered.Routes is { Count: 2 } && registered.Actions is { Count: 2 },
+            "app registration did not retain stable identity, version, types, routes, actions and capabilities");
+        var found = await rt.PlatformHost.FindApplicationAsync(appId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(found is not null && found.Version == "1.2.0" && found.Routes is { Count: 2 } && found.Actions is { Count: 2 },
+            "registered app was not discoverable with its declaration");
+
+        var studioType = new ResourceTypeDescriptor("document", "1.0.0", "document", appId, ["title"], ["resource.read", "resource.write"]);
+        await rt.Resources.RegisterTypeAsync(studioType, rt.OwnerContext).ConfigureAwait(false);
+        var studioDoc = new ResourceRef("studio-doc-1", appId, "document");
+        await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(studioDoc, "Studio document", "document", "1.0.0", "document", Classification.Private, "studio content", null, null),
+            rt.OwnerContext).ConfigureAwait(false);
+
+        var resolution = await rt.PlatformHost.ResolveResourceAsync(appId, "document", rt.OwnerContext).ConfigureAwait(false);
+        Expect(resolution.Resolved && resolution.State == "resolved" && resolution.AppId == appId &&
+               resolution.OpenRouteId == "open.document" && resolution.CreateRouteId == "create.document" &&
+               resolution.Actions is not null && resolution.Actions.SequenceEqual(["edit", "share"], StringComparer.Ordinal) &&
+               resolution.RequiredCapabilities is not null &&
+               resolution.RequiredCapabilities.SequenceEqual(["resource.read", "resource.write"], StringComparer.Ordinal),
+            "resource resolution did not return the opening/creation routes, actions and required capabilities");
+        var unregistered = await rt.PlatformHost.ResolveResourceAsync("app.unregistered", "document", rt.OwnerContext).ConfigureAwait(false);
+        Expect(!unregistered.Resolved && unregistered.State == "not_registered" && unregistered.OpenRouteId is null &&
+               unregistered.CreateRouteId is null && unregistered.Actions is null,
+            "unregistered app resource resolution did not report not_registered neutrally");
+        var unsupported = await rt.PlatformHost.ResolveResourceAsync(appId, "spreadsheet", rt.OwnerContext).ConfigureAwait(false);
+        Expect(!unsupported.Resolved && unsupported.State == "unsupported_type" && unsupported.OpenRouteId is null &&
+               unsupported.CreateRouteId is null,
+            "resource resolution did not report an unsupported resource type");
+
+        var instances = await rt.PlatformHost.ListInstancesAsync(rt.OwnerContext).ConfigureAwait(false);
+        var windows = await rt.PlatformHost.ListWindowsAsync(rt.OwnerContext).ConfigureAwait(false);
+        Expect(instances.All(instance => instance.AppId != appId) && windows.All(window => window.OwnerApp != appId),
+            "installing/registering the app started a runtime instance or opened a window");
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-app-stranger", PrincipalKind.User, "App Stranger", "app-stranger-pass").ConfigureAwait(false);
+        var strangerResource = await rt.Resources.ResolveAsync(studioDoc, stranger).ConfigureAwait(false);
+        Expect(strangerResource.Availability == ResourceAvailability.Denied && strangerResource.Resource is null,
+            "app registration granted access to the app's resources");
+        var strangerDecision = await rt.Permissions.EvaluateAsync(
+            new AuthorizationRequest(stranger.Principal, stranger.SessionId, "resource.read", "10.1.0", studioDoc,
+                stranger.Scope, ["read"], EffectClass.LocalRead),
+            stranger).ConfigureAwait(false);
+        Expect(strangerDecision.Kind == PolicyDecisionKind.Deny,
+            "app registration granted a capability to every principal");
+
+        await ExpectV10Async(
+            () => rt.PlatformHost.RegisterApplicationAsync(new ApplicationRegistration("app.bad-routes", "Bad Routes", "1.0.0", ["main"],
+                    ["resource.read"], ["document"], ["linux-x64"], "10.1.0",
+                    [new ApplicationRoute("open.document", "open", "document", "/open")], null), rt.OwnerContext),
+            "platform.routes_required", "app registration without create route").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.PlatformHost.RegisterApplicationAsync(new ApplicationRegistration("app.bad-kind", "Bad Kind", "1.0.0", ["main"],
+                    ["resource.read"], ["document"], ["linux-x64"], "10.1.0",
+                    [new ApplicationRoute("open.document", "launch", "document", "/open")], null), rt.OwnerContext),
+            "platform.route_invalid", "app route with invalid kind").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.PlatformHost.RegisterApplicationAsync(new ApplicationRegistration("app.bad-route-type", "Bad Route Type", "1.0.0", ["main"],
+                    ["resource.read"], ["document"], ["linux-x64"], "10.1.0",
+                    [new ApplicationRoute("open.sheet", "open", "spreadsheet", "/open"),
+                     new ApplicationRoute("create.sheet", "create", "spreadsheet", "/create")], null), rt.OwnerContext),
+            "platform.route_type_unknown", "app route for an undeclared resource type").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.PlatformHost.RegisterApplicationAsync(new ApplicationRegistration("app.bad-action-type", "Bad Action Type", "1.0.0", ["main"],
+                    ["resource.read"], ["document"], ["linux-x64"], "10.1.0", null,
+                    [new ApplicationAction("edit", "Edit", "spreadsheet", ["resource.read"])]), rt.OwnerContext),
+            "platform.action_type_unknown", "app action for an undeclared resource type").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.PlatformHost.RegisterApplicationAsync(new ApplicationRegistration("app.bad-action-cap", "Bad Action Cap", "1.0.0", ["main"],
+                    ["resource.read"], ["document"], ["linux-x64"], "10.1.0", null,
+                    [new ApplicationAction("edit", "Edit", "document", ["resource.write"])]), rt.OwnerContext),
+            "platform.action_capability_unknown", "app action requiring an undeclared capability").ConfigureAwait(false);
+
+        return "app registration retains stable identity, version, resource types, create/open routes, actions and required capabilities; resource resolution returns routes/actions/capabilities before opening and reports not_registered/unsupported_type neutrally; registration does not start a runtime, open a window or grant access/capabilities; invalid routes/actions are refused";
     }
 
     private async Task<string> SearchAsync()
