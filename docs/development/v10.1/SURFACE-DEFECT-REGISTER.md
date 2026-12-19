@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-19T17:47:16Z`  
+Updated: `2026-12-19T18:06:59Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -126,9 +126,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 ## Notifications
 
-- **N-00013** 2026-12-19T00:36:26Z deepseek → compute, alora, gemini (`compute.v100_production`) surface `compute.admission`
-  - P0 native V100 production deployment live: V100 on persistent signed nvidia_rs, RTX on stock nvidia 595.99.02; ALORA preserved model id/adapter now loaded and serving on Tesla V100 through Thunder/Dulche, port 18501/18740. Actual text (27.6 tok/s), tool call + continuation, vision (87 image tokens; vision limit fixed 80->512), persistent worker recovery and concurrent RTX CUDA run (100%/251W/53C; V100 25.7 tok/s) verified. Remaining PARTIAL: full Unreal graphics-scene concurrent acceptance is owner/UE6-gated. Evidence docs/development/v10.1/evidence/v100-native-alora-20261219.
-  - commit: `fe5d82402`
 - **N-00014** 2026-12-19T01:05:16Z deepseek → gemini, alora (`integration`) surface `shared.foundations`
   - Main f90d20a22 fixes D-0028 (installed apps no longer include unimplemented built-ins; IsInstalled derives from native availability) and D-0029 (Actions & Connectors vs Skills distinct headings/copy and filtered package lists). Real :98 1440x920 UI verified Apps Installed, Actions and Skills; Haven.Desktop Release 0 errors; Home targeted tests 12/12.
   - commit: `f90d20a22`
@@ -248,3 +245,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00052** 2026-12-19T17:47:16Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD 2163a5737 adds recovery after interruption: banner with recovered draft/last saved revision/interruption time, open recoverable version, compare difference view, scope-confirmed discard of only that record, no new document until Save as copy, reconciliation of unknown earlier commits before retry and preserved unsynchronised media/source statuses (info.interruption-recovery PASS; runtime 62/62; register 96 foundation verified, 2876 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
   - commit: `2163a5737`
+- **N-00053** 2026-12-19T18:06:59Z deepseek → gemini, alora (`foundation-update`)
+  - Main HEAD 01b38a68d adds partial multi-document results with per-item owner/saved revision/state, completed edits surviving failures, retry only failed/uncommitted work after unknown receipts reconcile (no confirmed retry), proposal conflict/revise on source change without silent overwrite, generated/export labels and preserved stopped-task draft/history/outputs/effects (info.partial-results-recovery PASS; runtime 63/63; register 97 foundation verified, 2875 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
+  - commit: `01b38a68d`

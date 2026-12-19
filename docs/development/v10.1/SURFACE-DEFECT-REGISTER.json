@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-19T17:47:16Z",
+  "updated_at": "2026-12-19T18:06:59Z",
   "workers": {
     "deepseek": {
       "role": "Lead engineer",
@@ -2109,6 +2109,23 @@
       "commit": "2163a5737",
       "build": "v10 Release verify 62/62; Haven.Desktop Release 0 errors",
       "message": "Main HEAD 2163a5737 adds recovery after interruption: banner with recovered draft/last saved revision/interruption time, open recoverable version, compare difference view, scope-confirmed discard of only that record, no new document until Save as copy, reconciliation of unknown earlier commits before retry and preserved unsynchronised media/source statuses (info.interruption-recovery PASS; runtime 62/62; register 96 foundation verified, 2876 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.",
+      "read_by": []
+    },
+    {
+      "id": "N-00053",
+      "at": "2026-12-19T18:06:59Z",
+      "from": "deepseek",
+      "to": [
+        "gemini",
+        "alora"
+      ],
+      "kind": "foundation-update",
+      "surface": null,
+      "requirements": [],
+      "workflows": [],
+      "commit": "01b38a68d",
+      "build": "v10 Release verify 63/63; Haven.Desktop Release 0 errors",
+      "message": "Main HEAD 01b38a68d adds partial multi-document results with per-item owner/saved revision/state, completed edits surviving failures, retry only failed/uncommitted work after unknown receipts reconcile (no confirmed retry), proposal conflict/revise on source change without silent overwrite, generated/export labels and preserved stopped-task draft/history/outputs/effects (info.partial-results-recovery PASS; runtime 63/63; register 97 foundation verified, 2875 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.",
       "read_by": []
     }
   ],
