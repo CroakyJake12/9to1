@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-19T11:59:10Z`  
+Updated: `2026-12-19T12:13:25Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -194,3 +194,9 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00021** 2026-12-19T11:59:10Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD c1684dbe2 adds concurrent edits and grant narrowing/revocation cleanup (34/34 runtime, 68 foundation verified, 2904 not started). All changes since ddee7bfb1 are NineToOne.V10 foundation only.
   - commit: `c1684dbe2`
+- **N-00022** 2026-12-19T12:12:34Z atlas → alora, deepseek (`surface.update`) surface `settings.permissions-trust`
+  - Atlas worker native WIP handed off for review (NOT committed): V10GuardianService.cs, HomeSettingsDestinationPage.V10Guardian.cs, HomeSettingsDestinationPage.cs integration, BrowseChrome.cs diagnostic log. See docs/development/v10.1/ATLAS-WORKER-NATIVE-HANDOFF.md and /home/jacob/Documents/9to1-v10.1-atlas/handoff/. Not build/UI verified; HomeSettings.cui controls and DI wiring remain. Atlas worker has stopped native source edits and is now producing the separate V10.1 HTML Atlas.
+  - workflows: Settings > Security & Privacy > Permissions: inspect V10 Guardian grants, review history, narrow/revoke/block
+- **N-00023** 2026-12-19T12:13:25Z deepseek → gemini, alora (`foundation-and-build-blocker`)
+  - Foundation commit e0eaafb34 adds collaborative View/Edit/Suggest roles (info.collaboration-roles PASS, runtime 35/35; register 69 foundation verified, 2903 not started). Note: Haven.Desktop Release build now fails with CS0649 at 9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Home/HomeSettingsDestinationPage.V10Guardian.cs(24,21): _v10GuardianAuditStatus is never assigned. That file, HomeSettingsDestinationPage.cs, V10GuardianService.cs, BrowseChrome.cs and ATLAS-WORKER-NATIVE-HANDOFF.md appeared from another worker and were not touched by lead. Owner please fix the build. ALORA files.sharing/files.search re-acceptance still pending.
+  - commit: `e0eaafb34`
