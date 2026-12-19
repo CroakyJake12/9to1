@@ -72,6 +72,7 @@ public sealed class VerificationRunner
         await Add(checks, "interface.notifications-a11y-editor-ui", NotificationsAccessibilityEditorUiAsync).ConfigureAwait(false);
         await Add(checks, "intel.thread-goal-checkpoint", ThreadGoalCheckpointAsync).ConfigureAwait(false);
         await Add(checks, "intel.user-direction", UserDirectionAsync).ConfigureAwait(false);
+        await Add(checks, "intel.dulche-boundary", DulcheBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "intel.memory-tools-compute-routing-residency", MemoryToolsComputeRoutingAsync).ConfigureAwait(false);
         await Add(checks, "intel.blitz-and-training", BlitzTrainingAsync).ConfigureAwait(false);
         await Add(checks, "dev.extensions-projects-sources", DevelopmentExtensionsSourcesAsync).ConfigureAwait(false);
@@ -3513,6 +3514,121 @@ public sealed class VerificationRunner
         return "user can inspect objective and clear instructions; pause/resume/redirect/stop interventions attach instructions; significant effects wait for review before the permission boundary and approve resumes / deny pauses; Control changes keep instructions attached and create no account grant or permission widening; invalid actions/controls and foreign access are refused";
     }
 
+    private async Task<string> DulcheBoundaryAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.Owner.PrincipalId;
+        const string appId = "app.dulche";
+        await rt.PlatformHost.RegisterApplicationAsync(
+            new ApplicationRegistration(appId, "Dulche Host", "1.0.0", ["main"], ["resource.read", "tool.discover"],
+                ["document"], ["linux-x64", "windows-x64"], "10.1.0", null,
+                [new ApplicationAction("document.summarize", "Summarize document", "document", ["resource.read"])]),
+            rt.OwnerContext).ConfigureAwait(false);
+        await rt.Resources.RegisterTypeAsync(
+            new ResourceTypeDescriptor("document", "1.0.0", "document", appId, ["title"], ["resource.read"]),
+            rt.OwnerContext).ConfigureAwait(false);
+        var source = new ResourceRef("verify-dulche-source", appId, "document");
+        await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(source, "Dulche source", "document", "1.0.0", "document", Classification.Private, "dulche source content", null, null),
+            rt.OwnerContext).ConfigureAwait(false);
+        var toolHandler = new DulcheToolHandler();
+        var toolDescriptor = new CapabilityDescriptor
+        {
+            CapabilityId = "document.tool",
+            Version = "1.0.0",
+            Owner = "F-INTEL",
+            Provider = "v10-runtime",
+            EntryPoints = ["document.tool"],
+            Effects = [EffectClass.LocalWrite],
+            RequiredScopes = ["use"],
+            PlatformMatrix = ["linux-x64", "windows-x64"],
+            BackendMatrix = ["in-process"],
+            Description = "Dulche document tool boundary."
+        };
+        await rt.Permissions.RegisterCapabilityAsync(toolDescriptor, rt.OwnerContext).ConfigureAwait(false);
+        await rt.Tools.RegisterToolAsync(toolDescriptor, toolHandler, rt.OwnerContext).ConfigureAwait(false);
+
+        var arguments = "{\"document\":\"verify\"}";
+        var toolWork = await rt.DulcheBoundary.SubmitAsync(
+            new DulcheWorkRequest("verify-dulche-tool-work", appId, "verify-dulche-thread", source, "document.summarize",
+                arguments, ["resource.read"], ToolId: "document.tool", ModelRouteId: "verify-model-route"),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(toolWork.PrincipalId == owner && toolWork.ApplicationId == appId &&
+               toolWork.ThreadId == "verify-dulche-thread" && toolWork.Source == source &&
+               toolWork.ActionId == "document.summarize" &&
+               toolWork.ArgumentsDigest == V10Hashing.Sha256(arguments) &&
+               toolWork.State == "completed" && toolWork.RuntimeState == "completed" &&
+               toolWork.ToolId == "document.tool" && toolWork.ModelRouteId == "verify-model-route" &&
+               toolWork.ModelExecutionState == "routed" &&
+               toolWork.ResultSummary == "tool:" + arguments && toolWork.ErrorCode is null &&
+               (toolWork.Message ?? string.Empty).Contains("completed", StringComparison.OrdinalIgnoreCase) &&
+               toolHandler.Calls == 1,
+            "Dulche tool work did not cross the tool/model boundary or report actual completed runtime state");
+        var inspectedTool = await rt.DulcheBoundary.InspectAsync(toolWork.WorkId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(inspectedTool == toolWork, "Dulche work runtime state was not persisted for the application");
+
+        var modelWork = await rt.DulcheBoundary.SubmitAsync(
+            new DulcheWorkRequest("verify-dulche-model-work", appId, "verify-dulche-thread-2", source, "document.summarize",
+                "summarize", ["resource.read"], ModelRouteId: "verify-model-route-2"),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(modelWork.State == "running" && modelWork.RuntimeState == "running" &&
+               modelWork.ToolId is null && modelWork.ModelRouteId == "verify-model-route-2" &&
+               modelWork.ModelExecutionState == "routed" && modelWork.ResultSummary is null &&
+               toolHandler.Calls == 1,
+            "model-routed Dulche work did not report its actual running state through the boundary");
+        var completedModel = await rt.DulcheBoundary.ReportRuntimeAsync(modelWork.WorkId, "completed", "model summary complete", rt.OwnerContext).ConfigureAwait(false);
+        Expect(completedModel.State == "completed" && completedModel.RuntimeState == "completed" &&
+               completedModel.ResultSummary == "model summary complete" &&
+               completedModel.ModelExecutionState == "routed" &&
+               completedModel.ModelRouteId == "verify-model-route-2" &&
+               completedModel.ErrorCode is null && toolHandler.Calls == 1,
+            "Dulche runtime state report did not update the displayed completed state");
+        var inspectedModel = await rt.DulcheBoundary.InspectAsync(modelWork.WorkId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(inspectedModel.State == "completed" && inspectedModel.ResultSummary == "model summary complete",
+            "reported Dulche runtime state was not persisted");
+        await ExpectV10Async(
+            () => rt.DulcheBoundary.ReportRuntimeAsync(modelWork.WorkId, "paused", null, rt.OwnerContext),
+            "dulche.state_invalid", "undeclared Dulche runtime state").ConfigureAwait(false);
+
+        await ExpectV10Async(
+            () => rt.DulcheBoundary.SubmitAsync(new DulcheWorkRequest("verify-dulche-badaction", appId, "verify-dulche-thread-3",
+                source, "document.delete", "delete", ["resource.read"]), rt.OwnerContext),
+            "dulche.action_not_declared", "Dulche work for an action the owning app did not declare").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DulcheBoundary.SubmitAsync(new DulcheWorkRequest("verify-dulche-badcap", appId, "verify-dulche-thread-3",
+                source, "document.summarize", "summarize", ["resource.write"]), rt.OwnerContext),
+            "dulche.capability_missing", "Dulche work omitting the owning app action's required capability").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DulcheBoundary.SubmitAsync(new DulcheWorkRequest("verify-dulche-noapp", "app.missing", "verify-dulche-thread-3",
+                source, "document.summarize", "summarize", ["resource.read"]), rt.OwnerContext),
+            "dulche.app_not_registered", "Dulche work for an unregistered application").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DulcheBoundary.SubmitAsync(new DulcheWorkRequest("verify-dulche-notool", appId, "verify-dulche-thread-3",
+                source, "document.summarize", "summarize", ["resource.read"], ToolId: "missing.tool"), rt.OwnerContext),
+            "dulche.tool_unavailable", "Dulche work requesting an unavailable tool").ConfigureAwait(false);
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-dulche-stranger", PrincipalKind.User, "Dulche Stranger", "dulche-stranger-pass").ConfigureAwait(false);
+        var refused = await rt.DulcheBoundary.SubmitAsync(
+            new DulcheWorkRequest("verify-dulche-refused", appId, "verify-dulche-thread-4", source, "document.summarize",
+                "denied work", ["resource.read"], ToolId: "document.tool", ModelRouteId: "verify-model-route-denied"),
+            stranger).ConfigureAwait(false);
+        Expect(refused.State == "denied" && refused.RuntimeState == "refused" &&
+               refused.ModelExecutionState == "not-started" && refused.ResultSummary is null &&
+               refused.ErrorCode == "source-permission-denied" &&
+               refused.Message == "The work is not permitted for this source." &&
+               refused.ToolId == "document.tool" && refused.ModelRouteId == "verify-model-route-denied" &&
+               toolHandler.Calls == 1,
+            "source permission denial did not refuse Dulche work before tool/model execution or leak a result");
+        await ExpectV10Async(
+            () => rt.DulcheBoundary.ReportRuntimeAsync(refused.WorkId, "running", null, stranger),
+            "dulche.work_refused", "reporting runtime for refused Dulche work").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DulcheBoundary.InspectAsync(modelWork.WorkId, stranger),
+            "dulche.work_permission_denied", "another principal inspecting Dulche work").ConfigureAwait(false);
+
+        return "Dulche boundary dispatches scoped tool work and model-routed work with actual runtime state, persistent result summary and Guardian/source permission checks; owning app action rules and required capabilities are enforced; tool unavailability/app absence/refused source permission fail before effects and stay neutral; foreign runtime reporting/inspection is refused";
+    }
+
     private async Task<string> MemoryToolsComputeRoutingAsync()
     {
         var rt = _runtime;
@@ -3809,6 +3925,17 @@ public sealed class VerificationRunner
             Calls++;
             var receipt = new OperationReceipt("pending", operation.OperationId, OperationState.Committed, operation.Target.Owner, operation.EffectClass, operation.IdempotencyKey, DateTimeOffset.UtcNow);
             return Task.FromResult(new OperationDispatchResult(receipt, false, null, "executed"));
+        }
+    }
+
+    private sealed class DulcheToolHandler : IToolHandler
+    {
+        public int Calls { get; private set; }
+
+        public Task<string> InvokeAsync(string argsJson, OperationEnvelope operation, RequestContext ctx, CancellationToken ct = default)
+        {
+            Calls++;
+            return Task.FromResult("tool:" + argsJson);
         }
     }
 

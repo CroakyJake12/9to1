@@ -576,3 +576,43 @@ public interface IUserDirectionService
     Task<UserDirectionState> RequestReviewAsync(string threadId, SignificantEffectReviewRequest request, RequestContext ctx, CancellationToken ct = default);
     Task<UserDirectionState> DecideReviewAsync(string threadId, string effectId, bool approve, RequestContext ctx, CancellationToken ct = default);
 }
+
+/// <summary>Dulche shared request/agent/tool/model boundary: applications submit
+/// scoped work and observe actual runtime state, while Guardian permissions, source
+/// permissions and the owning application's action rules govern execution.</summary>
+public sealed record DulcheWorkRequest(
+    string WorkId,
+    string ApplicationId,
+    string ThreadId,
+    ResourceRef Source,
+    string ActionId,
+    string Arguments,
+    IReadOnlyList<string> RequiredCapabilities,
+    string? ToolId = null,
+    string? ModelRouteId = null);
+
+public sealed record DulcheWorkState(
+    string WorkId,
+    string PrincipalId,
+    string ApplicationId,
+    string ThreadId,
+    ResourceRef Source,
+    string ActionId,
+    string ArgumentsDigest,
+    string State,
+    string RuntimeState,
+    string? ToolId,
+    string? ModelRouteId,
+    string ModelExecutionState,
+    string? ResultSummary,
+    string? ErrorCode,
+    string? Message,
+    DateTimeOffset SubmittedAt,
+    DateTimeOffset UpdatedAt);
+
+public interface IDulcheBoundaryService
+{
+    Task<DulcheWorkState> SubmitAsync(DulcheWorkRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<DulcheWorkState> InspectAsync(string workId, RequestContext ctx, CancellationToken ct = default);
+    Task<DulcheWorkState> ReportRuntimeAsync(string workId, string state, string? resultSummary, RequestContext ctx, CancellationToken ct = default);
+}

@@ -107,6 +107,7 @@ public sealed class V10Runtime
         Context = new ContextService(dataDirectory, TaskRegister);
         Memory = new MemoryService(dataDirectory, Permissions, Audit);
         Tools = new ToolRegistry(dataDirectory, Permissions, Operations);
+        DulcheBoundary = new DulcheBoundaryService(dataDirectory, PlatformHost, Permissions, Tools, Audit);
         Compute = new ComputeService(dataDirectory);
         SubComputers = new SubComputerService(dataDirectory, Compute, Audit);
         Fluid = new FluidProfileService(dataDirectory);
@@ -188,6 +189,7 @@ public sealed class V10Runtime
     public IContextService Context { get; }
     public IMemoryService Memory { get; }
     public IToolRegistry Tools { get; }
+    public IDulcheBoundaryService DulcheBoundary { get; }
     public IComputeService Compute { get; }
     public ISubComputerService SubComputers { get; }
     public IFluidProfileService Fluid { get; }

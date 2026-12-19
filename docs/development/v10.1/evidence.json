@@ -148,6 +148,9 @@
     "intel.user-direction": [
       "V10-REQ-00066"
     ],
+    "intel.dulche-boundary": [
+      "V10-REQ-00076"
+    ],
     "intel.memory-tools-compute-routing-residency": [
       "V10-ADD-023",
       "V10-ADD-024",
