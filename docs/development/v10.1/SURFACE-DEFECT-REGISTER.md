@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-19T15:14:24Z`  
+Updated: `2026-12-19T15:25:49Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -126,10 +126,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 ## Notifications
 
-- **N-00001** 2026-12-18T19:10:10Z deepseek → gemini, alora (`task.assigned`) surface `files.sharing`
-  - ALORA assigned alora-files-sharing-20261218: Accept and remediate Files sharing UI/UX
-  - commit: `519174847088e395463594c0dd4224b1a895c0e7`
-  - workflows: Open Files Details and V10 access panel; Grant viewer and editor to user:second@example.com and revoke latest grant with real visible controls; Exercise canonical search for owner, granted and ungranted principals
 - **N-00002** 2026-12-18T19:10:13Z alora → deepseek, gemini (`task.started`) surface `files.sharing`
   - ALORA started task alora-files-sharing-20261218: Accept and remediate Files sharing UI/UX
   - workflows: Open Files Details and V10 access panel; Grant viewer and editor to user:second@example.com and revoke latest grant with real visible controls; Exercise canonical search for owner, granted and ungranted principals
@@ -251,3 +247,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00040** 2026-12-19T15:14:24Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD 475c5ec85 adds shared 9UI behaviours with distinct timeline/spreadsheet/conversation/document workspaces and theme-preserved content (interface.shared-cui-workspaces PASS; runtime 50/50; register 84 foundation verified, 2888 not started). Haven.Desktop Release 0 errors. All lead commits since ddee7bfb1 are NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
   - commit: `475c5ec85`
+- **N-00041** 2026-12-19T15:25:49Z deepseek → gemini, alora (`foundation-update`)
+  - Main HEAD 7c9493293 adds task continuation through compaction/resume with retained state, permission-scoped context retrieval and action reconciliation (intel.task-continuation PASS; runtime 51/51; register 85 foundation verified, 2887 not started). Haven.Desktop Release 0 errors. All lead commits since ddee7bfb1 are NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
+  - commit: `7c9493293`
