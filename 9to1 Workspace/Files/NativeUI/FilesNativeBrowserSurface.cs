@@ -34,7 +34,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
     private readonly ListBox _items = new();
     private long _selectionEpoch;
     private readonly TextBox _search = new() { PlaceholderText = "Search this folder", Width = 280 };
-    private readonly TextBox _v10ShareRecipient = new() { PlaceholderText = "Recipient email or principal", Width = 240, MaxLength = 256 };
+    private readonly TextBox _v10ShareRecipient = new() { PlaceholderText = "Recipient email", MaxLength = 256 };
     private string _canonicalGrantSummary = "V10 access grants: enter a recipient and grant viewer or editor access.";
     private Guid? _canonicalGrantItemId;
     private string? _latestCanonicalGrantId;

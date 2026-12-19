@@ -308,6 +308,10 @@ public class CuiContainerControl : CuiMaterialBorder, IDisposable
         SetScrolling();
     }
 
+    internal bool OwnsHorizontalOverflow => _horizontalOverflowControls is not null;
+    /// <summary>Reserve arrow gutters for a one-shot BringIntoView before its target is measured.</summary>
+    internal void ReserveOverflowGuttersForReveal() => _horizontalOverflowControls?.ReserveGuttersForReveal();
+
     /// <summary>Opt-in visible scrollbar face thickness in unscaled DIP. Zero
     /// restores the theme default; the native rail and hit geometry stay intact.</summary>
     public void SetScrollBarThickness(double thickness)

@@ -81,6 +81,21 @@ internal sealed class CuiHorizontalOverflowControls : IDisposable
         _translateWheel = !verticalScrolling;
         RefreshAvailability();
     }
+
+    /// <summary>Reserve the symmetric overflow gutters before a one-shot reveal measures its target,
+    /// so BringIntoView computes the final content viewport rather than the pre-gutter width.</summary>
+    internal void ReserveGuttersForReveal()
+    {
+        var scale = Resource("CuiDisplayScale") is double value ? value : 1;
+        var slotWidth = Math.Ceiling((28 + 6) * scale);
+        var end = Math.Max(0, _scroll.Extent.Width - _scroll.Viewport.Width);
+        if (_enabled && _owner.IsEffectivelyEnabled && end > .5)
+        {
+            if (Math.Abs(_leftSlot.MinWidth - slotWidth) > .1) _leftSlot.MinWidth = slotWidth;
+            if (Math.Abs(_rightSlot.MinWidth - slotWidth) > .1) _rightSlot.MinWidth = slotWidth;
+        }
+    }
+
     private object? Resource(string key) => _owner.TryFindResource(key, out var value) ? value : null;
     private void RefreshAppearance()
     {

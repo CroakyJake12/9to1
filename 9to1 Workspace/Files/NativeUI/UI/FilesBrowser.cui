@@ -257,13 +257,13 @@
                   <Button id="files-more-access" content="More grants" action="9to1.Files.Share.More" Interactive="{Binding CanReadMoreGrants}" />
                   <Button id="files-close-access" content="Close access" action="9to1.Files.Share.Close" Interactive="{Binding CanCloseAccess}" />
                 </Container>
-                <Container id="files-v10-access" Type="Vertical Stack" IsVisible="{Binding CanonicalSharingVisible}" CellGap="8" Padding="12" CornerRadius="10" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiPanel2Brush}" AccessibleName="V10 direct permission grants">
+                <Container id="files-v10-access" Type="Vertical Stack" IsVisible="{Binding CanonicalSharingVisible}" BringIntoView="{Binding AccessPanelVisible}" CellGap="8" Padding="12" CornerRadius="10" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiPanel2Brush}" AccessibleName="V10 direct permission grants">
                   <Text text="{Binding CanonicalGrantSummary}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                  <Input id="files-v10-share-recipient" Type="Text" HorizontalAlignment="Stretch" MinWidth="0" placeholder-text="Recipient email or principal" accessible-name="Recipient for the V10 direct access grant" />
+                  <Input id="files-v10-share-recipient" Type="Text" HorizontalAlignment="Stretch" MinWidth="0" placeholder-text="Recipient email" accessible-name="Recipient for the V10 direct access grant" />
                   <Container Type="Wrap" CellGap="8">
                     <Button id="files-v10-grant-viewer" content="Grant viewer" Action="V10ShareGrantViewer" Interactive="{Binding CanGrantV10Share}" />
                     <Button id="files-v10-grant-editor" content="Grant editor" Action="V10ShareGrantEditor" Interactive="{Binding CanGrantV10Share}" />
-                    <Button id="files-v10-revoke-latest" content="Revoke latest V10 grant" Action="V10ShareRevokeLatest" Interactive="{Binding CanRevokeV10Share}" />
+                    <Button id="files-v10-revoke-latest" content="Revoke latest" Action="V10ShareRevokeLatest" Interactive="{Binding CanRevokeV10Share}" accessible-name="Revoke the latest V10 direct access grant" />
                   </Container>
                   <Text text="{Binding CanonicalGrantLatest}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                 </Container>

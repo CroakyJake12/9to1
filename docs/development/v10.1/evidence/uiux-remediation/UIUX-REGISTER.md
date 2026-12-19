@@ -138,6 +138,21 @@
 - Calling `xdotool windowfocus --sync <win>` + clicking inside `Build`'s `Search projects` input + `xdotool type` produced **13,669 changed pixels** (`after/keyboard-focus-verified.png`): `"hello9to1"` appeared cleanly with the active focus ring and live-filtered the list (`"No projects match this search."`).
 - `xdotool key --window <win>` (`XSendEvent`) is ignored by Avalonia X11; **CUI text input itself works normally**. ALORA's `:99` `desktop_act` bridge should ensure real X11 window focus (`windowfocus --sync`) and send `XTest` events rather than `XSendEvent`.
 
+---
+
+## Platform lead follow-up (2026-12-19)
+
+| ID | Surface | Severity | Defect | Canonical Fix Owner | Status |
+|---|---|---|---|---|---|
+| `FIL-001` / `D-0017` | Files Details / V10 access at `1440×920` | **High** | The authored `files-v10-share-recipient` TextBox was bound to a pre-created `_v10ShareRecipient` with fixed `Width=240`, overflowing the 250px Details pane and clipping the placeholder/actions; `Manage access` did not reveal the V10 card. | `9to1 Workspace/Files/NativeUI/FilesNativeBrowserSurface.cs` (remove fixed width, shorten placeholder) + `9to1 Workspace/Files/NativeUI/UI/FilesBrowser.cui` (`BringIntoView`, fitted `Revoke latest` copy + full accessible name) | **Fixed & verified in real `:98` UI** — typed recipient, Grant viewer, Revoke latest all observed; evidence in `docs/development/v10.1/evidence/product-haven-files-sharing/platform-details-access-verification.md` |
+| `D-0030` | CUI overflow/reveal tests | Medium | Two stale overflow contracts: expected old 12px default face and measured reveal before the 34px arrow gutters were reserved. | `framework/CUI/Runtime/CuiHorizontalOverflowControls.cs` + `CuiContainerControl.cs` + `CuiLayoutProperties.cs` (reserve gutters before one-shot reveal; default 6px contract) + `CuiHorizontalOverflowTests.cs` | **Fixed & verified** — targeted CUI suite **98 passed, 0 failed** |
+
+- `Haven.Desktop` Release build: 0 errors (1 pre-existing WebRtcVadSharp warning).
+- `Haven.UI.Tests`: 207 passed, 0 failed, 0 skipped.
+- Real UI environment: private `Xvfb :98` `1440×920×24` + Openbox; disposable profile; shared `:0` and ALORA `:99` untouched.
+
+---
+
 ### Waves 6–8 Automated Verification
 
 - `Haven.Desktop` Release build (`-m:4 --no-restore`): **Succeeded** (`0` errors, `1` pre-existing WebRtcVadSharp warning).

@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Layout;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using CakeOS.Cui.Language;
 
@@ -181,7 +182,23 @@ public static class CuiLayoutProperties
                 || !_control.IsMeasureValid || !_control.IsArrangeValid || _control.Bounds.Width <= 0 || _control.Bounds.Height <= 0) return;
             var viewport = _control.GetVisualAncestors().OfType<ScrollContentPresenter>().FirstOrDefault();
             if (viewport is not null && (!viewport.IsArrangeValid || viewport.Viewport.Width <= 0 || viewport.Viewport.Height <= 0)) return;
-            CancelReveal(); // Retire the request before changing offset can cause another layout.
+            var overflowOwner = _control.GetVisualAncestors().OfType<CuiContainerControl>().FirstOrDefault(owner => owner.OwnsHorizontalOverflow);
+            CancelReveal(); // Retire the one-shot request before gutter layout or offset changes.
+            if (overflowOwner is not null)
+            {
+                overflowOwner.ReserveOverflowGuttersForReveal();
+                // Reserve gutters in the current layout pass, then reveal after the content
+                // viewport has measured with its final symmetric width. Updating layout inside
+                // LayoutUpdated would recurse; a background dispatcher pass keeps one reveal.
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (_disposed || !_bringIntoView || viewport is null) return;
+                    viewport.UpdateLayout();
+                    if (!viewport.IsArrangeValid || viewport.Viewport.Width <= 0 || viewport.Viewport.Height <= 0) return;
+                    viewport.BringDescendantIntoView(_control, new Rect(_control.Bounds.Size));
+                }, DispatcherPriority.Background);
+                return;
+            }
             viewport?.BringDescendantIntoView(_control, new Rect(_control.Bounds.Size));
         }
         public void Dispose() { SetBringIntoView(false); _disposed = true; }

@@ -307,7 +307,7 @@ public sealed class CuiHorizontalOverflowTests
                 container.SetScrollBarThickness(8); Pump(window); Assert.Equal(8, face.Bounds.Width, 2);
                 container.Resources["CuiHighContrast"] = true; Pump(window); Assert.Equal(12, face.Bounds.Width, 2);
                 container.Resources["CuiHighContrast"] = false;
-                container.SetScrollBarThickness(0); Pump(window); Assert.Equal(12, face.Bounds.Width, 2);
+                container.SetScrollBarThickness(0); Pump(window); Assert.Equal(6, face.Bounds.Width, 2);
             }
             finally { window.Close(); }
         }, CancellationToken.None);
