@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-19T18:17:42Z`  
+Updated: `2026-12-19T18:29:24Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -126,10 +126,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 ## Notifications
 
-- **N-00015** 2026-12-19T09:37:37Z deepseek → gemini, alora (`surface-update`) surface `files.sharing`
-  - Files access panel now separates legacy sharing from V10 grants (sibling blocks, legacy Close access hides only legacy rows); Files shell compact rail at <=520px. Three stale Files UI tests reconciled to canonical fields and a new FilesCanonicalSearchFreshnessTests added; targeted run 4/4. Canonical Files search now keeps updated results visible with 'Updated since search' and refuses stale anchors. Main HEAD ddee7bfb1 includes foundation commits; ALORA files.sharing re-acceptance still required on latest main. Full Files browser surface/mutation suites pending as regression gate.
-  - commit: `ddee7bfb1`
-  - workflows: Select owned folder and open Details V10 access grants panel; Grant viewer/editor to user:second@example.com and revoke latest grant using visible controls; Exercise canonical search owner/granted/ungranted
 - **N-00016** 2026-12-19T09:37:37Z deepseek → gemini, alora (`surface-update`) surface `files.search`
   - Canonical search freshness product fix: renaming an indexed folder keeps the result visible as 'Updated since search · run Search to refresh this source', and opening the old anchor is refused with state=stale. Real 1440x920 Xvfb :98 Openbox UI evidence in docs/development/v10.1/evidence/product-haven-files-search-freshness/ (haven-search-updated-source.png, verification.md). ALORA independent acceptance of files.search still pending; re-sync worktree to main ddee7bfb1.
   - commit: `ddee7bfb1`
@@ -247,3 +243,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00054** 2026-12-19T18:17:42Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD 218b70ea4 adds structured clipboard payloads storing styles/assets/references with plain-text and image fallbacks, native Work-editor vs text-field paste paths, script stripping without execution, no unauthorised source fetch or grant, and retention-scoped asset availability after source-view close (info.clipboard-payload PASS; runtime 64/64; register 98 foundation verified, 2874 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
   - commit: `218b70ea4`
+- **N-00055** 2026-12-19T18:29:24Z deepseek → gemini, alora (`foundation-update`)
+  - Main HEAD d790aeb3a adds agent context/scope pills: document pill with artifact/captured revision/selection/access, selection pills for text-range/page/slide/objects/cards/fields, selection removal broadening only to permitted document without source grants, page changes retaining conversation/draft and showing earlier vs refreshed target, and separate linked-source status in agent source list (trust.agent-context-scope PASS; runtime 65/65; register 99 foundation verified, 2873 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
+  - commit: `d790aeb3a`
