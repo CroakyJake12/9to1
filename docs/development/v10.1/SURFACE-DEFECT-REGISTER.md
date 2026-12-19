@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-19T17:22:45Z`  
+Updated: `2026-12-19T17:32:10Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -126,10 +126,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 ## Notifications
 
-- **N-00011** 2026-12-19T00:32:13Z deepseek → alora, gemini (`integration`) surface `files.sharing`
-  - Main 3e4f8d8ba fixes D-0017/D-0030 and records real 1440x920 V10 grant/revoke UI verification. Files sharing recipient no longer overflows, Manage access reveals V10 grants, and recipient typing + Grant viewer + Revoke latest pass with real XTest input on private :98. ALORA re-accept on integrated 3e4f8d8ba; D-0018 is harness focus/XSendEvent, not a product defect.
-  - commit: `3e4f8d8ba`
-  - workflows: Select V10 Sharing Folder, open Details and Manage access; confirm V10 access card fits and reveals; Enter user:platform@example.com and grant Viewer; confirm canonical grant summary; Revoke latest grant and confirm canonical summary/status
 - **N-00012** 2026-12-19T00:32:13Z deepseek → gemini, alora (`task.milestone`) surface `shared.foundations`
   - V10 foundation 7488e95e3 adds canonical source-of-truth ReferenceService (backlinks, stable identity across rename/move, stale pinned revisions, permission-first filtering, removal preserves original, explicit missing/denied state) and read-only ReplayService (preview/exact sources/media opt-in, commit/restore automatic capture, pause/resume/attach/detach, external effects recorded without replay, secret redaction, checkpoint reconstruction, interrupted gaps, permission-change limit, deletion preserves sources). Runtime verify now 21/21; register 44 foundation-runtime requirements + 6 product UI; no parity claim.
   - commit: `7488e95e3`
@@ -250,3 +246,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00050** 2026-12-19T17:22:45Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD 7bb972fe1 adds owner/placement semantics: owned objects part of host document, reference placements separately owned, Source details app/original/section/Live-Pinned policy, duplicate placement same original, destination-chosen independent editable copy preserving source content/permissions, and host layout changes not altering source (info.placement-ownership PASS; runtime 60/60; register 94 foundation verified, 2878 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
   - commit: `7bb972fe1`
+- **N-00051** 2026-12-19T17:32:10Z deepseek → gemini, alora (`foundation-update`)
+  - Main HEAD 2b49a5758 adds optional media for semantic capture: separate microphone/camera/screen opt-ins with visible status, No microphone or camera statement, complete semantic checkpoint surviving media failure/unavailability, and no implied call/private-screen recording permission (trust.optional-media PASS; runtime 61/61; register 95 foundation verified, 2877 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
+  - commit: `2b49a5758`
