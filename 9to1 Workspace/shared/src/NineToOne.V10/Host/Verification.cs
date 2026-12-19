@@ -103,6 +103,7 @@ public sealed class VerificationRunner
         await Add(checks, "trust.inspect-control-work", InspectControlWorkAsync).ConfigureAwait(false);
         await Add(checks, "trust.assumption-review-actions", AssumptionReviewActionsAsync).ConfigureAwait(false);
         await Add(checks, "trust.correction-received-apply", CorrectionReceivedApplyAsync).ConfigureAwait(false);
+        await Add(checks, "trust.assumption-cards-provenance", AssumptionCardsProvenanceAsync).ConfigureAwait(false);
         await Add(checks, "trust.useful-without-ai", UsefulWithoutAiAsync).ConfigureAwait(false);
         await Add(checks, "intel.dulche-boundary", DulcheBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "intel.memory-tools-compute-routing-residency", MemoryToolsComputeRoutingAsync).ConfigureAwait(false);
@@ -8479,6 +8480,240 @@ public sealed class VerificationRunner
             "assumption.not_found", "unknown assumption").ConfigureAwait(false);
 
         return "Confirm displayed revision/Correct/Dismiss review/History & provenance form the card action row; Confirm is disabled once confirmed and bound to the exact displayed proposition/scope/revision; Dismiss review changes only review state; Correct opens an inset editor limited to authorised scopes, and Save retains the old proposition, records a new revision and marks affected future work for review; failed/stale/unauthorised saves keep editor text and scope intact with visible explanation; Cancel leaves the saved proposition unchanged; no action grants source access or external-effect permission";
+    }
+
+    private async Task<string> AssumptionCardsProvenanceAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var created = await rt.AssumptionReviews.CreateAsync(
+            new AssumptionCreateRequest(
+                "verify-assumption-card-1",
+                "task-card-1",
+                "conv-card-1",
+                "The report uses the cached template",
+                "project",
+                "source-r7",
+                ["project", "team"],
+                ["step-a", "step-b"],
+                ["out-1"],
+                ["rcpt-1"],
+                ["step-z"],
+                CompactionCandidate: false,
+                Consequence: "Readers may see the older template until the assumption is corrected.",
+                Reversibility: "Correcting the assumption updates dependent steps without rewriting retained outputs.",
+                Support: "supported",
+                Priority: "high",
+                ProjectId: "proj-atlas",
+                RecordedBy: "actor-maya",
+                ContextRevision: "ctx-r3",
+                SourceAvailable: true,
+                SourceText: "Template text at exact source revision r7.",
+                EvidenceExplanation: "The rendered output and two dependent steps rely on this assumption.",
+                SourceExplanation: "The evidence opens the exact recorded source and context revisions.",
+                EvidenceReferences: ["ev-1", "ev-2"],
+                AffectedStepDeclarations:
+                [
+                    new AffectedStepDeclaration("step-a", "planned", ["out-1"], ["rcpt-1"]),
+                    new AffectedStepDeclaration("step-b", "waiting", ["out-2"], ["rcpt-2"])
+                ]), owner).ConfigureAwait(false);
+        Expect(created.CardLayout == "stacked-rounded-cards" &&
+               created.CardHeading == "The report uses the cached template" &&
+               created.IdentityLine == "verify-assumption-card-1" &&
+               created.SourceRevisionLine == "source-r7" &&
+               created.Badges is not null && created.Badges.Count == 3 &&
+               created.Badges[0] == new AssumptionBadgeView("support", "Supported") &&
+               created.Badges[1] == new AssumptionBadgeView("review", "Pending review") &&
+               created.Badges[2] == new AssumptionBadgeView("priority", "High priority") &&
+               created.SupportBadge == "Supported" && created.ReviewBadge == "Pending review" &&
+               created.PriorityBadge == "High priority" &&
+               created.DetailRows is not null && created.DetailRows.Count == 3 &&
+               created.DetailRows[0] == new AssumptionDetailRow("Scope / revision", "project / r1") &&
+               created.DetailRows[1].Label == "Recorded by" &&
+               created.DetailRows[1].Value.Contains("actor-maya", StringComparison.Ordinal) &&
+               created.DetailRows[2] == new AssumptionDetailRow("Project / conversation", "proj-atlas / conv-card-1") &&
+               created.LowerLayout == "two-columns" &&
+               created.LeftColumnTitle == "Consequence and reversibility" &&
+               created.ConsequenceColumnTitle == "Consequence" &&
+               (created.Consequence ?? string.Empty).Contains("older template", StringComparison.Ordinal) &&
+               (created.Reversibility ?? string.Empty).Contains("Correcting", StringComparison.Ordinal) &&
+               created.RightColumnTitle == "Evidence & affected work" &&
+               (created.EvidenceExplanation ?? string.Empty).Contains("rendered output", StringComparison.OrdinalIgnoreCase) &&
+               created.SourceActionId == "source-context" &&
+               created.SourceActionLabel == "Source & context" &&
+               created.SourceActionIcon == "open-book" && created.SourceAvailable &&
+               created.EvidenceUnavailableReason is null &&
+               created.DependentWorkActionId == "dependent-work" &&
+               created.DependentWorkActionLabel == "Dependent work" &&
+               created.DependentWorkActionIcon == "branch" &&
+               created.ActionRow.Any(action => action.ActionId == "history-provenance" &&
+                   action.Label == "History & provenance" && action.Icon == "history") &&
+               !created.GrantsSourceAccess && !created.GrantsExternalEffectPermission,
+            "assumption card did not render stacked rounded heading/identity/source revision, separate badges, label/value rows, two columns and evidence/dependent actions");
+
+        var sourceDrawer = await rt.AssumptionReviews.OpenSourceContextAsync("verify-assumption-card-1", owner).ConfigureAwait(false);
+        Expect(sourceDrawer.DrawerOpen && sourceDrawer.Title == "Source & context" &&
+               sourceDrawer.Icon == "open-book" && sourceDrawer.SourceAvailable &&
+               sourceDrawer.SourceState == "available" &&
+               sourceDrawer.SourceRevision == "source-r7" &&
+               sourceDrawer.ContextRevision == "ctx-r3" &&
+               (sourceDrawer.Explanation ?? string.Empty).Contains("exact recorded source and context", StringComparison.OrdinalIgnoreCase) &&
+               sourceDrawer.SourceText == "Template text at exact source revision r7." &&
+               !sourceDrawer.ReconstructedSourceText &&
+               !sourceDrawer.GrantsSourceAccess && !sourceDrawer.GrantsExternalEffectPermission,
+            "available evidence did not open Source & context with exact source/context revisions and without granting access");
+
+        var dependentDrawer = await rt.AssumptionReviews.OpenDependentWorkDrawerAsync("verify-assumption-card-1", owner).ConfigureAwait(false);
+        Expect(dependentDrawer.DrawerOpen && dependentDrawer.Icon == "branch" &&
+               dependentDrawer.TaskId == "task-card-1" &&
+               dependentDrawer.PlanId == "plan-task-card-1" &&
+               dependentDrawer.StepCards.Count == 2 &&
+               dependentDrawer.StepCards[0].StepId == "step-a" &&
+               dependentDrawer.StepCards[0].State == "planned" &&
+               dependentDrawer.StepCards[0].Outputs.SequenceEqual(["out-1"], StringComparer.Ordinal) &&
+               dependentDrawer.StepCards[0].Evidence.SequenceEqual(["rcpt-1"], StringComparer.Ordinal) &&
+               dependentDrawer.StepCards[1].StepId == "step-b" &&
+               dependentDrawer.StepCards[1].State == "waiting" &&
+               dependentDrawer.StepCards[1].Outputs.SequenceEqual(["out-2"], StringComparer.Ordinal) &&
+               dependentDrawer.StepCards[1].Evidence.SequenceEqual(["rcpt-2"], StringComparer.Ordinal) &&
+               dependentDrawer.Actions.Count == 2 &&
+               dependentDrawer.Actions[0].ActionId == "open-plan" && dependentDrawer.Actions[0].Label == "Open plan" &&
+               dependentDrawer.Actions[0].Icon == "map" && dependentDrawer.Actions[0].Enabled &&
+               dependentDrawer.Actions[1].ActionId == "inspect-retained-output" &&
+               dependentDrawer.Actions[1].Label == "Inspect retained output" &&
+               dependentDrawer.Actions[1].Icon == "file" && dependentDrawer.Actions[1].Enabled &&
+               !dependentDrawer.GrantsSourceAccess && !dependentDrawer.GrantsExternalEffectPermission,
+            "dependent work did not open its drawer with task/plan identity, step/state/output/evidence cards and Open plan/Inspect retained output actions");
+
+        var plan = await rt.AssumptionReviews.OpenDependentPlanAsync("verify-assumption-card-1", owner).ConfigureAwait(false);
+        Expect(plan.Opened && plan.TaskId == "task-card-1" && plan.PlanId == "plan-task-card-1" &&
+               plan.StepCards.Count == 2 && plan.StepCards[0].State == "planned" &&
+               !plan.GrantsSourceAccess && !plan.GrantsExternalEffectPermission &&
+               plan.Message.Contains("no source access", StringComparison.OrdinalIgnoreCase),
+            "Open plan did not open the recorded dependent plan or grant permissions");
+        var inspection = await rt.AssumptionReviews.InspectRetainedOutputAsync("verify-assumption-card-1", "out-1", owner).ConfigureAwait(false);
+        Expect(inspection.Retained && inspection.StatusLabel == "Retained output" &&
+               inspection.OutputId == "out-1" && !inspection.GrantsSourceAccess &&
+               !inspection.GrantsExternalEffectPermission &&
+               inspection.Message.Contains("retained output remains inspectable", StringComparison.OrdinalIgnoreCase),
+            "Inspect retained output did not inspect the retained output without granting access");
+        await ExpectV10Async(
+            () => rt.AssumptionReviews.InspectRetainedOutputAsync("verify-assumption-card-1", "out-missing", owner),
+            "assumption.output_not_retained", "inspecting an unretained output").ConfigureAwait(false);
+
+        var initialHistory = await rt.AssumptionReviews.OpenHistoryProvenanceAsync("verify-assumption-card-1", owner).ConfigureAwait(false);
+        Expect(initialHistory.DrawerOpen && initialHistory.Title == "History & provenance" &&
+               initialHistory.Icon == "history" &&
+               initialHistory.CurrentProposition == "The report uses the cached template" &&
+               initialHistory.CurrentRevision == "1" &&
+               initialHistory.Blocks.Count == 1 && initialHistory.Blocks[0].Current &&
+               initialHistory.Blocks[0].Proposition == "The report uses the cached template" &&
+               initialHistory.Blocks[0].Scope == "project" &&
+               initialHistory.Blocks[0].Support == "supported" &&
+               initialHistory.Blocks[0].ReviewState == "pending-review",
+            "history drawer did not open the current proposition block with support, scope and review status");
+
+        _ = await rt.AssumptionReviews.OpenCorrectionAsync("verify-assumption-card-1", owner).ConfigureAwait(false);
+        _ = await rt.AssumptionReviews.SaveCorrectionAsync("verify-assumption-card-1",
+            new CorrectionSaveRequest("The report uses the current template", "team", "1"), owner).ConfigureAwait(false);
+        var history = await rt.AssumptionReviews.OpenHistoryProvenanceAsync("verify-assumption-card-1", owner).ConfigureAwait(false);
+        Expect(history.CurrentProposition == "The report uses the current template" &&
+               history.CurrentRevision == "2" && history.Blocks.Count == 2 &&
+               history.Blocks[0].Current && history.Blocks[0].Revision == "2" &&
+               history.Blocks[0].Proposition == "The report uses the current template" &&
+               history.Blocks[0].Scope == "team" &&
+               !history.Blocks[1].Current && history.Blocks[1].Revision == "1" &&
+               history.Blocks[1].Proposition == "The report uses the cached template" &&
+               history.Blocks[1].Support == "supported" &&
+               history.Blocks[1].Priority == "high" &&
+               history.Blocks[1].Scope == "project" &&
+               history.Blocks[1].ReviewState == "pending-review" &&
+               history.Blocks[1].RecordedBy == "actor-maya",
+            "history drawer did not retain the earlier revision block with its original support, scope and review status");
+
+        var missing = await rt.AssumptionReviews.CreateAsync(
+            new AssumptionCreateRequest(
+                "verify-assumption-card-missing",
+                "task-card-2",
+                "conv-card-2",
+                "The deleted source still applies",
+                "project",
+                "source-r9",
+                ["project"],
+                ["step-c"],
+                SourceAvailable: false,
+                SourceUnavailableState: "missing",
+                SourceUnavailableReason: "The linked source was deleted; no copy was retained.",
+                SourceText: "This text must never be returned for a missing source."), owner).ConfigureAwait(false);
+        Expect(missing.SourceActionLabel == "Evidence unavailable" && !missing.SourceAvailable &&
+               !missing.GrantsSourceAccess &&
+               (missing.EvidenceUnavailableReason ?? string.Empty).Contains("deleted", StringComparison.OrdinalIgnoreCase) &&
+               missing.Badges is not null && missing.Badges[0] == new AssumptionBadgeView("support", "Supported"),
+            "missing source did not change the source action to Evidence unavailable");
+        var missingDrawer = await rt.AssumptionReviews.OpenSourceContextAsync("verify-assumption-card-missing", owner).ConfigureAwait(false);
+        Expect(missingDrawer.DrawerOpen && missingDrawer.Title == "Evidence unavailable" &&
+               !missingDrawer.SourceAvailable && missingDrawer.SourceState == "missing" &&
+               missingDrawer.SourceText is null && !missingDrawer.ReconstructedSourceText &&
+               missingDrawer.SourceRevision is null && missingDrawer.ContextRevision is null &&
+               (missingDrawer.Explanation ?? string.Empty).Contains("deleted", StringComparison.OrdinalIgnoreCase) &&
+               !missingDrawer.GrantsSourceAccess && !missingDrawer.GrantsExternalEffectPermission,
+            "missing source drawer did not explain unavailability without reconstructing source text");
+
+        _ = await rt.AssumptionReviews.CreateAsync(
+            new AssumptionCreateRequest(
+                "verify-assumption-card-revoked",
+                "task-card-3",
+                "conv-card-3",
+                "The revoked source still applies",
+                "project",
+                "source-r11",
+                ["project"],
+                ["step-d"],
+                SourceAvailable: true,
+                SourceText: "Private source text that must be dropped when revoked."), owner).ConfigureAwait(false);
+        var revoked = await rt.AssumptionReviews.RevokeSourceAsync("verify-assumption-card-revoked",
+            "Owner revoked the source after recording.", owner).ConfigureAwait(false);
+        Expect(revoked.SourceActionLabel == "Evidence unavailable" && !revoked.SourceAvailable &&
+               revoked.SourceRevisionLine == "source-r11" &&
+               (revoked.EvidenceUnavailableReason ?? string.Empty).Contains("revoked", StringComparison.OrdinalIgnoreCase),
+            "revoked source did not change the source action to Evidence unavailable");
+        var revokedDrawer = await rt.AssumptionReviews.OpenSourceContextAsync("verify-assumption-card-revoked", owner).ConfigureAwait(false);
+        Expect(revokedDrawer.Title == "Evidence unavailable" && !revokedDrawer.SourceAvailable &&
+               revokedDrawer.SourceState == "revoked" &&
+               revokedDrawer.SourceText is null && !revokedDrawer.ReconstructedSourceText &&
+               revokedDrawer.SourceRevision is null && revokedDrawer.ContextRevision is null &&
+               (revokedDrawer.Explanation ?? string.Empty).Contains("revoked", StringComparison.OrdinalIgnoreCase) &&
+               !revokedDrawer.GrantsSourceAccess && !revokedDrawer.GrantsExternalEffectPermission,
+            "revoked source drawer did not explain unavailability without reconstructing source text");
+        await ExpectV10Async(
+            () => rt.AssumptionReviews.RevokeSourceAsync("verify-assumption-card-revoked", " ", owner),
+            "value.reason.required", "revoking a source without a reason").ConfigureAwait(false);
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-assumption-card-stranger",
+            PrincipalKind.User, "Assumption Card Stranger", "assumption-card-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.AssumptionReviews.OpenSourceContextAsync("verify-assumption-card-1", stranger),
+            "assumption.permission_denied", "foreign source drawer").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.AssumptionReviews.RevokeSourceAsync("verify-assumption-card-1", "foreign revoke", stranger),
+            "assumption.permission_denied", "foreign revoke source").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.AssumptionReviews.OpenDependentWorkDrawerAsync("verify-assumption-card-1", stranger),
+            "assumption.permission_denied", "foreign dependent work drawer").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.AssumptionReviews.OpenDependentPlanAsync("verify-assumption-card-1", stranger),
+            "assumption.permission_denied", "foreign dependent plan").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.AssumptionReviews.InspectRetainedOutputAsync("verify-assumption-card-1", "out-1", stranger),
+            "assumption.permission_denied", "foreign retained output").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.AssumptionReviews.OpenHistoryProvenanceAsync("verify-assumption-card-1", stranger),
+            "assumption.permission_denied", "foreign history drawer").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.AssumptionReviews.OpenSourceContextAsync("verify-assumption-card-does-not-exist", owner),
+            "assumption.not_found", "unknown assumption source drawer").ConfigureAwait(false);
+
+        return "Assumptions render as stacked rounded cards with the proposition as heading, stable identity and source revision underneath, separate Support/Review/priority badges, label/value rows for Scope/revision, Recorded by actor/time and Project/conversation, and two lower columns: Consequence and Reversibility left, Evidence & affected work right; evidence places explanation above open-book Source & context and branch-marked Dependent work actions; missing or revoked sources change the action to Evidence unavailable with an explanatory drawer that never reconstructs source text; available evidence opens Source & context at exact source/context revisions; Dependent work opens its own drawer with task/plan identity, step/state/output/evidence cards and Open plan/Inspect retained output below; history-marked History & provenance opens the current proposition and earlier revision blocks with original support, scope and review status; none grants source access or external-effect permission";
     }
 
     private async Task<string> CorrectionReceivedApplyAsync()

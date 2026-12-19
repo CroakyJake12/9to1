@@ -57,6 +57,29 @@ public sealed class AssumptionReviewService : IAssumptionReviewService
             UnrelatedWork = (request.UnrelatedWork ?? []).Distinct(StringComparer.Ordinal).ToArray(),
             CompactionCandidate = request.CompactionCandidate,
             CorrectionState = "none",
+            Consequence = request.Consequence ?? "The assumption may change future work that depends on it.",
+            Reversibility = request.Reversibility ?? "Reversible by reviewing or correcting the assumption.",
+            Support = request.Support,
+            Priority = request.Priority,
+            ProjectId = request.ProjectId ?? "default-project",
+            RecordedBy = request.RecordedBy ?? ctx.Principal.PrincipalId,
+            RecordedAt = DateTimeOffset.UtcNow,
+            ContextRevision = request.ContextRevision ?? "context-1",
+            SourceAvailable = request.SourceAvailable,
+            SourceState = request.SourceAvailable
+                ? "available"
+                : (request.SourceUnavailableState is { Length: > 0 } unavailableState ? unavailableState : "missing"),
+            SourceUnavailableReason = request.SourceAvailable
+                ? null
+                : (request.SourceUnavailableReason ?? "The recorded source is missing."),
+            SourceText = request.SourceAvailable ? request.SourceText : null,
+            SourceExplanation = request.SourceExplanation ??
+                "The source and context are identified at exact revisions recorded with the assumption.",
+            EvidenceExplanation = request.EvidenceExplanation ??
+                "Evidence and affected work stay attached to this assumption without granting access to the source.",
+            EvidenceReferences = (request.EvidenceReferences ?? []).Distinct(StringComparer.Ordinal).ToArray(),
+            AffectedStepCards = BuildStepCards(request),
+            PlanId = $"plan-{request.TaskId}",
             At = DateTimeOffset.UtcNow
         };
         await _gate.WaitAsync(ct).ConfigureAwait(false);
@@ -223,6 +246,17 @@ public sealed class AssumptionReviewService : IAssumptionReviewService
             var nextRevision = (int.Parse(current.Revision, System.Globalization.CultureInfo.InvariantCulture) + 1)
                 .ToString(System.Globalization.CultureInfo.InvariantCulture);
             current.PropositionHistory.Add($"r{oldRevision}:{oldProposition}");
+            current.RevisionHistory.Add(new StoredRevisionBlock
+            {
+                Proposition = oldProposition,
+                Revision = oldRevision,
+                Support = current.Support,
+                Priority = current.Priority,
+                Scope = current.Scope,
+                ReviewState = current.ReviewState,
+                RecordedBy = current.RecordedBy,
+                RecordedAt = current.RecordedAt
+            });
             current.Revision = nextRevision;
             current.Proposition = request.CorrectedInterpretation;
             current.Scope = request.Scope;
@@ -420,6 +454,251 @@ public sealed class AssumptionReviewService : IAssumptionReviewService
         return ToView(updated);
     }
 
+    public async Task<AssumptionSourceDrawer> OpenSourceContextAsync(string assumptionId,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(assumptionId, nameof(assumptionId));
+        var current = await ReadOwnedAsync(assumptionId, ctx, ct).ConfigureAwait(false);
+        await AuditAsync("assumption.source_context_opened", ctx, current,
+            current.SourceAvailable ? "available" : "unavailable", ct).ConfigureAwait(false);
+        return current.SourceAvailable
+            ? new AssumptionSourceDrawer(
+                current.AssumptionId,
+                DrawerOpen: true,
+                Title: "Source & context",
+                Icon: "open-book",
+                SourceAvailable: true,
+                SourceState: current.SourceState,
+                SourceRevision: current.SourceRevision,
+                ContextRevision: current.ContextRevision,
+                Explanation: current.SourceExplanation,
+                SourceText: current.SourceText,
+                ReconstructedSourceText: false,
+                GrantsSourceAccess: false,
+                GrantsExternalEffectPermission: false,
+                DateTimeOffset.UtcNow)
+            : new AssumptionSourceDrawer(
+                current.AssumptionId,
+                DrawerOpen: true,
+                Title: "Evidence unavailable",
+                Icon: "open-book",
+                SourceAvailable: false,
+                SourceState: current.SourceState,
+                SourceRevision: null,
+                ContextRevision: null,
+                Explanation: current.SourceUnavailableReason ??
+                    "The recorded source is unavailable; its text is not reconstructed from this assumption.",
+                SourceText: null,
+                ReconstructedSourceText: false,
+                GrantsSourceAccess: false,
+                GrantsExternalEffectPermission: false,
+                DateTimeOffset.UtcNow);
+    }
+
+    public async Task<AssumptionView> RevokeSourceAsync(string assumptionId, string reason,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(assumptionId, nameof(assumptionId));
+        V10Guard.Required(reason, nameof(reason));
+        var updated = await MutateOwnedAsync(assumptionId, ctx, current =>
+        {
+            current.SourceAvailable = false;
+            current.SourceState = "revoked";
+            current.SourceUnavailableReason = reason;
+            current.SourceText = null;
+            current.Message = "The source was revoked; the source action now shows Evidence unavailable and no source text is reconstructable.";
+            current.At = DateTimeOffset.UtcNow;
+            return current;
+        }, ct).ConfigureAwait(false);
+        await AuditAsync("assumption.source_revoked", ctx, updated, "revoked", ct).ConfigureAwait(false);
+        return ToView(updated);
+    }
+
+    public async Task<DependentWorkDrawer> OpenDependentWorkDrawerAsync(string assumptionId,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(assumptionId, nameof(assumptionId));
+        var current = await ReadOwnedAsync(assumptionId, ctx, ct).ConfigureAwait(false);
+        await AuditAsync("assumption.dependent_work_opened", ctx, current, "drawer", ct).ConfigureAwait(false);
+        return BuildDependentWorkDrawer(current);
+    }
+
+    public async Task<AssumptionPlanView> OpenDependentPlanAsync(string assumptionId,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(assumptionId, nameof(assumptionId));
+        var current = await ReadOwnedAsync(assumptionId, ctx, ct).ConfigureAwait(false);
+        await AuditAsync("assumption.dependent_plan_opened", ctx, current, current.PlanId, ct).ConfigureAwait(false);
+        return new AssumptionPlanView(
+            current.AssumptionId,
+            Opened: true,
+            current.TaskId,
+            current.PlanId,
+            ToStepCards(current),
+            GrantsSourceAccess: false,
+            GrantsExternalEffectPermission: false,
+            "The dependent plan was opened at the assumption's recorded task and plan identity; no source access or external effect permission was granted.",
+            DateTimeOffset.UtcNow);
+    }
+
+    public async Task<RetainedOutputInspection> InspectRetainedOutputAsync(string assumptionId,
+        string outputId, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(assumptionId, nameof(assumptionId));
+        V10Guard.Required(outputId, nameof(outputId));
+        var current = await ReadOwnedAsync(assumptionId, ctx, ct).ConfigureAwait(false);
+        var retained = current.CompletedOutputs.Contains(outputId, StringComparer.Ordinal) ||
+            current.AffectedStepCards.Any(card => card.Outputs.Contains(outputId, StringComparer.Ordinal));
+        if (!retained)
+        {
+            throw V10Guard.NotFound("assumption.output_not_retained", "F-INTEL",
+                "The requested output is not a retained output of this assumption.");
+        }
+
+        await AuditAsync("assumption.retained_output_inspected", ctx, current, outputId, ct).ConfigureAwait(false);
+        return new RetainedOutputInspection(
+            current.AssumptionId,
+            outputId,
+            Retained: true,
+            StatusLabel: "Retained output",
+            GrantsSourceAccess: false,
+            GrantsExternalEffectPermission: false,
+            "The retained output remains inspectable after the interruption; inspecting it grants neither source access nor an external effect.",
+            DateTimeOffset.UtcNow);
+    }
+
+    public async Task<AssumptionHistoryDrawer> OpenHistoryProvenanceAsync(string assumptionId,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(assumptionId, nameof(assumptionId));
+        var current = await ReadOwnedAsync(assumptionId, ctx, ct).ConfigureAwait(false);
+        await AuditAsync("assumption.history_opened", ctx, current, current.Revision, ct).ConfigureAwait(false);
+        var blocks = new List<AssumptionRevisionBlock>
+        {
+            new(
+                current.Proposition,
+                current.Revision,
+                current.Support,
+                current.Priority,
+                current.Scope,
+                current.ReviewState,
+                current.RecordedBy,
+                current.RecordedAt,
+                Current: true)
+        };
+        foreach (var earlier in current.RevisionHistory)
+        {
+            blocks.Add(new AssumptionRevisionBlock(
+                earlier.Proposition,
+                earlier.Revision,
+                earlier.Support,
+                earlier.Priority,
+                earlier.Scope,
+                earlier.ReviewState,
+                earlier.RecordedBy,
+                earlier.RecordedAt,
+                Current: false));
+        }
+
+        return new AssumptionHistoryDrawer(
+            current.AssumptionId,
+            DrawerOpen: true,
+            Title: "History & provenance",
+            Icon: "history",
+            CurrentProposition: current.Proposition,
+            CurrentRevision: current.Revision,
+            Blocks: blocks,
+            DateTimeOffset.UtcNow);
+    }
+
+    private static IReadOnlyList<StoredStepCard> BuildStepCards(AssumptionCreateRequest request)
+    {
+        var cards = new List<StoredStepCard>();
+        if (request.AffectedStepDeclarations is { Count: > 0 } declarations)
+        {
+            foreach (var declaration in declarations)
+            {
+                cards.Add(new StoredStepCard
+                {
+                    StepId = declaration.StepId,
+                    State = declaration.State,
+                    Outputs = (declaration.Outputs ?? []).Distinct(StringComparer.Ordinal).ToArray(),
+                    Evidence = (declaration.Evidence ?? []).Distinct(StringComparer.Ordinal).ToArray()
+                });
+            }
+        }
+        else
+        {
+            foreach (var step in request.AffectedFutureWork.Distinct(StringComparer.Ordinal))
+            {
+                cards.Add(new StoredStepCard
+                {
+                    StepId = step,
+                    State = "waiting",
+                    Outputs = (request.CompletedOutputs ?? []).Distinct(StringComparer.Ordinal).ToArray(),
+                    Evidence = (request.EarlierReceipts ?? []).Distinct(StringComparer.Ordinal).ToArray()
+                });
+            }
+        }
+
+        return cards;
+    }
+
+    private static IReadOnlyList<AffectedStepCard> ToStepCards(StoredAssumption current) =>
+        current.AffectedStepCards
+            .Select(card => new AffectedStepCard(card.StepId, card.State, card.Outputs, card.Evidence))
+            .ToArray();
+
+    private static DependentWorkDrawer BuildDependentWorkDrawer(StoredAssumption current)
+    {
+        var actions = new[]
+        {
+            new AssumptionActionView("open-plan", "Open plan", "map", true, false),
+            new AssumptionActionView("inspect-retained-output", "Inspect retained output", "file", true, true)
+        };
+        return new DependentWorkDrawer(
+            current.AssumptionId,
+            DrawerOpen: true,
+            Icon: "branch",
+            TaskId: current.TaskId,
+            PlanId: current.PlanId,
+            StepCards: ToStepCards(current),
+            Actions: actions,
+            GrantsSourceAccess: false,
+            GrantsExternalEffectPermission: false,
+            DateTimeOffset.UtcNow);
+    }
+
+    private static string BadgeLabelForReview(string reviewState) => reviewState switch
+    {
+        "pending-review" => "Pending review",
+        "dismissed" => "Review dismissed",
+        "confirmed" => "Review confirmed",
+        _ => reviewState
+    };
+
+    private static string BadgeLabelForPriority(string priority) => priority switch
+    {
+        "high" => "High priority",
+        "normal" => "Normal priority",
+        "low" => "Low priority",
+        _ => priority
+    };
+
+    private static string BadgeLabelForSupport(string support) => support switch
+    {
+        "supported" => "Supported",
+        "uncorroborated" => "Uncorroborated",
+        "mixed" => "Mixed support",
+        _ => support
+    };
+
     private const string CompactionHeldReason =
         "An affected compaction candidate stays held for repair and audit rather than silently adopting stale context.";
 
@@ -450,6 +729,24 @@ public sealed class AssumptionReviewService : IAssumptionReviewService
                     current.ReviewState != "dismissed", true),
                 new AssumptionActionView("history-provenance", "History & provenance", "history", true, true)
             };
+        var supportLabel = BadgeLabelForSupport(current.Support);
+        var reviewLabel = BadgeLabelForReview(current.ReviewState);
+        var priorityLabel = BadgeLabelForPriority(current.Priority);
+        var badges = new[]
+        {
+            new AssumptionBadgeView("support", supportLabel),
+            new AssumptionBadgeView("review", reviewLabel),
+            new AssumptionBadgeView("priority", priorityLabel)
+        };
+        var detailRows = new[]
+        {
+            new AssumptionDetailRow("Scope / revision", $"{current.Scope} / r{current.Revision}"),
+            new AssumptionDetailRow("Recorded by",
+                $"{current.RecordedBy} at {current.RecordedAt:O}"),
+            new AssumptionDetailRow("Project / conversation",
+                $"{current.ProjectId} / {current.ConversationId}")
+        };
+        var sourceActionLabel = current.SourceAvailable ? "Source & context" : "Evidence unavailable";
         return new AssumptionView(
             current.AssumptionId,
             current.PrincipalId,
@@ -502,7 +799,31 @@ public sealed class AssumptionReviewService : IAssumptionReviewService
             UnrelatedWork: current.UnrelatedWork,
             CompactionCandidateHeld: current.CompactionCandidate,
             CompactionHeldReason: current.CompactionCandidate ? CompactionHeldReason : null,
-            AttributableActionId: current.AttributableActionId);
+            AttributableActionId: current.AttributableActionId,
+            CardLayout: "stacked-rounded-cards",
+            CardHeading: current.Proposition,
+            IdentityLine: current.AssumptionId,
+            SourceRevisionLine: current.SourceRevision,
+            Badges: badges,
+            SupportBadge: supportLabel,
+            ReviewBadge: reviewLabel,
+            PriorityBadge: priorityLabel,
+            DetailRows: detailRows,
+            LowerLayout: "two-columns",
+            LeftColumnTitle: "Consequence and reversibility",
+            ConsequenceColumnTitle: "Consequence",
+            Consequence: current.Consequence,
+            Reversibility: current.Reversibility,
+            RightColumnTitle: "Evidence & affected work",
+            EvidenceExplanation: current.EvidenceExplanation,
+            SourceActionId: "source-context",
+            SourceActionLabel: sourceActionLabel,
+            SourceActionIcon: "open-book",
+            SourceAvailable: current.SourceAvailable,
+            EvidenceUnavailableReason: current.SourceAvailable ? null : current.SourceUnavailableReason,
+            DependentWorkActionId: "dependent-work",
+            DependentWorkActionLabel: "Dependent work",
+            DependentWorkActionIcon: "branch");
     }
 
     private async Task<StoredAssumption> ReadOwnedAsync(string assumptionId, RequestContext ctx,
@@ -606,7 +927,45 @@ public sealed class AssumptionReviewService : IAssumptionReviewService
         public IReadOnlyList<string> UnrelatedWork { get; set; } = [];
         public bool CompactionCandidate { get; set; }
         public string? AttributableActionId { get; set; }
+        public string Consequence { get; set; } = string.Empty;
+        public string Reversibility { get; set; } = string.Empty;
+        public string Support { get; set; } = "supported";
+        public string Priority { get; set; } = "normal";
+        public string ProjectId { get; set; } = string.Empty;
+        public string RecordedBy { get; set; } = string.Empty;
+        public DateTimeOffset RecordedAt { get; set; }
+        public string ContextRevision { get; set; } = string.Empty;
+        public bool SourceAvailable { get; set; } = true;
+        public string SourceState { get; set; } = "available";
+        public string? SourceUnavailableReason { get; set; }
+        public string? SourceText { get; set; }
+        public string? SourceExplanation { get; set; }
+        public string EvidenceExplanation { get; set; } = string.Empty;
+        public IReadOnlyList<string> EvidenceReferences { get; set; } = [];
+        public string PlanId { get; set; } = string.Empty;
+        public IReadOnlyList<StoredStepCard> AffectedStepCards { get; set; } = [];
+        public List<StoredRevisionBlock> RevisionHistory { get; set; } = [];
         public string? Message { get; set; }
         public DateTimeOffset At { get; set; }
+    }
+
+    private sealed class StoredStepCard
+    {
+        public string StepId { get; set; } = string.Empty;
+        public string State { get; set; } = string.Empty;
+        public IReadOnlyList<string> Outputs { get; set; } = [];
+        public IReadOnlyList<string> Evidence { get; set; } = [];
+    }
+
+    private sealed class StoredRevisionBlock
+    {
+        public string Proposition { get; set; } = string.Empty;
+        public string Revision { get; set; } = "1";
+        public string Support { get; set; } = string.Empty;
+        public string Priority { get; set; } = string.Empty;
+        public string Scope { get; set; } = string.Empty;
+        public string ReviewState { get; set; } = string.Empty;
+        public string RecordedBy { get; set; } = string.Empty;
+        public DateTimeOffset RecordedAt { get; set; }
     }
 }

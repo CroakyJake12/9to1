@@ -305,6 +305,9 @@
     ],
     "trust.correction-received-apply": [
       "V10-REQ-00498"
+    ],
+    "trust.assumption-cards-provenance": [
+      "V10-REQ-00496"
     ]
   },
   "product_checks": [

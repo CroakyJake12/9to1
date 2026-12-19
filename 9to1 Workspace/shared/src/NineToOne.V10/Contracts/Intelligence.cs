@@ -1275,7 +1275,112 @@ public sealed record AssumptionCreateRequest(
     IReadOnlyList<string>? CompletedOutputs = null,
     IReadOnlyList<string>? EarlierReceipts = null,
     IReadOnlyList<string>? UnrelatedWork = null,
-    bool CompactionCandidate = false);
+    bool CompactionCandidate = false,
+    string? Consequence = null,
+    string? Reversibility = null,
+    string Support = "supported",
+    string Priority = "normal",
+    string? ProjectId = null,
+    string? RecordedBy = null,
+    string? ContextRevision = null,
+    bool SourceAvailable = true,
+    string? SourceUnavailableState = null,
+    string? SourceUnavailableReason = null,
+    string? SourceText = null,
+    string? EvidenceExplanation = null,
+    string? SourceExplanation = null,
+    IReadOnlyList<string>? EvidenceReferences = null,
+    IReadOnlyList<AffectedStepDeclaration>? AffectedStepDeclarations = null);
+
+public sealed record AffectedStepDeclaration(
+    string StepId,
+    string State,
+    IReadOnlyList<string>? Outputs = null,
+    IReadOnlyList<string>? Evidence = null);
+
+public sealed record AssumptionBadgeView(
+    string Kind,
+    string Label);
+
+public sealed record AssumptionDetailRow(
+    string Label,
+    string Value);
+
+public sealed record AffectedStepCard(
+    string StepId,
+    string State,
+    IReadOnlyList<string> Outputs,
+    IReadOnlyList<string> Evidence);
+
+public sealed record AssumptionSourceDrawer(
+    string AssumptionId,
+    bool DrawerOpen,
+    string Title,
+    string Icon,
+    bool SourceAvailable,
+    string SourceState,
+    string? SourceRevision,
+    string? ContextRevision,
+    string? Explanation,
+    string? SourceText,
+    bool ReconstructedSourceText,
+    bool GrantsSourceAccess,
+    bool GrantsExternalEffectPermission,
+    DateTimeOffset At);
+
+public sealed record DependentWorkDrawer(
+    string AssumptionId,
+    bool DrawerOpen,
+    string Icon,
+    string TaskId,
+    string PlanId,
+    IReadOnlyList<AffectedStepCard> StepCards,
+    IReadOnlyList<AssumptionActionView> Actions,
+    bool GrantsSourceAccess,
+    bool GrantsExternalEffectPermission,
+    DateTimeOffset At);
+
+public sealed record AssumptionPlanView(
+    string AssumptionId,
+    bool Opened,
+    string TaskId,
+    string PlanId,
+    IReadOnlyList<AffectedStepCard> StepCards,
+    bool GrantsSourceAccess,
+    bool GrantsExternalEffectPermission,
+    string Message,
+    DateTimeOffset At);
+
+public sealed record RetainedOutputInspection(
+    string AssumptionId,
+    string OutputId,
+    bool Retained,
+    string StatusLabel,
+    bool GrantsSourceAccess,
+    bool GrantsExternalEffectPermission,
+    string Message,
+    DateTimeOffset At);
+
+public sealed record AssumptionRevisionBlock(
+    string Proposition,
+    string Revision,
+    string Support,
+    string Priority,
+    string Scope,
+    string ReviewState,
+    string RecordedBy,
+    DateTimeOffset RecordedAt,
+    bool Current);
+
+public sealed record AssumptionHistoryDrawer(
+    string AssumptionId,
+    bool DrawerOpen,
+    string Title,
+    string Icon,
+    string CurrentProposition,
+    string CurrentRevision,
+    IReadOnlyList<AssumptionRevisionBlock> Blocks,
+    DateTimeOffset At);
 
 public sealed record AssumptionActionView(
     string ActionId,
@@ -1334,7 +1439,31 @@ public sealed record AssumptionView(
     IReadOnlyList<string>? UnrelatedWork = null,
     bool CompactionCandidateHeld = false,
     string? CompactionHeldReason = null,
-    string? AttributableActionId = null);
+    string? AttributableActionId = null,
+    string CardLayout = "stacked-rounded-cards",
+    string? CardHeading = null,
+    string? IdentityLine = null,
+    string? SourceRevisionLine = null,
+    IReadOnlyList<AssumptionBadgeView>? Badges = null,
+    string? SupportBadge = null,
+    string? ReviewBadge = null,
+    string? PriorityBadge = null,
+    IReadOnlyList<AssumptionDetailRow>? DetailRows = null,
+    string LowerLayout = "two-columns",
+    string LeftColumnTitle = "Consequence and reversibility",
+    string? ConsequenceColumnTitle = null,
+    string? Consequence = null,
+    string? Reversibility = null,
+    string RightColumnTitle = "Evidence & affected work",
+    string? EvidenceExplanation = null,
+    string? SourceActionId = null,
+    string? SourceActionLabel = null,
+    string? SourceActionIcon = null,
+    bool SourceAvailable = true,
+    string? EvidenceUnavailableReason = null,
+    string? DependentWorkActionId = null,
+    string? DependentWorkActionLabel = null,
+    string? DependentWorkActionIcon = null);
 
 public sealed record CorrectionApplyDrawer(
     string AssumptionId,
@@ -1412,4 +1541,10 @@ public interface IAssumptionReviewService
     Task<CorrectionApplyResult> ApplyToPendingDraftAsync(string assumptionId, string expectedDraftRevision,
         RequestContext ctx, CancellationToken ct = default);
     Task<AssumptionView> LeaveReceivedAsync(string assumptionId, RequestContext ctx, CancellationToken ct = default);
+    Task<AssumptionSourceDrawer> OpenSourceContextAsync(string assumptionId, RequestContext ctx, CancellationToken ct = default);
+    Task<AssumptionView> RevokeSourceAsync(string assumptionId, string reason, RequestContext ctx, CancellationToken ct = default);
+    Task<DependentWorkDrawer> OpenDependentWorkDrawerAsync(string assumptionId, RequestContext ctx, CancellationToken ct = default);
+    Task<AssumptionPlanView> OpenDependentPlanAsync(string assumptionId, RequestContext ctx, CancellationToken ct = default);
+    Task<RetainedOutputInspection> InspectRetainedOutputAsync(string assumptionId, string outputId, RequestContext ctx, CancellationToken ct = default);
+    Task<AssumptionHistoryDrawer> OpenHistoryProvenanceAsync(string assumptionId, RequestContext ctx, CancellationToken ct = default);
 }
