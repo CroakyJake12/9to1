@@ -31,7 +31,8 @@
       "V10-REQ-00272"
     ],
     "info.draft-save-contract": [
-      "V10-REQ-00268"
+      "V10-REQ-00268",
+      "V10-REQ-00058"
     ],
     "info.host-composition": [
       "V10-REQ-00263"
@@ -198,6 +199,9 @@
     ],
     "info.offline-partial-failure": [
       "V10-ADD-054"
+    ],
+    "info.saving-synced-status": [
+      "V10-REQ-00058"
     ]
   },
   "product_checks": [

@@ -41,6 +41,7 @@ public sealed class VerificationRunner
         await Add(checks, "info.resource-open-contract", ResourceOpenContractAsync).ConfigureAwait(false);
         await Add(checks, "info.export-contract", ExportContractAsync).ConfigureAwait(false);
         await Add(checks, "info.draft-save-contract", DraftSaveContractAsync).ConfigureAwait(false);
+        await Add(checks, "info.saving-synced-status", SavingSyncedStatusAsync).ConfigureAwait(false);
         await Add(checks, "info.host-composition", HostCompositionAsync).ConfigureAwait(false);
         await Add(checks, "info.sync-operations", SyncOperationsAsync).ConfigureAwait(false);
         await Add(checks, "info.device-scope", DeviceScopeAsync).ConfigureAwait(false);
@@ -680,6 +681,67 @@ public sealed class VerificationRunner
             "a discarded draft was surfaced as recoverable work");
 
         return "edit creates recoverable pending draft before canonical change; owner save commits revision 2 as saved locally with separate sync pending; reopen surfaces recoverable draft without overwrite; stale save reports base/local/incoming conflict and never overwrites newer revision; denied save is read-only retaining draft and offering a permitted save-copy destination; save copy creates independent resource with provenance; discarded draft is not recoverable";
+    }
+
+    private async Task<string> SavingSyncedStatusAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.Owner.PrincipalId;
+        var docRef = new ResourceRef("verify-saving-sync-doc", owner, "document");
+        await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(docRef, "Saving sync document", "document", "1.0.0", "document", Classification.Private, "saving base", null, null),
+            rt.OwnerContext).ConfigureAwait(false);
+
+        var edited = await rt.Drafts.EditAsync(new EditResourceDraftRequest(docRef, "saved local sync content"), rt.OwnerContext).ConfigureAwait(false);
+        Expect(edited.SaveState == "pending_changes" && edited.SyncState == "not_applicable",
+            "editing did not report pending changes before saving");
+        var saved = await rt.Drafts.SaveAsync(edited.DraftId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(saved.Outcome == "saved_local" && saved.SaveState == "saved_local" &&
+               saved.SyncState == "sync_pending" && saved.Draft.State == "committed" &&
+               saved.Draft.CommittedRevision == "2" && saved.Committed?.Content == "saved local sync content",
+            "local save did not report saved locally with separate sync pending");
+        Expect(saved.SyncState != "synced" && saved.Draft.SyncState != "synced",
+            "a local save claimed the remote upload/synced state");
+
+        var syncOperation = await rt.SyncOps.QueueAsync(
+            new SyncOperationRequest("verify-saving-sync-op", "verify-saving-sync-participant", docRef,
+                "saved local sync content", "remote-save-2", "2"),
+            rt.OwnerContext).ConfigureAwait(false);
+        await rt.SyncOps.TransferAsync(syncOperation.OperationId, rt.OwnerContext).ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Drafts.MarkSyncedAsync(edited.DraftId, syncOperation.OperationId, rt.OwnerContext),
+            "draft.sync_not_confirmed", "marking synced before the sync operation is confirmed").ConfigureAwait(false);
+        var pendingReopen = await rt.Drafts.ReopenAsync(docRef, rt.OwnerContext).ConfigureAwait(false);
+        Expect(pendingReopen.Draft is not null && pendingReopen.Draft.SaveState == "saved_local" &&
+               pendingReopen.Draft.SyncState == "sync_pending" && !pendingReopen.RecoverableWork &&
+               pendingReopen.CurrentRevision == "2",
+            "unconfirmed sync changed the saved-local/sync-pending status");
+
+        var confirmedOperation = await rt.SyncOps.ConfirmAsync(syncOperation.OperationId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(confirmedOperation.State == "confirmed" && confirmedOperation.ConfirmedRevision == "3",
+            "sync operation did not confirm its revision");
+        var synced = await rt.Drafts.MarkSyncedAsync(edited.DraftId, syncOperation.OperationId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(synced.Outcome == "synced" && synced.SaveState == "saved_local" && synced.SyncState == "synced" &&
+               synced.Draft.State == "committed" && synced.Draft.SyncState == "synced" &&
+               synced.Draft.CommittedRevision == "2" &&
+               (synced.Message ?? string.Empty).Contains("never treated as an upload claim", StringComparison.OrdinalIgnoreCase),
+            "confirmed sync operation did not move the draft to synced status");
+        var syncedAgain = await rt.Drafts.MarkSyncedAsync(edited.DraftId, syncOperation.OperationId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(syncedAgain.Outcome == "synced" && syncedAgain.SyncState == "synced" &&
+               syncedAgain.Draft.SyncState == "synced" && syncedAgain.Draft.CommittedRevision == "2",
+            "re-confirming synced status was not idempotent");
+        var syncedReopen = await rt.Drafts.ReopenAsync(docRef, rt.OwnerContext).ConfigureAwait(false);
+        Expect(syncedReopen.Draft is not null && syncedReopen.Draft.SaveState == "saved_local" &&
+               syncedReopen.Draft.SyncState == "synced" && !syncedReopen.RecoverableWork,
+            "synced status was not persisted across reopen");
+
+        var unsavedEdit = await rt.Drafts.EditAsync(new EditResourceDraftRequest(docRef, "unsaved later change"), rt.OwnerContext).ConfigureAwait(false);
+        Expect(unsavedEdit.SaveState == "pending_changes", "a later edit did not return to pending changes");
+        await ExpectV10Async(
+            () => rt.Drafts.MarkSyncedAsync(unsavedEdit.DraftId, syncOperation.OperationId, rt.OwnerContext),
+            "draft.sync_not_saved", "marking synced before the later change was saved locally").ConfigureAwait(false);
+
+        return "draft status distinguishes pending changes, saved locally with sync pending, and synced only after a confirmed sync operation; a local save never claims synced/upload; unsaved later changes return to pending and cannot be marked synced; synced status persists across reopen";
     }
 
     private async Task<string> HostCompositionAsync()

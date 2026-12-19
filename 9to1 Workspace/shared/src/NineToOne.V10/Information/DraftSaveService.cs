@@ -16,6 +16,7 @@ public sealed class DraftSaveService : IDraftSaveService
     private readonly IPlatformHost _platformHost;
     private readonly IPermissionAuthority _permissions;
     private readonly IAuditService _audit;
+    private readonly ISyncOperationService? _syncOperations;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     public DraftSaveService(
@@ -24,7 +25,8 @@ public sealed class DraftSaveService : IDraftSaveService
         IProvenanceService provenance,
         IPlatformHost platformHost,
         IPermissionAuthority permissions,
-        IAuditService audit)
+        IAuditService audit,
+        ISyncOperationService? syncOperations = null)
     {
         _state = new JsonState<DraftStore>(rootDirectory, "info.drafts");
         _registry = registry;
@@ -32,6 +34,7 @@ public sealed class DraftSaveService : IDraftSaveService
         _platformHost = platformHost;
         _permissions = permissions;
         _audit = audit;
+        _syncOperations = syncOperations;
     }
 
     public async Task<ResourceDraft> EditAsync(EditResourceDraftRequest request, RequestContext ctx, CancellationToken ct = default)
@@ -309,6 +312,53 @@ public sealed class DraftSaveService : IDraftSaveService
             Offers: [new("retry", "retry-save", "Save the original draft if its own save access is restored.")],
             Message: "Saved an independent copy to the permitted destination; the original draft was retained.",
             Committed: copied);
+    }
+
+    public async Task<DraftSaveResult> MarkSyncedAsync(string draftId, string syncOperationId, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(draftId, nameof(draftId));
+        V10Guard.Required(syncOperationId, nameof(syncOperationId));
+        var draft = await LoadOwnedAsync(draftId, ctx, ct).ConfigureAwait(false);
+        if (draft.State != "committed" || draft.SaveState != "saved_local")
+        {
+            throw V10Guard.Conflict("draft.sync_not_saved", "F-INFO",
+                "A draft must be saved locally before synchronisation can be confirmed.", ctx.TraceId);
+        }
+
+        if (draft.SyncState == "synced")
+        {
+            return new DraftSaveResult("synced", draft, draft.SaveState, draft.SyncState,
+                Message: "The draft was already synchronised.");
+        }
+
+        if (_syncOperations is null)
+        {
+            throw V10Guard.Unsupported("draft.sync_unavailable", "F-INFO", "The sync operation runtime is unavailable.");
+        }
+
+        var operation = await _syncOperations.InspectAsync(syncOperationId, ctx).ConfigureAwait(false);
+        if (operation.State != "confirmed" || operation.ConfirmedRevision is null)
+        {
+            throw V10Guard.Conflict("draft.sync_not_confirmed", "F-INFO",
+                "Synchronisation is only recorded as synced after the sync operation is confirmed.", ctx.TraceId);
+        }
+
+        if (!string.Equals(operation.Resource.IdentityKey, draft.Resource.IdentityKey, StringComparison.Ordinal))
+        {
+            throw V10Guard.Conflict("draft.sync_operation_mismatch", "F-INFO",
+                "The confirmed sync operation does not belong to the draft's resource.", ctx.TraceId);
+        }
+
+        var synced = await UpdateAsync(draftId, item => item with
+        {
+            SyncState = "synced",
+            LastError = null,
+            UpdatedAt = DateTimeOffset.UtcNow
+        }, ct).ConfigureAwait(false);
+        await AuditAsync("draft.sync_confirmed", ctx, synced.Resource, "synced", ct).ConfigureAwait(false);
+        return new DraftSaveResult("synced", synced, synced.SaveState, synced.SyncState,
+            Message: "Synchronisation is confirmed by the owning sync operation; the earlier local save was never treated as an upload claim.");
     }
 
     public async Task<ResourceDraft> DiscardAsync(string draftId, RequestContext ctx, CancellationToken ct = default)

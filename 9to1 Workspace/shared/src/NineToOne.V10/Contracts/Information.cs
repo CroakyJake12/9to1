@@ -264,6 +264,7 @@ public interface IDraftSaveService
     Task<ResourceDraftOpen> ReopenAsync(ResourceRef resource, RequestContext ctx, CancellationToken ct = default);
     Task<DraftSaveResult> SaveAsync(string draftId, RequestContext ctx, CancellationToken ct = default);
     Task<DraftSaveResult> SaveCopyAsync(string draftId, string destinationOwner, string? title, RequestContext ctx, CancellationToken ct = default);
+    Task<DraftSaveResult> MarkSyncedAsync(string draftId, string syncOperationId, RequestContext ctx, CancellationToken ct = default);
     Task<ResourceDraft> DiscardAsync(string draftId, RequestContext ctx, CancellationToken ct = default);
 }
 

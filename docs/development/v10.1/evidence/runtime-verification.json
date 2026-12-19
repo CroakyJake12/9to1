@@ -1,263 +1,269 @@
 {
   "runtimeVersion": "10.1.0",
-  "startedAt": "2026-12-19T13:37:58.8832888+00:00",
-  "finishedAt": "2026-12-19T13:38:01.1985686+00:00",
-  "dataDirectory": "/tmp/v10-verify-61f3af36e11342829037e94ff506f992",
+  "startedAt": "2026-12-19T13:47:44.8130967+00:00",
+  "finishedAt": "2026-12-19T13:47:47.1138118+00:00",
+  "dataDirectory": "/tmp/v10-verify-55926643077a41b38ab9f943ef970679",
   "checks": [
     {
       "name": "governance.ownership-catalogue-and-aliases",
       "passed": true,
       "detail": "0 ownership issues; 10 legacy aliases; duplicate-owner refused",
-      "elapsedMs": 9.7195
+      "elapsedMs": 9.793
     },
     {
       "name": "trust.deny-by-default",
       "passed": true,
       "detail": "unpermitted principal denied (no grant), unregistered capability denied, revoked session invalid",
-      "elapsedMs": 32.1779
+      "elapsedMs": 32.4496
     },
     {
       "name": "trust.exact-approval-and-idempotency",
       "passed": true,
       "detail": "self-approval denied; changed parameters/revision rejected; exact operation committed once; idempotent replay held; approval single-use; missing approval denied",
-      "elapsedMs": 52.6367
+      "elapsedMs": 51.9377
     },
     {
       "name": "trust.revocation-secrets-sandbox",
       "passed": true,
       "detail": "grant revocation fenced; secret brokered without value leakage; deletion limitations disclosed; sandbox violation terminated; widening required a new Guardian decision",
-      "elapsedMs": 77.8873
+      "elapsedMs": 78.217
     },
     {
       "name": "trust.account-recovery",
       "passed": true,
       "detail": "real recovery-contact challenge; wrong contact/code refused; old sessions revoked; old password refused; new password accepted",
-      "elapsedMs": 79.4952
+      "elapsedMs": 81.5939
     },
     {
       "name": "info.resources-files-conflict-retention",
       "passed": true,
       "detail": "identity retained across move; stale commit conflicted; restore created a new revision; denied resolve leaked nothing; file move/copy/trash/restore/delete; legal hold blocked then released",
-      "elapsedMs": 80.8196
+      "elapsedMs": 79.3758
     },
     {
       "name": "info.resource-open-contract",
       "passed": true,
       "detail": "open request identifies resource/provider reference, owner, revision policy and view/edit mode; original, follow-reference and independent copy are distinct; stale pinned open reports current revision and preserves source; missing owner preserves target with install/connect/repair offers; denied open is neutral with no title leak",
-      "elapsedMs": 69.7684
+      "elapsedMs": 67.3371
     },
     {
       "name": "info.export-contract",
       "passed": true,
       "detail": "export plan identifies source revisions, format, range, options and destination; output has its own saved state and exists only when written; failed export retains source intent/options; retry without refresh refuses changed source and explicit refresh exports the current revision; download only for existing output; denied failure stays neutral",
-      "elapsedMs": 48.4161
+      "elapsedMs": 48.5949
     },
     {
       "name": "info.draft-save-contract",
       "passed": true,
       "detail": "edit creates recoverable pending draft before canonical change; owner save commits revision 2 as saved locally with separate sync pending; reopen surfaces recoverable draft without overwrite; stale save reports base/local/incoming conflict and never overwrites newer revision; denied save is read-only retaining draft and offering a permitted save-copy destination; save copy creates independent resource with provenance; discarded draft is not recoverable",
-      "elapsedMs": 53.5273
+      "elapsedMs": 51.9217
+    },
+    {
+      "name": "info.saving-synced-status",
+      "passed": true,
+      "detail": "draft status distinguishes pending changes, saved locally with sync pending, and synced only after a confirmed sync operation; a local save never claims synced/upload; unsaved later changes return to pending and cannot be marked synced; synced status persists across reopen",
+      "elapsedMs": 13.9575
     },
     {
       "name": "info.host-composition",
       "passed": true,
       "detail": "hosted views omit duplicate browser tabs/address bar/profile controls/model selector; standalone views provide standalone controls; opening another view, detaching, reattaching and opening by run reconnect the same document, run and service state without copying or resubmitting; a different run is rejected; denied resource view is refused",
-      "elapsedMs": 54.0956
+      "elapsedMs": 40.5157
     },
     {
       "name": "info.sync-operations",
       "passed": true,
       "detail": "sync retains operation identity, source/base revisions, content hash and separate queued/transferred/confirmed states; duplicate operation/confirm/reconnect never duplicates content; stale update records base/local/incoming conflict evidence and never displaces newer local revision; reconnect reconciles confirmed work before retry list; denied queue is refused",
-      "elapsedMs": 53.2775
+      "elapsedMs": 43.1661
     },
     {
       "name": "info.device-scope",
       "passed": true,
       "detail": "pairing retains authenticated device identity, trust record and declared capabilities with no automatic exposure; explicit personal and organisation scopes stay separate; files grant does not expose memory/models/desktop or unlisted capability; revocation blocks all future authorisation; foreign pairing/inspection refused",
-      "elapsedMs": 38.335
+      "elapsedMs": 38.9329
     },
     {
       "name": "info.app-registration",
       "passed": true,
       "detail": "app registration retains stable identity, version, resource types, create/open routes, actions and required capabilities; resource resolution returns routes/actions/capabilities before opening and reports not_registered/unsupported_type neutrally; registration does not start a runtime, open a window or grant access/capabilities; invalid routes/actions are refused",
-      "elapsedMs": 33.9439
+      "elapsedMs": 34.0046
     },
     {
       "name": "info.ai-proposal-review",
       "passed": true,
       "detail": "AI proposal identifies target, expected revision, affected changes and originating run; Data mutation before review is refused even with Take actions preference; review shows before/proposed content and changes; apply commits the reviewed proposal once; reject preserves the source; stale apply/propose refuses without overwriting newer revision; unpermitted proposal is refused",
-      "elapsedMs": 46.4809
+      "elapsedMs": 52.2199
     },
     {
       "name": "info.external-effects",
       "passed": true,
       "detail": "external effects retain action identity and confirmed receipt across send/purchase/publish/execute/grant/delete; uncertain acknowledgement is explicit with reconciliation path; retry/reopen/branch/edit/reconstructed UI never repeats a confirmed effect; reconcile as confirmed uses owner receipt and as not-applied returns to pending; unpermitted begin is denied",
-      "elapsedMs": 43.3644
+      "elapsedMs": 51.6367
     },
     {
       "name": "info.concurrent-edits",
       "passed": true,
       "detail": "stale expected revision produces inspectable conflict with current/incoming content and never overwrites independent work; preserve-both keeps both versions with conflict provenance; merge retains source/merged revisions and recovery record; recovery restores pre-merge content as a new revision; stale merge refuses and preserves newer revision; unpermitted inspect/edit denied",
-      "elapsedMs": 57.4115
+      "elapsedMs": 51.6676
     },
     {
       "name": "info.revocation-narrowing",
       "passed": true,
       "detail": "grant narrowing revokes the original and issues narrowed scopes so subsequent protected writes are denied while read remains; in-flight/offline cleanup stays separate and pending until peer confirmation; peers that don\u0027t erase are not claimed erased; local-only revocation never claims remote copies erased; widening is refused and unpermitted narrow/confirm are denied",
-      "elapsedMs": 73.7064
+      "elapsedMs": 72.611
     },
     {
       "name": "info.collaboration-roles",
       "passed": true,
       "detail": "View/Edit/Suggest roles govern presence/selection/comments/suggestions/apply independently of global AI permissions; presence, selection and comments identify participant and scope; Suggest cannot apply and View cannot suggest; applying rechecks revision (conflict) and permission (denied) before commit; leaving preserves local drafts, unrelated Guardian access and shared work while removing the collaboration role",
-      "elapsedMs": 140.605
+      "elapsedMs": 140.8968
     },
     {
       "name": "info.canonical-artifact-links",
       "passed": true,
       "detail": "canonical artifact retains identity/owning app/type/revision across mutable title/path/thumbnail/project membership; link from another app shows source, availability, current revision/renamed title; permitted open/change/export succeed; after target permission revocation link/open/export re-resolve permission and return neutral results without leaking title/content or changing the artifact",
-      "elapsedMs": 52.5424
+      "elapsedMs": 40.7459
     },
     {
       "name": "info.typed-operations",
       "passed": true,
       "detail": "typed mutation identifies action/version, caller, acting account, target refs, expected revisions, arguments digest, permission requirement and operation identity; completed result records transport ack, acceptance, confirmed effect and resulting resource/revision; replay is idempotent; operation identity reuse with different arguments conflicts; stale revision/permission/caller rejections have no effect; long work returns accepted with an observable incomplete durable job and no premature effect",
-      "elapsedMs": 55.9716
+      "elapsedMs": 58.3796
     },
     {
       "name": "info.storage-execution-boundary",
       "passed": true,
       "detail": "storage and execution locations stay separate; changing either names destination, affected records and permission requirements and leaves the other untouched; authorised remote model processing of locally stored conversation keeps it stored locally with distinct execution label; explicit storage change updates storage only; denied changes do not alter locations",
-      "elapsedMs": 42.1529
+      "elapsedMs": 42.4106
     },
     {
       "name": "info.live-links-snapshots",
       "passed": true,
       "detail": "live link retains source identity, update rule and live policy and shows target changes; snapshot stays bound to revision 2 while live follows revision 3; missing target access denies live and cached snapshot previews without leaking title/content; copy states source-link retention or independent object with provenance; invalid update rules or missing captured revision are refused",
-      "elapsedMs": 47.4937
+      "elapsedMs": 47.3118
     },
     {
       "name": "trust.separate-permission-controls",
       "passed": true,
       "detail": "Document View/Edit/Suggest, AI Read-only/Take actions, conversation preference, sandbox level and service-account scope stay distinct; popup state reports effective permission and direct sandbox choices; denied policy remains visible and persisted even when preferred local AI/conversation/sandbox settings are more permissive; owner allow reports the same distinct controls",
-      "elapsedMs": 37.6165
+      "elapsedMs": 34.228
     },
     {
       "name": "trust.effective-permission-composition",
       "passed": true,
       "detail": "Guardian decision plus all nine authoritative layers compose effective permission; every layer can allow or narrow required scopes; model instructions, attachments, Skills, Controls and tool results remain advisory and never widen a denied layer or base denial; missing, duplicate or unknown layers are refused",
-      "elapsedMs": 63.6993
+      "elapsedMs": 64.1614
     },
     {
       "name": "trust.capture-permissions",
       "passed": true,
       "detail": "microphone, camera, screen and retention are chosen/permissioned separately; indicator reflects only actual active sources; denials are not active; Stop detaches at source; closing Voice Overlay keeps deliberate Voice session and persistent visible indicator; stopping another surface leaves active stream disclosed by indicator; End detaches all and stops Voice/feed; invalid choices and foreign sessions are refused",
-      "elapsedMs": 49.1557
+      "elapsedMs": 45.5024
     },
     {
       "name": "info.search-filtering-and-anchors",
       "passed": true,
       "detail": "search filtered before names/counts/snippets; exact anchor resolved; denied anchor neutral; reindex read-only",
-      "elapsedMs": 39.4765
+      "elapsedMs": 40.1547
     },
     {
       "name": "info.transactions-sync-undo-transfer",
       "passed": true,
       "detail": "partial transaction preserved confirmed participant; sync conflict and remote reconciliation; undo/redo preserved external effects with stale conflict; import created resource; export wrote bundle without mutating source",
-      "elapsedMs": 50.2225
+      "elapsedMs": 45.9017
     },
     {
       "name": "info.transfer-payload-copy-move-cancel",
       "passed": true,
       "detail": "typed payload hashed; permission-checked copy committed with provenance and unchanged source; move removed source only after target acceptance; unknown format preserved as unsupported; cancel changed nothing; unpermitted principal denied",
-      "elapsedMs": 51.2631
+      "elapsedMs": 51.3735
     },
     {
       "name": "info.offline-partial-failure",
       "passed": true,
       "detail": "offline draft preserved without claiming remote success; reconnect surfaced conflict before push; clean reconnect reconciled to revision 2; offline revocation closed cached access; partial per-owner outcomes and recovery options; confirmed effects not repeated; unpermitted draft denied",
-      "elapsedMs": 47.6726
+      "elapsedMs": 48.4648
     },
     {
       "name": "info.references-backlinks-replay",
       "passed": true,
       "detail": "one source-of-truth owner per type; stable identity across rename/move; stale pinned revision surfaced; backlink count/filter permission-first; placement removal preserved original; missing target explicit and recoverable; capture preview exact sources/media; opt-in media; automatic commit/restore capture; pause stopped subscriptions; source attach/detach boundaries; external effect recorded not repeated; secret redaction; read-only checkpoint reconstruction; interrupted incomplete gap; permission-change capture limit; replay deletion preserved source artifacts",
-      "elapsedMs": 137.8571
+      "elapsedMs": 143.6533
     },
     {
       "name": "info.replay-review-agent-continuation",
       "passed": true,
       "detail": "included-material review lists events/media/checkpoints; exclusion changes shared scope only; snapshot/live-reference share states permissions and redaction; contextual Agent uses captured revision and cites included events without current-source substitution; continuation previews dependencies then creates an independent copy without overwriting original; capture Error state retains events",
-      "elapsedMs": 32.8394
+      "elapsedMs": 33.9269
     },
     {
       "name": "info.ai-search-evidence",
       "passed": true,
       "detail": "search scope and mode; read-only direct results; source-backed Ask citations; denied title/snippet filtering; mode switch preserved without submit; running/cancel preserved results; no-source answer valid; Updated since search and opening current revision; revoked source excluded and marked denied",
-      "elapsedMs": 125.3577
+      "elapsedMs": 125.3989
     },
     {
       "name": "platform.windows-workspaces-jobs",
       "passed": true,
       "detail": "workspace save/restore and stale conflict; window close did not disturb durable job/checkpoint; cancel/stop/delete states distinct",
-      "elapsedMs": 25.9356
+      "elapsedMs": 24.4218
     },
     {
       "name": "platform.leases-updates-devices-distributed",
       "passed": true,
       "detail": "leases bounded with owner accounting; update staged/applied/rolled back with signature gate; discovery did not bind; revoked device refused; unknown distributed outcome reconciled once",
-      "elapsedMs": 30.542
+      "elapsedMs": 28.0161
     },
     {
       "name": "platform.subcomputer-admission-suspend-recovery",
       "passed": true,
       "detail": "Sub-Computer admitted through shared Compute with idempotent request; foreground fence held; suspend released capacity and preserved effects; resume re-admitted without replay; heartbeat capped; disable suspended, revoke released, recovery preserved inspectable records",
-      "elapsedMs": 22.3477
+      "elapsedMs": 23.3906
     },
     {
       "name": "interface.themes-and-commands",
       "passed": true,
       "detail": "theme propagation/window override/inherited reset; one command handler; permission-aware availability; unpermitted invocation refused; shortcut conflicts visible and rebind persisted",
-      "elapsedMs": 43.0556
+      "elapsedMs": 42.2591
     },
     {
       "name": "interface.notifications-a11y-editor-ui",
       "passed": true,
       "detail": "notification dedupe/stale/review/redaction; accessibility tree/focus/announcement/reduced motion; one editor draft with shared undo/redo and unsupported-source preservation; 9UI mount/unmount semantics",
-      "elapsedMs": 21.3045
+      "elapsedMs": 21.4115
     },
     {
       "name": "intel.thread-goal-checkpoint",
       "passed": true,
       "detail": "ThreadID stable across reopen/mode/model changes; delegated child scoped; goals require evidence; failed compression retained prior snapshot; checkpoint invalidated stale approval and reconciled confirmed effect without replaying it",
-      "elapsedMs": 57.7384
+      "elapsedMs": 59.1896
     },
     {
       "name": "intel.memory-tools-compute-routing-residency",
       "passed": true,
       "detail": "GMP compartments/classification inheritance/permission-first search; MIP tool discovery/invoke/idempotency; compute fencing/bounds; Fluid identity invalidation; deterministic specialist/fallback/dense/no-fallback routing; residency separate from availability; provider privacy eligibility",
-      "elapsedMs": 109.8145
+      "elapsedMs": 105.397
     },
     {
       "name": "intel.blitz-and-training",
       "passed": true,
       "detail": "Blitz fallback disclosed; monotonic observations; stale target/review gates; approved action ack; interrupt/takeover/recording/close; ALORA only selected experts train; checkpoints; held-out evaluation; serving qualification before promotion",
-      "elapsedMs": 53.2525
+      "elapsedMs": 53.4638
     },
     {
       "name": "dev.extensions-projects-sources",
       "passed": true,
       "detail": "signed extension install/enable/capabilities/uninstall with tampered refusal; project setup draft vs created source; one source identity across two views; optimistic save and conflict; versioned diagnostic range",
-      "elapsedMs": 19.5082
+      "elapsedMs": 22.8813
     },
     {
       "name": "dev.build-deploy-redaction-diagnostics",
       "passed": true,
       "detail": "build progress/cancellation/failure retains last valid artifact; fixture tests labelled; deployment hash/approval/target receipt/rollback; secret redaction absent from logs/audit; deterministic vs heuristic diagnostics",
-      "elapsedMs": 52.279
+      "elapsedMs": 57.3423
     }
   ],
   "allPassed": true,
-  "passedCount": 42,
+  "passedCount": 43,
   "failedCount": 0
 }

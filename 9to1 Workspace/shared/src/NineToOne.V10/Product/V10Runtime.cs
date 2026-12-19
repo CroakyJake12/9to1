@@ -79,7 +79,7 @@ public sealed class V10Runtime
         PlatformHost = new PlatformHost(dataDirectory, Permissions, Audit);
         Open = new ResourceOpenService(Resources, References, Files, PlatformHost, Permissions, Audit);
         Exports = new ExportContractService(dataDirectory, Resources, Audit);
-        Drafts = new DraftSaveService(dataDirectory, Resources, Provenance, PlatformHost, Permissions, Audit);
+        Drafts = new DraftSaveService(dataDirectory, Resources, Provenance, PlatformHost, Permissions, Audit, SyncOps);
         Hosting = new HostCompositionService(dataDirectory, PlatformHost, Permissions, Audit);
         Leases = new ResourceLeaseService(dataDirectory, Audit);
         Jobs = new DurableJobService(dataDirectory, Audit, Operations);
