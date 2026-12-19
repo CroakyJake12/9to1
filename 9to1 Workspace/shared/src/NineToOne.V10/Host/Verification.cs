@@ -49,6 +49,7 @@ public sealed class VerificationRunner
         await Add(checks, "info.external-effects", ExternalEffectsAsync).ConfigureAwait(false);
         await Add(checks, "info.concurrent-edits", ConcurrentEditsAsync).ConfigureAwait(false);
         await Add(checks, "info.revocation-narrowing", RevocationNarrowingAsync).ConfigureAwait(false);
+        await Add(checks, "info.collaboration-roles", CollaborationRolesAsync).ConfigureAwait(false);
         await Add(checks, "info.search-filtering-and-anchors", SearchAsync).ConfigureAwait(false);
         await Add(checks, "info.transactions-sync-undo-transfer", TransactionsSyncUndoTransferAsync).ConfigureAwait(false);
         await Add(checks, "info.transfer-payload-copy-move-cancel", TransferPayloadAsync).ConfigureAwait(false);
@@ -1472,6 +1473,138 @@ public sealed class VerificationRunner
             "info.permission_denied", "unpermitted peer cleanup confirmation").ConfigureAwait(false);
 
         return "grant narrowing revokes the original and issues narrowed scopes so subsequent protected writes are denied while read remains; in-flight/offline cleanup stays separate and pending until peer confirmation; peers that don't erase are not claimed erased; local-only revocation never claims remote copies erased; widening is refused and unpermitted narrow/confirm are denied";
+    }
+
+    private async Task<string> CollaborationRolesAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.Owner.PrincipalId;
+        var docRef = new ResourceRef("verify-collab-doc", owner, "document");
+        var unrelatedRef = new ResourceRef("verify-collab-unrelated", owner, "document");
+        await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(docRef, "Verify collab doc", "document", "1.0.0", "document", Classification.Private, "shared content", null, null),
+            rt.OwnerContext).ConfigureAwait(false);
+        await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(unrelatedRef, "Verify unrelated doc", "document", "1.0.0", "document", Classification.Private, "unrelated content", null, null),
+            rt.OwnerContext).ConfigureAwait(false);
+        var viewer = await rt.RegisterAndAuthenticateAsync("user:verify-collab-viewer", PrincipalKind.User, "Collab Viewer", "collab-viewer-pass").ConfigureAwait(false);
+        var suggester = await rt.RegisterAndAuthenticateAsync("user:verify-collab-suggester", PrincipalKind.User, "Collab Suggester", "collab-suggester-pass").ConfigureAwait(false);
+        var editor = await rt.RegisterAndAuthenticateAsync("user:verify-collab-editor", PrincipalKind.User, "Collab Editor", "collab-editor-pass").ConfigureAwait(false);
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-collab-stranger", PrincipalKind.User, "Collab Stranger", "collab-stranger-pass").ConfigureAwait(false);
+
+        var viewerGlobalRead = await rt.Permissions.EvaluateAsync(
+            new AuthorizationRequest(viewer.Principal, viewer.SessionId, "resource.read", "10.1.0", docRef, viewer.Scope, ["read"], EffectClass.LocalRead),
+            viewer).ConfigureAwait(false);
+        Expect(viewerGlobalRead.Kind == PolicyDecisionKind.Deny,
+            "test precondition failed: viewer unexpectedly has a global AI/resource permission");
+        await rt.Collaboration.GrantRoleAsync(new CollaborationRoleRequest(docRef, viewer.Principal.PrincipalId, "View"), rt.OwnerContext).ConfigureAwait(false);
+        await rt.Collaboration.GrantRoleAsync(new CollaborationRoleRequest(docRef, suggester.Principal.PrincipalId, "Suggest"), rt.OwnerContext).ConfigureAwait(false);
+        await rt.Collaboration.GrantRoleAsync(new CollaborationRoleRequest(docRef, editor.Principal.PrincipalId, "Edit"), rt.OwnerContext).ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Collaboration.GrantRoleAsync(new CollaborationRoleRequest(docRef, stranger.Principal.PrincipalId, "Edit"), stranger),
+            "info.permission_denied", "unpermitted collaboration role grant").ConfigureAwait(false);
+
+        var presence = await rt.Collaboration.UpdatePresenceAsync(
+            new CollaborationPresenceRequest(docRef, "active", "paragraph 2"), viewer).ConfigureAwait(false);
+        Expect(presence.ParticipantId == viewer.Principal.PrincipalId && presence.Scope == viewer.Scope.WorkspaceId &&
+               presence.Role == "View" && presence.State == "active" && presence.Selection == "paragraph 2" &&
+               presence.Resource == docRef,
+            "view role presence did not identify participant, scope, role and selection independently of global permissions");
+        var selection = await rt.Collaboration.SelectAsync(
+            new CollaborationSelectionRequest(docRef, "viewer-selection-1", "paragraph 3"), viewer).ConfigureAwait(false);
+        Expect(selection.ParticipantId == viewer.Principal.PrincipalId && selection.Scope == viewer.Scope.WorkspaceId &&
+               selection.SelectionId == "viewer-selection-1" && selection.Anchor == "paragraph 3" && selection.Resource == docRef,
+            "collaboration selection did not identify participant and scope");
+        var comment = await rt.Collaboration.CommentAsync(
+            new CollaborationCommentRequest(docRef, "paragraph 3", "Looks good"), viewer).ConfigureAwait(false);
+        Expect(comment.CommentId.StartsWith("collab-comment-", StringComparison.Ordinal) &&
+               comment.ParticipantId == viewer.Principal.PrincipalId && comment.Scope == viewer.Scope.WorkspaceId &&
+               comment.Anchor == "paragraph 3" && comment.Body == "Looks good" && comment.ParentCommentId is null,
+            "view role comment did not identify participant, scope and anchor");
+        await ExpectV10Async(
+            () => rt.Collaboration.UpdatePresenceAsync(new CollaborationPresenceRequest(docRef, "active"), stranger),
+            "collab.role_required", "presence without a collaboration role").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Collaboration.SuggestAsync(new CollaborationSuggestionRequest(docRef, "1", "viewer suggestion"), viewer),
+            "collab.suggest_denied", "View role creating a suggestion").ConfigureAwait(false);
+
+        var suggestionOne = await rt.Collaboration.SuggestAsync(
+            new CollaborationSuggestionRequest(docRef, "1", "stale suggested text", "block-1"), suggester).ConfigureAwait(false);
+        Expect(suggestionOne.State == "pending" && suggestionOne.ParticipantId == suggester.Principal.PrincipalId &&
+               suggestionOne.Scope == suggester.Scope.WorkspaceId && suggestionOne.BaseRevision == "1" &&
+               suggestionOne.Content == "stale suggested text" && suggestionOne.Anchor == "block-1",
+            "Suggest role did not create a scoped pending suggestion with base revision");
+        await ExpectV10Async(
+            () => rt.Collaboration.ApplySuggestionAsync(suggestionOne.SuggestionId, suggester),
+            "collab.apply_denied", "Suggest role applying its own suggestion").ConfigureAwait(false);
+
+        var editorGrant = await rt.Permissions.IssueGrantAsync(
+            new GrantInput(editor.Principal.PrincipalId, "resource.*", $"{owner}/document/{docRef.ResourceId}", ["read", "write"]),
+            rt.OwnerContext).ConfigureAwait(false);
+        await rt.Resources.CommitAsync(docRef, "1", new ChangeSet("Newer shared content", "newer shared content"), rt.OwnerContext).ConfigureAwait(false);
+        var staleApply = await rt.Collaboration.ApplySuggestionAsync(suggestionOne.SuggestionId, editor).ConfigureAwait(false);
+        Expect(staleApply.Outcome == "conflict" && staleApply.Suggestion.State == "conflict" &&
+               staleApply.Applied is null &&
+               (staleApply.Message ?? string.Empty).Contains("changed", StringComparison.OrdinalIgnoreCase),
+            "applying a suggestion against a newer revision did not report conflict");
+        var afterStaleApply = await rt.Resources.ResolveAsync(docRef, rt.OwnerContext).ConfigureAwait(false);
+        Expect(afterStaleApply.Resource?.Ref.Revision == "2" && afterStaleApply.Resource?.Content == "newer shared content",
+            "a stale suggestion was applied over the newer shared revision");
+
+        var suggestionTwo = await rt.Collaboration.SuggestAsync(
+            new CollaborationSuggestionRequest(docRef, "2", "applied suggested content"), suggester).ConfigureAwait(false);
+        var applied = await rt.Collaboration.ApplySuggestionAsync(suggestionTwo.SuggestionId, editor).ConfigureAwait(false);
+        Expect(applied.Outcome == "applied" && applied.Suggestion.State == "applied" &&
+               applied.Applied?.Ref.Revision == "3" && applied.Applied.Content == "applied suggested content",
+            "Edit role with resource permission did not apply the suggestion as revision 3");
+        var afterApply = await rt.Resources.ResolveAsync(docRef, rt.OwnerContext).ConfigureAwait(false);
+        Expect(afterApply.Resource?.Ref.Revision == "3" && afterApply.Resource?.Content == "applied suggested content",
+            "applied suggestion did not change the shared resource");
+
+        var viewerDraft = await rt.Collaboration.SaveDraftAsync(
+            new CollaborationDraftRequest(docRef, "viewer local draft", "3"), viewer).ConfigureAwait(false);
+        Expect(viewerDraft.ParticipantId == viewer.Principal.PrincipalId && viewerDraft.Content == "viewer local draft" &&
+               viewerDraft.BaseRevision == "3" && viewerDraft.Resource == docRef,
+            "collaboration local draft was not retained for the participant");
+        await rt.Permissions.IssueGrantAsync(
+            new GrantInput(viewer.Principal.PrincipalId, "resource.*", $"{owner}/document/{unrelatedRef.ResourceId}", ["read"]),
+            rt.OwnerContext).ConfigureAwait(false);
+        var unrelatedBefore = await rt.Permissions.EvaluateAsync(
+            new AuthorizationRequest(viewer.Principal, viewer.SessionId, "resource.read", "10.1.0", unrelatedRef, viewer.Scope, ["read"], EffectClass.LocalRead),
+            viewer).ConfigureAwait(false);
+        Expect(unrelatedBefore.Kind == PolicyDecisionKind.Allow, "unrelated access was not established before leaving the view");
+
+        var left = await rt.Collaboration.LeaveAsync(docRef, viewer).ConfigureAwait(false);
+        Expect(left.ParticipantId == viewer.Principal.PrincipalId && left.Resource == docRef &&
+               left.LocalDraftsPreserved && left.PreservedDraftCount == 1 &&
+               !left.UnrelatedAccessRevoked && !left.SharedWorkDeleted,
+            "leaving the collaboration view did not preserve drafts, unrelated access or shared work");
+        var draftsAfterLeave = await rt.Collaboration.ListDraftsAsync(docRef, viewer).ConfigureAwait(false);
+        Expect(draftsAfterLeave.Count == 1 && draftsAfterLeave[0].DraftId == viewerDraft.DraftId &&
+               draftsAfterLeave[0].Content == "viewer local draft",
+            "leaving the collaboration view discarded or changed the local draft");
+        var unrelatedAfter = await rt.Permissions.EvaluateAsync(
+            new AuthorizationRequest(viewer.Principal, viewer.SessionId, "resource.read", "10.1.0", unrelatedRef, viewer.Scope, ["read"], EffectClass.LocalRead),
+            viewer).ConfigureAwait(false);
+        Expect(unrelatedAfter.Kind == PolicyDecisionKind.Allow, "leaving the collaboration view revoked unrelated account access");
+        var sharedAfterLeave = await rt.Resources.ResolveAsync(docRef, rt.OwnerContext).ConfigureAwait(false);
+        Expect(sharedAfterLeave.Resource?.Ref.Revision == "3" && sharedAfterLeave.Resource?.Content == "applied suggested content",
+            "leaving the collaboration view deleted or changed shared work");
+        await ExpectV10Async(
+            () => rt.Collaboration.UpdatePresenceAsync(new CollaborationPresenceRequest(docRef, "active"), viewer),
+            "collab.role_required", "presence after leaving the collaboration view").ConfigureAwait(false);
+
+        var suggestionThree = await rt.Collaboration.SuggestAsync(
+            new CollaborationSuggestionRequest(docRef, "3", "permission-blocked suggestion"), suggester).ConfigureAwait(false);
+        await rt.Permissions.RevokeGrantAsync(editorGrant.GrantId, "revoked before suggestion apply", rt.OwnerContext).ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Collaboration.ApplySuggestionAsync(suggestionThree.SuggestionId, editor),
+            "info.permission_denied", "applying a suggestion after the Edit role's resource permission was revoked").ConfigureAwait(false);
+        var afterDeniedApply = await rt.Resources.ResolveAsync(docRef, rt.OwnerContext).ConfigureAwait(false);
+        Expect(afterDeniedApply.Resource?.Ref.Revision == "3" && afterDeniedApply.Resource?.Content == "applied suggested content",
+            "a permission-denied suggestion changed the shared resource");
+
+        return "View/Edit/Suggest roles govern presence/selection/comments/suggestions/apply independently of global AI permissions; presence, selection and comments identify participant and scope; Suggest cannot apply and View cannot suggest; applying rechecks revision (conflict) and permission (denied) before commit; leaving preserves local drafts, unrelated Guardian access and shared work while removing the collaboration role";
     }
 
     private async Task<string> SearchAsync()

@@ -64,6 +64,7 @@ public sealed class V10Runtime
         ExternalEffects = new ExternalEffectService(dataDirectory, Permissions, Audit);
         ConcurrentEdits = new ConcurrentEditService(dataDirectory, Resources, Provenance, Permissions, Audit);
         Revocations = new RevocationScopeService(dataDirectory, Permissions, Audit);
+        Collaboration = new CollaborationService(dataDirectory, Resources, Permissions, Audit);
         Files = new FileService(Resources, Provenance);
         Transactions = new TransactionCoordinator(dataDirectory, Permissions, Audit);
         Undo = new UndoService(dataDirectory, Resources, Permissions, Audit);
@@ -140,6 +141,7 @@ public sealed class V10Runtime
     public IExternalEffectService ExternalEffects { get; }
     public IConcurrentEditService ConcurrentEdits { get; }
     public IRevocationScopeService Revocations { get; }
+    public ICollaborationService Collaboration { get; }
     public FileService Files { get; }
     public IResourceOpenService Open { get; }
     public IExportService Exports { get; }

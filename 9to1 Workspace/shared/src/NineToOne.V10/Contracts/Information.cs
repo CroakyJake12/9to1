@@ -621,6 +621,106 @@ public interface IRevocationScopeService
     Task<GrantNarrowingRecord> InspectAsync(string narrowingId, RequestContext ctx, CancellationToken ct = default);
 }
 
+/// <summary>Collaboration roles (View, Edit, Suggest) govern presence, selection, comments,
+/// suggestions and direct edits independently of AI permissions. Presence, selection and
+/// comments identify participant and scope; applying a suggestion rechecks revision and
+/// permission; leaving preserves local drafts and unrelated access.</summary>
+public sealed record CollaborationRoleRequest(ResourceRef Resource, string ParticipantId, string Role);
+
+public sealed record CollaborationRole(ResourceRef Resource, string ParticipantId, string Role, DateTimeOffset At);
+
+public sealed record CollaborationPresenceRequest(ResourceRef Resource, string State, string? Selection = null);
+
+public sealed record CollaborationPresence(
+    ResourceRef Resource,
+    string ParticipantId,
+    string Scope,
+    string Role,
+    string State,
+    string? Selection,
+    DateTimeOffset At);
+
+public sealed record CollaborationSelectionRequest(ResourceRef Resource, string SelectionId, string? Anchor = null);
+
+public sealed record CollaborationSelection(
+    ResourceRef Resource,
+    string ParticipantId,
+    string Scope,
+    string SelectionId,
+    string? Anchor,
+    DateTimeOffset At);
+
+public sealed record CollaborationCommentRequest(
+    ResourceRef Resource,
+    string Anchor,
+    string Body,
+    string? ParentCommentId = null);
+
+public sealed record CollaborationComment(
+    ResourceRef Resource,
+    string CommentId,
+    string ParticipantId,
+    string Scope,
+    string Anchor,
+    string Body,
+    string? ParentCommentId,
+    DateTimeOffset At);
+
+public sealed record CollaborationSuggestionRequest(
+    ResourceRef Resource,
+    string BaseRevision,
+    string Content,
+    string? Anchor = null);
+
+public sealed record CollaborationSuggestion(
+    ResourceRef Resource,
+    string SuggestionId,
+    string ParticipantId,
+    string Scope,
+    string BaseRevision,
+    string Content,
+    string? Anchor,
+    string State,
+    DateTimeOffset At);
+
+public sealed record CollaborationDraftRequest(ResourceRef Resource, string Content, string? BaseRevision = null);
+
+public sealed record CollaborationDraft(
+    string DraftId,
+    ResourceRef Resource,
+    string ParticipantId,
+    string Content,
+    string? BaseRevision,
+    DateTimeOffset At);
+
+public sealed record SuggestionApplyResult(
+    string Outcome,
+    CollaborationSuggestion Suggestion,
+    ResourceRecord? Applied = null,
+    string? Message = null);
+
+public sealed record LeaveCollaborationResult(
+    ResourceRef Resource,
+    string ParticipantId,
+    bool LocalDraftsPreserved,
+    int PreservedDraftCount,
+    bool UnrelatedAccessRevoked,
+    bool SharedWorkDeleted,
+    DateTimeOffset At);
+
+public interface ICollaborationService
+{
+    Task<CollaborationRole> GrantRoleAsync(CollaborationRoleRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<CollaborationPresence> UpdatePresenceAsync(CollaborationPresenceRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<CollaborationSelection> SelectAsync(CollaborationSelectionRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<CollaborationComment> CommentAsync(CollaborationCommentRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<CollaborationSuggestion> SuggestAsync(CollaborationSuggestionRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<SuggestionApplyResult> ApplySuggestionAsync(string suggestionId, RequestContext ctx, CancellationToken ct = default);
+    Task<CollaborationDraft> SaveDraftAsync(CollaborationDraftRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<IReadOnlyList<CollaborationDraft>> ListDraftsAsync(ResourceRef resource, RequestContext ctx, CancellationToken ct = default);
+    Task<LeaveCollaborationResult> LeaveAsync(ResourceRef resource, RequestContext ctx, CancellationToken ct = default);
+}
+
 public sealed record SearchFilter(string? Type = null, string? Owner = null, DateTimeOffset? ModifiedSince = null);
 
 public sealed record SearchQuery(
