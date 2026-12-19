@@ -27,6 +27,9 @@
     "info.resource-open-contract": [
       "V10-REQ-00262"
     ],
+    "info.export-contract": [
+      "V10-REQ-00272"
+    ],
     "info.search-filtering-and-anchors": [
       "V10-ADD-019"
     ],

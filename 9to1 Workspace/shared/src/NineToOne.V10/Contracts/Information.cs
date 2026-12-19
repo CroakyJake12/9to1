@@ -155,6 +155,59 @@ public interface IResourceOpenService
     Task<OpenResourceResult> OpenAsync(OpenResourceRequest request, RequestContext ctx, CancellationToken ct = default);
 }
 
+/// <summary>An export plan identifies the exact source revisions, format, range, options and
+/// destination before any generated output is started.</summary>
+public sealed record ExportPlanRequest(
+    IReadOnlyList<ResourceRef> Sources,
+    string Format,
+    string Destination,
+    string? Range = null,
+    IReadOnlyDictionary<string, string>? Options = null,
+    bool IncludeHistory = false);
+
+public sealed record ExportSourceSnapshot(
+    ResourceRef Source,
+    string? Revision,
+    bool Available,
+    bool Denied = false,
+    string? Reason = null);
+
+public sealed record ExportPlan(
+    string PlanId,
+    string State,
+    string Format,
+    string? Range,
+    IReadOnlyDictionary<string, string> Options,
+    string Destination,
+    bool IncludeHistory,
+    IReadOnlyList<ExportSourceSnapshot> Sources,
+    DateTimeOffset CreatedAt);
+
+public sealed record ExportOutput(
+    string OutputId,
+    string PlanId,
+    string State,
+    bool Exists,
+    string? Path,
+    string Format,
+    string? Range,
+    string Destination,
+    IReadOnlyDictionary<string, string> Options,
+    IReadOnlyList<ExportSourceSnapshot> IntendedSources,
+    bool RequiresRefresh = false,
+    string? Message = null);
+
+public sealed record ExportDownload(bool Available, string? Path, string? Message = null);
+
+public interface IExportService
+{
+    Task<ExportPlan> PlanAsync(ExportPlanRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<ExportPlan> InspectPlanAsync(string planId, RequestContext ctx, CancellationToken ct = default);
+    Task<ExportOutput> StartAsync(string planId, RequestContext ctx, CancellationToken ct = default);
+    Task<ExportOutput> RetryAsync(string outputId, bool refreshSources, RequestContext ctx, CancellationToken ct = default);
+    Task<ExportDownload> DownloadAsync(string outputId, RequestContext ctx, CancellationToken ct = default);
+}
+
 public sealed record SearchFilter(string? Type = null, string? Owner = null, DateTimeOffset? ModifiedSince = null);
 
 public sealed record SearchQuery(

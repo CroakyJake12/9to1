@@ -39,6 +39,7 @@ public sealed class VerificationRunner
         await Add(checks, "trust.account-recovery", RecoveryAsync).ConfigureAwait(false);
         await Add(checks, "info.resources-files-conflict-retention", ResourcesAndFilesAsync).ConfigureAwait(false);
         await Add(checks, "info.resource-open-contract", ResourceOpenContractAsync).ConfigureAwait(false);
+        await Add(checks, "info.export-contract", ExportContractAsync).ConfigureAwait(false);
         await Add(checks, "info.search-filtering-and-anchors", SearchAsync).ConfigureAwait(false);
         await Add(checks, "info.transactions-sync-undo-transfer", TransactionsSyncUndoTransferAsync).ConfigureAwait(false);
         await Add(checks, "info.transfer-payload-copy-move-cancel", TransferPayloadAsync).ConfigureAwait(false);
@@ -457,6 +458,100 @@ public sealed class VerificationRunner
             "denied open request leaked the target title or content");
 
         return "open request identifies resource/provider reference, owner, revision policy and view/edit mode; original, follow-reference and independent copy are distinct; stale pinned open reports current revision and preserves source; missing owner preserves target with install/connect/repair offers; denied open is neutral with no title leak";
+    }
+
+    private async Task<string> ExportContractAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.Owner.PrincipalId;
+        var docA = new ResourceRef("verify-export-a", owner, "document");
+        var docB = new ResourceRef("verify-export-b", owner, "document");
+        await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(docA, "Verify export A", "document", "1.0.0", "document", Classification.Private, "export v1 content", null, null),
+            rt.OwnerContext).ConfigureAwait(false);
+        await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(docB, "Private Export Document B", "document", "1.0.0", "document", Classification.Private, "Private export B body", null, null),
+            rt.OwnerContext).ConfigureAwait(false);
+
+        var plan = await rt.Exports.PlanAsync(
+            new ExportPlanRequest([docA, docB], "json", "/Downloads/verify-export.json", "full",
+                new Dictionary<string, string>(StringComparer.Ordinal) { ["lineEnding"] = "lf", ["includeMetadata"] = "true" }, IncludeHistory: true),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(plan.State == "ready" && plan.Format == "json" && plan.Range == "full" && plan.Destination == "/Downloads/verify-export.json" &&
+               plan.Options["lineEnding"] == "lf" && plan.IncludeHistory &&
+               plan.Sources.Count == 2 && plan.Sources.All(item => item.Available && item.Revision == "1" && item.Source.Revision is null),
+            "export plan did not pin source revisions, format, range, options and destination before starting");
+        var inspectedPlan = await rt.Exports.InspectPlanAsync(plan.PlanId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(inspectedPlan == plan, "export plan was not persisted with its exact source revisions and options");
+
+        var saved = await rt.Exports.StartAsync(plan.PlanId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(saved.State == "saved" && saved.Exists && saved.Path is not null && File.Exists(saved.Path) &&
+               saved.Format == "json" && saved.Range == "full" && saved.Destination == "/Downloads/verify-export.json" &&
+               saved.Options["lineEnding"] == "lf" && saved.IntendedSources.All(item => item.Available && item.Revision == "1") &&
+               !saved.RequiresRefresh,
+            "export output did not have its own saved state and existing file");
+        var savedText = await File.ReadAllTextAsync(saved.Path!, CancellationToken.None).ConfigureAwait(false);
+        Expect(savedText.Contains("export v1 content", StringComparison.Ordinal) && savedText.Contains("Private export B body", StringComparison.Ordinal) &&
+               savedText.Contains("\"lineEnding\":\"lf\"", StringComparison.Ordinal),
+            "generated export did not contain the planned source content and options");
+        var savedDownload = await rt.Exports.DownloadAsync(saved.OutputId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(savedDownload.Available && savedDownload.Path == saved.Path, "download was unavailable for an existing export output");
+        var untouched = await rt.Resources.ResolveAsync(docA, rt.OwnerContext).ConfigureAwait(false);
+        Expect(untouched.Resource?.Content == "export v1 content" && untouched.Resource?.Ref.Revision == "1", "export changed the native source");
+
+        var failedPlan = await rt.Exports.PlanAsync(
+            new ExportPlanRequest([docA], "json", "/Downloads/verify-export-failed.json", "full",
+                new Dictionary<string, string>(StringComparer.Ordinal) { ["lineEnding"] = "crlf" }),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(failedPlan.State == "ready" && failedPlan.Sources[0].Revision == "1", "failed-export plan did not pin the original source revision");
+        await rt.Resources.CommitAsync(docA, "1", new ChangeSet("Changed after export plan", "export v2 content"), rt.OwnerContext).ConfigureAwait(false);
+        var failed = await rt.Exports.StartAsync(failedPlan.PlanId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(failed.State == "failed" && !failed.Exists && failed.Path is null && failed.RequiresRefresh &&
+               failed.IntendedSources.Count == 1 && failed.IntendedSources[0].Revision == "1" &&
+               failed.Options["lineEnding"] == "crlf" &&
+               (failed.Message ?? string.Empty).Contains("refresh the sources", StringComparison.OrdinalIgnoreCase),
+            "failed export did not retain the intended revision/options or ask the user to refresh changed sources");
+        Expect(!(await rt.Exports.DownloadAsync(failed.OutputId, rt.OwnerContext).ConfigureAwait(false)).Available,
+            "download was offered for a failed export with no output");
+        var noRefreshRetry = await rt.Exports.RetryAsync(failed.OutputId, refreshSources: false, rt.OwnerContext).ConfigureAwait(false);
+        Expect(noRefreshRetry.State == "failed" && !noRefreshRetry.Exists && noRefreshRetry.RequiresRefresh &&
+               noRefreshRetry.Options["lineEnding"] == "crlf" && noRefreshRetry.IntendedSources[0].Revision == "1" &&
+               noRefreshRetry.OutputId == failed.OutputId,
+            "retry without refresh silently used a newer source revision or lost the intended revision");
+        var refreshedRetry = await rt.Exports.RetryAsync(failed.OutputId, refreshSources: true, rt.OwnerContext).ConfigureAwait(false);
+        Expect(refreshedRetry.State == "saved" && refreshedRetry.Exists && refreshedRetry.Path is not null &&
+               File.Exists(refreshedRetry.Path) && refreshedRetry.Options["lineEnding"] == "crlf" &&
+               refreshedRetry.IntendedSources[0].Revision == "2",
+            "explicit refresh retry did not export the intended current revision with retained options");
+        var refreshedText = await File.ReadAllTextAsync(refreshedRetry.Path!, CancellationToken.None).ConfigureAwait(false);
+        Expect(refreshedText.Contains("export v2 content", StringComparison.Ordinal) &&
+               (await rt.Exports.DownloadAsync(failed.OutputId, rt.OwnerContext).ConfigureAwait(false)).Available,
+            "refreshed retry output did not contain the refreshed source or become downloadable");
+
+        var reader = await rt.RegisterAndAuthenticateAsync("user:verify-export-reader", PrincipalKind.User, "Export Reader", "export-reader-pass").ConfigureAwait(false);
+        var grant = await rt.Permissions.IssueGrantAsync(
+            new GrantInput(reader.Principal.PrincipalId, "resource.read", $"{docB.Owner}/{docB.Type}/{docB.ResourceId}", ["read"]),
+            rt.OwnerContext).ConfigureAwait(false);
+        var readerPlan = await rt.Exports.PlanAsync(
+            new ExportPlanRequest([docB], "json", "/Downloads/verify-export-denied.json", "full",
+                new Dictionary<string, string>(StringComparer.Ordinal) { ["lineEnding"] = "lf" }),
+            reader).ConfigureAwait(false);
+        Expect(readerPlan.State == "ready" && readerPlan.Sources.Count == 1 && readerPlan.Sources[0].Revision == "1",
+            "permitted reader plan did not capture the source revision");
+        await rt.Permissions.RevokeGrantAsync(grant.GrantId, "revoked before export", rt.OwnerContext).ConfigureAwait(false);
+        var denied = await rt.Exports.StartAsync(readerPlan.PlanId, reader).ConfigureAwait(false);
+        Expect(denied.State == "failed" && !denied.Exists && denied.Path is null &&
+               denied.Options["lineEnding"] == "lf" && denied.IntendedSources.Count == 1 &&
+               denied.IntendedSources[0].Revision == "1" &&
+               denied.Message == "The export failed because a source is not available; the native source and chosen options were retained.",
+            "revoked export did not fail neutrally while retaining planned source and options");
+        Expect(!V10Json.Serialize(denied).Contains("Private Export Document B", StringComparison.Ordinal) &&
+               !V10Json.Serialize(denied).Contains("Private export B body", StringComparison.Ordinal),
+            "denied export failure leaked the source title or content");
+        var deniedDownload = await rt.Exports.DownloadAsync(denied.OutputId, reader).ConfigureAwait(false);
+        Expect(!deniedDownload.Available && deniedDownload.Path is null, "denied export output became downloadable");
+
+        return "export plan identifies source revisions, format, range, options and destination; output has its own saved state and exists only when written; failed export retains source intent/options; retry without refresh refuses changed source and explicit refresh exports the current revision; download only for existing output; denied failure stays neutral";
     }
 
     private async Task<string> SearchAsync()
