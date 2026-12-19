@@ -269,6 +269,9 @@
     ],
     "trust.agent-context-scope": [
       "V10-REQ-00428"
+    ],
+    "info.typed-operations-cross-interface": [
+      "V10-REQ-00357"
     ]
   },
   "product_checks": [

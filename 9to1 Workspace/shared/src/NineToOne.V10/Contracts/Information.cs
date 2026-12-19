@@ -2003,3 +2003,39 @@ public interface IClipboardPayloadService
     Task<ClipboardPasteResult> PasteAsync(string copyId, string targetId, string targetKind, RequestContext ctx, CancellationToken ct = default);
     Task<ClipboardPayloadView> InspectAsync(string copyId, RequestContext ctx, CancellationToken ct = default);
 }
+
+/// <summary>Typed editing operations across UI controls, agents and
+/// Automations. All interfaces call the same canonical typed operation for
+/// an owner; failed validation has the same effect regardless of interface;
+/// outcomes map to saved, pending, conflicted or unavailable UI states; and
+/// an alternative interface cannot bypass source permission, host-mode
+/// restriction, required Data review or the publication contract.</summary>
+public sealed record CrossInterfaceOperationRequest(
+    string Interface,
+    TypedOperationRequest Operation,
+    string HostMode = "edit",
+    bool DataMutation = false,
+    bool Reviewed = false,
+    bool RequiresPublication = false,
+    string? PublicationContract = null);
+
+public sealed record CrossInterfaceOperationResult(
+    string Interface,
+    string OperationId,
+    string ActionId,
+    string Outcome,
+    string UiState,
+    string Acceptance,
+    string TransportAck,
+    string? JobId,
+    string? ResultingRevision,
+    IReadOnlyList<ResourceRef> ResultingResources,
+    IReadOnlyList<string> ConfirmedEffects,
+    string? Message,
+    DateTimeOffset At);
+
+public interface ICrossInterfaceOperationService
+{
+    Task<CrossInterfaceOperationResult> ExecuteAsync(CrossInterfaceOperationRequest request,
+        IOperationHandler handler, RequestContext ctx, CancellationToken ct = default);
+}

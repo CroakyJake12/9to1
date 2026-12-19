@@ -91,6 +91,7 @@ public sealed class VerificationRunner
         await Add(checks, "info.partial-results-recovery", PartialResultsRecoveryAsync).ConfigureAwait(false);
         await Add(checks, "info.clipboard-payload", ClipboardPayloadAsync).ConfigureAwait(false);
         await Add(checks, "trust.agent-context-scope", AgentContextScopeAsync).ConfigureAwait(false);
+        await Add(checks, "info.typed-operations-cross-interface", CrossInterfaceOperationsAsync).ConfigureAwait(false);
         await Add(checks, "trust.useful-without-ai", UsefulWithoutAiAsync).ConfigureAwait(false);
         await Add(checks, "intel.dulche-boundary", DulcheBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "intel.memory-tools-compute-routing-residency", MemoryToolsComputeRoutingAsync).ConfigureAwait(false);
@@ -6210,6 +6211,172 @@ public sealed class VerificationRunner
             "context.not_found", "unknown context scope").ConfigureAwait(false);
 
         return "document pill names the artifact with captured revision, selection and available access; selection pill identifies text range, page, slide, objects, cards or fields; removing the selection pill broadens only to the permitted document without granting source access; page changes retain conversation/draft and show earlier selection vs explicitly refreshed target; linked sources remain separate in the agent source list";
+    }
+
+    private async Task<string> CrossInterfaceOperationsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var ownerId = rt.Owner.PrincipalId;
+        var doc = new ResourceRef("verify-cross-doc", ownerId, "document");
+        _ = await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(doc, "Cross Interface Document", "document", "1.0.0", "document",
+                Classification.Private, "cross v1", null, null), owner).ConfigureAwait(false);
+        _ = await rt.Permissions.RegisterCapabilityAsync(new CapabilityDescriptor
+        {
+            CapabilityId = "document.update",
+            Version = "1.0.0",
+            Owner = "F-INFO",
+            Provider = "v10-runtime",
+            EntryPoints = ["document.update"],
+            Effects = [EffectClass.LocalWrite],
+            RequiredScopes = ["use"],
+            PlatformMatrix = ["linux-x64", "windows-x64"],
+            BackendMatrix = ["in-process"],
+            Description = "Cross-interface typed document update."
+        }, owner).ConfigureAwait(false);
+
+        var handler = new TypedResourceHandler(rt.Resources);
+        TypedOperationRequest Operation(string suffix, string expected, string arguments, bool longRunning = false) =>
+            new("verify-cross-op-" + suffix, "document.update", "1.0.0", rt.Owner, ownerId, [doc],
+                new Dictionary<string, string>(StringComparer.Ordinal) { [doc.IdentityKey] = expected },
+                arguments, "document.update", ["write"], longRunning);
+        CrossInterfaceOperationRequest Request(string iface, TypedOperationRequest operation,
+            string hostMode = "edit", bool dataMutation = false, bool reviewed = false,
+            bool requiresPublication = false, string? publicationContract = null) =>
+            new(iface, operation, hostMode, dataMutation, reviewed, requiresPublication, publicationContract);
+
+        var ui = await rt.CrossInterfaceOperations.ExecuteAsync(
+            Request("ui-control", Operation("ui", "1", "cross ui content")), handler, owner).ConfigureAwait(false);
+        Expect(ui.Interface == "ui-control" && ui.OperationId == "verify-cross-op-ui" &&
+               ui.ActionId == "document.update" && ui.Outcome == "completed" && ui.UiState == "saved" &&
+               ui.Acceptance == "accepted" && ui.TransportAck == "acknowledged" &&
+               ui.ResultingRevision == "2" && ui.ConfirmedEffects.Count == 1 &&
+               ui.ResultingResources.Count == 1 && ui.ResultingResources[0] == doc.WithRevision("2") &&
+               handler.Calls == 1,
+            "UI control did not call the canonical typed operation and map to saved state");
+        var afterUi = await rt.Resources.ResolveAsync(doc, owner).ConfigureAwait(false);
+        Expect(afterUi.Resource?.Content == "cross ui content" && afterUi.Resource.Ref.Revision == "2",
+            "UI control typed operation did not update the content");
+
+        var agent = await rt.CrossInterfaceOperations.ExecuteAsync(
+            Request("agent", Operation("agent", "2", "cross agent content")), handler, owner).ConfigureAwait(false);
+        Expect(agent.Interface == "agent" && agent.Outcome == "completed" && agent.UiState == "saved" &&
+               agent.ResultingRevision == "3" && agent.ConfirmedEffects.Count == 1 &&
+               handler.Calls == 2,
+            "agent interface did not call the same canonical typed operation with a content-level outcome");
+        var afterAgent = await rt.Resources.ResolveAsync(doc, owner).ConfigureAwait(false);
+        Expect(afterAgent.Resource?.Content == "cross agent content" && afterAgent.Resource.Ref.Revision == "3",
+            "agent typed operation did not update the content without visual interface manipulation");
+
+        var automation = await rt.CrossInterfaceOperations.ExecuteAsync(
+            Request("automation", Operation("automation", "3", "cross automation content")), handler, owner).ConfigureAwait(false);
+        Expect(automation.Interface == "automation" && automation.Outcome == "completed" &&
+               automation.UiState == "saved" && automation.ResultingRevision == "4" &&
+               automation.ConfirmedEffects.Count == 1 && handler.Calls == 3,
+            "Automation interface did not call the same canonical typed operation");
+        var afterAutomation = await rt.Resources.ResolveAsync(doc, owner).ConfigureAwait(false);
+        Expect(afterAutomation.Resource?.Content == "cross automation content" && afterAutomation.Resource.Ref.Revision == "4",
+            "Automation typed operation did not update the content");
+
+        var pendingLong = await rt.CrossInterfaceOperations.ExecuteAsync(
+            Request("agent", Operation("long", "4", "long cross content", longRunning: true)), handler, owner).ConfigureAwait(false);
+        Expect(pendingLong.Outcome == "accepted" && pendingLong.UiState == "pending" &&
+               pendingLong.JobId is not null && pendingLong.ResultingRevision is null &&
+               pendingLong.ConfirmedEffects.Count == 0 && pendingLong.ResultingResources.Count == 0 &&
+               handler.Calls == 3,
+            "long-running typed operation did not map to pending with an observable job and no premature effect");
+        var afterLong = await rt.Resources.ResolveAsync(doc, owner).ConfigureAwait(false);
+        Expect(afterLong.Resource?.Ref.Revision == "4" && afterLong.Resource?.Content == "cross automation content",
+            "long-running typed operation applied an effect prematurely");
+
+        var staleOutcomes = new List<CrossInterfaceOperationResult>();
+        foreach (var iface in new[] { "ui-control", "agent", "automation" })
+        {
+            var stale = await rt.CrossInterfaceOperations.ExecuteAsync(
+                Request(iface, Operation("stale-" + iface, "999", "stale cross content")), handler, owner).ConfigureAwait(false);
+            Expect(stale.Outcome == "conflict" && stale.UiState == "conflicted" &&
+                   stale.Acceptance == "rejected" && stale.ConfirmedEffects.Count == 0 &&
+                   stale.ResultingResources.Count == 0 && stale.ResultingRevision is null &&
+                   handler.Calls == 3 &&
+                   (stale.Message ?? string.Empty).Contains("expected revision", StringComparison.OrdinalIgnoreCase),
+                $"{iface} stale validation did not have the same conflict/no-effect outcome");
+            staleOutcomes.Add(stale);
+        }
+
+        Expect(staleOutcomes.Select(item => item.Outcome + ":" + item.UiState + ":" + item.ConfirmedEffects.Count)
+                   .Distinct(StringComparer.Ordinal).Count() == 1,
+            "failed validation effect differed between UI control, agent and Automation");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-cross-stranger", PrincipalKind.User, "Cross Stranger", "cross-stranger-pass").ConfigureAwait(false);
+        var deniedOperation = new TypedOperationRequest("verify-cross-op-denied", "document.update", "1.0.0",
+            stranger.Principal, stranger.Principal.PrincipalId, [doc],
+            new Dictionary<string, string>(StringComparer.Ordinal) { [doc.IdentityKey] = "4" },
+            "denied cross content", "document.update", ["write"]);
+        var denied = await rt.CrossInterfaceOperations.ExecuteAsync(
+            Request("agent", deniedOperation), handler, stranger).ConfigureAwait(false);
+        Expect(denied.Outcome == "denied" && denied.UiState == "unavailable" &&
+               denied.Acceptance == "rejected" && denied.ConfirmedEffects.Count == 0 &&
+               denied.ResultingResources.Count == 0 && denied.ResultingRevision is null &&
+               handler.Calls == 3 && !V10Json.Serialize(denied).Contains("denied cross content", StringComparison.Ordinal) &&
+               (denied.Message ?? string.Empty).Contains("not permitted", StringComparison.OrdinalIgnoreCase),
+            "alternative API bypassed the source permission or did not map denial to unavailable");
+
+        foreach (var iface in new[] { "ui-control", "agent" })
+        {
+            var restricted = await rt.CrossInterfaceOperations.ExecuteAsync(
+                Request(iface, Operation("view-" + iface, "4", "blocked cross content"), hostMode: "view"), handler, owner).ConfigureAwait(false);
+            Expect(restricted.Outcome == "host-mode-restricted" && restricted.UiState == "unavailable" &&
+                   restricted.Acceptance == "rejected" && restricted.ConfirmedEffects.Count == 0 &&
+                   restricted.ResultingRevision is null && handler.Calls == 3 &&
+                   (restricted.Message ?? string.Empty).Contains("host mode", StringComparison.OrdinalIgnoreCase),
+                $"{iface} bypassed the host-mode restriction");
+        }
+
+        var reviewRequired = await rt.CrossInterfaceOperations.ExecuteAsync(
+            Request("agent", Operation("review-required", "4", "review required content"),
+                dataMutation: true, reviewed: false), handler, owner).ConfigureAwait(false);
+        Expect(reviewRequired.Outcome == "review-required" && reviewRequired.UiState == "pending" &&
+               reviewRequired.ConfirmedEffects.Count == 0 && reviewRequired.ResultingRevision is null &&
+               handler.Calls == 3 &&
+               (reviewRequired.Message ?? string.Empty).Contains("review", StringComparison.OrdinalIgnoreCase),
+            "alternative API bypassed required Data review or did not map to pending");
+        var reviewDone = await rt.CrossInterfaceOperations.ExecuteAsync(
+            Request("ui-control", Operation("review-done", "4", "reviewed cross content"),
+                dataMutation: true, reviewed: true), handler, owner).ConfigureAwait(false);
+        Expect(reviewDone.Outcome == "completed" && reviewDone.UiState == "saved" &&
+               reviewDone.ResultingRevision == "5" && handler.Calls == 4,
+            "reviewed Data mutation did not complete through the canonical typed operation");
+
+        var publicationRequired = await rt.CrossInterfaceOperations.ExecuteAsync(
+            Request("agent", Operation("publish-required", "5", "publication required content"),
+                requiresPublication: true, publicationContract: null), handler, owner).ConfigureAwait(false);
+        Expect(publicationRequired.Outcome == "publication-required" &&
+               publicationRequired.UiState == "pending" &&
+               publicationRequired.ConfirmedEffects.Count == 0 && publicationRequired.ResultingRevision is null &&
+               handler.Calls == 4 &&
+               (publicationRequired.Message ?? string.Empty).Contains("publication", StringComparison.OrdinalIgnoreCase),
+            "alternative API bypassed the publication contract or did not map to pending");
+        var publicationDone = await rt.CrossInterfaceOperations.ExecuteAsync(
+            Request("automation", Operation("publish-done", "5", "published cross content"),
+                requiresPublication: true, publicationContract: "publication:approved:1"), handler, owner).ConfigureAwait(false);
+        Expect(publicationDone.Outcome == "completed" && publicationDone.UiState == "saved" &&
+               publicationDone.ResultingRevision == "6" && handler.Calls == 5,
+            "published operation did not complete after the publication contract was supplied");
+        var finalDoc = await rt.Resources.ResolveAsync(doc, owner).ConfigureAwait(false);
+        Expect(finalDoc.Resource?.Content == "published cross content" && finalDoc.Resource.Ref.Revision == "6",
+            "final cross-interface content-level result was not applied to the owner document");
+
+        await ExpectV10Async(
+            () => rt.CrossInterfaceOperations.ExecuteAsync(
+                new CrossInterfaceOperationRequest("cli", Operation("bad-interface", "6", "x")), handler, owner),
+            "cross.interface_invalid", "unknown calling interface").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.CrossInterfaceOperations.ExecuteAsync(
+                new CrossInterfaceOperationRequest("agent", Operation("bad-host-mode", "6", "x"), "admin"), handler, owner),
+            "cross.host_mode_invalid", "unknown host mode").ConfigureAwait(false);
+
+        return "UI controls, agents and Automations call the same canonical typed editing operation for an owner and receive content-level outcomes; stale validation has the same conflict/no-effect outcome across all interfaces; outcomes map to saved/pending/conflicted/unavailable states; alternative interfaces cannot bypass source permission, host-mode restrictions, required Data review or the publication contract";
     }
 
     private async Task<string> UsefulWithoutAiAsync()
