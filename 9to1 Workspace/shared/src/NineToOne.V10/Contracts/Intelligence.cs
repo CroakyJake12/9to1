@@ -529,3 +529,50 @@ public interface ITrainingService
     Task<TrainingRun> PromoteAsync(string trainingRunId, RequestContext ctx, CancellationToken ct = default);
     Task<TrainingRun> GetAsync(string trainingRunId, RequestContext ctx, CancellationToken ct = default);
 }
+
+/// <summary>User direction over an agent task: inspect current objective, intervene
+/// (pause/resume/redirect/stop), review significant effects before the permission
+/// boundary, and keep clear instructions attached across Control changes. Choosing a
+/// Control never creates an account grant.</summary>
+public sealed record UserDirectionStartRequest(
+    string ThreadId,
+    string Objective,
+    IReadOnlyList<string> Instructions,
+    string Control);
+
+public sealed record UserInterventionRequest(string Action, string? Instruction = null);
+
+public sealed record SignificantEffectReviewRequest(
+    string EffectId,
+    string Description,
+    string PermissionBoundary);
+
+public sealed record SignificantEffectReview(
+    string EffectId,
+    string Description,
+    string PermissionBoundary,
+    string State,
+    string? Decision,
+    DateTimeOffset At);
+
+public sealed record UserDirectionState(
+    string ThreadId,
+    string PrincipalId,
+    string Objective,
+    IReadOnlyList<string> Instructions,
+    string Control,
+    string AgentState,
+    IReadOnlyList<SignificantEffectReview> PendingReviews,
+    string? LastReviewDecision,
+    bool CreatedAccountGrant,
+    DateTimeOffset At);
+
+public interface IUserDirectionService
+{
+    Task<UserDirectionState> StartAsync(UserDirectionStartRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<UserDirectionState> InspectAsync(string threadId, RequestContext ctx, CancellationToken ct = default);
+    Task<UserDirectionState> ChangeControlAsync(string threadId, string control, RequestContext ctx, CancellationToken ct = default);
+    Task<UserDirectionState> InterveneAsync(string threadId, UserInterventionRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<UserDirectionState> RequestReviewAsync(string threadId, SignificantEffectReviewRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<UserDirectionState> DecideReviewAsync(string threadId, string effectId, bool approve, RequestContext ctx, CancellationToken ct = default);
+}

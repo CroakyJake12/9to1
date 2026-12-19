@@ -145,6 +145,9 @@
       "V10-ADD-022",
       "V10-ADD-027"
     ],
+    "intel.user-direction": [
+      "V10-REQ-00066"
+    ],
     "intel.memory-tools-compute-routing-residency": [
       "V10-ADD-023",
       "V10-ADD-024",

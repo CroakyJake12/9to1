@@ -71,6 +71,7 @@ public sealed class VerificationRunner
         await Add(checks, "interface.themes-and-commands", ThemesAndCommandsAsync).ConfigureAwait(false);
         await Add(checks, "interface.notifications-a11y-editor-ui", NotificationsAccessibilityEditorUiAsync).ConfigureAwait(false);
         await Add(checks, "intel.thread-goal-checkpoint", ThreadGoalCheckpointAsync).ConfigureAwait(false);
+        await Add(checks, "intel.user-direction", UserDirectionAsync).ConfigureAwait(false);
         await Add(checks, "intel.memory-tools-compute-routing-residency", MemoryToolsComputeRoutingAsync).ConfigureAwait(false);
         await Add(checks, "intel.blitz-and-training", BlitzTrainingAsync).ConfigureAwait(false);
         await Add(checks, "dev.extensions-projects-sources", DevelopmentExtensionsSourcesAsync).ConfigureAwait(false);
@@ -3396,6 +3397,120 @@ public sealed class VerificationRunner
         var contextRestore = await rt.Context.RestoreAsync(checkpoint.CheckpointId, rt.OwnerContext).ConfigureAwait(false);
         Expect(contextRestore.Restored, "context restore did not accept the verified checkpoint");
         return "ThreadID stable across reopen/mode/model changes; delegated child scoped; goals require evidence; failed compression retained prior snapshot; checkpoint invalidated stale approval and reconciled confirmed effect without replaying it";
+    }
+
+    private async Task<string> UserDirectionAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.Owner.PrincipalId;
+        var threadId = "verify-direction-thread";
+        var docRef = new ResourceRef("verify-direction-doc", owner, "document");
+        await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(docRef, "Direction document", "document", "1.0.0", "document", Classification.Private, "direction content", null, null),
+            rt.OwnerContext).ConfigureAwait(false);
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-direction-stranger", PrincipalKind.User, "Direction Stranger", "direction-stranger-pass").ConfigureAwait(false);
+        var before = await rt.Permissions.EvaluateAsync(
+            new AuthorizationRequest(stranger.Principal, stranger.SessionId, "resource.read", "10.1.0", docRef, stranger.Scope, ["read"], EffectClass.LocalRead),
+            stranger).ConfigureAwait(false);
+        Expect(before.Kind == PolicyDecisionKind.Deny, "test precondition failed: stranger could already read the document");
+
+        var started = await rt.UserDirection.StartAsync(
+            new UserDirectionStartRequest(threadId, "Complete the V10 parity slice", ["Keep all existing tests passing"], "Plan"),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(started.ThreadId == threadId && started.PrincipalId == owner &&
+               started.Objective == "Complete the V10 parity slice" &&
+               started.Instructions.SequenceEqual(["Keep all existing tests passing"], StringComparer.Ordinal) &&
+               started.Control == "Plan" && started.AgentState == "running" &&
+               started.PendingReviews.Count == 0 && started.LastReviewDecision is null &&
+               !started.CreatedAccountGrant,
+            "user direction did not retain the inspectable objective, instructions and control");
+        var inspected = await rt.UserDirection.InspectAsync(threadId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(inspected.Objective == started.Objective &&
+               inspected.Instructions.SequenceEqual(started.Instructions, StringComparer.Ordinal) &&
+               inspected.Control == "Plan" && inspected.AgentState == "running",
+            "current objective and instructions were not inspectable");
+
+        var autonomous = await rt.UserDirection.ChangeControlAsync(threadId, "Autonomous", rt.OwnerContext).ConfigureAwait(false);
+        Expect(autonomous.Control == "Autonomous" && autonomous.Objective == started.Objective &&
+               autonomous.Instructions.SequenceEqual(["Keep all existing tests passing"], StringComparer.Ordinal) &&
+               !autonomous.CreatedAccountGrant && autonomous.AgentState == "running",
+            "changing Control did not keep instructions attached or claimed to create an account grant");
+        var after = await rt.Permissions.EvaluateAsync(
+            new AuthorizationRequest(stranger.Principal, stranger.SessionId, "resource.read", "10.1.0", docRef, stranger.Scope, ["read"], EffectClass.LocalRead),
+            stranger).ConfigureAwait(false);
+        Expect(after.Kind == PolicyDecisionKind.Deny,
+            "choosing a Control created an account grant or widened another principal's permission");
+        await ExpectV10Async(
+            () => rt.UserDirection.ChangeControlAsync(threadId, "Always allow", rt.OwnerContext),
+            "direction.control_invalid", "choosing an undeclared Control").ConfigureAwait(false);
+
+        var paused = await rt.UserDirection.InterveneAsync(threadId, new UserInterventionRequest("pause"), rt.OwnerContext).ConfigureAwait(false);
+        Expect(paused.AgentState == "paused" && paused.Objective == started.Objective &&
+               paused.Control == "Autonomous" &&
+               paused.Instructions.SequenceEqual(["Keep all existing tests passing"], StringComparer.Ordinal),
+            "user pause intervention did not pause the agent or retain instructions/objective");
+        var resumed = await rt.UserDirection.InterveneAsync(threadId, new UserInterventionRequest("resume"), rt.OwnerContext).ConfigureAwait(false);
+        Expect(resumed.AgentState == "running", "user resume intervention did not resume the agent");
+        var redirected = await rt.UserDirection.InterveneAsync(
+            threadId, new UserInterventionRequest("redirect", "Preserve the user's notes"), rt.OwnerContext).ConfigureAwait(false);
+        Expect(redirected.AgentState == "running" && redirected.Objective == started.Objective &&
+               redirected.Instructions.SequenceEqual(["Keep all existing tests passing", "Preserve the user's notes"], StringComparer.Ordinal),
+            "redirect did not attach the clear instruction while retaining earlier instructions and objective");
+        await ExpectV10Async(
+            () => rt.UserDirection.InterveneAsync(threadId, new UserInterventionRequest("delete"), rt.OwnerContext),
+            "direction.action_invalid", "unsupported user intervention action").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.UserDirection.InterveneAsync(threadId, new UserInterventionRequest("redirect"), rt.OwnerContext),
+            "direction.instruction_required", "redirect without a clear instruction").ConfigureAwait(false);
+
+        var pendingReview = await rt.UserDirection.RequestReviewAsync(threadId,
+            new SignificantEffectReviewRequest("verify-direction-publish", "Publish the artifact", "resource.write"),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(pendingReview.AgentState == "waiting-approval" &&
+               pendingReview.PendingReviews.Count == 1 &&
+               pendingReview.PendingReviews[0].EffectId == "verify-direction-publish" &&
+               pendingReview.PendingReviews[0].Description == "Publish the artifact" &&
+               pendingReview.PendingReviews[0].PermissionBoundary == "resource.write" &&
+               pendingReview.PendingReviews[0].State == "pending-review" &&
+               pendingReview.PendingReviews[0].Decision is null &&
+               pendingReview.LastReviewDecision is null && !pendingReview.CreatedAccountGrant &&
+               pendingReview.Instructions.SequenceEqual(redirected.Instructions, StringComparer.Ordinal),
+            "significant effect did not wait for review before the permission boundary");
+        var approved = await rt.UserDirection.DecideReviewAsync(threadId, "verify-direction-publish", approve: true, rt.OwnerContext).ConfigureAwait(false);
+        Expect(approved.AgentState == "running" && approved.PendingReviews.Count == 0 &&
+               approved.LastReviewDecision == "approved" &&
+               approved.Objective == started.Objective &&
+               approved.Instructions.SequenceEqual(redirected.Instructions, StringComparer.Ordinal) &&
+               approved.Control == "Autonomous" && !approved.CreatedAccountGrant,
+            "approving the significant-effect review did not resume with instructions/objective retained");
+
+        var deniedReviewRequest = await rt.UserDirection.RequestReviewAsync(threadId,
+            new SignificantEffectReviewRequest("verify-direction-delete", "Delete the shared artifact", "external.effect"),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(deniedReviewRequest.AgentState == "waiting-approval" &&
+               deniedReviewRequest.PendingReviews.Count == 1 &&
+               deniedReviewRequest.PendingReviews[0].PermissionBoundary == "external.effect",
+            "second significant effect did not wait for review");
+        var deniedReview = await rt.UserDirection.DecideReviewAsync(threadId, "verify-direction-delete", approve: false, rt.OwnerContext).ConfigureAwait(false);
+        Expect(deniedReview.AgentState == "paused" && deniedReview.PendingReviews.Count == 0 &&
+               deniedReview.LastReviewDecision == "denied" &&
+               deniedReview.Instructions.SequenceEqual(redirected.Instructions, StringComparer.Ordinal),
+            "denying the significant-effect review did not pause the agent or retain instructions");
+        var finalInspect = await rt.UserDirection.InspectAsync(threadId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(finalInspect.Objective == started.Objective &&
+               finalInspect.Instructions.SequenceEqual(redirected.Instructions, StringComparer.Ordinal) &&
+               finalInspect.Control == "Autonomous" && finalInspect.AgentState == "paused" &&
+               finalInspect.PendingReviews.Count == 0 && finalInspect.LastReviewDecision == "denied",
+            "user direction state/objective/instructions/review outcome were not persisted");
+
+        await ExpectV10Async(
+            () => rt.UserDirection.InspectAsync(threadId, stranger),
+            "direction.permission_denied", "another principal inspecting the directed task").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.UserDirection.StartAsync(new UserDirectionStartRequest("verify-direction-denied", "Denied objective", ["Denied"], "Plan"), stranger),
+            "info.permission_denied", "unpermitted user direction start").ConfigureAwait(false);
+
+        return "user can inspect objective and clear instructions; pause/resume/redirect/stop interventions attach instructions; significant effects wait for review before the permission boundary and approve resumes / deny pauses; Control changes keep instructions attached and create no account grant or permission widening; invalid actions/controls and foreign access are refused";
     }
 
     private async Task<string> MemoryToolsComputeRoutingAsync()
