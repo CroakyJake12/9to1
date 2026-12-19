@@ -158,6 +158,9 @@
     "intel.shared-agent-identities": [
       "V10-REQ-00078"
     ],
+    "intel.task-continuation": [
+      "V10-REQ-00211"
+    ],
     "trust.useful-without-ai": [
       "V10-REQ-00065"
     ],

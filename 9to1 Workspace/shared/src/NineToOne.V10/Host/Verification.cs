@@ -76,6 +76,7 @@ public sealed class VerificationRunner
         await Add(checks, "intel.thread-goal-checkpoint", ThreadGoalCheckpointAsync).ConfigureAwait(false);
         await Add(checks, "intel.user-direction", UserDirectionAsync).ConfigureAwait(false);
         await Add(checks, "intel.shared-agent-identities", SharedAgentIdentitiesAsync).ConfigureAwait(false);
+        await Add(checks, "intel.task-continuation", TaskContinuationAsync).ConfigureAwait(false);
         await Add(checks, "trust.useful-without-ai", UsefulWithoutAiAsync).ConfigureAwait(false);
         await Add(checks, "intel.dulche-boundary", DulcheBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "intel.memory-tools-compute-routing-residency", MemoryToolsComputeRoutingAsync).ConfigureAwait(false);
@@ -3955,6 +3956,105 @@ public sealed class VerificationRunner
             "agent.permission_denied", "another principal configuring the assistant").ConfigureAwait(false);
 
         return "assistant retains persistent identity/configuration/conversations/sources/grants across Home/Spaces/Editor/AI Studio with no clone; configure and attach conversation keep the same identity/grants and persist across entry points; specialist retains reusable definition/scoped sources/grants across entry points; delegated agent joins its parent task as a participant and uses its scoped grant across entry points without cloning; invalid entry point/sources/foreign configuration refused";
+    }
+
+    private async Task<string> TaskContinuationAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.Owner.PrincipalId;
+        var member = await rt.RegisterAndAuthenticateAsync("user:verify-continuation-member", PrincipalKind.User, "Continuation Member", "continuation-member-pass").ConfigureAwait(false);
+        var allowedSource = new ResourceRef("verify-continuation-allowed", owner, "document");
+        var deniedSource = new ResourceRef("verify-continuation-denied", owner, "document");
+        foreach (var source in new[] { allowedSource, deniedSource })
+        {
+            await rt.Resources.RegisterAsync(
+                new RegisterResourceRequest(source, "Continuation source " + source.ResourceId, "document", "1.0.0", "document", Classification.Private, "source content", null, null),
+                rt.OwnerContext).ConfigureAwait(false);
+        }
+
+        await rt.Permissions.IssueGrantAsync(
+            new GrantInput(member.Principal.PrincipalId, "resource.read", $"{owner}/document/{allowedSource.ResourceId}", ["read"]),
+            rt.OwnerContext).ConfigureAwait(false);
+        var operationTarget = new ResourceRef("verify-continuation-op-target", owner, "document");
+        await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(operationTarget, "Continuation operation target", "document", "1.0.0", "document", Classification.Private, "op target content", null, null),
+            rt.OwnerContext).ConfigureAwait(false);
+        var opHandler = new CountingOperationHandler();
+        var confirmedEnvelope = new OperationEnvelope("verify-continuation-confirmed-op", rt.Owner, "resource.write", "10.1.0",
+            operationTarget, "1", rt.OwnerScope, EffectClass.LocalWrite, "verify-continuation-confirmed-op", null,
+            "continuation-params", "continuation", RiskClass.Medium, rt.OwnerSession.SessionId, "verify-continuation");
+        var dispatched = await rt.Operations.ExecuteAsync(confirmedEnvelope, "args", opHandler, rt.OwnerContext).ConfigureAwait(false);
+        Expect(dispatched.Receipt.State == OperationState.Committed && opHandler.Calls == 1,
+            "test precondition failed: confirmed continuation operation did not commit");
+
+        var decisions = new[] { "Use the shared layout", "Keep local drafts" };
+        var questions = new[] { "Should the recovery banner remain visible?" };
+        var approvals = new[] { "approval-continuation-1" };
+        var effects = new[] { "confirmed:resource.write:" + operationTarget.IdentityKey + "@1" };
+        var started = await rt.TaskContinuations.StartAsync(
+            new TaskContinuationRequest("verify-continuation-task", "Finish the continuation slice", decisions, questions,
+                [allowedSource, deniedSource], approvals, effects,
+                ["verify-continuation-confirmed-op", "verify-continuation-unknown-op"]),
+            member).ConfigureAwait(false);
+        Expect(started.TaskId == "verify-continuation-task" && started.PrincipalId == member.Principal.PrincipalId &&
+               started.Objective == "Finish the continuation slice" && started.State == "active" &&
+               started.AcceptedDecisions.SequenceEqual(decisions, StringComparer.Ordinal) &&
+               started.OutstandingQuestions.SequenceEqual(questions, StringComparer.Ordinal) &&
+               started.SourceReferences.SequenceEqual([allowedSource, deniedSource]) &&
+               started.ApprovalRefs.SequenceEqual(approvals, StringComparer.Ordinal) &&
+               started.ConfirmedEffects.SequenceEqual(effects, StringComparer.Ordinal) &&
+               started.ActionLog.SequenceEqual(["verify-continuation-confirmed-op", "verify-continuation-unknown-op"], StringComparer.Ordinal),
+            "task start did not retain objective, decisions, questions, sources, approvals, confirmed effects and action log");
+
+        var compacted = await rt.TaskContinuations.CompactAsync("verify-continuation-task", member).ConfigureAwait(false);
+        Expect(compacted.State == "compacted" && compacted.Objective == started.Objective &&
+               compacted.AcceptedDecisions.SequenceEqual(decisions, StringComparer.Ordinal) &&
+               compacted.OutstandingQuestions.SequenceEqual(questions, StringComparer.Ordinal) &&
+               compacted.SourceReferences.SequenceEqual([allowedSource, deniedSource]) &&
+               compacted.ApprovalRefs.SequenceEqual(approvals, StringComparer.Ordinal) &&
+               compacted.ConfirmedEffects.SequenceEqual(effects, StringComparer.Ordinal) &&
+               compacted.ActionLog.SequenceEqual(started.ActionLog, StringComparer.Ordinal),
+            "compaction did not retain objective/decisions/questions/sources/approvals/effects/action log");
+
+        var resumed = await rt.TaskContinuations.ResumeAsync("verify-continuation-task",
+            [allowedSource, deniedSource], ["verify-continuation-confirmed-op", "verify-continuation-unknown-op"], member).ConfigureAwait(false);
+        Expect(resumed.Outcome == "resumed" && resumed.State.State == "resumed" &&
+               resumed.State.Objective == started.Objective &&
+               resumed.State.AcceptedDecisions.SequenceEqual(decisions, StringComparer.Ordinal) &&
+               resumed.State.OutstandingQuestions.SequenceEqual(questions, StringComparer.Ordinal) &&
+               resumed.State.SourceReferences.SequenceEqual([allowedSource, deniedSource]) &&
+               resumed.State.ApprovalRefs.SequenceEqual(approvals, StringComparer.Ordinal) &&
+               resumed.State.ConfirmedEffects.SequenceEqual(effects, StringComparer.Ordinal) &&
+               resumed.State.ActionLog.SequenceEqual(started.ActionLog, StringComparer.Ordinal) &&
+               resumed.RetrievedSources.SequenceEqual([allowedSource]) &&
+               !resumed.RetrievedSources.Contains(deniedSource) &&
+               resumed.ReconciledOperations.SequenceEqual(["verify-continuation-confirmed-op", "verify-continuation-unknown-op"], StringComparer.Ordinal) &&
+               resumed.SkippedConfirmedOperations.SequenceEqual(["verify-continuation-confirmed-op"], StringComparer.Ordinal) &&
+               resumed.RetriedOperations.SequenceEqual(["verify-continuation-unknown-op"], StringComparer.Ordinal) &&
+               (resumed.Message ?? string.Empty).Contains("permission scope", StringComparison.OrdinalIgnoreCase) &&
+               (resumed.Message ?? string.Empty).Contains("reconciled", StringComparison.OrdinalIgnoreCase) &&
+               opHandler.Calls == 1,
+            "resume did not retain continuation state, retrieve context within permission scope or reconcile confirmed operations before retry");
+        var inspected = await rt.TaskContinuations.InspectAsync("verify-continuation-task", member).ConfigureAwait(false);
+        Expect(inspected.State == "resumed" && inspected.Objective == started.Objective &&
+               inspected.AcceptedDecisions.SequenceEqual(decisions, StringComparer.Ordinal) &&
+               inspected.OutstandingQuestions.SequenceEqual(questions, StringComparer.Ordinal) &&
+               inspected.SourceReferences.SequenceEqual([allowedSource, deniedSource]) &&
+               inspected.ConfirmedEffects.SequenceEqual(effects, StringComparer.Ordinal),
+            "resumed continuation state was not persisted for the task owner");
+        var receipt = await rt.Operations.GetReceiptAsync("verify-continuation-confirmed-op", rt.OwnerContext).ConfigureAwait(false);
+        Expect(receipt is not null && receipt.State == OperationState.Committed && opHandler.Calls == 1,
+            "reconciliation retried or changed the already-confirmed operation");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-continuation-stranger", PrincipalKind.User, "Continuation Stranger", "continuation-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.TaskContinuations.InspectAsync("verify-continuation-task", stranger),
+            "continuation.permission_denied", "another principal inspecting the continued task").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.TaskContinuations.ResumeAsync("verify-continuation-task", [allowedSource], [], stranger),
+            "continuation.permission_denied", "another principal resuming the continued task").ConfigureAwait(false);
+
+        return "resumed/compacted task retains objective, accepted decisions, outstanding questions, source references, approvals, confirmed effects and action log; missing context is retrieved only within the task permission scope; action log reconciliation skips the confirmed operation (no retry/effect repeat) before listing unknown work for retry; foreign inspect/resume refused";
     }
 
     private async Task<string> UsefulWithoutAiAsync()

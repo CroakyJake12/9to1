@@ -703,3 +703,49 @@ public interface IManualLocalCapabilityService
     Task<ManualActionDecision> RecoverAsync(string draftId, ServiceAvailability availability, RequestContext ctx, CancellationToken ct = default);
     Task<ManualDraft?> InspectDraftAsync(string draftId, RequestContext ctx, CancellationToken ct = default);
 }
+
+/// <summary>Task continuation across resume and compaction: objective, accepted
+/// decisions, outstanding questions, source references, approvals and confirmed
+/// effects are retained. Missing context is retrieved within the same permission
+/// scope, and the action log is reconciled before retrying an operation whose
+/// result may already exist.</summary>
+public sealed record TaskContinuationRequest(
+    string TaskId,
+    string Objective,
+    IReadOnlyList<string> AcceptedDecisions,
+    IReadOnlyList<string> OutstandingQuestions,
+    IReadOnlyList<ResourceRef> SourceReferences,
+    IReadOnlyList<string> ApprovalRefs,
+    IReadOnlyList<string> ConfirmedEffects,
+    IReadOnlyList<string> ActionLog);
+
+public sealed record TaskContinuationState(
+    string TaskId,
+    string PrincipalId,
+    string Objective,
+    IReadOnlyList<string> AcceptedDecisions,
+    IReadOnlyList<string> OutstandingQuestions,
+    IReadOnlyList<ResourceRef> SourceReferences,
+    IReadOnlyList<string> ApprovalRefs,
+    IReadOnlyList<string> ConfirmedEffects,
+    IReadOnlyList<string> ActionLog,
+    string State,
+    DateTimeOffset UpdatedAt);
+
+public sealed record ContinuationResumeResult(
+    string Outcome,
+    TaskContinuationState State,
+    IReadOnlyList<ResourceRef> RetrievedSources,
+    IReadOnlyList<string> ReconciledOperations,
+    IReadOnlyList<string> RetriedOperations,
+    IReadOnlyList<string> SkippedConfirmedOperations,
+    string? Message = null);
+
+public interface ITaskContinuationService
+{
+    Task<TaskContinuationState> StartAsync(TaskContinuationRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<TaskContinuationState> CompactAsync(string taskId, RequestContext ctx, CancellationToken ct = default);
+    Task<ContinuationResumeResult> ResumeAsync(string taskId, IReadOnlyList<ResourceRef> contextRefs,
+        IReadOnlyList<string> operationIdsToReconcile, RequestContext ctx, CancellationToken ct = default);
+    Task<TaskContinuationState> InspectAsync(string taskId, RequestContext ctx, CancellationToken ct = default);
+}
