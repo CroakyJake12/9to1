@@ -92,6 +92,7 @@ public sealed class V10Runtime
         ProportionateLinks = new ProportionateLinkingService(dataDirectory, ReferencePlacements, Resources, Audit);
         InterruptionRecoveries = new InterruptionRecoveryService(dataDirectory, Resources, Operations, Audit);
         PartialResults = new PartialResultsService(dataDirectory, Operations, Audit);
+        ClipboardPayloads = new ClipboardPayloadService(dataDirectory, Permissions, Audit);
         Devices = new DeviceRegistry(dataDirectory, Permissions, Audit);
         DeviceScopes = new DeviceScopeService(dataDirectory, Permissions, Audit);
         ServiceHealth = new ServiceHealthMonitor(dataDirectory, Permissions, Audit);
@@ -192,6 +193,7 @@ public sealed class V10Runtime
     public IProportionateLinkingService ProportionateLinks { get; }
     public IInterruptionRecoveryService InterruptionRecoveries { get; }
     public IPartialResultsService PartialResults { get; }
+    public IClipboardPayloadService ClipboardPayloads { get; }
     public IDeviceRegistry Devices { get; }
     public IDeviceScopeService DeviceScopes { get; }
     public IServiceHealthMonitor ServiceHealth { get; }

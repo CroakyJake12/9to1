@@ -263,6 +263,9 @@
     ],
     "info.partial-results-recovery": [
       "V10-REQ-00431"
+    ],
+    "info.clipboard-payload": [
+      "V10-REQ-00399"
     ]
   },
   "product_checks": [

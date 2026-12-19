@@ -89,6 +89,7 @@ public sealed class VerificationRunner
         await Add(checks, "trust.optional-media", OptionalMediaAsync).ConfigureAwait(false);
         await Add(checks, "info.interruption-recovery", InterruptionRecoveryAsync).ConfigureAwait(false);
         await Add(checks, "info.partial-results-recovery", PartialResultsRecoveryAsync).ConfigureAwait(false);
+        await Add(checks, "info.clipboard-payload", ClipboardPayloadAsync).ConfigureAwait(false);
         await Add(checks, "trust.useful-without-ai", UsefulWithoutAiAsync).ConfigureAwait(false);
         await Add(checks, "intel.dulche-boundary", DulcheBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "intel.memory-tools-compute-routing-residency", MemoryToolsComputeRoutingAsync).ConfigureAwait(false);
@@ -5926,6 +5927,134 @@ public sealed class VerificationRunner
             "partial.task_not_found", "unknown partial task inspect").ConfigureAwait(false);
 
         return "each partial result lists owner, saved revision and actual state; completed edits stay available when another item fails; retry runs only failed/uncommitted work after unknown receipts are reconciled (confirmed commits are not retried); source changes after proposal drafting produce conflict/revised proposal without silent overwrite; generated content retains native objects/assets/source refs and exports stay labelled; stopped task preserves draft, history, outputs and confirmed effects";
+    }
+
+    private async Task<string> ClipboardPayloadAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var ownerId = rt.Owner.PrincipalId;
+        var structured = "{\"type\":\"structured\",\"value\":\"selected\"}";
+        var reference = new ResourceRef("verify-clip-reference", ownerId, "document");
+        var copy = await rt.ClipboardPayloads.CopyAsync(
+            new ClipboardCopyRequest("verify-clip-1", "Docs", structured, "plain selected text",
+                "image/png;base64,AAAA",
+                new Dictionary<string, string> { ["bold"] = "true", ["font"] = "Montserrat" },
+                ["asset:clip-1", "asset:clip-2"], [reference], ["<script>evil()</script>"], [], true,
+                "verify-clip-view-1"), owner).ConfigureAwait(false);
+        Expect(copy.StructuredContent == structured && copy.SourceApp == "Docs" &&
+               copy.PlainTextFallback == "plain selected text" &&
+               copy.ImageFallback == "image/png;base64,AAAA" &&
+               copy.Styles["bold"] == "true" && copy.Styles["font"] == "Montserrat" &&
+               copy.Assets.SequenceEqual(["asset:clip-1", "asset:clip-2"], StringComparer.Ordinal) &&
+               copy.ReferenceMetadata.Single().IdentityKey == reference.IdentityKey &&
+               copy.Retained && copy.IsOpenForPaste && copy.ScriptsStripped &&
+               !copy.ScriptExecuted && !copy.UnauthorisedSourceFetched &&
+               !copy.GrantedSourcePermission && copy.BlockedSources.Count == 0 &&
+               copy.RetentionState == "retained" && copy.SourceViewId == "verify-clip-view-1",
+            "copy did not store structured content, styles, assets, reference metadata and plain-text/image fallbacks or strip embedded scripts");
+
+        var nativePaste = await rt.ClipboardPayloads.PasteAsync("verify-clip-1", "verify-clip-work-editor",
+            "work-editor", owner).ConfigureAwait(false);
+        Expect(nativePaste.Mode == "native-editable" && nativePaste.Content == structured &&
+               nativePaste.Styles["bold"] == "true" && nativePaste.Styles["font"] == "Montserrat" &&
+               nativePaste.Assets.SequenceEqual(["asset:clip-1", "asset:clip-2"], StringComparer.Ordinal) &&
+               nativePaste.ReferenceMetadata.Single().IdentityKey == reference.IdentityKey &&
+               nativePaste.ImageFallback == "image/png;base64,AAAA" &&
+               !nativePaste.ScriptsExecuted && !nativePaste.UnauthorisedSourceFetched &&
+               !nativePaste.GrantedSourcePermission,
+            "native paste into a compatible Work editor did not use the editable representation");
+        var textPaste = await rt.ClipboardPayloads.PasteAsync("verify-clip-1", "verify-clip-text-field",
+            "text-field", owner).ConfigureAwait(false);
+        Expect(textPaste.Mode == "plain-text" && textPaste.Content == "plain selected text" &&
+               textPaste.Styles.Count == 0 && textPaste.Assets.Count == 0 &&
+               textPaste.ReferenceMetadata.Count == 0 && textPaste.ImageFallback is null &&
+               !textPaste.ScriptsExecuted && !textPaste.UnauthorisedSourceFetched &&
+               !textPaste.GrantedSourcePermission,
+            "paste into a text field did not use the plain-text representation");
+
+        var closed = await rt.ClipboardPayloads.CloseSourceViewAsync("verify-clip-1", owner).ConfigureAwait(false);
+        Expect(closed.SourceViewClosedAt is not null && closed.Retained && closed.IsOpenForPaste &&
+               closed.RetentionState == "retained-after-view-close" &&
+               closed.AssetsRetainedAfterViewClose,
+            "permitted retention did not keep clipboard assets after the source view closed");
+        var pasteAfterClose = await rt.ClipboardPayloads.PasteAsync("verify-clip-1",
+            "verify-clip-work-editor-2", "work-editor", owner).ConfigureAwait(false);
+        Expect(pasteAfterClose.Mode == "native-editable" &&
+               pasteAfterClose.Content == structured &&
+               pasteAfterClose.Assets.SequenceEqual(["asset:clip-1", "asset:clip-2"], StringComparer.Ordinal) &&
+               pasteAfterClose.AssetsRetainedAfterViewClose &&
+               pasteAfterClose.Styles["bold"] == "true" &&
+               !pasteAfterClose.ScriptsExecuted,
+            "clipboard assets were not available for a subsequent paste after the original view closed");
+
+        var viewScoped = await rt.ClipboardPayloads.CopyAsync(
+            new ClipboardCopyRequest("verify-clip-2", "Docs", "{\"type\":\"temporary\"}", "temporary plain",
+                Assets: ["asset:temp"], RetentionAllowed: false, SourceViewId: "verify-clip-view-2"), owner).ConfigureAwait(false);
+        Expect(!viewScoped.Retained && viewScoped.IsOpenForPaste &&
+               viewScoped.RetentionState == "view-scoped" && !viewScoped.AssetsRetainedAfterViewClose,
+            "view-scoped clipboard payload incorrectly claimed retention");
+        var closedUnretained = await rt.ClipboardPayloads.CloseSourceViewAsync("verify-clip-2", owner).ConfigureAwait(false);
+        Expect(!closedUnretained.Retained && !closedUnretained.IsOpenForPaste &&
+               closedUnretained.RetentionState == "not-retained" &&
+               !closedUnretained.AssetsRetainedAfterViewClose,
+            "unretained clipboard payload remained open after the source view closed");
+        await ExpectV10Async(
+            () => rt.ClipboardPayloads.PasteAsync("verify-clip-2", "verify-clip-text-field-2", "text-field", owner),
+            "clipboard.not_retained", "paste after source view close without permitted retention").ConfigureAwait(false);
+
+        var member = await rt.RegisterAndAuthenticateAsync("user:verify-clip-member", PrincipalKind.User, "Clipboard Member", "clip-member-pass").ConfigureAwait(false);
+        var memberId = member.Principal.PrincipalId;
+        var secretDoc = new ResourceRef("verify-clip-secret-doc", ownerId, "document");
+        var allowedDoc = new ResourceRef("verify-clip-allowed-doc", ownerId, "document");
+        var grantsBefore = await rt.Permissions.ListGrantsAsync(memberId, null, owner).ConfigureAwait(false);
+        var restricted = await rt.ClipboardPayloads.CopyAsync(
+            new ClipboardCopyRequest("verify-clip-restricted", "Docs", "{\"script\":\"evil\"}", "restricted plain",
+                ReferenceMetadata: [allowedDoc], EmbeddedScripts: ["<script>evil()</script>"],
+                SourcesToFetch: [secretDoc], RetentionAllowed: true), member).ConfigureAwait(false);
+        Expect(restricted.ScriptsStripped && !restricted.ScriptExecuted &&
+               !restricted.UnauthorisedSourceFetched && !restricted.GrantedSourcePermission &&
+               restricted.BlockedSources.SequenceEqual([secretDoc.IdentityKey], StringComparer.Ordinal) &&
+               restricted.ReferenceMetadata.Single().IdentityKey == allowedDoc.IdentityKey &&
+               restricted.PlainTextFallback == "restricted plain" && restricted.Retained,
+            "copy executed an embedded script, fetched an unauthorised source, granted its permission or lost reference metadata");
+        var grantsAfter = await rt.Permissions.ListGrantsAsync(memberId, null, owner).ConfigureAwait(false);
+        Expect(grantsAfter.Count == grantsBefore.Count,
+            "copy issued a source permission grant");
+        var restrictedPaste = await rt.ClipboardPayloads.PasteAsync("verify-clip-restricted",
+            "verify-clip-text-field-member", "text-field", member).ConfigureAwait(false);
+        Expect(restrictedPaste.Mode == "plain-text" && restrictedPaste.Content == "restricted plain" &&
+               !restrictedPaste.ScriptsExecuted && !restrictedPaste.UnauthorisedSourceFetched &&
+               !restrictedPaste.GrantedSourcePermission,
+            "restricted clipboard paste executed a script, fetched a source or granted permission");
+
+        await ExpectV10Async(
+            () => rt.ClipboardPayloads.CopyAsync(
+                new ClipboardCopyRequest("verify-clip-no-text", "Docs", "{}", ""), owner),
+            "clipboard.plain_text_required", "copy without plain-text fallback").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ClipboardPayloads.CopyAsync(
+                new ClipboardCopyRequest("verify-clip-1", "Docs", "{}", "duplicate"), owner),
+            "clipboard.exists", "duplicate clipboard payload identity").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ClipboardPayloads.PasteAsync("verify-clip-1", "verify-clip-bad-target", "unknown-target", owner),
+            "clipboard.target_invalid", "paste into an unknown target kind").ConfigureAwait(false);
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-clip-stranger", PrincipalKind.User, "Clipboard Stranger", "clip-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ClipboardPayloads.InspectAsync("verify-clip-1", stranger),
+            "clipboard.permission_denied", "foreign clipboard inspect").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ClipboardPayloads.PasteAsync("verify-clip-1", "verify-clip-e", "work-editor", stranger),
+            "clipboard.permission_denied", "foreign clipboard paste").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ClipboardPayloads.CloseSourceViewAsync("verify-clip-1", stranger),
+            "clipboard.permission_denied", "foreign clipboard source view close").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ClipboardPayloads.InspectAsync("verify-clip-missing", owner),
+            "clipboard.not_found", "unknown clipboard payload").ConfigureAwait(false);
+
+        return "Copy stores structured content, styles, assets, reference metadata and plain-text/image fallbacks; native Work-editor paste uses the editable representation and text-field paste uses plain text; embedded scripts are stripped and never executed, unauthorised sources are never fetched and no source grants are issued; retained assets remain pasteable after the source view closes while unretained payloads become unavailable";
     }
 
     private async Task<string> UsefulWithoutAiAsync()

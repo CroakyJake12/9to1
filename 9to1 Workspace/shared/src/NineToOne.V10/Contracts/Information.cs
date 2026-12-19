@@ -1935,3 +1935,71 @@ public interface IPartialResultsService
     Task<PartialProposalResult> ReviseProposalAsync(string taskId, string itemId, string content, string expectedSourceRevision, RequestContext ctx, CancellationToken ct = default);
     Task<PartialTaskView> StopTaskAsync(string taskId, RequestContext ctx, CancellationToken ct = default);
 }
+
+/// <summary>Clipboard payload. Copy stores selected structured content,
+/// styles, assets and reference metadata together with plain-text and image
+/// fallbacks. Native paste into a compatible Work editor uses the editable
+/// representation; text fields use the text representation. Copy never
+/// executes embedded scripts, fetches an unauthorised source or grants its
+/// permissions; retained assets stay pasteable after the original view
+/// closes only where retention is permitted.</summary>
+public sealed record ClipboardCopyRequest(
+    string CopyId,
+    string SourceApp,
+    string StructuredContent,
+    string PlainTextFallback,
+    string? ImageFallback = null,
+    IReadOnlyDictionary<string, string>? Styles = null,
+    IReadOnlyList<string>? Assets = null,
+    IReadOnlyList<ResourceRef>? ReferenceMetadata = null,
+    IReadOnlyList<string>? EmbeddedScripts = null,
+    IReadOnlyList<ResourceRef>? SourcesToFetch = null,
+    bool RetentionAllowed = true,
+    string? SourceViewId = null);
+
+public sealed record ClipboardPayloadView(
+    string CopyId,
+    string PrincipalId,
+    string SourceApp,
+    string StructuredContent,
+    Dictionary<string, string> Styles,
+    IReadOnlyList<string> Assets,
+    IReadOnlyList<ResourceRef> ReferenceMetadata,
+    string PlainTextFallback,
+    string? ImageFallback,
+    bool Retained,
+    string RetentionState,
+    bool IsOpenForPaste,
+    bool ScriptsStripped,
+    bool ScriptExecuted,
+    bool UnauthorisedSourceFetched,
+    bool GrantedSourcePermission,
+    IReadOnlyList<string> BlockedSources,
+    bool AssetsRetainedAfterViewClose,
+    string? SourceViewId,
+    DateTimeOffset? SourceViewClosedAt,
+    DateTimeOffset CreatedAt);
+
+public sealed record ClipboardPasteResult(
+    string CopyId,
+    string TargetId,
+    string TargetKind,
+    string Mode,
+    string Content,
+    Dictionary<string, string> Styles,
+    IReadOnlyList<string> Assets,
+    IReadOnlyList<ResourceRef> ReferenceMetadata,
+    string? ImageFallback,
+    bool AssetsRetainedAfterViewClose,
+    bool ScriptsExecuted,
+    bool UnauthorisedSourceFetched,
+    bool GrantedSourcePermission,
+    DateTimeOffset At);
+
+public interface IClipboardPayloadService
+{
+    Task<ClipboardPayloadView> CopyAsync(ClipboardCopyRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<ClipboardPayloadView> CloseSourceViewAsync(string copyId, RequestContext ctx, CancellationToken ct = default);
+    Task<ClipboardPasteResult> PasteAsync(string copyId, string targetId, string targetKind, RequestContext ctx, CancellationToken ct = default);
+    Task<ClipboardPayloadView> InspectAsync(string copyId, RequestContext ctx, CancellationToken ct = default);
+}
