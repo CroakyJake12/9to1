@@ -254,6 +254,9 @@
     ],
     "info.placement-ownership": [
       "V10-REQ-00347"
+    ],
+    "trust.optional-media": [
+      "V10-REQ-00296"
     ]
   },
   "product_checks": [

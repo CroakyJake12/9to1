@@ -86,6 +86,7 @@ public sealed class VerificationRunner
         await Add(checks, "info.reference-placements", ReferencePlacementsAsync).ConfigureAwait(false);
         await Add(checks, "info.proportionate-linking", ProportionateLinkingAsync).ConfigureAwait(false);
         await Add(checks, "info.placement-ownership", PlacementOwnershipAsync).ConfigureAwait(false);
+        await Add(checks, "trust.optional-media", OptionalMediaAsync).ConfigureAwait(false);
         await Add(checks, "trust.useful-without-ai", UsefulWithoutAiAsync).ConfigureAwait(false);
         await Add(checks, "intel.dulche-boundary", DulcheBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "intel.memory-tools-compute-routing-residency", MemoryToolsComputeRoutingAsync).ConfigureAwait(false);
@@ -5413,6 +5414,116 @@ public sealed class VerificationRunner
             "owned-object.permission_denied", "foreign owned object inspect").ConfigureAwait(false);
 
         return "owned objects remain part of their host document while reference placements point at separately owned content; Source details exposes app, original name, selected section and Live/Pinned policy; duplicate placement creates another appearance of the same original; make independent copy creates a distinct editable original after destination choice while preserving source content and permissions; host width/margin changes neither alter original content nor source permissions";
+    }
+
+    private async Task<string> OptionalMediaAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var semanticOnly = await rt.OptionalMedia.StartAsync(
+            new SemanticCaptureRequest("verify-media-semantic", "verify-media-thread", "semantic content", []),
+            owner).ConfigureAwait(false);
+        Expect(semanticOnly.MediaStatus == "No microphone or camera" &&
+               semanticOnly.MicrophoneStatus == "off" && semanticOnly.CameraStatus == "off" &&
+               semanticOnly.ScreenStatus == "off" && !semanticOnly.MediaOptIn && !semanticOnly.MediaFailed &&
+               semanticOnly.CheckpointState == "complete" && semanticOnly.CheckpointComplete &&
+               semanticOnly.SemanticCheckpointValid && semanticOnly.SemanticContent == "semantic content" &&
+               !semanticOnly.CallRecordingAllowed && !semanticOnly.PrivateScreenRecordingAllowed,
+            "semantic capture without media did not state No microphone or camera with a valid checkpoint");
+
+        var member = await rt.RegisterAndAuthenticateAsync("user:verify-media-member", PrincipalKind.User, "Media Member", "media-member-pass").ConfigureAwait(false);
+        var denied = await rt.OptionalMedia.StartAsync(
+            new SemanticCaptureRequest("verify-media-denied", "verify-media-thread-member", "semantic content member", ["microphone"]),
+            member).ConfigureAwait(false);
+        Expect(denied.MediaOptIn && denied.MicrophoneStatus == "denied" && denied.CameraStatus == "off" &&
+               denied.MediaStatus == "No microphone or camera" && denied.CheckpointComplete &&
+               denied.SemanticCheckpointValid && denied.SemanticContent == "semantic content member",
+            "ungranted microphone opt-in did not stay denied while semantic capture remained usable and complete");
+
+        var micOnly = await rt.OptionalMedia.StartAsync(
+            new SemanticCaptureRequest("verify-media-mic", "verify-media-thread-mic", "microphone semantic content", ["microphone"]),
+            owner).ConfigureAwait(false);
+        Expect(micOnly.MicrophoneStatus == "active" && micOnly.CameraStatus == "off" &&
+               micOnly.ScreenStatus == "off" && micOnly.MediaStatus == "Microphone active" &&
+               micOnly.MediaOptIn && !micOnly.MediaFailed && micOnly.SemanticCheckpointValid,
+            "microphone opt-in did not remain separate from camera/screen with visible status");
+        var camOnly = await rt.OptionalMedia.StartAsync(
+            new SemanticCaptureRequest("verify-media-cam", "verify-media-thread-cam", "camera semantic content", ["camera"]),
+            owner).ConfigureAwait(false);
+        Expect(camOnly.CameraStatus == "active" && camOnly.MicrophoneStatus == "off" &&
+               camOnly.ScreenStatus == "off" && camOnly.MediaStatus == "Camera active" &&
+               camOnly.MediaOptIn && camOnly.SemanticCheckpointValid,
+            "camera opt-in was not separate from microphone with visible status");
+        var screenOnly = await rt.OptionalMedia.StartAsync(
+            new SemanticCaptureRequest("verify-media-screen", "verify-media-thread-screen", "screen semantic content", ["screen"]),
+            owner).ConfigureAwait(false);
+        Expect(screenOnly.ScreenStatus == "active" && screenOnly.MicrophoneStatus == "off" &&
+               screenOnly.CameraStatus == "off" && screenOnly.MediaStatus == "Screen active" &&
+               screenOnly.MediaOptIn && !screenOnly.CallRecordingAllowed &&
+               !screenOnly.PrivateScreenRecordingAllowed && screenOnly.SemanticCheckpointValid,
+            "screen opt-in was not separate or visible, or implied call/private-screen permission");
+
+        var callPrivate = await rt.OptionalMedia.StartAsync(
+            new SemanticCaptureRequest("verify-media-call", "verify-media-thread-call", "call semantic content",
+                ["screen"], CallContext: true, PrivateScreenContext: true), owner).ConfigureAwait(false);
+        Expect(callPrivate.ScreenStatus == "not-permitted" &&
+               callPrivate.MediaStatus == "No microphone or camera" &&
+               callPrivate.CallRecordingRequested && callPrivate.PrivateScreenRecordingRequested &&
+               !callPrivate.CallRecordingAllowed && !callPrivate.PrivateScreenRecordingAllowed &&
+               callPrivate.CheckpointComplete && callPrivate.SemanticCheckpointValid &&
+               callPrivate.SemanticContent == "call semantic content" &&
+               (callPrivate.Message ?? string.Empty).Contains("does not imply", StringComparison.OrdinalIgnoreCase) &&
+               (callPrivate.Message ?? string.Empty).Contains("private screen", StringComparison.OrdinalIgnoreCase),
+            "semantic capture implied permission to record a call or private screen");
+
+        var mediaFailure = await rt.OptionalMedia.RecordMediaFailureAsync("verify-media-mic", "microphone",
+            "device disconnected", owner).ConfigureAwait(false);
+        Expect(mediaFailure.MediaFailed && mediaFailure.MediaFailure == "microphone: device disconnected" &&
+               mediaFailure.MicrophoneStatus == "failed" &&
+               mediaFailure.MediaStatus == "No microphone or camera" &&
+               mediaFailure.CheckpointState == "complete" && mediaFailure.CheckpointComplete &&
+               mediaFailure.SemanticCheckpointValid &&
+               mediaFailure.SemanticContent == "microphone semantic content" &&
+               !mediaFailure.CallRecordingAllowed && !mediaFailure.PrivateScreenRecordingAllowed,
+            "media failure invalidated the complete semantic checkpoint or changed semantic content");
+        var inspected = await rt.OptionalMedia.InspectAsync("verify-media-mic", owner).ConfigureAwait(false);
+        Expect(inspected.MediaFailed && inspected.MediaFailure == "microphone: device disconnected" &&
+               inspected.SemanticContent == "microphone semantic content" &&
+               inspected.CheckpointComplete && inspected.SemanticCheckpointValid,
+            "optional media failure state was not persisted with the intact semantic checkpoint");
+
+        var unavailable = await rt.OptionalMedia.StartAsync(
+            new SemanticCaptureRequest("verify-media-unavailable", "verify-media-thread-unavailable",
+                "unavailable semantic content", ["microphone"], MediaAvailable: false), owner).ConfigureAwait(false);
+        Expect(unavailable.MediaFailed && unavailable.MicrophoneStatus == "failed" &&
+               unavailable.MediaStatus == "No microphone or camera" &&
+               unavailable.CheckpointComplete && unavailable.SemanticCheckpointValid &&
+               unavailable.SemanticContent == "unavailable semantic content",
+            "media unavailable at capture start invalidated semantic content or hid the no-microphone status");
+
+        await ExpectV10Async(
+            () => rt.OptionalMedia.StartAsync(
+                new SemanticCaptureRequest("verify-media-invalid", "verify-media-thread-bad", "x", ["hologram"]), owner),
+            "media.source_invalid", "unknown optional media source").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OptionalMedia.StartAsync(
+                new SemanticCaptureRequest("verify-media-invalid", "verify-media-thread-bad", "x", ["microphone", "microphone"]), owner),
+            "media.source_invalid", "duplicate optional media source").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OptionalMedia.StartAsync(
+                new SemanticCaptureRequest("verify-media-mic", "verify-media-thread-dup", "duplicate", []), owner),
+            "media.capture_exists", "duplicate semantic capture").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OptionalMedia.RecordMediaFailureAsync("verify-media-mic", "hologram", "failure", owner),
+            "media.source_invalid", "failure for unknown media source").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OptionalMedia.InspectAsync("verify-media-mic", member),
+            "media.permission_denied", "foreign semantic capture inspect").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OptionalMedia.RecordMediaFailureAsync("verify-media-mic", "microphone", "foreign", member),
+            "media.permission_denied", "foreign optional media failure").ConfigureAwait(false);
+
+        return "microphone, camera and screen are separate opt-in capabilities with visible status; semantic capture can state No microphone or camera and remains complete/valid when optional media is denied, unavailable or fails; semantic capture never implies or allows recording a call or private screen";
     }
 
     private async Task<string> UsefulWithoutAiAsync()

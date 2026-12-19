@@ -46,6 +46,7 @@ public sealed class V10Runtime
         PermissionControls = new PermissionControlService(dataDirectory, Permissions, Audit);
         EffectivePermissions = new EffectivePermissionService(dataDirectory, Permissions, Audit);
         CapturePermissions = new CapturePermissionService(dataDirectory, Permissions, Audit);
+        OptionalMedia = new OptionalMediaService(dataDirectory, Permissions, Audit);
         BrowserNativeScopes = new BrowserNativeScopeService(dataDirectory, Permissions, Audit);
         Identity = new IdentityService(dataDirectory, Audit);
         Provenance = new ProvenanceService(dataDirectory, Audit);
@@ -147,6 +148,7 @@ public sealed class V10Runtime
     public IPermissionControlService PermissionControls { get; }
     public IEffectivePermissionService EffectivePermissions { get; }
     public ICapturePermissionService CapturePermissions { get; }
+    public IOptionalMediaService OptionalMedia { get; }
     public IBrowserNativeScopeService BrowserNativeScopes { get; }
     public IIdentityService Identity { get; }
     public IProvenanceService Provenance { get; }

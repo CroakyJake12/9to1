@@ -664,3 +664,46 @@ public interface IFailureContractService
     Task<FailureSurface> InspectAsync(string failureId, RequestContext ctx, CancellationToken ct = default);
     Task<IReadOnlyList<FailureSurface>> ListAsync(RequestContext ctx, CancellationToken ct = default);
 }
+
+/// <summary>Optional media for semantic capture. Microphone, camera and screen
+/// remain separate opt-in capabilities with visible status; a semantic capture
+/// can state 'No microphone or camera'. A media failure does not invalidate a
+/// complete semantic checkpoint, and semantic capture never implies permission
+/// to record a call or private screen.</summary>
+public sealed record SemanticCaptureRequest(
+    string CaptureId,
+    string ThreadId,
+    string SemanticContent,
+    IReadOnlyList<string> OptInSources,
+    bool MediaAvailable = true,
+    bool CallContext = false,
+    bool PrivateScreenContext = false);
+
+public sealed record SemanticCaptureState(
+    string CaptureId,
+    string PrincipalId,
+    string ThreadId,
+    string SemanticContent,
+    string MediaStatus,
+    string MicrophoneStatus,
+    string CameraStatus,
+    string ScreenStatus,
+    bool MediaOptIn,
+    bool MediaFailed,
+    string? MediaFailure,
+    string CheckpointState,
+    bool CheckpointComplete,
+    bool SemanticCheckpointValid,
+    bool CallRecordingRequested,
+    bool PrivateScreenRecordingRequested,
+    bool CallRecordingAllowed,
+    bool PrivateScreenRecordingAllowed,
+    string? Message,
+    DateTimeOffset At);
+
+public interface IOptionalMediaService
+{
+    Task<SemanticCaptureState> StartAsync(SemanticCaptureRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<SemanticCaptureState> RecordMediaFailureAsync(string captureId, string source, string reason, RequestContext ctx, CancellationToken ct = default);
+    Task<SemanticCaptureState> InspectAsync(string captureId, RequestContext ctx, CancellationToken ct = default);
+}
