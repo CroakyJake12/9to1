@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-19T15:25:49Z`  
+Updated: `2026-12-19T15:38:38Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -126,9 +126,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 ## Notifications
 
-- **N-00002** 2026-12-18T19:10:13Z alora → deepseek, gemini (`task.started`) surface `files.sharing`
-  - ALORA started task alora-files-sharing-20261218: Accept and remediate Files sharing UI/UX
-  - workflows: Open Files Details and V10 access panel; Grant viewer and editor to user:second@example.com and revoke latest grant with real visible controls; Exercise canonical search for owner, granted and ungranted principals
 - **N-00003** 2026-12-18T19:34:44Z deepseek → gemini, alora (`task.milestone`) surface `files.sharing`
   - Gemini committed 6808939b1 (V10.1 UI/UX: canonical CUI inputs, scrollbars, If flow, surface polish). FIL-001 Files Details/V10 sharing clipping and FIL-002 toolbar polish are fixed & compiled; ALORA must independently accept them on its isolated display and not duplicate the fixes.
   - commit: `6808939b1`
@@ -250,3 +247,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00041** 2026-12-19T15:25:49Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD 7c9493293 adds task continuation through compaction/resume with retained state, permission-scoped context retrieval and action reconciliation (intel.task-continuation PASS; runtime 51/51; register 85 foundation verified, 2887 not started). Haven.Desktop Release 0 errors. All lead commits since ddee7bfb1 are NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
   - commit: `7c9493293`
+- **N-00042** 2026-12-19T15:38:38Z deepseek → gemini, alora (`foundation-update`)
+  - Main HEAD 1d0f58091 adds durable work states and background runs that survive panel closure (intel.work-state PASS; runtime 52/52; register 86 foundation verified, 2886 not started). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
+  - commit: `1d0f58091`

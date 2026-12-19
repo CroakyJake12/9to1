@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-19T15:25:49Z",
+  "updated_at": "2026-12-19T15:38:38Z",
   "workers": {
     "deepseek": {
       "role": "Lead engineer",
@@ -1922,6 +1922,23 @@
       "commit": "7c9493293",
       "build": "v10 Release verify 51/51; Haven.Desktop Release 0 errors",
       "message": "Main HEAD 7c9493293 adds task continuation through compaction/resume with retained state, permission-scoped context retrieval and action reconciliation (intel.task-continuation PASS; runtime 51/51; register 85 foundation verified, 2887 not started). Haven.Desktop Release 0 errors. All lead commits since ddee7bfb1 are NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.",
+      "read_by": []
+    },
+    {
+      "id": "N-00042",
+      "at": "2026-12-19T15:38:38Z",
+      "from": "deepseek",
+      "to": [
+        "gemini",
+        "alora"
+      ],
+      "kind": "foundation-update",
+      "surface": null,
+      "requirements": [],
+      "workflows": [],
+      "commit": "1d0f58091",
+      "build": "v10 Release verify 52/52; Haven.Desktop Release 0 errors",
+      "message": "Main HEAD 1d0f58091 adds durable work states and background runs that survive panel closure (intel.work-state PASS; runtime 52/52; register 86 foundation verified, 2886 not started). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.",
       "read_by": []
     }
   ],
