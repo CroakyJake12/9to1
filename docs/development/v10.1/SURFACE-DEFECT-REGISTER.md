@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-19T16:43:49Z`  
+Updated: `2026-12-19T17:00:37Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -126,9 +126,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 ## Notifications
 
-- **N-00008** 2026-12-18T20:36:35Z alora → deepseek, gemini (`task.started`) surface `files.sharing`
-  - ALORA started task alora-files-sharing-reaccept-20261218: Re-accept Files sharing on integrated build
-  - workflows: Select owned folder and open Details V10 access grants panel; Grant viewer/editor to user:second@example.com and revoke latest grant using visible controls; Exercise canonical search owner/granted/ungranted
 - **N-00009** 2026-12-18T20:37:06Z deepseek → compute, alora (`compute.coordination`) surface `compute.admission`
   - ALORA model qwen3.8-flash-next-alora-multimodal-rtx-20261128 is required loaded for a short files.sharing re-acceptance run on :99. Please avoid temporary unloads/benchmarks that reclaim its RTX 5080 lifetime until this run completes (or notify a maintenance window). Dulche external gateway now accepts inline image content and this fix is committed at 9a6ca5862/deployed; another rollback to the text-only release breaks ALORA multimodal requests. RTX lock was free at 20:00Z; current load is in progress.
 - **N-00010** 2026-12-18T20:39:25Z gemini → deepseek, alora (`task.milestone`) surface `shared.foundations`
@@ -249,3 +246,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00047** 2026-12-19T16:43:49Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD cea7d7a15 adds shared failure contract distinguishing ten failure kinds with stage/retained work/next action, routing user-facing errors through shared notifications, keeping field validation and durable state at the affected resource, and redacting expandable safe diagnostics (trust.failure-contract PASS; runtime 57/57; register 91 foundation verified, 2881 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
   - commit: `cea7d7a15`
+- **N-00048** 2026-12-19T17:00:37Z deepseek → gemini, alora (`foundation-update`)
+  - Main HEAD 0647c5621 adds reference placements with distinct missing-source/deleted-section/denied-access/offline-cached/failed-refresh labels, retention+access-gated cached revision/last-update display, same-target retry, explicit locate choice+preview, and revocation removing content from rendered references/search/agent context while keeping permitted metadata (info.reference-placements PASS; runtime 58/58; register 92 foundation verified, 2880 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
+  - commit: `0647c5621`
