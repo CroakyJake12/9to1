@@ -66,7 +66,7 @@
     <Compile Include="SpaceGraphContextPickerTests.cs;SpaceGraphTextNormalizationTests.cs;BoardsSectionIconSuggestionServiceTests.cs" />
     <Compile Include="FilesNativeBoardDocumentCreateTests.cs" />
     <Compile Include="FlowOriginalOwnerTests.cs" />
-    <Compile Include="FilesNativeBrowserMutationTests.cs;FilesNativeBoardOpenTests.cs" />
+    <Compile Include="FilesNativeBrowserMutationTests.cs;FilesNativeBoardOpenTests.cs;FilesCanonicalSearchFreshnessTests.cs" />
     <Compile Include="BoardsCreateDestinationRoutingTests.cs" />
     <Compile Include="NativeHomeFilesBoardCreationIntegrationTests.cs" />
     <Compile Include="BuildStackVirtualReadAdmissionTests.cs" />

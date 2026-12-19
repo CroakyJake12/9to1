@@ -880,7 +880,7 @@ public sealed partial class FilesNativeBrowserSurface
     // keeps priority so rows remain usable (list must stay above ~150px at 720px).
     private double StackedDetailsHeight => Math.Min(180, Math.Max(120, Bounds.Height * .22));
     private double ItemViewportWidth => Math.Max(180, _items.Bounds.Width > 0 ? _items.Bounds.Width - 20 :
-        Bounds.Width - (Bounds.Width >= 520 ? RailWidth : 0) - (SideBySideDetails && DetailsShown ? 250 : 0) - 64);
+        Bounds.Width - (Bounds.Width > 520 ? RailWidth : 0) - (SideBySideDetails && DetailsShown ? 250 : 0) - 64);
     private bool WideItemColumns => ItemViewportWidth >= 650;
     private bool StackedItemAvailability => ItemViewportWidth < 360;
     private string ListItemColumns => WideItemColumns ? "1fr 130 80 120" : StackedItemAvailability ? "1fr 0 0 0" : "1fr 0 0 115";
@@ -1089,8 +1089,8 @@ public sealed partial class FilesNativeBrowserSurface
             "SearchRow" => Bounds.Width < 720 ? 1 : 0,
             "SearchColumn" => Bounds.Width < 720 ? 0 : 1,
             "SearchColumnSpan" => 1,
-            "CompactLayout" => Bounds.Width < 520,
-            "SidebarVisible" => Bounds.Width >= 520,
+            "CompactLayout" => Bounds.Width <= 520,
+            "SidebarVisible" => Bounds.Width > 520,
             "SidebarWidth" => RailWidth,
             "WideSidebar" => Bounds.Width > 750,
             "DeviceLabel" => Bounds.Width > 750 ? "This device" : "PC",
@@ -1104,14 +1104,14 @@ public sealed partial class FilesNativeBrowserSurface
             "DriveSelected" => _page is { IsTrash: false } && InDrive,
             "SidebarButtonPadding" => Bounds.Width > 750 ? "12 8" : "4",
             "SidebarButtonAlignment" => Bounds.Width > 750 ? "Left" : "Center",
-            "ShellColumns" => Bounds.Width >= 520 ? RailWidth.ToString(System.Globalization.CultureInfo.InvariantCulture) + " 1fr" : "1fr",
+            "ShellColumns" => Bounds.Width > 520 ? RailWidth.ToString(System.Globalization.CultureInfo.InvariantCulture) + " 1fr" : "1fr",
             "BodyColumns" => "1fr" + (SideBySideDetails && DetailsShown ? " 250" : ""),
             "ListMargin" => _gridView ? "22 25 22 0" : "22 0 22 0",
             // A definite compact detail row gives its retained inner scroller a finite
             // viewport, while reserving the remaining height for the original file list.
             "BodyRows" => SideBySideDetails ? "1fr" : "1fr " +
                 (DetailsShown ? StackedDetailsHeight : 0).ToString(System.Globalization.CultureInfo.InvariantCulture),
-            "MainColumn" => Bounds.Width >= 520 ? 1 : 0,
+            "MainColumn" => Bounds.Width > 520 ? 1 : 0,
             "DetailsColumn" => SideBySideDetails ? 1 : 0,
             "DetailsRow" => SideBySideDetails ? 0 : 1,
             "DetailsWidth" => SideBySideDetails ? 250d : double.NaN,

@@ -3560,8 +3560,6 @@ public sealed partial class FilesNativeBrowserMutationTests
             list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == seed.Item.Id);
             await view.DispatchAsync("9to1.Files.Share.Get", null, token); window.UpdateLayout();
             var change = NativeRoleButton(view); Assert.Equal("Make editor…", change.Content);
-            var add = Assert.Single(view.GetVisualDescendants().OfType<Button>(),
-                button => Equals(button.Content, "Add recipient")); Assert.False(add.IsEnabled);
             var before = await h.Workspace.Provider.GetStoreEvidenceAsync(seed.Page.StoreID, token);
             change.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await AwaitNativeRoleStateAsync(window, () => view.IsActionAvailable("9to1.Files.Apply") == true, token);

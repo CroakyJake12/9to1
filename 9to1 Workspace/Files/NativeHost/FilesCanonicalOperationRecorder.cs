@@ -25,7 +25,9 @@ public sealed record FilesCanonicalSearchResult(
     Guid? ParentId,
     Guid ItemId,
     Guid StoreId,
-    bool Available);
+    bool Available,
+    bool UpdatedSinceSearch = false,
+    string? CurrentRevision = null);
 
 public sealed record FilesCanonicalAnchorResolution(
     bool Available,

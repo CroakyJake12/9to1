@@ -38,7 +38,7 @@ internal sealed class V10FoundationService : IFilesCanonicalOperationRecorder, I
         foreach (var result in page.Results)
         {
             token.ThrowIfCancellationRequested();
-            var resolved = await runtime.Resources.ResolveAsync(result.Resource, runtime.OwnerContext, token).ConfigureAwait(false);
+            var resolved = await runtime.Resources.ResolveAsync(result.Resource.WithoutRevision(), runtime.OwnerContext, token).ConfigureAwait(false);
             if (resolved.Availability != ResourceAvailability.Available || resolved.Resource is not { Lifecycle: "active" } record)
                 continue;
             var metadata = record.Metadata ?? new Dictionary<string, string>(StringComparer.Ordinal);
@@ -48,10 +48,13 @@ internal sealed class V10FoundationService : IFilesCanonicalOperationRecorder, I
                 ? parsedParent : null;
             var storeId = metadata.TryGetValue("files.storeId", out var storeText) && Guid.TryParse(storeText, out var parsedStore)
                 ? parsedStore : Guid.Empty;
+            var updated = !string.Equals(result.Revision, record.Ref.Revision, StringComparison.Ordinal);
             var anchorId = result.MatchedAnchor ?? "anchor";
-            var anchorLabel = "Folder · " + record.Title + (result.MatchedAnchor is null ? " · list result" : " · exact anchor");
+            var anchorLabel = updated
+                ? "Updated since search · run Search to refresh this source"
+                : "Folder · " + record.Title + (result.MatchedAnchor is null ? " · list result" : " · exact anchor");
             results.Add(new FilesCanonicalSearchResult(result.ResultId, record.Title, result.Snippet, anchorId,
-                anchorLabel, parentId, itemId, storeId, true));
+                anchorLabel, parentId, itemId, storeId, true, updated, record.Ref.Revision));
         }
 
         return results;
@@ -62,6 +65,24 @@ internal sealed class V10FoundationService : IFilesCanonicalOperationRecorder, I
         if (string.IsNullOrWhiteSpace(resultId) || string.IsNullOrWhiteSpace(anchorId))
             return new(false, "unavailable", null, "Canonical search is unavailable; refresh the search.");
         var runtime = await GetRuntimeAsync(token).ConfigureAwait(false);
+        var at = resultId.LastIndexOf('@');
+        if (at > 0)
+        {
+            var identity = resultId[..at];
+            var revision = resultId[(at + 1)..];
+            var parts = identity.Split('/', 3);
+            if (parts.Length == 3)
+            {
+                var current = await runtime.Resources.ResolveAsync(
+                    new ResourceRef(parts[2], parts[0], parts[1]), runtime.OwnerContext, token).ConfigureAwait(false);
+                if (current.Availability == ResourceAvailability.Denied)
+                    return new(false, "denied", null, "The canonical search result is not available to this principal.");
+                if (current.Availability != ResourceAvailability.Available || current.Resource is null)
+                    return new(false, "missing", null, "The canonical source is no longer available; run Search again.");
+                if (!string.Equals(current.Resource.Ref.Revision, revision, StringComparison.Ordinal))
+                    return new(false, "stale", null, "The source changed since the search; run Search again to refresh the anchor.");
+            }
+        }
         var resolution = await runtime.Search.ResolveAnchorAsync(resultId, anchorId, runtime.OwnerContext, token).ConfigureAwait(false);
         return resolution.Availability switch
         {

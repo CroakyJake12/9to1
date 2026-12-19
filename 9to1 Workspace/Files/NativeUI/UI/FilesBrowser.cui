@@ -221,7 +221,7 @@
               </Container>
             </If>
             <Button id="files-review-access" content="Manage access" action="9to1.Files.Share.Get" accessible-name="Review direct access grants on the selected owned item" Interactive="{Binding CanReviewAccess}" />
-              <Container id="files-sharing" Type="Vertical Stack" IsVisible="{Binding AccessPanelVisible}" CellGap="6" accessible-name="Direct access grants">
+              <Container id="files-sharing" Type="Vertical Stack" IsVisible="{Binding SharingVisible}" CellGap="6" accessible-name="Direct access grants">
                 <Text text="{Binding SharingTitle}" />
                 <Text text="These are direct grants. Parent folder access may also apply. Revocation stops future access through this grant; copies already made cannot be recalled." />
                 <If Condition="{Binding SharingEmpty}"><Text text="No direct grants on this item." /></If>
@@ -257,6 +257,8 @@
                   <Button id="files-more-access" content="More grants" action="9to1.Files.Share.More" Interactive="{Binding CanReadMoreGrants}" />
                   <Button id="files-close-access" content="Close access" action="9to1.Files.Share.Close" Interactive="{Binding CanCloseAccess}" />
                 </Container>
+                <Text text="Existing recipients’ direct access can be reviewed, changed or revoked here. V10 grants use Guardian’s typed, revocable permission scopes. Inherited access may still apply." TextWrapping="Wrap" />
+              </Container>
                 <Container id="files-v10-access" Type="Vertical Stack" IsVisible="{Binding CanonicalSharingVisible}" BringIntoView="{Binding AccessPanelVisible}" CellGap="8" Padding="12" CornerRadius="10" BorderWidth="1" BorderColor="{Resource CuiLineBrush}" Background="{Resource CuiPanel2Brush}" AccessibleName="V10 direct permission grants">
                   <Text text="{Binding CanonicalGrantSummary}" FontWeight="SemiBold" TextWrapping="Wrap" />
                   <Input id="files-v10-share-recipient" Type="Text" HorizontalAlignment="Stretch" MinWidth="0" placeholder-text="Recipient email" accessible-name="Recipient for the V10 direct access grant" />
@@ -267,8 +269,6 @@
                   </Container>
                   <Text text="{Binding CanonicalGrantLatest}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
                 </Container>
-                <Text text="Existing recipients’ direct access can be reviewed, changed or revoked here. V10 grants use Guardian’s typed, revocable permission scopes. Inherited access may still apply." TextWrapping="Wrap" />
-              </Container>
               </Container>
             </Container>
           </Container>

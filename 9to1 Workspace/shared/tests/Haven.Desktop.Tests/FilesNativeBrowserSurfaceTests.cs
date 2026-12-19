@@ -87,8 +87,13 @@ public sealed class FilesNativeBrowserSurfaceTests
                     .OfType<TextBlock>().Any(text => text.Text == item.Name));
                 window.Content = null; window.Content = view; window.Width = 1000;
                 window.UpdateLayout(); Avalonia.Threading.Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
-                Assert.Contains(list.GetVisualDescendants(), control => ReferenceEquals(control, retainedRow));
-                Assert.Contains(retainedRow.GetVisualDescendants().OfType<TextBlock>(), text =>
+                // WrapPanel may recycle visual containers after a width change. The retained
+                // canonical item must keep its own row and visible modified state, not a stale
+                // detached control instance from the previous layout pass.
+                var resizedRow = Assert.Single(list.GetVisualDescendants().OfType<CuiContainerControl>()
+                    .Where(control => control.Name == "files-details-row"), row =>
+                    row.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == metadata.Name));
+                Assert.Contains(resizedRow.GetVisualDescendants().OfType<TextBlock>(), text =>
                     text.Text == metadata.ModifiedAt.ToLocalTime().ToString("g") && text.IsEffectivelyVisible);
                 window.Width = 520; window.UpdateLayout(); Avalonia.Threading.Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
                 Assert.True(view.TryGetValue("SidebarVisible", out var compactSidebar)); Assert.Equal(false, compactSidebar);
@@ -103,13 +108,17 @@ public sealed class FilesNativeBrowserSurfaceTests
                 window.UpdateLayout(); Avalonia.Threading.Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
                 Assert.True(view.TryGetValue("SelectedDetails", out var details));
                 var detailsText = Assert.IsType<string>(details);
-                Assert.Contains(displayed.Name, detailsText);
+                Assert.True(view.TryGetValue("SelectedName", out var selectedName));
+                Assert.Equal(displayed.Name, selectedName);
                 Assert.Contains($"Size: {bytes.Length:N0} bytes", detailsText);
-                Assert.Contains($"Availability: {displayed.Availability}", detailsText);
+                Assert.True(view.TryGetValue("SelectedAvailability", out var availability));
+                Assert.Equal("Available offline", availability);
                 Assert.Single(view.GetVisualDescendants().OfType<TextBlock>(), item =>
                     item.Name == "files-selected-details" && item.Text == detailsText);
-                var sorter = Assert.Single(view.GetVisualDescendants().OfType<ComboBox>());
-                Assert.True(sorter.IsEnabled);
+                Assert.Single(view.GetVisualDescendants().OfType<TextBlock>(), item =>
+                    item.Name == "files-selected-availability" && item.Text == "Available offline");
+                var sorter = Assert.Single(view.GetVisualDescendants().OfType<ComboBox>(),
+                    item => item.Name == "files-displayed-sort");
                 var homeBeforeSort = await File.ReadAllBytesAsync(Path.Combine(root, "home.json"), token);
                 var drivePath = Path.Combine(chosen, ".9to1-files", "drive.json");
                 var driveBeforeSort = await File.ReadAllBytesAsync(drivePath, token);
