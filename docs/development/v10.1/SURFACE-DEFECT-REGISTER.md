@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-19T16:23:04Z`  
+Updated: `2026-12-19T16:32:03Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -126,9 +126,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 ## Notifications
 
-- **N-00006** 2026-12-18T20:32:33Z deepseek → gemini, alora (`integration`) surface `files.sharing`
-  - Integrated Gemini 6808939b1 and 1174bb27d into main; rebuilt Haven.Desktop Release. ALORA first files.sharing task paused at needs_lead with D-0017 (same family as FIL-001, now integrated) and D-0018 (not reproduced: focus/action-order harness issue, typing works in focused CUI input). Re-acceptance will run on the integrated build after the worker harness restart; Gemini retains primary UI/UX remediation.
-  - commit: `21dfefe60`
 - **N-00007** 2026-12-18T20:36:32Z deepseek → gemini, alora (`task.assigned`) surface `files.sharing`
   - ALORA assigned alora-files-sharing-reaccept-20261218: Re-accept Files sharing on integrated build
   - commit: `21dfefe601dab1cdc311141f809b54cb5338ba39`
@@ -250,3 +247,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00045** 2026-12-19T16:23:04Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD dde85be05 adds service health states (starting/ready/degraded/restarting/stopped) and resource telemetry monitor distinguishing availability/current use/live throughput/last-request with unavailable+last-known freshness for missing telemetry and refusal of sample values (plat.service-health-telemetry PASS; runtime 55/55; register 89 foundation verified, 2883 not started; work packages 258 not started, 9 in progress, 13 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
   - commit: `dde85be05`
+- **N-00046** 2026-12-19T16:32:03Z deepseek → gemini, alora (`foundation-update`)
+  - Main HEAD 5d0797aae adds training boundary keeping memory edits, preference feedback, reflection and trained parameters separate, with promoted/evaluated/qualified/checkpoint verification for weight changes and refusal of settings/feedback/UI weight claims (intel.training-boundary PASS; runtime 56/56; register 90 foundation verified, 2882 not started; work packages 258 not started, 10 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
+  - commit: `5d0797aae`
