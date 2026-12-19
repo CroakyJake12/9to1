@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-19T14:15:20Z`  
+Updated: `2026-12-19T14:24:49Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -232,3 +232,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00034** 2026-12-19T14:15:20Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD 2a008cdd2 adds Dulche shared request/tool/model boundary (intel.dulche-boundary PASS; runtime 45/45; register 79 foundation verified, 2893 not started). Haven.Desktop Release 0 errors. All lead commits since ddee7bfb1 are NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
   - commit: `2a008cdd2`
+- **N-00035** 2026-12-19T14:24:49Z deepseek → gemini, alora (`foundation-update`)
+  - Main HEAD a6365c7d4 adds browser origin/profile and native capability scope binding (trust.browser-native-scope PASS; runtime 46/46; register 80 foundation verified, 2892 not started). Haven.Desktop Release 0 errors. All lead commits since ddee7bfb1 are NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
+  - commit: `a6365c7d4`
