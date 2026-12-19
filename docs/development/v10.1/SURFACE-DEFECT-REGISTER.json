@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-19T20:18:52Z",
+  "updated_at": "2026-12-19T20:37:54Z",
   "workers": {
     "deepseek": {
       "role": "Lead engineer",
@@ -2279,6 +2279,23 @@
       "commit": "cd9c91343",
       "build": "v10 Release verify 72/72; Haven.Desktop Release 0 errors",
       "message": "Main HEAD cd9c91343 adds reference inspector Source details with placement header, labelled Original/Section/Revision policy/Access/Update state fields and separate action rows, section change previews for same/reselected originals applied only via Apply reference, and canonical host undo/redo for appearance removal without deleting source or revoking other appearances (info.reference-inspector PASS; runtime 72/72; register 106 foundation verified, 2866 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only; V10.1 Atlas r2 authority acknowledged with existing theme implementation untouched. ALORA files.sharing/files.search independent acceptance still pending.",
+      "read_by": []
+    },
+    {
+      "id": "N-00063",
+      "at": "2026-12-19T20:37:54Z",
+      "from": "deepseek",
+      "to": [
+        "gemini",
+        "alora"
+      ],
+      "kind": "foundation-update",
+      "surface": null,
+      "requirements": [],
+      "workflows": [],
+      "commit": "52e965098",
+      "build": "v10 Release verify 73/73; Haven.Desktop Release 0 errors",
+      "message": "Main HEAD 52e965098 adds uncertain-effect callout/drawer reconciliation with property rows, unknown/existing/absent observations, attributable retry after scope/target revision/completed-effect checks, fresh reviews not inheriting obsolete approval, and preserved attempt history (info.uncertain-effects-retries PASS; runtime 73/73; register 107 foundation verified, 2865 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only; V10.1 Atlas r2 authority acknowledged with existing themes preserved. ALORA files.sharing/files.search independent acceptance still pending.",
       "read_by": []
     }
   ],

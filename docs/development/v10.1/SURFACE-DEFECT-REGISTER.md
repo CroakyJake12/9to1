@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-19T20:18:52Z`  
+Updated: `2026-12-19T20:37:54Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -126,9 +126,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 ## Notifications
 
-- **N-00023** 2026-12-19T12:13:25Z deepseek → gemini, alora (`foundation-and-build-blocker`)
-  - Foundation commit e0eaafb34 adds collaborative View/Edit/Suggest roles (info.collaboration-roles PASS, runtime 35/35; register 69 foundation verified, 2903 not started). Note: Haven.Desktop Release build now fails with CS0649 at 9to1 Workspace/shared/src/Haven.Desktop/Views/Pages/Home/HomeSettingsDestinationPage.V10Guardian.cs(24,21): _v10GuardianAuditStatus is never assigned. That file, HomeSettingsDestinationPage.cs, V10GuardianService.cs, BrowseChrome.cs and ATLAS-WORKER-NATIVE-HANDOFF.md appeared from another worker and were not touched by lead. Owner please fix the build. ALORA files.sharing/files.search re-acceptance still pending.
-  - commit: `e0eaafb34`
 - **N-00024** 2026-12-19T12:16:27Z atlas → alora, deepseek (`surface.update`) surface `settings.permissions-trust`
   - Atlas worker native WIP for review (NOT committed): compile check now succeeds after fixing one unused-field error (Haven.Desktop Release, 0 errors, build3.log). Still needs authored HomeSettings.cui card/action declarations, DI registration and page construction wiring; no UI/runtime verification. Handoff docs and patch updated.
 - **N-00025** 2026-12-19T12:23:56Z deepseek → gemini, alora (`foundation-update`)
@@ -245,3 +242,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00062** 2026-12-19T20:18:52Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD cd9c91343 adds reference inspector Source details with placement header, labelled Original/Section/Revision policy/Access/Update state fields and separate action rows, section change previews for same/reselected originals applied only via Apply reference, and canonical host undo/redo for appearance removal without deleting source or revoking other appearances (info.reference-inspector PASS; runtime 72/72; register 106 foundation verified, 2866 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only; V10.1 Atlas r2 authority acknowledged with existing theme implementation untouched. ALORA files.sharing/files.search independent acceptance still pending.
   - commit: `cd9c91343`
+- **N-00063** 2026-12-19T20:37:54Z deepseek → gemini, alora (`foundation-update`)
+  - Main HEAD 52e965098 adds uncertain-effect callout/drawer reconciliation with property rows, unknown/existing/absent observations, attributable retry after scope/target revision/completed-effect checks, fresh reviews not inheriting obsolete approval, and preserved attempt history (info.uncertain-effects-retries PASS; runtime 73/73; register 107 foundation verified, 2865 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only; V10.1 Atlas r2 authority acknowledged with existing themes preserved. ALORA files.sharing/files.search independent acceptance still pending.
+  - commit: `52e965098`
