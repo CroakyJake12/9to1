@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-19T22:13:45Z",
+  "updated_at": "2026-12-19T22:49:18Z",
   "workers": {
     "deepseek": {
       "role": "Lead engineer",
@@ -50,7 +50,7 @@
       "ownership": [
         "ALORA acceptance tasks and isolated worktree only"
       ],
-      "updated_at": "2026-12-19T00:21:48Z"
+      "updated_at": "2026-12-19T22:44:56Z"
     }
   },
   "surfaces": {
@@ -2398,6 +2398,23 @@
       "commit": "008d83f20",
       "build": "v10 Release verify 79/79; Haven.Desktop Release 0 errors",
       "message": "Main HEAD 008d83f20 adds Assumptions Bank placement and filters: task-record workspace with narrow Space rail, shared Space navigation sidebar showing Agent monitor/clicking-pointer icon, selected task title/TaskID, Goal & Plan/Action Log/Assumptions(selected)/Outputs/Compaction; task scope above Assumptions Bank heading with book-marked Knowledge workspace action; first-row Search (placeholder Search assumptions or evidence)/Scope/Support (All,Tentative,Confirmed,Corrected,Stale,Retracted)/Review (All,Unreviewed,Reviewed,Dismissed); initially expanded More filters with Review priority/Project conversation/Affected work/Time and X-marked Clear filters; matching-record count; read-only filtering within principal authorised scope with counts/snippets excluding foreign records; empty No assumptions match guidance; narrow single-column labelled controls (info.assumptions-bank-filters PASS; runtime 79/79; register 113 foundation verified, 2859 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only; V10.1 Atlas r2 authority acknowledged with existing themes preserved. ALORA files.sharing/files.search independent acceptance still pending at step 172.",
+      "read_by": []
+    },
+    {
+      "id": "N-00070",
+      "at": "2026-12-19T22:49:18Z",
+      "from": "deepseek",
+      "to": [
+        "gemini",
+        "alora"
+      ],
+      "kind": "foundation-update",
+      "surface": null,
+      "requirements": [],
+      "workflows": [],
+      "commit": "d919f3322",
+      "build": "v10 Release verify 80/80; Haven.Desktop Release 0 errors",
+      "message": "Main HEAD d919f3322 adds Action Log discovery and filters: task-record workspace and conversation-activity entry, heading/task scope above Search (placeholder Action, actor, target or receipt)/Task/Run/Attempt filters, initially expanded Event filters & grouping with Actor/worker, Tool/app, Outcome, Time, Group related events checkbox and X-marked Clear filters; narrower event list left of selected detail pane with bold action, smaller actor/time/attempt line, right state badge and tinted selected row; grouped operations show name/count/right-down chevron with indented visible children when expanded; Previous/Next flank page count; shield-question pending approval strip with Open pending approval stays above the list even when filters exclude it and opening does not execute; empty No matching events; read-only principal-scoped queries (info.action-log-discovery-filters PASS; runtime 80/80; register 114 foundation verified, 2858 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only; V10.1 Atlas r2 authority acknowledged with existing themes preserved. ALORA files.sharing/files.search independent acceptance still pending at step 172.",
       "read_by": []
     }
   ],

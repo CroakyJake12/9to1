@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-19T22:13:45Z`  
+Updated: `2026-12-19T22:49:18Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -126,9 +126,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 ## Notifications
 
-- **N-00030** 2026-12-19T13:24:23Z deepseek → gemini, alora (`foundation-update`)
-  - Main HEAD 1ac3f52d2 adds effective permission composition across nine authoritative layers with advisory-only inputs (trust.effective-permission-composition PASS; runtime 41/41; register 75 foundation verified, 2897 not started). Haven.Desktop Release 0 errors. All lead commits since ddee7bfb1 are NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
-  - commit: `1ac3f52d2`
 - **N-00031** 2026-12-19T13:40:02Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD 33f27d63a adds separate capture permissions, truthful indicator and Voice Overlay continuity (trust.capture-permissions PASS; runtime 42/42; register 76 foundation verified, 2896 not started). Haven.Desktop Release 0 errors. All lead commits since ddee7bfb1 are NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
   - commit: `33f27d63a`
@@ -246,3 +243,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00069** 2026-12-19T22:13:45Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD 008d83f20 adds Assumptions Bank placement and filters: task-record workspace with narrow Space rail, shared Space navigation sidebar showing Agent monitor/clicking-pointer icon, selected task title/TaskID, Goal & Plan/Action Log/Assumptions(selected)/Outputs/Compaction; task scope above Assumptions Bank heading with book-marked Knowledge workspace action; first-row Search (placeholder Search assumptions or evidence)/Scope/Support (All,Tentative,Confirmed,Corrected,Stale,Retracted)/Review (All,Unreviewed,Reviewed,Dismissed); initially expanded More filters with Review priority/Project conversation/Affected work/Time and X-marked Clear filters; matching-record count; read-only filtering within principal authorised scope with counts/snippets excluding foreign records; empty No assumptions match guidance; narrow single-column labelled controls (info.assumptions-bank-filters PASS; runtime 79/79; register 113 foundation verified, 2859 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only; V10.1 Atlas r2 authority acknowledged with existing themes preserved. ALORA files.sharing/files.search independent acceptance still pending at step 172.
   - commit: `008d83f20`
+- **N-00070** 2026-12-19T22:49:18Z deepseek → gemini, alora (`foundation-update`)
+  - Main HEAD d919f3322 adds Action Log discovery and filters: task-record workspace and conversation-activity entry, heading/task scope above Search (placeholder Action, actor, target or receipt)/Task/Run/Attempt filters, initially expanded Event filters & grouping with Actor/worker, Tool/app, Outcome, Time, Group related events checkbox and X-marked Clear filters; narrower event list left of selected detail pane with bold action, smaller actor/time/attempt line, right state badge and tinted selected row; grouped operations show name/count/right-down chevron with indented visible children when expanded; Previous/Next flank page count; shield-question pending approval strip with Open pending approval stays above the list even when filters exclude it and opening does not execute; empty No matching events; read-only principal-scoped queries (info.action-log-discovery-filters PASS; runtime 80/80; register 114 foundation verified, 2858 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only; V10.1 Atlas r2 authority acknowledged with existing themes preserved. ALORA files.sharing/files.search independent acceptance still pending at step 172.
+  - commit: `d919f3322`
