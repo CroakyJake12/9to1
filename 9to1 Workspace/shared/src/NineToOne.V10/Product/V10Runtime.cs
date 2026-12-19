@@ -95,6 +95,7 @@ public sealed class V10Runtime
         Distributed = new DistributedExecutionService(dataDirectory);
 
         Themes = new ThemeEngine(dataDirectory);
+        SharedInterface = new SharedInterfaceService(dataDirectory, Themes, Audit);
         Commands = new CommandRegistry(dataDirectory, Permissions, Operations, Audit);
         Accessibility = new AccessibilityService(dataDirectory);
         Notifications = new NotificationService(dataDirectory, Permissions, Operations, Audit);
@@ -181,6 +182,7 @@ public sealed class V10Runtime
     public IMigrationAliasRegistry Aliases { get; }
     public IDistributedExecutionService Distributed { get; }
     public IThemeEngine Themes { get; }
+    public ISharedInterfaceService SharedInterface { get; }
     public ICommandRegistry Commands { get; }
     public IAccessibilityService Accessibility { get; }
     public INotificationService Notifications { get; }

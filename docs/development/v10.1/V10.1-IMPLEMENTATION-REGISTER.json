@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.persistent-implementation-register/1.0",
-  "generated_at": "2026-12-19T14:59:12.286631+00:00",
+  "generated_at": "2026-12-19T15:13:09.240271+00:00",
   "baseline": {
     "specification": "9to1 V10.1",
     "spec_deliverables": "/home/jacob/9to1-v10-specification/v10.1/deliverables",
@@ -11,8 +11,8 @@
   },
   "summary": {
     "requirement_statuses": {
-      "NOT_STARTED": 2889,
-      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 83,
+      "NOT_STARTED": 2888,
+      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 84,
       "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE": 6
     },
     "work_package_statuses": {
@@ -22,7 +22,7 @@
     },
     "foundation_runtime_status_requirements_by_foundation": {
       "F-INFO": 25,
-      "F-TRUST": 20,
+      "F-TRUST": 21,
       "F-INTEL": 3,
       "GOVERNANCE": 33,
       "F-PLAT": 2
@@ -37,9 +37,9 @@
     ],
     "product_parity_verdict": "NOT COMPLETE \u2014 foundation runtime implemented and runtime-verified; one real Haven desktop Files workflow (create/rename/persist) verified as the first product consumer; the remaining product experiences, Atlas and acceptance contracts remain",
     "runtime_verification": {
-      "passed": 49,
+      "passed": 50,
       "failed": 0,
-      "total": 49,
+      "total": 50,
       "report": "docs/development/v10.1/evidence/runtime-verification.json"
     },
     "architecture_valid": true,
@@ -987,6 +987,7 @@
         "V10-REQ-00060",
         "V10-REQ-00065",
         "V10-REQ-00066",
+        "V10-REQ-00067",
         "V10-REQ-00076",
         "V10-REQ-00078",
         "V10-REQ-00217",
@@ -1005,7 +1006,7 @@
         "V10-REQ-00308",
         "V10-REQ-00310"
       ],
-      "remaining_requirement_count": 115,
+      "remaining_requirement_count": 114,
       "evidence_checks": [
         "info.canonical-artifact-links",
         "info.collaboration-roles",
@@ -1019,6 +1020,7 @@
         "intel.dulche-boundary",
         "intel.shared-agent-identities",
         "intel.user-direction",
+        "interface.shared-cui-workspaces",
         "trust.browser-native-scope",
         "trust.capture-permissions",
         "trust.effective-permission-composition",
@@ -6497,9 +6499,11 @@
       "owning_capability": "CAP-GUARDIAN",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "interface.shared-cui-workspaces"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-00068",

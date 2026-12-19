@@ -221,6 +221,9 @@
     ],
     "info.saving-synced-status": [
       "V10-REQ-00058"
+    ],
+    "interface.shared-cui-workspaces": [
+      "V10-REQ-00067"
     ]
   },
   "product_checks": [

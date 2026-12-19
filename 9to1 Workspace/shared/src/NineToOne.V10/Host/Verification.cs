@@ -72,6 +72,7 @@ public sealed class VerificationRunner
         await Add(checks, "platform.subcomputer-admission-suspend-recovery", SubComputerAdmissionAsync).ConfigureAwait(false);
         await Add(checks, "interface.themes-and-commands", ThemesAndCommandsAsync).ConfigureAwait(false);
         await Add(checks, "interface.notifications-a11y-editor-ui", NotificationsAccessibilityEditorUiAsync).ConfigureAwait(false);
+        await Add(checks, "interface.shared-cui-workspaces", SharedCuiWorkspacesAsync).ConfigureAwait(false);
         await Add(checks, "intel.thread-goal-checkpoint", ThreadGoalCheckpointAsync).ConfigureAwait(false);
         await Add(checks, "intel.user-direction", UserDirectionAsync).ConfigureAwait(false);
         await Add(checks, "intel.shared-agent-identities", SharedAgentIdentitiesAsync).ConfigureAwait(false);
@@ -3552,6 +3553,81 @@ public sealed class VerificationRunner
         await rt.Ui.UnmountAsync(mounted.SurfaceId, "dispose", rt.OwnerContext).ConfigureAwait(false);
         await ExpectV10Async(() => rt.Ui.InspectAsync(mounted.SurfaceId, rt.OwnerContext), "interface.surface_not_found", "disposed 9UI surface").ConfigureAwait(false);
         return "notification dedupe/stale/review/redaction; accessibility tree/focus/announcement/reduced motion; one editor draft with shared undo/redo and unsupported-source preservation; 9UI mount/unmount semantics";
+    }
+
+    private async Task<string> SharedCuiWorkspacesAsync()
+    {
+        var rt = _runtime;
+        var sharedBehaviours = new[] { "navigation", "controls", "menus", "permission-reviews", "saving-states", "recovery" };
+        var definitions = new (string AppId, string Kind, string[] Zones, string ContentBackground, string ContentForeground, string ExtraKey, string ExtraValue, int TokenCount)[]
+        {
+            ("app.timeline", "timeline", ["time-ruler", "capture-clips", "playhead"], "#101418", "#e5e7eb", "clip.accent", "#f59e0b", 4),
+            ("app.sheets", "spreadsheet", ["cell-grid", "formula-bar", "sheet-tabs"], "#ffffff", "#111827", "cell.gridline", "#d1d5db", 4),
+            ("app.chat", "conversation", ["message-stream", "composer", "participant-list"], "#f8fafc", "#0f172a", "message.bubble", "#e2e8f0", 4),
+            ("app.docs", "document", ["page-canvas", "paragraph-styles", "page-outline"], "#ffffff", "#1f2937", "page.margin", "#e5e7eb", 4)
+        };
+        var layoutKeys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var definition in definitions)
+        {
+            var view = await rt.SharedInterface.RegisterWorkspaceAsync(
+                new WorkspaceLayoutRegistration(definition.AppId, definition.Kind, sharedBehaviours), rt.OwnerContext).ConfigureAwait(false);
+            Expect(view.AppId == definition.AppId && view.WorkspaceKind == definition.Kind &&
+                   view.SharedBehaviours.SequenceEqual(sharedBehaviours, StringComparer.Ordinal) &&
+                   view.OwnedContentZones.SequenceEqual(definition.Zones, StringComparer.Ordinal) &&
+                   view.LayoutKey == definition.Kind + ":" + string.Join("|", definition.Zones) &&
+                   view.AppearanceTheme == "professional.dark" &&
+                   view.ChromeTokens["color.bg"] == "#0f1115" &&
+                   view.ContentTokens["content.background"] == definition.ContentBackground &&
+                   view.ContentTokens["content.foreground"] == definition.ContentForeground &&
+                   view.ContentTokens[definition.ExtraKey] == definition.ExtraValue &&
+                   view.ContentTokens.Count == definition.TokenCount && view.ContentPreserved &&
+                   layoutKeys.Add(view.LayoutKey),
+                $"workspace {definition.AppId} did not retain shared 9UI behaviours, a distinct {definition.Kind} layout or chrome/content token separation");
+        }
+
+        Expect(layoutKeys.Count == 4, "timeline, spreadsheet, conversation and document did not remain distinct workspaces");
+        var inspected = await rt.SharedInterface.InspectWorkspaceAsync("app.timeline", rt.OwnerContext).ConfigureAwait(false);
+        Expect(inspected.WorkspaceKind == "timeline" && inspected.LayoutKey == "timeline:time-ruler|capture-clips|playhead" &&
+               inspected.AppearanceTheme == "professional.dark" && inspected.ContentPreserved,
+            "workspace layout was not persisted for inspection");
+
+        var applied = await rt.SharedInterface.ApplyAppearanceAsync("professional.light", rt.OwnerContext).ConfigureAwait(false);
+        Expect(applied.ThemeId == "professional.light" &&
+               applied.UpdatedSharedBehaviours.SequenceEqual(sharedBehaviours, StringComparer.Ordinal) &&
+               applied.PreservedWorkspaceKinds.SequenceEqual(["timeline", "spreadsheet", "conversation", "document"], StringComparer.Ordinal) &&
+               applied.PreservedContentZones == 12 && applied.ContentPreserved,
+            "shared appearance change did not update shared 9UI behaviour or preserve all workspace kinds/content zones");
+
+        foreach (var definition in definitions)
+        {
+            var view = await rt.SharedInterface.InspectWorkspaceAsync(definition.AppId, rt.OwnerContext).ConfigureAwait(false);
+            Expect(view.AppearanceTheme == "professional.light" &&
+                   view.ChromeTokens["color.bg"] == "#f7f8fb" &&
+                   view.ChromeTokens["color.surface"] == "#ffffff" &&
+                   view.SharedBehaviours.SequenceEqual(sharedBehaviours, StringComparer.Ordinal) &&
+                   view.OwnedContentZones.SequenceEqual(definition.Zones, StringComparer.Ordinal) &&
+                   view.LayoutKey == definition.Kind + ":" + string.Join("|", definition.Zones) &&
+                   view.ContentTokens["content.background"] == definition.ContentBackground &&
+                   view.ContentTokens["content.foreground"] == definition.ContentForeground &&
+                   view.ContentTokens[definition.ExtraKey] == definition.ExtraValue &&
+                   view.ContentTokens.Count == definition.TokenCount && view.ContentPreserved,
+                $"shared appearance change altered content/layout for {definition.AppId} or did not update surrounding chrome");
+        }
+
+        await ExpectV10Async(
+            () => rt.SharedInterface.RegisterWorkspaceAsync(
+                new WorkspaceLayoutRegistration("app.invalid-kind", "canvas", sharedBehaviours), rt.OwnerContext),
+            "interface.workspace_kind_invalid", "workspace registration with an undeclared kind").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.SharedInterface.RegisterWorkspaceAsync(
+                new WorkspaceLayoutRegistration("app.partial-behaviours", "document", ["navigation", "controls"]), rt.OwnerContext),
+            "interface.shared_behaviour_required", "workspace registration missing shared 9UI behaviours").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.SharedInterface.RegisterWorkspaceAsync(
+                new WorkspaceLayoutRegistration("app.docs", "document", sharedBehaviours), rt.OwnerContext),
+            "interface.workspace_exists", "duplicate workspace registration").ConfigureAwait(false);
+
+        return "timeline/spreadsheet/conversation/document keep distinct layouts/content zones/content tokens; all use the same shared 9UI navigation/controls/menus/permission-reviews/saving-states/recovery; shared appearance change updates surrounding chrome tokens while preserving authored content tokens/zones/layouts; invalid kinds, missing shared behaviours and duplicate registration refused";
     }
 
     private async Task<string> ThreadGoalCheckpointAsync()

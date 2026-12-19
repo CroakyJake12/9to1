@@ -192,3 +192,39 @@ public interface IVisualEditorService
     Task<PreviewHandle> PreviewAsync(string sessionId, string mode, RequestContext ctx, CancellationToken ct = default);
     Task<DesignDocument> InspectAsync(string sessionId, RequestContext ctx, CancellationToken ct = default);
 }
+
+/// <summary>Consistent shared interface: navigation, controls, menus, permission reviews,
+/// saving states and recovery use shared 9UI behaviour across apps, while timeline,
+/// spreadsheet, conversation and document keep recognisably different layouts.
+/// Shared appearance updates surrounding chrome while preserving authored content.</summary>
+public sealed record WorkspaceLayoutRegistration(
+    string AppId,
+    string WorkspaceKind,
+    IReadOnlyList<string> SharedBehaviours);
+
+public sealed record WorkspaceLayoutView(
+    string AppId,
+    string WorkspaceKind,
+    IReadOnlyList<string> SharedBehaviours,
+    IReadOnlyList<string> OwnedContentZones,
+    string LayoutKey,
+    string AppearanceTheme,
+    IReadOnlyDictionary<string, string> ChromeTokens,
+    IReadOnlyDictionary<string, string> ContentTokens,
+    bool ContentPreserved,
+    DateTimeOffset At);
+
+public sealed record InterfaceAppearanceReceipt(
+    string ThemeId,
+    IReadOnlyList<string> UpdatedSharedBehaviours,
+    IReadOnlyList<string> PreservedWorkspaceKinds,
+    int PreservedContentZones,
+    bool ContentPreserved,
+    DateTimeOffset At);
+
+public interface ISharedInterfaceService
+{
+    Task<WorkspaceLayoutView> RegisterWorkspaceAsync(WorkspaceLayoutRegistration request, RequestContext ctx, CancellationToken ct = default);
+    Task<WorkspaceLayoutView> InspectWorkspaceAsync(string appId, RequestContext ctx, CancellationToken ct = default);
+    Task<InterfaceAppearanceReceipt> ApplyAppearanceAsync(string themeId, RequestContext ctx, CancellationToken ct = default);
+}
