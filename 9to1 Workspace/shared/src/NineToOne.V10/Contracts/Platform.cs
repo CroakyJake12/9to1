@@ -389,3 +389,66 @@ public interface IDistributedExecutionService
     Task<DistributedExecutionRecord> ReconcileAsync(string executionId, bool confirmed, RequestContext ctx, CancellationToken ct = default);
     Task<IReadOnlyList<DistributedExecutionRecord>> ListAsync(RequestContext ctx, CancellationToken ct = default);
 }
+
+/// <summary>Shared service health and resource monitor. Services report their
+/// actual starting, ready, degraded, restarting or stopped state. The resource
+/// monitor distinguishes available resources, current use, live throughput and
+/// last-request measurements; missing telemetry displays as unavailable with
+/// its last known freshness, and sample values are never presented as
+/// measurements.</summary>
+public sealed record ServiceHealthInput(
+    string ServiceId,
+    string State,
+    string? Detail = null,
+    DateTimeOffset? ObservedAt = null);
+
+public sealed record ServiceHealthRecord(
+    string ServiceId,
+    string State,
+    string? Detail,
+    DateTimeOffset ReportedAt,
+    string Source);
+
+public sealed record ResourceTelemetryInput(
+    string ResourceId,
+    string Kind,
+    long? AvailableUnits,
+    long? InUseUnits,
+    double? LiveThroughputPerSecond,
+    double? LastRequestMilliseconds,
+    string? LastRequestId = null,
+    DateTimeOffset? LastRequestAt = null,
+    bool SampleValue = false,
+    DateTimeOffset? ObservedAt = null);
+
+public sealed record ResourceMonitorView(
+    string ResourceId,
+    string Kind,
+    string AvailabilityState,
+    long? AvailableUnits,
+    DateTimeOffset? AvailabilityObservedAt,
+    string UseState,
+    long? InUseUnits,
+    DateTimeOffset? UseObservedAt,
+    string ThroughputState,
+    double? LiveThroughputPerSecond,
+    DateTimeOffset? ThroughputObservedAt,
+    string LastRequestState,
+    double? LastRequestMilliseconds,
+    string? LastRequestId,
+    DateTimeOffset? LastRequestAt,
+    DateTimeOffset? LastRequestObservedAt,
+    string Freshness,
+    string? MissingTelemetry,
+    bool SampleValuesExcluded,
+    DateTimeOffset UpdatedAt);
+
+public interface IServiceHealthMonitor
+{
+    Task<ServiceHealthRecord> ReportHealthAsync(ServiceHealthInput input, RequestContext ctx, CancellationToken ct = default);
+    Task<ServiceHealthRecord> InspectHealthAsync(string serviceId, RequestContext ctx, CancellationToken ct = default);
+    Task<IReadOnlyList<ServiceHealthRecord>> ListHealthAsync(RequestContext ctx, CancellationToken ct = default);
+    Task<ResourceMonitorView> ReportResourceAsync(ResourceTelemetryInput input, RequestContext ctx, CancellationToken ct = default);
+    Task<ResourceMonitorView> InspectResourceAsync(string resourceId, RequestContext ctx, CancellationToken ct = default);
+    Task<IReadOnlyList<ResourceMonitorView>> ListResourcesAsync(RequestContext ctx, CancellationToken ct = default);
+}

@@ -80,6 +80,7 @@ public sealed class VerificationRunner
         await Add(checks, "intel.work-state", WorkStateAsync).ConfigureAwait(false);
         await Add(checks, "trust.remote-operations", RemoteOperationsAsync).ConfigureAwait(false);
         await Add(checks, "intel.live-time", LiveTimeAsync).ConfigureAwait(false);
+        await Add(checks, "plat.service-health-telemetry", ServiceHealthTelemetryAsync).ConfigureAwait(false);
         await Add(checks, "trust.useful-without-ai", UsefulWithoutAiAsync).ConfigureAwait(false);
         await Add(checks, "intel.dulche-boundary", DulcheBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "intel.memory-tools-compute-routing-residency", MemoryToolsComputeRoutingAsync).ConfigureAwait(false);
@@ -4534,6 +4535,146 @@ public sealed class VerificationRunner
             "time.deadline_permission_denied", "foreign durable deadline inspect").ConfigureAwait(false);
 
         return "registered read-only tools.get_current_time dispatch returns fresh local ISO date/time/offset/weekday/IANA timezone/UTC instant/Unix timestamp/provenance; repeated calls update; authenticated session/device or configured user timezone applies with DST transitions and explicit UTC fallback when unavailable; local/remote/embedded-app routes share the scoped turn contract, resumed objectives get fresh snapshots separated from historical messages; permissions and principal/session isolation preserved; monotonic elapsed timing and explicit wall-clock deadlines remain distinct";
+    }
+
+    private async Task<string> ServiceHealthTelemetryAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var reportedAt = new DateTimeOffset(2026, 12, 19, 16, 0, 0, TimeSpan.Zero);
+        var observedStates = new List<string>();
+        var states = new[] { "starting", "ready", "degraded", "restarting", "stopped" };
+        foreach (var state in states)
+        {
+            var at = reportedAt.AddSeconds(observedStates.Count);
+            var reported = await rt.ServiceHealth.ReportHealthAsync(
+                new ServiceHealthInput("verify-health-service", state, "detail-" + state, at), owner).ConfigureAwait(false);
+            Expect(reported.ServiceId == "verify-health-service" && reported.State == state &&
+                   reported.Detail == "detail-" + state && reported.ReportedAt == at &&
+                   reported.Source == "reported-service",
+                $"shared service did not retain its actual {state} health state");
+            var inspected = await rt.ServiceHealth.InspectHealthAsync("verify-health-service", owner).ConfigureAwait(false);
+            Expect(inspected.State == state && inspected.ReportedAt == at && inspected.Detail == "detail-" + state,
+                $"inspected service health did not show the actual {state} state");
+            observedStates.Add(reported.State);
+        }
+
+        Expect(observedStates.Distinct(StringComparer.Ordinal).Count() == 5,
+            "starting/ready/degraded/restarting/stopped were not reported as distinct states");
+        var healthList = await rt.ServiceHealth.ListHealthAsync(owner).ConfigureAwait(false);
+        Expect(healthList.Any(item => item.ServiceId == "verify-health-service" && item.State == "stopped"),
+            "service health list did not show the latest reported actual state");
+        await ExpectV10Async(
+            () => rt.ServiceHealth.ReportHealthAsync(new ServiceHealthInput("verify-health-service", "green"), owner),
+            "health.state_invalid", "invalid service health state").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ServiceHealth.InspectHealthAsync("verify-health-service-never-reported", owner),
+            "health.service_not_registered", "service health assumed for unreported service").ConfigureAwait(false);
+
+        var resourceId = "verify-health-resource";
+        var full = await rt.ServiceHealth.ReportResourceAsync(
+            new ResourceTelemetryInput(resourceId, "compute", 16, 6, 42.5, 125.0, "verify-health-request-1",
+                reportedAt.AddSeconds(-1), false, reportedAt), owner).ConfigureAwait(false);
+        Expect(full.AvailabilityState == "measured" && full.AvailableUnits == 16 &&
+               full.AvailabilityObservedAt == reportedAt &&
+               full.UseState == "measured" && full.InUseUnits == 6 && full.UseObservedAt == reportedAt &&
+               full.ThroughputState == "measured" && full.LiveThroughputPerSecond == 42.5 &&
+               full.ThroughputObservedAt == reportedAt &&
+               full.LastRequestState == "measured" && full.LastRequestMilliseconds == 125.0 &&
+               full.LastRequestId == "verify-health-request-1" &&
+               full.LastRequestAt == reportedAt.AddSeconds(-1) && full.LastRequestObservedAt == reportedAt &&
+               full.Freshness == "current" && full.MissingTelemetry is null && full.SampleValuesExcluded,
+            "full resource telemetry did not distinguish available resources, current use, live throughput and last-request measurements");
+
+        var later = reportedAt.AddSeconds(30);
+        var partial = await rt.ServiceHealth.ReportResourceAsync(
+            new ResourceTelemetryInput(resourceId, "compute", 12, 4, null, null, ObservedAt: later), owner).ConfigureAwait(false);
+        var expectedLastKnown = "last-known:" + reportedAt.ToUniversalTime().ToString("O", System.Globalization.CultureInfo.InvariantCulture);
+        Expect(partial.AvailabilityState == "measured" && partial.AvailableUnits == 12 &&
+               partial.AvailabilityObservedAt == later &&
+               partial.UseState == "measured" && partial.InUseUnits == 4 && partial.UseObservedAt == later &&
+               partial.ThroughputState == "unavailable" && partial.LiveThroughputPerSecond is null &&
+               partial.ThroughputObservedAt == reportedAt &&
+               partial.LastRequestState == "unavailable" && partial.LastRequestMilliseconds is null &&
+               partial.LastRequestId is null && partial.LastRequestAt is null &&
+               partial.LastRequestObservedAt == reportedAt &&
+               partial.MissingTelemetry == "throughput,last-request" &&
+               partial.Freshness == expectedLastKnown && partial.SampleValuesExcluded,
+            "missing throughput/last-request telemetry was not shown unavailable with last known freshness");
+
+        var latest = later.AddSeconds(30);
+        var noTelemetry = await rt.ServiceHealth.ReportResourceAsync(
+            new ResourceTelemetryInput(resourceId, "compute", null, null, null, null, ObservedAt: latest), owner).ConfigureAwait(false);
+        var expectedLatestLastKnown = "last-known:" + later.ToUniversalTime().ToString("O", System.Globalization.CultureInfo.InvariantCulture);
+        Expect(noTelemetry.AvailabilityState == "unavailable" && noTelemetry.AvailableUnits is null &&
+               noTelemetry.AvailabilityObservedAt == later &&
+               noTelemetry.UseState == "unavailable" && noTelemetry.InUseUnits is null &&
+               noTelemetry.UseObservedAt == later &&
+               noTelemetry.ThroughputState == "unavailable" && noTelemetry.LiveThroughputPerSecond is null &&
+               noTelemetry.ThroughputObservedAt == reportedAt &&
+               noTelemetry.LastRequestState == "unavailable" && noTelemetry.LastRequestMilliseconds is null &&
+               noTelemetry.LastRequestObservedAt == reportedAt &&
+               noTelemetry.MissingTelemetry == "availability,use,throughput,last-request" &&
+               noTelemetry.Freshness == expectedLatestLastKnown && noTelemetry.SampleValuesExcluded,
+            "fully missing telemetry did not preserve per-metric unavailable states and last known freshness");
+
+        var never = await rt.ServiceHealth.ReportResourceAsync(
+            new ResourceTelemetryInput("verify-health-resource-never", "storage", null, null, null, null, ObservedAt: latest),
+            owner).ConfigureAwait(false);
+        Expect(never.AvailabilityState == "unavailable" && never.AvailableUnits is null &&
+               never.AvailabilityObservedAt is null && never.UseState == "unavailable" &&
+               never.UseObservedAt is null && never.ThroughputState == "unavailable" &&
+               never.ThroughputObservedAt is null && never.LastRequestState == "unavailable" &&
+               never.LastRequestObservedAt is null && never.Freshness == "none" &&
+               never.MissingTelemetry == "availability,use,throughput,last-request" &&
+               never.SampleValuesExcluded,
+            "never-measured resource did not show unavailable telemetry with no known freshness");
+
+        await ExpectV10Async(
+            () => rt.ServiceHealth.ReportResourceAsync(
+                new ResourceTelemetryInput("verify-health-resource-sample", "compute", 99, 1, 1000.0, 1.0,
+                    SampleValue: true, ObservedAt: latest), owner),
+            "health.sample_not_measurement", "sample values presented as resource measurements").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ServiceHealth.ReportResourceAsync(
+                new ResourceTelemetryInput(resourceId, "compute", 16, 6, 1000.0, 1.0,
+                    SampleValue: true, ObservedAt: latest), owner),
+            "health.sample_not_measurement", "sample values replacing existing resource measurements").ConfigureAwait(false);
+        var afterSample = await rt.ServiceHealth.InspectResourceAsync(resourceId, owner).ConfigureAwait(false);
+        Expect(afterSample.LiveThroughputPerSecond is null && afterSample.AvailableUnits is null &&
+               afterSample.InUseUnits is null && afterSample.LastRequestMilliseconds is null &&
+               afterSample.Freshness == noTelemetry.Freshness,
+            "a refused sample value altered the stored resource measurements");
+        await ExpectV10Async(
+            () => rt.ServiceHealth.ReportResourceAsync(
+                new ResourceTelemetryInput(resourceId, "compute", 4, 9, 1.0, 1.0, ObservedAt: latest), owner),
+            "health.measurement_invalid", "current use exceeding available resources").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ServiceHealth.ReportResourceAsync(
+                new ResourceTelemetryInput(resourceId, "compute", -1, 0, 1.0, 1.0, ObservedAt: latest), owner),
+            "health.measurement_invalid", "negative resource availability").ConfigureAwait(false);
+
+        var resources = await rt.ServiceHealth.ListResourcesAsync(owner).ConfigureAwait(false);
+        Expect(resources.Any(item => item.ResourceId == resourceId && item.Freshness == noTelemetry.Freshness) &&
+               resources.Any(item => item.ResourceId == "verify-health-resource-never" && item.Freshness == "none"),
+            "resource monitor list did not retain per-resource availability/use/throughput/last-request states");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-health-stranger", PrincipalKind.User, "Health Stranger", "health-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ServiceHealth.InspectHealthAsync("verify-health-service", stranger),
+            "health.permission_denied", "foreign service health inspect").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ServiceHealth.ReportHealthAsync(new ServiceHealthInput("verify-health-service", "ready"), stranger),
+            "health.permission_denied", "foreign service health report").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ServiceHealth.InspectResourceAsync(resourceId, stranger),
+            "health.permission_denied", "foreign resource telemetry inspect").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ServiceHealth.ReportResourceAsync(
+                new ResourceTelemetryInput("verify-health-resource-stranger", "compute", 1, 0, 0.0, 0.0, ObservedAt: latest), stranger),
+            "health.permission_denied", "foreign resource telemetry report").ConfigureAwait(false);
+
+        return "shared services report actual starting/ready/degraded/restarting/stopped states and unreported services are not assumed ready; resource monitor distinguishes measured availability/use/live throughput/last-request; missing telemetry is unavailable with per-metric last known freshness or none; sample values are refused and never presented as measurements; foreign health/telemetry access denied";
     }
 
     private async Task<string> UsefulWithoutAiAsync()

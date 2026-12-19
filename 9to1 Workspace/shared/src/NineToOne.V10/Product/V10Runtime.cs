@@ -26,7 +26,7 @@ public sealed class V10Runtime
     private static readonly string[] SeededCapabilities =
     [
         "guardian.grant", "guardian.policy", "guardian.revoke", "guardian.capability_registered", "sandbox.create", "sandbox.widen",
-        "platform.app.register", "platform.app.activate", "platform.window.open", "platform.workspace.read", "platform.workspace.write",
+        "platform.app.register", "platform.app.activate", "platform.window.open", "platform.workspace.read", "platform.workspace.write", "platform.monitor",
         "platform.update.stage", "platform.update.apply", "platform.update.rollback", "device.discover", "device.bind",
         "resource.create", "resource.read", "resource.write", "resource.delete", "transfer.import", "transfer.export",
         "command.invoke", "notification.present", "notification.action", "memory.read", "memory.write", "memory.delete",
@@ -89,6 +89,7 @@ public sealed class V10Runtime
         LiveReferences = new LiveReferenceService(dataDirectory, Resources, Permissions, Audit);
         Devices = new DeviceRegistry(dataDirectory, Permissions, Audit);
         DeviceScopes = new DeviceScopeService(dataDirectory, Permissions, Audit);
+        ServiceHealth = new ServiceHealthMonitor(dataDirectory, Permissions, Audit);
         Signatures = new HmacSignatureService(LoadOrCreateSigningKey(dataDirectory));
         Updates = new UpdateService(dataDirectory, Signatures, Permissions, Audit);
         Aliases = new MigrationAliasRegistry(dataDirectory);
@@ -181,6 +182,7 @@ public sealed class V10Runtime
     public ILiveReferenceService LiveReferences { get; }
     public IDeviceRegistry Devices { get; }
     public IDeviceScopeService DeviceScopes { get; }
+    public IServiceHealthMonitor ServiceHealth { get; }
     public HmacSignatureService Signatures { get; }
     public IUpdateService Updates { get; }
     public IMigrationAliasRegistry Aliases { get; }

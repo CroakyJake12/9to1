@@ -236,6 +236,9 @@
     ],
     "intel.live-time": [
       "V10-REQ-00215"
+    ],
+    "plat.service-health-telemetry": [
+      "V10-REQ-00213"
     ]
   },
   "product_checks": [
