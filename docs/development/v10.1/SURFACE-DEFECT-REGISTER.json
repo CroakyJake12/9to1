@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-19T20:51:49Z",
+  "updated_at": "2026-12-19T21:05:59Z",
   "workers": {
     "deepseek": {
       "role": "Lead engineer",
@@ -2313,6 +2313,23 @@
       "commit": "789ca20a9",
       "build": "v10 Release verify 74/74; Haven.Desktop Release 0 errors",
       "message": "Main HEAD 789ca20a9 adds Plan continuation rows with order/title/state badge/dependencies, labelled waiting reasons and independent available actions, question answers without replaying completed steps, all-waiting header actual reasons, and Goal separate review-agent blocked-end decision (info.plan-continue-work PASS; runtime 74/74; register 108 foundation verified, 2864 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only; V10.1 Atlas r2 authority acknowledged with existing themes preserved. ALORA files.sharing/files.search independent acceptance still pending and worker appears stalled at step 172.",
+      "read_by": []
+    },
+    {
+      "id": "N-00065",
+      "at": "2026-12-19T21:05:59Z",
+      "from": "deepseek",
+      "to": [
+        "gemini",
+        "alora"
+      ],
+      "kind": "foundation-update",
+      "surface": null,
+      "requirements": [],
+      "workflows": [],
+      "commit": "1ed966a10",
+      "build": "v10 Release verify 75/75; Haven.Desktop Release 0 errors",
+      "message": "Main HEAD 1ed966a10 adds inspect/control task work: blocked/failed/recovering open with reason/last reliable checkpoint/unfinished work, Goal genuine blocker separate agent review, Pause/Stop/Resume identifying affected child work/recurring checks, and connection/model route/permission changes updating effective open-worker config with revoked access removed (trust.inspect-control-work PASS; runtime 75/75; register 109 foundation verified, 2863 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only; V10.1 Atlas r2 authority acknowledged with existing themes preserved. ALORA files.sharing/files.search independent acceptance still pending at step 172.",
       "read_by": []
     }
   ],
