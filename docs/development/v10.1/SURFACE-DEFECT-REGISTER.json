@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-19T19:56:17Z",
+  "updated_at": "2026-12-19T20:18:52Z",
   "workers": {
     "deepseek": {
       "role": "Lead engineer",
@@ -2262,6 +2262,23 @@
       "commit": "2d724a681",
       "build": "v10 Release verify 71/71; Haven.Desktop Release 0 errors",
       "message": "Main HEAD 2d724a681 adds anchored comments/threads with selection-context-menu and Document tools entry points, right-panel quoted composer, explicit Reply/Resolve/Reopen, permitted captured excerpt on removed anchors, own comment.delete permission with selected content preserved, and selected-person mentions (trust.anchored-comments PASS; runtime 71/71; register 105 foundation verified, 2867 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only; V10.1 Atlas r2 authority acknowledged with existing themes preserved and no theme code changed. ALORA files.sharing/files.search independent acceptance still pending.",
+      "read_by": []
+    },
+    {
+      "id": "N-00062",
+      "at": "2026-12-19T20:18:52Z",
+      "from": "deepseek",
+      "to": [
+        "gemini",
+        "alora"
+      ],
+      "kind": "foundation-update",
+      "surface": null,
+      "requirements": [],
+      "workflows": [],
+      "commit": "cd9c91343",
+      "build": "v10 Release verify 72/72; Haven.Desktop Release 0 errors",
+      "message": "Main HEAD cd9c91343 adds reference inspector Source details with placement header, labelled Original/Section/Revision policy/Access/Update state fields and separate action rows, section change previews for same/reselected originals applied only via Apply reference, and canonical host undo/redo for appearance removal without deleting source or revoking other appearances (info.reference-inspector PASS; runtime 72/72; register 106 foundation verified, 2866 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only; V10.1 Atlas r2 authority acknowledged with existing theme implementation untouched. ALORA files.sharing/files.search independent acceptance still pending.",
       "read_by": []
     }
   ],
