@@ -85,6 +85,7 @@ public sealed class VerificationRunner
         await Add(checks, "trust.failure-contract", FailureContractAsync).ConfigureAwait(false);
         await Add(checks, "info.reference-placements", ReferencePlacementsAsync).ConfigureAwait(false);
         await Add(checks, "info.proportionate-linking", ProportionateLinkingAsync).ConfigureAwait(false);
+        await Add(checks, "info.placement-ownership", PlacementOwnershipAsync).ConfigureAwait(false);
         await Add(checks, "trust.useful-without-ai", UsefulWithoutAiAsync).ConfigureAwait(false);
         await Add(checks, "intel.dulche-boundary", DulcheBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "intel.memory-tools-compute-routing-residency", MemoryToolsComputeRoutingAsync).ConfigureAwait(false);
@@ -5263,6 +5264,155 @@ public sealed class VerificationRunner
             "original resource was not preserved after removing its appearance");
 
         return "Data chart, Flow write section and Boards embedded canvas host declarations offer meaningful live links; incompatible/unknown destinations offer independent copy or explicit export with no inert live-link control; a live reference does not grant source access or issue a source grant; removing an appearance preserves the original resource and its content/revision";
+    }
+
+    private async Task<string> PlacementOwnershipAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var ownerId = rt.Owner.PrincipalId;
+        var original = new ResourceRef("verify-po-original", ownerId, "document");
+        var host = new ResourceRef("verify-po-host", ownerId, "document");
+        var destination = new ResourceRef("verify-po-destination", ownerId, "document");
+        var originalRecord = await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(original, "Quarterly Plan", "document", "1.0.0", "document",
+                Classification.Private, "owned original text", null, null), owner).ConfigureAwait(false);
+        _ = await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(host, "Host Document", "document", "1.0.0", "document",
+                Classification.Private, "host document content", null, null), owner).ConfigureAwait(false);
+        _ = await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(destination, "Destination Document", "document", "1.0.0", "document",
+                Classification.Private, "destination document content", null, null), owner).ConfigureAwait(false);
+        var originalRevision = originalRecord.Ref.Revision ?? "1";
+
+        var placement = await rt.ReferencePlacements.CreateAsync(
+            new ReferencePlacementRequest("verify-po-placement", host, "host-object-po", original, "section-one",
+                "pinned", PinnedRevision: originalRevision, Width: 300, Margin: 12,
+                SourceApp: "Docs", OriginalName: "Quarterly Plan"), owner).ConfigureAwait(false);
+        Expect(placement.Source.IdentityKey == original.IdentityKey &&
+               placement.Host.IdentityKey == host.IdentityKey &&
+               placement.Section == "section-one" && placement.UpdatePolicy == "pinned" &&
+               placement.PinnedRevision == originalRevision,
+            "reference placement did not point at separately owned content with its own selection/policy");
+
+        var details = await rt.ReferencePlacements.GetSourceDetailsAsync("verify-po-placement", owner).ConfigureAwait(false);
+        Expect(details.App == "Docs" && details.OriginalName == "Quarterly Plan" &&
+               details.SelectedSection == "section-one" && details.Policy == "pinned" &&
+               details.PolicyLabel == "Pinned" && details.HostObject == "host-object-po" &&
+               details.Source.IdentityKey == original.IdentityKey &&
+               details.PinnedRevision == originalRevision && details.SeparateOwnedContent,
+            "Source details did not expose app, original name, selected section, policy and separate ownership");
+
+        var duplicate = await rt.ReferencePlacements.DuplicateAsync("verify-po-placement", "verify-po-duplicate",
+            "host-object-po-2", owner).ConfigureAwait(false);
+        Expect(duplicate.PlacementId == "verify-po-duplicate" &&
+               duplicate.HostObject == "host-object-po-2" &&
+               duplicate.Source.IdentityKey == original.IdentityKey &&
+               duplicate.Section == "section-one" && duplicate.UpdatePolicy == "pinned" &&
+               duplicate.PinnedRevision == originalRevision &&
+               duplicate.State == "active",
+            "duplicate placement did not create another appearance of the same original");
+        var duplicateResolved = await rt.ReferencePlacements.ResolveAsync("verify-po-duplicate", owner).ConfigureAwait(false);
+        Expect(duplicateResolved.Available && duplicateResolved.Content == "owned original text" &&
+               duplicateResolved.Revision == originalRevision,
+            "duplicate placement did not resolve the shared original content");
+        var duplicateDetails = await rt.ReferencePlacements.GetSourceDetailsAsync("verify-po-duplicate", owner).ConfigureAwait(false);
+        Expect(duplicateDetails.App == "Docs" && duplicateDetails.OriginalName == "Quarterly Plan" &&
+               duplicateDetails.PolicyLabel == "Pinned",
+            "duplicate placement lost the original Source details");
+        await ExpectV10Async(
+            () => rt.ReferencePlacements.DuplicateAsync("verify-po-placement", "verify-po-duplicate",
+                "host-object-po-3", owner),
+            "placement.exists", "duplicate placement using an existing identity").ConfigureAwait(false);
+
+        await ExpectV10Async(
+            () => rt.ReferencePlacements.MakeIndependentCopyAsync("verify-po-placement",
+                new IndependentCopyRequest("verify-po-missing-destination", new ResourceRef("", ownerId, "document")), owner),
+            "placement.destination_required", "independent copy without a chosen destination").ConfigureAwait(false);
+        var copy = await rt.ReferencePlacements.MakeIndependentCopyAsync("verify-po-placement",
+            new IndependentCopyRequest("verify-po-copy", destination), owner).ConfigureAwait(false);
+        Expect(copy.Outcome == "copied" && copy.DistinctEditableOriginal && copy.DestinationChosen &&
+               copy.SourceContentUnchanged && copy.SourcePermissionsUnchanged &&
+               copy.SourceRevision == originalRevision &&
+               copy.NewOriginal.IdentityKey != original.IdentityKey &&
+               copy.NewOriginal.ResourceId == "verify-po-copy" &&
+               copy.NewOriginal.Owner == ownerId && copy.NewOriginal.Type == original.Type,
+            "make independent copy did not create a distinct original after destination choice or changed source/permissions");
+        var copyResolved = await rt.Resources.ResolveAsync(copy.NewOriginal, owner).ConfigureAwait(false);
+        Expect(copyResolved.Availability == ResourceAvailability.Available &&
+               copyResolved.Resource is not null &&
+               copyResolved.Resource.Content == "owned original text" &&
+               copyResolved.Resource.Metadata is not null &&
+               copyResolved.Resource.Metadata.TryGetValue("copied-from", out var copiedFrom) &&
+               copiedFrom == original.IdentityKey,
+            "independent copy did not start from the source content with its copy provenance");
+        var copyRevision = copyResolved.Resource!.Ref.Revision ?? "1";
+        var copyEdit = await rt.Resources.CommitAsync(copy.NewOriginal, copyRevision,
+            new ChangeSet("Edit independent copy", "copy edited content"), owner).ConfigureAwait(false);
+        var copyEdited = await rt.Resources.ResolveAsync(copy.NewOriginal.WithoutRevision(), owner).ConfigureAwait(false);
+        var sourceAfterCopy = await rt.Resources.ResolveAsync(original, owner).ConfigureAwait(false);
+        Expect(copyEdit.Revision != copyRevision && copyEdited.Resource?.Content == "copy edited content" &&
+               sourceAfterCopy.Resource?.Content == "owned original text" &&
+               sourceAfterCopy.Resource?.Ref.Revision == originalRevision,
+            "independent copy was not editable independently or modified the original: " +
+            V10Json.Serialize(new { copyEdit, copyEdited, sourceAfterCopy, copyRevision, originalRevision }));
+
+        var sourceGrantsBeforeLayout = (await rt.Permissions.ListGrantsAsync(null, original, owner).ConfigureAwait(false))
+            .Select(item => item.GrantId).OrderBy(item => item, StringComparer.Ordinal).ToArray();
+        var layout = await rt.ReferencePlacements.UpdateLayoutAsync("verify-po-placement", 480, 24, owner).ConfigureAwait(false);
+        Expect(layout.Width == 480 && layout.Margin == 24 &&
+               layout.Source.IdentityKey == original.IdentityKey &&
+               layout.Section == "section-one" && layout.UpdatePolicy == "pinned",
+            "host layout change did not retain the placement source and policy");
+        var sourceAfterLayout = await rt.Resources.ResolveAsync(original, owner).ConfigureAwait(false);
+        var sourceGrantsAfterLayout = (await rt.Permissions.ListGrantsAsync(null, original, owner).ConfigureAwait(false))
+            .Select(item => item.GrantId).OrderBy(item => item, StringComparer.Ordinal).ToArray();
+        Expect(sourceAfterLayout.Resource?.Content == "owned original text" &&
+               sourceAfterLayout.Resource?.Ref.Revision == originalRevision &&
+               sourceGrantsBeforeLayout.SequenceEqual(sourceGrantsAfterLayout, StringComparer.Ordinal),
+            "host layout width/margin change modified the original content or source permissions");
+        await ExpectV10Async(
+            () => rt.ReferencePlacements.UpdateLayoutAsync("verify-po-placement", -1, 0, owner),
+            "placement.layout_invalid", "negative host layout").ConfigureAwait(false);
+
+        var ownedObject = await rt.ReferencePlacements.CreateOwnedObjectAsync(
+            new OwnedObjectRequest("verify-po-owned", host, "Docs", "Owned Text Object", "owned initial content"),
+            owner).ConfigureAwait(false);
+        Expect(ownedObject.IsPartOfHostDocument && !ownedObject.SeparateOwner &&
+               ownedObject.Host.IdentityKey == host.IdentityKey &&
+               ownedObject.App == "Docs" && ownedObject.Name == "Owned Text Object" &&
+               ownedObject.Content == "owned initial content" &&
+               !string.IsNullOrWhiteSpace(ownedObject.HostRevision),
+            "owned object was not recorded as part of its host document");
+        var ownedUpdated = await rt.ReferencePlacements.UpdateOwnedObjectAsync("verify-po-owned",
+            "owned updated content", owner).ConfigureAwait(false);
+        Expect(ownedUpdated.Content == "owned updated content" && ownedUpdated.IsPartOfHostDocument &&
+               !ownedUpdated.SeparateOwner && ownedUpdated.Host.ResourceId == host.ResourceId,
+            "owned object update did not stay part of its host document");
+        var ownedInspected = await rt.ReferencePlacements.InspectOwnedObjectAsync("verify-po-owned", owner).ConfigureAwait(false);
+        Expect(ownedInspected.Content == "owned updated content" &&
+               ownedInspected.IsPartOfHostDocument && !ownedInspected.SeparateOwner,
+            "owned object was not persisted with host-document ownership");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-po-stranger", PrincipalKind.User, "Placement Owner Stranger", "po-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ReferencePlacements.GetSourceDetailsAsync("verify-po-placement", stranger),
+            "placement.permission_denied", "foreign Source details").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ReferencePlacements.DuplicateAsync("verify-po-placement", "verify-po-stranger-dup", "host-object-s", stranger),
+            "placement.permission_denied", "foreign placement duplicate").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ReferencePlacements.MakeIndependentCopyAsync("verify-po-placement",
+                new IndependentCopyRequest("verify-po-stranger-copy", destination), stranger),
+            "placement.permission_denied", "foreign independent copy").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ReferencePlacements.UpdateLayoutAsync("verify-po-placement", 10, 1, stranger),
+            "placement.permission_denied", "foreign host layout change").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ReferencePlacements.InspectOwnedObjectAsync("verify-po-owned", stranger),
+            "owned-object.permission_denied", "foreign owned object inspect").ConfigureAwait(false);
+
+        return "owned objects remain part of their host document while reference placements point at separately owned content; Source details exposes app, original name, selected section and Live/Pinned policy; duplicate placement creates another appearance of the same original; make independent copy creates a distinct editable original after destination choice while preserving source content and permissions; host width/margin changes neither alter original content nor source permissions";
     }
 
     private async Task<string> UsefulWithoutAiAsync()

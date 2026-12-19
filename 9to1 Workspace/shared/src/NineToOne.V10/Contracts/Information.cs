@@ -1558,7 +1558,9 @@ public sealed record ReferencePlacementRequest(
     string? CachedContent = null,
     string? CachedRevision = null,
     DateTimeOffset? LastSuccessfulUpdate = null,
-    bool RetainCache = true);
+    bool RetainCache = true,
+    string? SourceApp = null,
+    string? OriginalName = null);
 
 public sealed record ReferencePlacement(
     string PlacementId,
@@ -1580,7 +1582,55 @@ public sealed record ReferencePlacement(
     bool RefreshFailed,
     string? RefreshFailureReason,
     bool SectionDeleted,
+    DateTimeOffset At,
+    string SourceApp = "unknown",
+    string OriginalName = "");
+
+public sealed record PlacementSourceDetails(
+    string PlacementId,
+    string App,
+    string OriginalName,
+    string SelectedSection,
+    string Policy,
+    string PolicyLabel,
+    string HostObject,
+    ResourceRef Source,
+    string? PinnedRevision,
+    bool SeparateOwnedContent);
+
+public sealed record IndependentCopyRequest(
+    string NewOriginalId,
+    ResourceRef DestinationHost);
+
+public sealed record IndependentCopyResult(
+    string Outcome,
+    string OriginalPlacementId,
+    ResourceRef NewOriginal,
+    bool DistinctEditableOriginal,
+    bool DestinationChosen,
+    bool SourceContentUnchanged,
+    string SourceRevision,
+    bool SourcePermissionsUnchanged,
     DateTimeOffset At);
+
+public sealed record OwnedObjectRequest(
+    string ObjectId,
+    ResourceRef Host,
+    string App,
+    string Name,
+    string Content);
+
+public sealed record OwnedObjectRecord(
+    string ObjectId,
+    string PrincipalId,
+    ResourceRef Host,
+    string App,
+    string Name,
+    string Content,
+    string HostRevision,
+    bool IsPartOfHostDocument,
+    bool SeparateOwner,
+    DateTimeOffset UpdatedAt);
 
 public sealed record ReferencePlacementResolution(
     string PlacementId,
@@ -1613,6 +1663,13 @@ public interface IReferencePlacementService
     Task<ReferencePlacementResolution> ReportRefreshFailureAsync(string placementId, string reason, RequestContext ctx, CancellationToken ct = default);
     Task<ReferencePlacement> MarkSectionDeletedAsync(string placementId, string section, RequestContext ctx, CancellationToken ct = default);
     Task<ReferencePlacement> RemoveAppearanceAsync(string placementId, RequestContext ctx, CancellationToken ct = default);
+    Task<PlacementSourceDetails> GetSourceDetailsAsync(string placementId, RequestContext ctx, CancellationToken ct = default);
+    Task<ReferencePlacement> DuplicateAsync(string placementId, string newPlacementId, string hostObject, RequestContext ctx, CancellationToken ct = default);
+    Task<IndependentCopyResult> MakeIndependentCopyAsync(string placementId, IndependentCopyRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<ReferencePlacement> UpdateLayoutAsync(string placementId, int width, int margin, RequestContext ctx, CancellationToken ct = default);
+    Task<OwnedObjectRecord> CreateOwnedObjectAsync(OwnedObjectRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<OwnedObjectRecord> UpdateOwnedObjectAsync(string objectId, string content, RequestContext ctx, CancellationToken ct = default);
+    Task<OwnedObjectRecord> InspectOwnedObjectAsync(string objectId, RequestContext ctx, CancellationToken ct = default);
 }
 
 /// <summary>Proportionate linking. Live references are offered only where the

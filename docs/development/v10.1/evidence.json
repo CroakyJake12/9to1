@@ -251,6 +251,9 @@
     ],
     "info.proportionate-linking": [
       "V10-REQ-00324"
+    ],
+    "info.placement-ownership": [
+      "V10-REQ-00347"
     ]
   },
   "product_checks": [
