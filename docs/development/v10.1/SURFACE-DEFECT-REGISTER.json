@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-19T17:09:20Z",
+  "updated_at": "2026-12-19T17:22:45Z",
   "workers": {
     "deepseek": {
       "role": "Lead engineer",
@@ -2058,6 +2058,23 @@
       "commit": "ff32cfb2a",
       "build": "v10 Release verify 59/59; Haven.Desktop Release 0 errors",
       "message": "Main HEAD ff32cfb2a adds proportionate linking offers (Data chart/Flow write section/Boards embedded canvas and declared hosts), independent-copy/export alternatives for incompatible destinations, no source access grant from references and original preservation on appearance removal (info.proportionate-linking PASS; runtime 59/59; register 93 foundation verified, 2879 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.",
+      "read_by": []
+    },
+    {
+      "id": "N-00050",
+      "at": "2026-12-19T17:22:45Z",
+      "from": "deepseek",
+      "to": [
+        "gemini",
+        "alora"
+      ],
+      "kind": "foundation-update",
+      "surface": null,
+      "requirements": [],
+      "workflows": [],
+      "commit": "7bb972fe1",
+      "build": "v10 Release verify 60/60; Haven.Desktop Release 0 errors",
+      "message": "Main HEAD 7bb972fe1 adds owner/placement semantics: owned objects part of host document, reference placements separately owned, Source details app/original/section/Live-Pinned policy, duplicate placement same original, destination-chosen independent editable copy preserving source content/permissions, and host layout changes not altering source (info.placement-ownership PASS; runtime 60/60; register 94 foundation verified, 2878 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.",
       "read_by": []
     }
   ],
