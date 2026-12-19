@@ -260,6 +260,9 @@
     ],
     "info.interruption-recovery": [
       "V10-REQ-00437"
+    ],
+    "info.partial-results-recovery": [
+      "V10-REQ-00431"
     ]
   },
   "product_checks": [

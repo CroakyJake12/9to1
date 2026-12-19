@@ -88,6 +88,7 @@ public sealed class VerificationRunner
         await Add(checks, "info.placement-ownership", PlacementOwnershipAsync).ConfigureAwait(false);
         await Add(checks, "trust.optional-media", OptionalMediaAsync).ConfigureAwait(false);
         await Add(checks, "info.interruption-recovery", InterruptionRecoveryAsync).ConfigureAwait(false);
+        await Add(checks, "info.partial-results-recovery", PartialResultsRecoveryAsync).ConfigureAwait(false);
         await Add(checks, "trust.useful-without-ai", UsefulWithoutAiAsync).ConfigureAwait(false);
         await Add(checks, "intel.dulche-boundary", DulcheBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "intel.memory-tools-compute-routing-residency", MemoryToolsComputeRoutingAsync).ConfigureAwait(false);
@@ -5712,6 +5713,219 @@ public sealed class VerificationRunner
             "recovery.not_found", "unknown recovery record").ConfigureAwait(false);
 
         return "reopening an interrupted artifact shows a recovery banner with the recovered draft, last saved revision and interruption time; open shows the recoverable version; compare opens a difference view; discard requires scope confirmation and removes only that recovery record; recovery creates no new document until Save as copy; unknown earlier commits block retry until reconciled and confirmed work is not retried; unsynchronised media/source edits retain their own status";
+    }
+
+    private async Task<string> PartialResultsRecoveryAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var ownerId = rt.Owner.PrincipalId;
+        var taskId = "verify-partial-task";
+        var docA = new ResourceRef("verify-partial-doc-a", ownerId, "document");
+        var docB = new ResourceRef("verify-partial-doc-b", ownerId, "document");
+        var docC = new ResourceRef("verify-partial-doc-c", ownerId, "document");
+        var docD = new ResourceRef("verify-partial-doc-d", ownerId, "document");
+        var started = await rt.PartialResults.StartTaskAsync(
+            new PartialTaskRequest(taskId, "Update across documents", [docA, docB, docC, docD],
+                "task draft content", ["effect:confirmed-1", "effect:confirmed-2"]), owner).ConfigureAwait(false);
+        Expect(started.TaskId == taskId && started.State == "active" && !started.Stopped &&
+               started.DraftContent == "task draft content" && started.Sources.Count == 4 &&
+               started.ConfirmedEffects.SequenceEqual(["effect:confirmed-1", "effect:confirmed-2"], StringComparer.Ordinal) &&
+               started.History.Contains("task-started"),
+            "partial task did not retain objective, sources, draft and confirmed effects");
+        await ExpectV10Async(
+            () => rt.PartialResults.StartTaskAsync(
+                new PartialTaskRequest(taskId, "duplicate", []), owner),
+            "partial.task_exists", "duplicate partial task identity").ConfigureAwait(false);
+
+        var itemA = await rt.PartialResults.RecordItemAsync(taskId,
+            new PartialResultItemInput("verify-partial-a", docA, "2", "completed", "saved edit",
+                ResultContent: "completed edit result"), owner).ConfigureAwait(false);
+        Expect(itemA.Owner.IdentityKey == docA.IdentityKey && itemA.SavedRevision == "2" &&
+               itemA.State == "completed" && itemA.Available &&
+               itemA.ResultContent == "completed edit result" && !itemA.IsExport &&
+               itemA.OutputLabel == "Native generated content",
+            "completed item did not retain owner, saved revision, actual state and result content");
+        _ = await rt.PartialResults.RecordItemAsync(taskId,
+            new PartialResultItemInput("verify-partial-b", docB, "1", "failed", "write failed",
+                ResultContent: "failed item content"), owner).ConfigureAwait(false);
+        _ = await rt.PartialResults.RecordItemAsync(taskId,
+            new PartialResultItemInput("verify-partial-c", docC, "1", "uncommitted", "receipt unknown",
+                ResultContent: "uncommitted result content", OperationId: "verify-partial-missing-receipt-1"), owner).ConfigureAwait(false);
+        _ = await rt.PartialResults.RecordItemAsync(taskId,
+            new PartialResultItemInput("verify-partial-d", docD, "1", "uncommitted", "receipt unknown",
+                ResultContent: "reconciled committed result", OperationId: "verify-partial-missing-receipt-2"), owner).ConfigureAwait(false);
+
+        await ExpectV10Async(
+            () => rt.PartialResults.RecordItemAsync(taskId,
+                new PartialResultItemInput("verify-partial-a", docA, "2", "completed"), owner),
+            "partial.item_exists", "duplicate partial result item").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.PartialResults.RecordItemAsync(taskId,
+                new PartialResultItemInput("verify-partial-bad-state", docA, "2", "unknown"), owner),
+            "partial.item_state_invalid", "invalid partial item state").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.PartialResults.RecordItemAsync(taskId,
+                new PartialResultItemInput("verify-partial-bad-export", docA, "2", "completed",
+                    IsExport: true, ExportLabel: null), owner),
+            "partial.export_label_required", "unlabelled export output").ConfigureAwait(false);
+
+        await ExpectV10Async(
+            () => rt.PartialResults.ReconcileReceiptAsync(taskId, "verify-partial-c", "maybe", owner),
+            "partial.owning_outcome_invalid", "invalid owning-service outcome").ConfigureAwait(false);
+        var reconciledD = await rt.PartialResults.ReconcileReceiptAsync(taskId, "verify-partial-d", "committed", owner).ConfigureAwait(false);
+        Expect(reconciledD.Confirmed && reconciledD.State == "completed" &&
+               reconciledD.Task.Results.Single(item => item.ItemId == "verify-partial-d") is { State: "completed", Available: true, OperationId: null } &&
+               reconciledD.Task.Results.Single(item => item.ItemId == "verify-partial-d").ResultContent == "reconciled committed result",
+            "owning-service committed reconciliation did not confirm completed work and clear the uncertain receipt");
+
+        var retry1 = await rt.PartialResults.RetryAsync(taskId, owner).ConfigureAwait(false);
+        Expect(retry1.RetriedItems.SequenceEqual(["verify-partial-b"], StringComparer.Ordinal) &&
+               retry1.UncertainReceipts.SequenceEqual(["verify-partial-c"], StringComparer.Ordinal) &&
+               retry1.HasUncertainReceipts &&
+               retry1.CompletedItemsRetained.Contains("verify-partial-a", StringComparer.Ordinal) &&
+               retry1.CompletedItemsRetained.Contains("verify-partial-d", StringComparer.Ordinal) &&
+               !retry1.RetriedItems.Contains("verify-partial-a", StringComparer.Ordinal) &&
+               !retry1.RetriedItems.Contains("verify-partial-c", StringComparer.Ordinal) &&
+               !retry1.RetriedItems.Contains("verify-partial-d", StringComparer.Ordinal) &&
+               retry1.Results.Single(item => item.ItemId == "verify-partial-a") is { State: "completed", Available: true, ResultContent: "completed edit result" } &&
+               retry1.Results.Single(item => item.ItemId == "verify-partial-b") is { State: "retrying", Available: false } &&
+               retry1.Results.Single(item => item.ItemId == "verify-partial-c") is { State: "uncommitted", Available: false } &&
+               retry1.Results.Single(item => item.ItemId == "verify-partial-d") is { State: "completed", Available: true } &&
+               retry1.Message.Contains("Unknown earlier receipts", StringComparison.OrdinalIgnoreCase),
+            "retry did not block on unknown receipts while keeping completed edits available and retrying only failed work");
+
+        var reconciledC = await rt.PartialResults.ReconcileReceiptAsync(taskId, "verify-partial-c", "not-committed", owner).ConfigureAwait(false);
+        Expect(reconciledC.Confirmed && reconciledC.State == "uncommitted" &&
+               reconciledC.Task.Results.Single(item => item.ItemId == "verify-partial-c") is { OperationId: null },
+            "not-committed reconciliation did not clear the uncertain receipt");
+        var retry2 = await rt.PartialResults.RetryAsync(taskId, owner).ConfigureAwait(false);
+        Expect(retry2.RetriedItems.SequenceEqual(["verify-partial-c"], StringComparer.Ordinal) &&
+               retry2.UncertainReceipts.Count == 0 && !retry2.HasUncertainReceipts &&
+               retry2.CompletedItemsRetained.Contains("verify-partial-a", StringComparer.Ordinal) &&
+               retry2.CompletedItemsRetained.Contains("verify-partial-d", StringComparer.Ordinal) &&
+               retry2.Results.Single(item => item.ItemId == "verify-partial-a") is { State: "completed", Available: true, ResultContent: "completed edit result" } &&
+               retry2.Results.Single(item => item.ItemId == "verify-partial-b") is { State: "retrying" } &&
+               retry2.Results.Single(item => item.ItemId == "verify-partial-c") is { State: "retrying" } &&
+               retry2.Results.Single(item => item.ItemId == "verify-partial-d") is { State: "completed", Available: true },
+            "retry after not-committed reconciliation did not limit retry to uncommitted work and keep completed edits available");
+
+        var docE = new ResourceRef("verify-partial-doc-e", ownerId, "document");
+        _ = await rt.PartialResults.RecordItemAsync(taskId,
+            new PartialResultItemInput("verify-partial-e", docE, "1", "uncommitted", "proposal target",
+                ResultContent: "initial draft result"), owner).ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.PartialResults.ApplyProposalAsync(taskId, "verify-partial-e", "1", owner),
+            "partial.proposal_missing", "apply without drafted proposal").ConfigureAwait(false);
+        var drafted = await rt.PartialResults.DraftProposalAsync(taskId, "verify-partial-e",
+            "proposed result content", "1", owner).ConfigureAwait(false);
+        Expect(drafted.Outcome == "drafted" && !drafted.Applied && drafted.Item.ProposalState == "draft" &&
+               drafted.Item.ProposalBaseRevision == "1" && drafted.Item.ProposalContent == "proposed result content" &&
+               drafted.Item.ResultContent == "initial draft result",
+            "proposal draft did not preserve the original item result before apply");
+        var conflict = await rt.PartialResults.ApplyProposalAsync(taskId, "verify-partial-e", "2", owner).ConfigureAwait(false);
+        Expect(conflict.Outcome == "conflict" && !conflict.Applied && conflict.SourceChanged &&
+               conflict.AppliedContent is null &&
+               conflict.Item.ProposalState == "conflict" &&
+               conflict.Item.ResultContent == "initial draft result" &&
+               (conflict.Message ?? string.Empty).Contains("without silent overwrite", StringComparison.OrdinalIgnoreCase),
+            "source change after proposal draft silently overwrote or did not record a conflict");
+        var revised = await rt.PartialResults.ReviseProposalAsync(taskId, "verify-partial-e",
+            "revised result content", "2", owner).ConfigureAwait(false);
+        Expect(revised.Outcome == "revised" && !revised.Applied && !revised.SourceChanged &&
+               revised.Item.ProposalState == "draft" && revised.Item.ProposalBaseRevision == "2" &&
+               revised.Item.ProposalContent == "revised result content" &&
+               revised.Item.ResultContent == "initial draft result",
+            "revising the conflicted proposal did not keep it unapplied against the current revision");
+        var applied = await rt.PartialResults.ApplyProposalAsync(taskId, "verify-partial-e", "2", owner).ConfigureAwait(false);
+        Expect(applied.Outcome == "applied" && applied.Applied && !applied.SourceChanged &&
+               applied.AppliedContent == "revised result content" &&
+               applied.Item.ProposalState == "applied" && applied.Item.State == "completed" &&
+               applied.Item.Available && applied.Item.ResultContent == "revised result content" &&
+               applied.Item.AppliedContent == "revised result content",
+            "revised proposal did not apply against the matching source revision");
+
+        var docF = new ResourceRef("verify-partial-doc-f", ownerId, "document");
+        var docG = new ResourceRef("verify-partial-doc-g", ownerId, "document");
+        var docH = new ResourceRef("verify-partial-doc-h", ownerId, "document");
+        var native = await rt.PartialResults.RecordItemAsync(taskId,
+            new PartialResultItemInput("verify-partial-generated", docF, "3", "completed", "native generated",
+                ResultContent: "generated content", NativeObjects: ["object:1", "object:2"], Assets: ["asset:1"],
+                SourceReferences: [docA, docB]), owner).ConfigureAwait(false);
+        Expect(!native.IsExport && native.ExportLabel is null &&
+               native.OutputLabel == "Native generated content" &&
+               native.NativeObjects.SequenceEqual(["object:1", "object:2"], StringComparer.Ordinal) &&
+               native.Assets.SequenceEqual(["asset:1"], StringComparer.Ordinal) &&
+               native.SourceReferences.Select(item => item.IdentityKey).SequenceEqual(
+                   new[] { docA.IdentityKey, docB.IdentityKey }, StringComparer.Ordinal),
+            "generated content did not retain native objects, assets and source references");
+        var exportedImage = await rt.PartialResults.RecordItemAsync(taskId,
+            new PartialResultItemInput("verify-partial-export-image", docG, "2", "completed", "image export",
+                ResultContent: "binary image output", Assets: ["asset:image"], SourceReferences: [docA],
+                IsExport: true, ExportLabel: "Image export"), owner).ConfigureAwait(false);
+        Expect(exportedImage.IsExport && exportedImage.ExportLabel == "Image export" &&
+               exportedImage.OutputLabel == "Image export" &&
+               exportedImage.Assets.SequenceEqual(["asset:image"], StringComparer.Ordinal) &&
+               exportedImage.SourceReferences.Single().IdentityKey == docA.IdentityKey &&
+               exportedImage.NativeObjects.Count == 0,
+            "exported image did not remain labelled as an export with its assets/source reference");
+        var exportedDocument = await rt.PartialResults.RecordItemAsync(taskId,
+            new PartialResultItemInput("verify-partial-export-doc", docH, "2", "completed", "document export",
+                ResultContent: "exported document bytes", NativeObjects: ["object:doc-1"], Assets: ["asset:doc"],
+                SourceReferences: [docB], IsExport: true, ExportLabel: "Document export"), owner).ConfigureAwait(false);
+        Expect(exportedDocument.IsExport && exportedDocument.ExportLabel == "Document export" &&
+               exportedDocument.OutputLabel == "Document export" &&
+               exportedDocument.NativeObjects.SequenceEqual(["object:doc-1"], StringComparer.Ordinal) &&
+               exportedDocument.Assets.SequenceEqual(["asset:doc"], StringComparer.Ordinal) &&
+               exportedDocument.SourceReferences.Single().IdentityKey == docB.IdentityKey,
+            "exported document did not remain labelled as an export with its assets/source reference");
+
+        var beforeStop = await rt.PartialResults.InspectTaskAsync(taskId, owner).ConfigureAwait(false);
+        var stopped = await rt.PartialResults.StopTaskAsync(taskId, owner).ConfigureAwait(false);
+        Expect(stopped.State == "stopped" && stopped.Stopped &&
+               stopped.DraftContent == "task draft content" &&
+               stopped.ConfirmedEffects.SequenceEqual(["effect:confirmed-1", "effect:confirmed-2"], StringComparer.Ordinal) &&
+               stopped.History.Contains("task-stopped") && stopped.History.Count >= beforeStop.History.Count + 1 &&
+               stopped.Results.Count == beforeStop.Results.Count &&
+               stopped.Results.All(result => beforeStop.Results.Any(previous =>
+                   previous.ItemId == result.ItemId && previous.State == result.State &&
+                   previous.SavedRevision == result.SavedRevision &&
+                   previous.ResultContent == result.ResultContent &&
+                   previous.Owner.IdentityKey == result.Owner.IdentityKey)) &&
+               stopped.Results.Any(item => item.ItemId == "verify-partial-a" && item.State == "completed" &&
+                                           item.ResultContent == "completed edit result") &&
+               stopped.Results.Any(item => item.ItemId == "verify-partial-export-image" && item.IsExport &&
+                                           item.OutputLabel == "Image export"),
+            "stopped task did not preserve draft, history, outputs and confirmed effects");
+        await ExpectV10Async(
+            () => rt.PartialResults.RetryAsync(taskId, owner),
+            "partial.task_stopped", "retry after task stopped").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.PartialResults.RecordItemAsync(taskId,
+                new PartialResultItemInput("verify-partial-after-stop", docA, "4", "completed"), owner),
+            "partial.task_stopped", "record after task stopped").ConfigureAwait(false);
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-partial-stranger", PrincipalKind.User, "Partial Stranger", "partial-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.PartialResults.InspectTaskAsync(taskId, stranger),
+            "partial.permission_denied", "foreign partial task inspect").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.PartialResults.RetryAsync(taskId, stranger),
+            "partial.permission_denied", "foreign partial task retry").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.PartialResults.ReconcileReceiptAsync(taskId, "verify-partial-c", "committed", stranger),
+            "partial.permission_denied", "foreign partial receipt reconcile").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.PartialResults.DraftProposalAsync(taskId, "verify-partial-e", "x", "2", stranger),
+            "partial.permission_denied", "foreign partial proposal draft").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.PartialResults.StopTaskAsync(taskId, stranger),
+            "partial.permission_denied", "foreign partial task stop").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.PartialResults.InspectTaskAsync("verify-partial-unknown-task", owner),
+            "partial.task_not_found", "unknown partial task inspect").ConfigureAwait(false);
+
+        return "each partial result lists owner, saved revision and actual state; completed edits stay available when another item fails; retry runs only failed/uncommitted work after unknown receipts are reconciled (confirmed commits are not retried); source changes after proposal drafting produce conflict/revised proposal without silent overwrite; generated content retains native objects/assets/source refs and exports stay labelled; stopped task preserves draft, history, outputs and confirmed effects";
     }
 
     private async Task<string> UsefulWithoutAiAsync()

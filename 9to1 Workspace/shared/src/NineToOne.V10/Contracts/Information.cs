@@ -1828,3 +1828,110 @@ public interface IInterruptionRecoveryService
     Task<RecoveryReconcileResult> ReconcileUnknownCommitAsync(string recoveryId, RecoveryReconcileUnknownRequest request, RequestContext ctx, CancellationToken ct = default);
     Task<IReadOnlyList<RecoveryBanner>> ListRecoveriesAsync(RequestContext ctx, CancellationToken ct = default);
 }
+
+/// <summary>Partial results and recovery for a task spanning multiple
+/// documents or sources. Each result lists its owner, saved revision and
+/// actual state; completed edits remain available when another item fails.
+/// Retry runs only failed or uncommitted work after unknown receipts are
+/// reconciled. Source changes after a drafted proposal produce a conflict or
+/// revised proposal rather than silent overwrite. Generated content retains
+/// native objects, assets and source references, exported outputs remain
+/// labelled exports, and a stopped task preserves its draft, history, outputs
+/// and confirmed effects.</summary>
+public sealed record PartialTaskRequest(
+    string TaskId,
+    string Objective,
+    IReadOnlyList<ResourceRef> Sources,
+    string? DraftContent = null,
+    IReadOnlyList<string>? ConfirmedEffects = null);
+
+public sealed record PartialResultItemInput(
+    string ItemId,
+    ResourceRef Owner,
+    string SavedRevision,
+    string State,
+    string? Detail = null,
+    string? ResultContent = null,
+    string? OperationId = null,
+    IReadOnlyList<string>? NativeObjects = null,
+    IReadOnlyList<string>? Assets = null,
+    IReadOnlyList<ResourceRef>? SourceReferences = null,
+    bool IsExport = false,
+    string? ExportLabel = null);
+
+public sealed record PartialResultItemView(
+    string ItemId,
+    ResourceRef Owner,
+    string SavedRevision,
+    string State,
+    string? Detail,
+    string? ResultContent,
+    bool Available,
+    string? OperationId,
+    IReadOnlyList<string> NativeObjects,
+    IReadOnlyList<string> Assets,
+    IReadOnlyList<ResourceRef> SourceReferences,
+    bool IsExport,
+    string? ExportLabel,
+    string OutputLabel,
+    string? ProposalContent,
+    string? ProposalBaseRevision,
+    string ProposalState,
+    string? AppliedContent,
+    DateTimeOffset At);
+
+public sealed record PartialTaskView(
+    string TaskId,
+    string PrincipalId,
+    string Objective,
+    IReadOnlyList<ResourceRef> Sources,
+    string State,
+    bool Stopped,
+    string? DraftContent,
+    IReadOnlyList<string> History,
+    IReadOnlyList<string> ConfirmedEffects,
+    IReadOnlyList<PartialResultItemView> Results,
+    DateTimeOffset At);
+
+public sealed record PartialRetryResult(
+    string TaskId,
+    IReadOnlyList<string> RetriedItems,
+    IReadOnlyList<string> CompletedItemsRetained,
+    IReadOnlyList<string> UncertainReceipts,
+    bool HasUncertainReceipts,
+    IReadOnlyList<PartialResultItemView> Results,
+    string Message,
+    DateTimeOffset At);
+
+public sealed record PartialReconcileResult(
+    string TaskId,
+    string ItemId,
+    string OwningOutcome,
+    string State,
+    bool Confirmed,
+    PartialTaskView Task,
+    DateTimeOffset At);
+
+public sealed record PartialProposalResult(
+    string TaskId,
+    string ItemId,
+    string Outcome,
+    bool Applied,
+    bool SourceChanged,
+    string? AppliedContent,
+    PartialResultItemView Item,
+    string? Message,
+    DateTimeOffset At);
+
+public interface IPartialResultsService
+{
+    Task<PartialTaskView> StartTaskAsync(PartialTaskRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<PartialResultItemView> RecordItemAsync(string taskId, PartialResultItemInput input, RequestContext ctx, CancellationToken ct = default);
+    Task<PartialTaskView> InspectTaskAsync(string taskId, RequestContext ctx, CancellationToken ct = default);
+    Task<PartialRetryResult> RetryAsync(string taskId, RequestContext ctx, CancellationToken ct = default);
+    Task<PartialReconcileResult> ReconcileReceiptAsync(string taskId, string itemId, string owningOutcome, RequestContext ctx, CancellationToken ct = default);
+    Task<PartialProposalResult> DraftProposalAsync(string taskId, string itemId, string content, string expectedSourceRevision, RequestContext ctx, CancellationToken ct = default);
+    Task<PartialProposalResult> ApplyProposalAsync(string taskId, string itemId, string currentSourceRevision, RequestContext ctx, CancellationToken ct = default);
+    Task<PartialProposalResult> ReviseProposalAsync(string taskId, string itemId, string content, string expectedSourceRevision, RequestContext ctx, CancellationToken ct = default);
+    Task<PartialTaskView> StopTaskAsync(string taskId, RequestContext ctx, CancellationToken ct = default);
+}

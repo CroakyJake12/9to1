@@ -91,6 +91,7 @@ public sealed class V10Runtime
         ReferencePlacements = new ReferencePlacementService(dataDirectory, Resources, Permissions, Audit);
         ProportionateLinks = new ProportionateLinkingService(dataDirectory, ReferencePlacements, Resources, Audit);
         InterruptionRecoveries = new InterruptionRecoveryService(dataDirectory, Resources, Operations, Audit);
+        PartialResults = new PartialResultsService(dataDirectory, Operations, Audit);
         Devices = new DeviceRegistry(dataDirectory, Permissions, Audit);
         DeviceScopes = new DeviceScopeService(dataDirectory, Permissions, Audit);
         ServiceHealth = new ServiceHealthMonitor(dataDirectory, Permissions, Audit);
@@ -190,6 +191,7 @@ public sealed class V10Runtime
     public IReferencePlacementService ReferencePlacements { get; }
     public IProportionateLinkingService ProportionateLinks { get; }
     public IInterruptionRecoveryService InterruptionRecoveries { get; }
+    public IPartialResultsService PartialResults { get; }
     public IDeviceRegistry Devices { get; }
     public IDeviceScopeService DeviceScopes { get; }
     public IServiceHealthMonitor ServiceHealth { get; }
