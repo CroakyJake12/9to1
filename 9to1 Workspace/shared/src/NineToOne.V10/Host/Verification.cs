@@ -84,6 +84,7 @@ public sealed class VerificationRunner
         await Add(checks, "intel.training-boundary", TrainingBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "trust.failure-contract", FailureContractAsync).ConfigureAwait(false);
         await Add(checks, "info.reference-placements", ReferencePlacementsAsync).ConfigureAwait(false);
+        await Add(checks, "info.proportionate-linking", ProportionateLinkingAsync).ConfigureAwait(false);
         await Add(checks, "trust.useful-without-ai", UsefulWithoutAiAsync).ConfigureAwait(false);
         await Add(checks, "intel.dulche-boundary", DulcheBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "intel.memory-tools-compute-routing-residency", MemoryToolsComputeRoutingAsync).ConfigureAwait(false);
@@ -5161,6 +5162,107 @@ public sealed class VerificationRunner
             "placement.not_found", "unknown placement inspect").ConfigureAwait(false);
 
         return "missing source, deleted section, denied access, offline cached content and failed refresh carry distinct labels; cached content shows its revision and last successful update only under retention and current access; retry re-resolves the same target; locate source requires explicit choice and preview; revocation removes content from rendered references, search and agent context while the placement keeps permitted metadata and remains inspectable";
+    }
+
+    private async Task<string> ProportionateLinkingAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var ownerId = rt.Owner.PrincipalId;
+        var supported = new (string HostKind, string App, string TargetType)[]
+        {
+            ("Data.chart", "Data", "data-series"),
+            ("Flow.write-section", "Flow", "document-section"),
+            ("Boards.embedded-canvas", "Boards", "canvas-page")
+        };
+        foreach (var example in supported)
+        {
+            var offer = await rt.ProportionateLinks.EvaluateOfferAsync(example.HostKind, example.TargetType, owner).ConfigureAwait(false);
+            Expect(offer.LiveLinkOffered && offer.Offer == "live-link" &&
+                   offer.HostApp == example.App && offer.Alternatives.Count == 0 &&
+                   !offer.InertLiveLinkControl && !string.IsNullOrWhiteSpace(offer.Reason),
+                $"supported example {example.HostKind} did not offer a meaningful live link");
+        }
+
+        var declaration = await rt.ProportionateLinks.DeclareHostAsync(
+            new LinkHostDeclaration("Custom.embed", "Custom", ["custom.object"], true, true), owner).ConfigureAwait(false);
+        Expect(declaration.HostKind == "Custom.embed" && declaration.SupportedTargetTypes.SequenceEqual(["custom.object"], StringComparer.Ordinal),
+            "host link declaration was not retained");
+        var customOffer = await rt.ProportionateLinks.EvaluateOfferAsync("Custom.embed", "custom.object", owner).ConfigureAwait(false);
+        Expect(customOffer.LiveLinkOffered && customOffer.Offer == "live-link" && !customOffer.InertLiveLinkControl,
+            "declared compatible host did not offer a live link");
+        var customMismatch = await rt.ProportionateLinks.EvaluateOfferAsync("Custom.embed", "binary-archive", owner).ConfigureAwait(false);
+        Expect(!customMismatch.LiveLinkOffered && customMismatch.Offer == "independent-copy-or-export" &&
+               customMismatch.Alternatives.SequenceEqual(["independent-copy", "export"], StringComparer.Ordinal) &&
+               !customMismatch.InertLiveLinkControl,
+            "incompatible declared destination did not offer independent copy/export without an inert live-link control");
+
+        var incompatible = await rt.ProportionateLinks.EvaluateOfferAsync("Data.chart", "video-stream", owner).ConfigureAwait(false);
+        Expect(!incompatible.LiveLinkOffered && incompatible.Offer == "independent-copy-or-export" &&
+               incompatible.Alternatives.Contains("independent-copy", StringComparer.Ordinal) &&
+               incompatible.Alternatives.Contains("export", StringComparer.Ordinal) &&
+               !incompatible.InertLiveLinkControl &&
+               incompatible.Reason.Contains("independent copy", StringComparison.OrdinalIgnoreCase),
+            "incompatible destination did not offer a supported independent copy or explicit export");
+        var unknownHost = await rt.ProportionateLinks.EvaluateOfferAsync("Unknown.host", "data-series", owner).ConfigureAwait(false);
+        Expect(!unknownHost.LiveLinkOffered && unknownHost.Offer == "independent-copy-or-export" &&
+               unknownHost.Alternatives.SequenceEqual(["independent-copy", "export"], StringComparer.Ordinal) &&
+               !unknownHost.InertLiveLinkControl && !string.IsNullOrWhiteSpace(unknownHost.Reason),
+            "unknown host did not fall back to independent copy/export without an inert live link");
+        await ExpectV10Async(
+            () => rt.ProportionateLinks.DeclareHostAsync(
+                new LinkHostDeclaration("Bad.host", "Bad", [], true, true), owner),
+            "link.host_targets_required", "host declaration without supported target types").ConfigureAwait(false);
+
+        var original = new ResourceRef("verify-pl-original", ownerId, "document");
+        var host = new ResourceRef("verify-pl-host", ownerId, "document");
+        var originalRecord = await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(original, "Canvas Page", "document", "1.0.0", "document", Classification.Private,
+                "canvas page content", null, null), owner).ConfigureAwait(false);
+        _ = await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(host, "Flow Host", "document", "1.0.0", "document", Classification.Private,
+                "flow host content", null, null), owner).ConfigureAwait(false);
+        var originalRevision = originalRecord.Ref.Revision ?? "1";
+
+        var link = await rt.LiveReferences.CreateAsync(
+            new LiveReferenceRequest(host, original, "follow-latest", Relation: "embed", Anchor: "canvas"), owner).ConfigureAwait(false);
+        var resolved = await rt.LiveReferences.ResolveAsync(link.LinkId, owner).ConfigureAwait(false);
+        Expect(resolved.Available && resolved.State == "active" && resolved.FollowsLatest &&
+               resolved.Content == "canvas page content" && resolved.Revision == originalRevision,
+            "live reference to a displayable source did not resolve the original content");
+
+        var member = await rt.RegisterAndAuthenticateAsync("user:verify-pl-member", PrincipalKind.User, "Link Member", "pl-member-pass").ConfigureAwait(false);
+        var memberId = member.Principal.PrincipalId;
+        var grantsBefore = await rt.Permissions.ListGrantsAsync(memberId, null, owner).ConfigureAwait(false);
+        var memberResolution = await rt.LiveReferences.ResolveAsync(link.LinkId, member).ConfigureAwait(false);
+        Expect(!memberResolution.Available && memberResolution.State == "denied" &&
+               memberResolution.Content is null && memberResolution.Title is null,
+            "a live reference granted access to its source without a source grant");
+        var grantsAfter = await rt.Permissions.ListGrantsAsync(memberId, null, owner).ConfigureAwait(false);
+        Expect(grantsAfter.Count == grantsBefore.Count,
+            "live reference resolution issued an access grant for its source");
+
+        _ = await rt.ReferencePlacements.CreateAsync(
+            new ReferencePlacementRequest("verify-pl-placement", host, "host-object-pl", original, "canvas", "live"),
+            owner).ConfigureAwait(false);
+        var placed = await rt.ReferencePlacements.ResolveAsync("verify-pl-placement", owner).ConfigureAwait(false);
+        Expect(placed.Available && placed.Content == "canvas page content",
+            "test precondition failed: placement did not resolve the original");
+        var removal = await rt.ProportionateLinks.RemoveAppearanceAsync("verify-pl-placement", owner).ConfigureAwait(false);
+        Expect(removal.State == "removed" && !removal.OriginalDeleted &&
+               removal.OriginalState == "Available" &&
+               removal.OriginalContent == "canvas page content" &&
+               removal.OriginalRevision == originalRevision &&
+               removal.Original.IdentityKey == original.IdentityKey,
+            "removing an appearance deleted or changed the original resource");
+        var originalAfterRemoval = await rt.Resources.ResolveAsync(original, owner).ConfigureAwait(false);
+        Expect(originalAfterRemoval.Availability == ResourceAvailability.Available &&
+               originalAfterRemoval.Resource is not null &&
+               originalAfterRemoval.Resource.Content == "canvas page content" &&
+               originalAfterRemoval.Resource.Ref.Revision == originalRevision,
+            "original resource was not preserved after removing its appearance");
+
+        return "Data chart, Flow write section and Boards embedded canvas host declarations offer meaningful live links; incompatible/unknown destinations offer independent copy or explicit export with no inert live-link control; a live reference does not grant source access or issue a source grant; removing an appearance preserves the original resource and its content/revision";
     }
 
     private async Task<string> UsefulWithoutAiAsync()

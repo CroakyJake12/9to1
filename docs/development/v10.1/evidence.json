@@ -248,6 +248,9 @@
     ],
     "info.reference-placements": [
       "V10-REQ-00409"
+    ],
+    "info.proportionate-linking": [
+      "V10-REQ-00324"
     ]
   },
   "product_checks": [

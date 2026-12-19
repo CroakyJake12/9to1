@@ -1614,3 +1614,43 @@ public interface IReferencePlacementService
     Task<ReferencePlacement> MarkSectionDeletedAsync(string placementId, string section, RequestContext ctx, CancellationToken ct = default);
     Task<ReferencePlacement> RemoveAppearanceAsync(string placementId, RequestContext ctx, CancellationToken ct = default);
 }
+
+/// <summary>Proportionate linking. Live references are offered only where the
+/// host can display the source meaningfully and the relationship is useful;
+/// incompatible destinations offer a supported independent copy or explicit
+/// export instead of an inert live-link control. A reference never grants
+/// access to its source, and removing an appearance never deletes the
+/// original.</summary>
+public sealed record LinkHostDeclaration(
+    string HostKind,
+    string HostApp,
+    IReadOnlyList<string> SupportedTargetTypes,
+    bool MeaningfulDisplay,
+    bool UsefulRelationship);
+
+public sealed record ProportionateLinkOffer(
+    string HostKind,
+    string HostApp,
+    string TargetType,
+    bool LiveLinkOffered,
+    string Offer,
+    IReadOnlyList<string> Alternatives,
+    string Reason,
+    bool InertLiveLinkControl);
+
+public sealed record LinkAppearanceRemoval(
+    string PlacementId,
+    string State,
+    bool OriginalDeleted,
+    ResourceRef Original,
+    string OriginalState,
+    string? OriginalContent,
+    string? OriginalRevision,
+    DateTimeOffset At);
+
+public interface IProportionateLinkingService
+{
+    Task<LinkHostDeclaration> DeclareHostAsync(LinkHostDeclaration declaration, RequestContext ctx, CancellationToken ct = default);
+    Task<ProportionateLinkOffer> EvaluateOfferAsync(string hostKind, string targetType, RequestContext ctx, CancellationToken ct = default);
+    Task<LinkAppearanceRemoval> RemoveAppearanceAsync(string placementId, RequestContext ctx, CancellationToken ct = default);
+}

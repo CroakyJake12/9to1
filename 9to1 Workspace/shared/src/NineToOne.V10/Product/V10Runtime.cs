@@ -88,6 +88,7 @@ public sealed class V10Runtime
         StorageExecution = new StorageExecutionService(dataDirectory, Permissions, Audit);
         LiveReferences = new LiveReferenceService(dataDirectory, Resources, Permissions, Audit);
         ReferencePlacements = new ReferencePlacementService(dataDirectory, Resources, Permissions, Audit);
+        ProportionateLinks = new ProportionateLinkingService(dataDirectory, ReferencePlacements, Resources, Audit);
         Devices = new DeviceRegistry(dataDirectory, Permissions, Audit);
         DeviceScopes = new DeviceScopeService(dataDirectory, Permissions, Audit);
         ServiceHealth = new ServiceHealthMonitor(dataDirectory, Permissions, Audit);
@@ -184,6 +185,7 @@ public sealed class V10Runtime
     public IStorageExecutionService StorageExecution { get; }
     public ILiveReferenceService LiveReferences { get; }
     public IReferencePlacementService ReferencePlacements { get; }
+    public IProportionateLinkingService ProportionateLinks { get; }
     public IDeviceRegistry Devices { get; }
     public IDeviceScopeService DeviceScopes { get; }
     public IServiceHealthMonitor ServiceHealth { get; }
