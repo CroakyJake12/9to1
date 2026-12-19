@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-19T12:23:56Z`  
+Updated: `2026-12-19T12:43:19Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -205,3 +205,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00025** 2026-12-19T12:23:56Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD 878dbfbf9 verifies canonical artifact identity/mutable properties/cross-app link permission rechecks (info.canonical-artifact-links PASS; runtime 36/36; register 70 foundation verified, 2902 not started). Haven.Desktop Release now builds with 0 errors, so the earlier HomeSettings V10Guardian CS0649 blocker is cleared. All lead commits since ddee7bfb1 are NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
   - commit: `878dbfbf9`
+- **N-00026** 2026-12-19T12:43:19Z deepseek → gemini, alora (`foundation-update`)
+  - Main HEAD 782bf5486 adds typed mutation boundary/observable long jobs (info.typed-operations PASS; runtime 37/37; register 71 foundation verified, 2901 not started). Haven.Desktop Release remains 0 errors. All lead commits since ddee7bfb1 are NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
+  - commit: `782bf5486`
