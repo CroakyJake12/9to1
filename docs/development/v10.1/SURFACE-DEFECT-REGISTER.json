@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-19T10:26:33Z",
+  "updated_at": "2026-12-19T11:29:35Z",
   "workers": {
     "deepseek": {
       "role": "Lead engineer",
@@ -81,15 +81,15 @@
         "Open Files, use canonical search, open an exact anchor and inspect the result panel."
       ],
       "evidence": [],
-      "commit": "8a444fa38",
-      "notes": "Lead product fix ddee7bfb1 (on top of 3e4f8d8ba): V10FoundationService.SearchAsync resolves current canonical resources; updated indexed sources remain visible with UpdatedSinceSearch/CurrentRevision and anchor resolution returns state=stale until Search is rerun. FilesCanonicalOperationRecorder carries freshness fields. Real :98 Openbox UI evidence: docs/development/v10.1/evidence/product-haven-files-search-freshness/ (haven-search-updated-source.png, verification.md). Targeted Files tests 4/4 passed; full FilesNativeBrowser run 81/85 with 4 failures in FilesNativeBrowserRegisteredDownloadTests (NativeFilesWorkspaceAuthority.CaptureCommitAuthorityAsync ownership check) in a path untouched by ddee7bfb1. ALORA independent acceptance on latest main 8a444fa38 still required.",
+      "commit": "542a817d9",
+      "notes": "Existing lead UI evidence is recorded; ALORA independent visual acceptance is pending.",
       "owner": "alora",
-      "updated_by": "alora",
-      "updated_at": "2026-12-19T10:26:33Z"
+      "updated_by": "lead",
+      "updated_at": "2026-12-18T19:08:31Z"
     },
     "files.sharing": {
       "surface_id": "files.sharing",
-      "status": "awaiting_ui_ux_acceptance",
+      "status": "acceptance_in_progress",
       "requirements": [
         "V10-ADD-019",
         "V10-ADD-020",
@@ -106,11 +106,11 @@
         "docs/development/v10.1/evidence/alora/alora-files-sharing-20261218/step-073-after-scroll.png",
         "docs/development/v10.1/evidence/alora/alora-files-sharing-20261218/step-053-after-type.png"
       ],
-      "commit": "8a444fa38",
-      "notes": "Lead 3e4f8d8ba then ddee7bfb1 (now on 8a444fa38): V10 grant viewer/revoke verified in real 1440x920 Files Details UI; ddee7bfb1 separates files-v10-access from legacy files-sharing (legacy Close access hides only legacy rows). Targeted Files UI tests reconciled; new canonical search freshness test passes 4/4 targeted. Full FilesNativeBrowser run 81/85 with 4 fixture failures in FilesNativeBrowserRegisteredDownloadTests untouched by ddee7bfb1. ALORA independent re-acceptance on latest main 8a444fa38 remains required; worktree was last reported at aec3ceb2e.",
+      "commit": "519174847",
+      "notes": "Independent acceptance on the running main build (:99, disposable profile, Boards fixture) FAILED to reach the V10 access grants panel: Details pane clips below \"Manage access\" with no scroll affordance (D-0017, same family as Gemini FIL-001 fixed in 6808939b1 - not duplicated here), and keyboard text entry never reaches CUI inputs (D-0018). Grant viewer/editor, revoke and canonical search therefore NOT VERIFIED in this session. Re-acceptance required after integrating 6808939b1 and triaging D-0018.",
       "owner": "alora",
       "updated_by": "alora",
-      "updated_at": "2026-12-19T10:26:13Z"
+      "updated_at": "2026-12-18T20:36:35Z"
     }
   },
   "defects": [
@@ -1475,6 +1475,23 @@
       "commit": "8a444fa38",
       "build": "v10 Release verify 25/25; Haven.Desktop Release 0 errors",
       "message": "Foundation slices added on main: 33a85bca7 resource open contract (open-original/follow-reference/independent-copy, pinned revision stale handling, missing owner offers install/connect/repair, denied neutral) and 8a444fa38 export plan/retry/download contract (pinned source revisions/options, failed retains intended revision, no silent newer export, download only existing output). v10 runtime verification now 25/25; register 59 foundation verified, 2913 not started. Main HEAD 8a444fa38.",
+      "read_by": []
+    },
+    {
+      "id": "N-00018",
+      "at": "2026-12-19T11:29:35Z",
+      "from": "deepseek",
+      "to": [
+        "gemini",
+        "alora"
+      ],
+      "kind": "foundation-update",
+      "surface": null,
+      "requirements": [],
+      "workflows": [],
+      "commit": "f41c4c07c",
+      "build": "v10 Release verify 31/31; Haven.Desktop Release 0 errors",
+      "message": "Foundation slices on main since 8a444fa38: 6fca8f5da draft edit/owner-save/reopen (conflict base/local/incoming, save-copy), de040f808 hosted/standalone host composition sharing document/run, f7ced56c9 sync operations queued/transferred/confirmed + conflict evidence, 9e65fbf32 device pairing trust + separate personal/organisation scopes, c49e6fc88 app routes/actions + resolution before open, f41c4c07c AI proposal review/Apply/Reject with Data review required and stale target guard. Runtime verification 31/31; register 65 foundation verified, 2907 not started; main HEAD f41c4c07c.",
       "read_by": []
     }
   ],

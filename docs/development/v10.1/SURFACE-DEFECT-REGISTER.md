@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-19T10:26:33Z`  
+Updated: `2026-12-19T11:29:35Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -41,8 +41,8 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | Surface | Status | Owner | Requirements | Commit | Notes |
 | --- | --- | --- | --- | --- | --- |
 | `files.lifecycle` | `awaiting_ui_ux_acceptance` | alora | V10-ADD-020, V10-ADD-038 | `542a817d9` | Existing lead UI evidence is recorded; ALORA independent visual acceptance is pending. |
-| `files.search` | `awaiting_ui_ux_acceptance` | alora | V10-ADD-019 | `8a444fa38` | Lead product fix ddee7bfb1 (on top of 3e4f8d8ba): V10FoundationService.SearchAsync resolves current canonical resources; updated indexed sources remain visible with UpdatedSinceSearch/CurrentRevision and anchor resolution returns state=stale until Search is rerun. FilesCanonicalOperationRecorder carries freshness fields. Real :98 Openbox UI evidence: docs/development/v10.1/evidence/product-haven-files-search-freshness/ (haven-search-updated-source.png, verification.md). Targeted Files tests 4/4 passed; full FilesNativeBrowser run 81/85 with 4 failures in FilesNativeBrowserRegisteredDownloadTests (NativeFilesWorkspaceAuthority.CaptureCommitAuthorityAsync ownership check) in a path untouched by ddee7bfb1. ALORA independent acceptance on latest main 8a444fa38 still required. |
-| `files.sharing` | `awaiting_ui_ux_acceptance` | alora | V10-ADD-019, V10-ADD-020, V10-ADD-038 | `8a444fa38` | Lead 3e4f8d8ba then ddee7bfb1 (now on 8a444fa38): V10 grant viewer/revoke verified in real 1440x920 Files Details UI; ddee7bfb1 separates files-v10-access from legacy files-sharing (legacy Close access hides only legacy rows). Targeted Files UI tests reconciled; new canonical search freshness test passes 4/4 targeted. Full FilesNativeBrowser run 81/85 with 4 fixture failures in FilesNativeBrowserRegisteredDownloadTests untouched by ddee7bfb1. ALORA independent re-acceptance on latest main 8a444fa38 remains required; worktree was last reported at aec3ceb2e. |
+| `files.search` | `awaiting_ui_ux_acceptance` | alora | V10-ADD-019 | `542a817d9` | Existing lead UI evidence is recorded; ALORA independent visual acceptance is pending. |
+| `files.sharing` | `acceptance_in_progress` | alora | V10-ADD-019, V10-ADD-020, V10-ADD-038 | `519174847` | Independent acceptance on the running main build (:99, disposable profile, Boards fixture) FAILED to reach the V10 access grants panel: Details pane clips below "Manage access" with no scroll affordance (D-0017, same family as Gemini FIL-001 fixed in 6808939b1 - not duplicated here), and keyboard text entry never reaches CUI inputs (D-0018). Grant viewer/editor, revoke and canonical search therefore NOT VERIFIED in this session. Re-acceptance required after integrating 6808939b1 and triaging D-0018. |
 
 ## Defects
 
@@ -182,3 +182,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00017** 2026-12-19T10:26:13Z deepseek → gemini, alora (`foundation-update`)
   - Foundation slices added on main: 33a85bca7 resource open contract (open-original/follow-reference/independent-copy, pinned revision stale handling, missing owner offers install/connect/repair, denied neutral) and 8a444fa38 export plan/retry/download contract (pinned source revisions/options, failed retains intended revision, no silent newer export, download only existing output). v10 runtime verification now 25/25; register 59 foundation verified, 2913 not started. Main HEAD 8a444fa38.
   - commit: `8a444fa38`
+- **N-00018** 2026-12-19T11:29:35Z deepseek → gemini, alora (`foundation-update`)
+  - Foundation slices on main since 8a444fa38: 6fca8f5da draft edit/owner-save/reopen (conflict base/local/incoming, save-copy), de040f808 hosted/standalone host composition sharing document/run, f7ced56c9 sync operations queued/transferred/confirmed + conflict evidence, 9e65fbf32 device pairing trust + separate personal/organisation scopes, c49e6fc88 app routes/actions + resolution before open, f41c4c07c AI proposal review/Apply/Reject with Data review required and stale target guard. Runtime verification 31/31; register 65 foundation verified, 2907 not started; main HEAD f41c4c07c.
+  - commit: `f41c4c07c`
