@@ -72,6 +72,9 @@
     "info.live-links-snapshots": [
       "V10-REQ-00270"
     ],
+    "trust.separate-permission-controls": [
+      "V10-REQ-00218"
+    ],
     "info.search-filtering-and-anchors": [
       "V10-ADD-019"
     ],

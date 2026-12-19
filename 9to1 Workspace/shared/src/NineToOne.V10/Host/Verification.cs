@@ -54,6 +54,7 @@ public sealed class VerificationRunner
         await Add(checks, "info.typed-operations", TypedOperationsAsync).ConfigureAwait(false);
         await Add(checks, "info.storage-execution-boundary", StorageExecutionBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "info.live-links-snapshots", LiveLinksSnapshotsAsync).ConfigureAwait(false);
+        await Add(checks, "trust.separate-permission-controls", SeparatePermissionControlsAsync).ConfigureAwait(false);
         await Add(checks, "info.search-filtering-and-anchors", SearchAsync).ConfigureAwait(false);
         await Add(checks, "info.transactions-sync-undo-transfer", TransactionsSyncUndoTransferAsync).ConfigureAwait(false);
         await Add(checks, "info.transfer-payload-copy-move-cancel", TransferPayloadAsync).ConfigureAwait(false);
@@ -2099,6 +2100,75 @@ public sealed class VerificationRunner
             "live-link.update_rule_invalid", "live link with undeclared update rule").ConfigureAwait(false);
 
         return "live link retains source identity, update rule and live policy and shows target changes; snapshot stays bound to revision 2 while live follows revision 3; missing target access denies live and cached snapshot previews without leaking title/content; copy states source-link retention or independent object with provenance; invalid update rules or missing captured revision are refused";
+    }
+
+    private async Task<string> SeparatePermissionControlsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.Owner.PrincipalId;
+        var docRef = new ResourceRef("verify-control-doc", owner, "document");
+        await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(docRef, "Control document", "document", "1.0.0", "document", Classification.Private, "control content", null, null),
+            rt.OwnerContext).ConfigureAwait(false);
+        var reader = await rt.RegisterAndAuthenticateAsync("user:verify-control-reader", PrincipalKind.User, "Control Reader", "control-reader-pass").ConfigureAwait(false);
+        await rt.Permissions.IssueGrantAsync(
+            new GrantInput(reader.Principal.PrincipalId, "resource.read", $"{owner}/document/{docRef.ResourceId}", ["read"]),
+            rt.OwnerContext).ConfigureAwait(false);
+        var sandboxChoices = new[] { "isolated", "local-write", "network" };
+
+        var view = await rt.PermissionControls.EvaluateAsync(
+            new PermissionControlRequest(docRef, "View", "Take actions", "Allow", "network", "organisation"), reader).ConfigureAwait(false);
+        Expect(view.Target == docRef && view.DocumentMode == "View" && view.AiMode == "Take actions" &&
+               view.ConversationPreference == "Allow" && view.SandboxLevel == "network" &&
+               view.ServiceAccountScope == "organisation" && view.EffectivePermission == "Allow" &&
+               !view.DeniedPolicyVisible && view.PreferredLocalSettingMorePermissive &&
+               view.SandboxChoices.SequenceEqual(sandboxChoices, StringComparer.Ordinal) &&
+               view.DistinctControls.SequenceEqual(new[]
+               {
+                   "Document:View", "AI:Take actions", "Conversation:Allow", "Sandbox:network", "ServiceAccount:organisation"
+               }, StringComparer.Ordinal),
+            "separate permission controls did not remain distinct or report effective level and sandbox choices");
+
+        var editDenied = await rt.PermissionControls.EvaluateAsync(
+            new PermissionControlRequest(docRef, "Edit", "Take actions", "Allow", "network", "organisation"), reader).ConfigureAwait(false);
+        Expect(editDenied.EffectivePermission == "Deny" && editDenied.DeniedPolicyVisible &&
+               !string.IsNullOrWhiteSpace(editDenied.ReasonCode) &&
+               editDenied.PreferredLocalSettingMorePermissive &&
+               editDenied.DocumentMode == "Edit" && editDenied.AiMode == "Take actions" &&
+               editDenied.ConversationPreference == "Allow" && editDenied.SandboxLevel == "network" &&
+               editDenied.ServiceAccountScope == "organisation" &&
+               editDenied.SandboxChoices.SequenceEqual(sandboxChoices, StringComparer.Ordinal) &&
+               editDenied.DistinctControls.SequenceEqual(new[]
+               {
+                   "Document:Edit", "AI:Take actions", "Conversation:Allow", "Sandbox:network", "ServiceAccount:organisation"
+               }, StringComparer.Ordinal),
+            "denied Edit policy was hidden or overridden by permissive AI/conversation/sandbox/service-account preferences");
+        var inspected = await rt.PermissionControls.InspectAsync(docRef, reader).ConfigureAwait(false);
+        Expect(inspected is not null && inspected.EffectivePermission == "Deny" &&
+               inspected.DeniedPolicyVisible && inspected.DocumentMode == "Edit" &&
+               inspected.AiMode == "Take actions" && inspected.ConversationPreference == "Allow" &&
+               inspected.SandboxLevel == "network" && inspected.ServiceAccountScope == "organisation" &&
+               inspected.SandboxChoices.SequenceEqual(sandboxChoices, StringComparer.Ordinal),
+            "compact permission control state was not persisted with distinct controls and direct sandbox choices");
+
+        var ownerEdit = await rt.PermissionControls.EvaluateAsync(
+            new PermissionControlRequest(docRef, "Edit", "Take actions", "Allow", "network", "organisation"), rt.OwnerContext).ConfigureAwait(false);
+        Expect(ownerEdit.EffectivePermission == "Allow" && !ownerEdit.DeniedPolicyVisible &&
+               ownerEdit.PreferredLocalSettingMorePermissive &&
+               ownerEdit.DistinctControls.Count == 5 &&
+               ownerEdit.SandboxChoices.SequenceEqual(sandboxChoices, StringComparer.Ordinal),
+            "permitted owner Edit policy did not report allow with the same separate controls and sandbox choices");
+
+        await ExpectV10Async(
+            () => rt.PermissionControls.EvaluateAsync(
+                new PermissionControlRequest(docRef, "View", "Read-only", "Ask", "unbounded", "personal"), reader),
+            "permission.control_invalid", "invalid sandbox control value").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.PermissionControls.EvaluateAsync(
+                new PermissionControlRequest(docRef, "Delete", "Read-only", "Ask", "isolated", "personal"), reader),
+            "permission.control_invalid", "invalid document mode control value").ConfigureAwait(false);
+
+        return "Document View/Edit/Suggest, AI Read-only/Take actions, conversation preference, sandbox level and service-account scope stay distinct; popup state reports effective permission and direct sandbox choices; denied policy remains visible and persisted even when preferred local AI/conversation/sandbox settings are more permissive; owner allow reports the same distinct controls";
     }
 
     private async Task<string> SearchAsync()

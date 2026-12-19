@@ -43,6 +43,7 @@ public sealed class V10Runtime
 
         Audit = new AuditService(dataDirectory);
         Permissions = new PermissionAuthority(dataDirectory, Audit);
+        PermissionControls = new PermissionControlService(dataDirectory, Permissions, Audit);
         Identity = new IdentityService(dataDirectory, Audit);
         Provenance = new ProvenanceService(dataDirectory, Audit);
         Vault = new SecretsVault(dataDirectory, Audit);
@@ -126,6 +127,7 @@ public sealed class V10Runtime
     public string DataDirectory => _dataDirectory;
     public IAuditService Audit { get; }
     public IPermissionAuthority Permissions { get; }
+    public IPermissionControlService PermissionControls { get; }
     public IIdentityService Identity { get; }
     public IProvenanceService Provenance { get; }
     public ISecretsVault Vault { get; }

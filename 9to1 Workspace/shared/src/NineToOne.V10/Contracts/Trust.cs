@@ -368,3 +368,36 @@ public interface ISandboxService
     Task<SandboxViolation> RecordViolationAsync(string leaseId, string kind, string detail, RequestContext ctx, CancellationToken ct = default);
     Task<SandboxLease> InspectAsync(string leaseId, RequestContext ctx, CancellationToken ct = default);
 }
+
+/// <summary>Document modes, AI modes, conversation preference, sandbox level and
+/// service-account scope remain distinct controls. The effective permission and direct
+/// sandbox choices are reported together for the compact permission surface, and a
+/// denied policy stays visible even when a preferred local setting is more permissive.</summary>
+public sealed record PermissionControlRequest(
+    ResourceRef Target,
+    string DocumentMode,
+    string AiMode,
+    string ConversationPreference,
+    string SandboxLevel,
+    string ServiceAccountScope);
+
+public sealed record PermissionControlState(
+    ResourceRef Target,
+    string DocumentMode,
+    string AiMode,
+    string ConversationPreference,
+    string SandboxLevel,
+    string ServiceAccountScope,
+    string EffectivePermission,
+    string ReasonCode,
+    bool DeniedPolicyVisible,
+    bool PreferredLocalSettingMorePermissive,
+    IReadOnlyList<string> SandboxChoices,
+    IReadOnlyList<string> DistinctControls,
+    DateTimeOffset At);
+
+public interface IPermissionControlService
+{
+    Task<PermissionControlState> EvaluateAsync(PermissionControlRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<PermissionControlState?> InspectAsync(ResourceRef target, RequestContext ctx, CancellationToken ct = default);
+}
