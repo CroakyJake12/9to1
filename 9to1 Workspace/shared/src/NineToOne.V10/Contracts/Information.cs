@@ -488,6 +488,49 @@ public interface IAiProposalService
     Task<AiMutationProposal> InspectAsync(string proposalId, RequestContext ctx, CancellationToken ct = default);
 }
 
+/// <summary>External effects retain their action identity and confirmed receipt. An uncertain
+/// acknowledgement stays an explicit uncertain outcome with a reconciliation path; retrying,
+/// reopening, branching or editing the message never repeats a confirmed effect solely because
+/// the interface was reconstructed.</summary>
+public sealed record ExternalEffectRequest(
+    string OperationId,
+    string ActionId,
+    string ActionVersion,
+    ResourceRef Target,
+    string ArgumentsDigest,
+    string EffectKind);
+
+public sealed record ExternalEffect(
+    string OperationId,
+    string ActionId,
+    string ActionVersion,
+    ResourceRef Target,
+    string ArgumentsDigest,
+    string EffectKind,
+    string State,
+    string? ConfirmedReceiptId,
+    string? UncertaintyDetail,
+    IReadOnlyList<string> ReconciliationSteps,
+    DateTimeOffset StartedAt,
+    DateTimeOffset? ConfirmedAt = null,
+    int Attempts = 1);
+
+public sealed record ExternalEffectOutcome(
+    string Outcome,
+    ExternalEffect Effect,
+    bool Repeated,
+    IReadOnlyList<string>? ReconciliationSteps = null);
+
+public interface IExternalEffectService
+{
+    Task<ExternalEffect> BeginAsync(ExternalEffectRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<ExternalEffect> ConfirmAsync(string operationId, string receiptId, RequestContext ctx, CancellationToken ct = default);
+    Task<ExternalEffectOutcome> RecordUncertainAsync(string operationId, string detail, RequestContext ctx, CancellationToken ct = default);
+    Task<ExternalEffectOutcome> ReenterAsync(string operationId, string reason, RequestContext ctx, CancellationToken ct = default);
+    Task<ExternalEffect> ReconcileAsync(string operationId, bool confirmed, string? receiptId, RequestContext ctx, CancellationToken ct = default);
+    Task<ExternalEffect> InspectAsync(string operationId, RequestContext ctx, CancellationToken ct = default);
+}
+
 public sealed record SearchFilter(string? Type = null, string? Owner = null, DateTimeOffset? ModifiedSince = null);
 
 public sealed record SearchQuery(

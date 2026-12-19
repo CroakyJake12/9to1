@@ -46,6 +46,7 @@ public sealed class VerificationRunner
         await Add(checks, "info.device-scope", DeviceScopeAsync).ConfigureAwait(false);
         await Add(checks, "info.app-registration", AppRegistrationAsync).ConfigureAwait(false);
         await Add(checks, "info.ai-proposal-review", AiProposalReviewAsync).ConfigureAwait(false);
+        await Add(checks, "info.external-effects", ExternalEffectsAsync).ConfigureAwait(false);
         await Add(checks, "info.search-filtering-and-anchors", SearchAsync).ConfigureAwait(false);
         await Add(checks, "info.transactions-sync-undo-transfer", TransactionsSyncUndoTransferAsync).ConfigureAwait(false);
         await Add(checks, "info.transfer-payload-copy-move-cancel", TransferPayloadAsync).ConfigureAwait(false);
@@ -1160,6 +1161,113 @@ public sealed class VerificationRunner
             "info.permission_denied", "unpermitted AI proposal on a target").ConfigureAwait(false);
 
         return "AI proposal identifies target, expected revision, affected changes and originating run; Data mutation before review is refused even with Take actions preference; review shows before/proposed content and changes; apply commits the reviewed proposal once; reject preserves the source; stale apply/propose refuses without overwriting newer revision; unpermitted proposal is refused";
+    }
+
+    private async Task<string> ExternalEffectsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.Owner.PrincipalId;
+        var target = new ResourceRef("verify-effect-target", owner, "document");
+        await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(target, "Effect target", "document", "1.0.0", "document", Classification.Private, "effect body", null, null),
+            rt.OwnerContext).ConfigureAwait(false);
+
+        var begun = await rt.ExternalEffects.BeginAsync(
+            new ExternalEffectRequest("verify-effect-send", "mail.send", "1.0.0", target, "args-digest-1", "send"),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(begun.State == "pending" && begun.OperationId == "verify-effect-send" &&
+               begun.ActionId == "mail.send" && begun.ActionVersion == "1.0.0" &&
+               begun.EffectKind == "send" && begun.Target == target && begun.ArgumentsDigest == "args-digest-1" &&
+               begun.ConfirmedReceiptId is null && begun.Attempts == 1 && begun.ReconciliationSteps.Count == 0,
+            "external effect begin did not retain action identity, target, digest and pending state");
+        var confirmed = await rt.ExternalEffects.ConfirmAsync(begun.OperationId, "receipt-send-1", rt.OwnerContext).ConfigureAwait(false);
+        Expect(confirmed.State == "confirmed" && confirmed.ConfirmedReceiptId == "receipt-send-1" &&
+               confirmed.ConfirmedAt is not null && confirmed.ActionId == "mail.send" &&
+               confirmed.ActionVersion == "1.0.0" && confirmed.EffectKind == "send" && confirmed.Attempts == 1,
+            "external effect confirmation did not retain the action identity and confirmed receipt");
+        var confirmedAgain = await rt.ExternalEffects.ConfirmAsync(begun.OperationId, "receipt-send-other", rt.OwnerContext).ConfigureAwait(false);
+        Expect(confirmedAgain.State == "confirmed" && confirmedAgain.ConfirmedReceiptId == "receipt-send-1" &&
+               confirmedAgain.Attempts == 1,
+            "confirming a confirmed external effect again changed its receipt or repeated the attempt");
+
+        foreach (var reason in new[] { "reconstructed-interface", "retry", "reopened", "branch", "edited-message" })
+        {
+            var reentered = await rt.ExternalEffects.ReenterAsync(begun.OperationId, reason, rt.OwnerContext).ConfigureAwait(false);
+            Expect(reentered.Outcome == "confirmed" && !reentered.Repeated &&
+                   reentered.Effect.ConfirmedReceiptId == "receipt-send-1" &&
+                   reentered.Effect.Attempts == 1 && reentered.Effect.State == "confirmed",
+                $"re-entering a confirmed external effect ({reason}) repeated the effect or lost its receipt");
+        }
+
+        var begunAgain = await rt.ExternalEffects.BeginAsync(
+            new ExternalEffectRequest("verify-effect-send", "mail.send", "1.0.0", target, "different-args-digest", "send"),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(begunAgain.State == "confirmed" && begunAgain.ConfirmedReceiptId == "receipt-send-1" &&
+               begunAgain.ArgumentsDigest == "args-digest-1" && begunAgain.Attempts == 1,
+            "reopening the interface re-ran a confirmed external effect operation identity");
+
+        var uncertainBegin = await rt.ExternalEffects.BeginAsync(
+            new ExternalEffectRequest("verify-effect-purchase", "shop.purchase", "1.0.0", target, "args-digest-2", "purchase"),
+            rt.OwnerContext).ConfigureAwait(false);
+        var uncertain = await rt.ExternalEffects.RecordUncertainAsync(uncertainBegin.OperationId,
+            "The request timed out before the owner acknowledged the purchase.", rt.OwnerContext).ConfigureAwait(false);
+        Expect(uncertain.Outcome == "uncertain" && !uncertain.Repeated && uncertain.Effect.State == "uncertain" &&
+               uncertain.Effect.ConfirmedReceiptId is null && uncertain.Effect.Attempts == 1 &&
+               uncertain.ReconciliationSteps is { Count: 3 } && uncertain.Effect.ReconciliationSteps.Count == 3 &&
+               (uncertain.Effect.UncertaintyDetail ?? string.Empty).Contains("timed out", StringComparison.OrdinalIgnoreCase) &&
+               uncertain.ReconciliationSteps.Any(step => step.Contains("confirmed receipt", StringComparison.OrdinalIgnoreCase)) &&
+               uncertain.ReconciliationSteps.Any(step => step.Contains("Do not repeat", StringComparison.OrdinalIgnoreCase)),
+            "uncertain acknowledgement did not become an explicit uncertain outcome with a reconciliation path");
+        var uncertainReenter = await rt.ExternalEffects.ReenterAsync(uncertain.Effect.OperationId, "retry", rt.OwnerContext).ConfigureAwait(false);
+        Expect(uncertainReenter.Outcome == "uncertain" && !uncertainReenter.Repeated &&
+               uncertainReenter.ReconciliationSteps is { Count: 3 } && uncertainReenter.Effect.Attempts == 1,
+            "retrying an uncertain external effect repeated it or hid the reconciliation path");
+        var uncertainAgain = await rt.ExternalEffects.BeginAsync(
+            new ExternalEffectRequest("verify-effect-purchase", "shop.purchase", "1.0.0", target, "args-digest-2", "purchase"),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(uncertainAgain.State == "uncertain" && uncertainAgain.Attempts == 1,
+            "re-beginning an uncertain external effect created a new attempt");
+        await ExpectV10Async(
+            () => rt.ExternalEffects.ConfirmAsync(uncertain.Effect.OperationId, "unrelated-receipt", rt.OwnerContext),
+            "effect.confirmation_mismatch", "confirming an uncertain effect with a non-owner receipt").ConfigureAwait(false);
+        var reconciled = await rt.ExternalEffects.ReconcileAsync(uncertain.Effect.OperationId, confirmed: true, "receipt-purchase-1", rt.OwnerContext).ConfigureAwait(false);
+        Expect(reconciled.State == "confirmed" && reconciled.ConfirmedReceiptId == "receipt-purchase-1" &&
+               reconciled.ReconciliationSteps.Count == 0 && reconciled.Attempts == 1,
+            "reconciling an uncertain external effect as confirmed did not retain the receipt or clear the path");
+        var reconciledReenter = await rt.ExternalEffects.ReenterAsync(uncertain.Effect.OperationId, "reconstructed-interface", rt.OwnerContext).ConfigureAwait(false);
+        Expect(reconciledReenter.Outcome == "confirmed" && !reconciledReenter.Repeated &&
+               reconciledReenter.Effect.Attempts == 1,
+            "re-entering a reconciled external effect repeated it");
+
+        var notAppliedBegin = await rt.ExternalEffects.BeginAsync(
+            new ExternalEffectRequest("verify-effect-delete", "files.delete", "1.0.0", target, "args-digest-3", "delete"),
+            rt.OwnerContext).ConfigureAwait(false);
+        await rt.ExternalEffects.RecordUncertainAsync(notAppliedBegin.OperationId, "delete acknowledgement lost", rt.OwnerContext).ConfigureAwait(false);
+        var pending = await rt.ExternalEffects.ReconcileAsync(notAppliedBegin.OperationId, confirmed: false, null, rt.OwnerContext).ConfigureAwait(false);
+        Expect(pending.State == "pending" && pending.ConfirmedReceiptId is null &&
+               pending.ReconciliationSteps.Count == 0 && pending.Attempts == 1,
+            "reconciling an uncertain effect as not applied did not return to a safe pending state");
+
+        foreach (var kind in new[] { "send", "purchase", "publish", "execute", "grant", "delete" })
+        {
+            var operationId = $"verify-effect-kind-{kind}";
+            var actionId = $"effect.{kind}";
+            var created = await rt.ExternalEffects.BeginAsync(
+                new ExternalEffectRequest(operationId, actionId, "2.1.0", target, $"digest-{kind}", kind), rt.OwnerContext).ConfigureAwait(false);
+            var done = await rt.ExternalEffects.ConfirmAsync(operationId, $"receipt-{kind}", rt.OwnerContext).ConfigureAwait(false);
+            Expect(created.State == "pending" && created.EffectKind == kind && created.ActionId == actionId &&
+                   created.ActionVersion == "2.1.0" && done.State == "confirmed" &&
+                   done.ConfirmedReceiptId == $"receipt-{kind}" && done.EffectKind == kind &&
+                   done.ActionId == actionId && done.ActionVersion == "2.1.0" && done.Attempts == 1,
+                $"external effect kind '{kind}' did not retain its action identity and confirmed receipt");
+        }
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-effect-stranger", PrincipalKind.User, "Effect Stranger", "effect-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ExternalEffects.BeginAsync(new ExternalEffectRequest("verify-effect-denied", "mail.send", "1.0.0", target, "denied", "send"), stranger),
+            "info.permission_denied", "unpermitted external effect begin").ConfigureAwait(false);
+
+        return "external effects retain action identity and confirmed receipt across send/purchase/publish/execute/grant/delete; uncertain acknowledgement is explicit with reconciliation path; retry/reopen/branch/edit/reconstructed UI never repeats a confirmed effect; reconcile as confirmed uses owner receipt and as not-applied returns to pending; unpermitted begin is denied";
     }
 
     private async Task<string> SearchAsync()
