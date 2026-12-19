@@ -42,6 +42,7 @@ public sealed class VerificationRunner
         await Add(checks, "info.export-contract", ExportContractAsync).ConfigureAwait(false);
         await Add(checks, "info.draft-save-contract", DraftSaveContractAsync).ConfigureAwait(false);
         await Add(checks, "info.host-composition", HostCompositionAsync).ConfigureAwait(false);
+        await Add(checks, "info.sync-operations", SyncOperationsAsync).ConfigureAwait(false);
         await Add(checks, "info.search-filtering-and-anchors", SearchAsync).ConfigureAwait(false);
         await Add(checks, "info.transactions-sync-undo-transfer", TransactionsSyncUndoTransferAsync).ConfigureAwait(false);
         await Add(checks, "info.transfer-payload-copy-move-cancel", TransferPayloadAsync).ConfigureAwait(false);
@@ -744,6 +745,115 @@ public sealed class VerificationRunner
             "info.permission_denied", "unpermitted host view on a resource").ConfigureAwait(false);
 
         return "hosted views omit duplicate browser tabs/address bar/profile controls/model selector; standalone views provide standalone controls; opening another view, detaching, reattaching and opening by run reconnect the same document, run and service state without copying or resubmitting; a different run is rejected; denied resource view is refused";
+    }
+
+    private async Task<string> SyncOperationsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.Owner.PrincipalId;
+        const string participant = "verify-sync-participant";
+        var docRef = new ResourceRef("verify-sync-doc", owner, "document");
+        await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(docRef, "Sync document", "document", "1.0.0", "document", Classification.Private, "local base content", null, null),
+            rt.OwnerContext).ConfigureAwait(false);
+
+        var queued = await rt.SyncOps.QueueAsync(
+            new SyncOperationRequest("verify-sync-op-1", participant, docRef, "remote update one", "remote-rev-1"),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(queued.State == "queued" && queued.OperationId == "verify-sync-op-1" && queued.ParticipantId == participant &&
+               queued.SourceRevision == "remote-rev-1" && queued.BaseRevision == "1" && queued.ConfirmedRevision is null &&
+               queued.Content == "remote update one" && !string.IsNullOrWhiteSpace(queued.ContentHash) && !queued.Duplicate,
+            "queue did not retain operation identity, source/base revisions, content hash and queued state");
+        var beforeTransfer = await rt.Resources.ResolveAsync(docRef, rt.OwnerContext).ConfigureAwait(false);
+        Expect(beforeTransfer.Resource?.Ref.Revision == "1" && beforeTransfer.Resource?.Content == "local base content",
+            "queueing a sync operation changed the local resource before transfer/confirmation");
+
+        var duplicateQueue = await rt.SyncOps.QueueAsync(
+            new SyncOperationRequest("verify-sync-op-1", participant, docRef, "duplicate content that must not apply"),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(duplicateQueue.Duplicate && duplicateQueue.Content == "remote update one" &&
+               duplicateQueue.ContentHash == queued.ContentHash && duplicateQueue.State == "queued",
+            "a duplicate operation identity changed content or created a second operation");
+
+        var transferred = await rt.SyncOps.TransferAsync(queued.OperationId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(transferred.State == "transferred" && transferred.ContentHash == queued.ContentHash && !transferred.Duplicate,
+            "transfer did not record the separate transferred state");
+        var transferredAgain = await rt.SyncOps.TransferAsync(queued.OperationId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(transferredAgain.State == "transferred" && transferredAgain.Duplicate, "re-transferring a transferred operation was not idempotent");
+        var afterTransfer = await rt.Resources.ResolveAsync(docRef, rt.OwnerContext).ConfigureAwait(false);
+        Expect(afterTransfer.Resource?.Ref.Revision == "1" && afterTransfer.Resource?.Content == "local base content",
+            "transferring a sync operation changed the local resource before confirmation");
+
+        var confirmed = await rt.SyncOps.ConfirmAsync(queued.OperationId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(confirmed.State == "confirmed" && confirmed.ConfirmedRevision == "2" && !confirmed.Duplicate &&
+               confirmed.SourceRevision == "remote-rev-1" && confirmed.ContentHash == queued.ContentHash,
+            "confirmation did not record the separate confirmed state and revision");
+        var confirmedAgain = await rt.SyncOps.ConfirmAsync(queued.OperationId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(confirmedAgain.State == "confirmed" && confirmedAgain.Duplicate && confirmedAgain.ConfirmedRevision == "2",
+            "confirming a confirmed operation was not idempotent");
+        var afterConfirm = await rt.Resources.ResolveAsync(docRef, rt.OwnerContext).ConfigureAwait(false);
+        Expect(afterConfirm.Resource?.Ref.Revision == "2" && afterConfirm.Resource?.Content == "remote update one",
+            "confirmed sync content was applied more than once or not applied");
+        var inspected = await rt.SyncOps.InspectAsync(queued.OperationId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(inspected.State == "confirmed" && inspected.SourceRevision == "remote-rev-1" && inspected.ConfirmedRevision == "2",
+            "sync operation identity, revisions and state were not persisted");
+
+        var reconnectDuplicate = await rt.SyncOps.ReconnectAsync(participant, [queued.OperationId], rt.OwnerContext).ConfigureAwait(false);
+        Expect(reconnectDuplicate.Outcome == "reconciled" && reconnectDuplicate.ConfirmedOperationIds.Contains(queued.OperationId) &&
+               reconnectDuplicate.RetryOperationIds.Count == 0 && reconnectDuplicate.Conflicts.Count == 0,
+            "reconnecting confirmed work did not reconcile without retry");
+        var afterDuplicateReconnect = await rt.Resources.ResolveAsync(docRef, rt.OwnerContext).ConfigureAwait(false);
+        Expect(afterDuplicateReconnect.Resource?.Ref.Revision == "2" && afterDuplicateReconnect.Resource?.Content == "remote update one",
+            "reconnect duplicated confirmed content");
+
+        var stale = await rt.SyncOps.QueueAsync(
+            new SyncOperationRequest("verify-sync-stale", participant, docRef, "stale remote update", "remote-rev-old", "2"),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(stale.State == "queued" && stale.BaseRevision == "2", "stale operation did not pin its base revision");
+        await rt.Resources.CommitAsync(docRef, "2", new ChangeSet("Newer local revision", "newer local revision"), rt.OwnerContext).ConfigureAwait(false);
+        await rt.SyncOps.TransferAsync(stale.OperationId, rt.OwnerContext).ConfigureAwait(false);
+        var staleResult = await rt.SyncOps.ConfirmAsync(stale.OperationId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(staleResult.State == "conflict" && staleResult.ConfirmedRevision is null &&
+               staleResult.Conflicts is { Count: 1 },
+            "stale sync update did not produce a conflict state with retained evidence");
+        var evidence = staleResult.Conflicts![0];
+        Expect(evidence.BaseRevision == "2" && evidence.LocalRevision == "3" && evidence.LocalContent == "newer local revision" &&
+               evidence.IncomingRevision == "remote-rev-old" && evidence.IncomingContent == "stale remote update" &&
+               evidence.Message.Contains("did not displace", StringComparison.OrdinalIgnoreCase),
+            "stale conflict evidence did not retain base/local/incoming revision and content");
+        var afterStale = await rt.Resources.ResolveAsync(docRef, rt.OwnerContext).ConfigureAwait(false);
+        Expect(afterStale.Resource?.Ref.Revision == "3" && afterStale.Resource?.Content == "newer local revision",
+            "a stale sync update displaced the newer local revision");
+        var inspectedConflict = await rt.SyncOps.InspectAsync(stale.OperationId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(inspectedConflict.State == "conflict" && inspectedConflict.Conflicts is { Count: 1 } &&
+               inspectedConflict.ContentHash == stale.ContentHash,
+            "conflict evidence was not persisted with the operation identity and content hash");
+
+        var docB = new ResourceRef("verify-sync-doc-b", owner, "document");
+        await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(docB, "Sync document B", "document", "1.0.0", "document", Classification.Private, "b base", null, null),
+            rt.OwnerContext).ConfigureAwait(false);
+        var firstB = await rt.SyncOps.QueueAsync(new SyncOperationRequest("verify-sync-b-1", participant, docB, "b remote confirmed"), rt.OwnerContext).ConfigureAwait(false);
+        var secondB = await rt.SyncOps.QueueAsync(new SyncOperationRequest("verify-sync-b-2", participant, docB, "b retry pending", null, "1"), rt.OwnerContext).ConfigureAwait(false);
+        await rt.SyncOps.TransferAsync(firstB.OperationId, rt.OwnerContext).ConfigureAwait(false);
+        await rt.SyncOps.TransferAsync(secondB.OperationId, rt.OwnerContext).ConfigureAwait(false);
+        var reconnect = await rt.SyncOps.ReconnectAsync(participant, [firstB.OperationId], rt.OwnerContext).ConfigureAwait(false);
+        Expect(reconnect.Outcome == "reconciled" && reconnect.ConfirmedOperationIds.Contains(firstB.OperationId) &&
+               reconnect.RetryOperationIds.Contains(secondB.OperationId) && !reconnect.RetryOperationIds.Contains(firstB.OperationId),
+            "reconnect did not reconcile confirmed work before listing only the remaining retry work");
+        var docBNow = await rt.Resources.ResolveAsync(docB, rt.OwnerContext).ConfigureAwait(false);
+        var firstBAfter = await rt.SyncOps.InspectAsync(firstB.OperationId, rt.OwnerContext).ConfigureAwait(false);
+        var secondBAfter = await rt.SyncOps.InspectAsync(secondB.OperationId, rt.OwnerContext).ConfigureAwait(false);
+        Expect(docBNow.Resource?.Ref.Revision == "2" && docBNow.Resource?.Content == "b remote confirmed" &&
+               firstBAfter.State == "confirmed" && secondBAfter.State == "transferred",
+            "reconnect did not apply confirmed work once or prematurely confirmed retry work");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-sync-stranger", PrincipalKind.User, "Sync Stranger", "sync-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.SyncOps.QueueAsync(new SyncOperationRequest("verify-sync-denied", participant, docRef, "denied"), stranger),
+            "info.permission_denied", "unpermitted sync operation queue").ConfigureAwait(false);
+
+        return "sync retains operation identity, source/base revisions, content hash and separate queued/transferred/confirmed states; duplicate operation/confirm/reconnect never duplicates content; stale update records base/local/incoming conflict evidence and never displaces newer local revision; reconnect reconciles confirmed work before retry list; denied queue is refused";
     }
 
     private async Task<string> SearchAsync()

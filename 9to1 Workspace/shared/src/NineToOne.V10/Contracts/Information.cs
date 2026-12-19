@@ -310,6 +310,59 @@ public interface IHostCompositionService
     Task<HostView> InspectViewAsync(string viewId, RequestContext ctx, CancellationToken ct = default);
 }
 
+/// <summary>Synchronisation operations retain their operation identity, pinned source and local
+/// base revisions, content hash, transfer state and conflict evidence. Queued, transferred and
+/// confirmed are separate; reconnect reconciles confirmed work before retry, duplicates never
+/// duplicate content and a stale update never displaces a newer local revision.</summary>
+public sealed record SyncOperationRequest(
+    string OperationId,
+    string ParticipantId,
+    ResourceRef Resource,
+    string Content,
+    string? SourceRevision = null,
+    string? BaseRevision = null);
+
+public sealed record SyncConflictEvidence(
+    ResourceRef Resource,
+    string? BaseRevision,
+    string? LocalRevision,
+    string? LocalContent,
+    string? IncomingRevision,
+    string? IncomingContent,
+    string Message);
+
+public sealed record SyncOperation(
+    string OperationId,
+    string ParticipantId,
+    ResourceRef Resource,
+    string? SourceRevision,
+    string? BaseRevision,
+    string Content,
+    string ContentHash,
+    string State,
+    string? ConfirmedRevision,
+    string? Message,
+    DateTimeOffset UpdatedAt,
+    IReadOnlyList<SyncConflictEvidence>? Conflicts = null,
+    bool Duplicate = false);
+
+public sealed record SyncReconnectResult(
+    string Outcome,
+    string ParticipantId,
+    IReadOnlyList<string> ConfirmedOperationIds,
+    IReadOnlyList<string> RetryOperationIds,
+    IReadOnlyList<SyncConflictEvidence> Conflicts,
+    DateTimeOffset At);
+
+public interface ISyncOperationService
+{
+    Task<SyncOperation> QueueAsync(SyncOperationRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<SyncOperation> TransferAsync(string operationId, RequestContext ctx, CancellationToken ct = default);
+    Task<SyncOperation> ConfirmAsync(string operationId, RequestContext ctx, CancellationToken ct = default);
+    Task<SyncOperation> InspectAsync(string operationId, RequestContext ctx, CancellationToken ct = default);
+    Task<SyncReconnectResult> ReconnectAsync(string participantId, IReadOnlyList<string> confirmedOperationIds, RequestContext ctx, CancellationToken ct = default);
+}
+
 public sealed record SearchFilter(string? Type = null, string? Owner = null, DateTimeOffset? ModifiedSince = null);
 
 public sealed record SearchQuery(
