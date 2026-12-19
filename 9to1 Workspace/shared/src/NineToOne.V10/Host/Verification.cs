@@ -78,6 +78,7 @@ public sealed class VerificationRunner
         await Add(checks, "intel.shared-agent-identities", SharedAgentIdentitiesAsync).ConfigureAwait(false);
         await Add(checks, "intel.task-continuation", TaskContinuationAsync).ConfigureAwait(false);
         await Add(checks, "intel.work-state", WorkStateAsync).ConfigureAwait(false);
+        await Add(checks, "trust.remote-operations", RemoteOperationsAsync).ConfigureAwait(false);
         await Add(checks, "trust.useful-without-ai", UsefulWithoutAiAsync).ConfigureAwait(false);
         await Add(checks, "intel.dulche-boundary", DulcheBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "intel.memory-tools-compute-routing-residency", MemoryToolsComputeRoutingAsync).ConfigureAwait(false);
@@ -4194,6 +4195,148 @@ public sealed class VerificationRunner
         return "queued/starting/running/waiting-user-decision/waiting-approval/paused/completed/failed/stopped are distinguishable with activity or wait and the relevant intervention; invalid transitions and interventions refused; closing the panel leaves the background run running and reopening restores its task context; foreign inspect/close/intervene refused";
     }
 
+    private async Task<string> RemoteOperationsAsync()
+    {
+        var rt = _runtime;
+        var member = rt.OwnerContext;
+        var ownerId = member.Principal.PrincipalId;
+        const string deviceId = "verify-remote-device";
+        var paired = await rt.DeviceScopes.PairAsync(
+            new DevicePairingRequest(deviceId, "desktop", "Remote Desktop", ["desktop.view-only", "desktop.input-control", "desktop.clipboard", "files.file-transfer"]),
+            member).ConfigureAwait(false);
+        Expect(paired.TrustState == "trusted" && paired.DeclaredCapabilities.Contains("desktop.view-only") &&
+               paired.Grants.Count == 0,
+            "test precondition failed: remote device was not paired without automatic grants");
+
+        RemoteOperationRequest Request(string operationId, string kind, string scopeKind = "personal", string executionLocation = "device") =>
+            new(operationId, "verify-remote-task", deviceId, executionLocation, kind, scopeKind, ownerId, "{\"payload\":\"remote\"}");
+
+        await ExpectV10Async(
+            () => rt.RemoteOperations.AdmitAsync(Request("verify-remote-view-pre", "view-only"), member),
+            "remote.not_admitted", "trusted device-list status without an explicit scope grant").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.RemoteOperations.AdmitAsync(Request("verify-remote-input-pre", "input-control"), member),
+            "remote.not_admitted", "input control before any grant").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.RemoteOperations.AdmitAsync(Request("verify-remote-clipboard-pre", "clipboard"), member),
+            "remote.not_admitted", "clipboard before any grant").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.RemoteOperations.AdmitAsync(Request("verify-remote-transfer-pre", "file-transfer"), member),
+            "remote.not_admitted", "file transfer before any grant").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.RemoteOperations.AdmitAsync(Request("verify-remote-bad-location", "view-only", executionLocation: "cloud"), member),
+            "remote.execution_location_invalid", "remote operation without device execution location").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.RemoteOperations.AdmitAsync(Request("verify-remote-bad-kind", "screen-share"), member),
+            "remote.kind_invalid", "unclassified remote capability").ConfigureAwait(false);
+
+        _ = await rt.DeviceScopes.GrantScopeAsync(
+            new DeviceScopeGrantRequest(deviceId, "desktop", "personal", ownerId, ["desktop.view-only"]), member).ConfigureAwait(false);
+        var view = await rt.RemoteOperations.AdmitAsync(Request("verify-remote-view", "view-only"), member).ConfigureAwait(false);
+        Expect(view.State == "admitted" && view.SelectedDeviceId == deviceId && view.ExecutionLocation == "device" &&
+               view.Kind == "view-only" && view.Capability == "desktop.view-only" && !string.IsNullOrWhiteSpace(view.GrantId) &&
+               view.ScopeKind == "personal" && view.ResourceOwner == ownerId && !view.Confirmed &&
+               view.Outcome == "pending",
+            "admitted view-only operation did not identify device, execution location, capability and current grant");
+        await ExpectV10Async(
+            () => rt.RemoteOperations.AdmitAsync(Request("verify-remote-input-separate", "input-control"), member),
+            "remote.not_admitted", "input control using only a view-only grant").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.RemoteOperations.AdmitAsync(Request("verify-remote-clipboard-separate", "clipboard"), member),
+            "remote.not_admitted", "clipboard using only a view-only grant").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.RemoteOperations.AdmitAsync(Request("verify-remote-transfer-separate", "file-transfer"), member),
+            "remote.not_admitted", "file transfer using only a desktop view-only grant").ConfigureAwait(false);
+
+        _ = await rt.DeviceScopes.GrantScopeAsync(
+            new DeviceScopeGrantRequest(deviceId, "desktop", "personal", ownerId, ["desktop.input-control"]), member).ConfigureAwait(false);
+        var input = await rt.RemoteOperations.AdmitAsync(Request("verify-remote-input", "input-control"), member).ConfigureAwait(false);
+        Expect(input.State == "admitted" && input.Kind == "input-control" && input.Capability == "desktop.input-control",
+            "input control was not admitted under its own separate grant");
+        await ExpectV10Async(
+            () => rt.RemoteOperations.AdmitAsync(Request("verify-remote-clipboard-after-input", "clipboard"), member),
+            "remote.not_admitted", "clipboard using view-only and input-control grants").ConfigureAwait(false);
+
+        _ = await rt.DeviceScopes.GrantScopeAsync(
+            new DeviceScopeGrantRequest(deviceId, "desktop", "personal", ownerId, ["desktop.clipboard"]), member).ConfigureAwait(false);
+        var clipboard = await rt.RemoteOperations.AdmitAsync(Request("verify-remote-clipboard", "clipboard"), member).ConfigureAwait(false);
+        Expect(clipboard.State == "admitted" && clipboard.Kind == "clipboard" && clipboard.Capability == "desktop.clipboard",
+            "clipboard was not admitted under its own separate grant");
+        _ = await rt.DeviceScopes.GrantScopeAsync(
+            new DeviceScopeGrantRequest(deviceId, "files", "personal", ownerId, ["files.file-transfer"]), member).ConfigureAwait(false);
+        var transfer = await rt.RemoteOperations.AdmitAsync(Request("verify-remote-transfer", "file-transfer"), member).ConfigureAwait(false);
+        Expect(transfer.State == "admitted" && transfer.Kind == "file-transfer" && transfer.Capability == "files.file-transfer",
+            "file transfer was not admitted under its own separate file grant");
+
+        var uncertainCalls = 0;
+        var losingHandler = new RemoteCountingHandler(() =>
+        {
+            uncertainCalls++;
+            throw new IOException("connection reset after applying");
+        });
+        _ = await rt.RemoteOperations.AdmitAsync(Request("verify-remote-uncertain", "view-only"), member).ConfigureAwait(false);
+        var uncertain = await rt.RemoteOperations.ExecuteAsync("verify-remote-uncertain", losingHandler, member).ConfigureAwait(false);
+        Expect(uncertain.State == "uncertain" && uncertain.Outcome == "unknown" && !uncertain.Confirmed &&
+               uncertainCalls == 1 && (uncertain.Message ?? string.Empty).Contains("uncertain", StringComparison.OrdinalIgnoreCase),
+            "connection loss did not leave an uncertain outcome for the remote action");
+        await ExpectV10Async(
+            () => rt.RemoteOperations.ReconnectAsync("verify-remote-uncertain", member),
+            "remote.reconcile_required", "reconnect while remote outcome is uncertain").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.RemoteOperations.ExecuteAsync("verify-remote-uncertain", losingHandler, member),
+            "remote.reconcile_required", "retry while remote outcome is uncertain").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.RemoteOperations.ReconcileAsync("verify-remote-view", "completed", null, member),
+            "remote.not_uncertain", "reconciling an admitted remote operation").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.RemoteOperations.ReconcileAsync("verify-remote-uncertain", "maybe", null, member),
+            "remote.outcome_invalid", "invalid owning-service reconciliation outcome").ConfigureAwait(false);
+
+        var reconciled = await rt.RemoteOperations.ReconcileAsync("verify-remote-uncertain", "completed",
+            "owning service confirms the view action applied", member).ConfigureAwait(false);
+        Expect(reconciled.State == "completed" && reconciled.Outcome == "completed" && reconciled.Confirmed &&
+               reconciled.ResultSummary == "owning service confirms the view action applied" && uncertainCalls == 1,
+            "reconciling with the owning service did not confirm the completed remote action");
+        var reconnected = await rt.RemoteOperations.ReconnectAsync("verify-remote-uncertain", member).ConfigureAwait(false);
+        Expect(reconnected.State == "completed" && reconnected.Duplicate && uncertainCalls == 1,
+            "reconnect did not preserve the completed action");
+        var replayAttempt = await rt.RemoteOperations.ExecuteAsync("verify-remote-uncertain", losingHandler, member).ConfigureAwait(false);
+        Expect(replayAttempt.State == "completed" && replayAttempt.Duplicate && uncertainCalls == 1 &&
+               replayAttempt.Outcome == "completed",
+            "reconnect/execute replayed an already-completed remote action");
+
+        var liveCalls = 0;
+        var okHandler = new RemoteCountingHandler(() => { liveCalls++; return "done"; });
+        _ = await rt.RemoteOperations.AdmitAsync(Request("verify-remote-live", "view-only"), member).ConfigureAwait(false);
+        var live = await rt.RemoteOperations.ExecuteAsync("verify-remote-live", okHandler, member).ConfigureAwait(false);
+        Expect(live.State == "completed" && live.Outcome == "completed" && live.Confirmed && live.ResultSummary == "done" &&
+               liveCalls == 1,
+            "successful remote operation did not retain a confirmed owning-service result");
+        var lostAfterComplete = await rt.RemoteOperations.ConnectionLostAsync("verify-remote-live", member).ConfigureAwait(false);
+        Expect(lostAfterComplete.State == "completed" && lostAfterComplete.Duplicate && liveCalls == 1,
+            "connection-loss report reopened or replayed a completed remote action");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-remote-ops-stranger", PrincipalKind.User, "Remote Ops Stranger", "remote-ops-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.RemoteOperations.InspectAsync("verify-remote-view", stranger),
+            "remote.permission_denied", "foreign inspect").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.RemoteOperations.ExecuteAsync("verify-remote-view", okHandler, stranger),
+            "remote.permission_denied", "foreign execute").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.RemoteOperations.ReconnectAsync("verify-remote-view", stranger),
+            "remote.permission_denied", "foreign reconnect").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.RemoteOperations.ConnectionLostAsync("verify-remote-view", stranger),
+            "remote.permission_denied", "foreign connection-loss report").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.RemoteOperations.AdmitAsync(new RemoteOperationRequest("verify-remote-view", "verify-remote-task", deviceId,
+                "device", "view-only", "personal", ownerId, "{}"), stranger),
+            "remote.permission_denied", "foreign duplicate admission").ConfigureAwait(false);
+
+        return "remote admission identifies selected device, device execution location, capability and current explicit scope grant; trusted device-list status without a grant is insufficient; view-only/input-control/clipboard/file-transfer are separate; connection loss yields uncertain outcome until owning-service reconciliation; reconnect/execute never replays a completed action; foreign inspect/execute/reconnect/connection-loss/admission refused";
+    }
+
     private async Task<string> UsefulWithoutAiAsync()
     {
         var rt = _runtime;
@@ -4780,6 +4923,21 @@ public sealed class VerificationRunner
             var target = direction == "undo" ? group.BeforeRevision : group.AfterRevision;
             var receipt = await _registry.RestoreRevisionAsync(group.Resource, target, ctx, ct).ConfigureAwait(false);
             return receipt.Revision;
+        }
+    }
+
+    private sealed class RemoteCountingHandler : IRemoteActionHandler
+    {
+        private readonly Func<string> _action;
+
+        public RemoteCountingHandler(Func<string> action) => _action = action;
+
+        public int Calls { get; private set; }
+
+        public Task<string> ExecuteAsync(RemoteOperationView operation, RequestContext ctx, CancellationToken ct = default)
+        {
+            Calls++;
+            return Task.FromResult(_action());
         }
     }
 

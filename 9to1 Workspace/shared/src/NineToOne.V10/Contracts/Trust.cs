@@ -556,3 +556,54 @@ public interface IBrowserNativeScopeService
     Task<BrowserPermissionDecision> EvaluateAsync(BrowserPermissionRequest request, RequestContext ctx, CancellationToken ct = default);
     Task<NativeCapabilityDecision> EvaluateNativeAsync(NativeCapabilityDecisionRequest request, RequestContext ctx, CancellationToken ct = default);
 }
+
+/// <summary>Remote operations over a paired device. Admission identifies the
+/// selected device, execution location, capability and current explicit scope
+/// grant; view-only, input control, clipboard and file transfer stay separate;
+/// device-list status alone never authorises execution. Connection loss leaves
+/// an uncertain outcome until reconciled with the owning service, and reconnect
+/// never replays a completed action.</summary>
+public sealed record RemoteOperationRequest(
+    string OperationId,
+    string TaskId,
+    string SelectedDeviceId,
+    string ExecutionLocation,
+    string Kind,
+    string ScopeKind,
+    string ResourceOwner,
+    string Payload);
+
+public sealed record RemoteOperationView(
+    string OperationId,
+    string PrincipalId,
+    string TaskId,
+    string SelectedDeviceId,
+    string ExecutionLocation,
+    string Kind,
+    string Capability,
+    string ScopeKind,
+    string ResourceOwner,
+    string GrantId,
+    string State,
+    string Outcome,
+    bool Confirmed,
+    bool Duplicate,
+    string? ResultSummary,
+    string? Message,
+    DateTimeOffset AdmittedAt,
+    DateTimeOffset UpdatedAt);
+
+public interface IRemoteActionHandler
+{
+    Task<string> ExecuteAsync(RemoteOperationView operation, RequestContext ctx, CancellationToken ct = default);
+}
+
+public interface IRemoteOperationService
+{
+    Task<RemoteOperationView> AdmitAsync(RemoteOperationRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<RemoteOperationView> ExecuteAsync(string operationId, IRemoteActionHandler handler, RequestContext ctx, CancellationToken ct = default);
+    Task<RemoteOperationView> ConnectionLostAsync(string operationId, RequestContext ctx, CancellationToken ct = default);
+    Task<RemoteOperationView> ReconcileAsync(string operationId, string owningOutcome, string? detail, RequestContext ctx, CancellationToken ct = default);
+    Task<RemoteOperationView> ReconnectAsync(string operationId, RequestContext ctx, CancellationToken ct = default);
+    Task<RemoteOperationView> InspectAsync(string operationId, RequestContext ctx, CancellationToken ct = default);
+}
