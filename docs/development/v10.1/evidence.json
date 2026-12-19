@@ -293,6 +293,9 @@
     ],
     "info.uncertain-effects-retries": [
       "V10-REQ-00503"
+    ],
+    "info.plan-continue-work": [
+      "V10-REQ-00491"
     ]
   },
   "product_checks": [

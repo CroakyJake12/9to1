@@ -1044,3 +1044,88 @@ public interface IQuestionApprovalService
     Task<ActionApprovalState> CloseActionApprovalViewAsync(string approvalId, RequestContext ctx, CancellationToken ct = default);
     Task<ActionApprovalState> DecideActionApprovalAsync(string approvalId, bool approved, RequestContext ctx, CancellationToken ct = default);
 }
+
+/// <summary>Continuing available Plan work. Each Plan step is its own row
+/// with order, title, state badge and dependencies. A waiting state stays
+/// labelled on its row; independent available work keeps its own action
+/// rather than inheriting a task-wide waiting appearance; waiting steps
+/// retain question/approval/dependency/unavailable-resource reasons while
+/// authorised independent work proceeds under active Controls. Answering a
+/// question updates future work without replaying completed steps. When all
+/// unfinished work is waiting the task header shows the actual reason. Under
+/// Goal, ending an incomplete task as blocked requires the separate
+/// review-agent decision.</summary>
+public sealed record PlanStepInput(
+    string StepId,
+    int Order,
+    string Title,
+    string State,
+    IReadOnlyList<string> Dependencies,
+    string? WaitingReason = null,
+    string? QuestionId = null,
+    string? ApprovalId = null,
+    string? ResourceId = null,
+    bool Authorised = true);
+
+public sealed record PlanRequest(
+    string TaskId,
+    string Control,
+    IReadOnlyList<PlanStepInput> Steps);
+
+public sealed record PlanStepRow(
+    string StepId,
+    int Order,
+    string Title,
+    string StateBadge,
+    IReadOnlyList<string> Dependencies,
+    string? WaitingReason,
+    string? WaitingOn,
+    bool ActionAvailable,
+    string? Detail);
+
+public sealed record PlanView(
+    string TaskId,
+    string PrincipalId,
+    string Control,
+    string HeaderState,
+    string? HeaderReason,
+    bool AllWaiting,
+    IReadOnlyList<PlanStepRow> Rows,
+    IReadOnlyList<string> CompletedSteps,
+    IReadOnlyList<string> WaitingReasons,
+    string? BlockedReason,
+    string? BlockedReviewerAgentId,
+    bool? BlockedApproved,
+    bool EndedAsBlocked,
+    DateTimeOffset At);
+
+public sealed record PlanUpdateResult(
+    string TaskId,
+    IReadOnlyList<string> UpdatedStepIds,
+    IReadOnlyList<string> CompletedStepIdsPreserved,
+    bool ReplayedCompletedSteps,
+    PlanView Plan,
+    string Message,
+    DateTimeOffset At);
+
+public sealed record BlockedEndReview(
+    string TaskId,
+    string State,
+    string Reason,
+    bool RequiresSeparateReviewAgentDecision,
+    bool EndedAsBlocked,
+    bool RequiresGoalControl,
+    string? ReviewerAgentId,
+    bool? Approved,
+    string? Message,
+    DateTimeOffset At);
+
+public interface IPlanContinuationService
+{
+    Task<PlanView> CreateAsync(PlanRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<PlanView> InspectAsync(string taskId, RequestContext ctx, CancellationToken ct = default);
+    Task<PlanUpdateResult> ResolveQuestionAsync(string taskId, string questionId, RequestContext ctx, CancellationToken ct = default);
+    Task<PlanUpdateResult> CompleteStepAsync(string taskId, string stepId, RequestContext ctx, CancellationToken ct = default);
+    Task<BlockedEndReview> RequestBlockedEndAsync(string taskId, string reason, RequestContext ctx, CancellationToken ct = default);
+    Task<BlockedEndReview> DecideBlockedEndAsync(string taskId, string reviewerAgentId, bool approve, RequestContext ctx, CancellationToken ct = default);
+}

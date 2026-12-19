@@ -99,6 +99,7 @@ public sealed class VerificationRunner
         await Add(checks, "info.sharing-references", SharingReferencesAsync).ConfigureAwait(false);
         await Add(checks, "trust.anchored-comments", AnchoredCommentsAsync).ConfigureAwait(false);
         await Add(checks, "info.uncertain-effects-retries", UncertainEffectRetriesAsync).ConfigureAwait(false);
+        await Add(checks, "info.plan-continue-work", PlanContinueWorkAsync).ConfigureAwait(false);
         await Add(checks, "trust.useful-without-ai", UsefulWithoutAiAsync).ConfigureAwait(false);
         await Add(checks, "intel.dulche-boundary", DulcheBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "intel.memory-tools-compute-routing-residency", MemoryToolsComputeRoutingAsync).ConfigureAwait(false);
@@ -7913,6 +7914,197 @@ public sealed class VerificationRunner
             "effect.not_found", "unknown uncertain-effect event").ConfigureAwait(false);
 
         return "uncertain effects show a Reconcile before retry callout beneath evidence actions with highlighted edge and no new attempt; the drawer exposes Event/Submitted receipt/Expected target/Current effect rows above Check result and Close without retry; unknown observations stay unresolved; verified existing effects confirm without duplicate submission; verified absence makes failed work eligible for a new attributable attempt after scope/revision/completed-effect checks while preserving all earlier attempts; changed revision/scope produces a fresh review without inheriting obsolete approval";
+    }
+
+    private async Task<string> PlanContinueWorkAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var taskId = "verify-plan-task";
+        var plan = await rt.PlanContinuation.CreateAsync(
+            new PlanRequest(taskId, "Goal",
+            [
+                new PlanStepInput("verify-plan-s1", 1, "Gather sources", "completed", []),
+                new PlanStepInput("verify-plan-s2", 2, "Confirm database", "waiting", [],
+                    WaitingReason: "question", QuestionId: "verify-plan-q1"),
+                new PlanStepInput("verify-plan-s3", 3, "Approve release", "waiting", [],
+                    WaitingReason: "approval", ApprovalId: "verify-plan-approval-1"),
+                new PlanStepInput("verify-plan-s4", 4, "Update independent docs", "pending", []),
+                new PlanStepInput("verify-plan-s5", 5, "Publish result", "pending", ["verify-plan-s2"]),
+                new PlanStepInput("verify-plan-s6", 6, "Fetch remote asset", "waiting", [],
+                    WaitingReason: "unavailable-resource", ResourceId: "verify-plan-resource-1")
+            ]), owner).ConfigureAwait(false);
+        Expect(plan.Rows.Count == 6 && plan.Rows.Select(row => row.Order).SequenceEqual([1, 2, 3, 4, 5, 6]) &&
+               plan.Rows[0] is { StepId: "verify-plan-s1", Title: "Gather sources", StateBadge: "completed", ActionAvailable: false } &&
+               plan.Rows[0].WaitingReason is null &&
+               plan.Rows[1] is { StepId: "verify-plan-s2", StateBadge: "waiting", WaitingReason: "question", WaitingOn: "verify-plan-q1", ActionAvailable: false } &&
+               plan.Rows[2] is { StepId: "verify-plan-s3", StateBadge: "waiting", WaitingReason: "approval", WaitingOn: "verify-plan-approval-1", ActionAvailable: false } &&
+               plan.Rows[3] is { StepId: "verify-plan-s4", StateBadge: "available", WaitingReason: null, ActionAvailable: true } &&
+               plan.Rows[4] is { StepId: "verify-plan-s5", StateBadge: "waiting", WaitingReason: "dependency", WaitingOn: "verify-plan-s2", ActionAvailable: false } &&
+               plan.Rows[4].Dependencies.SequenceEqual(["verify-plan-s2"], StringComparer.Ordinal) &&
+               plan.Rows[5] is { StepId: "verify-plan-s6", StateBadge: "waiting", WaitingReason: "unavailable-resource", WaitingOn: "verify-plan-resource-1", ActionAvailable: false } &&
+               plan.CompletedSteps.SequenceEqual(["verify-plan-s1"], StringComparer.Ordinal) &&
+               plan.WaitingReasons.Contains("question", StringComparer.Ordinal) &&
+               plan.WaitingReasons.Contains("approval", StringComparer.Ordinal) &&
+               plan.WaitingReasons.Contains("dependency", StringComparer.Ordinal) &&
+               plan.WaitingReasons.Contains("unavailable-resource", StringComparer.Ordinal) &&
+               !plan.AllWaiting && plan.HeaderState == "active" && plan.HeaderReason is null,
+            "Plan rows did not show order/title/badge/dependencies, retain waiting reasons or keep independent available work actionable");
+
+        var completedIndependent = await rt.PlanContinuation.CompleteStepAsync(taskId, "verify-plan-s4", owner).ConfigureAwait(false);
+        Expect(completedIndependent.UpdatedStepIds.SequenceEqual(["verify-plan-s4"], StringComparer.Ordinal) &&
+               completedIndependent.CompletedStepIdsPreserved.SequenceEqual(["verify-plan-s1"], StringComparer.Ordinal) &&
+               !completedIndependent.ReplayedCompletedSteps &&
+               completedIndependent.Plan.Rows.Single(row => row.StepId == "verify-plan-s4").StateBadge == "completed" &&
+               completedIndependent.Plan.Rows.Single(row => row.StepId == "verify-plan-s2").StateBadge == "waiting" &&
+               completedIndependent.Plan.AllWaiting &&
+               completedIndependent.Plan.HeaderState == "waiting" &&
+               (completedIndependent.Plan.HeaderReason ?? string.Empty).Contains("question", StringComparison.Ordinal) &&
+               (completedIndependent.Plan.HeaderReason ?? string.Empty).Contains("approval", StringComparison.Ordinal) &&
+               (completedIndependent.Plan.HeaderReason ?? string.Empty).Contains("dependency", StringComparison.Ordinal) &&
+               (completedIndependent.Plan.HeaderReason ?? string.Empty).Contains("unavailable-resource", StringComparison.Ordinal),
+            "independent completion did not update its row or make the all-waiting header show actual reasons");
+        await ExpectV10Async(
+            () => rt.PlanContinuation.CompleteStepAsync(taskId, "verify-plan-s4", owner),
+            "plan.step_completed", "completing an already completed step").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.PlanContinuation.CompleteStepAsync(taskId, "verify-plan-s2", owner),
+            "plan.step_not_available", "completing a waiting step").ConfigureAwait(false);
+
+        var answered = await rt.PlanContinuation.ResolveQuestionAsync(taskId, "verify-plan-q1", owner).ConfigureAwait(false);
+        Expect(answered.UpdatedStepIds.SequenceEqual(["verify-plan-s2"], StringComparer.Ordinal) &&
+               answered.CompletedStepIdsPreserved.SequenceEqual(["verify-plan-s1", "verify-plan-s4"], StringComparer.Ordinal) &&
+               !answered.ReplayedCompletedSteps &&
+               answered.Plan.Rows.Single(row => row.StepId == "verify-plan-s2") is
+                   { StateBadge: "available", WaitingReason: null, ActionAvailable: true } &&
+               answered.Plan.Rows.Single(row => row.StepId == "verify-plan-s1").StateBadge == "completed" &&
+               answered.Plan.Rows.Single(row => row.StepId == "verify-plan-s4").StateBadge == "completed" &&
+               answered.Plan.Rows.Single(row => row.StepId == "verify-plan-s5").StateBadge == "waiting" &&
+               answered.Plan.Rows.Single(row => row.StepId == "verify-plan-s5").WaitingOn == "verify-plan-s2" &&
+               !answered.Plan.AllWaiting && answered.Plan.HeaderState == "active" &&
+               answered.Message.Contains("without replaying completed steps", StringComparison.OrdinalIgnoreCase),
+            "question answer did not update corresponding future work without replaying completed steps");
+        await ExpectV10Async(
+            () => rt.PlanContinuation.ResolveQuestionAsync(taskId, "verify-plan-q1", owner),
+            "plan.question_not_waiting", "answering a question with no waiting work").ConfigureAwait(false);
+
+        var completedQuestionStep = await rt.PlanContinuation.CompleteStepAsync(taskId, "verify-plan-s2", owner).ConfigureAwait(false);
+        Expect(completedQuestionStep.Plan.Rows.Single(row => row.StepId == "verify-plan-s5") is
+                   { StateBadge: "available", WaitingReason: null, ActionAvailable: true } &&
+               completedQuestionStep.Plan.Rows.Single(row => row.StepId == "verify-plan-s3").StateBadge == "waiting" &&
+               completedQuestionStep.Plan.Rows.Single(row => row.StepId == "verify-plan-s6").StateBadge == "waiting",
+            "completing the answered step did not release its dependency while retaining other waiting reasons");
+        var completedDependency = await rt.PlanContinuation.CompleteStepAsync(taskId, "verify-plan-s5", owner).ConfigureAwait(false);
+        Expect(completedDependency.Plan.AllWaiting &&
+               completedDependency.Plan.HeaderState == "waiting" &&
+               (completedDependency.Plan.HeaderReason ?? string.Empty).Contains("approval", StringComparison.Ordinal) &&
+               (completedDependency.Plan.HeaderReason ?? string.Empty).Contains("unavailable-resource", StringComparison.Ordinal) &&
+               !completedDependency.Plan.HeaderReason!.Contains("question", StringComparison.Ordinal),
+            "all-waiting task header did not show the remaining actual reasons only");
+        var completedStepsBeforeBlock = completedDependency.Plan.CompletedSteps.ToArray();
+        Expect(completedStepsBeforeBlock.SequenceEqual(
+                   ["verify-plan-s1", "verify-plan-s2", "verify-plan-s4", "verify-plan-s5"], StringComparer.Ordinal),
+            "completed step list was not preserved across updates");
+
+        var endRequest = await rt.PlanContinuation.RequestBlockedEndAsync(taskId,
+            "Waiting on approval and remote resource", owner).ConfigureAwait(false);
+        Expect(endRequest.State == "review-required" &&
+               endRequest.RequiresSeparateReviewAgentDecision && !endRequest.EndedAsBlocked &&
+               endRequest.RequiresGoalControl && endRequest.Reason == "Waiting on approval and remote resource" &&
+               endRequest.ReviewerAgentId is null && endRequest.Approved is null &&
+               (endRequest.Message ?? string.Empty).Contains("separate review-agent decision", StringComparison.OrdinalIgnoreCase),
+            "ending an incomplete Goal task as blocked did not require the separate review-agent decision");
+        var declined = await rt.PlanContinuation.DecideBlockedEndAsync(taskId, "verify-plan-review-agent", false, owner).ConfigureAwait(false);
+        Expect(declined.State == "active" && !declined.EndedAsBlocked && declined.Approved == false &&
+               declined.ReviewerAgentId == "verify-plan-review-agent" &&
+               (declined.Message ?? string.Empty).Contains("remains active", StringComparison.OrdinalIgnoreCase),
+            "declined blocked-end review did not leave the task active");
+        _ = await rt.PlanContinuation.RequestBlockedEndAsync(taskId, "Waiting on approval and remote resource", owner).ConfigureAwait(false);
+        var approvedBlock = await rt.PlanContinuation.DecideBlockedEndAsync(taskId, "verify-plan-review-agent", true, owner).ConfigureAwait(false);
+        Expect(approvedBlock.State == "blocked" && approvedBlock.EndedAsBlocked &&
+               approvedBlock.Approved == true && approvedBlock.ReviewerAgentId == "verify-plan-review-agent" &&
+               approvedBlock.RequiresSeparateReviewAgentDecision && approvedBlock.RequiresGoalControl &&
+               approvedBlock.Reason == "Waiting on approval and remote resource" &&
+               (approvedBlock.Message ?? string.Empty).Contains("approved ending", StringComparison.OrdinalIgnoreCase),
+            "approved separate review-agent decision did not end the incomplete Goal task as blocked");
+        var finalPlan = await rt.PlanContinuation.InspectAsync(taskId, owner).ConfigureAwait(false);
+        Expect(finalPlan.EndedAsBlocked && finalPlan.BlockedApproved == true &&
+               finalPlan.BlockedReviewerAgentId == "verify-plan-review-agent" &&
+               finalPlan.BlockedReason == "Waiting on approval and remote resource" &&
+               finalPlan.CompletedSteps.SequenceEqual(completedStepsBeforeBlock, StringComparer.Ordinal),
+            "blocked-end decision or completed step history was not persisted");
+        await ExpectV10Async(
+            () => rt.PlanContinuation.RequestBlockedEndAsync(taskId, "again", owner),
+            "plan.already_blocked", "requesting blocked end for an already blocked plan").ConfigureAwait(false);
+
+        var completePlan = await rt.PlanContinuation.CreateAsync(
+            new PlanRequest("verify-plan-complete", "Goal",
+                [new PlanStepInput("verify-plan-c1", 1, "Done step", "completed", [])]), owner).ConfigureAwait(false);
+        Expect(completePlan.HeaderState == "completed" && !completePlan.AllWaiting &&
+               completePlan.Rows.Single().ActionAvailable == false,
+            "complete Plan did not show a completed header without waiting");
+        await ExpectV10Async(
+            () => rt.PlanContinuation.RequestBlockedEndAsync("verify-plan-complete", "No work left", owner),
+            "plan.already_complete", "blocked end on a complete plan").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.PlanContinuation.DecideBlockedEndAsync("verify-plan-complete", "agent", true, owner),
+            "plan.no_blocked_review", "blocked-end decision without a review request").ConfigureAwait(false);
+
+        await ExpectV10Async(
+            () => rt.PlanContinuation.CreateAsync(new PlanRequest(taskId, "Goal",
+                [new PlanStepInput("x", 1, "X", "pending", [])]), owner),
+            "plan.exists", "duplicate Plan task identity").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.PlanContinuation.CreateAsync(new PlanRequest("verify-plan-bad-control", "Free",
+                [new PlanStepInput("s", 1, "S", "pending", [])]), owner),
+            "plan.control_invalid", "invalid active Control").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.PlanContinuation.CreateAsync(new PlanRequest("verify-plan-dup-step", "Plan",
+                [new PlanStepInput("dup", 1, "One", "pending", []),
+                 new PlanStepInput("dup", 2, "Two", "pending", [])]), owner),
+            "plan.step_duplicate", "duplicate Plan step identities").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.PlanContinuation.CreateAsync(new PlanRequest("verify-plan-dup-order", "Plan",
+                [new PlanStepInput("a", 1, "One", "pending", []),
+                 new PlanStepInput("b", 1, "Two", "pending", [])]), owner),
+            "plan.order_duplicate", "duplicate Plan step order").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.PlanContinuation.CreateAsync(new PlanRequest("verify-plan-bad-reason", "Plan",
+                [new PlanStepInput("a", 1, "One", "waiting", [], WaitingReason: "weather")]), owner),
+            "plan.waiting_reason_invalid", "invalid waiting reason").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.PlanContinuation.CreateAsync(new PlanRequest("verify-plan-bad-dep", "Plan",
+                [new PlanStepInput("a", 1, "One", "pending", ["missing-step"])]), owner),
+            "plan.dependency_unknown", "unknown step dependency").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.PlanContinuation.CreateAsync(new PlanRequest("verify-plan-bad-state", "Plan",
+                [new PlanStepInput("a", 1, "One", "flying", [])]), owner),
+            "plan.step_invalid", "invalid Plan step state").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.PlanContinuation.CompleteStepAsync(taskId, "verify-plan-missing-step", owner),
+            "plan.step_not_found", "completing an unknown step").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.PlanContinuation.InspectAsync("verify-plan-missing-task", owner),
+            "plan.task_not_found", "inspecting an unknown Plan").ConfigureAwait(false);
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-plan-stranger", PrincipalKind.User, "Plan Stranger", "plan-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.PlanContinuation.InspectAsync(taskId, stranger),
+            "plan.permission_denied", "foreign Plan inspect").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.PlanContinuation.ResolveQuestionAsync(taskId, "verify-plan-q1", stranger),
+            "plan.permission_denied", "foreign Plan question resolution").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.PlanContinuation.CompleteStepAsync(taskId, "verify-plan-s2", stranger),
+            "plan.permission_denied", "foreign Plan step completion").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.PlanContinuation.RequestBlockedEndAsync(taskId, "foreign", stranger),
+            "plan.permission_denied", "foreign Plan blocked-end request").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.PlanContinuation.DecideBlockedEndAsync(taskId, "agent", true, stranger),
+            "plan.permission_denied", "foreign Plan blocked-end decision").ConfigureAwait(false);
+
+        return "Plan rows show order/title/state badge/dependencies; waiting reasons stay labelled on affected rows while independent authorised steps keep their own action; question answers update future work without replaying completed steps; all-waiting tasks show the actual header reason; Goal blocked-end requires the separate review-agent decision; history and validation/access boundaries are preserved";
     }
 
     private async Task<string> UsefulWithoutAiAsync()
