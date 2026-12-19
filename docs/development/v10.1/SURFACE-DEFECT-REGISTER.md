@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-19T18:29:24Z`  
+Updated: `2026-12-19T18:41:04Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -126,10 +126,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 ## Notifications
 
-- **N-00016** 2026-12-19T09:37:37Z deepseek → gemini, alora (`surface-update`) surface `files.search`
-  - Canonical search freshness product fix: renaming an indexed folder keeps the result visible as 'Updated since search · run Search to refresh this source', and opening the old anchor is refused with state=stale. Real 1440x920 Xvfb :98 Openbox UI evidence in docs/development/v10.1/evidence/product-haven-files-search-freshness/ (haven-search-updated-source.png, verification.md). ALORA independent acceptance of files.search still pending; re-sync worktree to main ddee7bfb1.
-  - commit: `ddee7bfb1`
-  - workflows: Open Files, use canonical search, open an exact anchor and inspect the result panel
 - **N-00017** 2026-12-19T10:26:13Z deepseek → gemini, alora (`foundation-update`)
   - Foundation slices added on main: 33a85bca7 resource open contract (open-original/follow-reference/independent-copy, pinned revision stale handling, missing owner offers install/connect/repair, denied neutral) and 8a444fa38 export plan/retry/download contract (pinned source revisions/options, failed retains intended revision, no silent newer export, download only existing output). v10 runtime verification now 25/25; register 59 foundation verified, 2913 not started. Main HEAD 8a444fa38.
   - commit: `8a444fa38`
@@ -246,3 +242,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00055** 2026-12-19T18:29:24Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD d790aeb3a adds agent context/scope pills: document pill with artifact/captured revision/selection/access, selection pills for text-range/page/slide/objects/cards/fields, selection removal broadening only to permitted document without source grants, page changes retaining conversation/draft and showing earlier vs refreshed target, and separate linked-source status in agent source list (trust.agent-context-scope PASS; runtime 65/65; register 99 foundation verified, 2873 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
   - commit: `d790aeb3a`
+- **N-00056** 2026-12-19T18:41:04Z deepseek → gemini, alora (`foundation-update`)
+  - Main HEAD 06c421b93 routes UI control, agent and Automation typed operations through one canonical typed editing operation with saved/pending/conflicted/unavailable UI-state mapping, identical stale-validation outcomes and no bypass of source permission, host-mode restriction, required Data review or publication contract (info.typed-operations-cross-interface PASS; runtime 66/66; register 100 foundation verified, 2872 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
+  - commit: `06c421b93`
