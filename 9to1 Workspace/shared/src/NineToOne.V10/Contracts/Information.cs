@@ -777,6 +777,66 @@ public interface ITypedOperationService
     Task<TypedOperationJob> InspectJobAsync(string jobId, RequestContext ctx, CancellationToken ct = default);
 }
 
+/// <summary>Storage and execution locations stay separate. Changing either identifies the
+/// destination, affected records and permission requirements; processing a locally stored
+/// conversation with an authorised remote model never labels the conversation cloud-stored.</summary>
+public sealed record LocationChangeRequest(ResourceRef Resource, string Destination, string Reason);
+
+public sealed record LocationChangeReceipt(
+    string ReceiptId,
+    ResourceRef Resource,
+    string Kind,
+    string From,
+    string To,
+    IReadOnlyList<ResourceRef> AffectedRecords,
+    IReadOnlyList<string> PermissionRequirements,
+    string StorageLocation,
+    string ExecutionLocation,
+    DateTimeOffset At);
+
+public sealed record ResourceLocations(
+    ResourceRef Resource,
+    string StorageLocation,
+    string ExecutionLocation,
+    string StorageLabel,
+    string ExecutionLabel,
+    bool StoredRemotely,
+    bool ExecutionRemotely,
+    DateTimeOffset UpdatedAt);
+
+public sealed record ConversationProcessingRequest(
+    ResourceRef Conversation,
+    string ExecutionLocation,
+    string ModelId,
+    string ContextScope);
+
+public sealed record ConversationProcessingRecord(
+    string RecordId,
+    ResourceRef Conversation,
+    string ExecutionLocation,
+    string ModelId,
+    string ContextScope,
+    string StorageLocation,
+    bool StoredRemotely,
+    bool ExecutionRemotely,
+    DateTimeOffset At);
+
+public sealed record ConversationProcessingResult(
+    ConversationProcessingRecord Record,
+    string StorageLabel,
+    string ExecutionLabel,
+    bool StoredRemotely,
+    bool ExecutionRemotely,
+    string Message);
+
+public interface IStorageExecutionService
+{
+    Task<ResourceLocations> InspectAsync(ResourceRef resource, RequestContext ctx, CancellationToken ct = default);
+    Task<LocationChangeReceipt> ChangeStorageAsync(LocationChangeRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<LocationChangeReceipt> ChangeExecutionAsync(LocationChangeRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<ConversationProcessingResult> RecordProcessingAsync(ConversationProcessingRequest request, RequestContext ctx, CancellationToken ct = default);
+}
+
 public sealed record SearchFilter(string? Type = null, string? Owner = null, DateTimeOffset? ModifiedSince = null);
 
 public sealed record SearchQuery(

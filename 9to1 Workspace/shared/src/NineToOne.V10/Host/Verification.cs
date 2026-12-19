@@ -52,6 +52,7 @@ public sealed class VerificationRunner
         await Add(checks, "info.collaboration-roles", CollaborationRolesAsync).ConfigureAwait(false);
         await Add(checks, "info.canonical-artifact-links", CanonicalArtifactLinksAsync).ConfigureAwait(false);
         await Add(checks, "info.typed-operations", TypedOperationsAsync).ConfigureAwait(false);
+        await Add(checks, "info.storage-execution-boundary", StorageExecutionBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "info.search-filtering-and-anchors", SearchAsync).ConfigureAwait(false);
         await Add(checks, "info.transactions-sync-undo-transfer", TransactionsSyncUndoTransferAsync).ConfigureAwait(false);
         await Add(checks, "info.transfer-payload-copy-move-cancel", TransferPayloadAsync).ConfigureAwait(false);
@@ -1869,6 +1870,112 @@ public sealed class VerificationRunner
             "typed.job_permission_denied", "inspecting another caller's typed operation job").ConfigureAwait(false);
 
         return "typed mutation identifies action/version, caller, acting account, target refs, expected revisions, arguments digest, permission requirement and operation identity; completed result records transport ack, acceptance, confirmed effect and resulting resource/revision; replay is idempotent; operation identity reuse with different arguments conflicts; stale revision/permission/caller rejections have no effect; long work returns accepted with an observable incomplete durable job and no premature effect";
+    }
+
+    private async Task<string> StorageExecutionBoundaryAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.Owner.PrincipalId;
+        await rt.Permissions.RegisterCapabilityAsync(new CapabilityDescriptor
+        {
+            CapabilityId = "model.execute",
+            Version = "1.0.0",
+            Owner = "F-INTEL",
+            Provider = "v10-runtime",
+            EntryPoints = ["model.execute"],
+            Effects = [EffectClass.LocalWrite],
+            RequiredScopes = ["use"],
+            PlatformMatrix = ["linux-x64", "windows-x64"],
+            BackendMatrix = ["in-process"],
+            Description = "Model execution location verification."
+        }, rt.OwnerContext).ConfigureAwait(false);
+        await rt.Resources.RegisterTypeAsync(
+            new ResourceTypeDescriptor("conversation", "1.0.0", "conversation", owner, ["title"], ["resource.read", "resource.write"]),
+            rt.OwnerContext).ConfigureAwait(false);
+        var conversation = new ResourceRef("verify-storage-conversation", owner, "conversation");
+        await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(conversation, "Verify storage conversation", "conversation", "1.0.0", "conversation", Classification.Private, "conversation body", null, null),
+            rt.OwnerContext).ConfigureAwait(false);
+        var member = await rt.RegisterAndAuthenticateAsync("user:verify-storage-member", PrincipalKind.User, "Storage Member", "storage-member-pass").ConfigureAwait(false);
+        await rt.Permissions.IssueGrantAsync(
+            new GrantInput(member.Principal.PrincipalId, "resource.read", $"{owner}/conversation/{conversation.ResourceId}", ["read"]),
+            rt.OwnerContext).ConfigureAwait(false);
+
+        var initial = await rt.StorageExecution.InspectAsync(conversation, rt.OwnerContext).ConfigureAwait(false);
+        Expect(initial.StorageLocation == "local-device" && initial.ExecutionLocation == "local-device" &&
+               !initial.StoredRemotely && !initial.ExecutionRemotely &&
+               initial.StorageLabel == "Stored locally" && initial.ExecutionLabel == "Executed locally",
+            "initial storage and execution locations were not separate local defaults");
+
+        var executionChange = await rt.StorageExecution.ChangeExecutionAsync(
+            new LocationChangeRequest(conversation, "cloud-model-provider", "Use the approved remote model"), rt.OwnerContext).ConfigureAwait(false);
+        Expect(executionChange.Kind == "execution" && executionChange.From == "local-device" &&
+               executionChange.To == "cloud-model-provider" && executionChange.Resource == conversation &&
+               executionChange.AffectedRecords.SequenceEqual([conversation]) &&
+               executionChange.PermissionRequirements.SequenceEqual(["model.execute"], StringComparer.Ordinal) &&
+               executionChange.StorageLocation == "local-device" &&
+               executionChange.ExecutionLocation == "cloud-model-provider",
+            "changing execution location did not name destination, affected records, permission requirement or keep storage unchanged");
+        var afterExecution = await rt.StorageExecution.InspectAsync(conversation, rt.OwnerContext).ConfigureAwait(false);
+        Expect(afterExecution.StorageLocation == "local-device" && !afterExecution.StoredRemotely &&
+               afterExecution.StorageLabel == "Stored locally" &&
+               afterExecution.ExecutionLocation == "cloud-model-provider" && afterExecution.ExecutionRemotely &&
+               afterExecution.ExecutionLabel == "Executed by remote provider at cloud-model-provider",
+            "changing execution location changed the storage location or its local label");
+
+        var processing = await rt.StorageExecution.RecordProcessingAsync(
+            new ConversationProcessingRequest(conversation, "cloud-model-provider", "remote-model-1", "selected messages only"),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(processing.Record.Conversation == conversation && processing.Record.ExecutionLocation == "cloud-model-provider" &&
+               processing.Record.ModelId == "remote-model-1" && processing.Record.ContextScope == "selected messages only" &&
+               processing.Record.StorageLocation == "local-device" && !processing.Record.StoredRemotely &&
+               processing.Record.ExecutionRemotely && processing.StoredRemotely == false &&
+               processing.ExecutionRemotely && processing.StorageLabel == "Stored locally" &&
+               !processing.StorageLabel.Contains("cloud", StringComparison.OrdinalIgnoreCase) &&
+               processing.ExecutionLabel.Contains("remote model provider", StringComparison.OrdinalIgnoreCase) &&
+               processing.ExecutionLabel.Contains("remote-model-1", StringComparison.Ordinal) &&
+               processing.Message.Contains("remains stored locally", StringComparison.OrdinalIgnoreCase),
+            "locally stored conversation was mislabelled after authorised remote model processing");
+        var afterProcessing = await rt.StorageExecution.InspectAsync(conversation, rt.OwnerContext).ConfigureAwait(false);
+        Expect(afterProcessing.StorageLocation == "local-device" && !afterProcessing.StoredRemotely &&
+               afterProcessing.ExecutionLocation == "cloud-model-provider" && afterProcessing.ExecutionRemotely,
+            "remote model processing changed the stored location of the conversation");
+
+        var storageChange = await rt.StorageExecution.ChangeStorageAsync(
+            new LocationChangeRequest(conversation, "cloud-drive", "Sync selected conversation"), rt.OwnerContext).ConfigureAwait(false);
+        Expect(storageChange.Kind == "storage" && storageChange.From == "local-device" &&
+               storageChange.To == "cloud-drive" && storageChange.AffectedRecords.SequenceEqual([conversation]) &&
+               storageChange.PermissionRequirements.SequenceEqual(["resource.write"], StringComparer.Ordinal) &&
+               storageChange.StorageLocation == "cloud-drive" &&
+               storageChange.ExecutionLocation == "cloud-model-provider",
+            "changing storage location did not name destination, affected records, permission requirement or keep execution unchanged");
+        var afterStorage = await rt.StorageExecution.InspectAsync(conversation, rt.OwnerContext).ConfigureAwait(false);
+        Expect(afterStorage.StorageLocation == "cloud-drive" && afterStorage.StoredRemotely &&
+               afterStorage.StorageLabel == "Stored remotely at cloud-drive" &&
+               afterStorage.ExecutionLocation == "cloud-model-provider" && afterStorage.ExecutionRemotely,
+            "changing storage location changed the execution location or mislabelled storage");
+
+        await ExpectV10Async(
+            () => rt.StorageExecution.ChangeStorageAsync(new LocationChangeRequest(conversation, "other-drive", "Not permitted"), member),
+            "info.permission_denied", "storage location change without resource.write").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.StorageExecution.ChangeExecutionAsync(new LocationChangeRequest(conversation, "edge-model", "Not permitted"), member),
+            "info.permission_denied", "execution location change without model.execute").ConfigureAwait(false);
+        var unchangedAfterDenied = await rt.StorageExecution.InspectAsync(conversation, rt.OwnerContext).ConfigureAwait(false);
+        Expect(unchangedAfterDenied.StorageLocation == "cloud-drive" && unchangedAfterDenied.ExecutionLocation == "cloud-model-provider",
+            "a denied location change modified storage or execution location");
+        await rt.Permissions.IssueGrantAsync(
+            new GrantInput(member.Principal.PrincipalId, "model.execute", $"{owner}/conversation/{conversation.ResourceId}", ["use"]),
+            rt.OwnerContext).ConfigureAwait(false);
+        var permittedExecution = await rt.StorageExecution.ChangeExecutionAsync(
+            new LocationChangeRequest(conversation, "edge-model", "Use edge model"), member).ConfigureAwait(false);
+        Expect(permittedExecution.Kind == "execution" && permittedExecution.From == "cloud-model-provider" &&
+               permittedExecution.To == "edge-model" && permittedExecution.StorageLocation == "cloud-drive" &&
+               permittedExecution.ExecutionLocation == "edge-model" &&
+               permittedExecution.PermissionRequirements.SequenceEqual(["model.execute"], StringComparer.Ordinal),
+            "permitted execution change did not update only execution location");
+
+        return "storage and execution locations stay separate; changing either names destination, affected records and permission requirements and leaves the other untouched; authorised remote model processing of locally stored conversation keeps it stored locally with distinct execution label; explicit storage change updates storage only; denied changes do not alter locations";
     }
 
     private async Task<string> SearchAsync()
