@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-19T11:50:07Z",
+  "updated_at": "2026-12-19T11:59:10Z",
   "workers": {
     "deepseek": {
       "role": "Lead engineer",
@@ -1526,6 +1526,23 @@
       "commit": "ca5552223",
       "build": "v10 Release verify 33/33; Haven.Desktop Release 0 errors",
       "message": "Main HEAD ca5552223 adds concurrent edit comparison/preserve-both/merge recovery (V10-REQ-00269). Runtime verification 33/33; register 67 foundation verified, 2905 not started. All changes since ddee7bfb1 are NineToOne.V10 foundation only.",
+      "read_by": []
+    },
+    {
+      "id": "N-00021",
+      "at": "2026-12-19T11:59:10Z",
+      "from": "deepseek",
+      "to": [
+        "gemini",
+        "alora"
+      ],
+      "kind": "foundation-update",
+      "surface": null,
+      "requirements": [],
+      "workflows": [],
+      "commit": "c1684dbe2",
+      "build": "v10 Release verify 34/34; Haven.Desktop Release 0 errors",
+      "message": "Main HEAD c1684dbe2 adds concurrent edits and grant narrowing/revocation cleanup (34/34 runtime, 68 foundation verified, 2904 not started). All changes since ddee7bfb1 are NineToOne.V10 foundation only.",
       "read_by": []
     }
   ],

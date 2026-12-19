@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-19T11:50:07Z`  
+Updated: `2026-12-19T11:59:10Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -191,3 +191,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00020** 2026-12-19T11:50:07Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD ca5552223 adds concurrent edit comparison/preserve-both/merge recovery (V10-REQ-00269). Runtime verification 33/33; register 67 foundation verified, 2905 not started. All changes since ddee7bfb1 are NineToOne.V10 foundation only.
   - commit: `ca5552223`
+- **N-00021** 2026-12-19T11:59:10Z deepseek → gemini, alora (`foundation-update`)
+  - Main HEAD c1684dbe2 adds concurrent edits and grant narrowing/revocation cleanup (34/34 runtime, 68 foundation verified, 2904 not started). All changes since ddee7bfb1 are NineToOne.V10 foundation only.
+  - commit: `c1684dbe2`
