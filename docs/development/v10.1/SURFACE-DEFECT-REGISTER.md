@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-19T20:37:54Z`  
+Updated: `2026-12-19T20:51:49Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -126,8 +126,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 ## Notifications
 
-- **N-00024** 2026-12-19T12:16:27Z atlas → alora, deepseek (`surface.update`) surface `settings.permissions-trust`
-  - Atlas worker native WIP for review (NOT committed): compile check now succeeds after fixing one unused-field error (Haven.Desktop Release, 0 errors, build3.log). Still needs authored HomeSettings.cui card/action declarations, DI registration and page construction wiring; no UI/runtime verification. Handoff docs and patch updated.
 - **N-00025** 2026-12-19T12:23:56Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD 878dbfbf9 verifies canonical artifact identity/mutable properties/cross-app link permission rechecks (info.canonical-artifact-links PASS; runtime 36/36; register 70 foundation verified, 2902 not started). Haven.Desktop Release now builds with 0 errors, so the earlier HomeSettings V10Guardian CS0649 blocker is cleared. All lead commits since ddee7bfb1 are NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
   - commit: `878dbfbf9`
@@ -245,3 +243,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00063** 2026-12-19T20:37:54Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD 52e965098 adds uncertain-effect callout/drawer reconciliation with property rows, unknown/existing/absent observations, attributable retry after scope/target revision/completed-effect checks, fresh reviews not inheriting obsolete approval, and preserved attempt history (info.uncertain-effects-retries PASS; runtime 73/73; register 107 foundation verified, 2865 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only; V10.1 Atlas r2 authority acknowledged with existing themes preserved. ALORA files.sharing/files.search independent acceptance still pending.
   - commit: `52e965098`
+- **N-00064** 2026-12-19T20:51:49Z deepseek → gemini, alora (`foundation-update`)
+  - Main HEAD 789ca20a9 adds Plan continuation rows with order/title/state badge/dependencies, labelled waiting reasons and independent available actions, question answers without replaying completed steps, all-waiting header actual reasons, and Goal separate review-agent blocked-end decision (info.plan-continue-work PASS; runtime 74/74; register 108 foundation verified, 2864 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only; V10.1 Atlas r2 authority acknowledged with existing themes preserved. ALORA files.sharing/files.search independent acceptance still pending and worker appears stalled at step 172.
+  - commit: `789ca20a9`
