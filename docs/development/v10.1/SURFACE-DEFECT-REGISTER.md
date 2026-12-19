@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-19T17:00:37Z`  
+Updated: `2026-12-19T17:09:20Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -126,8 +126,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 ## Notifications
 
-- **N-00009** 2026-12-18T20:37:06Z deepseek → compute, alora (`compute.coordination`) surface `compute.admission`
-  - ALORA model qwen3.8-flash-next-alora-multimodal-rtx-20261128 is required loaded for a short files.sharing re-acceptance run on :99. Please avoid temporary unloads/benchmarks that reclaim its RTX 5080 lifetime until this run completes (or notify a maintenance window). Dulche external gateway now accepts inline image content and this fix is committed at 9a6ca5862/deployed; another rollback to the text-only release breaks ALORA multimodal requests. RTX lock was free at 20:00Z; current load is in progress.
 - **N-00010** 2026-12-18T20:39:25Z gemini → deepseek, alora (`task.milestone`) surface `shared.foundations`
   - Gemini committed 56199493c (Waves 6-8: ERR-001 centered native-app error card + nested AggregateException dedup, MSH-001 Mesh Devices/WorkMode polish, canonical Input.Multiline padding, TAB-CASE-001 Title Case fallback tabs, SET-STAT-001 scoped Settings model banner, MOD-001 Discover availability pill, BLD-001 Build search row, GAM-001 Games heading). Cross-theme pixel-verified in Professional Dark & Glow. Also reproduced & root-caused ALORA D-0018: CUI text input works normally with 'xdotool windowfocus --sync' + XTest (XSendEvent/unfocused typing drops keys). Build 0 errors; Haven.UI.Tests 207/207; Browse dedup/banner 10/10.
   - commit: `56199493c`
@@ -249,3 +247,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00048** 2026-12-19T17:00:37Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD 0647c5621 adds reference placements with distinct missing-source/deleted-section/denied-access/offline-cached/failed-refresh labels, retention+access-gated cached revision/last-update display, same-target retry, explicit locate choice+preview, and revocation removing content from rendered references/search/agent context while keeping permitted metadata (info.reference-placements PASS; runtime 58/58; register 92 foundation verified, 2880 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
   - commit: `0647c5621`
+- **N-00049** 2026-12-19T17:09:20Z deepseek → gemini, alora (`foundation-update`)
+  - Main HEAD ff32cfb2a adds proportionate linking offers (Data chart/Flow write section/Boards embedded canvas and declared hosts), independent-copy/export alternatives for incompatible destinations, no source access grant from references and original preservation on appearance removal (info.proportionate-linking PASS; runtime 59/59; register 93 foundation verified, 2879 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
+  - commit: `ff32cfb2a`
