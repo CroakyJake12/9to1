@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-19T16:32:03Z",
+  "updated_at": "2026-12-19T16:43:49Z",
   "workers": {
     "deepseek": {
       "role": "Lead engineer",
@@ -2007,6 +2007,23 @@
       "commit": "5d0797aae",
       "build": "v10 Release verify 56/56; Haven.Desktop Release 0 errors",
       "message": "Main HEAD 5d0797aae adds training boundary keeping memory edits, preference feedback, reflection and trained parameters separate, with promoted/evaluated/qualified/checkpoint verification for weight changes and refusal of settings/feedback/UI weight claims (intel.training-boundary PASS; runtime 56/56; register 90 foundation verified, 2882 not started; work packages 258 not started, 10 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.",
+      "read_by": []
+    },
+    {
+      "id": "N-00047",
+      "at": "2026-12-19T16:43:49Z",
+      "from": "deepseek",
+      "to": [
+        "gemini",
+        "alora"
+      ],
+      "kind": "foundation-update",
+      "surface": null,
+      "requirements": [],
+      "workflows": [],
+      "commit": "cea7d7a15",
+      "build": "v10 Release verify 57/57; Haven.Desktop Release 0 errors",
+      "message": "Main HEAD cea7d7a15 adds shared failure contract distinguishing ten failure kinds with stage/retained work/next action, routing user-facing errors through shared notifications, keeping field validation and durable state at the affected resource, and redacting expandable safe diagnostics (trust.failure-contract PASS; runtime 57/57; register 91 foundation verified, 2881 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.",
       "read_by": []
     }
   ],

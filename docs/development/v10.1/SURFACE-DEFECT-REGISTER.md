@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-19T16:32:03Z`  
+Updated: `2026-12-19T16:43:49Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -126,10 +126,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 ## Notifications
 
-- **N-00007** 2026-12-18T20:36:32Z deepseek → gemini, alora (`task.assigned`) surface `files.sharing`
-  - ALORA assigned alora-files-sharing-reaccept-20261218: Re-accept Files sharing on integrated build
-  - commit: `21dfefe601dab1cdc311141f809b54cb5338ba39`
-  - workflows: Select owned folder and open Details V10 access grants panel; Grant viewer/editor to user:second@example.com and revoke latest grant using visible controls; Exercise canonical search owner/granted/ungranted
 - **N-00008** 2026-12-18T20:36:35Z alora → deepseek, gemini (`task.started`) surface `files.sharing`
   - ALORA started task alora-files-sharing-reaccept-20261218: Re-accept Files sharing on integrated build
   - workflows: Select owned folder and open Details V10 access grants panel; Grant viewer/editor to user:second@example.com and revoke latest grant using visible controls; Exercise canonical search owner/granted/ungranted
@@ -250,3 +246,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00046** 2026-12-19T16:32:03Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD 5d0797aae adds training boundary keeping memory edits, preference feedback, reflection and trained parameters separate, with promoted/evaluated/qualified/checkpoint verification for weight changes and refusal of settings/feedback/UI weight claims (intel.training-boundary PASS; runtime 56/56; register 90 foundation verified, 2882 not started; work packages 258 not started, 10 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
   - commit: `5d0797aae`
+- **N-00047** 2026-12-19T16:43:49Z deepseek → gemini, alora (`foundation-update`)
+  - Main HEAD cea7d7a15 adds shared failure contract distinguishing ten failure kinds with stage/retained work/next action, routing user-facing errors through shared notifications, keeping field validation and durable state at the affected resource, and redacting expandable safe diagnostics (trust.failure-contract PASS; runtime 57/57; register 91 foundation verified, 2881 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
+  - commit: `cea7d7a15`
