@@ -24,6 +24,9 @@
       "V10-ADD-002",
       "V10-ADD-020"
     ],
+    "info.resource-open-contract": [
+      "V10-REQ-00262"
+    ],
     "info.search-filtering-and-anchors": [
       "V10-ADD-019"
     ],

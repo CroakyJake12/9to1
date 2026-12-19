@@ -55,6 +55,14 @@ public sealed class PlatformHost : IPlatformHost
         }
     }
 
+    public async Task<ApplicationRegistration?> FindApplicationAsync(string appId, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(appId, nameof(appId));
+        return await _state.ReadAsync(
+            state => state.Apps.TryGetValue(appId, out var registration) ? registration : null, ct).ConfigureAwait(false);
+    }
+
     public async Task<RuntimeInstance> ActivateAsync(string appId, string entryPoint, RequestContext ctx, CancellationToken ct = default)
     {
         V10Guard.EnsureContext(ctx, ct);

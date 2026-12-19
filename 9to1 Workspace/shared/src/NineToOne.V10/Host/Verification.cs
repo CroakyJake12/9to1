@@ -38,6 +38,7 @@ public sealed class VerificationRunner
         await Add(checks, "trust.revocation-secrets-sandbox", RevocationSecretsSandboxAsync).ConfigureAwait(false);
         await Add(checks, "trust.account-recovery", RecoveryAsync).ConfigureAwait(false);
         await Add(checks, "info.resources-files-conflict-retention", ResourcesAndFilesAsync).ConfigureAwait(false);
+        await Add(checks, "info.resource-open-contract", ResourceOpenContractAsync).ConfigureAwait(false);
         await Add(checks, "info.search-filtering-and-anchors", SearchAsync).ConfigureAwait(false);
         await Add(checks, "info.transactions-sync-undo-transfer", TransactionsSyncUndoTransferAsync).ConfigureAwait(false);
         await Add(checks, "info.transfer-payload-copy-move-cancel", TransferPayloadAsync).ConfigureAwait(false);
@@ -324,6 +325,138 @@ public sealed class VerificationRunner
         var heldDeleted = await rt.Files.DeleteAsync(heldRef, "1", rt.OwnerContext).ConfigureAwait(false);
         Expect(heldDeleted.Lifecycle == "deleted", "deletion did not proceed after legal hold release");
         return "identity retained across move; stale commit conflicted; restore created a new revision; denied resolve leaked nothing; file move/copy/trash/restore/delete; legal hold blocked then released";
+    }
+
+    private async Task<string> ResourceOpenContractAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.Owner.PrincipalId;
+        const string ownerApp = "app.opennotes";
+        await rt.PlatformHost.RegisterApplicationAsync(
+            new ApplicationRegistration(ownerApp, "Open Notes", "1.0.0", ["main"], ["resource.read", "resource.write"], ["note", "folder"], ["linux-x64", "windows-x64"]),
+            rt.OwnerContext).ConfigureAwait(false);
+        await rt.Resources.RegisterTypeAsync(new ResourceTypeDescriptor("note", "4.0.0", "open-note", ownerApp, ["title"], ["resource.read", "resource.write"]), rt.OwnerContext).ConfigureAwait(false);
+        await rt.Resources.RegisterTypeAsync(new ResourceTypeDescriptor("folder", "1.0.0", "folder", ownerApp, [], ["resource.read", "resource.write"]), rt.OwnerContext).ConfigureAwait(false);
+        await rt.Resources.RegisterTypeAsync(new ResourceTypeDescriptor("folder", "1.0.0", "folder", "files", [], ["resource.read", "resource.write"]), rt.OwnerContext).ConfigureAwait(false);
+        var noteRef = new ResourceRef("open-note-1", ownerApp, "note");
+        await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(noteRef, "Open contract note", "note", "4.0.0", "open-note", Classification.Private, "v1 content", null, null, ["verify"]),
+            rt.OwnerContext).ConfigureAwait(false);
+
+        var original = await rt.Open.OpenAsync(
+            new OpenResourceRequest(ownerApp, "latest", "view", "open-original", Resource: noteRef),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(original.Outcome == "opened" && original.Intent == "open-original" && original.ViewMode == "view" &&
+               original.RevisionPolicy == "latest" && original.Target == noteRef.WithRevision("1") &&
+               original.OriginalTarget == noteRef && original.Revision == "1" && !original.RetainsSourceLink,
+            "open original did not identify target, owner, latest policy, view mode and original revision");
+
+        var qualified = await rt.Open.OpenAsync(
+            new OpenResourceRequest(ownerApp, "latest", "edit", "open-original", ProviderReference: "provider://app.opennotes/note/open-note-1"),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(qualified.Outcome == "opened" && qualified.ViewMode == "edit" && qualified.ProviderReference == "provider://app.opennotes/note/open-note-1" &&
+               qualified.Target == noteRef.WithRevision("1") && qualified.OriginalTarget == noteRef,
+            "provider-qualified open request did not resolve the original target or edit mode");
+        await ExpectV10Async(
+            () => rt.Open.OpenAsync(new OpenResourceRequest(ownerApp, "latest", "view", "open-original", Resource: new ResourceRef("x", "other-owner", "note")), rt.OwnerContext),
+            "open.owner_mismatch", "open request with mismatched owner").ConfigureAwait(false);
+
+        var pinnedStale = await rt.Open.OpenAsync(
+            new OpenResourceRequest(ownerApp, "latest", "view", "open-original", Resource: noteRef.WithRevision("1")),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(pinnedStale.Outcome == "opened" && pinnedStale.Revision == "1", "latest policy unexpectedly pinned the supplied revision instead of opening the current source");
+
+        var pinnedRequest = await rt.Open.OpenAsync(
+            new OpenResourceRequest(ownerApp, "pinned", "view", "open-original", Resource: noteRef, Revision: "1"),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(pinnedRequest.Outcome == "opened" && pinnedRequest.RevisionPolicy == "pinned" && pinnedRequest.Revision == "1",
+            "pinned open request did not retain its explicit revision policy");
+
+        var sourceFolderRef = new ResourceRef("open-source-folder", "files", "folder");
+        await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(sourceFolderRef, "Open source folder", "folder", "1.0.0", "folder", Classification.Private, "", null, null, null),
+            rt.OwnerContext).ConfigureAwait(false);
+        var following = await rt.References.CreateAsync(new CreateReferenceRequest(sourceFolderRef, noteRef, "embed", "card", null), rt.OwnerContext).ConfigureAwait(false);
+        var followOpen = await rt.Open.OpenAsync(
+            new OpenResourceRequest(ownerApp, "latest", "view", "follow-reference", ReferenceId: following.ReferenceId),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(followOpen.Outcome == "opened" && followOpen.Target == noteRef.WithRevision("1") && followOpen.OriginalTarget == noteRef &&
+               followOpen.RevisionPolicy == "follow" && followOpen.RetainsSourceLink && followOpen.ReferenceId == following.ReferenceId,
+            "following a reference did not distinguish a live link from opening the original");
+
+        var pinnedReference = await rt.References.CreateAsync(new CreateReferenceRequest(sourceFolderRef, noteRef, "embed", "pinned-card", "1"), rt.OwnerContext).ConfigureAwait(false);
+        await rt.Resources.CommitAsync(noteRef, "1", new ChangeSet("Second revision", "v2 content"), rt.OwnerContext).ConfigureAwait(false);
+        var stalePinnedOpen = await rt.Open.OpenAsync(
+            new OpenResourceRequest(ownerApp, "pinned", "view", "follow-reference", ReferenceId: pinnedReference.ReferenceId),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(stalePinnedOpen.Outcome == "stale" && stalePinnedOpen.Target == noteRef.WithRevision("2") &&
+               stalePinnedOpen.Revision == "2" && stalePinnedOpen.OriginalTarget == noteRef && stalePinnedOpen.RetainsSourceLink &&
+               stalePinnedOpen.Offers is { Count: >= 2 } &&
+               stalePinnedOpen.Offers.Any(offer => offer.Action == "open-current") && stalePinnedOpen.Offers.Any(offer => offer.Action == "update-pin"),
+            "pinned reference open did not report the stale pinned revision with refresh offers");
+
+        var staleOriginal = await rt.Open.OpenAsync(
+            new OpenResourceRequest(ownerApp, "pinned", "view", "open-original", Resource: noteRef, Revision: "1"),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(staleOriginal.Outcome == "stale" && staleOriginal.Revision == "2" && staleOriginal.Target == noteRef.WithRevision("2") &&
+               staleOriginal.OriginalTarget == noteRef && staleOriginal.Offers is { Count: >= 2 },
+            "stale pinned open did not identify the current revision or preserve the original target");
+        var afterStale = await rt.Resources.ResolveAsync(noteRef, rt.OwnerContext).ConfigureAwait(false);
+        Expect(afterStale.Resource?.Content == "v2 content", "stale open changed the canonical source content");
+
+        var copyDest = new ResourceRef("open-copy-dest", ownerApp, "folder");
+        await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(copyDest, "Open copy destination", "folder", "1.0.0", "folder", Classification.Private, "", null, null, null),
+            rt.OwnerContext).ConfigureAwait(false);
+        var copied = await rt.Open.OpenAsync(
+            new OpenResourceRequest(ownerApp, "latest", "edit", "independent-copy", Resource: noteRef, CopyDestination: copyDest),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(copied.Outcome == "copied" && copied.Copy is not null && copied.Target is not null &&
+               copied.Target.IdentityKey != noteRef.IdentityKey && copied.Target.Revision == "1" &&
+               copied.OriginalTarget == noteRef && !copied.RetainsSourceLink && copied.ViewMode == "edit",
+            "independent copy open did not create a distinct identity or state its link policy");
+        var copiedResolved = await rt.Resources.ResolveAsync(copied.Target!, rt.OwnerContext).ConfigureAwait(false);
+        Expect(copiedResolved.Resource?.Content == "v2 content" && copiedResolved.Resource?.Metadata?["copiedFrom"] == noteRef.IdentityKey,
+            "independent copy did not copy captured state with provenance or overwrote the original");
+        await ExpectV10Async(
+            () => rt.Open.OpenAsync(new OpenResourceRequest(ownerApp, "latest", "view", "follow-reference"), rt.OwnerContext),
+            "open.reference_required", "follow reference without reference id").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Open.OpenAsync(new OpenResourceRequest(ownerApp, "latest", "view", "independent-copy", Resource: noteRef), rt.OwnerContext),
+            "open.copy_destination_required", "independent copy without destination").ConfigureAwait(false);
+
+        var missingRef = new ResourceRef("open-note-missing", ownerApp, "note");
+        var missing = await rt.Open.OpenAsync(
+            new OpenResourceRequest(ownerApp, "latest", "view", "open-original", Resource: missingRef),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(missing.Outcome == "missing-resource" && missing.Target is null && missing.OriginalTarget == missingRef &&
+               missing.Message == "The resource is not available." &&
+               missing.Offers is { Count: >= 2 } && missing.Offers.Any(offer => offer.Action == "repair-owner"),
+            "missing resource open did not keep a neutral state and preserved target");
+
+        var missingOwnerRef = new ResourceRef("open-note-1", "app.notinstalled", "note");
+        var missingOwner = await rt.Open.OpenAsync(
+            new OpenResourceRequest("app.notinstalled", "latest", "view", "open-original", Resource: missingOwnerRef),
+            rt.OwnerContext).ConfigureAwait(false);
+        Expect(missingOwner.Outcome == "missing-owner" && missingOwner.Target is null && missingOwner.OriginalTarget == missingOwnerRef &&
+               missingOwner.Offers is { Count: 3 } &&
+               missingOwner.Offers.Any(offer => offer.Kind == "install" && offer.Action == "install-owner") &&
+               missingOwner.Offers.Any(offer => offer.Kind == "connect" && offer.Action == "connect-provider") &&
+               missingOwner.Offers.Any(offer => offer.Kind == "repair" && offer.Action == "repair-registration"),
+            "missing owner did not preserve the original target while offering install, connect and repair");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-open-stranger", PrincipalKind.User, "Open Stranger", "open-stranger-pass").ConfigureAwait(false);
+        var denied = await rt.Open.OpenAsync(
+            new OpenResourceRequest(ownerApp, "latest", "view", "open-original", Resource: noteRef),
+            stranger).ConfigureAwait(false);
+        Expect(denied.Outcome == "denied" && denied.Target is null && denied.OriginalTarget == noteRef &&
+               denied.Message == "The target is not available." && denied.Offers is null && denied.Copy is null,
+            "denied open request did not return a neutral unavailable result");
+        Expect(!V10Json.Serialize(denied).Contains("Open contract note", StringComparison.Ordinal) &&
+               !V10Json.Serialize(denied).Contains("v2 content", StringComparison.Ordinal),
+            "denied open request leaked the target title or content");
+
+        return "open request identifies resource/provider reference, owner, revision policy and view/edit mode; original, follow-reference and independent copy are distinct; stale pinned open reports current revision and preserves source; missing owner preserves target with install/connect/repair offers; denied open is neutral with no title leak";
     }
 
     private async Task<string> SearchAsync()

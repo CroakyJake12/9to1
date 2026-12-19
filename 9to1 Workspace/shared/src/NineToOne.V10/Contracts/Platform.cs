@@ -95,6 +95,7 @@ public sealed record NavigationReceipt(
 public interface IPlatformHost
 {
     Task<ApplicationRegistration> RegisterApplicationAsync(ApplicationRegistration registration, RequestContext ctx, CancellationToken ct = default);
+    Task<ApplicationRegistration?> FindApplicationAsync(string appId, RequestContext ctx, CancellationToken ct = default);
     Task<RuntimeInstance> ActivateAsync(string appId, string entryPoint, RequestContext ctx, CancellationToken ct = default);
     Task<RuntimeInstance> DeactivateAsync(string instanceId, string mode, RequestContext ctx, CancellationToken ct = default);
     Task<Window> OpenWindowAsync(WindowRequest request, RequestContext ctx, CancellationToken ct = default);

@@ -118,6 +118,43 @@ public interface IFileService
     Task<LifecycleReceipt> DeleteAsync(ResourceRef resource, string expectedRevision, RequestContext ctx, CancellationToken ct = default);
 }
 
+/// <summary>An explicit open request: a canonical resource or provider-qualified reference, the owning
+/// application, its revision policy, the requested view/edit mode and whether the user is opening the
+/// original, following a reference or making an independent copy.</summary>
+public sealed record OpenResourceRequest(
+    string Owner,
+    string RevisionPolicy,
+    string ViewMode,
+    string Intent,
+    ResourceRef? Resource = null,
+    string? ProviderReference = null,
+    string? Revision = null,
+    string? ReferenceId = null,
+    ResourceRef? CopyDestination = null);
+
+public sealed record OpenOwnerOffer(string Kind, string Action, string Description);
+
+public sealed record OpenResourceResult(
+    string Outcome,
+    string Intent,
+    string ViewMode,
+    string RevisionPolicy,
+    ResourceRef? Target,
+    ResourceRef? OriginalTarget,
+    string? Revision,
+    string? Owner = null,
+    string? ReferenceId = null,
+    string? ProviderReference = null,
+    bool RetainsSourceLink = false,
+    CopyReceipt? Copy = null,
+    string? Message = null,
+    IReadOnlyList<OpenOwnerOffer>? Offers = null);
+
+public interface IResourceOpenService
+{
+    Task<OpenResourceResult> OpenAsync(OpenResourceRequest request, RequestContext ctx, CancellationToken ct = default);
+}
+
 public sealed record SearchFilter(string? Type = null, string? Owner = null, DateTimeOffset? ModifiedSince = null);
 
 public sealed record SearchQuery(
