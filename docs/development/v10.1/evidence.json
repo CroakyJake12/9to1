@@ -284,6 +284,9 @@
     ],
     "info.sharing-references": [
       "V10-REQ-00410"
+    ],
+    "trust.anchored-comments": [
+      "V10-REQ-00424"
     ]
   },
   "product_checks": [

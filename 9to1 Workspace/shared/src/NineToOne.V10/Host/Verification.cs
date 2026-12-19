@@ -96,6 +96,7 @@ public sealed class VerificationRunner
         await Add(checks, "trust.document-modes-locks", DocumentModesLocksAsync).ConfigureAwait(false);
         await Add(checks, "trust.questions-approvals", QuestionsApprovalsAsync).ConfigureAwait(false);
         await Add(checks, "info.sharing-references", SharingReferencesAsync).ConfigureAwait(false);
+        await Add(checks, "trust.anchored-comments", AnchoredCommentsAsync).ConfigureAwait(false);
         await Add(checks, "trust.useful-without-ai", UsefulWithoutAiAsync).ConfigureAwait(false);
         await Add(checks, "intel.dulche-boundary", DulcheBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "intel.memory-tools-compute-routing-residency", MemoryToolsComputeRoutingAsync).ConfigureAwait(false);
@@ -7253,6 +7254,204 @@ public sealed class VerificationRunner
             "sharing.not_found", "unknown share review").ConfigureAwait(false);
 
         return "share review lists host audience and separately lists restricted linked originals; it offers each owner's access flow, allowed snapshot inclusion and restricted link where appropriate; host sharing never silently widens source access or issues grants; export preview reports included, omitted and permitted-placeholder references; snapshot inclusion is explicit publication that follows source export restrictions";
+    }
+
+    private async Task<string> AnchoredCommentsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var ownerId = rt.Owner.PrincipalId;
+        var host = new ResourceRef("verify-comment-host", ownerId, "document");
+        var hostRecord = await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(host, "Commented Document", "document", "1.0.0", "document",
+                Classification.Private, "document body content with selected paragraph", null, null),
+            owner).ConfigureAwait(false);
+        var hostRevision = hostRecord.Ref.Revision ?? "1";
+        var selected = "selected paragraph";
+
+        var composer = await rt.Comments.OpenAddCommentAsync(
+            new CommentComposerRequest("verify-comment-composer-1", host, "verify-comment-anchor-1", selected),
+            owner).ConfigureAwait(false);
+        Expect(composer.ComposerId == "verify-comment-composer-1" &&
+               composer.PrincipalId == ownerId && composer.Host.IdentityKey == host.IdentityKey &&
+               composer.HostRevision == hostRevision && composer.Anchor == "verify-comment-anchor-1" &&
+               composer.SelectedContent == selected && composer.QuotedContent == selected &&
+               composer.PanelLocation == "right" &&
+               composer.EntryPoints.SequenceEqual(["selection-context-menu", "Document tools"], StringComparer.Ordinal) &&
+               composer.InputLabel == "Add comment" && composer.State == "open" &&
+               composer.ThreadId is null && composer.CommentId is null && !composer.DocumentChanged,
+            "add-comment composer did not open in the right panel with quoted selection and both entry points");
+
+        _ = await rt.Comments.OpenAddCommentAsync(
+            new CommentComposerRequest("verify-comment-composer-cancel", host, "verify-comment-anchor-cancel",
+                "cancelled selection"), owner).ConfigureAwait(false);
+        var cancelled = await rt.Comments.CancelAsync("verify-comment-composer-cancel", owner).ConfigureAwait(false);
+        Expect(cancelled.State == "cancelled" && cancelled.ThreadId is null && cancelled.CommentId is null &&
+               !cancelled.DocumentChanged,
+            "Cancel did not leave the document unchanged without creating a thread");
+
+        var thread = await rt.Comments.PostAsync("verify-comment-composer-1",
+            new CommentPostRequest("Please review @Alex",
+                [new CommentMentionInput("@Alex", "user:alex-selected", "Alex")]), owner).ConfigureAwait(false);
+        Expect(!string.IsNullOrWhiteSpace(thread.CommentId) && !string.IsNullOrWhiteSpace(thread.ThreadId) &&
+               thread.PrincipalId == ownerId && thread.Host.IdentityKey == host.IdentityKey &&
+               thread.Anchor == "verify-comment-anchor-1" && thread.SelectedContent == selected &&
+               thread.State == "open" && thread.AnchorAvailable &&
+               thread.AnchorStatus == "Original location available" &&
+               thread.CaptureExcerptPermitted && thread.CapturedExcerpt == selected &&
+               thread.PanelLocation == "right" && thread.QuotedContent == selected &&
+               thread.Entries.Count == 1 && thread.Entries[0].CommentId == thread.CommentId &&
+               thread.Entries[0].AuthorPrincipalId == ownerId && thread.Entries[0].Body == "Please review @Alex" &&
+               thread.Entries[0].ParentCommentId is null && thread.Entries[0].State == "open" &&
+               thread.Entries[0].Mentions.Single() is
+               {
+                   Token: "@Alex",
+                   PrincipalId: "user:alex-selected",
+                   DisplayName: "Alex",
+                   ResolutionSource: "selected-person"
+               } &&
+               !V10Json.Serialize(thread.Entries[0].Mentions).Contains("user:alex-other", StringComparison.Ordinal),
+            "Post did not save the comment, retain its anchor or resolve the selected mention person");
+        var hostAfterPost = await rt.Resources.ResolveAsync(host, owner).ConfigureAwait(false);
+        Expect(hostAfterPost.Resource?.Content == "document body content with selected paragraph" &&
+               hostAfterPost.Resource.Ref.Revision == hostRevision,
+            "posting a comment changed the document content or revision");
+
+        await ExpectV10Async(
+            () => rt.Comments.OpenAddCommentAsync(
+                new CommentComposerRequest("verify-comment-composer-1", host, "x", selected), owner),
+            "comments.composer_exists", "duplicate comment composer identity").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Comments.PostAsync("verify-comment-composer-cancel", new CommentPostRequest("late"), owner),
+            "comments.composer_not_open", "post after composer cancelled").ConfigureAwait(false);
+        _ = await rt.Comments.OpenAddCommentAsync(
+            new CommentComposerRequest("verify-comment-composer-mention", host, "verify-comment-anchor-mention",
+                selected), owner).ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Comments.PostAsync("verify-comment-composer-mention",
+                new CommentPostRequest("Please review @Alex",
+                    [new CommentMentionInput("@Alex", "", "Alex")]), owner),
+            "comments.mention_selection_required", "mention without selected person").ConfigureAwait(false);
+
+        var replied = await rt.Comments.ReplyAsync(thread.CommentId,
+            new CommentReplyRequest("Agreed @Sam",
+                [new CommentMentionInput("@Sam", "user:sam-selected", "Sam")]), owner).ConfigureAwait(false);
+        var replyEntry = replied.Entries.Single(entry => entry.ParentCommentId == thread.CommentId);
+        Expect(replied.Entries.Count == 2 && replied.State == "open" &&
+               replyEntry.AuthorPrincipalId == ownerId && replyEntry.Body == "Agreed @Sam" &&
+               replyEntry.State == "open" &&
+               replyEntry.Mentions.Single() is
+               {
+                   Token: "@Sam",
+                   PrincipalId: "user:sam-selected",
+                   DisplayName: "Sam",
+                   ResolutionSource: "selected-person"
+               } &&
+               replied.Anchor == "verify-comment-anchor-1",
+            "Reply did not add an explicit thread entry with its selected mention or retain the anchor");
+
+        var resolved = await rt.Comments.ResolveAsync(thread.CommentId, owner).ConfigureAwait(false);
+        Expect(resolved.State == "resolved" && resolved.Entries.Count == 2,
+            "Resolve did not explicitly resolve the thread");
+        await ExpectV10Async(
+            () => rt.Comments.ResolveAsync(thread.CommentId, owner),
+            "comments.already_resolved", "resolving an already resolved thread").ConfigureAwait(false);
+        var reopened = await rt.Comments.ReopenAsync(thread.CommentId, owner).ConfigureAwait(false);
+        Expect(reopened.State == "reopened" && reopened.Entries.Count == 2 &&
+               reopened.Entries.Single(entry => entry.CommentId == thread.CommentId).Body == "Please review @Alex",
+            "Reopen did not explicitly reopen the thread while retaining its entries");
+        await ExpectV10Async(
+            () => rt.Comments.ReopenAsync(thread.CommentId, owner),
+            "comments.not_resolved", "reopening a thread that is not resolved").ConfigureAwait(false);
+        var inspected = await rt.Comments.InspectThreadAsync(thread.CommentId, owner).ConfigureAwait(false);
+        Expect(inspected.State == "reopened" && inspected.Entries.Count == 2 &&
+               inspected.Entries.Single(entry => entry.CommentId == thread.CommentId).State == "open",
+            "thread state was not persisted after explicit actions");
+
+        var anchorRemoved = await rt.Comments.RemoveAnchorAsync(thread.CommentId, owner).ConfigureAwait(false);
+        Expect(!anchorRemoved.AnchorAvailable &&
+               anchorRemoved.AnchorStatus == "Original location unavailable" &&
+               anchorRemoved.CapturedExcerpt == selected &&
+               anchorRemoved.SelectedContent == selected &&
+               anchorRemoved.QuotedContent == selected && anchorRemoved.Entries.Count == 2,
+            "removed anchor target did not show Original location unavailable with the permitted captured excerpt");
+
+        _ = await rt.Comments.OpenAddCommentAsync(
+            new CommentComposerRequest("verify-comment-composer-no-excerpt", host, "verify-comment-anchor-no-excerpt",
+                "private selection", CaptureExcerptPermitted: false), owner).ConfigureAwait(false);
+        var noExcerptThread = await rt.Comments.PostAsync("verify-comment-composer-no-excerpt",
+            new CommentPostRequest("No excerpt permission"), owner).ConfigureAwait(false);
+        var noExcerptAnchor = await rt.Comments.RemoveAnchorAsync(noExcerptThread.CommentId, owner).ConfigureAwait(false);
+        Expect(!noExcerptAnchor.AnchorAvailable &&
+               noExcerptAnchor.AnchorStatus == "Original location unavailable" &&
+               noExcerptAnchor.CapturedExcerpt is null && noExcerptAnchor.QuotedContent is null &&
+               !noExcerptAnchor.CaptureExcerptPermitted,
+            "removed anchor exposed a captured excerpt without permission");
+
+        var member = await rt.RegisterAndAuthenticateAsync("user:verify-comment-member", PrincipalKind.User, "Comment Member", "comment-member-pass").ConfigureAwait(false);
+        var memberId = member.Principal.PrincipalId;
+        await ExpectV10Async(
+            () => rt.Comments.DeleteAsync(thread.CommentId, thread.CommentId, member),
+            "comments.delete_denied", "comment deletion without the comment's own permission").ConfigureAwait(false);
+        var afterDeniedDelete = await rt.Comments.InspectThreadAsync(thread.CommentId, owner).ConfigureAwait(false);
+        Expect(afterDeniedDelete.Entries.Single(entry => entry.CommentId == thread.CommentId).State == "open" &&
+               afterDeniedDelete.SelectedContent == selected,
+            "denied comment deletion altered the comment or selected content");
+        var deleteTarget = new ResourceRef(thread.CommentId, host.Owner, "comment");
+        _ = await rt.Permissions.IssueGrantAsync(
+            new GrantInput(memberId, "comment.delete", deleteTarget.IdentityKey, ["delete"]), owner).ConfigureAwait(false);
+        var deleted = await rt.Comments.DeleteAsync(thread.CommentId, thread.CommentId, member).ConfigureAwait(false);
+        Expect(deleted.Deleted && deleted.EntryId == thread.CommentId &&
+               deleted.PermissionRequired == "comment.delete" &&
+               deleted.SelectedContentPreserved &&
+               deleted.SelectedContent == selected &&
+               deleted.HostContent == "document body content with selected paragraph" &&
+               deleted.HostRevision == hostRevision &&
+               deleted.Thread.Entries.Single(entry => entry.CommentId == thread.CommentId).State == "deleted" &&
+               deleted.Thread.Entries.Count == 2 &&
+               deleted.Thread.SelectedContent == selected &&
+               (deleted.Message ?? string.Empty).Contains("selected content", StringComparison.OrdinalIgnoreCase),
+            "deleting a comment with its own permission removed the selected content or changed the document: " +
+            V10Json.Serialize(deleted));
+        await ExpectV10Async(
+            () => rt.Comments.DeleteAsync(thread.CommentId, thread.CommentId, owner),
+            "comments.already_deleted", "deleting an already deleted comment").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Comments.DeleteAsync(thread.CommentId, "verify-comment-missing-entry", owner),
+            "comments.entry_not_found", "deleting a missing comment entry").ConfigureAwait(false);
+
+        var hostAfterAll = await rt.Resources.ResolveAsync(host, owner).ConfigureAwait(false);
+        Expect(hostAfterAll.Resource?.Content == "document body content with selected paragraph" &&
+               hostAfterAll.Resource.Ref.Revision == hostRevision,
+            "comments workflow modified or deleted the host document content");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-comment-stranger", PrincipalKind.User, "Comment Stranger", "comment-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Comments.InspectThreadAsync(thread.CommentId, stranger),
+            "comments.permission_denied", "foreign comment thread inspect").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Comments.ReplyAsync(thread.CommentId, new CommentReplyRequest("foreign reply"), stranger),
+            "comments.permission_denied", "foreign comment reply").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Comments.ResolveAsync(thread.CommentId, stranger),
+            "comments.permission_denied", "foreign comment resolve").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Comments.ReopenAsync(thread.CommentId, stranger),
+            "comments.permission_denied", "foreign comment reopen").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Comments.RemoveAnchorAsync(thread.CommentId, stranger),
+            "comments.permission_denied", "foreign comment remove anchor").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Comments.DeleteAsync(thread.CommentId, thread.CommentId, stranger),
+            "comments.delete_denied", "foreign comment delete").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Comments.InspectThreadAsync("verify-comment-missing-thread", owner),
+            "comments.thread_not_found", "unknown comment thread").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Comments.PostAsync("verify-comment-missing-composer", new CommentPostRequest("x"), owner),
+            "comments.composer_not_found", "unknown comment composer").ConfigureAwait(false);
+
+        return "Add comment opens from the selection context menu and Document tools in the right panel with the selected content quoted above the input; Post saves comment/anchor/mentions and Cancel leaves the document unchanged; Reply/Resolve/Reopen are explicit thread actions; a removed anchor shows Original location unavailable with only the permitted captured excerpt; deleting a comment requires the comment's own permission and leaves selected content and the document intact; mentions resolve the explicitly selected person rather than an arbitrary matching name";
     }
 
     private async Task<string> UsefulWithoutAiAsync()

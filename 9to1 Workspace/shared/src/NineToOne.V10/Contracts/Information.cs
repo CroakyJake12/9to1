@@ -2290,3 +2290,107 @@ public interface ISharingReferencesService
     Task<ShareReferenceReview> SelectActionAsync(string shareId, string referenceId, string action, RequestContext ctx, CancellationToken ct = default);
     Task<ShareExportPreview> PreviewExportAsync(string shareId, string format, RequestContext ctx, CancellationToken ct = default);
 }
+
+/// <summary>Anchored comment threads. Add comment is available from the
+/// selection context menu and Document tools, opens in the right panel with
+/// the selected content quoted above the input; Post saves the comment with
+/// its anchor and Cancel leaves the document unchanged. Reply, Resolve and
+/// Reopen are explicit thread actions. A removed anchor target shows
+/// Original location unavailable with the permitted captured excerpt.
+/// Deleting a comment requires that comment's own permission and never
+/// deletes the selected content. Mentions resolve the selected person, not
+/// an arbitrary matching name.</summary>
+public sealed record CommentComposerRequest(
+    string ComposerId,
+    ResourceRef Host,
+    string Anchor,
+    string SelectedContent,
+    bool CaptureExcerptPermitted = true);
+
+public sealed record CommentComposerState(
+    string ComposerId,
+    string PrincipalId,
+    ResourceRef Host,
+    string HostRevision,
+    string Anchor,
+    string SelectedContent,
+    string QuotedContent,
+    string PanelLocation,
+    IReadOnlyList<string> EntryPoints,
+    string InputLabel,
+    string State,
+    string? ThreadId,
+    string? CommentId,
+    bool DocumentChanged,
+    DateTimeOffset At);
+
+public sealed record CommentMentionInput(
+    string Token,
+    string SelectedPrincipalId,
+    string SelectedDisplayName);
+
+public sealed record ResolvedCommentMention(
+    string Token,
+    string PrincipalId,
+    string DisplayName,
+    string ResolutionSource);
+
+public sealed record CommentEntryState(
+    string CommentId,
+    string AuthorPrincipalId,
+    string Body,
+    string? ParentCommentId,
+    string State,
+    IReadOnlyList<ResolvedCommentMention> Mentions,
+    DateTimeOffset At);
+
+public sealed record CommentThreadState(
+    string CommentId,
+    string ThreadId,
+    string PrincipalId,
+    ResourceRef Host,
+    string Anchor,
+    string SelectedContent,
+    string State,
+    bool AnchorAvailable,
+    string AnchorStatus,
+    bool CaptureExcerptPermitted,
+    string? CapturedExcerpt,
+    string PanelLocation,
+    string? QuotedContent,
+    IReadOnlyList<CommentEntryState> Entries,
+    DateTimeOffset At);
+
+public sealed record CommentPostRequest(
+    string Body,
+    IReadOnlyList<CommentMentionInput>? Mentions = null);
+
+public sealed record CommentReplyRequest(
+    string Body,
+    IReadOnlyList<CommentMentionInput>? Mentions = null);
+
+public sealed record CommentDeleteResult(
+    string CommentId,
+    string EntryId,
+    bool Deleted,
+    string PermissionRequired,
+    bool SelectedContentPreserved,
+    string SelectedContent,
+    string HostContent,
+    string HostRevision,
+    CommentThreadState Thread,
+    string? Message,
+    DateTimeOffset At);
+
+public interface IAnchoredCommentService
+{
+    Task<CommentComposerState> OpenAddCommentAsync(CommentComposerRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<CommentComposerState> CancelAsync(string composerId, RequestContext ctx, CancellationToken ct = default);
+    Task<CommentThreadState> PostAsync(string composerId, CommentPostRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<CommentThreadState> InspectThreadAsync(string commentId, RequestContext ctx, CancellationToken ct = default);
+    Task<CommentThreadState> ReplyAsync(string commentId, CommentReplyRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<CommentThreadState> ResolveAsync(string commentId, RequestContext ctx, CancellationToken ct = default);
+    Task<CommentThreadState> ReopenAsync(string commentId, RequestContext ctx, CancellationToken ct = default);
+    Task<CommentThreadState> RemoveAnchorAsync(string commentId, RequestContext ctx, CancellationToken ct = default);
+    Task<CommentDeleteResult> DeleteAsync(string commentId, string entryId, RequestContext ctx, CancellationToken ct = default);
+}

@@ -29,7 +29,7 @@ public sealed class V10Runtime
         "platform.app.register", "platform.app.activate", "platform.window.open", "platform.workspace.read", "platform.workspace.write", "platform.monitor",
         "platform.update.stage", "platform.update.apply", "platform.update.rollback", "device.discover", "device.bind",
         "resource.create", "resource.read", "resource.write", "resource.delete", "transfer.import", "transfer.export",
-        "command.invoke", "notification.present", "notification.action", "memory.read", "memory.write", "memory.delete",
+        "command.invoke", "comment.delete", "notification.present", "notification.action", "memory.read", "memory.write", "memory.delete",
         "memory.secret.read", "tool.discover", "tools.get_current_time", "blitz.open", "blitz.action", "deploy.apply",
         "test.external", "thread.create", "thread.manage"
     ];
@@ -99,6 +99,7 @@ public sealed class V10Runtime
         DocumentModes = new DocumentModeService(dataDirectory, Permissions, Audit);
         Questions = new QuestionApprovalService(dataDirectory, Audit);
         SharingReferences = new SharingReferencesService(dataDirectory, Permissions, Audit);
+        Comments = new AnchoredCommentService(dataDirectory, Resources, Permissions, Audit);
         Devices = new DeviceRegistry(dataDirectory, Permissions, Audit);
         DeviceScopes = new DeviceScopeService(dataDirectory, Permissions, Audit);
         ServiceHealth = new ServiceHealthMonitor(dataDirectory, Permissions, Audit);
@@ -206,6 +207,7 @@ public sealed class V10Runtime
     public IDocumentModeService DocumentModes { get; }
     public IQuestionApprovalService Questions { get; }
     public ISharingReferencesService SharingReferences { get; }
+    public IAnchoredCommentService Comments { get; }
     public IDeviceRegistry Devices { get; }
     public IDeviceScopeService DeviceScopes { get; }
     public IServiceHealthMonitor ServiceHealth { get; }
