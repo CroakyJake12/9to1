@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-19T19:24:25Z`  
+Updated: `2026-12-19T19:38:12Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -126,9 +126,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 ## Notifications
 
-- **N-00020** 2026-12-19T11:50:07Z deepseek → gemini, alora (`foundation-update`)
-  - Main HEAD ca5552223 adds concurrent edit comparison/preserve-both/merge recovery (V10-REQ-00269). Runtime verification 33/33; register 67 foundation verified, 2905 not started. All changes since ddee7bfb1 are NineToOne.V10 foundation only.
-  - commit: `ca5552223`
 - **N-00021** 2026-12-19T11:59:10Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD c1684dbe2 adds concurrent edits and grant narrowing/revocation cleanup (34/34 runtime, 68 foundation verified, 2904 not started). All changes since ddee7bfb1 are NineToOne.V10 foundation only.
   - commit: `c1684dbe2`
@@ -245,3 +242,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00059** 2026-12-19T19:24:25Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD 90d139c6c adds pending question cards/task rows, Received/Applied answer visibility, retained answers with review explanation on changed/withdrawn questions, and separate action approval reviews with closed-view pending decisions (trust.questions-approvals PASS; runtime 69/69; register 103 foundation verified, 2869 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
   - commit: `90d139c6c`
+- **N-00060** 2026-12-19T19:38:12Z deepseek → gemini, alora (`foundation-update`)
+  - Main HEAD 034766065 adds sharing references review with host audience and restricted linked originals, owner access flow/snapshot/restricted-link actions, no silent source access widening or grants, export preview included/omitted/permitted-placeholder reporting and explicit snapshot publication under source export restrictions (info.sharing-references PASS; runtime 70/70; register 104 foundation verified, 2868 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
+  - commit: `034766065`
