@@ -7,14 +7,14 @@ This directory is the persistent requirement-level implementation and verificati
 - **Branch:** `v10.1-shared-foundations`
 - **Foundation runtime:** `9to1 Workspace/shared/src/NineToOne.V10/` — `Contracts`, `Support`, `Trust`, `Platform`, `Information`, `Interface`, `Intelligence`, `Development`, `Product` (shared composition root) and `Host` (`v10` CLI).
 - **Architecture:** CONTRACT-CORE has no project references; Support references only CONTRACT-CORE; each foundation references only CONTRACT-CORE and Support; Product is the sole composition root referencing every foundation; Host and Haven.Desktop consume Product. Check: `docs/development/v10.1/evidence/architecture-check.json`.
-- **Foundation runtime verification:** 67/67 workflows passed against the built `v10` CLI, including canonical source-of-truth references/backlinks, read-only Replay capture/review/continuation, and evidence-backed conventional/AI search with permission and revision rechecks. Report: `docs/development/v10.1/evidence/runtime-verification.json` and `.txt`.
+- **Foundation runtime verification:** 68/68 workflows passed against the built `v10` CLI, including canonical source-of-truth references/backlinks, read-only Replay capture/review/continuation, and evidence-backed conventional/AI search with permission and revision rechecks. Report: `docs/development/v10.1/evidence/runtime-verification.json` and `.txt`.
 - **Integrated UI/UX waves as of 2026-12-18:** Waves 2–8 are integrated on `v10.1-shared-foundations` (CUI/Haven.UI canonical controls, tab overflow, Data toolbar, Settings polish, Browse error card, Mesh polish, multiline Input padding, Discover badges and Build/Games/Settings fixes). `Haven.Desktop` Release build succeeded with 0 errors (1 pre-existing WebRtcVadSharp warning); `Haven.UI.Tests` passed 207/207 after the Wave 6–8 integration.
 - **Product host integration (actual UI):** the Haven desktop consumes the V10 runtime for committed Files operations. Verified through the real desktop UI: **Files → This device → Boards → New folder → Create folder → Accept once**, relaunch persistence, **Rename → Accept once**, relaunch, rename again → **V10 Canonical Folder Final**. The UI showed **Files updated.**; the V10 resource reached revision **3** with history Created + two Files Rename entries, four committed operation receipts and audit chain events. Evidence: `docs/development/v10.1/evidence/product-haven-files/` (screenshot, `verification.md`, `verification.json`, canonical resources and operation receipts).
 - **Product host lifecycle verification (actual UI):** **Move to Trash → Trash → Restore → Move to Trash → Delete permanently → Accept once**, then relaunch. V10 lifecycle followed `trashed` (audit 65) → `active` (67) → `trashed` (69) → `deleted` (71); the deleted state persisted across relaunch and Trash remained empty. Evidence: `docs/development/v10.1/evidence/product-haven-files-lifecycle/` (screenshot, `verification.md`, `verification.json`, `v10-info-resources.json`, `v10-trust-operations.json`, `v10-audit.jsonl`).
 - **Product host canonical search + legal hold (actual UI):** created `V10 Search Anchor Folder`; V10 index document with anchor `anchor`; **Ctrl+F → Search Anchor → Search** showed **V10 canonical search — 1 indexed result for 'Search Anchor'** with **V10 Search Anchor Folder** and **Folder · V10 Search Anchor Folder · exact anchor**; clicking the result showed **Opened canonical anchor 'anchor' on 'V10 Search Anchor Folder'.** Moving to Trash removed the canonical index document; `v10 hold --hold on` caused **Delete permanently** to show **blocked by legal hold** with no receipt and lifecycle staying `trashed`; after `v10 hold --hold off`, purge succeeded, canonical lifecycle became `deleted`, index stayed empty, committed receipt audit **84**. Evidence: `docs/development/v10.1/evidence/product-haven-files-search-hold/`.
 - **Register:** `V10.1-IMPLEMENTATION-REGISTER.json` / `.md`; **remaining work:** `V10.1-REMAINING-WORK.md`.
 
-No complete product parity is claimed. `PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE` (6 requirements) means a named subset passed through the real Haven Files UI and canonical V10 state, not the requirement's complete acceptance contract. `FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING` (101 requirements) means only the foundation contract workflow passed. All other requirements remain `NOT_STARTED`; work packages blocked by recorded owner decisions remain `BLOCKED_OWNER_DECISION`.
+No complete product parity is claimed. `PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE` (6 requirements) means a named subset passed through the real Haven Files UI and canonical V10 state, not the requirement's complete acceptance contract. `FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING` (102 requirements) means only the foundation contract workflow passed. All other requirements remain `NOT_STARTED`; work packages blocked by recorded owner decisions remain `BLOCKED_OWNER_DECISION`.
 
 ## Product integration path
 
@@ -83,14 +83,14 @@ python3 tools/v10.1/build_register.py
 - `BuildAgentContextAsync` states the captured revision, citations, gaps and limitations; it never substitutes current original content or hidden current-file links.
 - `PreviewContinuationAsync` / `ConfirmContinuationAsync` previews destination/dependencies, creates an independent owning-app document from complete captured state, keeps originals unchanged and retires the preview so it cannot commit twice.
 - `FailCaptureAsync` establishes the distinct `Error` capture state while retaining events and checkpoints.
-- Verified through the real `v10` runtime CLI: `info.replay-review-agent-continuation` PASS in the 67/67 suite.
+- Verified through the real `v10` runtime CLI: `info.replay-review-agent-continuation` PASS in the 68/68 suite.
 
 ## Verified foundation slice: conventional + AI search evidence service (V10-REQ-00280, 00281, 00286, 00287, 00288, 00289, 00290, 02830, 02898)
 - `GroundedSearchService` implements explicit Search/Ask modes, scope filtering, read-only direct search, a persisted running Ask task with completed retrieval results, stop/cancel without losing query/results, and source-backed answers whose citations resolve to exact authorised passages.
 - Permission checks run before titles/snippets and again when completing an answer; revoked sources leave the retrieved context, become neutral `denied` entries and produce a limitation rather than leaking metadata.
 - Index revision versus current resource revision is compared at retrieval and on opening a source: stale sources show `updated`, fresh sources remain current, and answers disclose `Updated since search`.
 - No-source queries produce a valid no-source answer without fabricating evidence; follow-up actions are separate labels and are not executed; search/Ask does not mutate canonical resources.
-- Verified through the real `v10` runtime CLI: `info.ai-search-evidence` PASS in the 67/67 suite.
+- Verified through the real `v10` runtime CLI: `info.ai-search-evidence` PASS in the 68/68 suite.
 
 ## Files canonical search freshness product integration
 - `V10FoundationService.SearchAsync` resolves current canonical resources without dropping an updated indexed result; it exposes `UpdatedSinceSearch` and the current revision, labels the result as needing Refresh, and returns a stale anchor resolution when the source changed after indexing.
@@ -102,167 +102,167 @@ python3 tools/v10.1/build_register.py
 - Opening the original resolves the current canonical resource; `follow-reference` resolves a placement and distinguishes a live follow from a pinned link; `independent-copy` creates a distinct identity with provenance and `RetainsSourceLink=false` through the canonical file-copy service.
 - A missing or non-matching owning application (checked through `IPlatformHost.FindApplicationAsync` before resource lookup) returns `missing-owner` while preserving `OriginalTarget` and offering `install-owner`, `connect-provider` and `repair-registration`.
 - Stale pinned opens and references report the current revision with `open-current`/`update-pin` or `pin-current` offers and never change the source. Denied opens return a neutral "The target is not available." without title/content or offers; edit mode requires `resource.write`.
-- Verified through the real `v10` runtime CLI: `info.resource-open-contract` PASS in the 67/67 suite; register regenerated with 58 foundation-runtime-verified requirements.
+- Verified through the real `v10` runtime CLI: `info.resource-open-contract` PASS in the 68/68 suite; register regenerated with 58 foundation-runtime-verified requirements.
 
 ## Verified foundation slice: export plan, retry and download contract (V10-REQ-00272)
 - `ExportContractService` (`rt.Exports`) persists an export plan that pins each source revision, format, range, options and destination before any output starts; source snapshots never carry titles or contents when unavailable/denied.
 - Starting the plan writes a real generated file with its own `saved` state and path. `DownloadAsync` returns `Available=true` only while that generated output actually exists on disk.
 - If a planned source revision changes before start, the output is `failed` with `Exists=false` and `RequiresRefresh=true`, retaining the pinned source intent and chosen options. `RetryAsync(..., refreshSources:false)` refuses to silently export the newer revision; `RetryAsync(..., refreshSources:true)` explicitly exports the current revision.
 - A revoked source grant produces a neutral failed output without title/content and no downloadable file. The native source remains unchanged by export.
-- Verified through the real `v10` runtime CLI: `info.export-contract` PASS in the 67/67 suite; register regenerated with 59 foundation-runtime-verified requirements.
+- Verified through the real `v10` runtime CLI: `info.export-contract` PASS in the 68/68 suite; register regenerated with 59 foundation-runtime-verified requirements.
 ## Verified foundation slice: draft edit, owner save and reopen (V10-REQ-00268)
 - `DraftSaveService` (`rt.Drafts`) first creates/updates a recoverable draft with `pending_changes`; the canonical resource is unchanged until an explicit owner save.
 - `SaveAsync` marks `saving_local`, commits through the resource registry with the draft's base revision, and records `saved_local` plus separate `sync_pending`; a local save never claims `synced`.
 - A stale base returns `conflict` with base revision, local content, incoming revision and incoming content while retaining the editable draft; reopening surfaces recoverable work and flags reconciliation without overwriting the newer committed version.
 - If save permission is revoked, the draft becomes `read_only` and stays editable with a permitted `save-copy` destination offer; `SaveCopyAsync` creates an independent destination resource with provenance metadata (`copiedFrom`, `draftId`) and leaves the original resource untouched.
-- Verified through the real `v10` runtime CLI: `info.draft-save-contract` PASS in the 67/67 suite; register regenerated with 60 foundation-runtime-verified requirements.
+- Verified through the real `v10` runtime CLI: `info.draft-save-contract` PASS in the 68/68 suite; register regenerated with 60 foundation-runtime-verified requirements.
 ## Verified foundation slice: hosted and standalone host composition (V10-REQ-00263)
 - `HostCompositionService` (`rt.Hosting`) resolves a composition per owning app/mode: hosted views expose `BrowserTabs=false`, `AddressBar=false`, `ProfileControls=false`, `ModelSelector=false` and list all four in `OmittedHavenChrome`; standalone views expose those four plus `window-controls` in `ProvidedControls` and omit none.
 - `OpenViewAsync` shares one `DocumentId`, `RunId` and `ServiceStateId` per resource/run. Opening another view, opening by run, detaching and reattaching all return the same document/run/service state with `CopiedDocument=false` and `ResubmittedRun=false`; an explicit different run id is rejected.
 - `DetachAsync` and `ReattachAsync` persist the view state and can move between hosted and standalone compositions without changing document or run identity; denied resource access is refused before view state is disclosed.
-- Verified through the real `v10` runtime CLI: `info.host-composition` PASS in the 67/67 suite; register regenerated with 61 foundation-runtime-verified requirements.
+- Verified through the real `v10` runtime CLI: `info.host-composition` PASS in the 68/68 suite; register regenerated with 61 foundation-runtime-verified requirements.
 ## Verified foundation slice: sync operation identity, states and conflict evidence (V10-REQ-00276)
 - `SyncOperationService` (`rt.SyncOps`) queues operations with their operation identity, participant, pinned source revision, local base revision, content hash and separate `queued` → `transferred` → `confirmed` states; local content is untouched until confirmation.
 - Duplicate queue/transfer/confirm and reconnect of already-confirmed work never create duplicate content or revisions.
 - A stale update whose base is behind local returns `conflict` with persisted `SyncConflictEvidence` (base, local revision/content, incoming revision/content) and never displaces the newer local revision.
 - `ReconnectAsync` reconciles listed confirmed work first and returns only remaining queued/transferred operations in `RetryOperationIds`; denied operations are refused.
-- Verified through the real `v10` runtime CLI: `info.sync-operations` PASS in the 67/67 suite; register regenerated with 62 foundation-runtime-verified requirements.
+- Verified through the real `v10` runtime CLI: `info.sync-operations` PASS in the 68/68 suite; register regenerated with 62 foundation-runtime-verified requirements.
 ## Verified foundation slice: device pairing, trust record and separate account scopes (V10-REQ-00274)
 - `DeviceScopeService` (`rt.DeviceScopes`) pairs a device into an authenticated trusted identity with its declared capabilities and zero automatic scope grants. Authorising files/memory/models/desktop before an explicit scope always returns `not_exposed`.
 - Scope grants require an explicit domain (`files`/`memory`/`models`/`desktop`), scope kind (`personal`/`organisation`), resource owner and subset of the device's declared capabilities. Personal scope only targets the paired principal; organisation scope rejects the personal principal.
 - Personal and organisation scopes remain separate: a personal files grant cannot be used for organisation scope, organisation resources or other domains, and an organisation files grant stays separate from personal scope. The trust record persists both active grants distinctly.
 - Revoking device trust marks trust and all scopes revoked; every later authorisation returns `device_untrusted`. Foreign principal pairing and inspection are denied.
-- Verified through the real `v10` runtime CLI: `info.device-scope` PASS in the 67/67 suite; register regenerated with 63 foundation-runtime-verified requirements.
+- Verified through the real `v10` runtime CLI: `info.device-scope` PASS in the 68/68 suite; register regenerated with 63 foundation-runtime-verified requirements.
 ## Verified foundation slice: app registration, routes/actions and resolution before open (V10-REQ-00261)
 - `ApplicationRegistration` now declares optional `Routes` (per-resource-type `open`/`create` route ids and targets) and `Actions` (id, display name, resource type, required capabilities); `PlatformHost.RegisterApplicationAsync` validates unique ids, declared resource types and declared required capabilities.
 - `IPlatformHost.ResolveResourceAsync` resolves an installed app before opening: returns `open`/`create` route ids, type-filtered actions and required capabilities, or neutral `not_registered`/`unsupported_type` states.
 - Installing/registering an app creates no runtime instance or window and grants no resource access or capability to other principals (verified with `ListInstancesAsync`, `ListWindowsAsync`, `Resources.ResolveAsync` and a denied permission evaluation).
 - Invalid route kind, route for an undeclared resource type, missing create/open routes, action for an undeclared type and action requiring an undeclared capability are refused.
-- Verified through the real `v10` runtime CLI: `info.app-registration` PASS in the 67/67 suite; register regenerated with 64 foundation-runtime-verified requirements.
+- Verified through the real `v10` runtime CLI: `info.app-registration` PASS in the 68/68 suite; register regenerated with 64 foundation-runtime-verified requirements.
 ## Verified foundation slice: AI proposed mutations, review and Apply/Reject (V10-REQ-00212)
 - `AiProposalService` (`rt.AiProposals`) creates proposals that identify the target, expected revision, per-change before/after content and originating run id. Proposing never changes the source; a stale expected revision is refused at proposal time.
 - `ReviewAsync` returns before/proposed title and content, affected change diffs and the run before apply; review state/shown content persists. `ApplyAsync` refuses an unreviewed proposal even with `takeActionsPreference=true` for Data mutations, then commits the reviewed content once.
 - `RejectAsync` marks a proposal rejected and preserves the source; applying a rejected proposal is refused. Rejecting an applied proposal is refused.
 - Apply rechecks the expected revision: a target changed after review yields `proposal.stale_target` without overwriting the newer revision. Unpermitted proposals are denied.
-- Verified through the real `v10` runtime CLI: `info.ai-proposal-review` PASS in the 67/67 suite; register regenerated with 65 foundation-runtime-verified requirements.
+- Verified through the real `v10` runtime CLI: `info.ai-proposal-review` PASS in the 68/68 suite; register regenerated with 65 foundation-runtime-verified requirements.
 ## Verified foundation slice: external effects, uncertain outcomes and reconciliation (V10-REQ-00060)
 - `ExternalEffectService` (`rt.ExternalEffects`) records action identity (action id/version), target, arguments digest and effect kind for send, purchase, publish, execute, grant and delete effects; confirmation retains the owner's confirmed receipt.
 - An uncertain acknowledgement becomes an explicit `uncertain` state with the uncertainty detail and reconciliation steps ("check the owner's confirmed receipt", "reconcile before retry", "do not repeat"). Reconcile as confirmed requires the owner receipt; reconcile as not applied returns to safe `pending`.
 - Re-entering an effect as reconstructed interface, retry, reopened, branch or edited message never repeats a confirmed effect or increments its attempt; reopening an operation identity returns the existing pending/uncertain/confirmed record.
-- Unpermitted external effects are denied. Verified through the real `v10` runtime CLI: `info.external-effects` PASS in the 67/67 suite; register regenerated with 66 foundation-runtime-verified requirements.
+- Unpermitted external effects are denied. Verified through the real `v10` runtime CLI: `info.external-effects` PASS in the 68/68 suite; register regenerated with 66 foundation-runtime-verified requirements.
 ## Verified foundation slice: concurrent edits, comparison, preserve-both and merge recovery (V10-REQ-00269)
 - `ConcurrentEditService` (`rt.ConcurrentEdits`) commits when the expected revision matches; a stale expected revision produces a persisted `conflict` comparison containing base/current/incoming revisions, titles and both contents, while the current independently edited resource remains unchanged.
 - `PreserveBothAsync` keeps the current resource and saves the incoming change as an independent resource with distinct identity and conflict provenance (`conflictId`, `baseRevision`, `currentRevision`, `preservedFrom=incoming`).
 - `MergeAsync` rechecks the current revision, refuses a stale merge, and records a `ConcurrentMergeRecord` retaining base/current/merged revisions and an undo recovery record. `UndoMergeAsync` restores the pre-merge current content as a new revision and retains all four source/merge/recovery revisions in history.
-- Conflict inspection and editing are permission-checked. Verified through the real `v10` runtime CLI: `info.concurrent-edits` PASS in the 67/67 suite; register regenerated with 67 foundation-runtime-verified requirements.
+- Conflict inspection and editing are permission-checked. Verified through the real `v10` runtime CLI: `info.concurrent-edits` PASS in the 68/68 suite; register regenerated with 67 foundation-runtime-verified requirements.
 ## Verified foundation slice: grant narrowing and separate revocation cleanup (V10-REQ-00277)
 - `RevocationScopeService` (`rt.Revocations`) narrows a grant by revoking the original and issuing a replacement with only the remaining subset of scopes; widening (adding a scope the original lacked) is refused and leaves the grant active.
 - In-flight and offline peer cleanup is tracked as separate `pending` items. A peer stays pending until confirmed; confirming erased marks only that peer, while confirming not-erased reports `confirmed-not-erased`. `RemoteCopiesErased` becomes true only when every cleanup peer confirms erasure.
 - A local-only narrowing (no peers) reports `unconfirmed-local-only` and never claims remote copies erased. Narrowing/peer confirmation are permission-checked.
-- Verified through the real `v10` runtime CLI: `info.revocation-narrowing` PASS in the 67/67 suite; register regenerated with 68 foundation-runtime-verified requirements.
+- Verified through the real `v10` runtime CLI: `info.revocation-narrowing` PASS in the 68/68 suite; register regenerated with 68 foundation-runtime-verified requirements.
 ## Verified foundation slice: collaborative View/Edit/Suggest roles, presence, comments and suggestions (V10-REQ-00271)
 - `CollaborationService` (`rt.Collaboration`) grants View/Edit/Suggest roles and runs presence, selection, comments, suggestions, local drafts and suggestion apply through those roles independently of global AI/resource permissions (verified with a View-role participant whose global `resource.read` evaluates Deny).
 - Presence, selection and comments record the participant, workspace scope, role, anchor/selection and timestamp. View cannot suggest; Suggest cannot apply; only Edit role may apply a suggestion.
 - Applying a suggestion rechecks the base revision (stale gives `conflict` without overwriting) and resource permission (revoked Edit grant gives permission denied). Successful apply commits the suggested content as a new revision and marks the suggestion applied.
 - Leaving the view removes the collaboration role and marks presence left, but preserves that participant's local drafts, unrelated Guardian access and the shared resource.
-- Verified through the real `v10` runtime CLI: `info.collaboration-roles` PASS in the 67/67 suite; register regenerated with 69 foundation-runtime-verified requirements.
+- Verified through the real `v10` runtime CLI: `info.collaboration-roles` PASS in the 68/68 suite; register regenerated with 69 foundation-runtime-verified requirements.
 ## Verified foundation slice: canonical artifact identity, mutable properties and cross-app links (V10-REQ-00267)
 - Verified via the existing canonical `ResourceRegistry`, `ReferenceService`, `ResourceOpenService` and `ExportContractService` (no duplicate store was added): a document artifact owned by `app.artifacts` keeps its identity, owning app, type and revision across a rename/commit that mutates title, path, thumbnail and project-membership metadata.
 - A link created from another app (`app.other`) to that artifact preserves source/target identity, reports the original title at creation, and resolves to the current availability, current revision and renamed title; opening the link follows the canonical target.
 - A permitted reader can change the artifact to the next revision and plan an export at that revision. After target permission revocation, link resolution, link open, export planning and change all re-resolve permission: link/open/plan return neutral denied/unavailable states without leaking title/content or changing the artifact, and commit is refused.
-- Verified through the real `v10` runtime CLI: `info.canonical-artifact-links` PASS in the 67/67 suite; register regenerated with 70 foundation-runtime-verified requirements.
+- Verified through the real `v10` runtime CLI: `info.canonical-artifact-links` PASS in the 68/68 suite; register regenerated with 70 foundation-runtime-verified requirements.
 ## Verified foundation slice: typed mutation boundary and observable long work (V10-REQ-00264)
 - `TypedOperationService` (`rt.TypedOperations`) validates action/version, caller against the authenticated principal, acting account, distinct target references, expected revisions per target, arguments digest, permission requirement and operation identity before dispatching through the canonical `IOperationRuntime`.
 - Completed typed mutations record transport acknowledgement and acceptance separately from the completed effect, confirmed-effect entries and resulting resources/revisions. Replaying the same operation identity returns the stored confirmed result without calling the handler again; reusing the identity with different action/caller/targets/revisions/arguments conflicts.
 - Stale expected revisions, denied permissions, caller mismatch and unavailable targets reject with transport acknowledgement but no acceptance, no confirmed effect and no handler call. Target permission requirements are evaluated for every target.
 - Long-running typed mutations are accepted through `IDurableJobService` with an observable job id and no confirmed effect or handler call; job inspection reports the real queued/admitted/running job state, not premature completion. Replay returns the same job; another caller's job inspection is denied.
-- Verified through the real `v10` runtime CLI: `info.typed-operations` PASS in the 67/67 suite; register regenerated with 71 foundation-runtime-verified requirements.
+- Verified through the real `v10` runtime CLI: `info.typed-operations` PASS in the 68/68 suite; register regenerated with 71 foundation-runtime-verified requirements.
 ## Verified foundation slice: separate storage and execution locations (V10-REQ-00275)
 - `StorageExecutionService` (`rt.StorageExecution`) keeps storage and execution locations independently: defaults are local for both, and changing execution to a remote model provider leaves storage local (`StoredRemotely=false`, `StorageLabel=Stored locally`); changing storage to a remote drive leaves execution unchanged.
 - Changing either location returns a receipt naming the kind, previous/new destination, affected record (the canonical conversation reference) and required permission (`resource.write` for storage, `model.execute` for execution).
 - Recording processing of a locally stored conversation by an authorised remote model records the remote execution location, model and selected context scope while keeping storage local and its label free of any cloud-stored claim.
 - Members without `resource.write` or `model.execute` are denied location changes and locations remain unchanged; a granted `model.execute` member can change execution only.
-- Verified through the real `v10` runtime CLI: `info.storage-execution-boundary` PASS in the 67/67 suite; register regenerated with 72 foundation-runtime-verified requirements.
+- Verified through the real `v10` runtime CLI: `info.storage-execution-boundary` PASS in the 68/68 suite; register regenerated with 72 foundation-runtime-verified requirements.
 ## Verified foundation slice: live links, snapshots and embedded copy choices (V10-REQ-00270)
 - `LiveReferenceService` (`rt.LiveReferences`) creates embedded links retaining source identity, declared update rule and availability. `follow-latest` links resolve the target's current revision/title/content as it changes; `snapshot` links keep the captured revision/title/content while the live link advances.
 - Missing target access denies both live and cached snapshot resolution with no revision/title/content and no cached preview leak to an unauthorised reader.
 - `CopyAsync(keepSourceLink: true)` creates a new link id that keeps a source link to the same canonical target; `keepSourceLink: false` creates an independent resource with a distinct identity and `copiedFrom`/`fromLinkId`/`sourceRevision` provenance without changing the target.
-- Undeclared update rules and snapshots without captured revision are refused. Verified through the real `v10` runtime CLI: `info.live-links-snapshots` PASS in the 67/67 suite; register regenerated with 73 foundation-runtime-verified requirements.
+- Undeclared update rules and snapshots without captured revision are refused. Verified through the real `v10` runtime CLI: `info.live-links-snapshots` PASS in the 68/68 suite; register regenerated with 73 foundation-runtime-verified requirements.
 ## Verified foundation slice: separate permission controls and compact permission state (V10-REQ-00218)
 - `PermissionControlService` (`rt.PermissionControls`) keeps Document View/Edit/Suggest, AI Read-only/Take actions, conversation preference, sandbox level and service-account scope as distinct persisted controls. Each evaluation returns the effective permission, reason and direct sandbox choices (`isolated`, `local-write`, `network`).
 - A reader granted only `resource.read` gets Allow for View and remains Deny (`no_matching_grant`) for Edit even with AI Take actions, conversation Allow, network sandbox and organisation service-account scope selected; the denied policy stays visible and is reported with all distinct controls intact.
 - The compact state is persisted per principal/target and readable through `InspectAsync`; the owner gets Allow under the same controls. Unsupported control values are refused.
-- Verified through the real `v10` runtime CLI: `trust.separate-permission-controls` PASS in the 67/67 suite; register regenerated with 74 foundation-runtime-verified requirements.
+- Verified through the real `v10` runtime CLI: `trust.separate-permission-controls` PASS in the 68/68 suite; register regenerated with 74 foundation-runtime-verified requirements.
 ## Verified foundation slice: effective permission composition and advisory inputs (V10-REQ-00217)
 - `EffectivePermissionService` (`rt.EffectivePermissions`) composes the Guardian decision with all nine authoritative layers: platform, device, account-policy, app-grant, source-access, conversation-scope, resource-scope, delegated-scope and provider-capability. Every layer intersects the granted scopes, so any narrower layer restricts the required scope.
 - Model instructions, attachments, Skills, Controls and tool results are recorded separately as `AdvisoryOnlyInputs` and never widen the effective scopes: a narrowed conversation scope denies the required write despite all five advisory claims, and a denied Guardian base decision stays denied even with all layers allowing.
 - Owner allow intersects scopes to only the layer-permitted set while keeping advisory admin claims out of effective scopes. Missing, duplicate or unknown constraint layers are refused.
-- Verified through the real `v10` runtime CLI: `trust.effective-permission-composition` PASS in the 67/67 suite; register regenerated with 75 foundation-runtime-verified requirements.
+- Verified through the real `v10` runtime CLI: `trust.effective-permission-composition` PASS in the 68/68 suite; register regenerated with 75 foundation-runtime-verified requirements.
 ## Verified foundation slice: separate capture choices, indicator and Voice Overlay behaviour (V10-REQ-00222)
 - `CapturePermissionService` (`rt.CapturePermissions`) separately chooses and permission-checks microphone, camera, screen sharing and retention (`capture.*` capabilities). A member granted only microphone gets microphone active while camera/screen/retention remain `denied`, and the indicator lists only actual active sources.
 - The indicator label/source list reflects only actually active capture sources; Stop detaches a named source at its owner and End detaches remaining capture sources, stops the Voice session and model feed, and hides the indicator.
 - A deliberately started Voice session keeps running when the Voice Overlay is closed, with a persistent visible indicator (`overlay-closed-voice-active`) showing the active sources. Stopping the screen while the microphone remains active leaves the indicator visible and the model feed disclosed.
 - Missing/duplicate capture choices, a Voice session without an active microphone and another principal's session access are refused.
-- Verified through the real `v10` runtime CLI: `trust.capture-permissions` PASS in the 67/67 suite; register regenerated with 76 foundation-runtime-verified requirements.
+- Verified through the real `v10` runtime CLI: `trust.capture-permissions` PASS in the 68/68 suite; register regenerated with 76 foundation-runtime-verified requirements.
 ## Verified foundation slice: saving status and confirmed sync state (V10-REQ-00058)
 - `DraftSaveService` now exposes `MarkSyncedAsync` integrating with `SyncOperationService`. Status distinguishes `pending_changes`, `saved_local` with `sync_pending`, `failed`/`read_only`/`conflict` (from the draft-save workflow) and `synced` only after a confirmed sync operation for the same resource.
 - A local save never claims synced/remote upload; marking synced before the sync operation is confirmed is refused (`draft.sync_not_confirmed`). Once confirmed, synced status persists across reopen and is idempotent on repeat.
 - A later unsaved edit returns to `pending_changes` and cannot be marked synced (`draft.sync_not_saved`). The original local saved revision remains tracked.
-- Verified through the real `v10` runtime CLI: `info.saving-synced-status` PASS in the 67/67 suite; register regenerated with 77 foundation-runtime-verified requirements.
+- Verified through the real `v10` runtime CLI: `info.saving-synced-status` PASS in the 68/68 suite; register regenerated with 77 foundation-runtime-verified requirements.
 ## Verified foundation slice: user direction over agent work (V10-REQ-00066)
 - `UserDirectionService` (`rt.UserDirection`) retains an inspectable objective and clear instructions; pause, resume and redirect interventions work, with redirect attaching a permanent instruction while preserving the objective and earlier instructions.
 - Significant effects enter a pending review with the agent `waiting-approval` before the permission boundary; approval resumes the agent and denial pauses it, retaining instructions/objective and recording the decision.
 - Changing Controls (Plan → Autonomous) keeps instructions and objective attached, reports `CreatedAccountGrant=false`, and leaves another principal's Guardian permission denied. Stop is a valid intervention.
 - Invalid Controls/actions, redirects without a clear instruction and other principals' inspection/start are refused.
-- Verified through the real `v10` runtime CLI: `intel.user-direction` PASS in the 67/67 suite; register regenerated with 78 foundation-runtime-verified requirements.
+- Verified through the real `v10` runtime CLI: `intel.user-direction` PASS in the 68/68 suite; register regenerated with 78 foundation-runtime-verified requirements.
 ## Verified foundation slice: Dulche shared request/agent/tool/model boundary (V10-REQ-00076)
 - `DulcheBoundaryService` (`rt.DulcheBoundary`) accepts scoped application work, enforces the owning application's declared action and required capabilities, checks source read permission through Guardian, and reports actual runtime state through the boundary.
 - Tool work dispatches through the canonical `ToolRegistry`/`IOperationRuntime` with the registered tool handler and records its completed result; model-routed work reports running, then explicit `ReportRuntimeAsync` updates actual completed state/result summary, persisted for inspection.
 - Unregistered apps, undeclared actions, missing required capabilities and unavailable tools are refused. A denied source permission returns a neutral refused state with no result/tool call; runtime reporting on refused work and another principal's inspection are refused.
-- Verified through the real `v10` runtime CLI: `intel.dulche-boundary` PASS in the 67/67 suite; register regenerated with 79 foundation-runtime-verified requirements.
+- Verified through the real `v10` runtime CLI: `intel.dulche-boundary` PASS in the 68/68 suite; register regenerated with 79 foundation-runtime-verified requirements.
 ## Verified foundation slice: browser origin and native capability scopes (V10-REQ-00221)
 - `BrowserNativeScopeService` (`rt.BrowserNativeScopes`) binds browser site permission grants to the normalized actual http/https origin and profile; page title, address-bar display, chrome kind and inspector view never change or duplicate the grant.
 - Lookalike hosts, another profile and non-http URLs are denied in `browser-site` scope only; no grant converts to device or account authority.
 - Native capability evaluation is bound to the authenticated caller (principal/kind), the resource reference and resource-scoped Guardian permission (`resource.write`), reported as `native-app-capability` with no conversion from browser site grants. A browser camera grant cannot authorise a native resource capability; a caller mismatch is denied.
-- Verified through the real `v10` runtime CLI: `trust.browser-native-scope` PASS in the 67/67 suite; register regenerated with 80 foundation-runtime-verified requirements.
+- Verified through the real `v10` runtime CLI: `trust.browser-native-scope` PASS in the 68/68 suite; register regenerated with 80 foundation-runtime-verified requirements.
 ## Verified foundation slice: exact approval preservation and condition invalidation (V10-REQ-00219)
 - Verified via the canonical `PermissionAuthority` (no duplicate authority store): approvals identify caller, action/version, targets, expected revisions, scope, consequence, risk and exact parameters.
 - Dismissing/cancelling a pending approval marks it Withdrawn while preserving the prior Guardian grant (still Effective, read allowed) and source/target resources at revision 1.
 - A changed caller, action, target, revision, scope or exact parameter cannot reuse the approval (`caller_mismatch`, `action_mismatch`, `target_or_revision_mismatch`, `scope_mismatch`, `parameters_mismatch`); the correct exact conditions still validate and validation does not consume the approval.
-- Verified through the real `v10` runtime CLI: `trust.exact-approval-preservation` PASS in the 67/67 suite; register regenerated with 81 foundation-runtime-verified requirements.
+- Verified through the real `v10` runtime CLI: `trust.exact-approval-preservation` PASS in the 68/68 suite; register regenerated with 81 foundation-runtime-verified requirements.
 ## Verified foundation slice: shared people and agents across entry points (V10-REQ-00078)
 - `SharedAgentIdentityService` (`rt.SharedAgents`) persists Assistants with identity, display name, configuration, conversations, scoped sources and issued Guardian read grants; opening from Home, Spaces, Editor or AI Studio returns the same entity, config, conversations, sources and grant IDs with `Cloned=false`.
 - Configuring and attaching conversations keeps the same identity, sources and grants and is visible from every entry point. Assistant resource-scoped Guardian grants allow `resource.read` and deny `resource.write` for the assistant principal.
 - Specialists persist reusable definitions, scoped sources and grants across Home/Editor/AI Studio with no clone. A temporary delegated agent is added as a `delegated_agent` participant in its parent Thread, retains its parent-task identity/scoped sources/grant across entry points, and is not duplicated by opening those entry points.
 - Invalid entry points, missing sources and another principal configuring the entity are refused.
-- Verified through the real `v10` runtime CLI: `intel.shared-agent-identities` PASS in the 67/67 suite; register regenerated with 82 foundation-runtime-verified requirements.
+- Verified through the real `v10` runtime CLI: `intel.shared-agent-identities` PASS in the 68/68 suite; register regenerated with 82 foundation-runtime-verified requirements.
 ## Verified foundation slice: manual/local work when optional services are unavailable (V10-REQ-00065)
 - `ManualLocalCapabilityService` (`rt.ManualLocal`) keeps manual authoring, local opening, saving and recovery available with model, account and network services all unavailable, plus unrelated controls (`settings`, `history`, etc.).
 - Actions requiring a missing model/account/network dependency identify that dependency beside the action (`MissingDependency=model|account|network`) while local work and unrelated controls stay usable. Partial availability disables only the missing dependency.
 - Local drafts save and update under the principal, inspect for local opening, recover with content intact, and remain isolated from other principals; save without a draft identity identifies the draft dependency; undeclared actions are refused.
-- Verified through the real `v10` runtime CLI: `trust.useful-without-ai` PASS in the 67/67 suite; register regenerated with 83 foundation-runtime-verified requirements.
+- Verified through the real `v10` runtime CLI: `trust.useful-without-ai` PASS in the 68/68 suite; register regenerated with 83 foundation-runtime-verified requirements.
 ## Verified foundation slice: shared 9UI behaviour with distinct app workspaces (V10-REQ-00067)
 - `SharedInterfaceService` (`rt.SharedInterface`) registers timeline, spreadsheet, conversation and document workspaces with distinct owned content zones, layout keys and content tokens, while all use the shared 9UI behaviours: navigation, controls, menus, permission reviews, saving states and recovery.
 - Applying the shared `professional.light` appearance through the canonical `ThemeEngine` updates surrounding chrome tokens for every workspace while preserving each workspace's content tokens, owned content zones, layout key, content-preserved state and shared behaviours.
 - Invalid workspace kinds, incomplete shared behaviour sets and duplicate app registrations are refused.
-- Verified through the real `v10` runtime CLI: `interface.shared-cui-workspaces` PASS in the 67/67 suite; register regenerated with 84 foundation-runtime-verified requirements.
+- Verified through the real `v10` runtime CLI: `interface.shared-cui-workspaces` PASS in the 68/68 suite; register regenerated with 84 foundation-runtime-verified requirements.
 ## Verified foundation slice: task continuation through compaction and resume (V10-REQ-00211)
 - `TaskContinuationService` (`rt.TaskContinuations`) persists task objective, accepted decisions, outstanding questions, source references, approval refs, confirmed effects and action log across compaction and resume.
 - Resume retrieves missing context only within the task principal's Guardian permission scope; a denied context source is not retrieved while the allowed source is.
 - Resume reconciles the action log against canonical `IOperationRuntime` receipts: a committed operation is skipped (handler not repeated) and unknown operations are listed for retry after reconciliation. Foreign inspect/resume are refused.
-- Verified through the real `v10` runtime CLI: `intel.task-continuation` PASS in the 67/67 suite; register regenerated with 85 foundation-runtime-verified requirements.
+- Verified through the real `v10` runtime CLI: `intel.task-continuation` PASS in the 68/68 suite; register regenerated with 85 foundation-runtime-verified requirements.
 ## Verified foundation slice: durable work state and background runs (V10-REQ-00210)
 - `WorkStateService` (`rt.WorkStates`) keeps queued, starting, running, waiting-user-decision, waiting-approval, paused, completed, failed and stopped work distinguishable, with the current activity or wait reason and the relevant intervention actions shown beside the task (`WorkStateView.InterventionActions`).
 - Invalid transitions and interventions are refused (e.g. queued skipping to running, restarting completed/stopped work, intervening on terminal work).
 - Closing the presentation panel does not stop a running background task: `ClosePanelAsync` sets only `PanelOpen=false`, leaving state, activity, wait reason and interventions intact; `InspectAsync` and `OpenPanelAsync` still report the running task context.
-- Foreign inspect, panel close and intervention are refused. Verified through the real `v10` runtime CLI: `intel.work-state` PASS in the 67/67 suite; register regenerated with 86 foundation-runtime-verified requirements.
+- Foreign inspect, panel close and intervention are refused. Verified through the real `v10` runtime CLI: `intel.work-state` PASS in the 68/68 suite; register regenerated with 86 foundation-runtime-verified requirements.
 
 ## Verified foundation slice: remote operations admission and reconciliation (V10-REQ-02677)
 - `RemoteOperationService` (`rt.RemoteOperations`) admits a remote operation only after identifying the selected device, the `device` execution location, the requested capability and the current explicit scope grant via the canonical `DeviceScopeService`; a trusted paired device appearing in the device list without an active grant is refused (`remote.not_admitted`).
 - View-only, input control, clipboard and file transfer are separate capabilities/grants; holding a view-only grant does not admit input control or clipboard, and a desktop grant does not admit file transfer.
 - Connection loss during execution leaves the operation `uncertain` with an unknown outcome; reconnect or retry is refused (`remote.reconcile_required`) until the owning service reconciles the outcome (`completed`, `not-applied` or `failed`).
 - Reconnect and subsequent execute never replay a completed action (owning-service handler remains invoked once); reinstating an uncertain operation after `not-applied` is distinguished from a confirmed `completed` receipt. Foreign inspect/execute/reconnect/connection-loss/admission are refused.
-- Verified through the real `v10` runtime CLI: `trust.remote-operations` PASS in the 67/67 suite; register regenerated with 87 foundation-runtime-verified requirements.
+- Verified through the real `v10` runtime CLI: `trust.remote-operations` PASS in the 68/68 suite; register regenerated with 87 foundation-runtime-verified requirements.
 
 ## Verified foundation slice: live trusted time awareness (V10-REQ-00215)
 - The seeded native read-only `tools.get_current_time` capability in the shared production `ToolRegistry` now dispatches `LiveTimeService` and returns a structured `TimeSnapshot`: local ISO date/time with UTC offset, weekday, IANA timezone, UTC instant, Unix timestamp, clock/timezone provenance, read-only marker and separation from historical messages.
@@ -270,42 +270,42 @@ python3 tools/v10.1/build_register.py
 - Timezone resolution prefers the authenticated session/device timezone, then the configured user timezone (DST-aware offsets, verified across a winter/summer New York transition), otherwise an explicit `fallback:UTC` with the reason stated instead of assuming the inference server timezone. Principal and session timezone isolation are preserved.
 - Local, remote and embedded-app inference routes share the same scoped turn time-context contract; unsupported/missing routes remain visible errors. Resumed objectives receive a fresh injected snapshot separate from historical messages.
 - Elapsed durations use monotonic `Stopwatch.GetTimestamp` timing (`WallClockUsed=false`); durable deadlines retain explicit wall-clock instants.
-- Verified through the real `v10` runtime CLI: `intel.live-time` PASS in the 67/67 suite; register regenerated with 88 foundation-runtime-verified requirements.
+- Verified through the real `v10` runtime CLI: `intel.live-time` PASS in the 68/68 suite; register regenerated with 88 foundation-runtime-verified requirements.
 
 ## Verified foundation slice: service health and resource telemetry (V10-REQ-00213)
 - `ServiceHealthMonitor` (`rt.ServiceHealth`) retains the actual reported service states `starting`, `ready`, `degraded`, `restarting` and `stopped`; unreported services are not assumed ready and invalid states are refused.
 - The resource monitor keeps available resources, current use, live throughput and last-request measurements as distinct measured/unavailable fields per resource with their own observation timestamps. Missing telemetry displays as `unavailable` with its last-known timestamp/freshness or `none`, without presenting values as measurements.
 - Sample values are refused (`health.sample_not_measurement`) and cannot overwrite or populate measured telemetry. Use exceeding availability and negative measurements are refused.
 - Health/telemetry reads and reports require the registered `platform.monitor` capability; foreign access is denied.
-- Verified through the real `v10` runtime CLI: `plat.service-health-telemetry` PASS in the 67/67 suite; register regenerated with 89 foundation-runtime-verified requirements.
+- Verified through the real `v10` runtime CLI: `plat.service-health-telemetry` PASS in the 68/68 suite; register regenerated with 89 foundation-runtime-verified requirements.
 
 ## Verified foundation slice: training boundary outcomes (V10-REQ-00214)
 - `TrainingBoundaryService` (`rt.TrainingBoundary`) records memory edits, preference feedback, reflection and trained parameters as separate outcomes; non-training outcomes carry no training-run binding, no artifact and `WeightChangeAuthority=none`.
 - A `trained-parameters` outcome with changed model weights is only recorded after the canonical `TrainingService` run passed held-out independent evaluation, serving qualification and promotion, and the artifact matches a recorded checkpoint (`training.run_not_promoted` / `training.artifact_unverified` otherwise).
 - Framework settings, saved preference feedback items, memory edits, reflections and UI actions are refused when claiming changed model weights (`training.weights_claim_refused`); binding a training run to a non-training outcome is refused.
 - Outcomes are persisted and principal-scoped; foreign inspect is denied and foreign list does not disclose another principal's outcomes.
-- Verified through the real `v10` runtime CLI: `intel.training-boundary` PASS in the 67/67 suite; register regenerated with 90 foundation-runtime-verified requirements.
+- Verified through the real `v10` runtime CLI: `intel.training-boundary` PASS in the 68/68 suite; register regenerated with 90 foundation-runtime-verified requirements.
 
 ## Verified foundation slice: shared failure contract (V10-REQ-00265)
 - `FailureContractService` (`rt.FailureContracts`) distinguishes invalid input, unsupported capability, missing dependency, required/denied permission, revision conflict, unavailable resource, quota, cancellation and unknown outcome, each with failed stage, retained work, retryability and applicable next action.
 - User-facing operation errors route through the canonical `NotificationService` presentation (`failure-contract` origin); ad hoc error panels/modes are refused. Field-level validation and durable resource-state conflicts stay at the affected resource without creating duplicate disruptive notifications.
 - Safe diagnostic details are expandable and redacted: secret/token/session/trace/request/internal keys and values are excluded, an explicitly supplied internal detail is not stored or shown in the ordinary surface.
 - Failure surfaces are persisted, inspected and principal-isolated; duplicate identities and invalid field/resource-state requests are refused.
-- Verified through the real `v10` runtime CLI: `trust.failure-contract` PASS in the 67/67 suite; register regenerated with 91 foundation-runtime-verified requirements.
+- Verified through the real `v10` runtime CLI: `trust.failure-contract` PASS in the 68/68 suite; register regenerated with 91 foundation-runtime-verified requirements.
 
 ## Verified foundation slice: reference placements and failure/access states (V10-REQ-00409)
 - `ReferencePlacementService` (`rt.ReferencePlacements`) separates host placements from the original source and labels missing source, deleted section, denied access, offline cached content and failed refresh distinctly with permitted placement metadata.
 - Offline cached content shows its cached revision and last successful update only while retention permits caching and current source access is allowed; unretained placements hide cached content (`offline-unavailable`).
 - Failed refresh is retried by re-resolving the same original/section; locating a source requires an explicit source choice and preview before changing the placement target.
 - Revoking access removes original/cached content from rendered references, search visibility and agent context while the placement remains inspectable with permitted metadata explaining unavailability.
-- Verified through the real `v10` runtime CLI: `info.reference-placements` PASS in the 67/67 suite; register regenerated with 92 foundation-runtime-verified requirements.
+- Verified through the real `v10` runtime CLI: `info.reference-placements` PASS in the 68/68 suite; register regenerated with 92 foundation-runtime-verified requirements.
 
 ## Verified foundation slice: proportionate linking and original preservation (V10-REQ-00324)
 - `ProportionateLinkingService` (`rt.ProportionateLinks`) offers live links only for host declarations that can display the source meaningfully for a useful relationship: Data linked chart, Flow Write section, Boards embedded Canvas page and declared compatible hosts.
 - Incompatible or unknown destinations offer `independent-copy` and `export` alternatives instead of an inert live-link control.
 - A live reference does not grant access to its source and resolution does not issue a source grant; an ungranted principal remains denied.
 - Removing an appearance leaves the original resource available with unchanged content and revision.
-- Verified through the real `v10` runtime CLI: `info.proportionate-linking` PASS in the 67/67 suite; register regenerated with 93 foundation-runtime-verified requirements.
+- Verified through the real `v10` runtime CLI: `info.proportionate-linking` PASS in the 68/68 suite; register regenerated with 93 foundation-runtime-verified requirements.
 
 ## Verified foundation slice: owner and placement semantics (V10-REQ-00347)
 - Owned objects (`CreateOwnedObjectAsync`/`UpdateOwnedObjectAsync`) remain part of their host document (`IsPartOfHostDocument=true`, `SeparateOwner=false`) while reference placements point at separately owned content.
@@ -313,7 +313,7 @@ python3 tools/v10.1/build_register.py
 - Duplicate placement creates another appearance of the same original with its own placement/host-object identity and resolves the same original content.
 - Make independent copy requires a chosen destination and creates a distinct editable original with copied content/provenance; editing the copy leaves the original content, revision and source grants unchanged.
 - Host width/margin layout changes update only the placement and do not modify original content or source permissions; negative layout values and foreign placement/owned-object access are refused.
-- Verified through the real `v10` runtime CLI: `info.placement-ownership` PASS in the 67/67 suite; register regenerated with 94 foundation-runtime-verified requirements.
+- Verified through the real `v10` runtime CLI: `info.placement-ownership` PASS in the 68/68 suite; register regenerated with 94 foundation-runtime-verified requirements.
 
 ## Verified foundation slice: optional media for semantic capture (V10-REQ-00296)
 - `OptionalMediaService` (`rt.OptionalMedia`) treats microphone, camera and screen as separate opt-in capabilities with per-source and summary visible status; no opt-in records `No microphone or camera`.
@@ -321,7 +321,7 @@ python3 tools/v10.1/build_register.py
 - Media failure or media unavailability at start leaves the complete semantic checkpoint valid and the semantic content intact, while reporting the failed source/reason and `No microphone or camera` when no microphone/camera remains active.
 - Semantic capture never implies or grants permission to record a call or private screen: call/private-screen contexts keep screen `not-permitted`, set requested flags but keep `CallRecordingAllowed=false` and `PrivateScreenRecordingAllowed=false`.
 - Duplicate capture identities, invalid/duplicate media sources and foreign inspect/failure access are refused.
-- Verified through the real `v10` runtime CLI: `trust.optional-media` PASS in the 67/67 suite; register regenerated with 95 foundation-runtime-verified requirements.
+- Verified through the real `v10` runtime CLI: `trust.optional-media` PASS in the 68/68 suite; register regenerated with 95 foundation-runtime-verified requirements.
 
 ## Verified foundation slice: recovery after interruption (V10-REQ-00437)
 - `InterruptionRecoveryService` (`rt.InterruptionRecoveries`) records recoverable drafts with last saved revision, interruption time, unsynchronised media/source statuses and pending operation identities.
@@ -329,7 +329,7 @@ python3 tools/v10.1/build_register.py
 - Open recovered draft shows the recoverable version; Compare opens a difference view between the last saved revision/content and the recovered draft without creating a new document.
 - Discard requires scope confirmation and removes only that recovery record, leaving the artifact and other recoveries intact. Only Save as copy creates a new document from the draft with provenance while keeping the original unchanged.
 - Unknown earlier commits block retry until explicitly reconciled with the owning service; confirmed commits are never retried, while confirmed not-committed work becomes eligible for retry.
-- Verified through the real `v10` runtime CLI: `info.interruption-recovery` PASS in the 67/67 suite; register regenerated with 96 foundation-runtime-verified requirements.
+- Verified through the real `v10` runtime CLI: `info.interruption-recovery` PASS in the 68/68 suite; register regenerated with 96 foundation-runtime-verified requirements.
 
 ## Verified foundation slice: partial results and recovery (V10-REQ-00431)
 - `PartialResultsService` (`rt.PartialResults`) records each task result item with its owner, saved revision and actual state (`completed`/`failed`/`uncommitted`/`stopped`).
@@ -337,7 +337,7 @@ python3 tools/v10.1/build_register.py
 - Source changes after a proposal draft produce an explicit conflict (no silent overwrite); revising the proposal against the current source revision and applying requires a matching current revision.
 - Generated content retains native objects, assets and source references; exported images/documents remain labelled exports with their assets/source references.
 - Stopping a task preserves its draft, history, outputs and confirmed effects; stopped tasks refuse retry/new results. Foreign access and unknown task/item identities are refused.
-- Verified through the real `v10` runtime CLI: `info.partial-results-recovery` PASS in the 67/67 suite; register regenerated with 97 foundation-runtime-verified requirements.
+- Verified through the real `v10` runtime CLI: `info.partial-results-recovery` PASS in the 68/68 suite; register regenerated with 97 foundation-runtime-verified requirements.
 
 ## Verified foundation slice: clipboard payload and fallbacks (V10-REQ-00399)
 - `ClipboardPayloadService` (`rt.ClipboardPayloads`) stores structured content, styles, assets and reference metadata together with plain-text and image fallbacks.
@@ -345,7 +345,7 @@ python3 tools/v10.1/build_register.py
 - Copy strips embedded scripts without executing them, never fetches an unauthorised source and never grants source permission (member grant list unchanged); blocked sources are retained as blocked metadata.
 - Retained clipboard assets remain available for subsequent paste after the original view closes; a view-scoped payload without permitted retention becomes unavailable after close (`clipboard.not_retained`).
 - Duplicate identities, missing plain-text fallback, invalid target kinds, foreign access and unknown payloads are refused.
-- Verified through the real `v10` runtime CLI: `info.clipboard-payload` PASS in the 67/67 suite; register regenerated with 98 foundation-runtime-verified requirements.
+- Verified through the real `v10` runtime CLI: `info.clipboard-payload` PASS in the 68/68 suite; register regenerated with 98 foundation-runtime-verified requirements.
 
 ## Verified foundation slice: agent context and scope pills (V10-REQ-00428)
 - `AgentContextScopeService` (`rt.AgentContextScopes`) exposes the document pill with the artifact, captured revision, selection and available access, plus a selection pill for text range, page, slide, objects, cards or fields.
@@ -353,14 +353,14 @@ python3 tools/v10.1/build_register.py
 - Changing pages retains the current conversation and draft and reports whether the target remains the earlier selection or was explicitly refreshed; explicit refresh requires a refreshed selection identifier.
 - Linked sources keep separate permissions and are identified in the agent source list with independent available/denied states.
 - Invalid selection kinds/identifiers, duplicate scopes, foreign access and unknown scopes are refused.
-- Verified through the real `v10` runtime CLI: `trust.agent-context-scope` PASS in the 67/67 suite; register regenerated with 99 foundation-runtime-verified requirements.
+- Verified through the real `v10` runtime CLI: `trust.agent-context-scope` PASS in the 68/68 suite; register regenerated with 99 foundation-runtime-verified requirements.
 
 ## Verified foundation slice: typed operations across UI, agents and Automations (V10-REQ-00357)
 - `CrossInterfaceOperationService` (`rt.CrossInterfaceOperations`) routes UI control, agent and Automation calls through the same canonical `TypedOperationService` operation for an owner, returning content-level effects/revisions without requiring visual interface manipulation.
 - Outcomes map to UI states: completed→`saved`, accepted/long-running→`pending`, stale conflict→`conflicted`, denied/failed/unavailable→`unavailable`; review/publication prerequisites also map to `pending`.
 - Failed validation (stale expected revision) has the same conflict/no-effect outcome whether invoked by a toolbar, agent or Automation.
 - Alternative interfaces cannot bypass source permission, host-mode restrictions (non-Edit modes are refused), required Data review, or the publication contract.
-- Verified through the real `v10` runtime CLI: `info.typed-operations-cross-interface` PASS in the 67/67 suite; register regenerated with 100 foundation-runtime-verified requirements.
+- Verified through the real `v10` runtime CLI: `info.typed-operations-cross-interface` PASS in the 68/68 suite; register regenerated with 100 foundation-runtime-verified requirements.
 
 ## Verified foundation slice: editing transaction boundaries and owner history (V10-REQ-00353)
 - `EditTransactionService` (`rt.EditTransactions`) records attributable document operations for typing-group, drag, paste, style-application, multi-object, placement-change and embedded-edit kinds.
@@ -369,4 +369,12 @@ python3 tools/v10.1/build_register.py
 - Undo reverses the operation in its context; Redo reapplies where still valid and is invalidated by newer work in that context. Results show the intended undo target.
 - Undo tooltips name the operation and affected owner when they differ; Undo/Redo commands expose consistent IDs/scope across Documents, Sheets, Boards, Flow, Canvas, Slides, Forms and Decks with configurable keyboard bindings per surface.
 - Irreversible external effects, completed sends and revoked permissions are reported as preserved and never claimed undoable; duplicate/invalid operation kinds, invalid surfaces, foreign access and empty history are handled.
-- Verified through the real `v10` runtime CLI: `trust.edit-transaction-boundaries` PASS in the 67/67 suite; register regenerated with 101 foundation-runtime-verified requirements.
+- Verified through the real `v10` runtime CLI: `trust.edit-transaction-boundaries` PASS in the 68/68 suite; register regenerated with 101 foundation-runtime-verified requirements.
+
+## Verified foundation slice: document modes and independent locks (V10-REQ-00367)
+- `DocumentModeService` (`rt.DocumentModes`) exposes Edit, Suggest (where supported) and View interaction modes with a readable explanation on attempted editing in View; authoring commands and operations are blocked in View.
+- A spatial lock blocks movement and resizing in its scene with a readable explanation while text editing remains governed separately and still works under the lock.
+- Agent permission level and source/authoring access remain visible independent controls; selecting Edit or raising agent permission never grants account authoring access or issues/widens source grants.
+- Agent proposals may be prepared while viewing or read-only, but applying requires current non-View authoring conditions, unlocked spatial scope, non-read-only agent permission and account authoring access.
+- Unsupported Suggest, invalid modes/levels/operations/scopes, duplicate identities/proposals, unknown documents/proposals and foreign access are refused.
+- Verified through the real `v10` runtime CLI: `trust.document-modes-locks` PASS in the 68/68 suite; register regenerated with 102 foundation-runtime-verified requirements.

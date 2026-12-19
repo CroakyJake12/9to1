@@ -275,6 +275,9 @@
     ],
     "trust.edit-transaction-boundaries": [
       "V10-REQ-00353"
+    ],
+    "trust.document-modes-locks": [
+      "V10-REQ-00367"
     ]
   },
   "product_checks": [

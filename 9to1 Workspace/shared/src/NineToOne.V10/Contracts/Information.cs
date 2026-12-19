@@ -2138,3 +2138,76 @@ public interface IEditTransactionService
     Task<EditCommandSet> ConfigureBindingsAsync(EditBindingsRequest request, RequestContext ctx, CancellationToken ct = default);
     Task<EditCommandSet> GetCommandsAsync(string surface, RequestContext ctx, CancellationToken ct = default);
 }
+
+/// <summary>Document interaction modes and independent locks. Edit, Suggest
+/// (where supported) and View describe document interaction. A spatial lock
+/// blocks movement/resizing in its scene while text editing remains
+/// governed separately. Agent permission level and source permissions are
+/// visible independent controls; View disables authoring commands with a
+/// readable explanation; selecting Edit never grants missing account
+/// access; agent proposals may be prepared while viewing but apply only
+/// under current authoring and access conditions.</summary>
+public sealed record DocumentModeRequest(
+    string DocumentId,
+    ResourceRef Resource,
+    string SurfaceKind,
+    bool SupportsSuggest,
+    bool SpatialLocked = false,
+    string InitialMode = "View",
+    string InitialAgentPermission = "read-only");
+
+public sealed record DocumentModeState(
+    string DocumentId,
+    string PrincipalId,
+    ResourceRef Resource,
+    string SurfaceKind,
+    bool SupportsSuggest,
+    string Mode,
+    string EffectiveMode,
+    string AgentPermissionLevel,
+    string SourceAccessState,
+    string AuthoringAccessState,
+    string EffectiveAuthoring,
+    bool SpatialLocked,
+    string ActiveEditorOwner,
+    bool ViewDisablesAuthoring,
+    IReadOnlyList<string> VisibleIndependentControls,
+    DateTimeOffset At);
+
+public sealed record InteractionOperationResult(
+    string DocumentId,
+    string OperationKind,
+    string Scope,
+    bool Applied,
+    string Outcome,
+    string Explanation,
+    string Mode,
+    string AgentPermissionLevel,
+    string SourceAccessState,
+    string AuthoringAccessState,
+    bool SpatialLocked,
+    DateTimeOffset At);
+
+public sealed record AgentProposalRecord(
+    string DocumentId,
+    string ProposalId,
+    string PrincipalId,
+    string Content,
+    string Scope,
+    string State,
+    bool Prepared,
+    bool Applied,
+    string? Message,
+    DateTimeOffset At);
+
+public interface IDocumentModeService
+{
+    Task<DocumentModeState> ConfigureAsync(DocumentModeRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<DocumentModeState> InspectAsync(string documentId, RequestContext ctx, CancellationToken ct = default);
+    Task<DocumentModeState> SetModeAsync(string documentId, string mode, RequestContext ctx, CancellationToken ct = default);
+    Task<DocumentModeState> SetAgentPermissionAsync(string documentId, string level, RequestContext ctx, CancellationToken ct = default);
+    Task<DocumentModeState> SetSpatialLockAsync(string documentId, bool locked, RequestContext ctx, CancellationToken ct = default);
+    Task<InteractionOperationResult> TryOperationAsync(string documentId, string operationKind, string scope, RequestContext ctx, CancellationToken ct = default);
+    Task<AgentProposalRecord> PrepareAgentProposalAsync(string documentId, string proposalId, string content, string scope, RequestContext ctx, CancellationToken ct = default);
+    Task<AgentProposalRecord> ApplyAgentProposalAsync(string documentId, string proposalId, RequestContext ctx, CancellationToken ct = default);
+}

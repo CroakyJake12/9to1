@@ -93,6 +93,7 @@ public sealed class VerificationRunner
         await Add(checks, "trust.agent-context-scope", AgentContextScopeAsync).ConfigureAwait(false);
         await Add(checks, "info.typed-operations-cross-interface", CrossInterfaceOperationsAsync).ConfigureAwait(false);
         await Add(checks, "trust.edit-transaction-boundaries", EditTransactionBoundariesAsync).ConfigureAwait(false);
+        await Add(checks, "trust.document-modes-locks", DocumentModesLocksAsync).ConfigureAwait(false);
         await Add(checks, "trust.useful-without-ai", UsefulWithoutAiAsync).ConfigureAwait(false);
         await Add(checks, "intel.dulche-boundary", DulcheBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "intel.memory-tools-compute-routing-residency", MemoryToolsComputeRoutingAsync).ConfigureAwait(false);
@@ -6621,6 +6622,235 @@ public sealed class VerificationRunner
             "transaction.permission_denied", "foreign history record").ConfigureAwait(false);
 
         return "completed typing-group/drag/paste/style-application/multi-object/placement-change/embedded-edit operations record attributable document operations; preview frames create no undo entries; embedded-original edits use the original's history while placement changes use the host's; undo/redo route by active context, redo is invalidated by newer work, tooltips name operation and affected owner when different, commands/bindings are consistent and configurable, and irreversible effects/completed sends/revoked permissions are preserved and never claimed undoable";
+    }
+
+    private async Task<string> DocumentModesLocksAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var ownerId = rt.Owner.PrincipalId;
+        var docA = new ResourceRef("verify-mode-doc-a", ownerId, "document");
+        var docB = new ResourceRef("verify-mode-doc-b", ownerId, "document");
+        var docC = new ResourceRef("verify-mode-doc-c", ownerId, "document");
+        _ = await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(docA, "Mode Document A", "document", "1.0.0", "document",
+                Classification.Private, "mode content", null, null), owner).ConfigureAwait(false);
+        _ = await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(docB, "Mode Document B", "document", "1.0.0", "document",
+                Classification.Private, "mode content b", null, null), owner).ConfigureAwait(false);
+        _ = await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(docC, "Mode Document C", "document", "1.0.0", "document",
+                Classification.Private, "mode content c", null, null), owner).ConfigureAwait(false);
+
+        var configured = await rt.DocumentModes.ConfigureAsync(
+            new DocumentModeRequest("verify-mode-1", docA, "scene", SupportsSuggest: true, SpatialLocked: true,
+                InitialMode: "Edit", InitialAgentPermission: "read-only"), owner).ConfigureAwait(false);
+        Expect(configured.Mode == "Edit" && configured.EffectiveMode == "Edit" &&
+               configured.AgentPermissionLevel == "read-only" &&
+               configured.SourceAccessState == "read" && configured.AuthoringAccessState == "write" &&
+               configured.EffectiveAuthoring == "allowed" && configured.SpatialLocked &&
+               !configured.ViewDisablesAuthoring && configured.ActiveEditorOwner == docA.ResourceId &&
+               configured.VisibleIndependentControls.Contains("DocumentMode:Edit", StringComparer.Ordinal) &&
+               configured.VisibleIndependentControls.Contains("AgentPermission:read-only", StringComparer.Ordinal) &&
+               configured.VisibleIndependentControls.Contains("SourceAccess:read", StringComparer.Ordinal) &&
+               configured.VisibleIndependentControls.Contains("SpatialLock:locked", StringComparer.Ordinal),
+            "Edit mode, independent agent/source controls and spatial lock were not visible");
+
+        var moveBlocked = await rt.DocumentModes.TryOperationAsync("verify-mode-1", "spatial-move", "spatial", owner).ConfigureAwait(false);
+        var resizeBlocked = await rt.DocumentModes.TryOperationAsync("verify-mode-1", "spatial-resize", "spatial", owner).ConfigureAwait(false);
+        Expect(!moveBlocked.Applied && moveBlocked.Outcome == "blocked" &&
+               !resizeBlocked.Applied && resizeBlocked.Outcome == "blocked" &&
+               (moveBlocked.Explanation ?? string.Empty).Contains("Spatial lock", StringComparison.OrdinalIgnoreCase) &&
+               (moveBlocked.Explanation ?? string.Empty).Contains("text editing remains governed separately", StringComparison.OrdinalIgnoreCase) &&
+               moveBlocked.Mode == "Edit" && moveBlocked.SpatialLocked &&
+               (resizeBlocked.Explanation ?? string.Empty).Contains("movement and resizing", StringComparison.OrdinalIgnoreCase),
+            "spatial lock did not prevent movement/resizing with a readable explanation");
+        var textAllowed = await rt.DocumentModes.TryOperationAsync("verify-mode-1", "text-edit", "text", owner).ConfigureAwait(false);
+        Expect(textAllowed.Applied && textAllowed.Outcome == "applied" && textAllowed.Scope == "text" &&
+               textAllowed.Mode == "Edit" && textAllowed.SpatialLocked &&
+               textAllowed.Explanation.Contains("Edit", StringComparison.Ordinal),
+            "spatial lock incorrectly blocked separate text editing");
+
+        await ExpectV10Async(
+            () => rt.DocumentModes.TryOperationAsync("verify-mode-1", "spatial-move", "text", owner),
+            "modes.operation_scope_mismatch", "spatial operation in text scope").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DocumentModes.TryOperationAsync("verify-mode-1", "delete-all", "text", owner),
+            "modes.operation_invalid", "unknown authoring operation").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DocumentModes.TryOperationAsync("verify-mode-1", "text-edit", "canvas", owner),
+            "modes.scope_invalid", "unknown operation scope").ConfigureAwait(false);
+
+        var readonlyProposal = await rt.DocumentModes.PrepareAgentProposalAsync("verify-mode-1",
+            "verify-mode-proposal-ro", "readonly proposal content", "text", owner).ConfigureAwait(false);
+        Expect(readonlyProposal.Prepared && !readonlyProposal.Applied && readonlyProposal.State == "prepared",
+            "agent proposal was not prepared under Edit");
+        var readonlyApply = await rt.DocumentModes.ApplyAgentProposalAsync("verify-mode-1",
+            "verify-mode-proposal-ro", owner).ConfigureAwait(false);
+        Expect(!readonlyApply.Applied && readonlyApply.State == "blocked" &&
+               (readonlyApply.Message ?? string.Empty).Contains("agent permission level is read-only", StringComparison.OrdinalIgnoreCase),
+            "read-only agent permission did not block applying an agent proposal");
+        await ExpectV10Async(
+            () => rt.DocumentModes.PrepareAgentProposalAsync("verify-mode-1", "verify-mode-proposal-ro", "duplicate", "text", owner),
+            "modes.proposal_exists", "duplicate agent proposal identity").ConfigureAwait(false);
+
+        var agentPermission = await rt.DocumentModes.SetAgentPermissionAsync("verify-mode-1", "edit", owner).ConfigureAwait(false);
+        Expect(agentPermission.Mode == "Edit" && agentPermission.AgentPermissionLevel == "edit" &&
+               agentPermission.SourceAccessState == "read" && agentPermission.AuthoringAccessState == "write" &&
+               agentPermission.SpatialLocked && agentPermission.VisibleIndependentControls.Contains("AgentPermission:edit", StringComparer.Ordinal),
+            "setting the agent permission changed the mode or source permissions");
+        var readonlyApplied = await rt.DocumentModes.ApplyAgentProposalAsync("verify-mode-1",
+            "verify-mode-proposal-ro", owner).ConfigureAwait(false);
+        Expect(readonlyApplied.Applied && readonlyApplied.State == "applied",
+            "agent proposal did not apply after the independent agent permission allowed it");
+
+        var view = await rt.DocumentModes.SetModeAsync("verify-mode-1", "View", owner).ConfigureAwait(false);
+        Expect(view.Mode == "View" && view.EffectiveMode == "View" &&
+               view.EffectiveAuthoring == "view-only" && view.ViewDisablesAuthoring &&
+               view.AgentPermissionLevel == "edit" && view.SourceAccessState == "read" &&
+               view.AuthoringAccessState == "write" && view.SpatialLocked,
+            "View mode did not disable authoring while leaving independent controls visible");
+        var viewText = await rt.DocumentModes.TryOperationAsync("verify-mode-1", "text-edit", "text", owner).ConfigureAwait(false);
+        var viewSpatial = await rt.DocumentModes.TryOperationAsync("verify-mode-1", "spatial-move", "spatial", owner).ConfigureAwait(false);
+        Expect(!viewText.Applied && viewText.Outcome == "blocked" &&
+               (viewText.Explanation ?? string.Empty).Contains("View mode disables authoring commands", StringComparison.OrdinalIgnoreCase) &&
+               viewText.Mode == "View" && viewText.AgentPermissionLevel == "edit" &&
+               !viewSpatial.Applied && viewSpatial.Outcome == "blocked" &&
+               (viewSpatial.Explanation ?? string.Empty).Contains("View mode", StringComparison.OrdinalIgnoreCase),
+            "View mode did not disable authoring commands with a readable explanation on attempted editing");
+
+        var preparedInView = await rt.DocumentModes.PrepareAgentProposalAsync("verify-mode-1",
+            "verify-mode-proposal-text", "proposed text edit", "text", owner).ConfigureAwait(false);
+        Expect(preparedInView.Prepared && !preparedInView.Applied &&
+               preparedInView.State == "prepared" &&
+               (preparedInView.Message ?? string.Empty).Contains("applying requires current authoring and access conditions", StringComparison.OrdinalIgnoreCase),
+            "agent proposal could not be prepared while viewing");
+        var applyInView = await rt.DocumentModes.ApplyAgentProposalAsync("verify-mode-1",
+            "verify-mode-proposal-text", owner).ConfigureAwait(false);
+        Expect(!applyInView.Applied && applyInView.State == "blocked" &&
+               (applyInView.Message ?? string.Empty).Contains("View mode disables authoring", StringComparison.OrdinalIgnoreCase),
+            "agent proposal applied while the document was in View mode");
+        var editAgain = await rt.DocumentModes.SetModeAsync("verify-mode-1", "Edit", owner).ConfigureAwait(false);
+        Expect(editAgain.Mode == "Edit" && editAgain.EffectiveAuthoring == "allowed" &&
+               !editAgain.ViewDisablesAuthoring && editAgain.AgentPermissionLevel == "edit" &&
+               editAgain.SpatialLocked,
+            "returning to Edit did not restore authoring conditions");
+        var applyText = await rt.DocumentModes.ApplyAgentProposalAsync("verify-mode-1",
+            "verify-mode-proposal-text", owner).ConfigureAwait(false);
+        Expect(applyText.Applied && applyText.State == "applied" &&
+               (applyText.Message ?? string.Empty).Contains("applied under current authoring and access conditions", StringComparison.OrdinalIgnoreCase),
+            "text agent proposal did not apply under Edit after its independent conditions were met");
+
+        var preparedSpatial = await rt.DocumentModes.PrepareAgentProposalAsync("verify-mode-1",
+            "verify-mode-proposal-spatial", "proposed spatial move", "spatial", owner).ConfigureAwait(false);
+        Expect(preparedSpatial.Prepared && preparedSpatial.Scope == "spatial",
+            "spatial agent proposal was not prepared");
+        var applyLocked = await rt.DocumentModes.ApplyAgentProposalAsync("verify-mode-1",
+            "verify-mode-proposal-spatial", owner).ConfigureAwait(false);
+        Expect(!applyLocked.Applied && applyLocked.State == "blocked" &&
+               (applyLocked.Message ?? string.Empty).Contains("Spatial lock", StringComparison.OrdinalIgnoreCase),
+            "spatial agent proposal applied while the scene was locked");
+        var unlocked = await rt.DocumentModes.SetSpatialLockAsync("verify-mode-1", false, owner).ConfigureAwait(false);
+        Expect(!unlocked.SpatialLocked && unlocked.Mode == "Edit" &&
+               unlocked.AgentPermissionLevel == "edit" &&
+               unlocked.AuthoringAccessState == "write",
+            "unlocking the scene changed mode, agent permission or access");
+        var applySpatial = await rt.DocumentModes.ApplyAgentProposalAsync("verify-mode-1",
+            "verify-mode-proposal-spatial", owner).ConfigureAwait(false);
+        Expect(applySpatial.Applied && applySpatial.State == "applied",
+            "spatial agent proposal did not apply after the scene was unlocked");
+        var suggest = await rt.DocumentModes.SetModeAsync("verify-mode-1", "Suggest", owner).ConfigureAwait(false);
+        Expect(suggest.Mode == "Suggest" && suggest.EffectiveMode == "Suggest" &&
+               !suggest.ViewDisablesAuthoring && suggest.EffectiveAuthoring == "allowed",
+            "Suggest mode was not available on a supporting document");
+
+        var member = await rt.RegisterAndAuthenticateAsync("user:verify-mode-member", PrincipalKind.User, "Mode Member", "mode-member-pass").ConfigureAwait(false);
+        var memberId = member.Principal.PrincipalId;
+        _ = await rt.Permissions.IssueGrantAsync(
+            new GrantInput(memberId, "resource.read", docB.IdentityKey, ["read"]), owner).ConfigureAwait(false);
+        var grantsBefore = await rt.Permissions.ListGrantsAsync(memberId, null, owner).ConfigureAwait(false);
+        var memberState = await rt.DocumentModes.ConfigureAsync(
+            new DocumentModeRequest("verify-mode-2", docB, "document", SupportsSuggest: true, SpatialLocked: false,
+                InitialMode: "Edit", InitialAgentPermission: "edit"), member).ConfigureAwait(false);
+        Expect(memberState.Mode == "Edit" && memberState.AgentPermissionLevel == "edit" &&
+               memberState.SourceAccessState == "read" && memberState.AuthoringAccessState == "denied" &&
+               memberState.EffectiveAuthoring == "denied" &&
+               memberState.VisibleIndependentControls.Contains("SourceAccess:read", StringComparer.Ordinal) &&
+               memberState.VisibleIndependentControls.Contains("AuthoringAccess:denied", StringComparer.Ordinal),
+            "selecting Edit claimed authoring access the member account lacks");
+        var memberOp = await rt.DocumentModes.TryOperationAsync("verify-mode-2", "text-edit", "text", member).ConfigureAwait(false);
+        Expect(!memberOp.Applied && memberOp.Outcome == "blocked" &&
+               (memberOp.Explanation ?? string.Empty).Contains("account lacks authoring access", StringComparison.OrdinalIgnoreCase) &&
+               memberOp.Mode == "Edit" && memberOp.AgentPermissionLevel == "edit" &&
+               memberOp.SourceAccessState == "read" && memberOp.AuthoringAccessState == "denied",
+            "member account without write access was allowed to author by selecting Edit");
+        var memberProposal = await rt.DocumentModes.PrepareAgentProposalAsync("verify-mode-2",
+            "verify-mode-proposal-member", "member proposal", "text", member).ConfigureAwait(false);
+        Expect(memberProposal.Prepared && !memberProposal.Applied,
+            "member agent proposal could not be prepared");
+        var memberApply = await rt.DocumentModes.ApplyAgentProposalAsync("verify-mode-2",
+            "verify-mode-proposal-member", member).ConfigureAwait(false);
+        Expect(!memberApply.Applied && memberApply.State == "blocked" &&
+               (memberApply.Message ?? string.Empty).Contains("account lacks authoring access", StringComparison.OrdinalIgnoreCase),
+            "agent proposal applied without the account authoring access it lacks");
+        var memberEditAgain = await rt.DocumentModes.SetModeAsync("verify-mode-2", "Edit", member).ConfigureAwait(false);
+        Expect(memberEditAgain.Mode == "Edit" && memberEditAgain.AuthoringAccessState == "denied" &&
+               memberEditAgain.EffectiveAuthoring == "denied",
+            "re-selecting Edit changed account access");
+        var memberHigherAgent = await rt.DocumentModes.SetAgentPermissionAsync("verify-mode-2", "take-actions", member).ConfigureAwait(false);
+        Expect(memberHigherAgent.AgentPermissionLevel == "take-actions" &&
+               memberHigherAgent.AuthoringAccessState == "denied" &&
+               memberHigherAgent.EffectiveAuthoring == "denied" &&
+               memberHigherAgent.SourceAccessState == "read",
+            "raising agent permission granted account authoring access");
+        var grantsAfter = await rt.Permissions.ListGrantsAsync(memberId, null, owner).ConfigureAwait(false);
+        Expect(grantsAfter.Count == grantsBefore.Count &&
+               grantsAfter.All(grant => grant.Scopes.SequenceEqual(["read"], StringComparer.Ordinal)),
+            "mode or agent permission changes issued or widened source permission grants");
+
+        var unsupported = await rt.DocumentModes.ConfigureAsync(
+            new DocumentModeRequest("verify-mode-3", docC, "document", SupportsSuggest: false,
+                InitialMode: "View"), owner).ConfigureAwait(false);
+        Expect(!unsupported.SupportsSuggest && unsupported.Mode == "View",
+            "unsupported-Suggest document was not configured in View");
+        await ExpectV10Async(
+            () => rt.DocumentModes.SetModeAsync("verify-mode-3", "Suggest", owner),
+            "modes.suggest_unsupported", "Suggest mode on unsupported document").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DocumentModes.SetModeAsync("verify-mode-1", "Delete", owner),
+            "modes.mode_invalid", "invalid document mode").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DocumentModes.SetAgentPermissionAsync("verify-mode-1", "admin", owner),
+            "modes.agent_permission_invalid", "invalid agent permission level").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DocumentModes.ConfigureAsync(
+                new DocumentModeRequest("verify-mode-1", docA, "scene", true), owner),
+            "modes.document_exists", "duplicate interaction document identity").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DocumentModes.ApplyAgentProposalAsync("verify-mode-1", "verify-mode-missing-proposal", owner),
+            "modes.proposal_not_found", "unknown agent proposal").ConfigureAwait(false);
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-mode-stranger", PrincipalKind.User, "Mode Stranger", "mode-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DocumentModes.InspectAsync("verify-mode-1", stranger),
+            "modes.permission_denied", "foreign document interaction inspect").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DocumentModes.SetModeAsync("verify-mode-1", "View", stranger),
+            "modes.permission_denied", "foreign mode change").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DocumentModes.SetAgentPermissionAsync("verify-mode-1", "edit", stranger),
+            "modes.permission_denied", "foreign agent permission change").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DocumentModes.TryOperationAsync("verify-mode-1", "text-edit", "text", stranger),
+            "modes.permission_denied", "foreign authoring attempt").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DocumentModes.PrepareAgentProposalAsync("verify-mode-1", "stranger-proposal", "x", "text", stranger),
+            "modes.permission_denied", "foreign proposal preparation").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DocumentModes.InspectAsync("verify-mode-missing", owner),
+            "modes.not_found", "unknown interaction document").ConfigureAwait(false);
+
+        return "Edit/Suggest/View describe interaction; spatial lock blocks scene movement/resizing with a readable explanation while text editing remains separate; agent permission and source permissions are visible independent controls; View disables authoring commands with explanation; selecting Edit or raising agent permission grants no missing account access; agent proposals may be prepared while viewing but apply only under current authoring/access/lock/agent conditions; invalid modes/levels/operations/scopes and foreign access are refused";
     }
 
     private async Task<string> UsefulWithoutAiAsync()
