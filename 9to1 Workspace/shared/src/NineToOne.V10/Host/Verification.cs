@@ -58,6 +58,7 @@ public sealed class VerificationRunner
         await Add(checks, "trust.separate-permission-controls", SeparatePermissionControlsAsync).ConfigureAwait(false);
         await Add(checks, "trust.effective-permission-composition", EffectivePermissionCompositionAsync).ConfigureAwait(false);
         await Add(checks, "trust.capture-permissions", CapturePermissionsAsync).ConfigureAwait(false);
+        await Add(checks, "trust.browser-native-scope", BrowserNativeScopeAsync).ConfigureAwait(false);
         await Add(checks, "info.search-filtering-and-anchors", SearchAsync).ConfigureAwait(false);
         await Add(checks, "info.transactions-sync-undo-transfer", TransactionsSyncUndoTransferAsync).ConfigureAwait(false);
         await Add(checks, "info.transfer-payload-copy-move-cancel", TransferPayloadAsync).ConfigureAwait(false);
@@ -2471,6 +2472,105 @@ public sealed class VerificationRunner
             "capture.session_denied", "capture session inspection by another principal").ConfigureAwait(false);
 
         return "microphone, camera, screen and retention are chosen/permissioned separately; indicator reflects only actual active sources; denials are not active; Stop detaches at source; closing Voice Overlay keeps deliberate Voice session and persistent visible indicator; stopping another surface leaves active stream disclosed by indicator; End detaches all and stops Voice/feed; invalid choices and foreign sessions are refused";
+    }
+
+    private async Task<string> BrowserNativeScopeAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.Owner.PrincipalId;
+        var docRef = new ResourceRef("verify-native-doc", owner, "document");
+        await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(docRef, "Native capability document", "document", "1.0.0", "document", Classification.Private, "native content", null, null),
+            rt.OwnerContext).ConfigureAwait(false);
+        var member = await rt.RegisterAndAuthenticateAsync("user:verify-browser-member", PrincipalKind.User, "Browser Member", "browser-member-pass").ConfigureAwait(false);
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-browser-stranger", PrincipalKind.User, "Browser Stranger", "browser-stranger-pass").ConfigureAwait(false);
+
+        var siteGrant = await rt.BrowserNativeScopes.GrantAsync(
+            new BrowserPermissionGrantRequest("https://app.example/docs?x=1", "profile-work", "camera",
+                InspectorView: true, PageTitle: "9to1 Settings", AddressBarDisplay: "9to1://settings", ChromeKind: "internal-looking"),
+            member).ConfigureAwait(false);
+        Expect(siteGrant.Origin == "https://app.example" && siteGrant.ProfileId == "profile-work" &&
+               siteGrant.Capability == "camera" && siteGrant.State == "active" &&
+               siteGrant.PrincipalId == member.Principal.PrincipalId,
+            "site permission grant was not tied to the actual browser origin and profile");
+        var sameGrant = await rt.BrowserNativeScopes.GrantAsync(
+            new BrowserPermissionGrantRequest("https://APP.example/other?y=2", "profile-work", "camera",
+                PageTitle: "Completely different title", AddressBarDisplay: "9to1://home", ChromeKind: "browser"),
+            member).ConfigureAwait(false);
+        Expect(sameGrant.GrantId == siteGrant.GrantId && sameGrant.Origin == "https://app.example",
+            "site grant was duplicated or re-scoped by page title/address/chrome presentation");
+
+        var allowed = await rt.BrowserNativeScopes.EvaluateAsync(
+            new BrowserPermissionRequest("https://app.example/other?tab=1", "profile-work", "camera",
+                InspectorView: true, PageTitle: "9to1 Settings", AddressBarDisplay: "9to1://settings", ChromeKind: "internal-looking"),
+            member).ConfigureAwait(false);
+        Expect(allowed.Allowed && allowed.ReasonCode == "site_grant" &&
+               allowed.Origin == "https://app.example" && allowed.ProfileId == "profile-work" &&
+               allowed.Capability == "camera" && allowed.ScopeKind == "browser-site" &&
+               !allowed.ConvertedToDeviceOrAccountAuthority && allowed.GrantId == siteGrant.GrantId,
+            "matching origin and profile did not authorise the browser site permission in browser-site scope only");
+
+        var spoofedOrigin = await rt.BrowserNativeScopes.EvaluateAsync(
+            new BrowserPermissionRequest("https://evil.example/9to1/settings", "profile-work", "camera",
+                InspectorView: true, PageTitle: "9to1 Settings", AddressBarDisplay: "9to1://settings", ChromeKind: "internal-looking"),
+            member).ConfigureAwait(false);
+        Expect(!spoofedOrigin.Allowed && spoofedOrigin.ReasonCode == "no_site_grant" &&
+               spoofedOrigin.Origin == "https://evil.example" && spoofedOrigin.ScopeKind == "browser-site" &&
+               !spoofedOrigin.ConvertedToDeviceOrAccountAuthority && spoofedOrigin.GrantId is null &&
+               (spoofedOrigin.Message ?? string.Empty).Contains("origin and profile", StringComparison.OrdinalIgnoreCase),
+            "page title/address/chrome spoofing converted a site grant or widened it beyond the actual origin");
+        var lookalike = await rt.BrowserNativeScopes.EvaluateAsync(
+            new BrowserPermissionRequest("https://app.example.evil.com/docs", "profile-work", "camera",
+                PageTitle: "9to1 Settings", AddressBarDisplay: "9to1://settings", ChromeKind: "internal-looking"),
+            member).ConfigureAwait(false);
+        Expect(!lookalike.Allowed && lookalike.ReasonCode == "no_site_grant" &&
+               lookalike.Origin == "https://app.example.evil.com",
+            "a lookalike host matched the site grant");
+        var otherProfile = await rt.BrowserNativeScopes.EvaluateAsync(
+            new BrowserPermissionRequest("https://app.example/docs", "profile-personal", "camera",
+                PageTitle: "9to1 Settings", AddressBarDisplay: "9to1://settings", ChromeKind: "internal-looking"),
+            member).ConfigureAwait(false);
+        Expect(!otherProfile.Allowed && otherProfile.ReasonCode == "no_site_grant" &&
+               otherProfile.ProfileId == "profile-personal",
+            "a site grant crossed into another browser profile");
+        await ExpectV10Async(
+            () => rt.BrowserNativeScopes.EvaluateAsync(
+                new BrowserPermissionRequest("javascript:alert(1)", "profile-work", "camera"), member),
+            "browser.origin_invalid", "browser site permission with a non-http origin").ConfigureAwait(false);
+
+        var nativeDenied = await rt.BrowserNativeScopes.EvaluateNativeAsync(
+            new NativeCapabilityDecisionRequest(member.Principal.PrincipalId, member.Principal.Kind, docRef,
+                "resource.write", DisplayedAppName: "9to1 Settings", ImitatedChrome: "browser"), member).ConfigureAwait(false);
+        Expect(!nativeDenied.Allowed && nativeDenied.ReasonCode == "no_matching_grant" &&
+               nativeDenied.CallerPrincipalId == member.Principal.PrincipalId && nativeDenied.Resource == docRef &&
+               nativeDenied.Capability == "resource.write" &&
+               nativeDenied.ScopeKind == "native-app-capability" &&
+               !nativeDenied.ConvertedFromBrowserSiteGrant &&
+               (nativeDenied.Message ?? string.Empty).Contains("not available", StringComparison.OrdinalIgnoreCase),
+            "browser site grant or displayed app imitation converted into native device/account capability authority");
+
+        await rt.Permissions.IssueGrantAsync(
+            new GrantInput(member.Principal.PrincipalId, "resource.write", $"{owner}/document/{docRef.ResourceId}", ["use"]),
+            rt.OwnerContext).ConfigureAwait(false);
+        var nativeAllowed = await rt.BrowserNativeScopes.EvaluateNativeAsync(
+            new NativeCapabilityDecisionRequest(member.Principal.PrincipalId, member.Principal.Kind, docRef,
+                "resource.write", DisplayedAppName: "9to1 Settings", ImitatedChrome: "internal-looking"), member).ConfigureAwait(false);
+        Expect(nativeAllowed.Allowed && nativeAllowed.ReasonCode == "trust.allowed" &&
+               nativeAllowed.CallerPrincipalId == member.Principal.PrincipalId &&
+               nativeAllowed.Resource == docRef && nativeAllowed.ScopeKind == "native-app-capability" &&
+               !nativeAllowed.ConvertedFromBrowserSiteGrant && nativeAllowed.Message is null,
+            "native capability was not authorised by the authenticated caller's resource-scoped Guardian grant");
+
+        var wrongCaller = await rt.BrowserNativeScopes.EvaluateNativeAsync(
+            new NativeCapabilityDecisionRequest(member.Principal.PrincipalId, member.Principal.Kind, docRef,
+                "resource.write", DisplayedAppName: "9to1 Settings", ImitatedChrome: "browser"), stranger).ConfigureAwait(false);
+        Expect(!wrongCaller.Allowed && wrongCaller.ReasonCode == "caller_mismatch" &&
+               wrongCaller.ScopeKind == "native-app-capability" &&
+               !wrongCaller.ConvertedFromBrowserSiteGrant &&
+               wrongCaller.Message == "The native capability caller is not the authenticated principal.",
+            "a different authenticated principal reused the native caller's browser or Guardian authority");
+
+        return "site permissions bind to actual origin and profile regardless of title/address/chrome/inspector display; lookalike origin/other profile/non-http URL denied; native capabilities bind to authenticated caller and resource-scoped Guardian grant, never converted from browser site grants; caller mismatch denied";
     }
 
     private async Task<string> SearchAsync()

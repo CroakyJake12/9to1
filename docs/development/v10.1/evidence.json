@@ -82,6 +82,9 @@
     "trust.capture-permissions": [
       "V10-REQ-00222"
     ],
+    "trust.browser-native-scope": [
+      "V10-REQ-00221"
+    ],
     "info.search-filtering-and-anchors": [
       "V10-ADD-019"
     ],

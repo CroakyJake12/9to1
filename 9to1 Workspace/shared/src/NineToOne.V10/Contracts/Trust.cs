@@ -488,3 +488,71 @@ public interface ICapturePermissionService
     Task<CaptureIndicator> SetVoiceOverlayAsync(string sessionId, bool open, RequestContext ctx, CancellationToken ct = default);
     Task<CapturePermissionState> SetVoiceSessionAsync(string sessionId, bool running, RequestContext ctx, CancellationToken ct = default);
 }
+
+/// <summary>Browser site permissions are bound to the actual browser origin and
+/// profile; native app capabilities are bound to the authenticated caller and
+/// resource scope. Page titles, imitated chrome, inspector views and internal-looking
+/// address displays never convert a site grant into device or account authority.</summary>
+public sealed record BrowserPermissionGrantRequest(
+    string DocumentUrl,
+    string ProfileId,
+    string Capability,
+    bool InspectorView = false,
+    string? PageTitle = null,
+    string? AddressBarDisplay = null,
+    string ChromeKind = "browser",
+    string? PrincipalId = null);
+
+public sealed record BrowserSiteGrant(
+    string GrantId,
+    string PrincipalId,
+    string Origin,
+    string ProfileId,
+    string Capability,
+    string State,
+    DateTimeOffset At);
+
+public sealed record BrowserPermissionRequest(
+    string DocumentUrl,
+    string ProfileId,
+    string Capability,
+    bool InspectorView = false,
+    string? PageTitle = null,
+    string? AddressBarDisplay = null,
+    string ChromeKind = "browser");
+
+public sealed record BrowserPermissionDecision(
+    bool Allowed,
+    string ReasonCode,
+    string Origin,
+    string ProfileId,
+    string Capability,
+    string ScopeKind,
+    bool ConvertedToDeviceOrAccountAuthority,
+    string? GrantId = null,
+    string? Message = null);
+
+public sealed record NativeCapabilityDecisionRequest(
+    string CallerPrincipalId,
+    PrincipalKind CallerKind,
+    ResourceRef Resource,
+    string Capability,
+    string? DisplayedAppName = null,
+    string? ImitatedChrome = null);
+
+public sealed record NativeCapabilityDecision(
+    bool Allowed,
+    string ReasonCode,
+    string CallerPrincipalId,
+    ResourceRef Resource,
+    string Capability,
+    string ScopeKind,
+    bool ConvertedFromBrowserSiteGrant,
+    string? Message = null);
+
+public interface IBrowserNativeScopeService
+{
+    Task<BrowserSiteGrant> GrantAsync(BrowserPermissionGrantRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<BrowserPermissionDecision> EvaluateAsync(BrowserPermissionRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<NativeCapabilityDecision> EvaluateNativeAsync(NativeCapabilityDecisionRequest request, RequestContext ctx, CancellationToken ct = default);
+}
