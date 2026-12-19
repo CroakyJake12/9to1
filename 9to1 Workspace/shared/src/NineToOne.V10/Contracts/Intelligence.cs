@@ -910,3 +910,59 @@ public interface ITrainingBoundaryService
     Task<TrainingBoundaryOutcome> InspectOutcomeAsync(string outcomeId, RequestContext ctx, CancellationToken ct = default);
     Task<IReadOnlyList<TrainingBoundaryOutcome>> ListOutcomesAsync(RequestContext ctx, CancellationToken ct = default);
 }
+
+/// <summary>Contextual agent request context and scope. The document pill
+/// names the artifact and exposes its captured revision, selection and
+/// available access. The selection pill identifies the text range, page,
+/// slide, objects, cards or fields. Removing the selection pill broadens
+/// only the visible request context to the permitted document without
+/// granting source access. Changing pages retains the conversation and draft
+/// and shows whether the target remains the earlier selection or was
+/// explicitly refreshed. Linked sources keep separate permissions and are
+/// identified in the agent's source list.</summary>
+public sealed record AgentContextStartRequest(
+    string ScopeId,
+    string ConversationId,
+    string DraftId,
+    string DraftContent,
+    ResourceRef Document,
+    string CapturedRevision,
+    string? SelectionKind = null,
+    string? SelectionIdentifier = null,
+    IReadOnlyList<ResourceRef>? LinkedSources = null);
+
+public sealed record AgentSourceStatus(
+    string IdentityKey,
+    string Kind,
+    string AccessState,
+    string PermissionScope);
+
+public sealed record AgentContextView(
+    string ScopeId,
+    string PrincipalId,
+    string ConversationId,
+    string DraftId,
+    string DraftContent,
+    ResourceRef Document,
+    string CapturedRevision,
+    string DocumentPill,
+    string AccessState,
+    bool SelectionPresent,
+    string? SelectionKind,
+    string? SelectionIdentifier,
+    string? SelectionPill,
+    string PermittedRequestContext,
+    IReadOnlyList<AgentSourceStatus> SourceList,
+    string? LastPageChange,
+    string? PageChangeTargetStatus,
+    string? Message,
+    DateTimeOffset At);
+
+public interface IAgentContextScopeService
+{
+    Task<AgentContextView> StartAsync(AgentContextStartRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<AgentContextView> InspectAsync(string scopeId, RequestContext ctx, CancellationToken ct = default);
+    Task<AgentContextView> RemoveSelectionAsync(string scopeId, RequestContext ctx, CancellationToken ct = default);
+    Task<AgentContextView> ChangePageAsync(string scopeId, string newPage, bool refreshTarget,
+        string? refreshedSelectionIdentifier, RequestContext ctx, CancellationToken ct = default);
+}

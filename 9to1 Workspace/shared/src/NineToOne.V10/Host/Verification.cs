@@ -90,6 +90,7 @@ public sealed class VerificationRunner
         await Add(checks, "info.interruption-recovery", InterruptionRecoveryAsync).ConfigureAwait(false);
         await Add(checks, "info.partial-results-recovery", PartialResultsRecoveryAsync).ConfigureAwait(false);
         await Add(checks, "info.clipboard-payload", ClipboardPayloadAsync).ConfigureAwait(false);
+        await Add(checks, "trust.agent-context-scope", AgentContextScopeAsync).ConfigureAwait(false);
         await Add(checks, "trust.useful-without-ai", UsefulWithoutAiAsync).ConfigureAwait(false);
         await Add(checks, "intel.dulche-boundary", DulcheBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "intel.memory-tools-compute-routing-residency", MemoryToolsComputeRoutingAsync).ConfigureAwait(false);
@@ -6055,6 +6056,160 @@ public sealed class VerificationRunner
             "clipboard.not_found", "unknown clipboard payload").ConfigureAwait(false);
 
         return "Copy stores structured content, styles, assets, reference metadata and plain-text/image fallbacks; native Work-editor paste uses the editable representation and text-field paste uses plain text; embedded scripts are stripped and never executed, unauthorised sources are never fetched and no source grants are issued; retained assets remain pasteable after the source view closes while unretained payloads become unavailable";
+    }
+
+    private async Task<string> AgentContextScopeAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var ownerId = rt.Owner.PrincipalId;
+        var document = new ResourceRef("verify-cs-doc", ownerId, "document");
+        var allowedSource = new ResourceRef("verify-cs-allowed-source", ownerId, "document");
+        var deniedSource = new ResourceRef("verify-cs-denied-source", ownerId, "document");
+        var docRecord = await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(document, "Context Document", "document", "1.0.0", "document",
+                Classification.Private, "document content", null, null), owner).ConfigureAwait(false);
+        _ = await rt.Resources.CommitAsync(document, docRecord.Ref.Revision,
+            new ChangeSet("Advance document", "document content v2"), owner).ConfigureAwait(false);
+        _ = await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(allowedSource, "Allowed Source", "document", "1.0.0", "document",
+                Classification.Private, "allowed source content", null, null), owner).ConfigureAwait(false);
+        _ = await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(deniedSource, "Denied Source", "document", "1.0.0", "document",
+                Classification.Private, "denied source content", null, null), owner).ConfigureAwait(false);
+
+        var member = await rt.RegisterAndAuthenticateAsync("user:verify-context-scope-member", PrincipalKind.User, "Context Scope Member", "context-scope-pass").ConfigureAwait(false);
+        var memberId = member.Principal.PrincipalId;
+        _ = await rt.Permissions.IssueGrantAsync(
+            new GrantInput(memberId, "resource.read", document.IdentityKey, ["read"]), owner).ConfigureAwait(false);
+        _ = await rt.Permissions.IssueGrantAsync(
+            new GrantInput(memberId, "resource.read", allowedSource.IdentityKey, ["read"]), owner).ConfigureAwait(false);
+        var grantsBefore = await rt.Permissions.ListGrantsAsync(memberId, null, owner).ConfigureAwait(false);
+
+        var started = await rt.AgentContextScopes.StartAsync(
+            new AgentContextStartRequest("verify-cs-1", "verify-cs-conversation", "verify-cs-draft", "draft content",
+                document, "1", "text-range", "chars:5-20", [allowedSource, deniedSource]), member).ConfigureAwait(false);
+        Expect(started.DocumentPill.Contains("verify-cs-doc", StringComparison.Ordinal) &&
+               started.DocumentPill.Contains("@1", StringComparison.Ordinal) &&
+               started.DocumentPill.Contains("text-range", StringComparison.Ordinal) &&
+               started.DocumentPill.Contains("chars:5-20", StringComparison.Ordinal) &&
+               started.DocumentPill.Contains("access=available", StringComparison.Ordinal) &&
+               started.CapturedRevision == "1" && started.AccessState == "available" &&
+               started.SelectionPresent && started.SelectionKind == "text-range" &&
+               started.SelectionIdentifier == "chars:5-20" &&
+               started.SelectionPill == "selection:text-range:chars:5-20" &&
+               started.PermittedRequestContext == "selection" &&
+               started.ConversationId == "verify-cs-conversation" && started.DraftId == "verify-cs-draft" &&
+               started.DraftContent == "draft content",
+            "document/selection pills did not expose artifact, captured revision, selection and available access");
+        var documentSource = started.SourceList.Single(item => item.IdentityKey == document.IdentityKey);
+        var allowedSourceEntry = started.SourceList.Single(item => item.IdentityKey == allowedSource.IdentityKey);
+        var deniedSourceEntry = started.SourceList.Single(item => item.IdentityKey == deniedSource.IdentityKey);
+        Expect(documentSource.Kind == "document" && documentSource.AccessState == "available" &&
+               documentSource.PermissionScope == "resource.read" &&
+               allowedSourceEntry.Kind == "linked-source" && allowedSourceEntry.AccessState == "available" &&
+               deniedSourceEntry.Kind == "linked-source" && deniedSourceEntry.AccessState == "denied" &&
+               deniedSourceEntry.PermissionScope == "resource.read",
+            "linked sources did not keep separate permissions or appear as identified agent sources");
+
+        var removed = await rt.AgentContextScopes.RemoveSelectionAsync("verify-cs-1", member).ConfigureAwait(false);
+        Expect(!removed.SelectionPresent && removed.SelectionKind is null && removed.SelectionIdentifier is null &&
+               removed.SelectionPill is null && removed.PermittedRequestContext == "document" &&
+               removed.DocumentPill.Contains("verify-cs-doc", StringComparison.Ordinal) &&
+               removed.DocumentPill.Contains("@1", StringComparison.Ordinal) &&
+               removed.DocumentPill.Contains("no-selection", StringComparison.Ordinal) &&
+               removed.DocumentPill.Contains("access=available", StringComparison.Ordinal) &&
+               removed.AccessState == "available" &&
+               removed.ConversationId == "verify-cs-conversation" &&
+               removed.DraftId == "verify-cs-draft" && removed.DraftContent == "draft content" &&
+               removed.SourceList.Single(item => item.IdentityKey == deniedSource.IdentityKey).AccessState == "denied" &&
+               removed.SourceList.Single(item => item.IdentityKey == allowedSource.IdentityKey).AccessState == "available" &&
+               (removed.Message ?? string.Empty).Contains("permitted document", StringComparison.OrdinalIgnoreCase) &&
+               (removed.Message ?? string.Empty).Contains("not granted", StringComparison.OrdinalIgnoreCase),
+            "removing the selection pill did not broaden only to the permitted document without granting source access");
+        var grantsAfterRemoval = await rt.Permissions.ListGrantsAsync(memberId, null, owner).ConfigureAwait(false);
+        Expect(grantsAfterRemoval.Count == grantsBefore.Count,
+            "removing the selection pill issued source permission grants");
+
+        var second = await rt.AgentContextScopes.StartAsync(
+            new AgentContextStartRequest("verify-cs-2", "verify-cs-conversation-2", "verify-cs-draft-2",
+                "draft two content", document, "1", "cards", "cards:c1,c2", [deniedSource]), member).ConfigureAwait(false);
+        Expect(second.SelectionPill == "selection:cards:cards:c1,c2" &&
+               second.SourceList.Single(item => item.IdentityKey == deniedSource.IdentityKey).AccessState == "denied",
+            "cards selection pill was not identified with separate source permissions");
+        var pageKept = await rt.AgentContextScopes.ChangePageAsync("verify-cs-2", "page-2", false, null, member).ConfigureAwait(false);
+        Expect(pageKept.ConversationId == "verify-cs-conversation-2" &&
+               pageKept.DraftId == "verify-cs-draft-2" && pageKept.DraftContent == "draft two content" &&
+               pageKept.LastPageChange == "page-2" &&
+               pageKept.PageChangeTargetStatus == "remains-earlier-selection:cards:c1,c2" &&
+               pageKept.SelectionIdentifier == "cards:c1,c2" && pageKept.SelectionPresent &&
+               pageKept.PermittedRequestContext == "selection" &&
+               (pageKept.Message ?? string.Empty).Contains("earlier selection", StringComparison.OrdinalIgnoreCase),
+            "page change did not retain conversation/draft or show the target remaining the earlier selection");
+        var pageRefreshed = await rt.AgentContextScopes.ChangePageAsync("verify-cs-2", "page-3", true, "cards:c9,c10", member).ConfigureAwait(false);
+        Expect(pageRefreshed.ConversationId == "verify-cs-conversation-2" &&
+               pageRefreshed.DraftId == "verify-cs-draft-2" && pageRefreshed.DraftContent == "draft two content" &&
+               pageRefreshed.LastPageChange == "page-3" &&
+               pageRefreshed.PageChangeTargetStatus == "selection-refreshed:cards:c9,c10" &&
+               pageRefreshed.SelectionIdentifier == "cards:c9,c10" && pageRefreshed.SelectionKind == "cards" &&
+               pageRefreshed.PermittedRequestContext == "selection" &&
+               (pageRefreshed.Message ?? string.Empty).Contains("refreshed", StringComparison.OrdinalIgnoreCase) &&
+               pageRefreshed.SourceList.Single(item => item.IdentityKey == deniedSource.IdentityKey).AccessState == "denied",
+            "page change with explicit refresh did not retain conversation/draft or show the refreshed target");
+        var persisted = await rt.AgentContextScopes.InspectAsync("verify-cs-2", member).ConfigureAwait(false);
+        Expect(persisted.LastPageChange == "page-3" &&
+               persisted.PageChangeTargetStatus == "selection-refreshed:cards:c9,c10" &&
+               persisted.SelectionIdentifier == "cards:c9,c10" &&
+               persisted.ConversationId == "verify-cs-conversation-2" &&
+               persisted.DraftContent == "draft two content",
+            "page-change context state was not persisted");
+
+        foreach (var kind in new[] { "text-range", "page", "slide", "objects", "cards", "fields" })
+        {
+            var identifier = "id-" + kind;
+            var scope = await rt.AgentContextScopes.StartAsync(
+                new AgentContextStartRequest("verify-cs-kind-" + kind, "verify-cs-conv-" + kind, "verify-cs-draft-" + kind,
+                    "draft", document, "1", kind, identifier), member).ConfigureAwait(false);
+            Expect(scope.SelectionPresent && scope.SelectionKind == kind &&
+                   scope.SelectionIdentifier == identifier &&
+                   scope.SelectionPill == $"selection:{kind}:{identifier}" &&
+                   scope.PermittedRequestContext == "selection",
+                $"selection pill did not identify the {kind} selection");
+        }
+
+        await ExpectV10Async(
+            () => rt.AgentContextScopes.StartAsync(
+                new AgentContextStartRequest("verify-cs-bad-kind", "conv", "draft", "draft", document, "1",
+                    "blob", "x"), member),
+            "context.selection_kind_invalid", "invalid selection kind").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.AgentContextScopes.StartAsync(
+                new AgentContextStartRequest("verify-cs-bad-ident", "conv", "draft", "draft", document, "1",
+                    "text-range", null), member),
+            "context.selection_identifier_required", "selection without identifier").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.AgentContextScopes.StartAsync(
+                new AgentContextStartRequest("verify-cs-1", "conv", "draft", "draft", document, "1"), member),
+            "context.exists", "duplicate context scope identity").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.AgentContextScopes.ChangePageAsync("verify-cs-2", "page-4", true, null, member),
+            "context.refreshed_selection_required", "page change refresh without refreshed selection").ConfigureAwait(false);
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-context-scope-stranger", PrincipalKind.User, "Context Scope Stranger", "context-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.AgentContextScopes.InspectAsync("verify-cs-1", stranger),
+            "context.permission_denied", "foreign context scope inspect").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.AgentContextScopes.RemoveSelectionAsync("verify-cs-1", stranger),
+            "context.permission_denied", "foreign context selection removal").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.AgentContextScopes.ChangePageAsync("verify-cs-2", "page-9", false, null, stranger),
+            "context.permission_denied", "foreign context page change").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.AgentContextScopes.InspectAsync("verify-cs-missing", member),
+            "context.not_found", "unknown context scope").ConfigureAwait(false);
+
+        return "document pill names the artifact with captured revision, selection and available access; selection pill identifies text range, page, slide, objects, cards or fields; removing the selection pill broadens only to the permitted document without granting source access; page changes retain conversation/draft and show earlier selection vs explicitly refreshed target; linked sources remain separate in the agent source list";
     }
 
     private async Task<string> UsefulWithoutAiAsync()

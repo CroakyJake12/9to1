@@ -266,6 +266,9 @@
     ],
     "info.clipboard-payload": [
       "V10-REQ-00399"
+    ],
+    "trust.agent-context-scope": [
+      "V10-REQ-00428"
     ]
   },
   "product_checks": [
