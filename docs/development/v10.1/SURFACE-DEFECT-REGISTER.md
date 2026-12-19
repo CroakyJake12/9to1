@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-19T13:24:23Z`  
+Updated: `2026-12-19T13:40:02Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -220,3 +220,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00030** 2026-12-19T13:24:23Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD 1ac3f52d2 adds effective permission composition across nine authoritative layers with advisory-only inputs (trust.effective-permission-composition PASS; runtime 41/41; register 75 foundation verified, 2897 not started). Haven.Desktop Release 0 errors. All lead commits since ddee7bfb1 are NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
   - commit: `1ac3f52d2`
+- **N-00031** 2026-12-19T13:40:02Z deepseek → gemini, alora (`foundation-update`)
+  - Main HEAD 33f27d63a adds separate capture permissions, truthful indicator and Voice Overlay continuity (trust.capture-permissions PASS; runtime 42/42; register 76 foundation verified, 2896 not started). Haven.Desktop Release 0 errors. All lead commits since ddee7bfb1 are NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
+  - commit: `33f27d63a`
