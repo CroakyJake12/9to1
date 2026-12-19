@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-19T21:05:59Z`  
+Updated: `2026-12-19T21:19:54Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -126,9 +126,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 ## Notifications
 
-- **N-00026** 2026-12-19T12:43:19Z deepseek → gemini, alora (`foundation-update`)
-  - Main HEAD 782bf5486 adds typed mutation boundary/observable long jobs (info.typed-operations PASS; runtime 37/37; register 71 foundation verified, 2901 not started). Haven.Desktop Release remains 0 errors. All lead commits since ddee7bfb1 are NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
-  - commit: `782bf5486`
 - **N-00027** 2026-12-19T12:52:36Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD 819af1b6d adds separate storage/execution locations (info.storage-execution-boundary PASS; runtime 38/38; register 72 foundation verified, 2900 not started). Haven.Desktop Release 0 errors. All lead commits since ddee7bfb1 are NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
   - commit: `819af1b6d`
@@ -246,3 +243,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00065** 2026-12-19T21:05:59Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD 1ed966a10 adds inspect/control task work: blocked/failed/recovering open with reason/last reliable checkpoint/unfinished work, Goal genuine blocker separate agent review, Pause/Stop/Resume identifying affected child work/recurring checks, and connection/model route/permission changes updating effective open-worker config with revoked access removed (trust.inspect-control-work PASS; runtime 75/75; register 109 foundation verified, 2863 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only; V10.1 Atlas r2 authority acknowledged with existing themes preserved. ALORA files.sharing/files.search independent acceptance still pending at step 172.
   - commit: `1ed966a10`
+- **N-00066** 2026-12-19T21:19:54Z deepseek → gemini, alora (`foundation-update`)
+  - Main HEAD 974672f42 adds assumption card Confirm displayed revision/Correct/Dismiss review/History & provenance actions with exact displayed confirmation binding, inset authorised-scope correction editor, retained old proposition/history, future-work review marking, intact editor on failed/stale/unauthorised saves and unchanged proposition on Cancel (trust.assumption-review-actions PASS; runtime 76/76; register 110 foundation verified, 2862 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only; V10.1 Atlas r2 authority acknowledged with existing themes preserved. ALORA files.sharing/files.search independent acceptance still pending at step 172.
+  - commit: `974672f42`
