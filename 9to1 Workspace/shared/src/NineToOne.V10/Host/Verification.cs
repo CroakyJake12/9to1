@@ -51,6 +51,7 @@ public sealed class VerificationRunner
         await Add(checks, "info.revocation-narrowing", RevocationNarrowingAsync).ConfigureAwait(false);
         await Add(checks, "info.collaboration-roles", CollaborationRolesAsync).ConfigureAwait(false);
         await Add(checks, "info.canonical-artifact-links", CanonicalArtifactLinksAsync).ConfigureAwait(false);
+        await Add(checks, "info.typed-operations", TypedOperationsAsync).ConfigureAwait(false);
         await Add(checks, "info.search-filtering-and-anchors", SearchAsync).ConfigureAwait(false);
         await Add(checks, "info.transactions-sync-undo-transfer", TransactionsSyncUndoTransferAsync).ConfigureAwait(false);
         await Add(checks, "info.transfer-payload-copy-move-cancel", TransferPayloadAsync).ConfigureAwait(false);
@@ -1741,6 +1742,135 @@ public sealed class VerificationRunner
         return "canonical artifact retains identity/owning app/type/revision across mutable title/path/thumbnail/project membership; link from another app shows source, availability, current revision/renamed title; permitted open/change/export succeed; after target permission revocation link/open/export re-resolve permission and return neutral results without leaking title/content or changing the artifact";
     }
 
+    private async Task<string> TypedOperationsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.Owner.PrincipalId;
+        var docOne = new ResourceRef("verify-typed-doc-1", owner, "document");
+        var docTwo = new ResourceRef("verify-typed-doc-2", owner, "document");
+        await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(docOne, "Typed document one", "document", "1.0.0", "document", Classification.Private, "typed v1", null, null),
+            rt.OwnerContext).ConfigureAwait(false);
+        await rt.Resources.RegisterAsync(
+            new RegisterResourceRequest(docTwo, "Typed document two", "document", "1.0.0", "document", Classification.Private, "typed second v1", null, null),
+            rt.OwnerContext).ConfigureAwait(false);
+        await rt.Permissions.RegisterCapabilityAsync(new CapabilityDescriptor
+        {
+            CapabilityId = "document.update",
+            Version = "1.0.0",
+            Owner = "F-INFO",
+            Provider = "v10-runtime",
+            EntryPoints = ["document.update"],
+            Effects = [EffectClass.LocalWrite],
+            RequiredScopes = ["use"],
+            PlatformMatrix = ["linux-x64", "windows-x64"],
+            BackendMatrix = ["in-process"],
+            Description = "Typed document update verification."
+        }, rt.OwnerContext).ConfigureAwait(false);
+        var handler = new TypedResourceHandler(rt.Resources);
+        var expected = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [docOne.IdentityKey] = "1",
+            [docTwo.IdentityKey] = "1"
+        };
+        var request = new TypedOperationRequest("verify-typed-op-1", "document.update", "1.0.0", rt.Owner,
+            owner, [docOne, docTwo], expected, "typed new content", "document.update", ["write"]);
+        var completed = await rt.TypedOperations.ExecuteAsync(request, handler, rt.OwnerContext).ConfigureAwait(false);
+        Expect(completed.OperationId == "verify-typed-op-1" && completed.ActionId == "document.update" &&
+               completed.ActionVersion == "1.0.0" && completed.Outcome == "completed" &&
+               completed.TransportAck == "acknowledged" && completed.Acceptance == "accepted" &&
+               completed.Caller == rt.Owner && completed.ActingAccount == owner &&
+               completed.Targets.SequenceEqual([docOne, docTwo]) &&
+               completed.ExpectedRevisions[docOne.IdentityKey] == "1" && completed.ExpectedRevisions[docTwo.IdentityKey] == "1" &&
+               completed.ArgumentsDigest == V10Hashing.Sha256("typed new content") &&
+               completed.PermissionRequirement == "document.update(write)" && completed.JobId is null &&
+               !completed.Replayed && completed.ConfirmedEffects.Count == 1 &&
+               completed.ConfirmedEffects[0].Contains("document.update", StringComparison.Ordinal) &&
+               completed.ConfirmedEffects[0].Contains(docOne.IdentityKey, StringComparison.Ordinal) &&
+               completed.ConfirmedEffects[0].Contains("@2", StringComparison.Ordinal) &&
+               completed.ResultingRevision == "2" && completed.ResultingResources.Count == 1 &&
+               completed.ResultingResources[0] == docOne.WithRevision("2") && handler.Calls == 1,
+            "typed mutation result did not identify caller/account/targets/revisions/arguments/permission and confirmed effect/resources");
+        var docOneNow = await rt.Resources.ResolveAsync(docOne, rt.OwnerContext).ConfigureAwait(false);
+        var docTwoNow = await rt.Resources.ResolveAsync(docTwo, rt.OwnerContext).ConfigureAwait(false);
+        Expect(docOneNow.Resource?.Ref.Revision == "2" && docOneNow.Resource?.Content == "typed new content" &&
+               docTwoNow.Resource?.Ref.Revision == "1" && docTwoNow.Resource?.Content == "typed second v1",
+            "typed mutation did not commit the primary target or changed a secondary target");
+
+        var replayed = await rt.TypedOperations.ExecuteAsync(request, handler, rt.OwnerContext).ConfigureAwait(false);
+        Expect(replayed.Replayed && replayed.Outcome == "completed" && replayed.ResultingRevision == "2" &&
+               replayed.ConfirmedEffects.SequenceEqual(completed.ConfirmedEffects, StringComparer.Ordinal) &&
+               replayed.ResultingResources.Count == 1 && replayed.ResultingResources[0] == docOne.WithRevision("2") &&
+               handler.Calls == 1,
+            "replaying a typed operation repeated the handler/effect or lost its confirmed result");
+        await ExpectV10Async(
+            () => rt.TypedOperations.ExecuteAsync(request with { Arguments = "different typed arguments" }, handler, rt.OwnerContext),
+            "typed.operation_identity_conflict", "reusing a typed operation identity with different arguments").ConfigureAwait(false);
+
+        var staleRequest = new TypedOperationRequest("verify-typed-op-stale", "document.update", "1.0.0", rt.Owner,
+            owner, [docOne, docTwo],
+            new Dictionary<string, string>(StringComparer.Ordinal) { [docOne.IdentityKey] = "1", [docTwo.IdentityKey] = "1" },
+            "stale typed content", "document.update", ["write"]);
+        var stale = await rt.TypedOperations.ExecuteAsync(staleRequest, handler, rt.OwnerContext).ConfigureAwait(false);
+        Expect(stale.Outcome == "conflict" && stale.Acceptance == "rejected" && stale.TransportAck == "acknowledged" &&
+               stale.ConfirmedEffects.Count == 0 && stale.ResultingResources.Count == 0 &&
+               stale.ResultingRevision is null && handler.Calls == 1 &&
+               (stale.Message ?? string.Empty).Contains("expected revision", StringComparison.OrdinalIgnoreCase),
+            "stale typed mutation did not report conflict without an effect or handler call");
+        var afterStale = await rt.Resources.ResolveAsync(docOne, rt.OwnerContext).ConfigureAwait(false);
+        Expect(afterStale.Resource?.Ref.Revision == "2" && afterStale.Resource?.Content == "typed new content",
+            "a stale typed mutation changed the target");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-typed-stranger", PrincipalKind.User, "Typed Stranger", "typed-stranger-pass").ConfigureAwait(false);
+        var deniedRequest = new TypedOperationRequest("verify-typed-op-denied", "document.update", "1.0.0", stranger.Principal,
+            stranger.Principal.PrincipalId, [docOne],
+            new Dictionary<string, string>(StringComparer.Ordinal) { [docOne.IdentityKey] = "2" },
+            "denied typed content", "document.update", ["write"]);
+        var denied = await rt.TypedOperations.ExecuteAsync(deniedRequest, handler, stranger).ConfigureAwait(false);
+        Expect(denied.Outcome == "denied" && denied.Acceptance == "rejected" && denied.TransportAck == "acknowledged" &&
+               denied.ConfirmedEffects.Count == 0 && denied.ResultingResources.Count == 0 &&
+               denied.ResultingRevision is null && denied.Message == "The operation is not permitted." &&
+               handler.Calls == 1 && !V10Json.Serialize(denied).Contains("typed new content", StringComparison.Ordinal),
+            "unpermitted typed mutation was not rejected neutrally without an effect");
+        var callerMismatch = await rt.TypedOperations.ExecuteAsync(request with { OperationId = "verify-typed-op-caller" }, handler, stranger).ConfigureAwait(false);
+        Expect(callerMismatch.Outcome == "denied" && callerMismatch.Acceptance == "rejected" &&
+               (callerMismatch.Message ?? string.Empty).Contains("caller", StringComparison.OrdinalIgnoreCase) &&
+               handler.Calls == 1,
+            "typed mutation with a caller other than the authenticated principal was not rejected");
+
+        var longRequest = new TypedOperationRequest("verify-typed-op-long", "document.publish", "1.0.0", rt.Owner,
+            owner, [docTwo],
+            new Dictionary<string, string>(StringComparer.Ordinal) { [docTwo.IdentityKey] = "1" },
+            "long typed work", "resource.write", ["write"], LongRunning: true);
+        var accepted = await rt.TypedOperations.ExecuteAsync(longRequest, handler, rt.OwnerContext).ConfigureAwait(false);
+        Expect(accepted.Outcome == "accepted" && accepted.Acceptance == "accepted" &&
+               accepted.TransportAck == "acknowledged" && accepted.JobId is not null &&
+               accepted.ConfirmedEffects.Count == 0 && accepted.ResultingResources.Count == 0 &&
+               accepted.ResultingRevision is null && !accepted.Replayed && handler.Calls == 1 &&
+               (accepted.Message ?? string.Empty).Contains("observable durable job", StringComparison.OrdinalIgnoreCase),
+            "long-running typed mutation did not return acceptance with an observable job instead of premature completion");
+        var job = await rt.TypedOperations.InspectJobAsync(accepted.JobId!, rt.OwnerContext).ConfigureAwait(false);
+        Expect(job.OperationId == "verify-typed-op-long" && job.JobId == accepted.JobId &&
+               job.JobState is JobState.Queued or JobState.Admitted or JobState.Running &&
+               job.JobState != JobState.Completed && job.Acceptance == "accepted" &&
+               job.ConfirmedEffects.Count == 0 && job.ResultingResources.Count == 0 &&
+               job.ResultingRevision is null,
+            "long-running typed mutation job was not observable as incomplete with no premature confirmed effect");
+        var docTwoAfterLong = await rt.Resources.ResolveAsync(docTwo, rt.OwnerContext).ConfigureAwait(false);
+        Expect(docTwoAfterLong.Resource?.Ref.Revision == "1" && docTwoAfterLong.Resource?.Content == "typed second v1" &&
+               handler.Calls == 1,
+            "long-running typed mutation executed its effect prematurely");
+        var replayedLong = await rt.TypedOperations.ExecuteAsync(longRequest, handler, rt.OwnerContext).ConfigureAwait(false);
+        Expect(replayedLong.Replayed && replayedLong.Outcome == "accepted" && replayedLong.JobId == accepted.JobId &&
+               handler.Calls == 1,
+            "replaying a long-running typed mutation created another job");
+        await ExpectV10Async(
+            () => rt.TypedOperations.InspectJobAsync(accepted.JobId!, stranger),
+            "typed.job_permission_denied", "inspecting another caller's typed operation job").ConfigureAwait(false);
+
+        return "typed mutation identifies action/version, caller, acting account, target refs, expected revisions, arguments digest, permission requirement and operation identity; completed result records transport ack, acceptance, confirmed effect and resulting resource/revision; replay is idempotent; operation identity reuse with different arguments conflicts; stale revision/permission/caller rejections have no effect; long work returns accepted with an observable incomplete durable job and no premature effect";
+    }
+
     private async Task<string> SearchAsync()
     {
         var rt = _runtime;
@@ -2964,6 +3094,31 @@ public sealed class VerificationRunner
             Calls++;
             var receipt = new OperationReceipt("pending", operation.OperationId, OperationState.Committed, operation.Target.Owner, operation.EffectClass, operation.IdempotencyKey, DateTimeOffset.UtcNow);
             return Task.FromResult(new OperationDispatchResult(receipt, false, null, "executed"));
+        }
+    }
+
+    private sealed class TypedResourceHandler : IOperationHandler
+    {
+        private readonly IResourceRegistry _registry;
+
+        public TypedResourceHandler(IResourceRegistry registry) => _registry = registry;
+
+        public int Calls { get; private set; }
+
+        public async Task<OperationDispatchResult> ExecuteAsync(OperationEnvelope operation, string? input,
+            RequestContext ctx, CancellationToken ct = default)
+        {
+            Calls++;
+            var receipt = await _registry.CommitAsync(
+                operation.Target,
+                operation.ExpectedRevision,
+                new ChangeSet("Typed operation", input ?? string.Empty),
+                ctx,
+                ct).ConfigureAwait(false);
+            var dispatch = new OperationReceipt($"typed-handler-{Guid.NewGuid():N}", operation.OperationId,
+                OperationState.Committed, operation.Target.Owner, operation.EffectClass, operation.IdempotencyKey,
+                receipt.At, receipt.Revision, null, null, null, operation.ApprovalRef);
+            return new OperationDispatchResult(dispatch, false, receipt.Ref.ToString(), input);
         }
     }
 

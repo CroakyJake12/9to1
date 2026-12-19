@@ -721,6 +721,62 @@ public interface ICollaborationService
     Task<LeaveCollaborationResult> LeaveAsync(ResourceRef resource, RequestContext ctx, CancellationToken ct = default);
 }
 
+/// <summary>A typed mutation identifies its action and version, caller, acting account,
+/// target references, expected revisions, arguments, permission requirement and operation
+/// identity. Its result identifies confirmed effects and resulting resources/revisions;
+/// transport acknowledgement and acceptance stay distinct from the completed effect; long
+/// work is accepted as an observable job rather than reported as prematurely complete.</summary>
+public sealed record TypedOperationRequest(
+    string OperationId,
+    string ActionId,
+    string ActionVersion,
+    PrincipalRef Caller,
+    string ActingAccount,
+    IReadOnlyList<ResourceRef> Targets,
+    IReadOnlyDictionary<string, string> ExpectedRevisions,
+    string Arguments,
+    string PermissionCapability,
+    IReadOnlyList<string> RequiredScopes,
+    bool LongRunning = false);
+
+public sealed record TypedOperationResult(
+    string OperationId,
+    string ActionId,
+    string ActionVersion,
+    string Outcome,
+    string TransportAck,
+    string Acceptance,
+    PrincipalRef Caller,
+    string ActingAccount,
+    IReadOnlyList<ResourceRef> Targets,
+    IReadOnlyDictionary<string, string> ExpectedRevisions,
+    string ArgumentsDigest,
+    string PermissionRequirement,
+    string? JobId,
+    bool Replayed,
+    IReadOnlyList<string> ConfirmedEffects,
+    IReadOnlyList<ResourceRef> ResultingResources,
+    string? ResultingRevision = null,
+    string? Message = null,
+    ErrorEnvelope? Error = null);
+
+public sealed record TypedOperationJob(
+    string OperationId,
+    string JobId,
+    JobState JobState,
+    string Acceptance,
+    IReadOnlyList<string> ConfirmedEffects,
+    IReadOnlyList<ResourceRef> ResultingResources,
+    string? ResultingRevision = null,
+    string? Message = null);
+
+public interface ITypedOperationService
+{
+    Task<TypedOperationResult> ExecuteAsync(TypedOperationRequest request, IOperationHandler handler,
+        RequestContext ctx, CancellationToken ct = default);
+    Task<TypedOperationJob> InspectJobAsync(string jobId, RequestContext ctx, CancellationToken ct = default);
+}
+
 public sealed record SearchFilter(string? Type = null, string? Owner = null, DateTimeOffset? ModifiedSince = null);
 
 public sealed record SearchQuery(

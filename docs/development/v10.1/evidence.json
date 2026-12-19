@@ -63,6 +63,9 @@
     "info.canonical-artifact-links": [
       "V10-REQ-00267"
     ],
+    "info.typed-operations": [
+      "V10-REQ-00264"
+    ],
     "info.search-filtering-and-anchors": [
       "V10-ADD-019"
     ],

@@ -80,6 +80,7 @@ public sealed class V10Runtime
         Hosting = new HostCompositionService(dataDirectory, PlatformHost, Permissions, Audit);
         Leases = new ResourceLeaseService(dataDirectory, Audit);
         Jobs = new DurableJobService(dataDirectory, Audit, Operations);
+        TypedOperations = new TypedOperationService(dataDirectory, Operations, Jobs, Resources, Permissions, Audit);
         Devices = new DeviceRegistry(dataDirectory, Permissions, Audit);
         DeviceScopes = new DeviceScopeService(dataDirectory, Permissions, Audit);
         Signatures = new HmacSignatureService(LoadOrCreateSigningKey(dataDirectory));
@@ -156,6 +157,7 @@ public sealed class V10Runtime
     public IPlatformHost PlatformHost { get; }
     public IResourceLeaseService Leases { get; }
     public IDurableJobService Jobs { get; }
+    public ITypedOperationService TypedOperations { get; }
     public IDeviceRegistry Devices { get; }
     public IDeviceScopeService DeviceScopes { get; }
     public HmacSignatureService Signatures { get; }
