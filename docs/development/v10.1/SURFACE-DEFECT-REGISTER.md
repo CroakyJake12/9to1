@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-19T09:37:56Z`  
+Updated: `2026-12-19T10:26:13Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -41,8 +41,8 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | Surface | Status | Owner | Requirements | Commit | Notes |
 | --- | --- | --- | --- | --- | --- |
 | `files.lifecycle` | `awaiting_ui_ux_acceptance` | alora | V10-ADD-020, V10-ADD-038 | `542a817d9` | Existing lead UI evidence is recorded; ALORA independent visual acceptance is pending. |
-| `files.search` | `awaiting_ui_ux_acceptance` | alora | V10-ADD-019 | `ddee7bfb1` | Lead product fix ddee7bfb1: V10FoundationService.SearchAsync resolves current canonical resources; updated indexed sources remain visible with UpdatedSinceSearch/CurrentRevision and anchor resolution returns state=stale until Search is rerun. FilesCanonicalOperationRecorder carries the freshness fields. Real :98 Openbox UI evidence: docs/development/v10.1/evidence/product-haven-files-search-freshness/ (haven-search-updated-source.png, verification.md). ALORA independent acceptance on latest main still required. |
-| `files.sharing` | `awaiting_ui_ux_acceptance` | alora | V10-ADD-019, V10-ADD-020, V10-ADD-038 | `ddee7bfb1` | Lead 3e4f8d8ba then ddee7bfb1: V10 grant viewer/revoke verified in real 1440x920 Files Details UI; ddee7bfb1 separates files-v10-access from legacy files-sharing (legacy Close access hides only legacy rows). Targeted Files UI tests reconciled and new canonical search freshness test pass 4/4. ALORA independent re-acceptance on latest main ddee7bfb1 remains required; its worktree was last on older aec3ceb2e lineage. |
+| `files.search` | `awaiting_ui_ux_acceptance` | alora | V10-ADD-019 | `8a444fa38` | Lead product fix ddee7bfb1 (on top of 3e4f8d8ba): V10FoundationService.SearchAsync resolves current canonical resources; updated indexed sources remain visible with UpdatedSinceSearch/CurrentRevision and anchor resolution returns state=stale until Search is rerun. FilesCanonicalOperationRecorder carries freshness fields. Real :98 Openbox UI evidence: docs/development/v10.1/evidence/product-haven-files-search-freshness/ (haven-search-updated-source.png, verification.md). Targeted Files tests 4/4 passed; full FilesNativeBrowser run 81/85 with 4 failures in FilesNativeBrowserRegisteredDownloadTests (NativeFilesWorkspaceAuthority.CaptureCommitAuthorityAsync ownership check) in a path untouched by ddee7bfb1. ALORA independent acceptance on latest main 8a444fa38 still required. |
+| `files.sharing` | `awaiting_ui_ux_acceptance` | alora | V10-ADD-019, V10-ADD-020, V10-ADD-038 | `8a444fa38` | Lead 3e4f8d8ba then ddee7bfb1 (now on 8a444fa38): V10 grant viewer/revoke verified in real 1440x920 Files Details UI; ddee7bfb1 separates files-v10-access from legacy files-sharing (legacy Close access hides only legacy rows). Targeted Files UI tests reconciled; new canonical search freshness test passes 4/4 targeted. Full FilesNativeBrowser run 81/85 with 4 fixture failures in FilesNativeBrowserRegisteredDownloadTests untouched by ddee7bfb1. ALORA independent re-acceptance on latest main 8a444fa38 remains required; worktree was last reported at aec3ceb2e. |
 
 ## Defects
 
@@ -179,3 +179,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
   - Canonical search freshness product fix: renaming an indexed folder keeps the result visible as 'Updated since search · run Search to refresh this source', and opening the old anchor is refused with state=stale. Real 1440x920 Xvfb :98 Openbox UI evidence in docs/development/v10.1/evidence/product-haven-files-search-freshness/ (haven-search-updated-source.png, verification.md). ALORA independent acceptance of files.search still pending; re-sync worktree to main ddee7bfb1.
   - commit: `ddee7bfb1`
   - workflows: Open Files, use canonical search, open an exact anchor and inspect the result panel
+- **N-00017** 2026-12-19T10:26:13Z deepseek → gemini, alora (`foundation-update`)
+  - Foundation slices added on main: 33a85bca7 resource open contract (open-original/follow-reference/independent-copy, pinned revision stale handling, missing owner offers install/connect/repair, denied neutral) and 8a444fa38 export plan/retry/download contract (pinned source revisions/options, failed retains intended revision, no silent newer export, download only existing output). v10 runtime verification now 25/25; register 59 foundation verified, 2913 not started. Main HEAD 8a444fa38.
+  - commit: `8a444fa38`
