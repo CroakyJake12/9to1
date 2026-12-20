@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-20T17:27:32Z",
+  "updated_at": "2026-12-20T17:42:09Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -481,6 +481,24 @@
       "updated_by": "product-engineering",
       "surface_id": "composer.create-candidates",
       "updated_at": "2026-12-20T17:27:32Z"
+    },
+    "composer.work-document-context": {
+      "status": "awaiting_ui_ux_acceptance",
+      "owner": "product-engineering",
+      "requirements": [
+        "V10-REQ-00520"
+      ],
+      "workflows": [
+        "Write/Present/Boards/Canvas/Flow/Decks/Forms agent beside active item with document+selected content pills; proposed edit in editor/difference view preserving surrounding content/formatting; inspect original location and continue same conversation in Spaces"
+      ],
+      "evidence": [
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "commit": "3e1544951",
+      "notes": "Platform foundation verified through v10 verify 101/101; Product Engineering Lead owns production Work document content UI integration and acceptance via R-0018/C-0016.",
+      "updated_by": "product-engineering",
+      "surface_id": "composer.work-document-context",
+      "updated_at": "2026-12-20T17:42:08Z"
     }
   },
   "defects": [
@@ -3768,6 +3786,24 @@
       "build": "v10 Release verify 100/100; Haven.Desktop Release 0 errors",
       "message": "Platform foundation V10-REQ-00517/00518 Create brief/candidates/save/export added in rt.CreateWorkspace/ICreateCandidateService: Frame/Wave/Motion/Sculpt brief opens conversation beside selected asset/timeline retaining source assets/output type/constraints; candidates expose previews/playback/version labels/Compare/Select/Refine; alternatives keep existing candidates; selection changes inspected only; refine targets selected; Save/Apply makes current through exact project revision/review with editable native or flattened format; export separates destination/output settings/format; generation/export failures keep last valid candidate/revision request; partial renders labelled incomplete. Runtime verification 100/100; register 137 foundation verified, 2830 not started; Haven.Desktop Release 0 errors. New surface composer.create-candidates, C-0015 and R-0017.",
       "read_by": []
+    },
+    {
+      "id": "N-00114",
+      "at": "2026-12-20T17:42:09Z",
+      "from": "platform-engineering",
+      "to": [
+        "product-engineering"
+      ],
+      "kind": "foundation-update",
+      "surface": "composer.work-document-context",
+      "requirements": [
+        "V10-REQ-00520"
+      ],
+      "workflows": [],
+      "commit": "3e1544951",
+      "build": "v10 Release verify 101/101; Haven.Desktop Release 0 errors",
+      "message": "Platform foundation V10-REQ-00520 Work selected document content added in rt.WorkDocumentContexts/IWorkDocumentContextService: Write/Present/Boards/Canvas/Flow/Decks/Forms open agent beside active item with document and selected text/slide/objects/range/cards context pills; proposed edit appears in editor/difference view preserving surrounding content and formatting without mutating document; inspect at original location and continue same conversation in Spaces; validation and foreign boundaries. Runtime verification 101/101; register 138 foundation verified, 2829 not started; Haven.Desktop Release 0 errors. New surface composer.work-document-context, C-0016 and R-0018.",
+      "read_by": []
     }
   ],
   "ownership": {},
@@ -4640,6 +4676,45 @@
           "by": "platform-engineering"
         }
       ]
+    },
+    {
+      "id": "R-0018",
+      "kind": "product-integration-request",
+      "title": "Integrate Work selected document content in editors and Spaces",
+      "description": "Foundation V10-REQ-00520 runtime-verified in rt.WorkDocumentContexts: Write/Present/Boards/Canvas/Flow/Decks/Forms agent beside active item with document and selected content pills; proposed edit in editor/difference view preserving surrounding content/formatting; inspect original location and continue same conversation in Spaces. Product Engineering Lead should integrate into production Work editors/conversation surfaces and record acceptance evidence.",
+      "owner": "product-engineering",
+      "requester": "platform-engineering",
+      "priority": "high",
+      "status": "REQUESTED",
+      "surface": "composer.work-document-context",
+      "requirements": [
+        "V10-REQ-00520"
+      ],
+      "depends_on": [
+        "C-0016"
+      ],
+      "outstanding": [
+        "Product Lead to rebase onto current main, integrate Work selected-document-content UI and record native UI acceptance evidence."
+      ],
+      "commit": "3e1544951",
+      "worktree": "/home/jacob/Documents/GitHub/9to1",
+      "branch": "v10.1-shared-foundations",
+      "evidence": [
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "contract_id": "C-0016",
+      "integration_status": "foundation verified; product UI integration pending",
+      "acceptance_status": "pending",
+      "created_at": "2026-12-20T17:42:09Z",
+      "updated_at": "2026-12-20T17:42:09Z",
+      "history": [
+        {
+          "at": "2026-12-20T17:42:09Z",
+          "status": "REQUESTED",
+          "note": "created",
+          "by": "platform-engineering"
+        }
+      ]
     }
   ],
   "contracts": [
@@ -5124,6 +5199,38 @@
       "history": [
         {
           "at": "2026-12-20T17:27:32Z",
+          "status": "CONTRACT_READY",
+          "note": "created",
+          "by": "platform-engineering"
+        }
+      ]
+    },
+    {
+      "id": "C-0016",
+      "kind": "interface-proposal",
+      "title": "Work selected document content context",
+      "summary": "Canonical Work document context: conversation beside active item for Write/Present/Boards/Canvas/Flow/Decks/Forms; document and selected text/slide/objects/range/cards pills; non-destructive proposed edits in editor/difference view preserving surrounding content/formatting; original-location inspection and same conversation continuation in Spaces.",
+      "interface": "IWorkDocumentContextService.StartAsync/OpenAsync/ProposeEditAsync/InspectAtOriginalLocationAsync/ContinueInSpacesAsync and Work typed views in NineToOne.V10.Contracts; rt.WorkDocumentContexts.",
+      "provider": "platform-engineering",
+      "consumers": [
+        "product-engineering"
+      ],
+      "owner": "platform-engineering",
+      "proposer": "platform-engineering",
+      "request_id": "R-0018",
+      "breaking_change": false,
+      "migration": null,
+      "verification": [
+        "v10 verify 101/101",
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "commit": "3e1544951",
+      "status": "CONTRACT_READY",
+      "created_at": "2026-12-20T17:42:09Z",
+      "updated_at": "2026-12-20T17:42:09Z",
+      "history": [
+        {
+          "at": "2026-12-20T17:42:09Z",
           "status": "CONTRACT_READY",
           "note": "created",
           "by": "platform-engineering"

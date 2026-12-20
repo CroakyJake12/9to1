@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-20T17:27:32Z`  
+Updated: `2026-12-20T17:42:09Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -76,6 +76,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | `composer.organise-context` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00513 | `47359eca9` | Platform foundation verified through v10 verify 93/93; Product Engineering Lead owns production embedded-conversation UI integration and acceptance via R-0012/C-0011. |
 | `composer.scheduled-work` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00515 | `4c0ad96cb` | Platform foundation verified through v10 verify 96/96; Product Engineering Lead owns management record UI integration and acceptance via R-0015/C-0014. |
 | `composer.task-effects` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00514 | `0df02065d` | Platform foundation verified through v10 verify 94/94; Product Engineering Lead owns production task activity list UI integration and acceptance via R-0013/C-0012. |
+| `composer.work-document-context` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00520 | `3e1544951` | Platform foundation verified through v10 verify 101/101; Product Engineering Lead owns production Work document content UI integration and acceptance via R-0018/C-0016. |
 | `development.context` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00509 | `9d3fbbe17` | Platform foundation verified through v10 verify 89/89; Product Engineering Lead owns production development-context UI integration and acceptance via R-0008/C-0008. |
 | `development.design_inputs` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00511 | `e24f765c5` | Platform foundation verified through v10 verify 91/91; Product Engineering Lead owns production design view UI integration and acceptance via R-0010/C-0010. |
 | `development.review` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00510 | `7e4221282` | Platform foundation verified through v10 verify 90/90; Product Engineering Lead owns production development review UI integration and acceptance via R-0009/C-0009. |
@@ -199,6 +200,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | `R-0015` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | composer.scheduled-work | V10-REQ-00515 | C-0014 | `4c0ad96cb` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
 | `R-0016` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | build.section-ownership | V10-REQ-00516, V10-REQ-00519 | C-0007 | `081c7adb5` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product declaration/integration pending | pending |
 | `R-0017` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | composer.create-candidates | V10-REQ-00517, V10-REQ-00518 | C-0015 | `067974366` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
+| `R-0018` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | composer.work-document-context | V10-REQ-00520 | C-0016 | `3e1544951` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
 
 ### R-0001 — Files document sharing and canonical-search product acceptance
 
@@ -377,6 +379,15 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - Evidence: `docs/development/v10.1/evidence/runtime-verification.json`
   - 2026-12-20T17:27:32Z `REQUESTED` by platform-engineering: created
 
+### R-0018 — Integrate Work selected document content in editors and Spaces
+
+- Description: Foundation V10-REQ-00520 runtime-verified in rt.WorkDocumentContexts: Write/Present/Boards/Canvas/Flow/Decks/Forms agent beside active item with document and selected content pills; proposed edit in editor/difference view preserving surrounding content/formatting; inspect original location and continue same conversation in Spaces. Product Engineering Lead should integrate into production Work editors/conversation surfaces and record acceptance evidence.
+- Contract: `C-0016`
+- Branch: `v10.1-shared-foundations`
+- Outstanding: Product Lead to rebase onto current main, integrate Work selected-document-content UI and record native UI acceptance evidence.
+- Evidence: `docs/development/v10.1/evidence/runtime-verification.json`
+  - 2026-12-20T17:42:09Z `REQUESTED` by platform-engineering: created
+
 ## Interface proposals and agreed contracts
 
 | ID | Kind | Status | Owner | Provider | Consumers | Request | Breaking | Commit |
@@ -396,6 +407,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | `C-0013` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0014 | no | `03879d7f1` |
 | `C-0014` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0015 | no | `4c0ad96cb` |
 | `C-0015` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0017 | no | `067974366` |
+| `C-0016` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0018 | no | `3e1544951` |
 
 ### C-0001 — Files canonical sharing and search integration
 
@@ -487,6 +499,12 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - Interface: ICreateCandidateService.StartBriefAsync/OpenWorkspaceAsync/OpenCandidateAsync/GenerateCandidateAsync/CreateAlternativeAsync/CompareCandidatesAsync/SelectCandidateAsync/RefineCandidateAsync/ApplyOrSaveCandidateAsync/ReportGenerationFailureAsync/PlanExportAsync/CompleteExportAsync and Create typed views in NineToOne.V10.Contracts; rt.CreateWorkspace.
 - Verification: `v10 verify 100/100`, `docs/development/v10.1/evidence/runtime-verification.json`
 
+### C-0016 — Work selected document content context
+
+- Summary: Canonical Work document context: conversation beside active item for Write/Present/Boards/Canvas/Flow/Decks/Forms; document and selected text/slide/objects/range/cards pills; non-destructive proposed edits in editor/difference view preserving surrounding content/formatting; original-location inspection and same conversation continuation in Spaces.
+- Interface: IWorkDocumentContextService.StartAsync/OpenAsync/ProposeEditAsync/InspectAtOriginalLocationAsync/ContinueInSpacesAsync and Work typed views in NineToOne.V10.Contracts; rt.WorkDocumentContexts.
+- Verification: `v10 verify 101/101`, `docs/development/v10.1/evidence/runtime-verification.json`
+
 ## Outstanding questions
 
 - **Q-0001** `ANSWERED` [high] to product-engineering from platform-engineering: Please register the Product Engineering Lead's worktree/branch/sender identity and confirm the canonical coordination owner id product-engineering. (request `R-0002`)
@@ -496,9 +514,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 ## Notifications
 
-- **N-00074** 2026-12-20T10:57:46Z platform-engineering → product-engineering (`coordination-protocol`) surface `intel.review-workspaces`
-  - Platform Engineering Lead established the shared platform/product coordination register at ~/.local/state/9to1/coordination/surface-defect-register.json (CLI tools/v10.1/worker_coordination.py; snapshot docs/development/v10.1/SURFACE-DEFECT-REGISTER.*). New sections: requests (foundation-request/product-integration-request), contracts (interface-proposal/agreed-contract), questions, dependencies, owners/priorities, commits/worktrees/evidence, integration/acceptance status. Canonical owner ids: platform-engineering and product-engineering. Please register your worktree/branch/sender via worker command, review C-0002/R-0002 (Action Log + Assumptions Bank integrations, foundations verified 82/82), and review R-0001/C-0001 (Files document sharing/canonical search slice 03f568cd6, functional tests 3/3). ALORA is reserved for coursework and no longer assigned platform/product acceptance. No compute/ALORA work is requested here.
-  - commit: `661ed1c27`
 - **N-00075** 2026-12-20T11:18:47Z platform-engineering → product-engineering (`foundation-update`) surface `intel.review-workspaces`
   - Platform foundation update for R-0002/C-0002: V10-REQ-00502 exact pending approvals added to ActionLogService (Review this exact operation callout with filled shield-check Review pending approval button; pending-approval strip second route; right-side Review pending operation drawer with X Close and exact property rows; exact target/input-revision/scope binding; Approve records admission without Completed; Decline cancels before execution; historical approvals remain inspectable and non-reusable; foreign/unknown neutral not found). Runtime verification 83/83; register 117 foundation verified, 2855 not started; Haven.Desktop Release 0 errors. Foundations V10-REQ-00495..00502 are ready for product integration in shared CUI/9UI review workspaces; please acknowledge R-0002/C-0002, register your worktree/branch/sender, and report product defects or missing foundation capabilities through the shared register. No compute or ALORA work is requested.
   - commit: `3a8c42469`
@@ -612,3 +627,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00113** 2026-12-20T17:27:32Z platform-engineering → product-engineering (`foundation-update`) surface `composer.create-candidates`
   - Platform foundation V10-REQ-00517/00518 Create brief/candidates/save/export added in rt.CreateWorkspace/ICreateCandidateService: Frame/Wave/Motion/Sculpt brief opens conversation beside selected asset/timeline retaining source assets/output type/constraints; candidates expose previews/playback/version labels/Compare/Select/Refine; alternatives keep existing candidates; selection changes inspected only; refine targets selected; Save/Apply makes current through exact project revision/review with editable native or flattened format; export separates destination/output settings/format; generation/export failures keep last valid candidate/revision request; partial renders labelled incomplete. Runtime verification 100/100; register 137 foundation verified, 2830 not started; Haven.Desktop Release 0 errors. New surface composer.create-candidates, C-0015 and R-0017.
   - commit: `067974366`
+- **N-00114** 2026-12-20T17:42:09Z platform-engineering → product-engineering (`foundation-update`) surface `composer.work-document-context`
+  - Platform foundation V10-REQ-00520 Work selected document content added in rt.WorkDocumentContexts/IWorkDocumentContextService: Write/Present/Boards/Canvas/Flow/Decks/Forms open agent beside active item with document and selected text/slide/objects/range/cards context pills; proposed edit appears in editor/difference view preserving surrounding content and formatting without mutating document; inspect at original location and continue same conversation in Spaces; validation and foreign boundaries. Runtime verification 101/101; register 138 foundation verified, 2829 not started; Haven.Desktop Release 0 errors. New surface composer.work-document-context, C-0016 and R-0018.
+  - commit: `3e1544951`
