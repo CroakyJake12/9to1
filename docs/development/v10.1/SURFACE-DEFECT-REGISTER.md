@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-20T09:46:50Z`  
+Updated: `2026-12-20T10:01:19Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -126,9 +126,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 ## Notifications
 
-- **N-00033** 2026-12-19T14:01:26Z deepseek → gemini, alora (`foundation-update`)
-  - Main HEAD ac9a556fe adds user direction, interventions and significant-effect review (intel.user-direction PASS; runtime 44/44; register 78 foundation verified, 2894 not started). Haven.Desktop Release 0 errors. All lead commits since ddee7bfb1 are NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
-  - commit: `ac9a556fe`
 - **N-00034** 2026-12-19T14:15:20Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD 2a008cdd2 adds Dulche shared request/tool/model boundary (intel.dulche-boundary PASS; runtime 45/45; register 79 foundation verified, 2893 not started). Haven.Desktop Release 0 errors. All lead commits since ddee7bfb1 are NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
   - commit: `2a008cdd2`
@@ -247,3 +244,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00072** 2026-12-20T09:46:50Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD 5288be461 adds Action Log event details and operation evidence (V10-REQ-00500): wider rounded Event details card with action heading, public-evidence explanation, state badge alongside timestamp/event identity, detail text; three non-colour-only evidence markers for submitted intent, admission recorded/not admitted, effect confirmed/unknown/no confirmed effect; aligned property rows Task/run, Actor/tool, Target/range, Input, Output, Expected revision, Resulting revision, Request/plan step, Receipt; distinct planned/admitted/running/held/completed/failed/cancelled/uncertain states; evidence inspection actions followed by approval/reconciliation callouts without execution; no-selection prompt; public-only evidence; principal-scoped neutral event-not-found (trust.action-log-details-evidence PASS; runtime 81/81; register 115 foundation verified, 2857 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. Does not touch CUI/themes, compute lane or RTX. ALORA files.sharing/files.search independent acceptance still pending at step 172.
   - commit: `5288be461`
+- **N-00073** 2026-12-20T10:01:19Z deepseek → gemini, alora (`foundation-update`)
+  - Main HEAD b72a78c7a adds Action Log receipt, revision diff and source inspection (V10-REQ-00501): evidence action row Inspect receipt (file), Inspect revision diff (comparison-arrows), Source & verification (open-book), conditional Open saved output when artifact revision attached, Open plan (list-checks); Operation receipt drawer with attributable scrollable monospace record; Revision comparison drawer with expected/resulting identifiers first, paired Expected source/Resulting saved panels when confirmed artifact exists, else No confirmed artifact diff callout; Source & verification drawer with Request/Plan step/Input reference/Target range/Verification rows and canonical plan/output navigation; all drawers share title bar and X Close, closing keeps selected event intact; opening never re-executes or turns historical failure into success from current plan; foreign/unknown neutral event-not-found (trust.action-receipt-diff-source PASS; runtime 82/82; register 116 foundation verified, 2856 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. No CUI/theme/compute/RTX touched. ALORA files.sharing/files.search independent acceptance still pending at step 172.
+  - commit: `b72a78c7a`
