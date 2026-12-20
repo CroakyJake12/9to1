@@ -530,6 +530,7 @@ public sealed partial class App
                     NativeAppAvailable = apps.HasImplementation,
                     SpacesStoreSetup = _services.GetRequiredService<SpacesOriginalStoreSetupBackend>(),
                     V10Guardian = _services.GetRequiredService<V10GuardianService>(),
+                    V10Compaction = _services.GetRequiredService<V10ContextCompactionService>(),
                     OpenPermissionReviewAsync = async token =>
                     {
                         await AdmitHomeSettingsAsync(request, token);

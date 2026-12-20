@@ -349,6 +349,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         "SettingsReviewPermissions" => _category == "security-permissions" && OpenPermissionReviewAsync is not null,
         _ when IsSpacesStoreCommand(command) => SpacesStoreActionAvailable(command),
         _ when IsV10GuardianCommand(command) => V10GuardianActionAvailable(command),
+        _ when IsV10CompactionCommand(command) => V10CompactionActionAvailable(command),
         "ApplyHomeAppearance" or "RefreshHomeAppearance" or "HomeCreateTheme" => !IsBusy && !_unavailable,
         _ when PolicyFor(command) is not null => _dulche is not null && IsDulcheLifecyclePage && !IsBusy && !_unavailable,
         _ => false
@@ -361,6 +362,7 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         if (IsActionAvailable(command) != true) throw new InvalidOperationException("This Home Settings action is unavailable.");
         if (IsSpacesStoreCommand(command)) return new(RunSpacesStoreActionAsync(command, cancellationToken));
         if (IsV10GuardianCommand(command)) return new(RunV10GuardianActionAsync(command, parameter, cancellationToken));
+        if (IsV10CompactionCommand(command)) return new(RunV10CompactionActionAsync(command, parameter, cancellationToken));
         if (command == "SettingsReviewPermissions")
             return new(RunAuthorizedAsync(OpenPermissionReviewAsync!, cancellationToken));
         if (_dulche is not null && PolicyFor(command) is { } selected)
@@ -760,6 +762,8 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         RefreshSpacesStoreBindings();
         RefreshV10GuardianBindings();
         MaybeScheduleV10GuardianLoad();
+        RefreshV10CompactionBindings();
+        MaybeScheduleV10CompactionLoad();
         _bindings.Set("SettingsHasCatalogAvailability", item.Availability is not null &&
             !(_dulche is not null && IsDulcheLifecyclePage) &&
             !(_external is not null && _category == "ai-providers") &&
@@ -1109,6 +1113,8 @@ internal sealed partial class HomeSettingsDestinationPage : UserControl, ICuiAct
         RefreshSpacesStoreBindings();
         RefreshV10GuardianBindings();
         MaybeScheduleV10GuardianLoad();
+        RefreshV10CompactionBindings();
+        MaybeScheduleV10CompactionLoad();
         _loader.RefreshBindings();
     }
 
