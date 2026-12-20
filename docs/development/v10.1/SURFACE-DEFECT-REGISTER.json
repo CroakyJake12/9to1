@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-20T17:42:09Z",
+  "updated_at": "2026-12-20T18:04:00Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -499,6 +499,24 @@
       "updated_by": "product-engineering",
       "surface_id": "composer.work-document-context",
       "updated_at": "2026-12-20T17:42:08Z"
+    },
+    "composer.editable-outputs-review": {
+      "status": "awaiting_ui_ux_acceptance",
+      "owner": "product-engineering",
+      "requirements": [
+        "V10-REQ-00521"
+      ],
+      "workflows": [
+        "Editable outputs open in native app with sections/objects/relationships intact; output card distinguishes saved native item from preview/exported file/shared version; source-backed claims link to source, calculations/layout checks link evidence or show limitation; multi-item task lists changes separately and keeps completed changes available when another fails"
+      ],
+      "evidence": [
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "commit": "7e7706a6a",
+      "notes": "Platform foundation verified through v10 verify 102/102; Product Engineering Lead owns production editable-output card/review UI integration and acceptance via R-0019/C-0017.",
+      "updated_by": "product-engineering",
+      "surface_id": "composer.editable-outputs-review",
+      "updated_at": "2026-12-20T18:03:59Z"
     }
   },
   "defects": [
@@ -3804,6 +3822,24 @@
       "build": "v10 Release verify 101/101; Haven.Desktop Release 0 errors",
       "message": "Platform foundation V10-REQ-00520 Work selected document content added in rt.WorkDocumentContexts/IWorkDocumentContextService: Write/Present/Boards/Canvas/Flow/Decks/Forms open agent beside active item with document and selected text/slide/objects/range/cards context pills; proposed edit appears in editor/difference view preserving surrounding content and formatting without mutating document; inspect at original location and continue same conversation in Spaces; validation and foreign boundaries. Runtime verification 101/101; register 138 foundation verified, 2829 not started; Haven.Desktop Release 0 errors. New surface composer.work-document-context, C-0016 and R-0018.",
       "read_by": []
+    },
+    {
+      "id": "N-00115",
+      "at": "2026-12-20T18:04:00Z",
+      "from": "platform-engineering",
+      "to": [
+        "product-engineering"
+      ],
+      "kind": "foundation-update",
+      "surface": "composer.editable-outputs-review",
+      "requirements": [
+        "V10-REQ-00521"
+      ],
+      "workflows": [],
+      "commit": "7e7706a6a",
+      "build": "v10 Release verify 102/102; Haven.Desktop Release 0 errors",
+      "message": "Platform foundation V10-REQ-00521 editable outputs and review added in rt.EditableOutputs/IEditableOutputService: requested editable result opens in native app with sections, objects and relationships intact; output card distinguishes saved native item from preview, exported file and shared version; source-backed claims link to source; calculations and layout checks link evidence or show outstanding limitation; multi-item tasks list related items separately, keep completed changes available when another item fails, block overwriting completed changes and allow correcting failed items. Runtime verification 102/102; register 139 foundation verified, 2828 not started; Haven.Desktop Release 0 errors. New surface composer.editable-outputs-review, C-0017 and R-0019.",
+      "read_by": []
     }
   ],
   "ownership": {},
@@ -4715,6 +4751,45 @@
           "by": "platform-engineering"
         }
       ]
+    },
+    {
+      "id": "R-0019",
+      "kind": "product-integration-request",
+      "title": "Integrate editable output cards, evidence links and multi-item change review",
+      "description": "Foundation V10-REQ-00521 runtime-verified in rt.EditableOutputs: requested editable result opens in its native app with sections, objects and relationships intact; output card distinguishes saved native item from preview, exported file and shared version; source-backed claims link to source; calculations and layout checks link evidence or show outstanding limitation; multi-item task lists related items separately and keeps completed changes available if another fails. Product Engineering Lead should integrate into production output cards/review surfaces and record native UI acceptance evidence.",
+      "owner": "product-engineering",
+      "requester": "platform-engineering",
+      "priority": "high",
+      "status": "REQUESTED",
+      "surface": "composer.editable-outputs-review",
+      "requirements": [
+        "V10-REQ-00521"
+      ],
+      "depends_on": [
+        "C-0017"
+      ],
+      "outstanding": [
+        "Product Lead to rebase onto current main, integrate editable outputs/review UI and record native UI acceptance evidence."
+      ],
+      "commit": "7e7706a6a",
+      "worktree": "/home/jacob/Documents/GitHub/9to1",
+      "branch": "v10.1-shared-foundations",
+      "evidence": [
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "contract_id": "C-0017",
+      "integration_status": "foundation verified; product UI integration pending",
+      "acceptance_status": "pending",
+      "created_at": "2026-12-20T18:04:00Z",
+      "updated_at": "2026-12-20T18:04:00Z",
+      "history": [
+        {
+          "at": "2026-12-20T18:04:00Z",
+          "status": "REQUESTED",
+          "note": "created",
+          "by": "platform-engineering"
+        }
+      ]
     }
   ],
   "contracts": [
@@ -5231,6 +5306,38 @@
       "history": [
         {
           "at": "2026-12-20T17:42:09Z",
+          "status": "CONTRACT_READY",
+          "note": "created",
+          "by": "platform-engineering"
+        }
+      ]
+    },
+    {
+      "id": "C-0017",
+      "kind": "interface-proposal",
+      "title": "Editable outputs and review",
+      "summary": "Canonical editable output cards and review: requested results open in native apps with sections/objects/relationships intact; cards distinguish saved native items from previews, exported files and shared versions; source-backed claims link to source and calculations/layout checks link evidence or show outstanding limitations; multi-item tasks list changes separately and retain completed changes if another fails.",
+      "interface": "IEditableOutputService.OpenEditableResultAsync/OpenOutputCardAsync/LinkClaimAsync/StartChangeSetAsync/OpenChangeSetAsync/RecordChangeResultAsync and typed views in NineToOne.V10.Contracts; rt.EditableOutputs.",
+      "provider": "platform-engineering",
+      "consumers": [
+        "product-engineering"
+      ],
+      "owner": "platform-engineering",
+      "proposer": "platform-engineering",
+      "request_id": "R-0019",
+      "breaking_change": false,
+      "migration": null,
+      "verification": [
+        "v10 verify 102/102",
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "commit": "7e7706a6a",
+      "status": "CONTRACT_READY",
+      "created_at": "2026-12-20T18:03:59Z",
+      "updated_at": "2026-12-20T18:03:59Z",
+      "history": [
+        {
+          "at": "2026-12-20T18:03:59Z",
           "status": "CONTRACT_READY",
           "note": "created",
           "by": "platform-engineering"
