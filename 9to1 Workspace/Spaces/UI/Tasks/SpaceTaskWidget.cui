@@ -296,6 +296,18 @@
             <Container id="space-task-action-log-view" Type="Vertical Stack" CellGap="8" Padding="20" Background="{Resource CuiPanelBrush}" CornerRadius="16" IsVisible="{Binding ActionLogView}" accessible-name="Action Log view">
               <Text id="space-task-authored-text-46" text="Action Log" font-size="16" font-weight="850" />
               <Text id="space-task-authored-text-47" text="{Binding ActionLogStatus}" foreground="{Resource CuiTextSoftBrush}" text-wrapping="Wrap" accessible-name="Action Log status" />
+              <Container id="space-task-v10-action-log" Type="Vertical Stack" CellGap="6" IsVisible="{Binding V10ActionLogAvailable, fallback=false}" accessible-name="V10 canonical Action Log">
+                <Text text="V10 canonical Action Log" font-weight="SemiBold" font-size="13" />
+                <Text text="{Binding V10ActionLogSummary}" foreground="{Resource CuiTextSoftBrush}" font-size="11" text-wrapping="Wrap" accessible-name="V10 Action Log summary" />
+                <Repeat Source="{Binding V10ActionLogRows}" As="v10log" Key="{Binding v10log.Id}">
+                  <Container Type="Vertical Stack" CellGap="3" Padding="12" Background="{Resource CuiWorkspaceBrush}" CornerRadius="10">
+                    <Text text="{Binding v10log.Title}" font-weight="SemiBold" text-wrapping="Wrap" />
+                    <Text text="{Binding v10log.Metadata}" foreground="{Resource CuiTextSoftBrush}" font-size="11" text-wrapping="Wrap" />
+                    <Text text="{Binding v10log.State}" foreground="{Resource CuiAccentPrimaryBrush}" font-weight="SemiBold" text-wrapping="Wrap" />
+                    <Text text="{Binding v10log.Detail}" text-wrapping="Wrap" IsVisible="{Binding v10log.HasDetail, fallback=false}" />
+                  </Container>
+                </Repeat>
+              </Container>
               <Container id="space-task-authored-container-30" Type="Wrap" CellGap="8" IsVisible="{Binding HasTaskEventHistory}">
                 <Button id="space-task-action-log-refresh" action="RefreshActionLog" content="Refresh" IsEnabled="{Binding CanRefreshActionLog}" accessible-name="Refresh action log" />
                 <Button id="space-task-action-log-earlier" action="EarlierActionLog" content="Older events" IsEnabled="{Binding CanReadEarlierActionLog}" accessible-name="Read older action log" />
@@ -332,6 +344,17 @@
               </Container>
               <Text text="{Binding AssumptionCountLabel}" foreground="{Resource CuiTextSoftBrush}" font-size="12" text-wrapping="Wrap" accessible-name="Matching assumptions count" />
               <Text text="{Binding AssumptionStatus}" IsVisible="{Binding AssumptionHasStatus}" text-wrapping="Wrap" accessible-name="Assumptions status" />
+              <Container id="space-task-v10-assumptions" Type="Vertical Stack" CellGap="6" IsVisible="{Binding V10AssumptionBankAvailable, fallback=false}" accessible-name="V10 canonical Assumptions Bank">
+                <Text text="V10 canonical Assumptions Bank" font-weight="SemiBold" font-size="13" />
+                <Text text="{Binding V10AssumptionBankSummary}" foreground="{Resource CuiTextSoftBrush}" font-size="11" text-wrapping="Wrap" accessible-name="V10 Assumptions Bank summary" />
+                <Repeat Source="{Binding V10AssumptionBankRows}" As="v10card" Key="{Binding v10card.Id}">
+                  <Container Type="Vertical Stack" CellGap="3" Padding="12" Background="{Resource CuiWorkspaceBrush}" CornerRadius="10">
+                    <Text text="{Binding v10card.Heading}" font-weight="SemiBold" text-wrapping="Wrap" />
+                    <Text text="{Binding v10card.Meta}" foreground="{Resource CuiTextSoftBrush}" font-size="11" text-wrapping="Wrap" />
+                    <Text text="{Binding v10card.Snippet}" text-wrapping="Wrap" IsVisible="{Binding v10card.HasSnippet, fallback=false}" />
+                  </Container>
+                </Repeat>
+              </Container>
               <Repeat Source="{Binding AssumptionRows}" As="assumption" Key="{Binding assumption.id}">
                 <Container Type="Vertical Stack" CellGap="8" Padding="14" Background="{Resource CuiWorkspaceBrush}" CornerRadius="12">
                   <Text text="{Binding assumption.proposition}" font-weight="SemiBold" text-wrapping="Wrap" />

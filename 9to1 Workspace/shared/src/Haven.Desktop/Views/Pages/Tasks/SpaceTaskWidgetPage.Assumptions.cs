@@ -96,11 +96,13 @@ public sealed partial class SpaceTaskWidgetPage
         if (_assumptionsStore is null || AssumptionTaskId is not { } taskId) return;
         var bank = await original.AwaitAsync(_assumptionsStore.GetAsync<AssumptionBankDto>(AssumptionKey(taskId), token));
         if (bank is null) return;
+        var canonicalBank = await SyncV10AssumptionBankAsync(original, taskId, bank, token).ConfigureAwait(false);
         await original.AwaitAsync(Dispatcher.UIThread.InvokeAsync(() =>
         {
             original.DemandPublication();
             if (!IsCurrent(generation)) return;
             _assumptionBank = bank;
+            _v10AssumptionBankView = canonicalBank;
             _assumptionsLoaded = true;
             NotifyOriginal(original, generation);
         }).GetTask());

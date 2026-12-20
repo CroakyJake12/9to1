@@ -78,6 +78,7 @@ public sealed partial class SpaceTaskWidgetPage
 
     private void WithholdTaskHistoryPublications()
     {
+        _v10ActionLogView = null;
         _actionLog.PublishedGeneration = _outputs.PublishedGeneration = -1;
         _actionLog.Failed = _outputs.Failed = false;
         _actionLog.Status = _outputs.Status = "";
@@ -179,11 +180,13 @@ public sealed partial class SpaceTaskWidgetPage
                             results ? 20 : 40, cursor, scope.Token, OwnNestedOriginalSource))).ConfigureAwait(false);
                 if (page.Task.Snapshot.TaskId != captured.TaskId || page.Task.Snapshot.ExecutionId != captured.ExecutionId || page.Task.ContextId != captured.ContextId)
                     throw new InvalidDataException("The task-history source returned a different original task.");
+                var canonicalActionLog = await SyncV10ActionLogAsync(original, page, results, scope.Token).ConfigureAwait(false);
                 var rows = cached is not null ? cachedRows
                     : Array.AsReadOnly(page.Rows.Select(row => ProjectHistoryRow(row.Event)).ToArray());
                 await PublishTaskHistoryAsync(original, generation, () =>
                 {
                     panel.Page = page; panel.Rows = rows; panel.PublishedGeneration = generation; panel.Failed = false;
+                    if (!results) _v10ActionLogView = canonicalActionLog;
                     panel.Status = page.Rows.Count == 0
                         ? !page.IsLatestPage ? "No older saved records are available."
                             : results ? "No saved tool results are recorded for this task." : "No saved execution events are recorded for this task."

@@ -50,6 +50,8 @@ public sealed partial class SpaceTaskWidgetPage : UserControl, IActivatablePage,
     private long _followUpAdmissionVersion = -1;
     private readonly DesktopOriginalWorkLifetime _work;
     private readonly IVersionedSettingsStore? _assumptionsStore;
+    private readonly V10FoundationService? _v10Foundation;
+    private readonly V10TaskReviewWorkspaceService? _v10Review;
     private readonly object _gate = new();
     [ThreadStatic] private static List<SpaceTaskWidgetPage>? _sourceCallbacks;
     private bool _active, _subscribed;
@@ -97,6 +99,8 @@ public sealed partial class SpaceTaskWidgetPage : UserControl, IActivatablePage,
         IVersionedSettingsStore? assumptionsStore = null)
     {
         _assumptionsStore = assumptionsStore;
+        _v10Foundation = App.Services?.GetService(typeof(V10FoundationService)) as V10FoundationService;
+        _v10Review = _v10Foundation is null ? null : new V10TaskReviewWorkspaceService(_v10Foundation);
         _source = source ?? throw new ArgumentNullException(nameof(source));
         _canonical = canonical ?? throw new ArgumentNullException(nameof(canonical));
         if (selection is null && actualSpaceId == Guid.Empty || actualConversationId == Guid.Empty || originalProjectReferenceId == Guid.Empty)
@@ -653,6 +657,7 @@ public sealed partial class SpaceTaskWidgetPage : UserControl, IActivatablePage,
         if (TryGetWorkspaceWriteValue(path, out value)) return true;
         if (TryGetTaskHistoryValue(path, out value)) return true;
         if (TryGetAssumptionValue(path, out value)) return true;
+        if (TryGetV10ReviewValue(path, out value)) return true;
         var view = _observation; var task = view?.Snapshot;
         var overview = GetTaskOverview(task);
         var hasPermissionNotice = !_permissionOpen && _active && !_work.IsRetiring &&
