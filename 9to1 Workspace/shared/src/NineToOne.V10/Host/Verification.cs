@@ -122,6 +122,7 @@ public sealed class VerificationRunner
         await Add(checks, "platform.work-section-ownership", WorkSectionOwnershipAsync).ConfigureAwait(false);
         await Add(checks, "intel.create-brief-candidates", CreateBriefCandidatesAsync).ConfigureAwait(false);
         await Add(checks, "intel.experiment-trial-results", ExperimentTrialResultsAsync).ConfigureAwait(false);
+        await Add(checks, "info.task-inventory", TaskInventoryAsync).ConfigureAwait(false);
         await Add(checks, "platform.create-save-export-revisions", CreateSaveExportRevisionsAsync).ConfigureAwait(false);
         await Add(checks, "platform.work-document-content", WorkDocumentContentAsync).ConfigureAwait(false);
         await Add(checks, "platform.editable-outputs-review", EditableOutputsReviewAsync).ConfigureAwait(false);
@@ -14290,6 +14291,231 @@ public sealed class VerificationRunner
             "experiment.selection_not_found", "foreign candidate selection apply").ConfigureAwait(false);
 
         return "AI Studio and experimental surfaces open labelled trial records with question, selected inputs, effective model/settings, baseline and measurements; a second trial is distinct while retaining the first; comparison shows configuration and result differences with estimated measurements labelled; failed runs retain available evidence or disclose none; candidate selection shows version and destination beside retained evidence/limitations; applying shows destination acknowledgement or failure; model-training uses Train evaluation/qualification/promotion/rollback and an experiment result cannot replace the serving model; validation and foreign boundaries verified";
+    }
+
+    private async Task<string> TaskInventoryAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var task1Request = new TaskInventoryRegisterRequest(
+            "task-inventory-1", "Quarterly report", "Compile the quarterly report", "research-agent",
+            "running", "local-device", "Drafting the findings section",
+            new TaskInventoryGoal("goal-inv-1", "Deliver the quarterly report",
+                ["Findings approved", "Report exported"], "active", "Goal"),
+            [new TaskInventoryPlanStep("plan-inv-1", 1, "Gather source data", "completed", [], true),
+             new TaskInventoryPlanStep("plan-inv-2", 2, "Draft findings", "in-progress", ["plan-inv-1"], true)],
+            [new TaskInventoryQuestion("question-inv-1", "Which region leads revenue?", "answered", "North")],
+            [new TaskInventoryHistoryEntry("history-inv-1", "activity", "Started drafting findings",
+                DateTimeOffset.Parse("2026-12-20T10:00:00Z"))],
+            [new TaskInventoryCheckpoint("checkpoint-inv-1", "rev-2", "Source data gathered",
+                DateTimeOffset.Parse("2026-12-20T10:30:00Z"))],
+            [new TaskInventoryOutput("output-inv-1", "Findings draft", "document",
+                "native://write/findings-draft", "ready", "v2")]);
+        var task1 = await rt.TaskInventory.RegisterAsync(task1Request, owner).ConfigureAwait(false);
+        Expect(task1.TaskId == "task-inventory-1" && task1.PrincipalId == rt.Owner.PrincipalId &&
+               task1.Title == "Quarterly report" && task1.ObjectiveSummary == "Compile the quarterly report" &&
+               task1.ResponsibleAgent == "research-agent" && task1.CurrentState == "running" &&
+               task1.ExecutionLocation == "local-device" &&
+               task1.LatestActivity == "Drafting the findings section" &&
+               !task1.IsScheduledWork && task1.NextCheck is null &&
+               task1.WorkbenchId == "spaces-task-task-inventory-1" &&
+               task1.UpdatedAt > DateTimeOffset.MinValue,
+            "registered task inventory row did not expose title, objective summary, responsible agent, state, location and latest activity");
+
+        await rt.TaskInventory.RegisterAsync(new TaskInventoryRegisterRequest(
+            "task-inventory-2", "Nightly backup", "Run nightly backup checks", "ops-agent",
+            "failed", "remote-worker-1", "Backup verification failed",
+            new TaskInventoryGoal("goal-inv-2", "Verify backup integrity", ["Backup verified"], "blocked", "Goal"),
+            [new TaskInventoryPlanStep("plan-inv-2a", 1, "Verify backup checksum", "failed", [], true)],
+            [], [new TaskInventoryHistoryEntry("history-inv-2", "failure", "Checksum mismatch detected",
+                DateTimeOffset.Parse("2026-12-20T03:05:00Z"))],
+            [new TaskInventoryCheckpoint("checkpoint-inv-2", "rev-1", "Backup archived",
+                DateTimeOffset.Parse("2026-12-20T02:55:00Z"))],
+            [new TaskInventoryOutput("output-inv-2", "Backup report", "report", "native://files/backup-report", "failed")],
+            IsScheduledWork: true, NextCheck: "2026-12-21T02:00:00+00:00"), owner).ConfigureAwait(false);
+        await rt.TaskInventory.RegisterAsync(new TaskInventoryRegisterRequest(
+            "task-inventory-3", "Inbox triage", "Triage unread messages", "assistant",
+            "running", "local-device", "Summarising unread messages",
+            new TaskInventoryGoal("goal-inv-3", "Clear the unread inbox", ["All unread messages triaged"], "active", "Goal"),
+            [new TaskInventoryPlanStep("plan-inv-3a", 1, "Summarise unread messages", "in-progress", [], true)],
+            [], [], [], [],
+            IsScheduledWork: true, NextCheck: "2026-12-20T18:00:00+00:00"), owner).ConfigureAwait(false);
+
+        var all = await rt.TaskInventory.ListAsync(null, owner).ConfigureAwait(false);
+        var rows = all.Tasks.ToDictionary(row => row.TaskId, StringComparer.Ordinal);
+        Expect(all.PrincipalId == rt.Owner.PrincipalId && all.TotalCount == 3 && all.ReturnedCount == 3 &&
+               all.Tasks.Count == 3 && all.Search is null && all.StateFilter is null &&
+               all.Tasks.Select(row => row.TaskId).SequenceEqual(
+                   ["task-inventory-3", "task-inventory-2", "task-inventory-1"], StringComparer.Ordinal) &&
+               rows["task-inventory-2"].IsScheduledWork &&
+               rows["task-inventory-2"].NextCheck == "2026-12-21T02:00:00+00:00" &&
+               rows["task-inventory-2"].CurrentState == "failed" &&
+               rows["task-inventory-3"].IsScheduledWork &&
+               rows["task-inventory-3"].NextCheck == "2026-12-20T18:00:00+00:00" &&
+               rows["task-inventory-3"].CurrentState == "running" &&
+               rows["task-inventory-3"].ResponsibleAgent == "assistant" &&
+               all.Message.Contains("Task inventory shows all 3 task(s)", StringComparison.Ordinal),
+            "task inventory list did not show each task's title, objective, agent, state, location, latest activity and scheduled next check");
+
+        var searchQuarterly = await rt.TaskInventory.ListAsync(new TaskInventoryFilter(Search: "quarterly"), owner).ConfigureAwait(false);
+        var searchBackup = await rt.TaskInventory.ListAsync(new TaskInventoryFilter(Search: "backup"), owner).ConfigureAwait(false);
+        var searchAgent = await rt.TaskInventory.ListAsync(new TaskInventoryFilter(Search: "assistant"), owner).ConfigureAwait(false);
+        var stateFailed = await rt.TaskInventory.ListAsync(new TaskInventoryFilter(State: "FAILED"), owner).ConfigureAwait(false);
+        var stateRunning = await rt.TaskInventory.ListAsync(new TaskInventoryFilter(State: "running"), owner).ConfigureAwait(false);
+        var combined = await rt.TaskInventory.ListAsync(new TaskInventoryFilter(Search: "nightly", State: "failed"), owner).ConfigureAwait(false);
+        var combinedEmpty = await rt.TaskInventory.ListAsync(new TaskInventoryFilter(Search: "quarterly", State: "failed"), owner).ConfigureAwait(false);
+        var noMatch = await rt.TaskInventory.ListAsync(new TaskInventoryFilter(Search: "no-such-task"), owner).ConfigureAwait(false);
+        var emptyFilter = await rt.TaskInventory.ListAsync(new TaskInventoryFilter("", ""), owner).ConfigureAwait(false);
+        Expect(searchQuarterly.TotalCount == 3 && searchQuarterly.ReturnedCount == 1 &&
+               searchQuarterly.Tasks.Single().TaskId == "task-inventory-1" &&
+               searchQuarterly.Search == "quarterly" && searchQuarterly.StateFilter is null &&
+               searchQuarterly.Message.Contains("narrowed the task list to 1 of 3", StringComparison.Ordinal) &&
+               searchQuarterly.Message.Contains("without changing any task", StringComparison.Ordinal) &&
+               searchBackup.ReturnedCount == 1 && searchBackup.Tasks.Single().TaskId == "task-inventory-2" &&
+               searchAgent.ReturnedCount == 1 && searchAgent.Tasks.Single().TaskId == "task-inventory-3" &&
+               stateFailed.TotalCount == 3 && stateFailed.ReturnedCount == 1 &&
+               stateFailed.StateFilter == "failed" &&
+               stateFailed.Tasks.Single().TaskId == "task-inventory-2" &&
+               stateRunning.ReturnedCount == 2 &&
+               stateRunning.Tasks.Select(row => row.TaskId).SequenceEqual(
+                   ["task-inventory-3", "task-inventory-1"], StringComparer.Ordinal) &&
+               combined.ReturnedCount == 1 && combined.Tasks.Single().TaskId == "task-inventory-2" &&
+               combinedEmpty.TotalCount == 3 && combinedEmpty.ReturnedCount == 0 && combinedEmpty.Tasks.Count == 0 &&
+               noMatch.TotalCount == 3 && noMatch.ReturnedCount == 0 &&
+               emptyFilter.TotalCount == 3 && emptyFilter.ReturnedCount == 3 &&
+               emptyFilter.Search is null && emptyFilter.StateFilter is null,
+            "search and state filters did not narrow the task list read-only or leaked unfiltered tasks");
+
+        var afterFilters = await rt.TaskInventory.ListAsync(null, owner).ConfigureAwait(false);
+        var rowsAfter = afterFilters.Tasks.ToDictionary(row => row.TaskId, StringComparer.Ordinal);
+        Expect(afterFilters.TotalCount == 3 && afterFilters.ReturnedCount == 3 &&
+               rowsAfter["task-inventory-1"].CurrentState == "running" &&
+               rowsAfter["task-inventory-1"].LatestActivity == "Drafting the findings section" &&
+               rowsAfter["task-inventory-2"].CurrentState == "failed" &&
+               rowsAfter["task-inventory-2"].NextCheck == "2026-12-21T02:00:00+00:00" &&
+               rowsAfter["task-inventory-3"].CurrentState == "running" &&
+               rowsAfter["task-inventory-3"].NextCheck == "2026-12-20T18:00:00+00:00",
+            "search/state filtering changed task records or their scheduled next checks");
+
+        var workbench1 = await rt.TaskInventory.OpenAsync("task-inventory-1", owner).ConfigureAwait(false);
+        Expect(workbench1.TaskId == "task-inventory-1" && workbench1.Title == "Quarterly report" &&
+               workbench1.ObjectiveSummary == "Compile the quarterly report" &&
+               workbench1.ResponsibleAgent == "research-agent" && workbench1.CurrentState == "running" &&
+               workbench1.ExecutionLocation == "local-device" &&
+               workbench1.LatestActivity == "Drafting the findings section" &&
+               !workbench1.IsScheduledWork && workbench1.NextCheck is null &&
+               workbench1.WorkbenchId == "spaces-task-task-inventory-1" &&
+               workbench1.WorkbenchSurface == "spaces" &&
+               workbench1.Goal.GoalId == "goal-inv-1" &&
+               workbench1.Goal.Objective == "Deliver the quarterly report" &&
+               workbench1.Goal.CompletionConditions.SequenceEqual(
+                   ["Findings approved", "Report exported"], StringComparer.Ordinal) &&
+               workbench1.Goal.State == "active" && workbench1.Goal.Control == "Goal" &&
+               workbench1.PlanSteps.Count == 2 &&
+               workbench1.PlanSteps[0].StepId == "plan-inv-1" && workbench1.PlanSteps[0].Order == 1 &&
+               workbench1.PlanSteps[0].Title == "Gather source data" &&
+               workbench1.PlanSteps[0].State == "completed" && workbench1.PlanSteps[0].ActionAvailable &&
+               workbench1.PlanSteps[1].StepId == "plan-inv-2" && workbench1.PlanSteps[1].Order == 2 &&
+               workbench1.PlanSteps[1].Title == "Draft findings" &&
+               workbench1.PlanSteps[1].State == "in-progress" &&
+               workbench1.PlanSteps[1].Dependencies.SequenceEqual(["plan-inv-1"], StringComparer.Ordinal) &&
+               workbench1.Questions.Count == 1 && workbench1.Questions[0].QuestionId == "question-inv-1" &&
+               workbench1.Questions[0].Prompt == "Which region leads revenue?" &&
+               workbench1.Questions[0].State == "answered" && workbench1.Questions[0].Answer == "North" &&
+               workbench1.History.Count == 1 && workbench1.History[0].EntryId == "history-inv-1" &&
+               workbench1.History[0].Kind == "activity" &&
+               workbench1.History[0].Summary == "Started drafting findings" &&
+               workbench1.History[0].At == DateTimeOffset.Parse("2026-12-20T10:00:00Z") &&
+               workbench1.Checkpoints.Count == 1 && workbench1.Checkpoints[0].CheckpointId == "checkpoint-inv-1" &&
+               workbench1.Checkpoints[0].Revision == "rev-2" &&
+               workbench1.Checkpoints[0].Summary == "Source data gathered" &&
+               workbench1.Checkpoints[0].At == DateTimeOffset.Parse("2026-12-20T10:30:00Z") &&
+               workbench1.Outputs.Count == 1 && workbench1.Outputs[0].OutputId == "output-inv-1" &&
+               workbench1.Outputs[0].Title == "Findings draft" && workbench1.Outputs[0].Kind == "document" &&
+               workbench1.Outputs[0].Reference == "native://write/findings-draft" &&
+               workbench1.Outputs[0].State == "ready" && workbench1.Outputs[0].Version == "v2" &&
+               workbench1.Message.Contains("same workbench spaces-task-task-inventory-1 used by Spaces", StringComparison.Ordinal) &&
+               workbench1.Message.Contains("Goal", StringComparison.Ordinal) &&
+               workbench1.Message.Contains("Plan (2 step(s))", StringComparison.Ordinal) &&
+               workbench1.Message.Contains("questions (1)", StringComparison.Ordinal) &&
+               workbench1.Message.Contains("history (1)", StringComparison.Ordinal) &&
+               workbench1.Message.Contains("checkpoints (1)", StringComparison.Ordinal) &&
+               workbench1.Message.Contains("outputs (1)", StringComparison.Ordinal),
+            "opening a task row did not display the same Spaces workbench with Goal, Plan, questions, history, checkpoints and outputs");
+
+        var workbench2 = await rt.TaskInventory.OpenAsync("task-inventory-2", owner).ConfigureAwait(false);
+        var workbench3 = await rt.TaskInventory.OpenAsync("task-inventory-3", owner).ConfigureAwait(false);
+        Expect(workbench2.IsScheduledWork && workbench2.NextCheck == "2026-12-21T02:00:00+00:00" &&
+               workbench2.CurrentState == "failed" && workbench2.Goal.State == "blocked" &&
+               workbench2.Message.Contains("scheduled work next check 2026-12-21T02:00:00+00:00", StringComparison.Ordinal) &&
+               workbench2.History.Count == 1 && workbench2.Checkpoints.Count == 1 && workbench2.Outputs.Count == 1 &&
+               workbench3.IsScheduledWork && workbench3.NextCheck == "2026-12-20T18:00:00+00:00" &&
+               workbench3.Message.Contains("scheduled work next check 2026-12-20T18:00:00+00:00", StringComparison.Ordinal) &&
+               workbench3.PlanSteps.Count == 1 && workbench3.Questions.Count == 0 &&
+               workbench3.History.Count == 0 && workbench3.Checkpoints.Count == 0 && workbench3.Outputs.Count == 0,
+            "scheduled task workbench did not show its next check or retain its workbench sections");
+
+        await ExpectV10Async(
+            () => rt.TaskInventory.RegisterAsync(task1Request, owner),
+            "task-inventory.exists", "duplicate task inventory identity").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.TaskInventory.RegisterAsync(new TaskInventoryRegisterRequest(
+                "task-inventory-bad-title", "", "Compile", "research-agent", "running", "local-device",
+                "Drafting", task1Request.Goal, task1Request.PlanSteps, task1Request.Questions,
+                task1Request.History, task1Request.Checkpoints, task1Request.Outputs), owner),
+            "task-inventory.record_invalid", "task inventory record without a title").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.TaskInventory.RegisterAsync(new TaskInventoryRegisterRequest(
+                "task-inventory-bad-goal", "Bad goal", "Compile", "research-agent", "running", "local-device",
+                "Drafting",
+                new TaskInventoryGoal("goal-bad", "", ["Condition"], "active", "Goal"),
+                task1Request.PlanSteps, task1Request.Questions, task1Request.History,
+                task1Request.Checkpoints, task1Request.Outputs), owner),
+            "task-inventory.goal_invalid", "task inventory record without a goal objective").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.TaskInventory.RegisterAsync(new TaskInventoryRegisterRequest(
+                "task-inventory-bad-schedule", "Bad schedule", "Run checks", "ops-agent", "running",
+                "local-device", "Checking", task1Request.Goal, task1Request.PlanSteps, [], [], [], [],
+                IsScheduledWork: true), owner),
+            "task-inventory.schedule_invalid", "scheduled task inventory record without a next check").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.TaskInventory.RegisterAsync(new TaskInventoryRegisterRequest(
+                "task-inventory-bad-plan", "Bad plan", "Compile", "research-agent", "running", "local-device",
+                "Drafting", task1Request.Goal,
+                [new TaskInventoryPlanStep("dup-step", 1, "One", "pending", [], true),
+                 new TaskInventoryPlanStep("dup-step", 2, "Two", "pending", [], true)],
+                [], [], [], []), owner),
+            "task-inventory.plan_invalid", "task inventory plan with duplicate step identities").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.TaskInventory.RegisterAsync(new TaskInventoryRegisterRequest(
+                "task-inventory-bad-dependency", "Bad dependency", "Compile", "research-agent", "running",
+                "local-device", "Drafting", task1Request.Goal,
+                [new TaskInventoryPlanStep("step-1", 1, "One", "pending", [], true),
+                 new TaskInventoryPlanStep("step-2", 2, "Two", "pending", ["missing-step"], true)],
+                [], [], [], []), owner),
+            "task-inventory.plan_invalid", "task inventory plan dependency referencing a missing step").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.TaskInventory.RegisterAsync(new TaskInventoryRegisterRequest(
+                "task-inventory-bad-output", "Bad output", "Compile", "research-agent", "running",
+                "local-device", "Drafting", task1Request.Goal, task1Request.PlanSteps, [], [], [],
+                [new TaskInventoryOutput("dup-output", "One", "document", "ref://one", "ready"),
+                 new TaskInventoryOutput("dup-output", "Two", "document", "ref://two", "ready")]), owner),
+            "task-inventory.workbench_invalid", "task inventory workbench with duplicate output identities").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.TaskInventory.OpenAsync("task-inventory-missing", owner),
+            "task-inventory.not_found", "unknown task inventory row").ConfigureAwait(false);
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-task-inventory-stranger",
+            PrincipalKind.User, "Task Inventory Stranger", "task-inventory-stranger-pass").ConfigureAwait(false);
+        var strangerList = await rt.TaskInventory.ListAsync(null, stranger).ConfigureAwait(false);
+        Expect(strangerList.TotalCount == 0 && strangerList.ReturnedCount == 0 &&
+               strangerList.Tasks.Count == 0 && strangerList.PrincipalId == stranger.Principal.PrincipalId,
+            "foreign principal saw another principal's task inventory");
+        await ExpectV10Async(
+            () => rt.TaskInventory.OpenAsync("task-inventory-1", stranger),
+            "task-inventory.not_found", "foreign task inventory row open").ConfigureAwait(false);
+
+        return "Management task inventory rows show title, objective summary, responsible agent, current state, execution location and latest activity; search and state filters narrow the list read-only without changing tasks; opening a row shows the same Spaces workbench with Goal, Plan, questions, history, checkpoints and outputs; scheduled work shows its next check; validation and neutral foreign boundaries verified";
     }
 
     private async Task<string> UsefulWithoutAiAsync()

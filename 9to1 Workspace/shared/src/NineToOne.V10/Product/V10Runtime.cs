@@ -172,6 +172,7 @@ public sealed class V10Runtime
         CreateWorkspace = new CreateCandidateService(dataDirectory, Audit);
         WorkDocumentContexts = new WorkDocumentContextService(dataDirectory, Audit);
         EditableOutputs = new EditableOutputService(dataDirectory, Audit);
+        TaskInventory = new TaskInventoryService(dataDirectory, Audit);
         Diagnostics = new DiagnosticsService(dataDirectory);
     }
 
@@ -299,6 +300,7 @@ public sealed class V10Runtime
     public ICreateCandidateService CreateWorkspace { get; }
     public IWorkDocumentContextService WorkDocumentContexts { get; }
     public IEditableOutputService EditableOutputs { get; }
+    public ITaskInventoryService TaskInventory { get; }
     public IDiagnosticsService Diagnostics { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);

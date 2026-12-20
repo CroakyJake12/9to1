@@ -395,6 +395,10 @@
       "V10-REQ-00522",
       "V10-REQ-00523",
       "V10-REQ-00524"
+    ],
+    "info.task-inventory": [
+      "V10-REQ-00525",
+      "V10-REQ-00526"
     ]
   },
   "product_checks": [
