@@ -7,7 +7,7 @@ using HavenOS.Home.NativeUI;
 
 namespace Haven.Desktop.Services;
 
-internal enum SpacesOriginalStoreSetupOperation { Inspect, RequestImport, OpenReview, CompleteImport, RetryAudit }
+internal enum SpacesOriginalStoreSetupOperation { Inspect, ProvisionNewEmpty, RequestImport, OpenReview, CompleteImport, RetryAudit }
 
 /// <summary>App-owned existing-store review. Views borrow this owner and its exact Home
 /// import session. Construction, inspection and approval alone never bind ownership.</summary>
@@ -74,7 +74,7 @@ internal sealed class SpacesOriginalStoreSetupBackend
             DemandAlive(); caller.ThrowIfCancellationRequested();
             _operations.RemoveAll(task => task.IsCompletedSuccessfully);
             if (_operations.Count >= 128) throw new InvalidOperationException("Settle original Spaces setup operations before admitting more work.");
-            if (operation != SpacesOriginalStoreSetupOperation.Inspect &&
+            if (operation is not (SpacesOriginalStoreSetupOperation.Inspect or SpacesOriginalStoreSetupOperation.ProvisionNewEmpty) &&
                 (expected is null || !_snapshots.TryGetValue(expected, out _)))
                 throw new UnauthorizedAccessException("Retain this owner's exact original Spaces setup observation.");
             var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -130,7 +130,8 @@ internal sealed class SpacesOriginalStoreSetupBackend
                 if (!entered) throw new InvalidOperationException("No original Spaces setup gate was acquired.");
                 // An issued observation from an older Settings borrower cannot operate on a
                 // newer request held by the shared import session. Inspect again to adopt it.
-                if (operation != SpacesOriginalStoreSetupOperation.Inspect && !ReferenceEquals(expected, _currentSnapshot))
+                if (operation is not (SpacesOriginalStoreSetupOperation.Inspect or SpacesOriginalStoreSetupOperation.ProvisionNewEmpty) &&
+                    !ReferenceEquals(expected, _currentSnapshot))
                 {
                     // An ordinary stale view has entered no store, review or import effect.
                     // Return a non-actionable issued refusal; do not replace the newer
@@ -147,6 +148,23 @@ internal sealed class SpacesOriginalStoreSetupBackend
                 {
                     switch (operation)
                     {
+                        case SpacesOriginalStoreSetupOperation.ProvisionNewEmpty:
+                            var existing = await Read(() => _evidence.InspectExistingMetadataAsync(token)).ConfigureAwait(false);
+                            if (existing is null)
+                            {
+                                var identity = await Read(() => _evidence.CreateNewEmptyIdentityAsync(token).AsTask()).ConfigureAwait(false);
+                                var storeId = identity.StoreId.ToString("D");
+                                try
+                                {
+                                    _ = await Read(() => _home.LocalStoreOwnership.BindNewEmptyAsync(actor,
+                                        SpacesLocalStoreEvidenceProvider.Kind, storeId, token)).ConfigureAwait(false);
+                                }
+                                finally
+                                {
+                                    _evidence.CompleteNewEmptyBinding(identity.StoreId);
+                                }
+                            }
+                            break;
                         case SpacesOriginalStoreSetupOperation.RequestImport:
                             if (!expected!.CanRequestImport) throw new InvalidOperationException("Inspect this existing Spaces store before requesting import.");
                             var current = await Read(() => _evidence.InspectWithinOriginalSourceAsync(Own, Retain, token)).ConfigureAwait(false);
@@ -196,6 +214,10 @@ internal sealed class SpacesOriginalStoreSetupBackend
             finally { if (entered) _serial.Release(); }
         }).ConfigureAwait(false);
     }
+
+    internal Task<Snapshot> EnsureOriginalNewEmptyStoreAsync(CancellationToken caller) =>
+        ExecuteWithinOriginalSourceAsync(SpacesOriginalStoreSetupOperation.ProvisionNewEmpty, null,
+            body => body(), _ => { }, caller);
 
     internal void DemandExternalOriginalRetirementJoin()
     { CloudflareOriginalExecutionGuard.DemandExternalJoin(this); _imports.DemandExternalOriginalRetirementJoin(); }

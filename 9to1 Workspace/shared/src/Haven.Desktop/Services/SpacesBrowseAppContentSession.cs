@@ -235,6 +235,8 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
                     throw new UnauthorizedAccessException("A required Home service is unavailable for Spaces.");
             }
             _historyOriginalActor = actor;
+            if (_services.GetService<SpacesOriginalStoreSetupBackend>() is { } spacesStoreSetup)
+                _ = await spacesStoreSetup.EnsureOriginalNewEmptyStoreAsync(token).ConfigureAwait(false);
             var registry = _services.GetRequiredService<SpaceRegistry>();
             var navigationHost = new HavenSpacesActionHost(this);
             var page = new SpacesHomePage(registry, navigationHost, SpacesHomePage.ImmediateReadinessInstance,

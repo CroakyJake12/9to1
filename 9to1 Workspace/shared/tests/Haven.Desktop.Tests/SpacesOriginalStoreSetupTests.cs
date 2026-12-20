@@ -143,6 +143,88 @@ public sealed class SpacesOriginalStoreSetupTests
     }
 
     [AvaloniaFact]
+    public async Task Fresh_profile_provisions_new_empty_spaces_ownership_and_existing_store_is_not_adopted()
+    {
+        using var root = new PrivateRoot();
+        var token = TestContext.Current.CancellationToken;
+        var paths = new Paths(root.Path);
+        var settings = new VersionedAtomicSettingsStore(paths);
+        var evidence = new SpacesLocalStoreEvidenceProvider(settings);
+        var home = new HomeNativeWindowsComposition(new FileHomeCoreStateStore(Path.Combine(root.Path, "Home", "state.json")),
+            new OperatingSystemPrincipalSource(), paths, new("9to1.home.spaces.provision-component.v1"),
+            configureOriginalStores: _ => new([evidence], new Dictionary<Type, object>
+            { [typeof(IVersionedSettingsStore)] = settings, [typeof(SpacesLocalStoreEvidenceProvider)] = evidence }));
+        await home.StartOriginalAsync();
+        var approvals = new HomeNativeApprovalWindowOwner(home.Runtime, home.Profiles, home.Permissions);
+        try
+        {
+            var backend = new SpacesOriginalStoreSetupBackend(settings, evidence, home, approvals, token);
+            var provisioned = await backend.EnsureOriginalNewEmptyStoreAsync(token);
+            Assert.True(provisioned.IsOwned);
+            Assert.NotNull(provisioned.Metadata);
+            var storeId = provisioned.StoreId;
+            Assert.NotEqual("Unavailable", storeId);
+            var actor = await home.Profiles.GetCurrentAsync(token);
+            Assert.NotNull(actor);
+            var binding = await home.Ownership.GetVerifiedAsync("spaces", storeId, token);
+            Assert.NotNull(binding);
+            Assert.Equal(actor!.ProfileId, binding!.ProfileId);
+            Assert.True(await home.Ownership.IsCurrentAsync(binding, actor, token));
+
+            // Seeding built-in Spaces writes content but does not invalidate the binding.
+            var registry = new SpaceRegistry(settings);
+            var spaces = await registry.GetAllAsync(false, token);
+            Assert.Contains(spaces, space => space.IsBuiltIn);
+            var bindingAfterSeed = await home.Ownership.GetVerifiedAsync("spaces", storeId, token);
+            Assert.NotNull(bindingAfterSeed);
+            Assert.True(await home.Ownership.IsCurrentAsync(bindingAfterSeed!, actor, token));
+
+            // Re-running on an existing owned store is a no-op and preserves identity.
+            var reopened = await backend.EnsureOriginalNewEmptyStoreAsync(token);
+            Assert.True(reopened.IsOwned);
+            Assert.Equal(storeId, reopened.StoreId);
+
+            // An existing unbound store remains excluded and requires explicit review/import.
+            using var existingRoot = new PrivateRoot();
+            var existingPaths = new Paths(existingRoot.Path);
+            var existingSettings = new VersionedAtomicSettingsStore(existingPaths);
+            var existingEvidence = new SpacesLocalStoreEvidenceProvider(existingSettings);
+            var existingHome = new HomeNativeWindowsComposition(new FileHomeCoreStateStore(Path.Combine(existingRoot.Path, "Home", "state.json")),
+                new OperatingSystemPrincipalSource(), existingPaths, new("9to1.home.spaces.existing-component.v1"),
+                configureOriginalStores: _ => new([existingEvidence], new Dictionary<Type, object>
+                { [typeof(IVersionedSettingsStore)] = existingSettings, [typeof(SpacesLocalStoreEvidenceProvider)] = existingEvidence }));
+            await existingHome.StartOriginalAsync();
+            var existingApprovals = new HomeNativeApprovalWindowOwner(existingHome.Runtime, existingHome.Profiles, existingHome.Permissions);
+            try
+            {
+                var existingRegistry = new SpaceRegistry(existingSettings);
+                await existingRegistry.GetAllAsync(false, token);
+                var existingBackend = new SpacesOriginalStoreSetupBackend(existingSettings, existingEvidence,
+                    existingHome, existingApprovals, token);
+                var existingSnapshot = await existingBackend.EnsureOriginalNewEmptyStoreAsync(token);
+                Assert.NotNull(existingSnapshot.Metadata);
+                Assert.False(existingSnapshot.IsOwned);
+                Assert.True(existingSnapshot.CanRequestImport);
+                Assert.Null(await existingHome.Ownership.GetVerifiedAsync("spaces",
+                    existingSnapshot.StoreId, token));
+                await existingBackend.CloseAndDrainAsync();
+            }
+            finally
+            {
+                await existingApprovals.CloseAndDrainAsync();
+                await existingHome.CloseAndDrainAsync();
+            }
+
+            await backend.CloseAndDrainAsync();
+        }
+        finally
+        {
+            await approvals.CloseAndDrainAsync();
+            await home.CloseAndDrainAsync();
+        }
+    }
+
+    [AvaloniaFact]
     public async Task Compiled_Home_Settings_requires_exact_review_then_completion_and_preserves_existing_Spaces()
     {
         using var root = new PrivateRoot(); await using var rig = await Rig.CreateAsync(root.Path);
