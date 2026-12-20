@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
-"""Shared persistent surface, defect and worker-notification register for V10.1.
+"""Shared persistent platform/product coordination register for V10.1.
 
-The live register lives outside individual git worktrees so DeepSeek, Gemini and
-ALORA all read and write one coordination source. A readable snapshot can be
-mirrored into the repository for durable evidence.
+The live register lives outside individual git worktrees so the Platform
+Engineering Lead and Product Engineering Lead, plus any explicitly participating
+compute/UI workers, read and write one coordination source. It holds workers,
+surfaces, defects, notifications, foundation/product-integration requests,
+interface proposals/agreed contracts and outstanding questions, with stable IDs,
+owners, statuses, dependencies, commits, worktrees and verification evidence.
+A readable snapshot is mirrored into the repository for durable evidence.
 """
 
 from __future__ import annotations
@@ -22,6 +26,33 @@ DEFAULT_PATH = Path.home() / ".local/state/9to1/coordination/surface-defect-regi
 REGISTER_PATH = Path(os.environ.get("NINE_TO_ONE_COORDINATION_REGISTER", str(DEFAULT_PATH)))
 LOCK_PATH = REGISTER_PATH.with_suffix(".lock")
 
+REQUEST_STATUSES = (
+    "REQUESTED",
+    "ACKNOWLEDGED",
+    "IN_PROGRESS",
+    "CONTRACT_READY",
+    "IMPLEMENTED",
+    "READY_FOR_INTEGRATION",
+    "INTEGRATED",
+    "VERIFIED",
+    "BLOCKED",
+    "REOPENED",
+)
+REQUEST_KINDS = ("foundation-request", "product-integration-request")
+REQUEST_PRIORITIES = ("critical", "high", "medium", "low")
+CONTRACT_KINDS = ("interface-proposal", "agreed-contract")
+CONTRACT_STATUSES = REQUEST_STATUSES
+QUESTION_STATUSES = ("OPEN", "ANSWERED", "BLOCKED")
+QUESTION_PRIORITIES = REQUEST_PRIORITIES
+
+
+def normalize_choice(value: str, allowed: tuple[str, ...], label: str) -> str:
+    text = (value or "").strip()
+    for option in allowed:
+        if text.lower() == option.lower():
+            return option
+    raise ValueError(f"invalid {label} {value!r}; expected one of {', '.join(allowed)}")
+
 
 def now_iso() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -36,6 +67,9 @@ def empty_register() -> dict[str, Any]:
         "defects": [],
         "notifications": [],
         "ownership": {},
+        "requests": [],
+        "contracts": [],
+        "questions": [],
     }
 
 
@@ -61,6 +95,9 @@ def locked() -> Iterator[dict[str, Any]]:
         data.setdefault("defects", [])
         data.setdefault("notifications", [])
         data.setdefault("ownership", {})
+        data.setdefault("requests", [])
+        data.setdefault("contracts", [])
+        data.setdefault("questions", [])
         yield data
         data["updated_at"] = now_iso()
         fd, temp_name = tempfile.mkstemp(prefix=".surface-defect-", dir=str(REGISTER_PATH.parent))
@@ -176,6 +213,252 @@ def update_defect(defect_id: str, *, status: str | None = None, owner: str | Non
         raise KeyError(f"unknown defect {defect_id}")
 
 
+def find_request(data: dict[str, Any], request_id: str) -> dict[str, Any]:
+    for item in data.get("requests", []):
+        if item.get("id") == request_id:
+            return item
+    raise KeyError(f"unknown request {request_id}")
+
+
+def add_request(
+    *,
+    kind: str,
+    title: str,
+    description: str,
+    owner: str,
+    requester: str = "platform-engineering",
+    priority: str = "medium",
+    status: str = "REQUESTED",
+    surface: str | None = None,
+    requirements: list[str] | None = None,
+    depends_on: list[str] | None = None,
+    outstanding: list[str] | None = None,
+    commit: str | None = None,
+    worktree: str | None = None,
+    branch: str | None = None,
+    evidence: list[str] | None = None,
+    contract_id: str | None = None,
+    integration_status: str | None = None,
+    acceptance_status: str | None = None,
+) -> dict[str, Any]:
+    kind = normalize_choice(kind, REQUEST_KINDS, "request kind")
+    priority = normalize_choice(priority, REQUEST_PRIORITIES, "priority")
+    status = normalize_choice(status, REQUEST_STATUSES, "request status")
+    if not title.strip():
+        raise ValueError("request title is required")
+    if not owner.strip():
+        raise ValueError("request owner is required")
+    with locked() as data:
+        item = {
+            "id": f"R-{len(data['requests']) + 1:04d}",
+            "kind": kind,
+            "title": title.strip(),
+            "description": description.strip(),
+            "owner": owner.strip(),
+            "requester": requester.strip(),
+            "priority": priority,
+            "status": status,
+            "surface": surface,
+            "requirements": requirements or [],
+            "depends_on": depends_on or [],
+            "outstanding": outstanding or [],
+            "commit": commit,
+            "worktree": worktree,
+            "branch": branch,
+            "evidence": evidence or [],
+            "contract_id": contract_id,
+            "integration_status": integration_status or "pending",
+            "acceptance_status": acceptance_status or "pending",
+            "created_at": now_iso(),
+            "updated_at": now_iso(),
+            "history": [{"at": now_iso(), "status": status, "note": "created", "by": requester.strip()}],
+        }
+        data["requests"].append(item)
+        return item
+
+
+def update_request(request_id: str, *, status: str | None = None, owner: str | None = None,
+                   priority: str | None = None, title: str | None = None,
+                   description: str | None = None, requester: str | None = None,
+                   surface: str | None = None, requirements: list[str] | None = None,
+                   depends_on: list[str] | None = None, outstanding: list[str] | None = None,
+                   commit: str | None = None, worktree: str | None = None,
+                   branch: str | None = None, evidence: list[str] | None = None,
+                   contract_id: str | None = None, integration_status: str | None = None,
+                   acceptance_status: str | None = None, note: str = "",
+                   by: str = "platform-engineering") -> dict[str, Any]:
+    if status is not None:
+        status = normalize_choice(status, REQUEST_STATUSES, "request status")
+    if priority is not None:
+        priority = normalize_choice(priority, REQUEST_PRIORITIES, "priority")
+    with locked() as data:
+        item = find_request(data, request_id)
+        previous_status = item.get("status")
+        fields = {
+            "status": status, "owner": owner, "priority": priority, "title": title,
+            "description": description, "requester": requester, "surface": surface,
+            "requirements": requirements, "depends_on": depends_on, "outstanding": outstanding,
+            "commit": commit, "worktree": worktree, "branch": branch, "evidence": evidence,
+            "contract_id": contract_id, "integration_status": integration_status,
+            "acceptance_status": acceptance_status,
+        }
+        for key, value in fields.items():
+            if value is not None:
+                item[key] = value.strip() if isinstance(value, str) else value
+        item["updated_at"] = now_iso()
+        item.setdefault("history", []).append({
+            "at": now_iso(), "status": item.get("status"),
+            "note": note or (f"status {previous_status} -> {item.get('status')}" if status else "updated"),
+            "by": by,
+        })
+        return item
+
+
+def find_contract(data: dict[str, Any], contract_id: str) -> dict[str, Any]:
+    for item in data.get("contracts", []):
+        if item.get("id") == contract_id:
+            return item
+    raise KeyError(f"unknown contract {contract_id}")
+
+
+def add_contract(
+    *,
+    kind: str,
+    title: str,
+    summary: str,
+    interface: str,
+    owner: str,
+    provider: str = "platform-engineering",
+    consumers: list[str] | None = None,
+    status: str = "REQUESTED",
+    request_id: str | None = None,
+    breaking_change: bool = False,
+    migration: str | None = None,
+    verification: list[str] | None = None,
+    commit: str | None = None,
+    proposer: str = "platform-engineering",
+) -> dict[str, Any]:
+    kind = normalize_choice(kind, CONTRACT_KINDS, "contract kind")
+    status = normalize_choice(status, CONTRACT_STATUSES, "contract status")
+    if not title.strip() or not owner.strip():
+        raise ValueError("contract title and owner are required")
+    with locked() as data:
+        item = {
+            "id": f"C-{len(data['contracts']) + 1:04d}",
+            "kind": kind,
+            "title": title.strip(),
+            "summary": summary.strip(),
+            "interface": interface.strip(),
+            "provider": provider.strip(),
+            "consumers": consumers or [],
+            "owner": owner.strip(),
+            "proposer": proposer.strip(),
+            "request_id": request_id,
+            "breaking_change": bool(breaking_change),
+            "migration": migration,
+            "verification": verification or [],
+            "commit": commit,
+            "status": status,
+            "created_at": now_iso(),
+            "updated_at": now_iso(),
+            "history": [{"at": now_iso(), "status": status, "note": "created", "by": proposer.strip()}],
+        }
+        data["contracts"].append(item)
+        return item
+
+
+def update_contract(contract_id: str, *, status: str | None = None, owner: str | None = None,
+                    kind: str | None = None, title: str | None = None,
+                    summary: str | None = None, interface: str | None = None,
+                    provider: str | None = None, consumers: list[str] | None = None,
+                    request_id: str | None = None, breaking_change: bool | None = None,
+                    migration: str | None = None, verification: list[str] | None = None,
+                    commit: str | None = None, note: str = "",
+                    by: str = "platform-engineering") -> dict[str, Any]:
+    if kind is not None:
+        kind = normalize_choice(kind, CONTRACT_KINDS, "contract kind")
+    if status is not None:
+        status = normalize_choice(status, CONTRACT_STATUSES, "contract status")
+    with locked() as data:
+        item = find_contract(data, contract_id)
+        fields = {
+            "status": status, "owner": owner, "kind": kind, "title": title,
+            "summary": summary, "interface": interface, "provider": provider,
+            "consumers": consumers, "request_id": request_id,
+            "breaking_change": breaking_change, "migration": migration,
+            "verification": verification, "commit": commit,
+        }
+        for key, value in fields.items():
+            if value is not None:
+                item[key] = value.strip() if isinstance(value, str) else value
+        item["updated_at"] = now_iso()
+        item.setdefault("history", []).append({
+            "at": now_iso(), "status": item.get("status"), "note": note or "updated", "by": by,
+        })
+        return item
+
+
+def find_question(data: dict[str, Any], question_id: str) -> dict[str, Any]:
+    for item in data.get("questions", []):
+        if item.get("id") == question_id:
+            return item
+    raise KeyError(f"unknown question {question_id}")
+
+
+def add_question(
+    *,
+    question: str,
+    owner: str,
+    raised_by: str = "platform-engineering",
+    request_id: str | None = None,
+    contract_id: str | None = None,
+    surface: str | None = None,
+    priority: str = "medium",
+    status: str = "OPEN",
+) -> dict[str, Any]:
+    status = normalize_choice(status, QUESTION_STATUSES, "question status")
+    priority = normalize_choice(priority, QUESTION_PRIORITIES, "priority")
+    if not question.strip() or not owner.strip():
+        raise ValueError("question and owner are required")
+    with locked() as data:
+        item = {
+            "id": f"Q-{len(data['questions']) + 1:04d}",
+            "question": question.strip(),
+            "owner": owner.strip(),
+            "raised_by": raised_by.strip(),
+            "request_id": request_id,
+            "contract_id": contract_id,
+            "surface": surface,
+            "priority": priority,
+            "status": status,
+            "answer": None,
+            "created_at": now_iso(),
+            "updated_at": now_iso(),
+            "history": [{"at": now_iso(), "status": status, "note": "raised", "by": raised_by.strip()}],
+        }
+        data["questions"].append(item)
+        return item
+
+
+def update_question(question_id: str, *, status: str | None = None, answer: str | None = None,
+                    owner: str | None = None, priority: str | None = None,
+                    note: str = "", by: str = "platform-engineering") -> dict[str, Any]:
+    if status is not None:
+        status = normalize_choice(status, QUESTION_STATUSES, "question status")
+    if priority is not None:
+        priority = normalize_choice(priority, QUESTION_PRIORITIES, "priority")
+    with locked() as data:
+        item = find_question(data, question_id)
+        for key, value in ({"status": status, "answer": answer, "owner": owner, "priority": priority}.items()):
+            if value is not None:
+                item[key] = value.strip() if isinstance(value, str) else value
+        item["updated_at"] = now_iso()
+        item.setdefault("history", []).append({
+            "at": now_iso(), "status": item.get("status"), "note": note or "updated", "by": by,
+        })
+        return item
+
+
 def render_markdown(data: dict[str, Any]) -> str:
     lines = [
         "# V10.1 shared surface, defect and worker coordination register",
@@ -226,6 +509,83 @@ def render_markdown(data: dict[str, Any]) -> str:
         )
         if defect.get("evidence"):
             lines.append(f"  - evidence: {', '.join('`' + item + '`' for item in defect['evidence'])}")
+    lines += ["", "## Foundation and product integration requests", ""]
+    requests = data.get("requests", [])
+    if not requests:
+        lines.append("No requests recorded.")
+    else:
+        lines += ["| ID | Kind | Status | Priority | Owner | Requester | Surface | Requirements | Dependencies | Commit | Worktree | Integration | Acceptance |", "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+        for req in requests:
+            lines.append(
+                "| `{}` | `{}` | `{}` | {} | {} | {} | {} | {} | {} | `{}` | `{}` | {} | {} |".format(
+                    req.get("id", "-"), req.get("kind", "-"), req.get("status", "-"),
+                    req.get("priority", "-"), req.get("owner", "-"), req.get("requester", "-"),
+                    req.get("surface") or "-",
+                    ", ".join(req.get("requirements", [])) or "-",
+                    ", ".join(req.get("depends_on", [])) or "-",
+                    (req.get("commit") or "-")[:12],
+                    req.get("worktree") or "-",
+                    req.get("integration_status", "-"),
+                    req.get("acceptance_status", "-"),
+                )
+            )
+        for req in requests:
+            lines.append("")
+            lines.append(f"### {req.get('id')} — {req.get('title')}")
+            lines.append("")
+            if req.get("description"):
+                lines.append(f"- Description: {req.get('description')}")
+            if req.get("contract_id"):
+                lines.append(f"- Contract: `{req['contract_id']}`")
+            if req.get("branch"):
+                lines.append(f"- Branch: `{req['branch']}`")
+            if req.get("outstanding"):
+                lines.append(f"- Outstanding: {'; '.join(req['outstanding'])}")
+            if req.get("evidence"):
+                lines.append(f"- Evidence: {', '.join('`' + item + '`' for item in req['evidence'])}")
+            for history in req.get("history", [])[-5:]:
+                lines.append(f"  - {history.get('at')} `{history.get('status')}` by {history.get('by')}: {history.get('note', '')}")
+    lines += ["", "## Interface proposals and agreed contracts", ""]
+    contracts = data.get("contracts", [])
+    if not contracts:
+        lines.append("No contracts or interface proposals recorded.")
+    else:
+        lines += ["| ID | Kind | Status | Owner | Provider | Consumers | Request | Breaking | Commit |", "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+        for contract in contracts:
+            lines.append(
+                "| `{}` | `{}` | `{}` | {} | {} | {} | {} | {} | `{}` |".format(
+                    contract.get("id", "-"), contract.get("kind", "-"), contract.get("status", "-"),
+                    contract.get("owner", "-"), contract.get("provider", "-"),
+                    ", ".join(contract.get("consumers", [])) or "-",
+                    contract.get("request_id") or "-",
+                    "yes" if contract.get("breaking_change") else "no",
+                    (contract.get("commit") or "-")[:12],
+                )
+            )
+        for contract in contracts:
+            lines.append("")
+            lines.append(f"### {contract.get('id')} — {contract.get('title')}")
+            lines.append("")
+            if contract.get("summary"):
+                lines.append(f"- Summary: {contract.get('summary')}")
+            if contract.get("interface"):
+                lines.append(f"- Interface: {contract.get('interface')}")
+            if contract.get("migration"):
+                lines.append(f"- Migration: {contract.get('migration')}")
+            if contract.get("verification"):
+                lines.append(f"- Verification: {', '.join('`' + item + '`' for item in contract['verification'])}")
+    lines += ["", "## Outstanding questions", ""]
+    questions = data.get("questions", [])
+    if not questions:
+        lines.append("No questions recorded.")
+    for question in questions:
+        lines.append(
+            f"- **{question.get('id')}** `{question.get('status')}` [{question.get('priority', '-')}] "
+            f"to {question.get('owner', '-')} from {question.get('raised_by', '-')}: {question.get('question')}"
+            + (f" (request `{question['request_id']}`)" if question.get("request_id") else "")
+        )
+        if question.get("answer"):
+            lines.append(f"  - answer: {question.get('answer')}")
     lines += ["", "## Notifications", ""]
     notifications = data.get("notifications", [])
     if not notifications:
@@ -346,6 +706,112 @@ def main() -> int:
     p.add_argument("--evidence", nargs="*")
     p.set_defaults(func=cmd_defect_update)
 
+    p = sub.add_parser("request-add")
+    p.add_argument("--kind", required=True)
+    p.add_argument("--title", required=True)
+    p.add_argument("--description", default="")
+    p.add_argument("--owner", required=True)
+    p.add_argument("--requester", default="platform-engineering")
+    p.add_argument("--priority", default="medium")
+    p.add_argument("--status", default="REQUESTED")
+    p.add_argument("--surface")
+    p.add_argument("--requirements", nargs="*")
+    p.add_argument("--depends-on", nargs="*")
+    p.add_argument("--outstanding", nargs="*")
+    p.add_argument("--commit")
+    p.add_argument("--worktree")
+    p.add_argument("--branch")
+    p.add_argument("--evidence", nargs="*")
+    p.add_argument("--contract-id")
+    p.add_argument("--integration-status")
+    p.add_argument("--acceptance-status")
+    p.set_defaults(func=cmd_request_add)
+
+    p = sub.add_parser("request-update")
+    p.add_argument("request_id")
+    p.add_argument("--status")
+    p.add_argument("--owner")
+    p.add_argument("--priority")
+    p.add_argument("--title")
+    p.add_argument("--description")
+    p.add_argument("--requester")
+    p.add_argument("--surface")
+    p.add_argument("--requirements", nargs="*")
+    p.add_argument("--depends-on", nargs="*")
+    p.add_argument("--outstanding", nargs="*")
+    p.add_argument("--commit")
+    p.add_argument("--worktree")
+    p.add_argument("--branch")
+    p.add_argument("--evidence", nargs="*")
+    p.add_argument("--contract-id")
+    p.add_argument("--integration-status")
+    p.add_argument("--acceptance-status")
+    p.add_argument("--note", default="")
+    p.add_argument("--by", default="platform-engineering")
+    p.set_defaults(func=cmd_request_update)
+
+    p = sub.add_parser("request-show")
+    p.add_argument("request_id")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_request_show)
+
+    p = sub.add_parser("contract-add")
+    p.add_argument("--kind", required=True)
+    p.add_argument("--title", required=True)
+    p.add_argument("--summary", default="")
+    p.add_argument("--interface", required=True)
+    p.add_argument("--owner", required=True)
+    p.add_argument("--provider", default="platform-engineering")
+    p.add_argument("--consumers", nargs="*")
+    p.add_argument("--status", default="REQUESTED")
+    p.add_argument("--request-id")
+    p.add_argument("--breaking-change", action="store_true")
+    p.add_argument("--migration")
+    p.add_argument("--verification", nargs="*")
+    p.add_argument("--commit")
+    p.add_argument("--proposer", default="platform-engineering")
+    p.set_defaults(func=cmd_contract_add)
+
+    p = sub.add_parser("contract-update")
+    p.add_argument("contract_id")
+    p.add_argument("--status")
+    p.add_argument("--owner")
+    p.add_argument("--kind")
+    p.add_argument("--title")
+    p.add_argument("--summary")
+    p.add_argument("--interface")
+    p.add_argument("--provider")
+    p.add_argument("--consumers", nargs="*")
+    p.add_argument("--request-id")
+    p.add_argument("--breaking-change", action="store_true", default=None)
+    p.add_argument("--migration")
+    p.add_argument("--verification", nargs="*")
+    p.add_argument("--commit")
+    p.add_argument("--note", default="")
+    p.add_argument("--by", default="platform-engineering")
+    p.set_defaults(func=cmd_contract_update)
+
+    p = sub.add_parser("question-add")
+    p.add_argument("--question", required=True)
+    p.add_argument("--owner", required=True)
+    p.add_argument("--raised-by", default="platform-engineering")
+    p.add_argument("--request-id")
+    p.add_argument("--contract-id")
+    p.add_argument("--surface")
+    p.add_argument("--priority", default="medium")
+    p.add_argument("--status", default="OPEN")
+    p.set_defaults(func=cmd_question_add)
+
+    p = sub.add_parser("question-update")
+    p.add_argument("question_id")
+    p.add_argument("--status")
+    p.add_argument("--answer")
+    p.add_argument("--owner")
+    p.add_argument("--priority")
+    p.add_argument("--note", default="")
+    p.add_argument("--by", default="platform-engineering")
+    p.set_defaults(func=cmd_question_update)
+
     p = sub.add_parser("sync-alora")
     p.add_argument("--db", default=str(Path.home() / ".local/state/9to1/alora/worker.sqlite3"))
     p.set_defaults(func=cmd_sync_alora)
@@ -358,14 +824,15 @@ def main() -> int:
     args = parser.parse_args()
     REGISTER_PATH = Path(args.register).expanduser().resolve()
     LOCK_PATH = REGISTER_PATH.with_suffix(".lock")
+
     return int(args.func(args))
 
 
 def cmd_init(args: argparse.Namespace) -> int:
     with locked() as data:
         if args.reset:
-            for key in ("workers", "surfaces", "defects", "notifications", "ownership"):
-                data[key] = [] if key in ("defects", "notifications") else {}
+            for key in ("workers", "surfaces", "defects", "notifications", "ownership", "requests", "contracts", "questions"):
+                data[key] = [] if key in ("defects", "notifications", "requests", "contracts", "questions") else {}
     print(f"Coordination register ready at {REGISTER_PATH}")
     return 0
 
@@ -434,6 +901,82 @@ def cmd_defect_add(args: argparse.Namespace) -> int:
 def cmd_defect_update(args: argparse.Namespace) -> int:
     item = update_defect(args.defect_id, status=args.status, owner=args.owner, note=args.note, evidence=args.evidence)
     print(f"defect {item['id']} updated to {item['status']}")
+    return 0
+
+
+def cmd_request_add(args: argparse.Namespace) -> int:
+    item = add_request(
+        kind=args.kind, title=args.title, description=args.description, owner=args.owner,
+        requester=args.requester, priority=args.priority, status=args.status, surface=args.surface,
+        requirements=args.requirements, depends_on=args.depends_on, outstanding=args.outstanding,
+        commit=args.commit, worktree=args.worktree, branch=args.branch, evidence=args.evidence,
+        contract_id=args.contract_id, integration_status=args.integration_status,
+        acceptance_status=args.acceptance_status,
+    )
+    print(f"request {item['id']} recorded ({item['status']})")
+    return 0
+
+
+def cmd_request_update(args: argparse.Namespace) -> int:
+    item = update_request(
+        args.request_id, status=args.status, owner=args.owner, priority=args.priority,
+        title=args.title, description=args.description, requester=args.requester,
+        surface=args.surface, requirements=args.requirements, depends_on=args.depends_on,
+        outstanding=args.outstanding, commit=args.commit, worktree=args.worktree,
+        branch=args.branch, evidence=args.evidence, contract_id=args.contract_id,
+        integration_status=args.integration_status, acceptance_status=args.acceptance_status,
+        note=args.note, by=args.by,
+    )
+    print(f"request {item['id']} updated to {item['status']}")
+    return 0
+
+
+def cmd_request_show(args: argparse.Namespace) -> int:
+    data = read_register()
+    item = find_request(data, args.request_id)
+    print(json.dumps(item, indent=2, ensure_ascii=False) if args.json else render_markdown({"workers": {}, "surfaces": {}, "defects": [], "notifications": [], "requests": [item], "contracts": [], "questions": []}))
+    return 0
+
+
+def cmd_contract_add(args: argparse.Namespace) -> int:
+    item = add_contract(
+        kind=args.kind, title=args.title, summary=args.summary, interface=args.interface,
+        owner=args.owner, provider=args.provider, consumers=args.consumers, status=args.status,
+        request_id=args.request_id, breaking_change=args.breaking_change, migration=args.migration,
+        verification=args.verification, commit=args.commit, proposer=args.proposer,
+    )
+    print(f"contract {item['id']} recorded ({item['status']})")
+    return 0
+
+
+def cmd_contract_update(args: argparse.Namespace) -> int:
+    item = update_contract(
+        args.contract_id, status=args.status, owner=args.owner, kind=args.kind, title=args.title,
+        summary=args.summary, interface=args.interface, provider=args.provider,
+        consumers=args.consumers, request_id=args.request_id, breaking_change=args.breaking_change,
+        migration=args.migration, verification=args.verification, commit=args.commit,
+        note=args.note, by=args.by,
+    )
+    print(f"contract {item['id']} updated to {item['status']}")
+    return 0
+
+
+def cmd_question_add(args: argparse.Namespace) -> int:
+    item = add_question(
+        question=args.question, owner=args.owner, raised_by=args.raised_by,
+        request_id=args.request_id, contract_id=args.contract_id, surface=args.surface,
+        priority=args.priority, status=args.status,
+    )
+    print(f"question {item['id']} recorded ({item['status']})")
+    return 0
+
+
+def cmd_question_update(args: argparse.Namespace) -> int:
+    item = update_question(
+        args.question_id, status=args.status, answer=args.answer, owner=args.owner,
+        priority=args.priority, note=args.note, by=args.by,
+    )
+    print(f"question {item['id']} updated to {item['status']}")
     return 0
 
 

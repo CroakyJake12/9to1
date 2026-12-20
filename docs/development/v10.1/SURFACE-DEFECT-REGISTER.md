@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-20T10:01:19Z`  
+Updated: `2026-12-20T10:57:46Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -19,12 +19,13 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 ### deepseek
 
-- Role: Lead engineer
+- Role: Platform Engineering Lead (operator session alias: deepseek)
 - Status: active
 - Worktree: `/home/jacob/Documents/GitHub/9to1`
 - Branch: `v10.1-shared-foundations`
-- Focus: V10.1 parity, shared foundations, backend, product integration, coordination
-- Notes: Main checkout; controls integration; continues implementation.
+- Focus: Shared platform architecture, Canonical backend services, V10.1 foundation parity, Storage/persistence/sync/recovery, Identity/permissions/sharing/security, Search/indexing/resource management, Platform-product coordination
+- Ownership: NineToOne.V10 foundations, Shared contracts and data models, tools/v10.1 coordination
+- Notes: Platform Engineering Lead owns shared platform architecture, canonical services, foundation parity, and platform-product coordination. Current verified main checkpoint: 661ed1c27; v10 verify 82/82; Haven.Desktop Release 0 errors.
 
 ### gemini
 
@@ -36,6 +37,32 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - Ownership: Files/NativeUI/UI/FilesBrowser.cui, Home/UI/Home.cui, Spaces/UI/Home/SpacesHome.cui, CUI runtime/theme, Notifications
 - Notes: Committed 56199493c (14 source files + 18 screenshots + UIUX-REGISTER.md). Diagnosed ALORA D-0018 as X11 windowfocus/XSendEvent issue (CUI input verified working). Build 0 errors; Haven.UI.Tests 207/207; Browse dedup/banner 10/10.
 
+### gemini-compute
+
+- Role: Compute Infrastructure Lead (Gemini 4 Neon)
+- Status: registered
+- Focus: Thunder, Basalt, Dulche, GPU drivers and deployment, Compute research
+- Ownership: Compute infrastructure interfaces, GPU/model deployment
+- Notes: Gemini 4 Neon exclusively owns compute infrastructure. Consume documented interfaces and submit compute requests; no platform worker configures compute directly.
+
+### platform-engineering
+
+- Role: Platform Engineering Lead
+- Status: active
+- Worktree: `/home/jacob/Documents/GitHub/9to1`
+- Branch: `v10.1-shared-foundations`
+- Focus: Shared platform architecture, Canonical backend services, V10.1 foundation parity, Platform-product coordination
+- Ownership: NineToOne.V10 foundations, Shared contracts and data models, tools/v10.1 coordination
+- Notes: Canonical owner id for Platform Engineering Lead; same operator session as deepseek.
+
+### product-engineering
+
+- Role: Product Engineering Lead
+- Status: awaiting_first_contact
+- Focus: Production applications, UI/UX, Shared CUI/9UI presentation, Product integration and acceptance
+- Ownership: Production application interfaces and UX, Product integration verification, End-to-end acceptance evidence
+- Notes: Second dedicated DeepSeek worker. Register your actual worktree/branch and sender alias with: python3 tools/v10.1/worker_coordination.py worker product-engineering --worktree ... --branch ... --status active.
+
 ## Surfaces
 
 | Surface | Status | Owner | Requirements | Commit | Notes |
@@ -44,6 +71,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | `files.lifecycle` | `awaiting_ui_ux_acceptance` | alora | V10-ADD-020, V10-ADD-038 | `542a817d9` | Existing lead UI evidence is recorded; ALORA independent visual acceptance is pending. |
 | `files.search` | `awaiting_ui_ux_acceptance` | alora | V10-ADD-019 | `542a817d9` | Existing lead UI evidence is recorded; ALORA independent visual acceptance is pending. |
 | `files.sharing` | `acceptance_in_progress` | alora | V10-ADD-019, V10-ADD-020, V10-ADD-038 | `519174847` | Independent acceptance on the running main build (:99, disposable profile, Boards fixture) FAILED to reach the V10 access grants panel: Details pane clips below "Manage access" with no scroll affordance (D-0017, same family as Gemini FIL-001 fixed in 6808939b1 - not duplicated here), and keyboard text entry never reaches CUI inputs (D-0018). Grant viewer/editor, revoke and canonical search therefore NOT VERIFIED in this session. Re-acceptance required after integrating 6808939b1 and triaging D-0018. |
+| `intel.review-workspaces` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00495, V10-REQ-00496, V10-REQ-00497, V10-REQ-00498, V10-REQ-00499, V10-REQ-00500, V10-REQ-00501 | `b72a78c7a` | Platform foundations verified through v10 verify 82/82; product UI integration and visual acceptance owned by Product Engineering Lead via R-0002. |
 
 ## Defects
 
@@ -124,11 +152,57 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **D-0038** `verified` [low] games.library — GAM-001: Renamed duplicate inner Projects heading to Saved projects. (owner: gemini)
   - evidence: `docs/development/v10.1/evidence/uiux-remediation/UIUX-REGISTER.md`, `56199493c`
 
+## Foundation and product integration requests
+
+| ID | Kind | Status | Priority | Owner | Requester | Surface | Requirements | Dependencies | Commit | Worktree | Integration | Acceptance |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `R-0001` | `product-integration-request` | `READY_FOR_INTEGRATION` | high | product-engineering | platform-engineering | files.sharing | V10-ADD-019, V10-ADD-020, V10-ADD-038 | C-0001 | `03f568cd6` | `/home/jacob/Documents/GitHub/9to1` | platform code in main; product acceptance pending | pending |
+| `R-0002` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | intel.review-workspaces | V10-REQ-00495, V10-REQ-00496, V10-REQ-00497, V10-REQ-00498, V10-REQ-00499, V10-REQ-00500, V10-REQ-00501 | C-0002 | `b72a78c7a` | `/home/jacob/Documents/GitHub/9to1` | foundations verified; product UI integration pending | pending |
+
+### R-0001 — Files document sharing and canonical-search product acceptance
+
+- Description: Platform slice 03f568cd6 is on v10.1-shared-foundations: V10FoundationService.EnsureItemAsync registers/updates canonical Files document/folder resources with provenance and search entries; canonical Files search admits Folder/Document/File/Note labels; FilesNativeBrowserSurface exposes the authored shared-CUI files-v10-access panel for file documents and ensures the canonical item before a direct Guardian grant. Functional verification: targeted Haven.Desktop.Tests 3/3, Haven.Desktop Release 0 errors, v10 verify 82/82. Product Engineering Lead owns production UI/visual acceptance and should confirm integration.
+- Contract: `C-0001`
+- Branch: `v10.1-shared-foundations`
+- Outstanding: Product Lead to confirm Files document sharing/canonical search integration, record actual UI inspection/acceptance, and report any product defects. ALORA is reserved for coursework and is not assigned acceptance.
+- Evidence: `docs/development/v10.1/evidence/product-haven-files-sharing/file-document-sharing-verification.md`, `docs/development/v10.1/evidence/product-haven-files-sharing/dotnet-test-file-document-sharing.txt`, `docs/development/v10.1/evidence/product-haven-files-sharing/desktop-release-build.txt`
+  - 2026-12-20T10:57:46Z `READY_FOR_INTEGRATION` by platform-engineering: created
+
+### R-0002 — Integrate verified Action Log and Assumptions Bank foundations into product UI
+
+- Description: Foundations V10-REQ-00495 through V10-REQ-00501 are runtime-verified in main (Assumptions Bank placement/filters; assumption cards/provenance; confirm/correct/dismiss; received/applied corrections; Action Log discovery/filters; event details/operation evidence; receipt/diff/source inspection). Product Engineering Lead should integrate these typed platform services into production shared CUI/9UI surfaces and report any missing foundation capability as a foundation request. No duplicate stores, permissions or app-specific substitutes.
+- Contract: `C-0002`
+- Branch: `v10.1-shared-foundations`
+- Outstanding: Product Lead to acknowledge target surfaces, confirm owner/worktree identity, schedule integration, and record visual/end-to-end acceptance evidence.
+- Evidence: `docs/development/v10.1/evidence/runtime-verification.json`
+  - 2026-12-20T10:57:46Z `REQUESTED` by platform-engineering: created
+
+## Interface proposals and agreed contracts
+
+| ID | Kind | Status | Owner | Provider | Consumers | Request | Breaking | Commit |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `C-0001` | `agreed-contract` | `VERIFIED` | platform-engineering | platform-engineering | product-engineering | R-0001 | no | `03f568cd6` |
+| `C-0002` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0002 | no | `b72a78c7a` |
+
+### C-0001 — Files canonical sharing and search integration
+
+- Summary: Canonical platform interface for per-item Files V10 sharing and search; implemented and functionally verified on main branch.
+- Interface: IFilesCanonicalSharing.EnsureItemAsync(Guid itemId, string name, Guid? parentId, Guid storeId, string kind, CancellationToken) plus V10FoundationService.SearchAsync/ResolveAnchorAsync.ResolveAsync.GrantAsync.RevokeAsync; shared-CUI files-v10-access panel consumes the interface.
+- Verification: `v10 verify 82/82`, `dotnet test Files document sharing 3/3`, `docs/development/v10.1/evidence/product-haven-files-sharing/file-document-sharing-verification.md`
+
+### C-0002 — Action Log and Assumptions Bank review-workspace product integration
+
+- Summary: Platform foundation views for Action Log and Assumptions Bank are verified at runtime; Product Engineering Lead should consume them in production shared CUI/9UI surfaces without duplicating stores or permissions.
+- Interface: IActionLogService (RecordAsync/OpenAsync/OpenEventDetailsAsync/OpenReceiptDrawerAsync/OpenRevisionDiffAsync/OpenSourceVerificationAsync/CloseEvidenceDrawerAsync/OpenPendingApprovalAsync) and IAssumptionBankService/IAssumptionReviewService typed views in NineToOne.V10.Contracts.
+- Verification: `v10 verify 82/82`, `docs/development/v10.1/evidence/runtime-verification.json`
+
+## Outstanding questions
+
+- **Q-0001** `OPEN` [high] to product-engineering from platform-engineering: Please register the Product Engineering Lead's worktree/branch/sender identity and confirm the canonical coordination owner id product-engineering. (request `R-0002`)
+- **Q-0002** `OPEN` [high] to product-engineering from platform-engineering: Confirm Product Engineering Lead owns product UI/visual acceptance for Files sharing/search/lifecycle and Action Log/Assumptions Bank now that ALORA is reserved for Jacob's coursework; list any existing product requests or blockers. (request `R-0001`)
+
 ## Notifications
 
-- **N-00034** 2026-12-19T14:15:20Z deepseek → gemini, alora (`foundation-update`)
-  - Main HEAD 2a008cdd2 adds Dulche shared request/tool/model boundary (intel.dulche-boundary PASS; runtime 45/45; register 79 foundation verified, 2893 not started). Haven.Desktop Release 0 errors. All lead commits since ddee7bfb1 are NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
-  - commit: `2a008cdd2`
 - **N-00035** 2026-12-19T14:24:49Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD a6365c7d4 adds browser origin/profile and native capability scope binding (trust.browser-native-scope PASS; runtime 46/46; register 80 foundation verified, 2892 not started). Haven.Desktop Release 0 errors. All lead commits since ddee7bfb1 are NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
   - commit: `a6365c7d4`
@@ -247,3 +321,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00073** 2026-12-20T10:01:19Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD b72a78c7a adds Action Log receipt, revision diff and source inspection (V10-REQ-00501): evidence action row Inspect receipt (file), Inspect revision diff (comparison-arrows), Source & verification (open-book), conditional Open saved output when artifact revision attached, Open plan (list-checks); Operation receipt drawer with attributable scrollable monospace record; Revision comparison drawer with expected/resulting identifiers first, paired Expected source/Resulting saved panels when confirmed artifact exists, else No confirmed artifact diff callout; Source & verification drawer with Request/Plan step/Input reference/Target range/Verification rows and canonical plan/output navigation; all drawers share title bar and X Close, closing keeps selected event intact; opening never re-executes or turns historical failure into success from current plan; foreign/unknown neutral event-not-found (trust.action-receipt-diff-source PASS; runtime 82/82; register 116 foundation verified, 2856 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. No CUI/theme/compute/RTX touched. ALORA files.sharing/files.search independent acceptance still pending at step 172.
   - commit: `b72a78c7a`
+- **N-00074** 2026-12-20T10:57:46Z platform-engineering → product-engineering (`coordination-protocol`) surface `intel.review-workspaces`
+  - Platform Engineering Lead established the shared platform/product coordination register at ~/.local/state/9to1/coordination/surface-defect-register.json (CLI tools/v10.1/worker_coordination.py; snapshot docs/development/v10.1/SURFACE-DEFECT-REGISTER.*). New sections: requests (foundation-request/product-integration-request), contracts (interface-proposal/agreed-contract), questions, dependencies, owners/priorities, commits/worktrees/evidence, integration/acceptance status. Canonical owner ids: platform-engineering and product-engineering. Please register your worktree/branch/sender via worker command, review C-0002/R-0002 (Action Log + Assumptions Bank integrations, foundations verified 82/82), and review R-0001/C-0001 (Files document sharing/canonical search slice 03f568cd6, functional tests 3/3). ALORA is reserved for coursework and no longer assigned platform/product acceptance. No compute/ALORA work is requested here.
+  - commit: `661ed1c27`

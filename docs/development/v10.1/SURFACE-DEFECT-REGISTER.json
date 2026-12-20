@@ -1,21 +1,28 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-20T10:01:19Z",
+  "updated_at": "2026-12-20T10:57:46Z",
   "workers": {
     "deepseek": {
-      "role": "Lead engineer",
+      "role": "Platform Engineering Lead (operator session alias: deepseek)",
       "status": "active",
       "worktree": "/home/jacob/Documents/GitHub/9to1",
       "branch": "v10.1-shared-foundations",
-      "notes": "Main checkout; controls integration; continues implementation.",
+      "notes": "Platform Engineering Lead owns shared platform architecture, canonical services, foundation parity, and platform-product coordination. Current verified main checkpoint: 661ed1c27; v10 verify 82/82; Haven.Desktop Release 0 errors.",
       "focus": [
-        "V10.1 parity",
-        "shared foundations",
-        "backend",
-        "product integration",
-        "coordination"
+        "Shared platform architecture",
+        "Canonical backend services",
+        "V10.1 foundation parity",
+        "Storage/persistence/sync/recovery",
+        "Identity/permissions/sharing/security",
+        "Search/indexing/resource management",
+        "Platform-product coordination"
       ],
-      "updated_at": "2026-12-18T19:06:31Z"
+      "updated_at": "2026-12-20T10:56:23Z",
+      "ownership": [
+        "NineToOne.V10 foundations",
+        "Shared contracts and data models",
+        "tools/v10.1 coordination"
+      ]
     },
     "gemini": {
       "role": "UI/UX engineer",
@@ -51,6 +58,59 @@
         "ALORA acceptance tasks and isolated worktree only"
       ],
       "updated_at": "2026-12-19T23:38:57Z"
+    },
+    "platform-engineering": {
+      "role": "Platform Engineering Lead",
+      "status": "active",
+      "worktree": "/home/jacob/Documents/GitHub/9to1",
+      "branch": "v10.1-shared-foundations",
+      "notes": "Canonical owner id for Platform Engineering Lead; same operator session as deepseek.",
+      "focus": [
+        "Shared platform architecture",
+        "Canonical backend services",
+        "V10.1 foundation parity",
+        "Platform-product coordination"
+      ],
+      "ownership": [
+        "NineToOne.V10 foundations",
+        "Shared contracts and data models",
+        "tools/v10.1 coordination"
+      ],
+      "updated_at": "2026-12-20T10:56:23Z"
+    },
+    "product-engineering": {
+      "role": "Product Engineering Lead",
+      "status": "awaiting_first_contact",
+      "notes": "Second dedicated DeepSeek worker. Register your actual worktree/branch and sender alias with: python3 tools/v10.1/worker_coordination.py worker product-engineering --worktree ... --branch ... --status active.",
+      "focus": [
+        "Production applications",
+        "UI/UX",
+        "Shared CUI/9UI presentation",
+        "Product integration and acceptance"
+      ],
+      "ownership": [
+        "Production application interfaces and UX",
+        "Product integration verification",
+        "End-to-end acceptance evidence"
+      ],
+      "updated_at": "2026-12-20T10:56:23Z"
+    },
+    "gemini-compute": {
+      "role": "Compute Infrastructure Lead (Gemini 4 Neon)",
+      "status": "registered",
+      "notes": "Gemini 4 Neon exclusively owns compute infrastructure. Consume documented interfaces and submit compute requests; no platform worker configures compute directly.",
+      "focus": [
+        "Thunder",
+        "Basalt",
+        "Dulche",
+        "GPU drivers and deployment",
+        "Compute research"
+      ],
+      "ownership": [
+        "Compute infrastructure interfaces",
+        "GPU/model deployment"
+      ],
+      "updated_at": "2026-12-20T10:56:23Z"
     }
   },
   "surfaces": {
@@ -130,6 +190,31 @@
       "updated_by": "atlas",
       "surface_id": "atlas.v10.1",
       "updated_at": "2026-12-19T14:28:40Z"
+    },
+    "intel.review-workspaces": {
+      "status": "awaiting_ui_ux_acceptance",
+      "owner": "product-engineering",
+      "requirements": [
+        "V10-REQ-00495",
+        "V10-REQ-00496",
+        "V10-REQ-00497",
+        "V10-REQ-00498",
+        "V10-REQ-00499",
+        "V10-REQ-00500",
+        "V10-REQ-00501"
+      ],
+      "workflows": [
+        "Assumptions Bank cards/filters/drawers",
+        "Action Log discovery/filters/event details/receipt-diff-source drawers"
+      ],
+      "evidence": [
+        "docs/development/v10.1/evidence/product-haven-files-sharing/file-document-sharing-verification.md"
+      ],
+      "commit": "b72a78c7a",
+      "notes": "Platform foundations verified through v10 verify 82/82; product UI integration and visual acceptance owned by Product Engineering Lead via R-0002.",
+      "updated_by": "product-engineering",
+      "surface_id": "intel.review-workspaces",
+      "updated_at": "2026-12-20T10:56:23Z"
     }
   },
   "defects": [
@@ -2473,9 +2558,239 @@
       "build": "v10 Release verify 82/82; Haven.Desktop Release 0 errors",
       "message": "Main HEAD b72a78c7a adds Action Log receipt, revision diff and source inspection (V10-REQ-00501): evidence action row Inspect receipt (file), Inspect revision diff (comparison-arrows), Source & verification (open-book), conditional Open saved output when artifact revision attached, Open plan (list-checks); Operation receipt drawer with attributable scrollable monospace record; Revision comparison drawer with expected/resulting identifiers first, paired Expected source/Resulting saved panels when confirmed artifact exists, else No confirmed artifact diff callout; Source & verification drawer with Request/Plan step/Input reference/Target range/Verification rows and canonical plan/output navigation; all drawers share title bar and X Close, closing keeps selected event intact; opening never re-executes or turns historical failure into success from current plan; foreign/unknown neutral event-not-found (trust.action-receipt-diff-source PASS; runtime 82/82; register 116 foundation verified, 2856 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. No CUI/theme/compute/RTX touched. ALORA files.sharing/files.search independent acceptance still pending at step 172.",
       "read_by": []
+    },
+    {
+      "id": "N-00074",
+      "at": "2026-12-20T10:57:46Z",
+      "from": "platform-engineering",
+      "to": [
+        "product-engineering"
+      ],
+      "kind": "coordination-protocol",
+      "surface": "intel.review-workspaces",
+      "requirements": [
+        "V10-ADD-019",
+        "V10-ADD-020",
+        "V10-ADD-038",
+        "V10-REQ-00495",
+        "V10-REQ-00496",
+        "V10-REQ-00497",
+        "V10-REQ-00498",
+        "V10-REQ-00499",
+        "V10-REQ-00500",
+        "V10-REQ-00501"
+      ],
+      "workflows": [],
+      "commit": "661ed1c27",
+      "build": "v10 verify 82/82; Haven.Desktop Release 0 errors",
+      "message": "Platform Engineering Lead established the shared platform/product coordination register at ~/.local/state/9to1/coordination/surface-defect-register.json (CLI tools/v10.1/worker_coordination.py; snapshot docs/development/v10.1/SURFACE-DEFECT-REGISTER.*). New sections: requests (foundation-request/product-integration-request), contracts (interface-proposal/agreed-contract), questions, dependencies, owners/priorities, commits/worktrees/evidence, integration/acceptance status. Canonical owner ids: platform-engineering and product-engineering. Please register your worktree/branch/sender via worker command, review C-0002/R-0002 (Action Log + Assumptions Bank integrations, foundations verified 82/82), and review R-0001/C-0001 (Files document sharing/canonical search slice 03f568cd6, functional tests 3/3). ALORA is reserved for coursework and no longer assigned platform/product acceptance. No compute/ALORA work is requested here.",
+      "read_by": []
     }
   ],
   "ownership": {},
+  "requests": [
+    {
+      "id": "R-0001",
+      "kind": "product-integration-request",
+      "title": "Files document sharing and canonical-search product acceptance",
+      "description": "Platform slice 03f568cd6 is on v10.1-shared-foundations: V10FoundationService.EnsureItemAsync registers/updates canonical Files document/folder resources with provenance and search entries; canonical Files search admits Folder/Document/File/Note labels; FilesNativeBrowserSurface exposes the authored shared-CUI files-v10-access panel for file documents and ensures the canonical item before a direct Guardian grant. Functional verification: targeted Haven.Desktop.Tests 3/3, Haven.Desktop Release 0 errors, v10 verify 82/82. Product Engineering Lead owns production UI/visual acceptance and should confirm integration.",
+      "owner": "product-engineering",
+      "requester": "platform-engineering",
+      "priority": "high",
+      "status": "READY_FOR_INTEGRATION",
+      "surface": "files.sharing",
+      "requirements": [
+        "V10-ADD-019",
+        "V10-ADD-020",
+        "V10-ADD-038"
+      ],
+      "depends_on": [
+        "C-0001"
+      ],
+      "outstanding": [
+        "Product Lead to confirm Files document sharing/canonical search integration, record actual UI inspection/acceptance, and report any product defects. ALORA is reserved for coursework and is not assigned acceptance."
+      ],
+      "commit": "03f568cd6",
+      "worktree": "/home/jacob/Documents/GitHub/9to1",
+      "branch": "v10.1-shared-foundations",
+      "evidence": [
+        "docs/development/v10.1/evidence/product-haven-files-sharing/file-document-sharing-verification.md",
+        "docs/development/v10.1/evidence/product-haven-files-sharing/dotnet-test-file-document-sharing.txt",
+        "docs/development/v10.1/evidence/product-haven-files-sharing/desktop-release-build.txt"
+      ],
+      "contract_id": "C-0001",
+      "integration_status": "platform code in main; product acceptance pending",
+      "acceptance_status": "pending",
+      "created_at": "2026-12-20T10:57:46Z",
+      "updated_at": "2026-12-20T10:57:46Z",
+      "history": [
+        {
+          "at": "2026-12-20T10:57:46Z",
+          "status": "READY_FOR_INTEGRATION",
+          "note": "created",
+          "by": "platform-engineering"
+        }
+      ]
+    },
+    {
+      "id": "R-0002",
+      "kind": "product-integration-request",
+      "title": "Integrate verified Action Log and Assumptions Bank foundations into product UI",
+      "description": "Foundations V10-REQ-00495 through V10-REQ-00501 are runtime-verified in main (Assumptions Bank placement/filters; assumption cards/provenance; confirm/correct/dismiss; received/applied corrections; Action Log discovery/filters; event details/operation evidence; receipt/diff/source inspection). Product Engineering Lead should integrate these typed platform services into production shared CUI/9UI surfaces and report any missing foundation capability as a foundation request. No duplicate stores, permissions or app-specific substitutes.",
+      "owner": "product-engineering",
+      "requester": "platform-engineering",
+      "priority": "high",
+      "status": "REQUESTED",
+      "surface": "intel.review-workspaces",
+      "requirements": [
+        "V10-REQ-00495",
+        "V10-REQ-00496",
+        "V10-REQ-00497",
+        "V10-REQ-00498",
+        "V10-REQ-00499",
+        "V10-REQ-00500",
+        "V10-REQ-00501"
+      ],
+      "depends_on": [
+        "C-0002"
+      ],
+      "outstanding": [
+        "Product Lead to acknowledge target surfaces, confirm owner/worktree identity, schedule integration, and record visual/end-to-end acceptance evidence."
+      ],
+      "commit": "b72a78c7a",
+      "worktree": "/home/jacob/Documents/GitHub/9to1",
+      "branch": "v10.1-shared-foundations",
+      "evidence": [
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "contract_id": "C-0002",
+      "integration_status": "foundations verified; product UI integration pending",
+      "acceptance_status": "pending",
+      "created_at": "2026-12-20T10:57:46Z",
+      "updated_at": "2026-12-20T10:57:46Z",
+      "history": [
+        {
+          "at": "2026-12-20T10:57:46Z",
+          "status": "REQUESTED",
+          "note": "created",
+          "by": "platform-engineering"
+        }
+      ]
+    }
+  ],
+  "contracts": [
+    {
+      "id": "C-0001",
+      "kind": "agreed-contract",
+      "title": "Files canonical sharing and search integration",
+      "summary": "Canonical platform interface for per-item Files V10 sharing and search; implemented and functionally verified on main branch.",
+      "interface": "IFilesCanonicalSharing.EnsureItemAsync(Guid itemId, string name, Guid? parentId, Guid storeId, string kind, CancellationToken) plus V10FoundationService.SearchAsync/ResolveAnchorAsync.ResolveAsync.GrantAsync.RevokeAsync; shared-CUI files-v10-access panel consumes the interface.",
+      "provider": "platform-engineering",
+      "consumers": [
+        "product-engineering"
+      ],
+      "owner": "platform-engineering",
+      "proposer": "platform-engineering",
+      "request_id": "R-0001",
+      "breaking_change": false,
+      "migration": null,
+      "verification": [
+        "v10 verify 82/82",
+        "dotnet test Files document sharing 3/3",
+        "docs/development/v10.1/evidence/product-haven-files-sharing/file-document-sharing-verification.md"
+      ],
+      "commit": "03f568cd6",
+      "status": "VERIFIED",
+      "created_at": "2026-12-20T10:57:46Z",
+      "updated_at": "2026-12-20T10:57:46Z",
+      "history": [
+        {
+          "at": "2026-12-20T10:57:46Z",
+          "status": "VERIFIED",
+          "note": "created",
+          "by": "platform-engineering"
+        }
+      ]
+    },
+    {
+      "id": "C-0002",
+      "kind": "interface-proposal",
+      "title": "Action Log and Assumptions Bank review-workspace product integration",
+      "summary": "Platform foundation views for Action Log and Assumptions Bank are verified at runtime; Product Engineering Lead should consume them in production shared CUI/9UI surfaces without duplicating stores or permissions.",
+      "interface": "IActionLogService (RecordAsync/OpenAsync/OpenEventDetailsAsync/OpenReceiptDrawerAsync/OpenRevisionDiffAsync/OpenSourceVerificationAsync/CloseEvidenceDrawerAsync/OpenPendingApprovalAsync) and IAssumptionBankService/IAssumptionReviewService typed views in NineToOne.V10.Contracts.",
+      "provider": "platform-engineering",
+      "consumers": [
+        "product-engineering"
+      ],
+      "owner": "platform-engineering",
+      "proposer": "platform-engineering",
+      "request_id": "R-0002",
+      "breaking_change": false,
+      "migration": null,
+      "verification": [
+        "v10 verify 82/82",
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "commit": "b72a78c7a",
+      "status": "CONTRACT_READY",
+      "created_at": "2026-12-20T10:57:46Z",
+      "updated_at": "2026-12-20T10:57:46Z",
+      "history": [
+        {
+          "at": "2026-12-20T10:57:46Z",
+          "status": "CONTRACT_READY",
+          "note": "created",
+          "by": "platform-engineering"
+        }
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "Q-0001",
+      "question": "Please register the Product Engineering Lead's worktree/branch/sender identity and confirm the canonical coordination owner id product-engineering.",
+      "owner": "product-engineering",
+      "raised_by": "platform-engineering",
+      "request_id": "R-0002",
+      "contract_id": "C-0002",
+      "surface": null,
+      "priority": "high",
+      "status": "OPEN",
+      "answer": null,
+      "created_at": "2026-12-20T10:57:46Z",
+      "updated_at": "2026-12-20T10:57:46Z",
+      "history": [
+        {
+          "at": "2026-12-20T10:57:46Z",
+          "status": "OPEN",
+          "note": "raised",
+          "by": "platform-engineering"
+        }
+      ]
+    },
+    {
+      "id": "Q-0002",
+      "question": "Confirm Product Engineering Lead owns product UI/visual acceptance for Files sharing/search/lifecycle and Action Log/Assumptions Bank now that ALORA is reserved for Jacob's coursework; list any existing product requests or blockers.",
+      "owner": "product-engineering",
+      "raised_by": "platform-engineering",
+      "request_id": "R-0001",
+      "contract_id": null,
+      "surface": "files.sharing",
+      "priority": "high",
+      "status": "OPEN",
+      "answer": null,
+      "created_at": "2026-12-20T10:57:46Z",
+      "updated_at": "2026-12-20T10:57:46Z",
+      "history": [
+        {
+          "at": "2026-12-20T10:57:46Z",
+          "status": "OPEN",
+          "note": "raised",
+          "by": "platform-engineering"
+        }
+      ]
+    }
+  ],
   "coordination": {
     "compute_admission": {
       "schema": "9to1.compute-admission/1",
