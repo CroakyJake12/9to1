@@ -10,6 +10,7 @@
     <Action name="SettingsV10GuardianNarrowToggle" command="SettingsV10GuardianNarrowToggle" parameter="{Binding scope.Key}" />
     <Action name="SettingsV10CompactionSelect" command="SettingsV10CompactionSelect" parameter="{Binding strategy.Key}" />
     <Action name="SettingsV10ActiveWorkSelect" command="SettingsV10ActiveWorkSelect" parameter="{Binding work.Key}" />
+    <Action name="SettingsV10AgentSelect" command="SettingsV10AgentSelect" parameter="{Binding agent.Key}" />
   </Actions>
   <Theme Name="user_preference">
     <Page AccessibleName="Home Settings">
@@ -363,6 +364,58 @@
                     <Button id="home-settings-v10-active-work-open" Action="SettingsV10ActiveWorkOpen" Content="Open workspace" />
                     <Button id="home-settings-v10-active-work-return" Action="SettingsV10ActiveWorkReturn" Content="Return to app" />
                     <Button id="home-settings-v10-active-work-close" Action="SettingsV10ActiveWorkClose" Content="Close view" />
+                  </Container>
+                </Container>
+              </Container>
+            </Container>
+            <Container id="home-settings-v10-contextual-agents" Type="Vertical Stack" CellGap="14"
+                       IsVisible="{Binding SettingsV10AgentVisible, fallback=false}">
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+                <Container Type="Vertical Stack" CellGap="4">
+                  <Text Text="Agents running alongside your projects. Activation requires Guardian-granted capabilities and an acknowledged resource lease; closing the host preserves durable work." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Text id="home-settings-v10-agent-status" Text="{Binding SettingsV10AgentStatus}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                </Container>
+                <Button id="home-settings-v10-agent-refresh" Column="1" Action="SettingsV10AgentRefresh" Content="Refresh" VerticalAlignment="Center" />
+              </Container>
+              <Container Type="Vertical Stack" CellGap="8" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="18"
+                         IsVisible="{Binding SettingsV10AgentEmpty, fallback=false}">
+                <Text Text="No contextual agents" FontSize="17" FontRole="SectionTitle" />
+                <Text id="home-settings-v10-agent-empty" Text="{Binding SettingsV10AgentEmptyMessage}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              </Container>
+              <Container Type="Grid" ColumnSizes="1.1fr 1fr" CellGap="16"
+                         IsVisible="{Binding SettingsV10AgentAvailable, fallback=false}">
+                <Container Type="Vertical Stack" CellGap="0" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="14 10">
+                  <Repeat id="home-settings-v10-agent-rows" Source="{Binding SettingsV10AgentRows}" As="agent" Key="{Binding agent.Key}">
+                    <Button id="home-settings-v10-agent-row" Action="SettingsV10AgentSelect" AccessibleName="{Binding agent.Title}"
+                            Selected="{Binding agent.Selected, fallback=false}" Background="Transparent" BorderWidth="0"
+                            HorizontalContentAlignment="Stretch" Padding="10 10" CornerRadius="10">
+                      <Container Type="Vertical Stack" CellGap="3">
+                        <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+                          <Text Text="{Binding agent.Title}" FontSize="14" FontWeight="650" TextWrapping="Wrap" />
+                          <Text Column="1" Text="{Binding agent.StateBadge}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+                        </Container>
+                        <Text Text="{Binding agent.Latest}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                        <Text Text="{Binding agent.Failure}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiAccentPrimaryBrush}" />
+                      </Container>
+                    </Button>
+                  </Repeat>
+                </Container>
+                <Container Column="1" Type="Vertical Stack" CellGap="8" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="16"
+                           IsVisible="{Binding SettingsV10AgentDetailVisible, fallback=false}">
+                  <Text Text="{Binding SettingsV10AgentDetailTitle}" FontSize="18" FontRole="SectionTitle" TextWrapping="Wrap" />
+                  <Text Text="{Binding SettingsV10AgentDetailState}" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
+                  <Text Text="{Binding SettingsV10AgentDetailEntry}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Text Text="{Binding SettingsV10AgentDetailWorkspace}" FontSize="12" TextWrapping="Wrap" />
+                  <Text Text="{Binding SettingsV10AgentDetailCapabilities}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Text Text="{Binding SettingsV10AgentDetailLease}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Text Text="{Binding SettingsV10AgentDetailWork}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Text Text="{Binding SettingsV10AgentDetailFailure}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiAccentPrimaryBrush}" />
+                  <Container Type="Horizontal Stack" CellGap="8">
+                    <Button id="home-settings-v10-agent-activate" Action="SettingsV10AgentActivate" Content="Activate"
+                            IsEnabled="{Binding SettingsV10AgentCanActivate, fallback=false}" />
+                    <Button id="home-settings-v10-agent-stop" Action="SettingsV10AgentStop" Content="Stop"
+                            IsEnabled="{Binding SettingsV10AgentCanStop, fallback=false}" />
+                    <Button id="home-settings-v10-agent-close-host" Action="SettingsV10AgentCloseHost" Content="Close host" />
                   </Container>
                 </Container>
               </Container>
