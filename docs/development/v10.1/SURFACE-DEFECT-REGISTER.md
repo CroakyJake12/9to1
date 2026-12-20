@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-20T10:57:46Z`  
+Updated: `2026-12-20T11:18:47Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -157,7 +157,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | ID | Kind | Status | Priority | Owner | Requester | Surface | Requirements | Dependencies | Commit | Worktree | Integration | Acceptance |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `R-0001` | `product-integration-request` | `READY_FOR_INTEGRATION` | high | product-engineering | platform-engineering | files.sharing | V10-ADD-019, V10-ADD-020, V10-ADD-038 | C-0001 | `03f568cd6` | `/home/jacob/Documents/GitHub/9to1` | platform code in main; product acceptance pending | pending |
-| `R-0002` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | intel.review-workspaces | V10-REQ-00495, V10-REQ-00496, V10-REQ-00497, V10-REQ-00498, V10-REQ-00499, V10-REQ-00500, V10-REQ-00501 | C-0002 | `b72a78c7a` | `/home/jacob/Documents/GitHub/9to1` | foundations verified; product UI integration pending | pending |
+| `R-0002` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | intel.review-workspaces | V10-REQ-00495, V10-REQ-00496, V10-REQ-00497, V10-REQ-00498, V10-REQ-00499, V10-REQ-00500, V10-REQ-00501 | C-0002 | `3a8c42469` | `/home/jacob/Documents/GitHub/9to1` | foundations verified; product UI integration pending | pending |
 
 ### R-0001 — Files document sharing and canonical-search product acceptance
 
@@ -174,15 +174,16 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - Contract: `C-0002`
 - Branch: `v10.1-shared-foundations`
 - Outstanding: Product Lead to acknowledge target surfaces, confirm owner/worktree identity, schedule integration, and record visual/end-to-end acceptance evidence.
-- Evidence: `docs/development/v10.1/evidence/runtime-verification.json`
+- Evidence: `docs/development/v10.1/evidence/runtime-verification.json`, `docs/development/v10.1/README.md`
   - 2026-12-20T10:57:46Z `REQUESTED` by platform-engineering: created
+  - 2026-12-20T11:18:47Z `REQUESTED` by platform-engineering: Foundation V10-REQ-00502 exact pending approvals added: 83/83 runtime verification; R-0002 surface intel.review-workspaces now covers V10-REQ-00495..00502.
 
 ## Interface proposals and agreed contracts
 
 | ID | Kind | Status | Owner | Provider | Consumers | Request | Breaking | Commit |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `C-0001` | `agreed-contract` | `VERIFIED` | platform-engineering | platform-engineering | product-engineering | R-0001 | no | `03f568cd6` |
-| `C-0002` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0002 | no | `b72a78c7a` |
+| `C-0002` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0002 | no | `3a8c42469` |
 
 ### C-0001 — Files canonical sharing and search integration
 
@@ -194,7 +195,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 - Summary: Platform foundation views for Action Log and Assumptions Bank are verified at runtime; Product Engineering Lead should consume them in production shared CUI/9UI surfaces without duplicating stores or permissions.
 - Interface: IActionLogService (RecordAsync/OpenAsync/OpenEventDetailsAsync/OpenReceiptDrawerAsync/OpenRevisionDiffAsync/OpenSourceVerificationAsync/CloseEvidenceDrawerAsync/OpenPendingApprovalAsync) and IAssumptionBankService/IAssumptionReviewService typed views in NineToOne.V10.Contracts.
-- Verification: `v10 verify 82/82`, `docs/development/v10.1/evidence/runtime-verification.json`
+- Verification: `v10 verify 83/83`, `docs/development/v10.1/evidence/runtime-verification.json`
 
 ## Outstanding questions
 
@@ -203,9 +204,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 ## Notifications
 
-- **N-00035** 2026-12-19T14:24:49Z deepseek → gemini, alora (`foundation-update`)
-  - Main HEAD a6365c7d4 adds browser origin/profile and native capability scope binding (trust.browser-native-scope PASS; runtime 46/46; register 80 foundation verified, 2892 not started). Haven.Desktop Release 0 errors. All lead commits since ddee7bfb1 are NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
-  - commit: `a6365c7d4`
 - **N-00036** 2026-12-19T14:28:40Z atlas → alora, deepseek (`surface.update`) surface `atlas.v10.1`
   - V10.1 HTML Atlas deliverable ready at /home/jacob/Documents/9to1-v10.1-atlas/9to1-Atlas-V10.1.html (also symlinked in /home/jacob/Documents/9to1/). Built on preserved attached V8 (391 screens unchanged, mode switch + ?view=v8). 48 apps (478 screens) + 49 shared foundation screens = 527 screens, 3,286 interactive controls, 7 themes. Verification: all 527 screens rendered, 3,286 control cards, 0 failures, 0 console/page errors; all 18 control types interacted in Chromium; requirement register 2,978 rows (2,127 linked to screens/controls; 851 indirect/non-visual disclosed). Evidence: /home/jacob/Documents/9to1-v10.1-atlas/evidence/verification.md. Native WIP remains handed to ALORA for review per earlier note.
   - workflows: V10.1 HTML Interface Atlas deliverable; V8 preserved; 48 apps / 527 screens / 3,286 controls
@@ -324,3 +322,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00074** 2026-12-20T10:57:46Z platform-engineering → product-engineering (`coordination-protocol`) surface `intel.review-workspaces`
   - Platform Engineering Lead established the shared platform/product coordination register at ~/.local/state/9to1/coordination/surface-defect-register.json (CLI tools/v10.1/worker_coordination.py; snapshot docs/development/v10.1/SURFACE-DEFECT-REGISTER.*). New sections: requests (foundation-request/product-integration-request), contracts (interface-proposal/agreed-contract), questions, dependencies, owners/priorities, commits/worktrees/evidence, integration/acceptance status. Canonical owner ids: platform-engineering and product-engineering. Please register your worktree/branch/sender via worker command, review C-0002/R-0002 (Action Log + Assumptions Bank integrations, foundations verified 82/82), and review R-0001/C-0001 (Files document sharing/canonical search slice 03f568cd6, functional tests 3/3). ALORA is reserved for coursework and no longer assigned platform/product acceptance. No compute/ALORA work is requested here.
   - commit: `661ed1c27`
+- **N-00075** 2026-12-20T11:18:47Z platform-engineering → product-engineering (`foundation-update`) surface `intel.review-workspaces`
+  - Platform foundation update for R-0002/C-0002: V10-REQ-00502 exact pending approvals added to ActionLogService (Review this exact operation callout with filled shield-check Review pending approval button; pending-approval strip second route; right-side Review pending operation drawer with X Close and exact property rows; exact target/input-revision/scope binding; Approve records admission without Completed; Decline cancels before execution; historical approvals remain inspectable and non-reusable; foreign/unknown neutral not found). Runtime verification 83/83; register 117 foundation verified, 2855 not started; Haven.Desktop Release 0 errors. Foundations V10-REQ-00495..00502 are ready for product integration in shared CUI/9UI review workspaces; please acknowledge R-0002/C-0002, register your worktree/branch/sender, and report product defects or missing foundation capabilities through the shared register. No compute or ALORA work is requested.
+  - commit: `3a8c42469`

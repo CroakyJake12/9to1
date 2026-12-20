@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-20T10:57:46Z",
+  "updated_at": "2026-12-20T11:18:47Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -2585,6 +2585,31 @@
       "build": "v10 verify 82/82; Haven.Desktop Release 0 errors",
       "message": "Platform Engineering Lead established the shared platform/product coordination register at ~/.local/state/9to1/coordination/surface-defect-register.json (CLI tools/v10.1/worker_coordination.py; snapshot docs/development/v10.1/SURFACE-DEFECT-REGISTER.*). New sections: requests (foundation-request/product-integration-request), contracts (interface-proposal/agreed-contract), questions, dependencies, owners/priorities, commits/worktrees/evidence, integration/acceptance status. Canonical owner ids: platform-engineering and product-engineering. Please register your worktree/branch/sender via worker command, review C-0002/R-0002 (Action Log + Assumptions Bank integrations, foundations verified 82/82), and review R-0001/C-0001 (Files document sharing/canonical search slice 03f568cd6, functional tests 3/3). ALORA is reserved for coursework and no longer assigned platform/product acceptance. No compute/ALORA work is requested here.",
       "read_by": []
+    },
+    {
+      "id": "N-00075",
+      "at": "2026-12-20T11:18:47Z",
+      "from": "platform-engineering",
+      "to": [
+        "product-engineering"
+      ],
+      "kind": "foundation-update",
+      "surface": "intel.review-workspaces",
+      "requirements": [
+        "V10-REQ-00502",
+        "V10-REQ-00495",
+        "V10-REQ-00496",
+        "V10-REQ-00497",
+        "V10-REQ-00498",
+        "V10-REQ-00499",
+        "V10-REQ-00500",
+        "V10-REQ-00501"
+      ],
+      "workflows": [],
+      "commit": "3a8c42469",
+      "build": "v10 Release verify 83/83; Haven.Desktop Release 0 errors",
+      "message": "Platform foundation update for R-0002/C-0002: V10-REQ-00502 exact pending approvals added to ActionLogService (Review this exact operation callout with filled shield-check Review pending approval button; pending-approval strip second route; right-side Review pending operation drawer with X Close and exact property rows; exact target/input-revision/scope binding; Approve records admission without Completed; Decline cancels before execution; historical approvals remain inspectable and non-reusable; foreign/unknown neutral not found). Runtime verification 83/83; register 117 foundation verified, 2855 not started; Haven.Desktop Release 0 errors. Foundations V10-REQ-00495..00502 are ready for product integration in shared CUI/9UI review workspaces; please acknowledge R-0002/C-0002, register your worktree/branch/sender, and report product defects or missing foundation capabilities through the shared register. No compute or ALORA work is requested.",
+      "read_by": []
     }
   ],
   "ownership": {},
@@ -2657,22 +2682,29 @@
       "outstanding": [
         "Product Lead to acknowledge target surfaces, confirm owner/worktree identity, schedule integration, and record visual/end-to-end acceptance evidence."
       ],
-      "commit": "b72a78c7a",
+      "commit": "3a8c42469",
       "worktree": "/home/jacob/Documents/GitHub/9to1",
       "branch": "v10.1-shared-foundations",
       "evidence": [
-        "docs/development/v10.1/evidence/runtime-verification.json"
+        "docs/development/v10.1/evidence/runtime-verification.json",
+        "docs/development/v10.1/README.md"
       ],
       "contract_id": "C-0002",
       "integration_status": "foundations verified; product UI integration pending",
       "acceptance_status": "pending",
       "created_at": "2026-12-20T10:57:46Z",
-      "updated_at": "2026-12-20T10:57:46Z",
+      "updated_at": "2026-12-20T11:18:47Z",
       "history": [
         {
           "at": "2026-12-20T10:57:46Z",
           "status": "REQUESTED",
           "note": "created",
+          "by": "platform-engineering"
+        },
+        {
+          "at": "2026-12-20T11:18:47Z",
+          "status": "REQUESTED",
+          "note": "Foundation V10-REQ-00502 exact pending approvals added: 83/83 runtime verification; R-0002 surface intel.review-workspaces now covers V10-REQ-00495..00502.",
           "by": "platform-engineering"
         }
       ]
@@ -2728,18 +2760,24 @@
       "breaking_change": false,
       "migration": null,
       "verification": [
-        "v10 verify 82/82",
+        "v10 verify 83/83",
         "docs/development/v10.1/evidence/runtime-verification.json"
       ],
-      "commit": "b72a78c7a",
+      "commit": "3a8c42469",
       "status": "CONTRACT_READY",
       "created_at": "2026-12-20T10:57:46Z",
-      "updated_at": "2026-12-20T10:57:46Z",
+      "updated_at": "2026-12-20T11:18:47Z",
       "history": [
         {
           "at": "2026-12-20T10:57:46Z",
           "status": "CONTRACT_READY",
           "note": "created",
+          "by": "platform-engineering"
+        },
+        {
+          "at": "2026-12-20T11:18:47Z",
+          "status": "CONTRACT_READY",
+          "note": "Exact pending approval foundation added (V10-REQ-00502): OpenPendingApprovalDrawerAsync, ApproveOperationAsync, DeclineOperationAsync; proposal remains ready for Product Lead acknowledgement.",
           "by": "platform-engineering"
         }
       ]
