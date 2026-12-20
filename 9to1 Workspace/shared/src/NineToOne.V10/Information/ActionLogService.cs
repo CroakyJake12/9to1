@@ -55,6 +55,15 @@ public sealed class ActionLogService : IActionLogService
             GroupName = string.IsNullOrWhiteSpace(request.GroupName) ? null : request.GroupName.Trim(),
             PendingApproval = request.PendingApproval,
             ApprovalState = request.PendingApproval ? "pending" : "none",
+            ApprovalTargetAudience = string.IsNullOrWhiteSpace(request.ApprovalTargetAudience)
+                ? request.Target
+                : request.ApprovalTargetAudience.Trim(),
+            InputRevision = string.IsNullOrWhiteSpace(request.InputRevision)
+                ? (string.IsNullOrWhiteSpace(request.ExpectedRevision) ? string.Empty : request.ExpectedRevision.Trim())
+                : request.InputRevision.Trim(),
+            ApprovalScope = string.IsNullOrWhiteSpace(request.ApprovalScope)
+                ? $"action:{request.Action}"
+                : request.ApprovalScope.Trim(),
             DetailText = string.IsNullOrWhiteSpace(request.DetailText) ? request.Action : request.DetailText,
             EventState = NormalizeEventState(request.EventState, request.Outcome, request.PendingApproval),
             Input = request.Input ?? string.Empty,
@@ -346,7 +355,9 @@ public sealed class ActionLogService : IActionLogService
                 stripVisible, false),
             "right",
             pending?.EventId,
-            DateTimeOffset.UtcNow);
+            DateTimeOffset.UtcNow,
+            RouteKind: stripVisible ? "second-route-to-same-record" : null,
+            SecondRouteToSameRecord: stripVisible);
 
         var active = searchText is not null ||
             !string.Equals(taskFilter, request.TaskId, StringComparison.Ordinal) ||
@@ -607,6 +618,219 @@ public sealed class ActionLogService : IActionLogService
             DateTimeOffset.UtcNow);
     }
 
+    public async Task<ActionLogPendingApprovalDrawer> OpenPendingApprovalDrawerAsync(string eventId,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        var item = await ReadOwnedEventAsync(eventId, ctx, ct).ConfigureAwait(false);
+        if (!item.PendingApproval)
+        {
+            throw V10Guard.Conflict("actionlog.no_pending_approval", "F-INFO",
+                "This event has no pending-approval record to review.", ctx.TraceId);
+        }
+
+        return BuildPendingApprovalDrawer(item, DateTimeOffset.UtcNow);
+    }
+
+    public async Task<ActionLogPendingApprovalDrawer> ApproveOperationAsync(string eventId,
+        ActionLogApprovalDecisionRequest request, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(eventId, nameof(eventId));
+        V10Guard.NotNull(request, nameof(request));
+        ValidateApprovalRequest(request);
+        var updated = await MutateOwnedEventAsync(eventId, ctx, current =>
+        {
+            EnsureHeldForDecision(current, request, ctx);
+            var now = DateTimeOffset.UtcNow;
+            current.ApprovalState = "approved";
+            current.AdmissionRecorded = true;
+            current.ApprovalOutcomeMessage =
+                "Admission recorded for the exact held operation; the effect remains held and is not marked Completed.";
+            current.ApprovalHistory.Add(new StoredApprovalDecision
+            {
+                DecisionId = $"approval-{current.EventId}-{current.ApprovalHistory.Count + 1}",
+                Decision = "approved",
+                Actor = ctx.Principal.PrincipalId,
+                TargetAudience = current.ApprovalTargetAudience,
+                InputRevision = current.InputRevision,
+                Scope = current.ApprovalScope,
+                AdmissionRecorded = true,
+                CancelledBeforeExecution = false,
+                EffectCompleted = false,
+                HistoricalEvidence = true,
+                ReusableForAnotherTargetOrRevision = false,
+                At = now
+            });
+            return current;
+        }, ct).ConfigureAwait(false);
+        return BuildPendingApprovalDrawer(updated, DateTimeOffset.UtcNow);
+    }
+
+    public async Task<ActionLogPendingApprovalDrawer> DeclineOperationAsync(string eventId,
+        ActionLogApprovalDecisionRequest request, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(eventId, nameof(eventId));
+        V10Guard.NotNull(request, nameof(request));
+        ValidateApprovalRequest(request);
+        var updated = await MutateOwnedEventAsync(eventId, ctx, current =>
+        {
+            EnsureHeldForDecision(current, request, ctx);
+            var now = DateTimeOffset.UtcNow;
+            current.ApprovalState = "declined";
+            current.AdmissionRecorded = false;
+            current.EventState = "cancelled";
+            current.StateBadge = "Cancelled";
+            current.ApprovalOutcomeMessage =
+                "Declined; the operation is cancelled before execution and its historical record remains inspectable.";
+            current.ApprovalHistory.Add(new StoredApprovalDecision
+            {
+                DecisionId = $"approval-{current.EventId}-{current.ApprovalHistory.Count + 1}",
+                Decision = "declined",
+                Actor = ctx.Principal.PrincipalId,
+                TargetAudience = current.ApprovalTargetAudience,
+                InputRevision = current.InputRevision,
+                Scope = current.ApprovalScope,
+                AdmissionRecorded = false,
+                CancelledBeforeExecution = true,
+                EffectCompleted = false,
+                HistoricalEvidence = true,
+                ReusableForAnotherTargetOrRevision = false,
+                At = now
+            });
+            return current;
+        }, ct).ConfigureAwait(false);
+        return BuildPendingApprovalDrawer(updated, DateTimeOffset.UtcNow);
+    }
+
+    private static void ValidateApprovalRequest(ActionLogApprovalDecisionRequest request)
+    {
+        V10Guard.Required(request.ExpectedTargetAudience, nameof(request.ExpectedTargetAudience));
+        V10Guard.Required(request.ExpectedInputRevision, nameof(request.ExpectedInputRevision));
+        V10Guard.Required(request.ExpectedScope, nameof(request.ExpectedScope));
+    }
+
+    private static void EnsureHeldForDecision(StoredActionEvent current, ActionLogApprovalDecisionRequest request,
+        RequestContext ctx)
+    {
+        if (!current.PendingApproval || !string.Equals(current.ApprovalState, "pending", StringComparison.Ordinal))
+        {
+            throw V10Guard.Conflict("actionlog.operation_not_held", "F-TRUST",
+                "Only a held operation can be approved or declined; historical approvals remain inspectable evidence and cannot be reused.", ctx.TraceId);
+        }
+
+        if (!string.Equals(current.ApprovalTargetAudience, request.ExpectedTargetAudience.Trim(), StringComparison.Ordinal) ||
+            !string.Equals(current.InputRevision, request.ExpectedInputRevision.Trim(), StringComparison.Ordinal) ||
+            !string.Equals(current.ApprovalScope, request.ExpectedScope.Trim(), StringComparison.Ordinal))
+        {
+            throw V10Guard.Conflict("actionlog.exact_approval_changed", "F-TRUST",
+                "The exact target, input revision or scope changed; a new review is required before this operation can be approved or declined.", ctx.TraceId);
+        }
+    }
+
+    private static string ApprovalStateLabel(string approvalState) => approvalState switch
+    {
+        "pending" => "Pending approval",
+        "approved" => "Approval recorded (admission; effect not completed)",
+        "declined" => "Declined (cancelled before execution)",
+        _ => approvalState
+    };
+
+    private static string PendingApprovalCurrentState(StoredActionEvent item) => item.ApprovalState switch
+    {
+        "approved" => "Held — admission recorded; effect not marked Completed",
+        "declined" => "Cancelled before execution",
+        _ => "Held"
+    };
+
+    private static ActionLogPendingApprovalDrawer BuildPendingApprovalDrawer(StoredActionEvent item,
+        DateTimeOffset at)
+    {
+        var held = item.PendingApproval && string.Equals(item.ApprovalState, "pending", StringComparison.Ordinal);
+        var currentState = PendingApprovalCurrentState(item);
+        var rows = new[]
+        {
+            new ActionLogPropertyRow("Exact event", item.EventId),
+            new ActionLogPropertyRow("Action", item.Action),
+            new ActionLogPropertyRow("Target / audience", RecordedValue(item.ApprovalTargetAudience)),
+            new ActionLogPropertyRow("Input revision", RecordedValue(item.InputRevision)),
+            new ActionLogPropertyRow("Scope", RecordedValue(item.ApprovalScope)),
+            new ActionLogPropertyRow("Current state", currentState)
+        };
+        var actions = new[]
+        {
+            new AssumptionActionView("approve-operation", "Approve this operation", "check", held, false),
+            new AssumptionActionView("decline-operation", "Decline", "x", held, true)
+        };
+        var history = item.ApprovalHistory
+            .Select(decision => new ActionLogApprovalDecisionView(
+                decision.DecisionId,
+                decision.Decision,
+                decision.Actor,
+                decision.TargetAudience,
+                decision.InputRevision,
+                decision.Scope,
+                decision.AdmissionRecorded,
+                decision.CancelledBeforeExecution,
+                decision.EffectCompleted,
+                decision.HistoricalEvidence,
+                decision.ReusableForAnotherTargetOrRevision,
+                decision.At))
+            .ToArray();
+        return new ActionLogPendingApprovalDrawer(
+            item.EventId,
+            item.TaskId,
+            DrawerOpen: true,
+            Title: "Review pending operation",
+            PanelLocation: "right",
+            CloseIcon: "x",
+            ClosePosition: "header",
+            CloseAction: new AssumptionActionView("close-pending-approval-drawer", "Close", "x", true, true),
+            PropertyRows: rows,
+            Explanation: "A changed target or revision needs a new review before this operation can proceed.",
+            Actions: actions,
+            Held: held,
+            ActionsAvailable: held,
+            ApprovalState: item.ApprovalState,
+            CurrentState: currentState,
+            AdmissionRecorded: item.ApprovalState == "approved",
+            EffectCompleted: false,
+            CancelledBeforeExecution: item.ApprovalState == "declined",
+            HistoricalApprovalsInspectable: item.ApprovalHistory.Count > 0,
+            HistoricalApprovalReusableForAnotherTargetOrRevision: false,
+            ApprovalHistory: history,
+            Message: item.ApprovalOutcomeMessage ??
+                "Review this exact held operation; approving records admission without marking the effect Completed, and declining cancels it before execution.",
+            at);
+    }
+
+    private async Task<StoredActionEvent> MutateOwnedEventAsync(string eventId, RequestContext ctx,
+        Func<StoredActionEvent, StoredActionEvent> update, CancellationToken ct)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        var key = Key(ctx.Principal.PrincipalId, eventId);
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await _state.MutateAsync(persisted =>
+            {
+                if (!persisted.Events.TryGetValue(key, out var current))
+                {
+                    throw V10Guard.NotFound("actionlog.event_not_found", "F-INFO",
+                        "The action-log event does not exist for this principal.");
+                }
+
+                var updated = update(current);
+                persisted.Events[key] = updated;
+                return updated;
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
     private static ActionLogDetailPane BuildDetailPane(StoredActionEvent? item, DateTimeOffset at)
     {
         if (item is null)
@@ -645,7 +869,9 @@ public sealed class ActionLogService : IActionLogService
             EventState: item.EventState,
             EventStateLabel: EventStateLabel(item.EventState),
             ExposesPublicExecutionEvidence: true,
-            IncludesPrivateModelReasoning: false);
+            IncludesPrivateModelReasoning: false,
+            ApprovalState: item.PendingApproval ? item.ApprovalState : null,
+            ApprovalStateLabel: item.PendingApproval ? ApprovalStateLabel(item.ApprovalState) : null);
     }
 
     private static IReadOnlyList<ActionLogEvidenceMarker> BuildEvidenceMarkers(StoredActionEvent item)
@@ -750,7 +976,11 @@ public sealed class ActionLogService : IActionLogService
                     "This operation is held for exact approval; inspecting the log does not execute it.",
                 item.CalloutActionLabel ?? "Review this exact operation",
                 item.CalloutActionIcon ?? "shield-check",
-                ExecutesOperation: false);
+                ExecutesOperation: false,
+                Title: "Review this exact operation",
+                ButtonLabel: "Review pending approval",
+                ButtonFilled: true,
+                ButtonSecondary: false);
         }
 
         if (item.ReconciliationRequired)
@@ -903,6 +1133,12 @@ public sealed class ActionLogService : IActionLogService
         public string? GroupName { get; set; }
         public bool PendingApproval { get; set; }
         public string ApprovalState { get; set; } = "none";
+        public string ApprovalTargetAudience { get; set; } = string.Empty;
+        public string InputRevision { get; set; } = string.Empty;
+        public string ApprovalScope { get; set; } = string.Empty;
+        public bool AdmissionRecorded { get; set; }
+        public string? ApprovalOutcomeMessage { get; set; }
+        public List<StoredApprovalDecision> ApprovalHistory { get; set; } = [];
         public string DetailText { get; set; } = string.Empty;
         public string EventState { get; set; } = "planned";
         public string Input { get; set; } = string.Empty;
@@ -923,5 +1159,21 @@ public sealed class ActionLogService : IActionLogService
         public string InputReference { get; set; } = string.Empty;
         public string VerificationSummary { get; set; } = string.Empty;
         public string OperationRecord { get; set; } = string.Empty;
+    }
+
+    private sealed class StoredApprovalDecision
+    {
+        public string DecisionId { get; set; } = string.Empty;
+        public string Decision { get; set; } = string.Empty;
+        public string Actor { get; set; } = string.Empty;
+        public string TargetAudience { get; set; } = string.Empty;
+        public string InputRevision { get; set; } = string.Empty;
+        public string Scope { get; set; } = string.Empty;
+        public bool AdmissionRecorded { get; set; }
+        public bool CancelledBeforeExecution { get; set; }
+        public bool EffectCompleted { get; set; }
+        public bool HistoricalEvidence { get; set; }
+        public bool ReusableForAnotherTargetOrRevision { get; set; }
+        public DateTimeOffset At { get; set; }
     }
 }

@@ -320,6 +320,9 @@
     ],
     "trust.action-receipt-diff-source": [
       "V10-REQ-00501"
+    ],
+    "trust.exact-pending-approvals": [
+      "V10-REQ-00502"
     ]
   },
   "product_checks": [

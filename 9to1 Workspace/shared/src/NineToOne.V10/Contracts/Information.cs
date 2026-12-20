@@ -2617,7 +2617,10 @@ public sealed record ActionLogEventRequest(
     string? ResultingSavedRevision = null,
     string? InputReference = null,
     string? VerificationSummary = null,
-    string? OperationRecord = null);
+    string? OperationRecord = null,
+    string? ApprovalTargetAudience = null,
+    string? InputRevision = null,
+    string? ApprovalScope = null);
 
 public sealed record ActionLogOpenRequest(
     string TaskId,
@@ -2725,7 +2728,11 @@ public sealed record ActionLogCalloutView(
     string Message,
     string ActionLabel,
     string ActionIcon,
-    bool ExecutesOperation);
+    bool ExecutesOperation,
+    string? Title = null,
+    string? ButtonLabel = null,
+    bool ButtonFilled = false,
+    bool ButtonSecondary = false);
 
 public sealed record ActionLogDetailPane(
     string Position,
@@ -2750,7 +2757,9 @@ public sealed record ActionLogDetailPane(
     string? EventState = null,
     string? EventStateLabel = null,
     bool ExposesPublicExecutionEvidence = true,
-    bool IncludesPrivateModelReasoning = false);
+    bool IncludesPrivateModelReasoning = false,
+    string? ApprovalState = null,
+    string? ApprovalStateLabel = null);
 
 public sealed record ActionLogPendingApprovalStrip(
     bool Visible,
@@ -2760,7 +2769,9 @@ public sealed record ActionLogPendingApprovalStrip(
     AssumptionActionView OpenAction,
     string ActionPosition,
     string? PendingApprovalEventId,
-    DateTimeOffset At);
+    DateTimeOffset At,
+    string? RouteKind = null,
+    bool SecondRouteToSameRecord = false);
 
 public sealed record ActionLogView(
     string Workspace,
@@ -2897,6 +2908,63 @@ public sealed record ActionLogDrawerClosedView(
     string Message,
     DateTimeOffset At);
 
+/// <summary>Exact pending approvals. A held operation adds a Review this exact
+/// operation callout below the detail pane's evidence buttons with a brief
+/// held-state explanation and filled shield-check Review pending approval
+/// button. The pending-approval strip above the event list is a second route
+/// to the same record when filters hide it. Review opens a right-side Review
+/// pending operation drawer with X Close in its header, distinct property rows
+/// for Exact event, Action, Target / audience, Input revision, Scope and
+/// Current state, and an explanation that a changed target or revision needs
+/// a new review. Filled check-marked Approve this operation and secondary
+/// X-marked Decline appear together and are enabled only while held. Approval
+/// records admission without prematurely marking the effect Completed;
+/// declining records cancellation before execution; historical approvals stay
+/// inspectable evidence and cannot be reused for another target or revision.</summary>
+public sealed record ActionLogApprovalDecisionRequest(
+    string ExpectedTargetAudience,
+    string ExpectedInputRevision,
+    string ExpectedScope);
+
+public sealed record ActionLogApprovalDecisionView(
+    string DecisionId,
+    string Decision,
+    string Actor,
+    string TargetAudience,
+    string InputRevision,
+    string Scope,
+    bool AdmissionRecorded,
+    bool CancelledBeforeExecution,
+    bool EffectCompleted,
+    bool HistoricalEvidence,
+    bool ReusableForAnotherTargetOrRevision,
+    DateTimeOffset At);
+
+public sealed record ActionLogPendingApprovalDrawer(
+    string EventId,
+    string TaskId,
+    bool DrawerOpen,
+    string Title,
+    string PanelLocation,
+    string CloseIcon,
+    string ClosePosition,
+    AssumptionActionView CloseAction,
+    IReadOnlyList<ActionLogPropertyRow> PropertyRows,
+    string Explanation,
+    IReadOnlyList<AssumptionActionView> Actions,
+    bool Held,
+    bool ActionsAvailable,
+    string ApprovalState,
+    string CurrentState,
+    bool AdmissionRecorded,
+    bool EffectCompleted,
+    bool CancelledBeforeExecution,
+    bool HistoricalApprovalsInspectable,
+    bool HistoricalApprovalReusableForAnotherTargetOrRevision,
+    IReadOnlyList<ActionLogApprovalDecisionView> ApprovalHistory,
+    string Message,
+    DateTimeOffset At);
+
 public interface IActionLogService
 {
     Task<ActionLogView> RecordAsync(ActionLogEventRequest request, RequestContext ctx, CancellationToken ct = default);
@@ -2907,4 +2975,7 @@ public interface IActionLogService
     Task<ActionLogRevisionDiffDrawer> OpenRevisionDiffAsync(string eventId, RequestContext ctx, CancellationToken ct = default);
     Task<ActionLogSourceVerificationDrawer> OpenSourceVerificationAsync(string eventId, RequestContext ctx, CancellationToken ct = default);
     Task<ActionLogDrawerClosedView> CloseEvidenceDrawerAsync(string eventId, RequestContext ctx, CancellationToken ct = default);
+    Task<ActionLogPendingApprovalDrawer> OpenPendingApprovalDrawerAsync(string eventId, RequestContext ctx, CancellationToken ct = default);
+    Task<ActionLogPendingApprovalDrawer> ApproveOperationAsync(string eventId, ActionLogApprovalDecisionRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<ActionLogPendingApprovalDrawer> DeclineOperationAsync(string eventId, ActionLogApprovalDecisionRequest request, RequestContext ctx, CancellationToken ct = default);
 }

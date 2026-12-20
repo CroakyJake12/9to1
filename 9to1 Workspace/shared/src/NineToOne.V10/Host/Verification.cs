@@ -108,6 +108,7 @@ public sealed class VerificationRunner
         await Add(checks, "info.action-log-discovery-filters", ActionLogDiscoveryFiltersAsync).ConfigureAwait(false);
         await Add(checks, "trust.action-log-details-evidence", ActionLogDetailsEvidenceAsync).ConfigureAwait(false);
         await Add(checks, "trust.action-receipt-diff-source", ActionLogReceiptDiffSourceAsync).ConfigureAwait(false);
+        await Add(checks, "trust.exact-pending-approvals", ActionLogExactPendingApprovalsAsync).ConfigureAwait(false);
         await Add(checks, "trust.useful-without-ai", UsefulWithoutAiAsync).ConfigureAwait(false);
         await Add(checks, "intel.dulche-boundary", DulcheBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "intel.memory-tools-compute-routing-residency", MemoryToolsComputeRoutingAsync).ConfigureAwait(false);
@@ -9279,6 +9280,240 @@ public sealed class VerificationRunner
             "actionlog.event_not_found", "unknown receipt drawer").ConfigureAwait(false);
 
         return "Below event property rows the action row starts with file-marked Inspect receipt, comparison-arrows Inspect revision diff and open-book Source & verification; Open saved output appears only when a saved artifact revision is attached, and list-checks Open plan remains beside the evidence actions; Inspect receipt opens an Operation receipt drawer with an attributable scrollable monospace operation record; Inspect revision diff opens Revision comparison with expected then resulting revision identifiers followed by paired Expected source revision and Resulting saved revision panels only when a confirmed artifact exists, otherwise a No confirmed artifact diff callout explains no saved comparison is available; Source & verification opens Request, Plan step, Input reference, Target / range and Verification rows with canonical plan/output navigation below; all drawers share a title bar and X-marked Close at the upper right and closing leaves the selected event intact; opening evidence never re-executes the action and historical evidence cannot become a successful effect merely because the current plan describes one; foreign or unknown events return neutral event-not-found";
+    }
+
+    private async Task<string> ActionLogExactPendingApprovalsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var now = DateTimeOffset.UtcNow;
+        async Task<ActionLogView> RecordPending(string eventId, string action, string outcome, string badge,
+            string target, string receipt, string state, string targetAudience, string inputRevision,
+            string scope, bool pending = true) =>
+            await rt.ActionLogs.RecordAsync(new ActionLogEventRequest(
+                eventId, "task-log-pending", "conv-log-pending", action, "actor-maya", "Files", outcome,
+                "run-pending", "attempt-1", target, receipt, StateBadge: badge, At: now,
+                DetailText: "Held operation details for " + eventId + ".", EventState: state,
+                Input: "draft input", Output: "requested output", ExpectedRevision: "expected-r1",
+                ResultingRevision: "resulting-r2", RequestId: "request-pending", PlanStep: "plan-step-7",
+                PublicEvidenceExplanation: "Public evidence for " + eventId + ".",
+                PendingApproval: pending, ApprovalTargetAudience: targetAudience,
+                InputRevision: inputRevision, ApprovalScope: scope), owner).ConfigureAwait(false);
+
+        _ = await RecordPending("pend-1", "files.publish", "pending", "Held", "doc-pending", "receipt-777",
+            "held", "audience:reviewers", "input-r4", "project:finance").ConfigureAwait(false);
+        _ = await RecordPending("pend-2", "files.delete", "pending", "Held", "doc-other", "receipt-778",
+            "held", "audience:security", "input-r9", "project:finance").ConfigureAwait(false);
+        _ = await RecordPending("pend-decline", "files.rename", "pending", "Held", "doc-legal", "receipt-779",
+            "held", "audience:legal", "input-r7", "project:legal").ConfigureAwait(false);
+        _ = await RecordPending("plain-1", "files.write", "succeeded", "Completed", "doc-plain", "receipt-780",
+            "completed", "audience:none", "input-r0", "project:finance", pending: false).ConfigureAwait(false);
+
+        var filtered = await rt.ActionLogs.OpenAsync(new ActionLogOpenRequest(
+            "task-log-pending", Search: "no-such-pending-event", PageSize: 20), owner).ConfigureAwait(false);
+        var filteredStrip = filtered.PendingApprovalStrip;
+        Expect(filtered.Empty && filteredStrip.Visible &&
+               filteredStrip.Position == "above-event-list" &&
+               filteredStrip.AttentionIcon == "shield-question" &&
+               filteredStrip.PendingApprovalEventId == "pend-1" &&
+               filteredStrip.ActionPosition == "right" &&
+               filteredStrip.OpenAction.ActionId == "open-pending-approval" &&
+               filteredStrip.OpenAction.Label == "Open pending approval" &&
+               filteredStrip.OpenAction.Enabled &&
+               filteredStrip.RouteKind == "second-route-to-same-record" &&
+               filteredStrip.SecondRouteToSameRecord,
+            "pending-approval strip did not provide a second route to the same held record when filters hid that event");
+
+        var log = await rt.ActionLogs.OpenAsync(new ActionLogOpenRequest(
+            "task-log-pending", SelectedEventId: "pend-1", PageSize: 20), owner).ConfigureAwait(false);
+        var callout = log.DetailPane.Callout;
+        Expect(log.Pagination.TotalEventCount == 4 &&
+               callout is not null && callout.CalloutId == "approval-callout" &&
+               callout.Kind == "approval" &&
+               callout.Placement == "beneath-evidence-actions" &&
+               callout.Title == "Review this exact operation" &&
+               callout.Message.Contains("held for exact approval", StringComparison.OrdinalIgnoreCase) &&
+               callout.ActionLabel == "Review this exact operation" &&
+               callout.ActionIcon == "shield-check" &&
+               callout.ButtonLabel == "Review pending approval" &&
+               callout.ButtonFilled && !callout.ButtonSecondary &&
+               !callout.ExecutesOperation &&
+               log.DetailPane.EvidenceInspectionActions is not null &&
+               log.DetailPane.EvidenceInspectionActions.Count == 4,
+            "held operation did not add the Review this exact operation callout with filled shield-check Review pending approval button below evidence actions");
+
+        var drawer = await rt.ActionLogs.OpenPendingApprovalDrawerAsync("pend-1", owner).ConfigureAwait(false);
+        Expect(drawer.DrawerOpen && drawer.Title == "Review pending operation" &&
+               drawer.PanelLocation == "right" && drawer.CloseIcon == "x" &&
+               drawer.ClosePosition == "header" &&
+               drawer.CloseAction == new AssumptionActionView("close-pending-approval-drawer", "Close", "x", true, true) &&
+               drawer.PropertyRows.Count == 6 &&
+               drawer.PropertyRows.Select(row => row.Label).SequenceEqual(
+                   ["Exact event", "Action", "Target / audience", "Input revision", "Scope", "Current state"],
+                   StringComparer.Ordinal) &&
+               drawer.PropertyRows[0].Value == "pend-1" &&
+               drawer.PropertyRows[1].Value == "files.publish" &&
+               drawer.PropertyRows[2].Value == "audience:reviewers" &&
+               drawer.PropertyRows[3].Value == "input-r4" &&
+               drawer.PropertyRows[4].Value == "project:finance" &&
+               drawer.PropertyRows[5].Value == "Held" &&
+               drawer.Explanation.Contains("changed target or revision needs a new review", StringComparison.OrdinalIgnoreCase) &&
+               drawer.Actions.Count == 2 &&
+               drawer.Actions[0] == new AssumptionActionView("approve-operation", "Approve this operation", "check", true, false) &&
+               drawer.Actions[1] == new AssumptionActionView("decline-operation", "Decline", "x", true, true) &&
+               drawer.Held && drawer.ActionsAvailable && drawer.ApprovalState == "pending" &&
+               drawer.CurrentState == "Held" && !drawer.AdmissionRecorded && !drawer.EffectCompleted &&
+               !drawer.CancelledBeforeExecution &&
+               !drawer.HistoricalApprovalsInspectable &&
+               !drawer.HistoricalApprovalReusableForAnotherTargetOrRevision &&
+               drawer.ApprovalHistory.Count == 0 &&
+               drawer.Message.Contains("approving records admission", StringComparison.OrdinalIgnoreCase),
+            "Review pending operation drawer did not expose right-side header Close, distinct exact property rows, changed-condition explanation and held-only Approve/Decline actions");
+
+        await ExpectV10Async(
+            () => rt.ActionLogs.ApproveOperationAsync("pend-1",
+                new ActionLogApprovalDecisionRequest("audience:reviewers", "input-r5", "project:finance"), owner),
+            "actionlog.exact_approval_changed", "approving after input revision changed").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ActionLogs.ApproveOperationAsync("pend-1",
+                new ActionLogApprovalDecisionRequest("audience:other", "input-r4", "project:finance"), owner),
+            "actionlog.exact_approval_changed", "approving after target audience changed").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ActionLogs.DeclineOperationAsync("pend-1",
+                new ActionLogApprovalDecisionRequest("audience:reviewers", "input-r4", "project:other"), owner),
+            "actionlog.exact_approval_changed", "declining after scope changed").ConfigureAwait(false);
+        var stillHeld = await rt.ActionLogs.OpenPendingApprovalDrawerAsync("pend-1", owner).ConfigureAwait(false);
+        Expect(stillHeld.Held && stillHeld.ApprovalState == "pending" &&
+               stillHeld.ApprovalHistory.Count == 0 && stillHeld.ActionsAvailable,
+            "failed changed-condition review mutated the held operation or made its actions unavailable");
+
+        var approved = await rt.ActionLogs.ApproveOperationAsync("pend-1",
+            new ActionLogApprovalDecisionRequest("audience:reviewers", "input-r4", "project:finance"),
+            owner).ConfigureAwait(false);
+        Expect(!approved.Held && !approved.ActionsAvailable &&
+               approved.ApprovalState == "approved" && approved.AdmissionRecorded &&
+               !approved.EffectCompleted && !approved.CancelledBeforeExecution &&
+               approved.CurrentState.Contains("Held", StringComparison.Ordinal) &&
+               approved.CurrentState.Contains("admission recorded", StringComparison.OrdinalIgnoreCase) &&
+               approved.CurrentState.Contains("not marked Completed", StringComparison.Ordinal) &&
+               approved.Actions.Count == 2 && approved.Actions.All(action => !action.Enabled) &&
+               approved.HistoricalApprovalsInspectable &&
+               !approved.HistoricalApprovalReusableForAnotherTargetOrRevision &&
+               approved.ApprovalHistory.Count == 1 &&
+               approved.ApprovalHistory[0].Decision == "approved" &&
+               approved.ApprovalHistory[0].Actor == owner.Principal.PrincipalId &&
+               approved.ApprovalHistory[0].TargetAudience == "audience:reviewers" &&
+               approved.ApprovalHistory[0].InputRevision == "input-r4" &&
+               approved.ApprovalHistory[0].Scope == "project:finance" &&
+               approved.ApprovalHistory[0].AdmissionRecorded &&
+               !approved.ApprovalHistory[0].CancelledBeforeExecution &&
+               !approved.ApprovalHistory[0].EffectCompleted &&
+               approved.ApprovalHistory[0].HistoricalEvidence &&
+               !approved.ApprovalHistory[0].ReusableForAnotherTargetOrRevision &&
+               approved.Message.Contains("Admission recorded", StringComparison.OrdinalIgnoreCase) &&
+               approved.Message.Contains("not marked Completed", StringComparison.Ordinal),
+            "Approve this operation did not record admission while keeping the held effect uncompleted, disabling actions and retaining historical evidence");
+
+        var approvedDetail = await rt.ActionLogs.OpenEventDetailsAsync("pend-1", owner).ConfigureAwait(false);
+        Expect(approvedDetail.EventState == "held" && approvedDetail.EventStateLabel == "Held" &&
+               approvedDetail.StateBadge == "Held" &&
+               approvedDetail.ApprovalState == "approved" &&
+               (approvedDetail.ApprovalStateLabel ?? string.Empty).Contains("admission", StringComparison.OrdinalIgnoreCase) &&
+               (approvedDetail.ApprovalStateLabel ?? string.Empty).Contains("not completed", StringComparison.OrdinalIgnoreCase) &&
+               approvedDetail.Callout is null,
+            "approval prematurely changed the event out of Held or lost its separate approval state");
+        await ExpectV10Async(
+            () => rt.ActionLogs.ApproveOperationAsync("pend-1",
+                new ActionLogApprovalDecisionRequest("audience:reviewers", "input-r4", "project:finance"), owner),
+            "actionlog.operation_not_held", "reusing a historical approval").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ActionLogs.DeclineOperationAsync("pend-1",
+                new ActionLogApprovalDecisionRequest("audience:reviewers", "input-r4", "project:finance"), owner),
+            "actionlog.operation_not_held", "declining after approval").ConfigureAwait(false);
+
+        await ExpectV10Async(
+            () => rt.ActionLogs.ApproveOperationAsync("pend-2",
+                new ActionLogApprovalDecisionRequest("audience:reviewers", "input-r4", "project:finance"), owner),
+            "actionlog.exact_approval_changed", "reusing approval for another target or revision").ConfigureAwait(false);
+        var approvedOther = await rt.ActionLogs.ApproveOperationAsync("pend-2",
+            new ActionLogApprovalDecisionRequest("audience:security", "input-r9", "project:finance"),
+            owner).ConfigureAwait(false);
+        Expect(approvedOther.ApprovalHistory.Count == 1 &&
+               approvedOther.ApprovalHistory[0].DecisionId == "approval-pend-2-1" &&
+               approvedOther.ApprovalHistory[0].TargetAudience == "audience:security" &&
+               approvedOther.ApprovalHistory[0].InputRevision == "input-r9" &&
+               approvedOther.AdmissionRecorded && !approvedOther.EffectCompleted,
+            "a second held operation did not require its own exact approval identity and evidence");
+
+        var declined = await rt.ActionLogs.DeclineOperationAsync("pend-decline",
+            new ActionLogApprovalDecisionRequest("audience:legal", "input-r7", "project:legal"),
+            owner).ConfigureAwait(false);
+        Expect(!declined.Held && !declined.ActionsAvailable &&
+               declined.ApprovalState == "declined" && !declined.AdmissionRecorded &&
+               declined.CancelledBeforeExecution && !declined.EffectCompleted &&
+               declined.CurrentState == "Cancelled before execution" &&
+               declined.Actions.Count == 2 && declined.Actions.All(action => !action.Enabled) &&
+               declined.HistoricalApprovalsInspectable &&
+               declined.ApprovalHistory.Count == 1 &&
+               declined.ApprovalHistory[0].Decision == "declined" &&
+               !declined.ApprovalHistory[0].AdmissionRecorded &&
+               declined.ApprovalHistory[0].CancelledBeforeExecution &&
+               !declined.ApprovalHistory[0].EffectCompleted &&
+               declined.ApprovalHistory[0].HistoricalEvidence &&
+               !declined.ApprovalHistory[0].ReusableForAnotherTargetOrRevision &&
+               declined.Message.Contains("cancelled before execution", StringComparison.OrdinalIgnoreCase),
+            "Decline did not record cancellation before execution with disabled actions and historical evidence");
+        var declinedDetail = await rt.ActionLogs.OpenEventDetailsAsync("pend-decline", owner).ConfigureAwait(false);
+        Expect(declinedDetail.EventState == "cancelled" &&
+               declinedDetail.EventStateLabel == "Cancelled" &&
+               declinedDetail.StateBadge == "Cancelled" &&
+               declinedDetail.ApprovalState == "declined" &&
+               declinedDetail.Callout is null,
+            "declining did not leave the event cancelled before execution with historical approval state");
+
+        var historical = await rt.ActionLogs.OpenPendingApprovalDrawerAsync("pend-1", owner).ConfigureAwait(false);
+        Expect(historical.DrawerOpen && !historical.Held && !historical.ActionsAvailable &&
+               historical.ApprovalHistory.Count == 1 &&
+               historical.ApprovalHistory[0].Decision == "approved" &&
+               historical.HistoricalApprovalsInspectable,
+            "historical approval evidence was not reopenable and inspectable after approval");
+
+        await ExpectV10Async(
+            () => rt.ActionLogs.OpenPendingApprovalDrawerAsync("plain-1", owner),
+            "actionlog.no_pending_approval", "reviewing an event without an approval record").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ActionLogs.OpenPendingApprovalAsync("task-log-pending", owner),
+            "actionlog.no_pending_approval", "opening pending approval when all decisions are historical").ConfigureAwait(false);
+        var finalLog = await rt.ActionLogs.OpenAsync(new ActionLogOpenRequest(
+            "task-log-pending", PageSize: 20), owner).ConfigureAwait(false);
+        Expect(finalLog.Pagination.TotalEventCount == 4 &&
+               !finalLog.PendingApprovalStrip.Visible &&
+               finalLog.PendingApprovalStrip.PendingApprovalEventId is null &&
+               finalLog.EventList.Any(entry => entry.Event?.EventId == "pend-1" &&
+                   entry.Event.StateBadge == "Held") &&
+               finalLog.EventList.Any(entry => entry.Event?.EventId == "pend-decline" &&
+                   entry.Event.StateBadge == "Cancelled") &&
+               !finalLog.InspectionExecutedOperation && !finalLog.FilteringExecutedOperation,
+            "final log lost historical event states or kept the pending strip after decisions");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-pending-approval-stranger",
+            PrincipalKind.User, "Pending Approval Stranger", "pending-approval-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ActionLogs.OpenPendingApprovalDrawerAsync("pend-1", stranger),
+            "actionlog.event_not_found", "foreign pending approval drawer").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ActionLogs.ApproveOperationAsync("pend-2",
+                new ActionLogApprovalDecisionRequest("audience:security", "input-r9", "project:finance"), stranger),
+            "actionlog.event_not_found", "foreign approval decision").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ActionLogs.DeclineOperationAsync("pend-decline",
+                new ActionLogApprovalDecisionRequest("audience:legal", "input-r7", "project:legal"), stranger),
+            "actionlog.event_not_found", "foreign decline decision").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ActionLogs.OpenPendingApprovalDrawerAsync("pend-missing", owner),
+            "actionlog.event_not_found", "unknown pending approval drawer").ConfigureAwait(false);
+
+        return "A held operation adds a Review this exact operation callout beneath the detail pane's evidence actions with a brief held-state explanation and filled shield-check Review pending approval button; the pending-approval strip above the event list is a second route to the same record even when filters hide it; Review opens a right-side Review pending operation drawer with X Close in the header and distinct rows for Exact event, Action, Target / audience, Input revision, Scope and Current state plus an explanation that a changed target or revision needs a new review; filled check-marked Approve this operation and secondary X-marked Decline appear together and are enabled only while held; approval records admission without marking the effect Completed; decline records cancellation before execution; historical approvals remain inspectable evidence and cannot be reused for another target or revision; foreign or unknown events return neutral event-not-found";
     }
 
     private async Task<string> AssumptionsBankFiltersAsync()
