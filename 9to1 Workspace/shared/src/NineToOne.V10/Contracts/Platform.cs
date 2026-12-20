@@ -633,3 +633,54 @@ public interface IHavenActiveWorkService
     Task<HavenActiveWorkView> ReportAvailableAsync(string workId, string resourceKind, RequestContext ctx,
         CancellationToken ct = default);
 }
+
+/// <summary>Section-level ownership governance. A specification section such
+/// as Build must name only products, experiences, capabilities and authorities
+/// with existing registered owners; it may not introduce an unregistered
+/// competing capability or authority.</summary>
+public sealed record SectionOwnedItem(
+    string Kind,
+    string Id,
+    string Owner);
+
+public sealed record SectionAuthorityDeclaration(
+    string SectionId,
+    string SectionName,
+    IReadOnlyList<SectionOwnedItem> NamedItems,
+    IReadOnlyList<string>? CompetingCapabilities = null);
+
+public sealed record SectionOwnerRegistrationReceipt(
+    string Kind,
+    string Id,
+    string Owner,
+    DateTimeOffset At);
+
+public sealed record SectionAuthorityIssue(
+    string ItemId,
+    string Kind,
+    string Code,
+    string Message);
+
+public sealed record SectionAuthorityAuditResult(
+    string SectionId,
+    string SectionName,
+    bool Valid,
+    IReadOnlyList<SectionAuthorityIssue> Issues,
+    IReadOnlyList<SectionOwnedItem> RegisteredItems,
+    IReadOnlyList<string> UnregisteredItems,
+    IReadOnlyList<string> CompetingCapabilities,
+    IReadOnlyList<string> UnregisteredCompetingCapabilities,
+    bool IntroducesUnregisteredCompetingCapability,
+    bool IntroducesUnregisteredAuthority,
+    string Message,
+    DateTimeOffset At);
+
+public interface ISectionOwnershipService
+{
+    Task<SectionOwnerRegistrationReceipt> RegisterOwnerAsync(SectionOwnedItem item, RequestContext ctx,
+        CancellationToken ct = default);
+    Task<SectionAuthorityAuditResult> AuditSectionAsync(SectionAuthorityDeclaration declaration,
+        RequestContext ctx, CancellationToken ct = default);
+    Task<SectionAuthorityAuditResult> InspectSectionAsync(string sectionId, RequestContext ctx,
+        CancellationToken ct = default);
+}

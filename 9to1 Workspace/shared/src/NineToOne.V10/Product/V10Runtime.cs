@@ -79,6 +79,7 @@ public sealed class V10Runtime
         OfflinePartial = new OfflinePartialService(dataDirectory, Resources, Permissions, Audit);
 
         Ownership = new RuntimeOwnershipRegistry(dataDirectory);
+        SectionOwnership = new SectionOwnershipService(Ownership, dataDirectory, Audit, Permissions);
         Leases = new ResourceLeaseService(dataDirectory, Audit);
         Jobs = new DurableJobService(dataDirectory, Audit, Operations);
         PlatformHost = new PlatformHost(dataDirectory, Permissions, Audit, Leases, Jobs);
@@ -201,6 +202,7 @@ public sealed class V10Runtime
     public ITransferPayloadService TransferPayloads { get; }
     public IOfflinePartialService OfflinePartial { get; }
     public IRuntimeOwnershipRegistry Ownership { get; }
+    public ISectionOwnershipService SectionOwnership { get; }
     public IPlatformHost PlatformHost { get; }
     public IContextualAgentService ContextualAgents { get; }
     public IResourceLeaseService Leases { get; }
