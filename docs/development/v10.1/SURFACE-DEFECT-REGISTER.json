@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-20T22:16:34Z",
+  "updated_at": "2026-12-20T22:27:15Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -252,22 +252,22 @@
       "updated_at": "2026-12-20T16:45:22Z"
     },
     "browser.contextual-agent": {
-      "status": "awaiting_ui_ux_acceptance",
+      "status": "integrated_acceptance_pending",
       "owner": "product-engineering",
       "requirements": [
         "V10-REQ-00506"
       ],
       "workflows": [
-        "Haven contextual-agent entry into shared composer; tab/Group/workspace/artifact pills; details/captured source/scope; separate Read/Control/Operate choices; stale-target refresh preserving instruction"
+        "Haven/browser contextual-agent composer, rounded tab/workspace pills, details/remove, scopes/operations, stale recovery, canonical filtering/denial"
       ],
       "evidence": [
-        "docs/development/v10.1/evidence/runtime-verification.json"
+        "docs/development/v10.1/evidence/product-browser-contextual-agent/verification.md"
       ],
-      "commit": "8591d0a91",
-      "notes": "Platform foundation verified through v10 verify 86/86; Product Engineering Lead owns browser/Haven contextual-agent shared CUI integration and acceptance via R-0005/C-0005.",
+      "commit": "202a65406",
+      "notes": "Product integration commit 2b47b53a5 merged into main via 202a65406; clean product branch and merged main verified 111/111, Haven.Desktop Release 0 errors. Independent native UI acceptance remains pending; canonical AddTargetAsync/draft-instruction update remains requested in R-0024.",
       "updated_by": "product-engineering",
       "surface_id": "browser.contextual-agent",
-      "updated_at": "2026-12-20T12:41:09Z"
+      "updated_at": "2026-12-20T22:27:15Z"
     },
     "haven.active-work": {
       "status": "product_empty_state_verified_remaining_acceptance",
@@ -289,7 +289,7 @@
       "updated_at": "2026-12-20T16:45:23Z"
     },
     "build.section-ownership": {
-      "status": "product_declaration_integrated",
+      "status": "integrated_acceptance_pending",
       "owner": "product-engineering",
       "requirements": [
         "V10-REQ-00508",
@@ -298,17 +298,16 @@
         "V10-REQ-00519"
       ],
       "workflows": [
-        "Build/Organise/Create/Work section ownership verified over canonical SectionOwnershipService; product Build declaration integrated"
+        "Build/Organise/Create/Work product/experience/capability/authority ownership declarations and canonical audits"
       ],
       "evidence": [
-        "docs/development/v10.1/evidence/product-build-section-ownership/platform.section-ownership.json",
-        "docs/development/v10.1/evidence/runtime-verification.json"
+        "docs/development/v10.1/evidence/product-organise-section-ownership/verification.md"
       ],
-      "commit": "081c7adb5",
-      "notes": "R-0007 Build integrated; R-0011 Organise and R-0016 Create/Work declarations requested for Product Lead; platform checks pass 98/98.",
+      "commit": "202a65406",
+      "notes": "Product declarations R-0007/R-0011/R-0016 merged into main via 202a65406 after clean product build/verify 109/109; merged main verify 111/111 and Haven.Desktop Release 0 errors; acceptance evidence remains tracked.",
       "updated_by": "product-engineering",
       "surface_id": "build.section-ownership",
-      "updated_at": "2026-12-20T17:02:57Z"
+      "updated_at": "2026-12-20T22:27:15Z"
     },
     "settings.permissions": {
       "status": "product_ui_workflow_verified_remaining_acceptance",
@@ -4391,7 +4390,7 @@
       "owner": "product-engineering",
       "requester": "platform-engineering",
       "priority": "high",
-      "status": "READY_FOR_INTEGRATION",
+      "status": "INTEGRATED",
       "surface": "browser.contextual-agent",
       "requirements": [
         "V10-REQ-00506"
@@ -4402,7 +4401,7 @@
       "outstanding": [
         "Product Lead to acknowledge target Haven/browser surfaces, register identity/worktree, plan integration and record product/native acceptance evidence."
       ],
-      "commit": "2b47b53a5",
+      "commit": "202a65406",
       "worktree": "/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering",
       "branch": "product/v10.1-production",
       "evidence": [
@@ -4412,10 +4411,10 @@
         "docs/development/v10.1/evidence/product-browser-contextual-agent/contextual-agent-stale-fresh.png"
       ],
       "contract_id": "C-0005",
-      "integration_status": "Rebased onto platform main 7b901b7ef; Haven.Desktop Release build succeeded (0 errors); shared CUI composer + Browse workspace host integration ready for main.",
+      "integration_status": "Merged product/v10.1-production into v10.1-shared-foundations via merge 202a65406; clean detached product branch built (Haven.Desktop Release 0 errors) and verified 109/109; merged main Host build/verify 111/111 and Haven.Desktop Release 0 errors.",
       "acceptance_status": "Product real-UI verified on private Xvfb :98 with fresh profile: explicit rounded tab (Example.com) and workspace (Browse workspace) pills with item-type icons, identity, distinct Details/Remove; Details showed captured revision/source/available target-only scope and permitted operations; separate Read page/Control current tab/Operate selected tabs choices toggled independently; navigation invalidation marked the tab stale, preserved the draft instruction and showed the fresh-target chooser and filter input. Contextual-option query narrowing, fresh-choice selection and denied/revoked access rendering are not interaction-verified in this run; foundation verified canonical filtering/denial. Independent acceptance pending.",
       "created_at": "2026-12-20T12:41:09Z",
-      "updated_at": "2026-12-20T21:14:51Z",
+      "updated_at": "2026-12-20T22:27:14Z",
       "history": [
         {
           "at": "2026-12-20T12:41:09Z",
@@ -4446,6 +4445,12 @@
           "status": "READY_FOR_INTEGRATION",
           "note": "Rebased R-0005 (2b47b53a5) onto current main 7b901b7ef with build 0 errors; evidence unchanged.",
           "by": "product-engineering"
+        },
+        {
+          "at": "2026-12-20T22:27:14Z",
+          "status": "INTEGRATED",
+          "note": "Platform integrated R-0005 product commit 2b47b53a5 with the merged main; canonical foundation filtering/denial and merged runtime are verified, while independent native UI acceptance for contextual-option narrowing/fresh-choice selection/revoked rendering remains pending.",
+          "by": "platform-engineering"
         }
       ]
     },
@@ -4707,7 +4712,7 @@
       "owner": "product-engineering",
       "requester": "platform-engineering",
       "priority": "high",
-      "status": "READY_FOR_INTEGRATION",
+      "status": "INTEGRATED",
       "surface": "build.section-ownership",
       "requirements": [
         "V10-REQ-00512"
@@ -4718,7 +4723,7 @@
       "outstanding": [
         "Product Lead to declare Organise section product/experience/capability/authority ownership, integrate with product/Build declaration from R-0007 and record acceptance evidence."
       ],
-      "commit": "8931581a4",
+      "commit": "202a65406",
       "worktree": "/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering",
       "branch": "product/v10.1-production",
       "evidence": [
@@ -4727,10 +4732,10 @@
         "docs/development/v10.1/evidence/product-organise-section-ownership/runtime-boot-permissions.png"
       ],
       "contract_id": "C-0007",
-      "integration_status": "Product declaration integrated in Haven.Desktop V10 boot; rebased onto main 7b901b7ef; Haven.Desktop Release build succeeded (0 errors); ready for main integration.",
+      "integration_status": "Merged product/v10.1-production into v10.1-shared-foundations via merge 202a65406; clean detached product branch built (Haven.Desktop Release 0 errors) and verified 109/109; merged main Host build/verify 111/111 and Haven.Desktop Release 0 errors.",
       "acceptance_status": "Real UI boot on private Xvfb :98 with fresh profile (Settings -> Permissions) persisted canonical s4.C.d audit valid=true, issues=0, 7 registered items, no unregistered items/competing capabilities; Build s4.C.c checked valid first. Negative/unauthorised audits and competing invalidation remain foundation-verified.",
       "created_at": "2026-12-20T14:33:01Z",
-      "updated_at": "2026-12-20T21:14:52Z",
+      "updated_at": "2026-12-20T22:27:14Z",
       "history": [
         {
           "at": "2026-12-20T14:33:01Z",
@@ -4743,6 +4748,12 @@
           "status": "READY_FOR_INTEGRATION",
           "note": "R-0011 Organise declaration audited on runtime boot after Build declaration. Rebased 8931581a4 on 7b901b7ef; build 0 errors; persisted JSON evidence recorded.",
           "by": "product-engineering"
+        },
+        {
+          "at": "2026-12-20T22:27:14Z",
+          "status": "INTEGRATED",
+          "note": "Platform integrated Organise section ownership declaration commit 8931581a4; product declaration, rebased branch and real UI boot evidence are preserved in merged main.",
+          "by": "platform-engineering"
         }
       ]
     },
@@ -4914,7 +4925,7 @@
       "owner": "product-engineering",
       "requester": "platform-engineering",
       "priority": "high",
-      "status": "READY_FOR_INTEGRATION",
+      "status": "INTEGRATED",
       "surface": "build.section-ownership",
       "requirements": [
         "V10-REQ-00516",
@@ -4926,7 +4937,7 @@
       "outstanding": [
         "Product Lead to declare Create and Work section product/experience/capability/authority ownership, integrate with R-0007/R-0011, and record acceptance evidence."
       ],
-      "commit": "8931581a4",
+      "commit": "202a65406",
       "worktree": "/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering",
       "branch": "product/v10.1-production",
       "evidence": [
@@ -4935,10 +4946,10 @@
         "docs/development/v10.1/evidence/product-create-work-section-ownership/runtime-boot-permissions.png"
       ],
       "contract_id": "C-0007",
-      "integration_status": "Create/Work declarations integrated in Haven.Desktop V10 boot with Build/Organise; rebased onto main 7b901b7ef; Haven.Desktop Release build succeeded (0 errors); ready for main integration.",
+      "integration_status": "Merged product/v10.1-production into v10.1-shared-foundations via merge 202a65406; clean detached product branch built (Haven.Desktop Release 0 errors) and verified 109/109; merged main Host build/verify 111/111 and Haven.Desktop Release 0 errors.",
       "acceptance_status": "Real UI boot on private Xvfb :98 with fresh profile (Settings -> Permissions) persisted canonical s4.C.e Create (7 registered items) and s4.C.f Work (10 registered items) audits valid=true, issues=0, no unregistered items/competing capabilities after checking Build s4.C.c and Organise s4.C.d valid. Negative/unauthorised and competing invalidation remain foundation-verified.",
       "created_at": "2026-12-20T17:02:57Z",
-      "updated_at": "2026-12-20T21:14:52Z",
+      "updated_at": "2026-12-20T22:27:14Z",
       "history": [
         {
           "at": "2026-12-20T17:02:57Z",
@@ -4951,6 +4962,12 @@
           "status": "READY_FOR_INTEGRATION",
           "note": "R-0016 Create and Work declarations audited on runtime boot after Build/Organise. Rebased 8931581a4 on 7b901b7ef; build 0 errors; persisted JSON evidence recorded.",
           "by": "product-engineering"
+        },
+        {
+          "at": "2026-12-20T22:27:14Z",
+          "status": "INTEGRATED",
+          "note": "Platform integrated Create/Work section ownership declaration commit 8931581a4; product declaration, rebased branch and real UI boot evidence are preserved in merged main.",
+          "by": "platform-engineering"
         }
       ]
     },
@@ -5526,15 +5543,21 @@
         "v10 verify 86/86",
         "docs/development/v10.1/evidence/runtime-verification.json"
       ],
-      "commit": "8591d0a91",
-      "status": "CONTRACT_READY",
+      "commit": "202a65406",
+      "status": "INTEGRATED",
       "created_at": "2026-12-20T12:41:09Z",
-      "updated_at": "2026-12-20T12:41:09Z",
+      "updated_at": "2026-12-20T22:27:15Z",
       "history": [
         {
           "at": "2026-12-20T12:41:09Z",
           "status": "CONTRACT_READY",
           "note": "created",
+          "by": "platform-engineering"
+        },
+        {
+          "at": "2026-12-20T22:27:15Z",
+          "status": "INTEGRATED",
+          "note": "Haven/browser contextual-agent contract implemented by product integration commit 2b47b53a5 and merged into main 202a65406.",
           "by": "platform-engineering"
         }
       ]
@@ -5590,15 +5613,21 @@
         "v10 verify 88/88",
         "docs/development/v10.1/evidence/runtime-verification.json"
       ],
-      "commit": "a2775e8ae",
-      "status": "CONTRACT_READY",
+      "commit": "202a65406",
+      "status": "INTEGRATED",
       "created_at": "2026-12-20T13:14:03Z",
-      "updated_at": "2026-12-20T13:14:03Z",
+      "updated_at": "2026-12-20T22:27:15Z",
       "history": [
         {
           "at": "2026-12-20T13:14:03Z",
           "status": "CONTRACT_READY",
           "note": "created",
+          "by": "platform-engineering"
+        },
+        {
+          "at": "2026-12-20T22:27:15Z",
+          "status": "INTEGRATED",
+          "note": "Build/Organise/Create/Work section ownership declarations (R-0007, R-0011, R-0016) merged into main 202a65406; foundation API unchanged.",
           "by": "platform-engineering"
         }
       ]
