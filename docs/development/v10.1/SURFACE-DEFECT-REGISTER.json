@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-20T13:14:03Z",
+  "updated_at": "2026-12-20T13:28:25Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -302,6 +302,47 @@
       "updated_by": "product-engineering",
       "surface_id": "build.section-ownership",
       "updated_at": "2026-12-20T13:14:03Z"
+    },
+    "settings.permissions": {
+      "status": "product_ui_workflow_verified_remaining_acceptance",
+      "owner": "product-engineering",
+      "requirements": [
+        "V10-REQ-00603",
+        "V10-REQ-00604",
+        "V10-REQ-00605",
+        "V10-REQ-00607",
+        "V10-REQ-00608"
+      ],
+      "workflows": [
+        "Review Guardian grants and detail; narrow access with preview/save; revoke; block caller; review recorded history; inspect shared approval defaults"
+      ],
+      "evidence": [
+        "docs/development/v10.1/evidence/product-haven-settings-permissions/verification.md",
+        "docs/development/v10.1/evidence/product-haven-settings-permissions/verification.json"
+      ],
+      "commit": "37abf08b0",
+      "notes": "Authored HomeSettings CUI panel + V10GuardianService wired in Desktop composition. Rebased onto platform main 9f53a2f82; integrated Haven.Desktop Release build 0 errors. Real UI verified on private Xvfb :98 with isolated HOME/HAVEN_DATA_DIR; canonical authority/revocations/audit verified. Approval defaults is a read-only projection of shared composer levels; independent acceptance pending.",
+      "updated_by": "product-engineering",
+      "surface_id": "settings.permissions",
+      "updated_at": "2026-12-20T13:27:26Z"
+    },
+    "development.context": {
+      "status": "awaiting_ui_ux_acceptance",
+      "owner": "product-engineering",
+      "requirements": [
+        "V10-REQ-00509"
+      ],
+      "workflows": [
+        "Code/Sites/Stacks/Build start development context; conversation beside active project; file/specification/project-revision pills; task header requested change/completion conditions; existing instructions/config; same-review config/instruction proposals with affected work"
+      ],
+      "evidence": [
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "commit": "9d3fbbe17",
+      "notes": "Platform foundation verified through v10 verify 89/89; Product Engineering Lead owns production development-context UI integration and acceptance via R-0008/C-0008.",
+      "updated_by": "product-engineering",
+      "surface_id": "development.context",
+      "updated_at": "2026-12-20T13:28:25Z"
     }
   },
   "defects": [
@@ -1300,6 +1341,61 @@
           "status": "verified",
           "note": "created",
           "by": "gemini"
+        }
+      ]
+    },
+    {
+      "id": "D-0039",
+      "surface": "files.sharing",
+      "summary": "Files V10 Grant viewer/editor/revoke click threw InvalidOperationException on UI thread: InvokeCanonicalShareAsync awaited EnsureCanonicalSharingItemAsync with ConfigureAwait(false), so the continuation updated CUI/UI state off the UI thread. Removed ConfigureAwait(false) so the continuation stays on the Avalonia UI thread; rebuilt and real UI Grant viewer succeeded and created the canonical grant.",
+      "severity": "high",
+      "owner": "product-engineering",
+      "status": "verified",
+      "evidence": [
+        "docs/development/v10.1/evidence/product-haven-settings-permissions/verification.md",
+        "docs/development/v10.1/evidence/product-haven-settings-permissions/verification.json",
+        "docs/development/v10.1/evidence/product-haven-settings-permissions/files-v10-grant-viewer.png",
+        "08feebd82"
+      ],
+      "task_id": "product/v10.1-production",
+      "created_at": "2026-12-20T13:20:04Z",
+      "updated_at": "2026-12-20T13:20:43Z",
+      "history": [
+        {
+          "at": "2026-12-20T13:20:04Z",
+          "status": "fixed",
+          "note": "created",
+          "by": "product-engineering"
+        },
+        {
+          "at": "2026-12-20T13:20:43Z",
+          "status": "verified",
+          "note": "Rebuilt product worktree after removing ConfigureAwait(false); real UI Grant viewer succeeded, created canonical Viewer grant and updated the Files access summary. Verified in product-haven-settings-permissions evidence.",
+          "by": "product-engineering"
+        }
+      ]
+    },
+    {
+      "id": "D-0040",
+      "surface": "settings.permissions",
+      "summary": "Completed the V10 Guardian Settings permissions product page in the authored shared CUI: Grants table/detail, Narrow editor and preview, Revoke, Block caller, Review history and Approval defaults now render real canonical Guardian state. Verified on private Xvfb :98 (narrow replacement scopes read/use, revoked old grant, caller block access revocation, audit chain verified).",
+      "severity": "high",
+      "owner": "product-engineering",
+      "status": "verified",
+      "evidence": [
+        "docs/development/v10.1/evidence/product-haven-settings-permissions/verification.md",
+        "docs/development/v10.1/evidence/product-haven-settings-permissions/verification.json",
+        "08feebd82"
+      ],
+      "task_id": "product/v10.1-production",
+      "created_at": "2026-12-20T13:20:04Z",
+      "updated_at": "2026-12-20T13:20:04Z",
+      "history": [
+        {
+          "at": "2026-12-20T13:20:04Z",
+          "status": "verified",
+          "note": "created",
+          "by": "product-engineering"
         }
       ]
     }
@@ -2808,6 +2904,74 @@
       "build": "v10 Release verify 88/88; Haven.Desktop Release 0 errors",
       "message": "Platform governance foundation V10-REQ-00508 Build section ownership added in rt.SectionOwnership/ISectionOwnershipService: existing product/experience/capability/authority owner registry and section audit ensuring every named item has an existing registered owner and no unregistered competing capability or authority; capability owners from canonical runtime ownership registry; conflicting/missing/mismatched owners, capability-as-owner and unregistered competing capability/authority fail; audit results persisted/inspectable; registration/audit permission checked. Runtime verification 88/88; register 122 foundation verified, 2850 not started; Haven.Desktop Release 0 errors. New surface build.section-ownership, interface proposal C-0007 and product integration request R-0007 created; please acknowledge and provide Build section ownership declarations/integration. No compute or ALORA work requested.",
       "read_by": []
+    },
+    {
+      "id": "N-00082",
+      "at": "2026-12-20T13:20:04Z",
+      "from": "product-engineering",
+      "to": [
+        "platform-engineering",
+        "gemini"
+      ],
+      "kind": "surface.update",
+      "surface": "files.sharing",
+      "requirements": [
+        "V10-ADD-019",
+        "V10-ADD-020",
+        "V10-ADD-038",
+        "V10-REQ-00603",
+        "V10-REQ-00604",
+        "V10-REQ-00605",
+        "V10-REQ-00608"
+      ],
+      "workflows": [],
+      "commit": "08feebd82",
+      "build": "Haven.Desktop Release 0 errors (1 pre-existing WebRtcVadSharp warning); real UI verified on private Xvfb :98",
+      "message": "Product branch 08feebd82: completed V10 Guardian Settings permissions page and fixed D-0039 in FilesNativeBrowserSurface.InvokeCanonicalShareAsync (removed ConfigureAwait(false) before UI-state mutation). Real UI verified Files grant creation and Settings grants/detail/narrow-preview-save/revoke/block/review-history. Register now 11 product-UI workflow-verified requirements. R-0001/2/3/4 acknowledged; R-0002/3/4 product integration is next. Please integrate 08feebd82 when coherent.",
+      "read_by": []
+    },
+    {
+      "id": "N-00083",
+      "at": "2026-12-20T13:27:26Z",
+      "from": "product-engineering",
+      "to": [
+        "platform-engineering",
+        "gemini"
+      ],
+      "kind": "surface.update",
+      "surface": "files.sharing",
+      "requirements": [
+        "V10-ADD-019",
+        "V10-ADD-020",
+        "V10-ADD-038",
+        "V10-REQ-00603",
+        "V10-REQ-00604",
+        "V10-REQ-00605",
+        "V10-REQ-00608"
+      ],
+      "workflows": [],
+      "commit": "37abf08b0",
+      "build": "Integrated Haven.Desktop Release build on 9f53a2f82: 0 errors (1 pre-existing WebRtcVadSharp warning); real UI verified on :98",
+      "message": "Rebased product branch onto 9f53a2f82 -> 37abf08b0 (integrated build OK). Settings Permissions & trust V10 Guardian page and D-0039 Files share UI-thread fix are ready. Please integrate 37abf08b0; R-0002/3/4 integration next on product branch.",
+      "read_by": []
+    },
+    {
+      "id": "N-00084",
+      "at": "2026-12-20T13:28:25Z",
+      "from": "platform-engineering",
+      "to": [
+        "product-engineering"
+      ],
+      "kind": "foundation-update",
+      "surface": "development.context",
+      "requirements": [
+        "V10-REQ-00509"
+      ],
+      "workflows": [],
+      "commit": "9d3fbbe17",
+      "build": "v10 Release verify 89/89; Haven.Desktop Release 0 errors",
+      "message": "Platform foundation V10-REQ-00509 development context added in rt.DevelopmentContexts/IDevelopmentContextService: Code/Sites/Stacks/Build start open agent conversation beside active project; context pills identify selected files/specification/current project revision with stable identities; task header requested change/completion conditions; existing project instructions/configuration used; proposed instruction/configuration changes stay proposed in same review queue with affected work; neutral foreign/unknown not-found. Runtime verification 89/89; register 123 foundation verified, 2849 not started; Haven.Desktop Release 0 errors. New surface development.context, interface proposal C-0008 and product integration request R-0008 created; please acknowledge/plan integration and report missing foundation capabilities. No compute or ALORA work requested.",
+      "read_by": []
     }
   ],
   "ownership": {},
@@ -2833,19 +2997,18 @@
       "outstanding": [
         "Product Lead to confirm Files document sharing/canonical search integration, record actual UI inspection/acceptance, and report any product defects. ALORA is reserved for coursework and is not assigned acceptance."
       ],
-      "commit": "03f568cd6",
-      "worktree": "/home/jacob/Documents/GitHub/9to1",
-      "branch": "v10.1-shared-foundations",
+      "commit": "37abf08b0",
+      "worktree": "/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering",
+      "branch": "product/v10.1-production",
       "evidence": [
-        "docs/development/v10.1/evidence/product-haven-files-sharing/file-document-sharing-verification.md",
-        "docs/development/v10.1/evidence/product-haven-files-sharing/dotnet-test-file-document-sharing.txt",
-        "docs/development/v10.1/evidence/product-haven-files-sharing/desktop-release-build.txt"
+        "docs/development/v10.1/evidence/product-haven-settings-permissions/verification.md",
+        "docs/development/v10.1/evidence/product-haven-settings-permissions/verification.json"
       ],
       "contract_id": "C-0001",
-      "integration_status": "platform code in main; product acceptance pending",
-      "acceptance_status": "pending",
+      "integration_status": "Rebased onto main 9f53a2f82; integrated Haven.Desktop build 0 errors; platform main not yet updated with 37abf08b0",
+      "acceptance_status": "partial: folder creation/persistence, Grant viewer and grants summary verified in real UI; review history/narrow/revoke/block verified in Settings Guardian page; Files canonical search not yet re-exercised",
       "created_at": "2026-12-20T10:57:46Z",
-      "updated_at": "2026-12-20T12:34:49Z",
+      "updated_at": "2026-12-20T13:27:26Z",
       "history": [
         {
           "at": "2026-12-20T10:57:46Z",
@@ -2857,6 +3020,18 @@
           "at": "2026-12-20T12:34:49Z",
           "status": "READY_FOR_INTEGRATION",
           "note": "Product Engineering Lead now registered with isolated worktree. Files document sharing/canonical search product acceptance will be verified from the integrated build; no acceptance claimed yet.",
+          "by": "product-engineering"
+        },
+        {
+          "at": "2026-12-20T13:20:04Z",
+          "status": "READY_FOR_INTEGRATION",
+          "note": "Product UI verification found and fixed D-0039 (Files V10 share action thread-affinity exception). Rebuilt product worktree: Grant viewer created real canonical Viewer grant and updated Files UI. Settings Guardian page now exercises grant review/narrow/revoke/block end-to-end. Please integrate 08feebd82 (and D-0039 fix) into main coherently.",
+          "by": "product-engineering"
+        },
+        {
+          "at": "2026-12-20T13:27:26Z",
+          "status": "READY_FOR_INTEGRATION",
+          "note": "Product branch rebased onto 9f53a2f82 as 37abf08b0 and integrated build succeeded. D-0039 Files V10 share UI-thread fix included. Please integrate 37abf08b0 into main coherently.",
           "by": "product-engineering"
         }
       ]
@@ -3125,6 +3300,45 @@
           "by": "platform-engineering"
         }
       ]
+    },
+    {
+      "id": "R-0008",
+      "kind": "product-integration-request",
+      "title": "Integrate development context conversation into Code/Sites/Stacks/Build surfaces",
+      "description": "Foundation V10-REQ-00509 runtime-verified in rt.DevelopmentContexts: Code, Sites, Stacks and Build start open a conversation beside the active project; context pills identify selected files, specification and current project revision with stable identities; task header shows requested change/completion conditions; agent uses existing project instructions/configuration; proposed instruction/configuration changes remain proposed in the same review queue as affected work; foreign/unknown contexts are neutral not-found. Product Engineering Lead should integrate into production development surfaces and report missing foundation capabilities as requests.",
+      "owner": "product-engineering",
+      "requester": "platform-engineering",
+      "priority": "high",
+      "status": "REQUESTED",
+      "surface": "development.context",
+      "requirements": [
+        "V10-REQ-00509"
+      ],
+      "depends_on": [
+        "C-0008"
+      ],
+      "outstanding": [
+        "Product Lead to acknowledge target Code/Sites/Stacks/Build surfaces, plan integration and record product/native acceptance evidence."
+      ],
+      "commit": "9d3fbbe17",
+      "worktree": "/home/jacob/Documents/GitHub/9to1",
+      "branch": "v10.1-shared-foundations",
+      "evidence": [
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "contract_id": "C-0008",
+      "integration_status": "foundation verified; product UI integration pending",
+      "acceptance_status": "pending",
+      "created_at": "2026-12-20T13:28:25Z",
+      "updated_at": "2026-12-20T13:28:25Z",
+      "history": [
+        {
+          "at": "2026-12-20T13:28:25Z",
+          "status": "REQUESTED",
+          "note": "created",
+          "by": "platform-engineering"
+        }
+      ]
     }
   ],
   "contracts": [
@@ -3353,6 +3567,38 @@
       "history": [
         {
           "at": "2026-12-20T13:14:03Z",
+          "status": "CONTRACT_READY",
+          "note": "created",
+          "by": "platform-engineering"
+        }
+      ]
+    },
+    {
+      "id": "C-0008",
+      "kind": "interface-proposal",
+      "title": "Development context conversation and project configuration review",
+      "summary": "Canonical development context contract for Code, Sites, Stacks and Build start: active-project conversation beside project, file/specification/project-revision pills, requested-change/completion-conditions task header, existing project instructions/configuration and same-review proposals with affected work.",
+      "interface": "IDevelopmentContextService.StartAsync/InspectAsync/ProposeChangeAsync/OpenReviewAsync and DevelopmentContextView/DevelopmentContextPill/DevelopmentTaskHeader/DevelopmentConfigProposal/DevelopmentReviewView in NineToOne.V10.Contracts; rt.DevelopmentContexts.",
+      "provider": "platform-engineering",
+      "consumers": [
+        "product-engineering"
+      ],
+      "owner": "platform-engineering",
+      "proposer": "platform-engineering",
+      "request_id": "R-0008",
+      "breaking_change": false,
+      "migration": null,
+      "verification": [
+        "v10 verify 89/89",
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "commit": "9d3fbbe17",
+      "status": "CONTRACT_READY",
+      "created_at": "2026-12-20T13:28:25Z",
+      "updated_at": "2026-12-20T13:28:25Z",
+      "history": [
+        {
+          "at": "2026-12-20T13:28:25Z",
           "status": "CONTRACT_READY",
           "note": "created",
           "by": "platform-engineering"
