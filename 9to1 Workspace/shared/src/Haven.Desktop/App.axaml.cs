@@ -54,6 +54,7 @@ public sealed partial class App : Avalonia.Application
         collection.AddSingleton<Haven.Desktop.Services.V10ContextCompactionService>();
         collection.AddSingleton<Haven.Desktop.Services.V10HavenActiveWorkService>();
         collection.AddSingleton<Haven.Desktop.Services.V10ContextualAgentService>();
+        collection.AddSingleton<Haven.Desktop.Services.V10HavenBrowserContextService>();
         collection.AddSingleton<HavenOS.Files.NativeHost.IFilesCanonicalOperationRecorder>(provider =>
             provider.GetRequiredService<Haven.Desktop.Services.V10FoundationService>());
         collection.AddHavenPlannerInfrastructure();

@@ -296,6 +296,8 @@ internal sealed class V10FoundationService : IFilesCanonicalOperationRecorder, I
                 Description = "Canonical V10 record of a committed Files provider operation."
             }, runtime.OwnerContext).ConfigureAwait(false);
             await BuildSectionOwnershipService.EnsureOnRuntimeAsync(runtime, token).ConfigureAwait(false);
+            await OrganiseSectionOwnershipService.EnsureOnRuntimeAsync(runtime, token).ConfigureAwait(false);
+            await CreateWorkSectionOwnershipService.EnsureOnRuntimeAsync(runtime, token).ConfigureAwait(false);
             _runtime = runtime;
             return runtime;
         }

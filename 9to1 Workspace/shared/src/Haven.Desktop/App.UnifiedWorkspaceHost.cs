@@ -17,6 +17,7 @@ using Haven.Desktop.Dashboard;
 using Haven.Desktop.Services;
 using Haven.Desktop.HavenUI.Backend;
 using Haven.Desktop.Views.Pages.Home;
+using Haven.Desktop.Views.Pages.Browser;
 using Haven.Desktop.Views.Shell;
 using HavenOS.Apps.Browse;
 using HavenOS.Home;
@@ -145,6 +146,7 @@ public sealed partial class App
         private Task<BrowseChrome>? _chromeCreation;
         private BrowseChrome? _chrome;
         private BrowseNativeWorkspace? _workspace;
+        private BrowserContextualAgentHost? _contextualAgentHost;
         private UnifiedWorkspaceSession? _session;
         private AuthenticatedResourceActor? _actor;
         private NativeHomeFilesBoardReadSource? _boardReadSource;
@@ -603,10 +605,15 @@ public sealed partial class App
             Stage("chrome", "Opening the workspace…");
             DemandCurrent();
             _sharedGateway = new HavenGateway(this);
+            _contextualAgentHost = new BrowserContextualAgentHost(_chrome,
+                _services.GetService<V10HavenBrowserContextService>(),
+                _services.GetService<Haven.Application.IOllamaClient>(),
+                _services.GetService<UserPreferencesService>());
             _workspace = new BrowseNativeWorkspace(_chrome, _ => IsCurrent,
                 CaptureOriginalDownloadFilesService(), sharedContext: new SharedHostContext(this), tabIconSource: TabIconSource,
                 windowControls: _startupCaption ??= new UnifiedWindowControls(this),
-                tabSearchShortcut: () => _services.GetRequiredService<KeybindingService>().GetBinding("SearchTabs"));
+                tabSearchShortcut: () => _services.GetRequiredService<KeybindingService>().GetBinding("SearchTabs"),
+                contextualAgent: _contextualAgentHost);
             var theme = _homeTheme?.Context
                 ?? throw new InvalidOperationException("The original Home theme owner is unavailable.");
             var scene = BrowseNativeSurface.CreateScene(_workspace, this, appearance: null, theme)

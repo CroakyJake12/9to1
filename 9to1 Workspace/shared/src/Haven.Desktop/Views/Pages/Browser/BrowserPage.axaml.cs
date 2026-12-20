@@ -81,11 +81,24 @@ public sealed partial class BrowserPage : UserControl, IDisposable
         IOllamaClient ollama,
         UserPreferencesService preferences,
         NotesReadAloudController? readAloud = null)
+        : this(bus, browser, data, ollama, preferences, readAloud, null)
+    {
+    }
+
+    internal BrowserPage(
+        HavenEventBus bus,
+        BrowserSessionService browser,
+        BrowserDataService data,
+        IOllamaClient ollama,
+        UserPreferencesService preferences,
+        NotesReadAloudController? readAloud,
+        V10HavenBrowserContextService? havenContext)
     {
         _bus = bus;
         _browser = browser;
         _data = data;
         _ollama = ollama;
+        _havenContextService = havenContext;
         _preferences = preferences;
         _readAloud = readAloud;
         if (_readAloud is not null)
@@ -177,7 +190,9 @@ public sealed partial class BrowserPage : UserControl, IDisposable
 
         _havenScene = new BrowserHavenScene(this);
         _nativeWebResolver = new BrowserNativeWebResolver(this, _havenScene.WebSurface);
-        _sceneControl = new HavenSceneControl(new HavenAvaloniaImageResolver(), _nativeWebResolver)
+        _nativeControls = new BrowserNativeControlResolver(_nativeWebResolver);
+        InitializeContextAgent();
+        _sceneControl = new HavenSceneControl(new HavenAvaloniaImageResolver(), _nativeControls)
         {
             Root = _havenScene.Root
         };
@@ -252,7 +267,7 @@ public sealed partial class BrowserPage : UserControl, IDisposable
                 : $"Reading this page aloud locally · section {index + 1} of {count}";
         }
     }
-    public bool IsAnyPanelOpen => IsBookmarksOpen || IsHistoryOpen || IsSettingsOpen || IsExtensionsOpen || IsLoginsOpen || IsAssistantOpen || IsResearchOpen || IsDownloadsOpen || IsTabsManagerOpen || IsPageActionsOpen;
+    public bool IsAnyPanelOpen => IsBookmarksOpen || IsHistoryOpen || IsSettingsOpen || IsExtensionsOpen || IsLoginsOpen || IsAssistantOpen || IsResearchOpen || IsDownloadsOpen || IsTabsManagerOpen || IsPageActionsOpen || IsContextAgentOpen;
     public bool IsPrivate => SelectedTab?.IsPrivate == true;
     public string PrivacyLabel => IsPrivate ? "Private tab - history and tab state are not saved" : "Standard tab";
     public string HomePage { get => _homePage; set => SetProperty(ref _homePage, value); }
@@ -655,6 +670,7 @@ public sealed partial class BrowserPage : UserControl, IDisposable
             nameof(IsDownloadsOpen) => !IsDownloadsOpen,
             nameof(IsTabsManagerOpen) => !IsTabsManagerOpen,
             nameof(IsPageActionsOpen) => !IsPageActionsOpen,
+            nameof(IsContextAgentOpen) => !IsContextAgentOpen,
             _ => !IsAssistantOpen
         };
         IsBookmarksOpen = opening && panel == nameof(IsBookmarksOpen);
@@ -667,6 +683,7 @@ public sealed partial class BrowserPage : UserControl, IDisposable
         IsTabsManagerOpen = opening && panel == nameof(IsTabsManagerOpen);
         IsPageActionsOpen = opening && panel == nameof(IsPageActionsOpen);
         IsAssistantOpen = opening && panel == nameof(IsAssistantOpen);
+        IsContextAgentOpen = opening && panel == nameof(IsContextAgentOpen);
         RaisePropertyChanged(nameof(IsAnyPanelOpen));
     }
 
@@ -688,10 +705,15 @@ public sealed partial class BrowserPage : UserControl, IDisposable
             await StopReadAloudAfterNavigationAsync();
         Status = state.IsLoading ? "Loading..." : state.Status;
         if (SelectedTab is null) return;
+        var navigated = !state.IsLoading && state.Address is not null &&
+            !string.Equals(SelectedTab.Address, state.Address.ToString(), StringComparison.OrdinalIgnoreCase);
         SelectedTab.Address = Address;
         SelectedTab.Title = string.IsNullOrWhiteSpace(state.Title) ? state.Address?.Host ?? "New tab" : state.Title;
         SelectedTab.Favicon = state.Favicon;
         if (state.IsLoading || state.Address is null) return;
+        if (navigated && _contextSource is { IsStarted: true })
+            await _contextSource.InvalidateTabAsync(SelectedTab.Id,
+                $"Navigation moved the tab to {state.Address}.").ConfigureAwait(false);
         await _data.RecordVisitAsync(SelectedTab.Title, Address, SelectedTab.IsPrivate, CancellationToken.None);
         await SaveTabsAsync();
         RefreshCollections();
@@ -712,6 +734,7 @@ public sealed partial class BrowserPage : UserControl, IDisposable
         }
         _sceneControl.InputSubmitted -= _havenScene.HandleInputSubmitted;
         ImportExtensionRequested -= OnImportExtensionRequested;
+        DisposeContextAgent();
         _nativeWebResolver.Dispose();
         _havenScene.Dispose();
         _browser.StateChanged -= OnStateChanged;

@@ -9,6 +9,11 @@
     <Action name="composer.toggle-send-mode"><Toggle Target="SendModeOpen" /></Action>
     <Action name="composer.invoke-chip.Id" command="composer.invoke-chip" parameter="{Binding chip.Id}" />
     <Action name="composer.remove-chip.Id" command="composer.remove-chip" parameter="{Binding chip.Id}" />
+    <Action name="composer.haven-context-details.PillId" command="composer.haven-context-details" parameter="{Binding pill.PillId}" />
+    <Action name="composer.haven-context-remove.PillId" command="composer.haven-context-remove" parameter="{Binding pill.PillId}" />
+    <Action name="composer.haven-context-close-details" command="composer.haven-context-close-details" />
+    <Action name="composer.haven-context-operation.ChoiceId" command="composer.haven-context-operation" parameter="{Binding choice.ChoiceId}" />
+    <Action name="composer.haven-context-pick.ChoiceId" command="composer.haven-context-pick" parameter="{Binding choice.ChoiceId}" />
     <Action name="composer.format.Bold" command="composer.format" parameter="Bold" />
     <Action name="composer.format.Italic" command="composer.format" parameter="Italic" />
     <Action name="composer.format.Code" command="composer.format" parameter="Code" />
@@ -59,6 +64,20 @@
          full-width draft + reference pills above the two control groups when expanded. -->
     <Container id="composer-editor-grid" Type="Grid" ColumnSizes="Auto 1fr Auto" RowSizes="{Binding Composer.EditorRows}" CellGap="{Binding Composer.EditorGap}">
     <Container id="input-column" Column="{Binding InputColumn}" ColumnSpan="{Binding InputSpan}" VerticalAlignment="Center" Type="Vertical Stack" CellGap="6">
+      <Container id="haven-context-row" Type="Vertical Stack" CellGap="6" IsVisible="{Binding Composer.HasHavenContext}" accessible-name="Haven browser context">
+        <Container id="haven-context-pills" Type="Wrap" CellGap="6" MaxHeight="168" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding Composer.HasHavenContextPills}">
+          <Repeat Source="{Binding Composer.HavenContextPills}" As="pill" Key="{Binding pill.PillId}">
+            <Container id="haven-context-pill" Type="Horizontal Stack" CellGap="4" Padding="8 4" CornerRadius="15" Background="{Resource CuiAccentSoftBrush}" accessible-name="{Binding pill.AccessibleName}">
+              <Image Source="{Binding pill.IconSource}" Width="14" Height="14" VerticalAlignment="Center" />
+              <Text id="haven-context-pill-title" Text="{Binding pill.Title}" FontSize="12" FontWeight="650" VerticalAlignment="Center" />
+              <Text id="haven-context-pill-state" Text="Stale" IsVisible="{Binding pill.ShowStateLabel}" FontSize="11" FontWeight="700" Foreground="{Resource CuiAccentPrimaryBrush}" VerticalAlignment="Center" />
+              <Button id="haven-context-details" action="composer.haven-context-details.PillId" content="Details" MinHeight="22" Padding="5 2" CornerRadius="9" FontSize="11" Background="Transparent" Chromeless="True" accessible-name="{Binding pill.DetailsAccessibleName}" />
+              <Button id="haven-context-remove" action="composer.haven-context-remove.PillId" content="×" Width="22" Height="22" MinWidth="0" MinHeight="0" Padding="2" CornerRadius="8" Background="Transparent" Chromeless="True" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" accessible-name="{Binding pill.RemoveAccessibleName}" />
+            </Container>
+          </Repeat>
+        </Container>
+        <Text id="haven-context-stale-message" Text="{Binding Composer.HavenContextStaleMessage}" IsVisible="{Binding Composer.ShowHavenContextStaleMessage}" FontSize="12" FontWeight="600" TextWrapping="Wrap" Foreground="{Resource CuiAccentPrimaryBrush}" />
+      </Container>
       <Input id="composer-input" Type="Text" AcceptsReturn="True" SubmitAction="composer.submit" Value="{Binding Composer.Draft}"
              IsEnabled="{Binding Composer.CanEditDraft}"
              placeholdertext="{Binding Composer.Placeholder}" embedded-input="true" BorderWidth="0"
@@ -157,6 +176,73 @@
       </Container>
 
     </Container>
+    <If Condition="{Binding Composer.HavenContextDetailsVisible}">
+      <Container id="haven-context-details-panel" Type="Vertical Stack" CellGap="8" Padding="12" Background="{Resource CuiPanelBrush}" CornerRadius="14" BorderColor="{Resource CuiLineBrush}" BorderWidth="1"
+                 accessible-name="{Binding Composer.HavenContextDetailsTitle}">
+        <Container id="haven-context-details-header" Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+          <Container Type="Vertical Stack" CellGap="2">
+            <Text id="haven-context-details-title" Text="{Binding Composer.HavenContextDetailsTitle}" FontSize="14" FontWeight="700" TextWrapping="Wrap" />
+            <Text id="haven-context-details-kind" Text="{Binding Composer.HavenContextDetailsKind}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text id="haven-context-details-identity" Text="{Binding Composer.HavenContextDetailsIdentity}" FontSize="11" Foreground="{Resource CuiTextSoftBrush}" />
+          </Container>
+          <Button id="haven-context-details-close" Column="1" action="composer.haven-context-close-details" content="×" Width="30" Height="30" MinWidth="0" MinHeight="0" Padding="2" CornerRadius="10" Chromeless="True" accessible-name="Close context details" />
+        </Container>
+        <Container id="haven-context-details-scroll" Type="Vertical Stack" CellGap="6" MaxHeight="90" VerticalScrolling="True" HorizontalScrolling="False">
+          <Text id="haven-context-details-state" Text="{Binding Composer.HavenContextDetailsState}" FontSize="12" FontWeight="650" TextWrapping="Wrap" />
+          <Text id="haven-context-details-revision" Text="{Binding Composer.HavenContextDetailsRevision}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          <Text id="haven-context-details-scope" Text="{Binding Composer.HavenContextDetailsScope}" FontSize="12" TextWrapping="Wrap" />
+          <Text id="haven-context-details-access" Text="{Binding Composer.HavenContextDetailsAccess}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          <Text id="haven-context-details-captured-source-note" Text="{Binding Composer.HavenContextDetailsCapturedSourceNote}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          <If Condition="{Binding Composer.HavenContextDetailsShowCapturedSource}">
+            <Container id="haven-context-details-source-block" Type="Vertical Stack" CellGap="3">
+              <Text Text="Captured source" FontSize="12" FontWeight="650" />
+              <Text id="haven-context-details-captured-source" Text="{Binding Composer.HavenContextDetailsCapturedSource}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            </Container>
+          </If>
+          <If Condition="{Binding Composer.HavenContextDetailsShowStaleExplanation}">
+            <Container id="haven-context-details-stale-block" Type="Vertical Stack" CellGap="3">
+              <Text Text="Stale target" FontSize="12" FontWeight="650" Foreground="{Resource CuiAccentPrimaryBrush}" />
+              <Text id="haven-context-details-stale-explanation" Text="{Binding Composer.HavenContextDetailsStaleExplanation}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiAccentPrimaryBrush}" />
+            </Container>
+          </If>
+          <Text id="haven-context-details-permitted" Text="{Binding Composer.HavenContextDetailsPermittedOperations}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+        </Container>
+        <If Condition="{Binding Composer.HasHavenOperationChoices}">
+          <Container id="haven-context-operations" Type="Vertical Stack" CellGap="4" accessible-name="Browser operations">
+            <Text Text="Browser operations" FontSize="12" FontWeight="650" />
+            <Repeat Source="{Binding Composer.HavenOperationChoices}" As="choice" Key="{Binding choice.ChoiceId}">
+              <Button id="haven-context-operation" action="composer.haven-context-operation.ChoiceId" Selected="{Binding choice.Selected}"
+                      HorizontalContentAlignment="Stretch" MinHeight="34" Padding="8 4" CornerRadius="10" accessible-name="{Binding choice.AccessibleName}">
+                <Container Type="Horizontal Stack" CellGap="6">
+                  <Text Text="{Binding choice.Indicator}" FontSize="12" />
+                  <Text Text="{Binding choice.Label}" FontSize="12" FontWeight="650" />
+                </Container>
+              </Button>
+            </Repeat>
+          </Container>
+        </If>
+      </Container>
+    </If>
+    <If Condition="{Binding Composer.HavenContextDetailsVisible}">
+          <Container id="haven-context-fresh" Type="Vertical Stack" CellGap="5" accessible-name="Choose a fresh context target">
+            <Text Text="Choose a fresh target" FontSize="12" FontWeight="650" Foreground="{Resource CuiAccentPrimaryBrush}" />
+            <Input id="haven-context-fresh-search" Type="Text" Value="{Binding Composer.HavenContextFreshQuery}" placeholdertext="Filter open tabs, groups, workspace or artifacts" MinHeight="32" accessible-name="Filter fresh context targets" />
+            <Text id="haven-context-fresh-message" Text="{Binding Composer.HavenContextFreshMessage}" IsVisible="{Binding Composer.ShowHavenContextFreshMessage}" FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Container id="haven-context-fresh-list" Type="Vertical Stack" CellGap="3" IsVisible="{Binding Composer.HasHavenContextFreshChoices}">
+              <Repeat Source="{Binding Composer.HavenContextFreshChoices}" As="choice" Key="{Binding choice.ChoiceId}">
+                <Button id="haven-context-fresh-pick" action="composer.haven-context-pick.ChoiceId" HorizontalContentAlignment="Stretch" MinHeight="34" Padding="8 4" CornerRadius="10" accessible-name="{Binding choice.AccessibleName}">
+                  <Container Type="Horizontal Stack" CellGap="6">
+                    <Image Source="{Binding choice.IconSource}" Width="14" Height="14" VerticalAlignment="Center" />
+                    <Container Type="Vertical Stack" CellGap="1">
+                      <Text Text="{Binding choice.Title}" FontSize="12" FontWeight="650" />
+                      <Text Text="{Binding choice.Subtitle}" FontSize="10" Foreground="{Resource CuiTextSoftBrush}" />
+                    </Container>
+                  </Container>
+                </Button>
+              </Repeat>
+            </Container>
+          </Container>
+        </If>
     <If Condition="{Binding Composer.HasSendModePreference}">
       <Container id="send-mode-panel" Type="Horizontal Stack" CellGap="8" IsVisible="{Binding SendModeOpen}" accessible-name="Preferred Space send action choices">
         <Button action="composer.prefer-steer" content="Steer" MinHeight="44" accessible-name="Use Steer by default in this Space" />
