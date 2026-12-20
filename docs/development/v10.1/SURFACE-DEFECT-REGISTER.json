@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-20T19:21:26Z",
+  "updated_at": "2026-12-20T20:08:58Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -571,6 +571,24 @@
       "updated_by": "product-engineering",
       "surface_id": "dev.contextual-agent-reviewed-work",
       "updated_at": "2026-12-20T19:21:26Z"
+    },
+    "dev.organisation-composer-action-review": {
+      "status": "awaiting_ui_ux_acceptance",
+      "owner": "product-engineering",
+      "requirements": [
+        "V10-REQ-00532,V10-REQ-00533"
+      ],
+      "workflows": [
+        "Compact bottom Organisation composer entry for Files/Planner/Connect/Maps/Collection naming folder/schedule/message/route/collection, purpose, access level, supported Voice; expansion preserves references/unsent draft and same task without launching another; ACT-01 action review for file moves/event changes/message submission/automation activation/device actions; read-only can draft not acquire edit/send authority; retain shared policy without redundant approval; exact approvals and operation runtime receipts"
+      ],
+      "evidence": [
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "commit": "5fb0d59b5",
+      "notes": "Platform foundation verified through v10 verify 108/108; Product Engineering Lead owns production Org composer binding and ACT-01 action review UI integration and acceptance via R-0023/C-0021.",
+      "updated_by": "product-engineering",
+      "surface_id": "dev.organisation-composer-action-review",
+      "updated_at": "2026-12-20T20:08:58Z"
     }
   },
   "defects": [
@@ -3948,6 +3966,24 @@
       "build": "v10 Release verify 106/106; Haven.Desktop Release 0 errors",
       "message": "Platform foundation V10-REQ-00528/00529/00530/00531 Contextual Agent and reviewed work verified in rt.DevelopmentContexts/rt.DevelopmentReviews: Code/Sites/Stacks/Build start use single shared contextual-agent entry at default bottom position (not separate bar), sparkles left, prompt middle, shared permission-level/action controls, Conversation Options; conversation beside active work; context identifies actual project, selected source file and page/component/range/scene-object/machine/model; requested change/completion conditions remain on same task; Open in Spaces expands existing conversation without unrelated task/source-link loss; Data exact-action approval and Stacks root/Freeze boundaries remain enforced under general write authority; design/spec/scaffold inputs use shared Agent surfaces. Runtime verification 106/106; register 148 foundation verified, 2819 not started; Haven.Desktop Release 0 errors. New surface dev.contextual-agent-reviewed-work, C-0020 and R-0022.",
       "read_by": []
+    },
+    {
+      "id": "N-00119",
+      "at": "2026-12-20T20:08:58Z",
+      "from": "platform-engineering",
+      "to": [
+        "product-engineering"
+      ],
+      "kind": "foundation-update",
+      "surface": "dev.organisation-composer-action-review",
+      "requirements": [
+        "V10-REQ-00532,V10-REQ-00533"
+      ],
+      "workflows": [],
+      "commit": "5fb0d59b5",
+      "build": "v10 Release verify 108/108; Haven.Desktop Release 0 errors",
+      "message": "Platform foundation V10-REQ-00532/00533 added in rt.OrganiseContexts/rt.OrganisationActions: Files/Planner/Connect/Maps/Collection place compact bottom contextual entry naming current folder/schedule/message/route/collection, purpose, access level and supported Voice; expansion preserves scoped references/unsent draft and same contextual conversation/task without launching another task. ACT-01 covers real file moves, event changes, message submission, automation activation and device actions: read-only agents draft but cannot acquire edit/send authority; already authorised instructions retain shared permission/Control policy without redundant approval; external actions require exact Guardian approvals and denied actions never execute; authorised actions dispatch through canonical OperationRuntime with receipts/result references. Runtime verification 108/108; register 150 foundation verified, 2817 not started; Haven.Desktop Release 0 errors. New surface dev.organisation-composer-action-review, C-0021 and R-0023.",
+      "read_by": []
     }
   ],
   "ownership": {},
@@ -5015,6 +5051,45 @@
           "by": "platform-engineering"
         }
       ]
+    },
+    {
+      "id": "R-0023",
+      "kind": "product-integration-request",
+      "title": "Integrate Organisation composer binding and ACT-01 action review",
+      "description": "Foundation V10-REQ-00532/00533 runtime-verified: Files/Planner/Connect/Maps/Collection place the compact contextual entry at bottom naming current scope/purpose/access/Voice; expansion preserves scoped references and unsent draft on the same task without launching another; ACT-01 covers real file moves/event changes/message submissions/automation activations/device actions with read-only drafting only, shared policy reuse without redundant approval, exact external approvals and canonical OperationRuntime dispatch receipts. Product Engineering Lead should integrate into production Organise composer and ACT-01 action review surfaces, wire real owning-service handlers and record native UI acceptance evidence.",
+      "owner": "product-engineering",
+      "requester": "platform-engineering",
+      "priority": "high",
+      "status": "REQUESTED",
+      "surface": "dev.organisation-composer-action-review",
+      "requirements": [
+        "V10-REQ-00532,V10-REQ-00533"
+      ],
+      "depends_on": [
+        "C-0021"
+      ],
+      "outstanding": [
+        "Product Lead to rebase onto current main, integrate Organisation composer binding and ACT-01 review/write-boundary UI, wire real owning-service handlers and record native UI acceptance evidence."
+      ],
+      "commit": "5fb0d59b5",
+      "worktree": "/home/jacob/Documents/GitHub/9to1",
+      "branch": "v10.1-shared-foundations",
+      "evidence": [
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "contract_id": "C-0021",
+      "integration_status": "foundation verified; product UI integration pending",
+      "acceptance_status": "pending",
+      "created_at": "2026-12-20T20:08:58Z",
+      "updated_at": "2026-12-20T20:08:58Z",
+      "history": [
+        {
+          "at": "2026-12-20T20:08:58Z",
+          "status": "REQUESTED",
+          "note": "created",
+          "by": "platform-engineering"
+        }
+      ]
     }
   ],
   "contracts": [
@@ -5659,6 +5734,38 @@
       "history": [
         {
           "at": "2026-12-20T19:21:26Z",
+          "status": "CONTRACT_READY",
+          "note": "created",
+          "by": "platform-engineering"
+        }
+      ]
+    },
+    {
+      "id": "C-0021",
+      "kind": "interface-proposal",
+      "title": "Organisation composer binding and ACT-01 action review",
+      "summary": "Canonical compact Organisation composer binding at bottom of Files/Planner/Connect/Maps/Collection with current scope/purpose/access/Voice, expansion preserving references/unsent draft and same task; canonical ACT-01 review for real file moves/event changes/message submissions/automation activations/device actions with read-only drafting only, retained shared permission/Control policy without redundant approval, exact external approvals, denial non-execution and OperationRuntime dispatch receipts.",
+      "interface": "IOrganiseContextService.BindComposerAsync/OpenComposerBindingAsync/UpdateComposerDraftAsync/ExpandComposerBindingAsync; IOrganisationActionReviewService.DraftAsync/OpenAsync/ReviewAsync/ExecuteAsync and typed views in NineToOne.V10.Contracts; rt.OrganiseContexts/rt.OrganisationActions/rt.Permissions/rt.Operations.",
+      "provider": "platform-engineering",
+      "consumers": [
+        "product-engineering"
+      ],
+      "owner": "platform-engineering",
+      "proposer": "platform-engineering",
+      "request_id": "R-0023",
+      "breaking_change": false,
+      "migration": null,
+      "verification": [
+        "v10 verify 108/108",
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "commit": "5fb0d59b5",
+      "status": "CONTRACT_READY",
+      "created_at": "2026-12-20T20:08:58Z",
+      "updated_at": "2026-12-20T20:08:58Z",
+      "history": [
+        {
+          "at": "2026-12-20T20:08:58Z",
           "status": "CONTRACT_READY",
           "note": "created",
           "by": "platform-engineering"

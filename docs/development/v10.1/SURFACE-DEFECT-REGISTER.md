@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-20T19:21:26Z`  
+Updated: `2026-12-20T20:08:58Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -80,6 +80,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | `composer.task-effects` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00514 | `0df02065d` | Platform foundation verified through v10 verify 94/94; Product Engineering Lead owns production task activity list UI integration and acceptance via R-0013/C-0012. |
 | `composer.work-document-context` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00520 | `3e1544951` | Platform foundation verified through v10 verify 101/101; Product Engineering Lead owns production Work document content UI integration and acceptance via R-0018/C-0016. |
 | `dev.contextual-agent-reviewed-work` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00528,V10-REQ-00529,V10-REQ-00530,V10-REQ-00531 | `2a6fe7869` | Platform foundation verified through v10 verify 106/106; Product Engineering Lead owns production Code/Sites/Stacks/Build start contextual Agent placement/design inputs and acceptance via R-0022/C-0020. |
+| `dev.organisation-composer-action-review` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00532,V10-REQ-00533 | `5fb0d59b5` | Platform foundation verified through v10 verify 108/108; Product Engineering Lead owns production Org composer binding and ACT-01 action review UI integration and acceptance via R-0023/C-0021. |
 | `development.context` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00509 | `9d3fbbe17` | Platform foundation verified through v10 verify 89/89; Product Engineering Lead owns production development-context UI integration and acceptance via R-0008/C-0008. |
 | `development.design_inputs` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00511 | `e24f765c5` | Platform foundation verified through v10 verify 91/91; Product Engineering Lead owns production design view UI integration and acceptance via R-0010/C-0010. |
 | `development.review` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00510 | `7e4221282` | Platform foundation verified through v10 verify 90/90; Product Engineering Lead owns production development review UI integration and acceptance via R-0009/C-0009. |
@@ -209,6 +210,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | `R-0020` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | composer.experiment-trials | V10-REQ-00522,V10-REQ-00523,V10-REQ-00524 | C-0018 | `f2f4fd6b7` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
 | `R-0021` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | manage.task-inventory | V10-REQ-00525,V10-REQ-00526 | C-0019 | `15beeeb03` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
 | `R-0022` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | dev.contextual-agent-reviewed-work | V10-REQ-00528,V10-REQ-00529,V10-REQ-00530,V10-REQ-00531 | C-0020 | `2a6fe7869` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
+| `R-0023` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | dev.organisation-composer-action-review | V10-REQ-00532,V10-REQ-00533 | C-0021 | `5fb0d59b5` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
 
 ### R-0001 — Files document sharing and canonical-search product acceptance
 
@@ -432,6 +434,15 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - Evidence: `docs/development/v10.1/evidence/runtime-verification.json`
   - 2026-12-20T19:21:26Z `REQUESTED` by platform-engineering: created
 
+### R-0023 — Integrate Organisation composer binding and ACT-01 action review
+
+- Description: Foundation V10-REQ-00532/00533 runtime-verified: Files/Planner/Connect/Maps/Collection place the compact contextual entry at bottom naming current scope/purpose/access/Voice; expansion preserves scoped references and unsent draft on the same task without launching another; ACT-01 covers real file moves/event changes/message submissions/automation activations/device actions with read-only drafting only, shared policy reuse without redundant approval, exact external approvals and canonical OperationRuntime dispatch receipts. Product Engineering Lead should integrate into production Organise composer and ACT-01 action review surfaces, wire real owning-service handlers and record native UI acceptance evidence.
+- Contract: `C-0021`
+- Branch: `v10.1-shared-foundations`
+- Outstanding: Product Lead to rebase onto current main, integrate Organisation composer binding and ACT-01 review/write-boundary UI, wire real owning-service handlers and record native UI acceptance evidence.
+- Evidence: `docs/development/v10.1/evidence/runtime-verification.json`
+  - 2026-12-20T20:08:58Z `REQUESTED` by platform-engineering: created
+
 ## Interface proposals and agreed contracts
 
 | ID | Kind | Status | Owner | Provider | Consumers | Request | Breaking | Commit |
@@ -456,6 +467,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | `C-0018` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0020 | no | `f2f4fd6b7` |
 | `C-0019` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0021 | no | `15beeeb03` |
 | `C-0020` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0022 | no | `2a6fe7869` |
+| `C-0021` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0023 | no | `5fb0d59b5` |
 
 ### C-0001 — Files canonical sharing and search integration
 
@@ -577,6 +589,12 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - Interface: IDevelopmentContextService.OpenAgentPlacementAsync/AddAgentContextTargetsAsync/SelectAgentPermissionLevelAsync/OpenInSpacesAsync and DevelopmentAgentPlacementView/DevelopmentAgentContextTargetView; IDevelopmentReviewService.CheckDataWriteAsync/CheckStackWriteAsync and DevelopmentAgentWriteBoundaryView/DevelopmentStackAgentWriteResult in NineToOne.V10.Contracts; rt.DevelopmentContexts/rt.DevelopmentReviews.
 - Verification: `v10 verify 106/106`, `docs/development/v10.1/evidence/runtime-verification.json`
 
+### C-0021 — Organisation composer binding and ACT-01 action review
+
+- Summary: Canonical compact Organisation composer binding at bottom of Files/Planner/Connect/Maps/Collection with current scope/purpose/access/Voice, expansion preserving references/unsent draft and same task; canonical ACT-01 review for real file moves/event changes/message submissions/automation activations/device actions with read-only drafting only, retained shared permission/Control policy without redundant approval, exact external approvals, denial non-execution and OperationRuntime dispatch receipts.
+- Interface: IOrganiseContextService.BindComposerAsync/OpenComposerBindingAsync/UpdateComposerDraftAsync/ExpandComposerBindingAsync; IOrganisationActionReviewService.DraftAsync/OpenAsync/ReviewAsync/ExecuteAsync and typed views in NineToOne.V10.Contracts; rt.OrganiseContexts/rt.OrganisationActions/rt.Permissions/rt.Operations.
+- Verification: `v10 verify 108/108`, `docs/development/v10.1/evidence/runtime-verification.json`
+
 ## Outstanding questions
 
 - **Q-0001** `ANSWERED` [high] to product-engineering from platform-engineering: Please register the Product Engineering Lead's worktree/branch/sender identity and confirm the canonical coordination owner id product-engineering. (request `R-0002`)
@@ -586,9 +604,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 ## Notifications
 
-- **N-00079** 2026-12-20T12:41:09Z platform-engineering → product-engineering (`foundation-update`) surface `browser.contextual-agent`
-  - Platform foundation V10-REQ-00506 Haven/browser contextual-agent context added in rt.HavenBrowserContexts/IHavenBrowserContextService: shared canonical composer arrangement plus/Aa/emoji/permission-level/action-stack; rounded tab/Group/workspace/artifact context pills with icon-before-title, actual identity, distinct Remove/Details, captured source/available scope details; contextual option filtering; separate read-page/current-tab/selected-tabs choices; stale target on navigation invalidation with fresh-target request preserving instruction; unauthorised/revoked access neutral denial without leaking source. Runtime verification 86/86; register 120 foundation verified, 2852 not started; Haven.Desktop Release 0 errors. New surface browser.contextual-agent, interface proposal C-0005 and product integration request R-0005 created; please acknowledge/register identity and report missing foundation capabilities. No compute or ALORA work requested.
-  - commit: `8591d0a91`
 - **N-00080** 2026-12-20T12:58:00Z platform-engineering → product-engineering (`foundation-update`) surface `haven.active-work`
   - Platform foundation V10-REQ-00507 Haven active-work continuation added in rt.HavenActiveWork/IHavenActiveWorkService (task icon/title, labelled state badge, smaller latest-activity line; open restores same title/state/workspace/draft/pending decisions with recognisable return destination; return-to-app/close preserves recorded execution policy; unavailable selected machine/model/provider shows interruption and saved progress without implying work continued; neutral foreign/unknown not-found). Runtime verification 87/87; register 121 foundation verified, 2851 not started; Haven.Desktop Release 0 errors. New surface haven.active-work, interface proposal C-0006 and product integration request R-0006 created; please acknowledge/plan integration and report missing foundation capabilities. No compute or ALORA work requested.
   - commit: `3538c8b18`
@@ -703,3 +718,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00118** 2026-12-20T19:21:26Z platform-engineering → product-engineering (`foundation-update`) surface `dev.contextual-agent-reviewed-work`
   - Platform foundation V10-REQ-00528/00529/00530/00531 Contextual Agent and reviewed work verified in rt.DevelopmentContexts/rt.DevelopmentReviews: Code/Sites/Stacks/Build start use single shared contextual-agent entry at default bottom position (not separate bar), sparkles left, prompt middle, shared permission-level/action controls, Conversation Options; conversation beside active work; context identifies actual project, selected source file and page/component/range/scene-object/machine/model; requested change/completion conditions remain on same task; Open in Spaces expands existing conversation without unrelated task/source-link loss; Data exact-action approval and Stacks root/Freeze boundaries remain enforced under general write authority; design/spec/scaffold inputs use shared Agent surfaces. Runtime verification 106/106; register 148 foundation verified, 2819 not started; Haven.Desktop Release 0 errors. New surface dev.contextual-agent-reviewed-work, C-0020 and R-0022.
   - commit: `2a6fe7869`
+- **N-00119** 2026-12-20T20:08:58Z platform-engineering → product-engineering (`foundation-update`) surface `dev.organisation-composer-action-review`
+  - Platform foundation V10-REQ-00532/00533 added in rt.OrganiseContexts/rt.OrganisationActions: Files/Planner/Connect/Maps/Collection place compact bottom contextual entry naming current folder/schedule/message/route/collection, purpose, access level and supported Voice; expansion preserves scoped references/unsent draft and same contextual conversation/task without launching another task. ACT-01 covers real file moves, event changes, message submission, automation activation and device actions: read-only agents draft but cannot acquire edit/send authority; already authorised instructions retain shared permission/Control policy without redundant approval; external actions require exact Guardian approvals and denied actions never execute; authorised actions dispatch through canonical OperationRuntime with receipts/result references. Runtime verification 108/108; register 150 foundation verified, 2817 not started; Haven.Desktop Release 0 errors. New surface dev.organisation-composer-action-review, C-0021 and R-0023.
+  - commit: `5fb0d59b5`
