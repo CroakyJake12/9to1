@@ -326,6 +326,9 @@
     ],
     "trust.context-compaction-controls-retained": [
       "V10-REQ-00504"
+    ],
+    "platform.contextual-agent-lifecycle": [
+      "V10-REQ-00505"
     ]
   },
   "product_checks": [

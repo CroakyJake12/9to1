@@ -110,6 +110,7 @@ public sealed class VerificationRunner
         await Add(checks, "trust.action-receipt-diff-source", ActionLogReceiptDiffSourceAsync).ConfigureAwait(false);
         await Add(checks, "trust.exact-pending-approvals", ActionLogExactPendingApprovalsAsync).ConfigureAwait(false);
         await Add(checks, "trust.context-compaction-controls-retained", ContextCompactionRetainedRecordsAsync).ConfigureAwait(false);
+        await Add(checks, "platform.contextual-agent-lifecycle", ContextualAgentLifecycleAsync).ConfigureAwait(false);
         await Add(checks, "trust.useful-without-ai", UsefulWithoutAiAsync).ConfigureAwait(false);
         await Add(checks, "intel.dulche-boundary", DulcheBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "intel.memory-tools-compute-routing-residency", MemoryToolsComputeRoutingAsync).ConfigureAwait(false);
@@ -9698,6 +9699,249 @@ public sealed class VerificationRunner
             "final compaction state lost captured/future strategy separation, correction invalidation or retained records");
 
         return "Context compaction retains the Settings layout with current conversation and policy revision beneath the title; Strategy stacks Cumulative (Default), Summary and Disabled large radio rows with radio left and bold name/explanation right, selected draft accent outline/tint and filled check-marked Save for next response disabled without a pending change; saving changes future policy while the current cycle retains its captured strategy; Active context & candidate sits beside Records retained in every strategy with Current cycle strategy/Active context revision/Candidate revision/Candidate state/Source cut/Audit receipt rows and a stale/missing-audit explanation; retained goals/versioned plans/Action Log receipts/assumptions-corrections/saved outputs-sources/checkpoints/pending approvals have check icons plus Open retained work and Review assumptions; the shield-check note explains compaction changes model-facing context without removing independent records or permissions; a correction invalidates affected future context and an absent audit never appears as a completed boundary switch";
+    }
+
+    private async Task<string> ContextualAgentLifecycleAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        const string capability = "platform.contextual-agent.context";
+        var registered = await rt.ContextualAgents.RegisterAsync(new ContextualAgentRegistration(
+            "agent.verify-one", "Verify Contextual Agent", "1.0.0", ["main"], [capability],
+            "ws-one", "shared"), owner).ConfigureAwait(false);
+        Expect(registered.State == "installed" && registered.InstalledVersion == "1.0.0" &&
+               registered.ActiveVersion is null && registered.InstalledWorkspaceId == "ws-one" &&
+               registered.EntryPoint == "main" &&
+               registered.DeclaredCapabilities.SequenceEqual([capability], StringComparer.Ordinal) &&
+               registered.GrantedCapabilities.Count == 0 &&
+               !registered.Ready && registered.RegistrationReady &&
+               !string.IsNullOrWhiteSpace(registered.RuntimeId) &&
+               registered.LeaseId is null && registered.AllocatedResources.Count == 0 &&
+               registered.Receipts.Count == 1 &&
+               registered.Receipts[0].Event == "registered" &&
+               registered.Receipts[0].State == "installed" &&
+               registered.Receipts[0].ReadyRegistration &&
+               registered.Receipts[0].DurableWorkPreserved &&
+               registered.DurableWorkRefs.Count == 0,
+            "contextual-agent registration did not produce one installed runtime lifecycle receipt with capabilities declared but not granted");
+
+        await ExpectV10Async(
+            () => rt.ContextualAgents.RegisterAsync(new ContextualAgentRegistration(
+                "agent.private", "Private Agent", "1.0.0", ["main"], [capability],
+                "ws-private", "private"), owner),
+            "contextual-agent.private_runtime_forbidden", "private contextual-agent runtime").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ContextualAgents.RegisterAsync(new ContextualAgentRegistration(
+                "agent.no-capabilities", "No Capability Agent", "1.0.0", ["main"], [],
+                "ws-none", "shared"), owner),
+            "contextual-agent.capabilities_invalid", "registration without required capabilities").ConfigureAwait(false);
+
+        var activated = await rt.ContextualAgents.ActivateAsync("agent.verify-one",
+            new ContextualAgentStartRequest("main"), owner).ConfigureAwait(false);
+        var firstLease = activated.LeaseId;
+        Expect(activated.State == "running" && activated.ActiveVersion == "1.0.0" &&
+               activated.ActiveWorkspaceId == "ws-one" &&
+               activated.RuntimeId == registered.RuntimeId &&
+               activated.Ready && activated.RegistrationReady &&
+               activated.GrantedCapabilities.SequenceEqual([capability], StringComparer.Ordinal) &&
+               !string.IsNullOrWhiteSpace(firstLease) &&
+               activated.AllocatedResources.SequenceEqual([firstLease!], StringComparer.Ordinal) &&
+               activated.FailureComponent is null && activated.FailureRemedy is null &&
+               activated.Receipts.Count == 2 &&
+               activated.Receipts[1].Event == "activated" &&
+               activated.Receipts[1].State == "running" &&
+               activated.Receipts[1].ReadyRegistration &&
+               activated.Receipts[1].GrantedCapabilities.SequenceEqual([capability], StringComparer.Ordinal) &&
+               (activated.Message ?? string.Empty).Contains("granted capabilities", StringComparison.OrdinalIgnoreCase),
+            "activation did not create one running runtime with granted capabilities, resource lease and lifecycle receipt");
+        var activeUsage = await rt.Leases.InspectAsync("agent.verify-one", owner).ConfigureAwait(false);
+        Expect(activeUsage.TotalsByKind.TryGetValue("thread", out var activeCount) && activeCount == 1,
+            "activated contextual agent did not hold its agent-runtime resource lease");
+
+        var stopped = await rt.ContextualAgents.StopAsync("agent.verify-one", "Verification stop", owner).ConfigureAwait(false);
+        Expect(stopped.State == "stopped" && !stopped.Ready && stopped.RegistrationReady &&
+               stopped.ActiveVersion is null && stopped.ActiveWorkspaceId is null &&
+               stopped.LeaseId is null && stopped.AllocatedResources.Count == 0 &&
+               stopped.PreservedVersion == "1.0.0" && stopped.PreservedWorkspaceId == "ws-one" &&
+               stopped.RuntimeId == registered.RuntimeId &&
+               stopped.Receipts.Count == 3 &&
+               stopped.Receipts[2].Event == "stopped" &&
+               stopped.Receipts[2].State == "stopped" &&
+               stopped.Receipts[2].ReleasedResources &&
+               stopped.Receipts[2].DurableWorkPreserved,
+            "stop did not transition to stopped, release the resource lease or retain lifecycle history");
+        var stoppedUsage = await rt.Leases.InspectAsync("agent.verify-one", owner).ConfigureAwait(false);
+        Expect(!stoppedUsage.TotalsByKind.ContainsKey("thread"),
+            "stopped contextual agent did not release its agent-runtime lease");
+        await ExpectV10Async(
+            () => rt.ContextualAgents.StopAsync("agent.verify-one", "Stop again", owner),
+            "contextual-agent.not_running", "stopping an already stopped contextual agent").ConfigureAwait(false);
+
+        var reactivated = await rt.ContextualAgents.ActivateAsync("agent.verify-one",
+            new ContextualAgentStartRequest("main"), owner).ConfigureAwait(false);
+        Expect(reactivated.State == "running" && reactivated.Ready &&
+               reactivated.ActiveVersion == "1.0.0" &&
+               reactivated.PreviousVersion == "1.0.0" &&
+               reactivated.PreviousWorkspaceId == "ws-one" &&
+               reactivated.RuntimeId == registered.RuntimeId &&
+               !string.IsNullOrWhiteSpace(reactivated.LeaseId) &&
+               reactivated.Receipts.Count == 4 &&
+               reactivated.Receipts[3].Event == "activated",
+            "reactivation did not reuse the single runtime identity or preserve previous version/workspace");
+
+        var durableJob = await rt.Jobs.SubmitAsync(new DurableJobRequest(
+            "Preserve durable contextual agent work across host close", owner.Principal.PrincipalId,
+            owner.Scope, 5, [capability]), owner).ConfigureAwait(false);
+        var durableRegistered = await rt.ContextualAgents.RegisterAsync(new ContextualAgentRegistration(
+            "agent.verify-durable", "Verify Durable Agent", "1.0.0", ["main"], [capability],
+            "ws-durable", "shared", [durableJob.JobId]), owner).ConfigureAwait(false);
+        Expect(durableRegistered.DurableWorkRefs.SequenceEqual([durableJob.JobId], StringComparer.Ordinal),
+            "contextual-agent registration did not retain its durable work reference");
+        _ = await rt.ContextualAgents.ActivateAsync("agent.verify-durable",
+            new ContextualAgentStartRequest("main"), owner).ConfigureAwait(false);
+
+        var closeReceipt = await rt.ContextualAgents.CloseHostAsync(owner).ConfigureAwait(false);
+        Expect(closeReceipt.StoppedAgents >= 2 && closeReceipt.ReleasedResources &&
+               closeReceipt.DurableWorkPreserved &&
+               closeReceipt.DurableWorkRefs.Contains(durableJob.JobId, StringComparer.Ordinal) &&
+               closeReceipt.AgentIds.Contains("agent.verify-one", StringComparer.Ordinal) &&
+               closeReceipt.AgentIds.Contains("agent.verify-durable", StringComparer.Ordinal),
+            "host close did not stop running contextual agents, release resources and preserve durable work references");
+        var closedAgent = await rt.ContextualAgents.InspectAsync("agent.verify-durable", owner).ConfigureAwait(false);
+        Expect(closedAgent.State == "stopped" && !closedAgent.Ready &&
+               closedAgent.LeaseId is null && closedAgent.AllocatedResources.Count == 0 &&
+               closedAgent.DurableWorkRefs.SequenceEqual([durableJob.JobId], StringComparer.Ordinal) &&
+               closedAgent.Receipts[^1].Event == "host-closed" &&
+               closedAgent.Receipts[^1].DurableWorkPreserved,
+            "closed host did not preserve the contextual agent durable work reference or stopped state");
+        var jobAfterClose = await rt.Jobs.StatusAsync(durableJob.JobId, owner).ConfigureAwait(false);
+        Expect(jobAfterClose.Job.JobId == durableJob.JobId &&
+               jobAfterClose.Job.State != JobState.Cancelled &&
+               jobAfterClose.Job.State == durableJob.State,
+            "host close cancelled or mutated the durable job");
+
+        var upgradeOld = await rt.ContextualAgents.RegisterAsync(new ContextualAgentRegistration(
+            "agent.verify-upgrade", "Verify Upgrade Agent", "1.0.0", ["main"], [capability],
+            "ws-old", "shared"), owner).ConfigureAwait(false);
+        _ = await rt.ContextualAgents.ActivateAsync("agent.verify-upgrade",
+            new ContextualAgentStartRequest("main"), owner).ConfigureAwait(false);
+        var upgradedRegistration = await rt.ContextualAgents.RegisterAsync(new ContextualAgentRegistration(
+            "agent.verify-upgrade", "Verify Upgrade Agent", "2.0.0", ["main"], [capability],
+            "ws-new", "shared"), owner).ConfigureAwait(false);
+        Expect(upgradedRegistration.InstalledVersion == "2.0.0" &&
+               upgradedRegistration.InstalledWorkspaceId == "ws-new" &&
+               upgradedRegistration.ActiveVersion == "1.0.0" &&
+               upgradedRegistration.ActiveWorkspaceId == "ws-old" &&
+               upgradedRegistration.PreviousVersion == "1.0.0" &&
+               upgradedRegistration.PreviousWorkspaceId == "ws-old" &&
+               upgradedRegistration.PreservedVersion == "1.0.0" &&
+               upgradedRegistration.PreservedWorkspaceId == "ws-old" &&
+               upgradedRegistration.Ready &&
+               upgradedRegistration.RuntimeId == upgradeOld.RuntimeId,
+            "upgrading an active contextual agent did not preserve the old running version/workspace");
+
+        var failedUpgrade = await rt.ContextualAgents.ActivateAsync("agent.verify-upgrade",
+            new ContextualAgentStartRequest("main", FailedComponent: "renderer",
+                FailedRemedy: "Refresh the graphics driver and retry."), owner).ConfigureAwait(false);
+        Expect(failedUpgrade.State == "failed" && !failedUpgrade.Ready &&
+               !failedUpgrade.RegistrationReady &&
+               failedUpgrade.FailureComponent == "renderer" &&
+               failedUpgrade.FailureRemedy == "Refresh the graphics driver and retry." &&
+               failedUpgrade.InstalledVersion == "2.0.0" &&
+               failedUpgrade.ActiveVersion == "1.0.0" &&
+               failedUpgrade.ActiveWorkspaceId == "ws-old" &&
+               failedUpgrade.PreservedVersion == "1.0.0" &&
+               failedUpgrade.PreservedWorkspaceId == "ws-old" &&
+               failedUpgrade.PreviousVersion == "1.0.0" &&
+               failedUpgrade.PreviousWorkspaceId == "ws-old" &&
+               failedUpgrade.LeaseId is null && failedUpgrade.AllocatedResources.Count == 0 &&
+               failedUpgrade.Receipts[^1].Event == "activation-failed" &&
+               failedUpgrade.Receipts[^1].State == "failed" &&
+               failedUpgrade.Receipts[^1].FailureComponent == "renderer" &&
+               failedUpgrade.Receipts[^1].FailureRemedy == "Refresh the graphics driver and retry." &&
+               !failedUpgrade.Receipts[^1].ReadyRegistration &&
+               (failedUpgrade.Message ?? string.Empty).Contains("previous version/workspace is preserved", StringComparison.OrdinalIgnoreCase),
+            "failed upgrade start did not name component/remedy, leave no ready registration or preserve old version/workspace");
+        var failedUsage = await rt.Leases.InspectAsync("agent.verify-upgrade", owner).ConfigureAwait(false);
+        Expect(!failedUsage.TotalsByKind.ContainsKey("thread"),
+            "failed contextual-agent start did not release its old resource lease");
+
+        _ = await rt.ContextualAgents.RegisterAsync(new ContextualAgentRegistration(
+            "agent.verify-fail", "Verify Failed Agent", "1.0.0", ["main"], [capability],
+            "ws-fail", "shared"), owner).ConfigureAwait(false);
+        var failedFresh = await rt.ContextualAgents.ActivateAsync("agent.verify-fail",
+            new ContextualAgentStartRequest("main", FailedComponent: "context-store",
+                FailedRemedy: "Restore the context store and retry."), owner).ConfigureAwait(false);
+        Expect(failedFresh.State == "failed" && !failedFresh.Ready &&
+               !failedFresh.RegistrationReady && failedFresh.ActiveVersion is null &&
+               failedFresh.ActiveWorkspaceId is null &&
+               failedFresh.FailureComponent == "context-store" &&
+               failedFresh.FailureRemedy == "Restore the context store and retry." &&
+               failedFresh.LeaseId is null && failedFresh.AllocatedResources.Count == 0 &&
+               failedFresh.Receipts[^1].State == "failed" &&
+               failedFresh.Receipts[^1].FailureComponent == "context-store" &&
+               failedFresh.Receipts[^1].FailureRemedy == "Restore the context store and retry." &&
+               !failedFresh.Receipts[^1].ReadyRegistration,
+            "fresh failed start did not name component/remedy or leave no ready registration");
+        var freshFailedUsage = await rt.Leases.InspectAsync("agent.verify-fail", owner).ConfigureAwait(false);
+        Expect(!freshFailedUsage.TotalsByKind.ContainsKey("thread"),
+            "fresh failed start allocated resources");
+        await ExpectV10Async(
+            () => rt.ContextualAgents.ActivateAsync("agent.verify-fail",
+                new ContextualAgentStartRequest("main", FailedComponent: "only-component"), owner),
+            "contextual-agent.failure_detail_required", "failed start without remedy").ConfigureAwait(false);
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-contextual-agent-stranger",
+            PrincipalKind.User, "Contextual Agent Stranger", "contextual-agent-stranger-pass").ConfigureAwait(false);
+        await rt.Permissions.IssueGrantAsync(new GrantInput(stranger.Principal.PrincipalId,
+            "platform.contextual-agent.register", "*", ["use"]), owner).ConfigureAwait(false);
+        await rt.Permissions.IssueGrantAsync(new GrantInput(stranger.Principal.PrincipalId,
+            "platform.contextual-agent.activate", "*", ["use"]), owner).ConfigureAwait(false);
+        var strangerRegistered = await rt.ContextualAgents.RegisterAsync(new ContextualAgentRegistration(
+            "agent.verify-nogrant", "Verify No Grant Agent", "1.0.0", ["main"], [capability],
+            "ws-nogrant", "shared"), stranger).ConfigureAwait(false);
+        Expect(strangerRegistered.State == "installed" && !strangerRegistered.Ready &&
+               strangerRegistered.RegistrationReady &&
+               strangerRegistered.GrantedCapabilities.Count == 0,
+            "stranger could not register the shared contextual agent with registration capability only");
+        await ExpectV10Async(
+            () => rt.ContextualAgents.ActivateAsync("agent.verify-nogrant",
+                new ContextualAgentStartRequest("main"), stranger),
+            "contextual-agent.capability_not_granted", "activation without granted context capability").ConfigureAwait(false);
+        var deniedInspect = await rt.ContextualAgents.InspectAsync("agent.verify-nogrant", stranger).ConfigureAwait(false);
+        Expect(deniedInspect.State == "installed" && !deniedInspect.Ready &&
+               deniedInspect.LeaseId is null,
+            "denied activation left a ready or resource-holding runtime");
+        await rt.Permissions.IssueGrantAsync(new GrantInput(stranger.Principal.PrincipalId,
+            capability, "*", ["use"]), owner).ConfigureAwait(false);
+        var grantedStranger = await rt.ContextualAgents.ActivateAsync("agent.verify-nogrant",
+            new ContextualAgentStartRequest("main"), stranger).ConfigureAwait(false);
+        Expect(grantedStranger.State == "running" && grantedStranger.Ready &&
+               grantedStranger.GrantedCapabilities.SequenceEqual([capability], StringComparer.Ordinal) &&
+               !string.IsNullOrWhiteSpace(grantedStranger.LeaseId),
+            "activation did not use the granted capability after Guardian issued it");
+        _ = await rt.ContextualAgents.StopAsync("agent.verify-nogrant", "Verification complete", stranger).ConfigureAwait(false);
+
+        await ExpectV10Async(
+            () => rt.ContextualAgents.InspectAsync("agent.verify-one", stranger),
+            "contextual-agent.not_found", "foreign contextual-agent inspect").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ContextualAgents.ActivateAsync("agent.verify-one",
+                new ContextualAgentStartRequest("main"), stranger),
+            "contextual-agent.not_found", "foreign contextual-agent activate").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ContextualAgents.ActivateAsync("agent.verify-missing",
+                new ContextualAgentStartRequest("main"), owner),
+            "contextual-agent.not_found", "unknown contextual-agent activation").ConfigureAwait(false);
+
+        var listed = await rt.ContextualAgents.ListAsync(owner).ConfigureAwait(false);
+        Expect(listed.Any(agent => agent.AgentId == "agent.verify-one" && agent.State == "stopped") &&
+               listed.Any(agent => agent.AgentId == "agent.verify-upgrade" && agent.State == "failed") &&
+               listed.Any(agent => agent.AgentId == "agent.verify-fail" && agent.State == "failed") &&
+               listed.Any(agent => agent.AgentId == "agent.verify-durable" && agent.DurableWorkRefs.Contains(durableJob.JobId, StringComparer.Ordinal)),
+            "contextual-agent list did not persist lifecycle states and durable work references");
+
+        return "Contextual agents use one runtime identity and lifecycle receipt per agent; registration rejects private runtimes and starts installed with declared capabilities not yet granted; activation uses Guardian-granted capabilities (denied without the grant, allowed after grant), creates one running runtime and resource lease; stop releases the lease and marks stopped; failed starts name the component and remedy, leave no ready registration and preserve the previous version/workspace; host close stops running agents, releases resources and preserves durable work references without cancelling durable jobs; foreign/unknown agents return neutral not-found";
     }
 
     private async Task<string> AssumptionsBankFiltersAsync()

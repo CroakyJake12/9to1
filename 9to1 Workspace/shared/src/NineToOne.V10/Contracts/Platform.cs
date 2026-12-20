@@ -452,3 +452,96 @@ public interface IServiceHealthMonitor
     Task<ResourceMonitorView> InspectResourceAsync(string resourceId, RequestContext ctx, CancellationToken ct = default);
     Task<IReadOnlyList<ResourceMonitorView>> ListResourcesAsync(RequestContext ctx, CancellationToken ct = default);
 }
+
+/// <summary>Contextual-agent application runtime lifecycle. A contextual agent
+/// is registered as a shared runtime, activated only with capabilities granted
+/// by Guardian (never by app registration), stopped with resource release, and
+/// failed starts name the component/remedy while preserving previous
+/// version/workspace references. Host close preserves durable work references
+/// and never cancels durable jobs.</summary>
+public sealed record ContextualAgentRegistration(
+    string AgentId,
+    string DisplayName,
+    string Version,
+    IReadOnlyList<string> EntryPoints,
+    IReadOnlyList<string> RequiredCapabilities,
+    string WorkspaceId,
+    string Visibility = "shared",
+    IReadOnlyList<string>? DurableWorkRefs = null);
+
+public sealed record ContextualAgentStartRequest(
+    string EntryPoint,
+    string? WorkspaceId = null,
+    string? FailedComponent = null,
+    string? FailedRemedy = null);
+
+public sealed record ContextualAgentLifecycleReceipt(
+    string ReceiptId,
+    string AgentId,
+    string RuntimeId,
+    string Event,
+    string State,
+    string Version,
+    string? WorkspaceId,
+    IReadOnlyList<string> GrantedCapabilities,
+    bool ReadyRegistration,
+    bool ReleasedResources,
+    bool DurableWorkPreserved,
+    string? FailureComponent,
+    string? FailureRemedy,
+    string? PreviousVersion,
+    string? PreviousWorkspaceId,
+    IReadOnlyList<string> DurableWorkRefs,
+    DateTimeOffset At);
+
+public sealed record ContextualAgentRuntimeView(
+    string AgentId,
+    string DisplayName,
+    string RuntimeId,
+    string State,
+    string InstalledVersion,
+    string? ActiveVersion,
+    string? PreviousVersion,
+    string InstalledWorkspaceId,
+    string? ActiveWorkspaceId,
+    string? PreviousWorkspaceId,
+    string? PreservedVersion,
+    string? PreservedWorkspaceId,
+    string EntryPoint,
+    IReadOnlyList<string> DeclaredCapabilities,
+    IReadOnlyList<string> GrantedCapabilities,
+    bool Ready,
+    bool RegistrationReady,
+    string? LeaseId,
+    IReadOnlyList<string> AllocatedResources,
+    IReadOnlyList<string> DurableWorkRefs,
+    string? FailureComponent,
+    string? FailureRemedy,
+    IReadOnlyList<ContextualAgentLifecycleReceipt> Receipts,
+    string? Message,
+    DateTimeOffset At);
+
+public sealed record ContextualAgentHostCloseReceipt(
+    string ReceiptId,
+    int StoppedAgents,
+    bool ReleasedResources,
+    bool DurableWorkPreserved,
+    IReadOnlyList<string> DurableWorkRefs,
+    IReadOnlyList<string> AgentIds,
+    DateTimeOffset At);
+
+public interface IContextualAgentService
+{
+    Task<ContextualAgentRuntimeView> RegisterAsync(ContextualAgentRegistration registration,
+        RequestContext ctx, CancellationToken ct = default);
+    Task<ContextualAgentRuntimeView> InspectAsync(string agentId, RequestContext ctx,
+        CancellationToken ct = default);
+    Task<IReadOnlyList<ContextualAgentRuntimeView>> ListAsync(RequestContext ctx,
+        CancellationToken ct = default);
+    Task<ContextualAgentRuntimeView> ActivateAsync(string agentId, ContextualAgentStartRequest request,
+        RequestContext ctx, CancellationToken ct = default);
+    Task<ContextualAgentRuntimeView> StopAsync(string agentId, string reason, RequestContext ctx,
+        CancellationToken ct = default);
+    Task<ContextualAgentHostCloseReceipt> CloseHostAsync(RequestContext ctx,
+        CancellationToken ct = default);
+}

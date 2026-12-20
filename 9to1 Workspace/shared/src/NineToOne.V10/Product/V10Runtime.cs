@@ -27,6 +27,7 @@ public sealed class V10Runtime
     [
         "guardian.grant", "guardian.policy", "guardian.revoke", "guardian.capability_registered", "sandbox.create", "sandbox.widen",
         "platform.app.register", "platform.app.activate", "platform.window.open", "platform.workspace.read", "platform.workspace.write", "platform.monitor",
+        "platform.contextual-agent.register", "platform.contextual-agent.activate", "platform.contextual-agent.context",
         "platform.update.stage", "platform.update.apply", "platform.update.rollback", "device.discover", "device.bind",
         "resource.create", "resource.read", "resource.write", "resource.delete", "transfer.import", "transfer.export",
         "command.invoke", "comment.delete", "notification.present", "notification.action", "memory.read", "memory.write", "memory.delete",
@@ -78,13 +79,14 @@ public sealed class V10Runtime
         OfflinePartial = new OfflinePartialService(dataDirectory, Resources, Permissions, Audit);
 
         Ownership = new RuntimeOwnershipRegistry(dataDirectory);
-        PlatformHost = new PlatformHost(dataDirectory, Permissions, Audit);
+        Leases = new ResourceLeaseService(dataDirectory, Audit);
+        Jobs = new DurableJobService(dataDirectory, Audit, Operations);
+        PlatformHost = new PlatformHost(dataDirectory, Permissions, Audit, Leases, Jobs);
+        ContextualAgents = (IContextualAgentService)PlatformHost;
         Open = new ResourceOpenService(Resources, References, Files, PlatformHost, Permissions, Audit);
         Exports = new ExportContractService(dataDirectory, Resources, Audit);
         Drafts = new DraftSaveService(dataDirectory, Resources, Provenance, PlatformHost, Permissions, Audit, SyncOps);
         Hosting = new HostCompositionService(dataDirectory, PlatformHost, Permissions, Audit);
-        Leases = new ResourceLeaseService(dataDirectory, Audit);
-        Jobs = new DurableJobService(dataDirectory, Audit, Operations);
         TypedOperations = new TypedOperationService(dataDirectory, Operations, Jobs, Resources, Permissions, Audit);
         StorageExecution = new StorageExecutionService(dataDirectory, Permissions, Audit);
         LiveReferences = new LiveReferenceService(dataDirectory, Resources, Permissions, Audit);
@@ -198,6 +200,7 @@ public sealed class V10Runtime
     public IOfflinePartialService OfflinePartial { get; }
     public IRuntimeOwnershipRegistry Ownership { get; }
     public IPlatformHost PlatformHost { get; }
+    public IContextualAgentService ContextualAgents { get; }
     public IResourceLeaseService Leases { get; }
     public IDurableJobService Jobs { get; }
     public ITypedOperationService TypedOperations { get; }

@@ -7,19 +7,587 @@ namespace NineToOne.V10.Platform;
 /// Platform host owns applications, runtime instances, windows, surfaces, workspaces and navigation.
 /// Closing a window ends only the view; it never deletes canonical resources or cancels durable work.
 /// </summary>
-public sealed class PlatformHost : IPlatformHost
+public sealed class PlatformHost : IPlatformHost, IContextualAgentService
 {
     private readonly JsonState<PlatformState> _state;
     private readonly IPermissionAuthority _permissions;
     private readonly IAuditService _audit;
+    private readonly IResourceLeaseService? _leases;
+    private readonly IDurableJobService? _jobs;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
-    public PlatformHost(string rootDirectory, IPermissionAuthority permissions, IAuditService audit)
+    public PlatformHost(string rootDirectory, IPermissionAuthority permissions, IAuditService audit,
+        IResourceLeaseService? leases = null, IDurableJobService? jobs = null)
     {
         _state = new JsonState<PlatformState>(rootDirectory, "platform.host");
         _permissions = permissions;
         _audit = audit;
+        _leases = leases;
+        _jobs = jobs;
     }
+
+    public async Task<ContextualAgentRuntimeView> RegisterAsync(ContextualAgentRegistration registration,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.NotNull(registration, nameof(registration));
+        V10Guard.Required(registration.AgentId, nameof(registration.AgentId));
+        V10Guard.Required(registration.DisplayName, nameof(registration.DisplayName));
+        V10Guard.Required(registration.Version, nameof(registration.Version));
+        V10Guard.Required(registration.WorkspaceId, nameof(registration.WorkspaceId));
+        if (!registration.AgentId.StartsWith("agent.", StringComparison.Ordinal) || registration.AgentId.Length <= 6)
+        {
+            throw V10Guard.Validation("contextual-agent.agent_id_invalid", "F-PLAT",
+                "A contextual-agent identifier must use the stable 'agent.<name>' form.");
+        }
+
+        if (!SemVer.TryParse(registration.Version, out _))
+        {
+            throw V10Guard.Validation("contextual-agent.version_invalid", "F-PLAT",
+                "A contextual-agent version must be semantic.");
+        }
+
+        if (!string.Equals(registration.Visibility, "shared", StringComparison.OrdinalIgnoreCase))
+        {
+            if (string.Equals(registration.Visibility, "private", StringComparison.OrdinalIgnoreCase))
+            {
+                throw V10Guard.Denied("contextual-agent.private_runtime_forbidden", "F-PLAT",
+                    "Private contextual-agent runtimes cannot be registered; shared runtime visibility is required.", ctx.TraceId);
+            }
+
+            throw V10Guard.Validation("contextual-agent.visibility_invalid", "F-PLAT",
+                "A contextual-agent runtime must use shared visibility.");
+        }
+
+        if (registration.EntryPoints.Count == 0 || registration.EntryPoints.Any(string.IsNullOrWhiteSpace) ||
+            registration.EntryPoints.Distinct(StringComparer.Ordinal).Count() != registration.EntryPoints.Count)
+        {
+            throw V10Guard.Validation("contextual-agent.entrypoints_invalid", "F-PLAT",
+                "A contextual agent needs distinct non-empty entry points.");
+        }
+
+        if (registration.RequiredCapabilities.Count == 0 ||
+            registration.RequiredCapabilities.Any(string.IsNullOrWhiteSpace) ||
+            registration.RequiredCapabilities.Distinct(StringComparer.Ordinal).Count() != registration.RequiredCapabilities.Count)
+        {
+            throw V10Guard.Validation("contextual-agent.capabilities_invalid", "F-PLAT",
+                "A contextual agent needs distinct declared required capabilities.");
+        }
+
+        var durableWork = (registration.DurableWorkRefs ?? []).Where(item => !string.IsNullOrWhiteSpace(item))
+            .Distinct(StringComparer.Ordinal).ToArray();
+        await RequireAsync("platform.contextual-agent.register",
+            new ResourceRef(registration.AgentId, "platform", "contextual-agent"), ctx, ct).ConfigureAwait(false);
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var updated = await _state.MutateAsync(state =>
+            {
+                if (state.ContextualAgents.TryGetValue(registration.AgentId, out var existing))
+                {
+                    var previousVersion = existing.ActiveVersion ?? existing.InstalledVersion;
+                    var previousWorkspace = existing.ActiveWorkspaceId ?? existing.InstalledWorkspaceId;
+                    if (!string.IsNullOrWhiteSpace(existing.ActiveVersion))
+                    {
+                        existing.PreservedVersion = existing.ActiveVersion;
+                        existing.PreservedWorkspaceId = existing.ActiveWorkspaceId;
+                    }
+
+                    existing.DisplayName = registration.DisplayName;
+                    existing.InstalledVersion = registration.Version;
+                    existing.InstalledWorkspaceId = registration.WorkspaceId;
+                    existing.PreviousVersion = previousVersion;
+                    existing.PreviousWorkspaceId = previousWorkspace;
+                    existing.RequiredCapabilities = registration.RequiredCapabilities.ToArray();
+                    existing.DeclaredEntryPoints = registration.EntryPoints.ToArray();
+                    existing.DurableWorkRefs = durableWork.Length > 0
+                        ? existing.DurableWorkRefs.Concat(durableWork).Distinct(StringComparer.Ordinal).ToArray()
+                        : existing.DurableWorkRefs;
+                    if (string.IsNullOrWhiteSpace(existing.EntryPoint))
+                    {
+                        existing.EntryPoint = registration.EntryPoints[0];
+                    }
+
+                    if (!string.Equals(existing.State, "running", StringComparison.Ordinal))
+                    {
+                        existing.State = "installed";
+                        existing.Ready = false;
+                        existing.RegistrationReady = true;
+                        existing.ActiveVersion = null;
+                        existing.ActiveWorkspaceId = null;
+                    }
+
+                    existing.UpdatedAt = DateTimeOffset.UtcNow;
+                    AddAgentReceipt(existing, "registered", existing.State, registration.Version,
+                        registration.WorkspaceId, existing.GrantedCapabilities, existing.State != "failed",
+                        releasedResources: false, previousVersion, previousWorkspace, durableWork,
+                        message: $"Contextual agent {registration.AgentId} registered at version {registration.Version} in workspace {registration.WorkspaceId}.");
+                    return existing;
+                }
+
+                var created = new StoredContextualAgent
+                {
+                    AgentId = registration.AgentId,
+                    PrincipalId = ctx.Principal.PrincipalId,
+                    DisplayName = registration.DisplayName,
+                    RuntimeId = $"runtime-{registration.AgentId}-{state.ContextualAgentSequence + 1}",
+                    State = "installed",
+                    InstalledVersion = registration.Version,
+                    InstalledWorkspaceId = registration.WorkspaceId,
+                    EntryPoint = registration.EntryPoints[0],
+                    DeclaredEntryPoints = registration.EntryPoints.ToArray(),
+                    RequiredCapabilities = registration.RequiredCapabilities.ToArray(),
+                    DurableWorkRefs = durableWork,
+                    RegistrationReady = true,
+                    Ready = false,
+                    CreatedAt = DateTimeOffset.UtcNow,
+                    UpdatedAt = DateTimeOffset.UtcNow,
+                    Message = $"Contextual agent {registration.AgentId} registered as installed; activation uses granted capabilities, not app registration."
+                };
+                state.ContextualAgentSequence++;
+                AddAgentReceipt(created, "registered", "installed", registration.Version,
+                    registration.WorkspaceId, [], readyRegistration: true, releasedResources: false,
+                    previousVersion: null, previousWorkspace: null, durableWork,
+                    message: created.Message);
+                state.ContextualAgents[registration.AgentId] = created;
+                state.Apps[registration.AgentId] = new ApplicationRegistration(
+                    registration.AgentId, registration.DisplayName, registration.Version,
+                    registration.EntryPoints.ToArray(), registration.RequiredCapabilities.ToArray(), [],
+                    ["linux-x64", "windows-x64", "macos-arm64"]);
+                return created;
+            }, ct).ConfigureAwait(false);
+            await AuditAsync("contextual_agent.registered", ctx,
+                new ResourceRef(registration.AgentId, "platform", "contextual-agent"), "installed", ct).ConfigureAwait(false);
+            return ToContextualAgentView(updated);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<ContextualAgentRuntimeView> InspectAsync(string agentId, RequestContext ctx,
+        CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(agentId, nameof(agentId));
+        var current = await ReadContextualAgentAsync(agentId, ctx, ct).ConfigureAwait(false);
+        return ToContextualAgentView(current);
+    }
+
+    public async Task<IReadOnlyList<ContextualAgentRuntimeView>> ListAsync(RequestContext ctx,
+        CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var agents = await _state.ReadAsync(state => state.ContextualAgents.Values
+                .Where(agent => string.Equals(agent.PrincipalId, ctx.Principal.PrincipalId, StringComparison.Ordinal))
+                .OrderBy(agent => agent.AgentId, StringComparer.Ordinal)
+                .Select(ToContextualAgentView).ToArray(), ct).ConfigureAwait(false);
+            return agents;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<ContextualAgentRuntimeView> ActivateAsync(string agentId, ContextualAgentStartRequest request,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(agentId, nameof(agentId));
+        V10Guard.NotNull(request, nameof(request));
+        V10Guard.Required(request.EntryPoint, nameof(request.EntryPoint));
+        var failedComponent = request.FailedComponent?.Trim() ?? string.Empty;
+        var failedRemedy = request.FailedRemedy?.Trim() ?? string.Empty;
+        if ((failedComponent.Length == 0) != (failedRemedy.Length == 0))
+        {
+            throw V10Guard.Validation("contextual-agent.failure_detail_required", "F-PLAT",
+                "A forced startup failure must name both the component and the remedy.");
+        }
+
+        await RequireAsync("platform.contextual-agent.activate",
+            new ResourceRef(agentId, "platform", "contextual-agent"), ctx, ct).ConfigureAwait(false);
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var current = await _state.ReadAsync(state =>
+                state.ContextualAgents.TryGetValue(agentId, out var found) ? found : null, ct).ConfigureAwait(false);
+            if (current is null)
+            {
+                throw V10Guard.NotFound("contextual-agent.not_found", "F-PLAT",
+                    "The contextual agent is not registered.");
+            }
+
+            if (!string.Equals(current.PrincipalId, ctx.Principal.PrincipalId, StringComparison.Ordinal))
+            {
+                throw V10Guard.NotFound("contextual-agent.not_found", "F-PLAT",
+                    "The contextual agent is not registered for this principal.");
+            }
+
+            if (!current.DeclaredEntryPoints.Contains(request.EntryPoint, StringComparer.Ordinal))
+            {
+                throw V10Guard.Validation("contextual-agent.entry_point_unknown", "F-PLAT",
+                    "The contextual agent does not declare this entry point.");
+            }
+
+            var granted = new List<string>();
+            foreach (var capability in current.RequiredCapabilities)
+            {
+                var decision = await _permissions.EvaluateAsync(
+                    new AuthorizationRequest(ctx.Principal, ctx.SessionId, capability, V10Contract.Version,
+                        new ResourceRef(agentId, "platform", "contextual-agent"), ctx.Scope, ["use"],
+                        EffectClass.LocalWrite),
+                    ctx, ct).ConfigureAwait(false);
+                if (decision.Kind != PolicyDecisionKind.Allow)
+                {
+                    throw V10Guard.Denied("contextual-agent.capability_not_granted", "F-PLAT",
+                        $"Activation requires granted capability '{capability}'; app registration alone does not grant activation.",
+                        ctx.TraceId);
+                }
+
+                granted.Add(capability);
+            }
+
+            var oldLeaseId = current.LeaseId;
+            if (failedComponent.Length > 0)
+            {
+                if (!string.IsNullOrWhiteSpace(oldLeaseId) && _leases is not null)
+                {
+                    await ReleaseLeaseIfPresentAsync(oldLeaseId, ctx, ct).ConfigureAwait(false);
+                }
+
+                var failed = await _state.MutateAsync(state =>
+                {
+                    var target = state.ContextualAgents[agentId];
+                    var previousVersion = target.ActiveVersion ?? target.PreviousVersion;
+                    var previousWorkspace = target.ActiveWorkspaceId ?? target.PreviousWorkspaceId;
+                    if (!string.IsNullOrWhiteSpace(target.ActiveVersion))
+                    {
+                        target.PreservedVersion = target.ActiveVersion;
+                        target.PreservedWorkspaceId = target.ActiveWorkspaceId;
+                        target.PreviousVersion = target.ActiveVersion;
+                        target.PreviousWorkspaceId = target.ActiveWorkspaceId;
+                    }
+
+                    target.LeaseId = null;
+                    target.AllocatedResources = [];
+                    target.State = "failed";
+                    target.Ready = false;
+                    target.RegistrationReady = false;
+                    target.ActiveVersion = target.PreservedVersion;
+                    target.ActiveWorkspaceId = target.PreservedWorkspaceId;
+                    target.FailureComponent = failedComponent;
+                    target.FailureRemedy = failedRemedy;
+                    target.EntryPoint = request.EntryPoint;
+                    target.UpdatedAt = DateTimeOffset.UtcNow;
+                    target.Message =
+                        $"Startup failed at component '{failedComponent}'; remedy: {failedRemedy}. The failed start is not a ready registration; the previous version/workspace is preserved.";
+                    AddAgentReceipt(target, "activation-failed", "failed", target.InstalledVersion,
+                        request.WorkspaceId ?? target.InstalledWorkspaceId, granted, readyRegistration: false,
+                        releasedResources: !string.IsNullOrWhiteSpace(oldLeaseId), previousVersion,
+                        previousWorkspace, target.DurableWorkRefs, message: target.Message,
+                        failureComponent: failedComponent, failureRemedy: failedRemedy);
+                    return target;
+                }, ct).ConfigureAwait(false);
+                await AuditAsync("contextual_agent.start_failed", ctx,
+                    new ResourceRef(agentId, "platform", "contextual-agent"), "failed", ct).ConfigureAwait(false);
+                return ToContextualAgentView(failed);
+            }
+
+            ResourceLease? newLease = null;
+            if (_leases is not null)
+            {
+                newLease = await _leases.AcquireAsync(
+                    new ResourceLeaseRequest(agentId, "thread", 1, "thread", 3600), ctx, ct).ConfigureAwait(false);
+            }
+
+            if (!string.IsNullOrWhiteSpace(oldLeaseId) && !string.Equals(oldLeaseId, newLease?.LeaseId, StringComparison.Ordinal) &&
+                _leases is not null)
+            {
+                await ReleaseLeaseIfPresentAsync(oldLeaseId, ctx, ct).ConfigureAwait(false);
+            }
+
+            var updated = await _state.MutateAsync(state =>
+            {
+                var target = state.ContextualAgents[agentId];
+                var previousVersion = target.ActiveVersion ?? target.PreviousVersion;
+                var previousWorkspace = target.ActiveWorkspaceId ?? target.PreviousWorkspaceId;
+                if (!string.IsNullOrWhiteSpace(target.ActiveVersion))
+                {
+                    target.PreservedVersion = target.ActiveVersion;
+                    target.PreservedWorkspaceId = target.ActiveWorkspaceId;
+                    target.PreviousVersion = target.ActiveVersion;
+                    target.PreviousWorkspaceId = target.ActiveWorkspaceId;
+                }
+
+                target.EntryPoint = request.EntryPoint;
+                target.InstalledWorkspaceId = request.WorkspaceId ?? target.InstalledWorkspaceId;
+                target.ActiveVersion = target.InstalledVersion;
+                target.ActiveWorkspaceId = request.WorkspaceId ?? target.InstalledWorkspaceId;
+                target.State = "running";
+                target.Ready = true;
+                target.RegistrationReady = true;
+                target.GrantedCapabilities = granted.ToArray();
+                target.LeaseId = newLease?.LeaseId;
+                target.AllocatedResources = newLease is null ? [] : [newLease.LeaseId];
+                target.FailureComponent = null;
+                target.FailureRemedy = null;
+                target.UpdatedAt = DateTimeOffset.UtcNow;
+                target.Message =
+                    $"Contextual agent {agentId} is running version {target.ActiveVersion} in workspace {target.ActiveWorkspaceId} with granted capabilities.";
+                AddAgentReceipt(target, "activated", "running", target.ActiveVersion!, target.ActiveWorkspaceId!,
+                    granted, readyRegistration: true, releasedResources: !string.IsNullOrWhiteSpace(oldLeaseId),
+                    previousVersion, previousWorkspace, target.DurableWorkRefs, message: target.Message);
+                return target;
+            }, ct).ConfigureAwait(false);
+            await AuditAsync("contextual_agent.activated", ctx,
+                new ResourceRef(agentId, "platform", "contextual-agent"), "running", ct).ConfigureAwait(false);
+            return ToContextualAgentView(updated);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<ContextualAgentRuntimeView> StopAsync(string agentId, string reason, RequestContext ctx,
+        CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(agentId, nameof(agentId));
+        V10Guard.Required(reason, nameof(reason));
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var current = await _state.ReadAsync(state =>
+                state.ContextualAgents.TryGetValue(agentId, out var found) ? found : null, ct).ConfigureAwait(false);
+            if (current is null ||
+                !string.Equals(current.PrincipalId, ctx.Principal.PrincipalId, StringComparison.Ordinal))
+            {
+                throw V10Guard.NotFound("contextual-agent.not_found", "F-PLAT",
+                    "The contextual agent is not registered for this principal.");
+            }
+
+            if (!string.Equals(current.State, "running", StringComparison.Ordinal))
+            {
+                throw V10Guard.Conflict("contextual-agent.not_running", "F-PLAT",
+                    "Only a running contextual agent can be stopped.", ctx.TraceId);
+            }
+
+            var leaseId = current.LeaseId;
+            var released = !string.IsNullOrWhiteSpace(leaseId) && _leases is not null;
+            if (released)
+            {
+                await ReleaseLeaseIfPresentAsync(leaseId!, ctx, ct).ConfigureAwait(false);
+            }
+
+            var updated = await _state.MutateAsync(state =>
+            {
+                var target = state.ContextualAgents[agentId];
+                target.PreservedVersion = target.ActiveVersion ?? target.PreservedVersion;
+                target.PreservedWorkspaceId = target.ActiveWorkspaceId ?? target.PreservedWorkspaceId;
+                target.PreviousVersion = target.ActiveVersion ?? target.PreviousVersion;
+                target.PreviousWorkspaceId = target.ActiveWorkspaceId ?? target.PreviousWorkspaceId;
+                target.State = "stopped";
+                target.Ready = false;
+                target.RegistrationReady = true;
+                target.ActiveVersion = null;
+                target.ActiveWorkspaceId = null;
+                target.LeaseId = null;
+                target.AllocatedResources = [];
+                target.UpdatedAt = DateTimeOffset.UtcNow;
+                target.Message = $"Contextual agent {agentId} stopped ({reason.Trim()}); runtime resources were released.";
+                AddAgentReceipt(target, "stopped", "stopped", target.InstalledVersion,
+                    target.InstalledWorkspaceId, target.GrantedCapabilities, readyRegistration: true,
+                    releasedResources: released, target.PreviousVersion, target.PreviousWorkspaceId,
+                    target.DurableWorkRefs, message: target.Message);
+                return target;
+            }, ct).ConfigureAwait(false);
+            await AuditAsync("contextual_agent.stopped", ctx,
+                new ResourceRef(agentId, "platform", "contextual-agent"), "stopped", ct).ConfigureAwait(false);
+            return ToContextualAgentView(updated);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<ContextualAgentHostCloseReceipt> CloseHostAsync(RequestContext ctx,
+        CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        await RequireAsync("platform.contextual-agent.activate",
+            new ResourceRef("host", "platform", "contextual-agent-host"), ctx, ct).ConfigureAwait(false);
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var toRelease = new List<string>();
+            var agentIds = new List<string>();
+            var durableRefs = new HashSet<string>(StringComparer.Ordinal);
+            var stopped = await _state.MutateAsync(state =>
+            {
+                var count = 0;
+                foreach (var target in state.ContextualAgents.Values
+                    .Where(item => string.Equals(item.PrincipalId, ctx.Principal.PrincipalId, StringComparison.Ordinal))
+                    .OrderBy(item => item.AgentId, StringComparer.Ordinal))
+                {
+                    agentIds.Add(target.AgentId);
+                    foreach (var reference in target.DurableWorkRefs) durableRefs.Add(reference);
+                    var wasRunning = string.Equals(target.State, "running", StringComparison.Ordinal);
+                    if (wasRunning)
+                    {
+                        count++;
+                        if (!string.IsNullOrWhiteSpace(target.LeaseId)) toRelease.Add(target.LeaseId!);
+                        target.PreservedVersion = target.ActiveVersion ?? target.PreservedVersion;
+                        target.PreservedWorkspaceId = target.ActiveWorkspaceId ?? target.PreservedWorkspaceId;
+                        target.PreviousVersion = target.ActiveVersion ?? target.PreviousVersion;
+                        target.PreviousWorkspaceId = target.ActiveWorkspaceId ?? target.PreviousWorkspaceId;
+                        target.State = "stopped";
+                        target.Ready = false;
+                        target.RegistrationReady = true;
+                        target.ActiveVersion = null;
+                        target.ActiveWorkspaceId = null;
+                        target.LeaseId = null;
+                        target.AllocatedResources = [];
+                    }
+
+                    target.UpdatedAt = DateTimeOffset.UtcNow;
+                    target.Message = wasRunning
+                        ? "The runtime host closed; the contextual agent stopped and released resources while durable work references remain preserved."
+                        : "The runtime host closed; the contextual agent state and durable work references remain preserved.";
+                    AddAgentReceipt(target, "host-closed", target.State, target.InstalledVersion,
+                        target.InstalledWorkspaceId, target.GrantedCapabilities, target.RegistrationReady,
+                        releasedResources: wasRunning,
+                        target.PreviousVersion, target.PreviousWorkspaceId, target.DurableWorkRefs,
+                        message: target.Message);
+                }
+
+                return count;
+            }, ct).ConfigureAwait(false);
+
+            foreach (var leaseId in toRelease)
+            {
+                await ReleaseLeaseIfPresentAsync(leaseId, ctx, ct).ConfigureAwait(false);
+            }
+
+            if (_jobs is not null)
+            {
+                var jobs = await _jobs.ListAsync(ctx.Principal.PrincipalId, ctx, ct).ConfigureAwait(false);
+                foreach (var job in jobs) durableRefs.Add(job.JobId);
+            }
+
+            var receipt = new ContextualAgentHostCloseReceipt(
+                $"agent-host-close-{Guid.NewGuid():N}",
+                stopped,
+                ReleasedResources: toRelease.Count > 0,
+                DurableWorkPreserved: true,
+                DurableWorkRefs: durableRefs.OrderBy(item => item, StringComparer.Ordinal).ToArray(),
+                AgentIds: agentIds,
+                DateTimeOffset.UtcNow);
+            await AuditAsync("contextual_agent.host_closed", ctx,
+                new ResourceRef("host", "platform", "contextual-agent-host"), "stopped", ct).ConfigureAwait(false);
+            return receipt;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private async Task<StoredContextualAgent> ReadContextualAgentAsync(string agentId, RequestContext ctx,
+        CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var current = await _state.ReadAsync(state =>
+                state.ContextualAgents.TryGetValue(agentId, out var found) ? found : null, ct).ConfigureAwait(false);
+            if (current is null ||
+                !string.Equals(current.PrincipalId, ctx.Principal.PrincipalId, StringComparison.Ordinal))
+            {
+                throw V10Guard.NotFound("contextual-agent.not_found", "F-PLAT",
+                    "The contextual agent is not registered for this principal.");
+            }
+
+            return current;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private async Task ReleaseLeaseIfPresentAsync(string leaseId, RequestContext ctx, CancellationToken ct)
+    {
+        if (_leases is null) return;
+        try
+        {
+            await _leases.ReleaseAsync(leaseId, ctx, ct).ConfigureAwait(false);
+        }
+        catch (V10Exception exception) when (exception.Error.Category == ErrorCategory.NotFound)
+        {
+            // Already released by an earlier host/stop path.
+        }
+    }
+
+    private static void AddAgentReceipt(StoredContextualAgent target, string eventName, string state, string version,
+        string? workspaceId, IReadOnlyList<string> grantedCapabilities, bool readyRegistration,
+        bool releasedResources, string? previousVersion, string? previousWorkspace,
+        IReadOnlyList<string> durableWorkRefs, string? message = null,
+        string? failureComponent = null, string? failureRemedy = null)
+    {
+        target.Receipts.Add(new ContextualAgentLifecycleReceipt(
+            $"agent-receipt-{Guid.NewGuid():N}",
+            target.AgentId,
+            target.RuntimeId,
+            eventName,
+            state,
+            version,
+            workspaceId,
+            grantedCapabilities.ToArray(),
+            readyRegistration,
+            releasedResources,
+            DurableWorkPreserved: true,
+            failureComponent ?? target.FailureComponent,
+            failureRemedy ?? target.FailureRemedy,
+            previousVersion,
+            previousWorkspace,
+            durableWorkRefs.ToArray(),
+            DateTimeOffset.UtcNow));
+    }
+
+    private static ContextualAgentRuntimeView ToContextualAgentView(StoredContextualAgent current) =>
+        new(
+            current.AgentId,
+            current.DisplayName,
+            current.RuntimeId,
+            current.State,
+            current.InstalledVersion,
+            current.ActiveVersion,
+            current.PreviousVersion,
+            current.InstalledWorkspaceId,
+            current.ActiveWorkspaceId,
+            current.PreviousWorkspaceId,
+            current.PreservedVersion,
+            current.PreservedWorkspaceId,
+            current.EntryPoint,
+            current.RequiredCapabilities,
+            current.GrantedCapabilities,
+            current.Ready,
+            current.RegistrationReady,
+            current.LeaseId,
+            current.AllocatedResources,
+            current.DurableWorkRefs,
+            current.FailureComponent,
+            current.FailureRemedy,
+            current.Receipts.ToArray(),
+            current.Message,
+            current.UpdatedAt);
 
     public async Task<ApplicationRegistration> RegisterApplicationAsync(ApplicationRegistration registration, RequestContext ctx, CancellationToken ct = default)
     {
@@ -547,6 +1115,40 @@ public sealed class PlatformHost : IPlatformHost
         public Dictionary<string, Surface> Surfaces { get; set; } = new(StringComparer.Ordinal);
         public Dictionary<string, WorkspaceState> Workspaces { get; set; } = new(StringComparer.Ordinal);
         public List<NavigationEntry> NavigationHistory { get; set; } = [];
+        public Dictionary<string, StoredContextualAgent> ContextualAgents { get; set; } = new(StringComparer.Ordinal);
+        public int ContextualAgentSequence { get; set; }
+    }
+
+    private sealed class StoredContextualAgent
+    {
+        public string AgentId { get; set; } = string.Empty;
+        public string PrincipalId { get; set; } = string.Empty;
+        public string DisplayName { get; set; } = string.Empty;
+        public string RuntimeId { get; set; } = string.Empty;
+        public string State { get; set; } = "installed";
+        public string InstalledVersion { get; set; } = string.Empty;
+        public string? ActiveVersion { get; set; }
+        public string? PreviousVersion { get; set; }
+        public string InstalledWorkspaceId { get; set; } = string.Empty;
+        public string? ActiveWorkspaceId { get; set; }
+        public string? PreviousWorkspaceId { get; set; }
+        public string? PreservedVersion { get; set; }
+        public string? PreservedWorkspaceId { get; set; }
+        public string EntryPoint { get; set; } = string.Empty;
+        public IReadOnlyList<string> DeclaredEntryPoints { get; set; } = [];
+        public IReadOnlyList<string> RequiredCapabilities { get; set; } = [];
+        public IReadOnlyList<string> GrantedCapabilities { get; set; } = [];
+        public bool Ready { get; set; }
+        public bool RegistrationReady { get; set; }
+        public string? LeaseId { get; set; }
+        public IReadOnlyList<string> AllocatedResources { get; set; } = [];
+        public IReadOnlyList<string> DurableWorkRefs { get; set; } = [];
+        public string? FailureComponent { get; set; }
+        public string? FailureRemedy { get; set; }
+        public List<ContextualAgentLifecycleReceipt> Receipts { get; set; } = [];
+        public string? Message { get; set; }
+        public DateTimeOffset CreatedAt { get; set; }
+        public DateTimeOffset UpdatedAt { get; set; }
     }
 
     private sealed record NavigationEntry(string RouteId, string ExperienceId, string? Resource, string TabId, string HistoryEntryId, bool Replace, DateTimeOffset At);
