@@ -105,10 +105,50 @@ public sealed partial class FilesNativeBrowserSurface : ICuiRepeatItemBindingCon
 
     private void SharingSelectionChanged()
     {
-        Interlocked.Increment(ref _sharingSelectionVersion);
+        var version = Interlocked.Increment(ref _sharingSelectionVersion);
         ClearOriginalShareScopeEditor();
         if (_sharingPage is { } shares && (!ReferenceEquals(_page, shares.Page) || !ReferenceEquals(_items.SelectedItem, shares.Item)))
             _sharingPage = null;
+        if (CanonicalSharingVisible && _items.SelectedItem is HostedItemMetadata item)
+        {
+            _canonicalGrantItemId = item.Id.Value;
+            _latestCanonicalGrantId = null;
+            _canonicalGrantSummary = "V10 access grants: checking current grants…";
+            _ = TrackOriginalAsync(() => LoadCanonicalGrantSummaryAsync(item, version));
+        }
+        else
+        {
+            _canonicalGrantItemId = null;
+            _latestCanonicalGrantId = null;
+            _canonicalGrantSummary = "V10 access grants: enter a recipient and grant viewer or editor access.";
+        }
+    }
+
+    private async Task LoadCanonicalGrantSummaryAsync(HostedItemMetadata item, long version)
+    {
+        try
+        {
+            var grants = await _browser.ListCanonicalGrantsAsync(item.Id.Value, _lifetime.Token);
+            if (_disposed || _closing || !OriginalAlive() || Volatile.Read(ref _sharingSelectionVersion) != version ||
+                _items.SelectedItem is not HostedItemMetadata current || !ReferenceEquals(current, item)) return;
+            var directGrants = grants
+                .Where(grant => !string.Equals(grant.PrincipalId, _originalActor.ActorId, StringComparison.Ordinal))
+                .ToArray();
+            var latest = directGrants.LastOrDefault();
+            _latestCanonicalGrantId = latest?.GrantId;
+            _canonicalGrantItemId = item.Id.Value;
+            _canonicalGrantSummary = directGrants.Length == 0
+                ? "V10 access grants: no active direct grants on this item."
+                : $"V10 access grants ({directGrants.Length}): " + string.Join("; ", directGrants.Select(grant => $"{grant.PrincipalId} · {grant.Role}"));
+        }
+        catch (OperationCanceledException) { return; }
+        catch (Exception)
+        {
+            if (_disposed || _closing || !OriginalAlive() || Volatile.Read(ref _sharingSelectionVersion) != version) return;
+            _canonicalGrantSummary = "V10 access grants: current grants could not be read; select Grant viewer to retry.";
+        }
+        if (_disposed || _closing || !OriginalAlive() || Volatile.Read(ref _sharingSelectionVersion) != version) return;
+        RunOriginalNativeMutation(Changed);
     }
 
     private async Task InvokeSharingOriginalAsync(string command, object? parameter, CancellationToken token)

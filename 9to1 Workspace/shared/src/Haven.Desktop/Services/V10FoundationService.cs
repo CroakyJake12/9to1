@@ -181,9 +181,11 @@ internal sealed class V10FoundationService : IFilesCanonicalOperationRecorder, I
         var existing = await FindExistingAsync(runtime, $"files:{itemId:D}", token).ConfigureAwait(false);
         if (existing is null) return [];
         var grants = await runtime.Permissions.ListGrantsAsync(null, existing.Ref, runtime.OwnerContext, token).ConfigureAwait(false);
-        return grants.Where(grant => grant.State != GrantState.Revoked).Select(grant => new FilesCanonicalGrant(
-            grant.GrantId, grant.PrincipalId, grant.Scopes.Contains("write", StringComparer.Ordinal) ? "Editor" : "Viewer",
-            grant.Scopes.ToArray(), grant.IssuedAt, grant.State.ToString())).ToArray();
+        return grants.Where(grant => grant.State != GrantState.Revoked &&
+            !string.Equals(grant.PrincipalId, runtime.Owner.PrincipalId, StringComparison.Ordinal))
+            .Select(grant => new FilesCanonicalGrant(
+                grant.GrantId, grant.PrincipalId, grant.Scopes.Contains("write", StringComparer.Ordinal) ? "Editor" : "Viewer",
+                grant.Scopes.ToArray(), grant.IssuedAt, grant.State.ToString())).ToArray();
     }
 
     public async Task<FilesCanonicalGrant> GrantAsync(Guid itemId, string recipient, string role, CancellationToken token = default)
@@ -293,6 +295,7 @@ internal sealed class V10FoundationService : IFilesCanonicalOperationRecorder, I
                 BackendMatrix = ["haven-desktop"],
                 Description = "Canonical V10 record of a committed Files provider operation."
             }, runtime.OwnerContext).ConfigureAwait(false);
+            await BuildSectionOwnershipService.EnsureOnRuntimeAsync(runtime, token).ConfigureAwait(false);
             _runtime = runtime;
             return runtime;
         }

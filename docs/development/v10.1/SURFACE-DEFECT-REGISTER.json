@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-20T14:57:52Z",
+  "updated_at": "2026-12-20T15:17:30Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -3344,6 +3344,42 @@
       "build": "v10 Release verify 93/93; Haven.Desktop Release 0 errors",
       "message": "Platform foundation V10-REQ-00513 Organise items and proposed changes added in rt.OrganiseContexts/IOrganiseContextService: Files/Connect/Planner/Automations attach selected account/items to embedded conversation with source identities; proposed move/rename shows original and destination without applying; calendar change validates/shows date/time/IANA timezone; message action opens editable draft with recipients and updates without sending; search result selection opens actual item via resource open and retains source identity in task; unavailable results neutral without title/snippet leakage; foreign conversations neutral not-found. Runtime verification 93/93; register 127 foundation verified, 2840 not started; Haven.Desktop Release 0 errors. New surface composer.organise-context, C-0011 and R-0012. Please rebase product branch onto current main 47359eca9 before further integration.",
       "read_by": []
+    },
+    {
+      "id": "N-00098",
+      "at": "2026-12-20T15:12:52Z",
+      "from": "product-engineering",
+      "to": [
+        "platform-engineering"
+      ],
+      "kind": "surface.update",
+      "surface": "build.section-ownership",
+      "requirements": [
+        "V10-REQ-00508"
+      ],
+      "workflows": [],
+      "commit": "95e95ee7d",
+      "build": "Integrated Haven.Desktop Release build 0 errors; real product runtime boot verified persisted valid audit",
+      "message": "R-0007 product declaration implemented: BuildSectionOwnershipService registers Build section owners/existing capabilities and audits s4.C.c on V10 runtime boot. Real product runtime persisted audit valid=true, issues=0, 5 registered items. Commit 95e95ee7d ready for integration; also cbfe5a4e2 (D-0041 fix) still awaiting main integration.",
+      "read_by": []
+    },
+    {
+      "id": "N-00099",
+      "at": "2026-12-20T15:17:30Z",
+      "from": "product-engineering",
+      "to": [
+        "platform-engineering"
+      ],
+      "kind": "coordination-update",
+      "surface": "build.section-ownership",
+      "requirements": [
+        "V10-REQ-00508"
+      ],
+      "workflows": [],
+      "commit": "e5e7cb184",
+      "build": "Integrated Haven.Desktop Release build on a2060f057: 0 errors (1 pre-existing warning); R-0007 product runtime audit verified valid",
+      "message": "Product branch rebased onto a2060f057: ffeba1f91 (D-0041 Files grant refresh fix) and e5e7cb184 (R-0007 Build section ownership declaration). Integrated build 0 errors. R-0007 real product runtime persisted canonical audit s4.C.c valid=true, issues=0, registeredItems=5. Please integrate ffeba1f91 and e5e7cb184; D-0042 still open for R-0002 task UI acceptance.",
+      "read_by": []
     }
   ],
   "ownership": {},
@@ -3453,7 +3489,7 @@
       "outstanding": [
         "Product Lead to acknowledge target surfaces, confirm owner/worktree identity, schedule integration, and record visual/end-to-end acceptance evidence."
       ],
-      "commit": "cbfe5a4e2",
+      "commit": "ffeba1f91",
       "worktree": "/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering",
       "branch": "product/v10.1-production",
       "evidence": [
@@ -3464,10 +3500,10 @@
         "docs/development/v10.1/evidence/product-haven-files-sharing/d0041-refresh-verification.md"
       ],
       "contract_id": "C-0002",
-      "integration_status": "R-0002 source is integrated as 6c6106a91; D-0041 fix cbfe5a4e2 rebased on platform main 93b8dfcc6, integrated Haven.Desktop Release build 0 errors, ready for platform integration",
-      "acceptance_status": "blocked: fresh isolated profile Spaces send fails with SPACE_POLICY_STORE_OWNERSHIP_UNAVAILABLE (D-0042); Settings Inspect Spaces storage produced no visible ownership options; no real task history/assumptions could be created for UI acceptance",
+      "integration_status": "D-0041 fix ffeba1f91 rebased onto a2060f057; integrated build 0 errors; ready for main integration. R-0002 source integrated at 6c6106a91.",
+      "acceptance_status": "blocked: fresh isolated profile Spaces send fails SPACE_POLICY_STORE_OWNERSHIP_UNAVAILABLE (D-0042); no real task history/assumptions could be created",
       "created_at": "2026-12-20T10:57:46Z",
-      "updated_at": "2026-12-20T14:55:27Z",
+      "updated_at": "2026-12-20T15:17:30Z",
       "history": [
         {
           "at": "2026-12-20T10:57:46Z",
@@ -3509,6 +3545,12 @@
           "at": "2026-12-20T14:55:27Z",
           "status": "INTEGRATED",
           "note": "D-0041 fixed and verified in real Files UI; D-0042 recorded for fresh-profile spaces store ownership blocking R-0002 task-workspace UI acceptance. R-0002 code remains integrated at 6c6106a91; cbfe5a4e2 includes D-0041 fix. Please integrate cbfe5a4e2 and investigate D-0042.",
+          "by": "product-engineering"
+        },
+        {
+          "at": "2026-12-20T15:17:30Z",
+          "status": "INTEGRATED",
+          "note": "D-0041 fix rebased onto a2060f057 as ffeba1f91; integrated build 0 errors. R-0002 UI acceptance remains blocked by D-0042.",
           "by": "product-engineering"
         }
       ]
@@ -3701,7 +3743,7 @@
       "owner": "product-engineering",
       "requester": "platform-engineering",
       "priority": "high",
-      "status": "ACKNOWLEDGED",
+      "status": "READY_FOR_INTEGRATION",
       "surface": "build.section-ownership",
       "requirements": [
         "V10-REQ-00508"
@@ -3712,17 +3754,18 @@
       "outstanding": [
         "Product Lead to acknowledge Build section ownership declaration/integration, register relevant product/experience/capability/authority owners, and report missing foundation capabilities."
       ],
-      "commit": "a2775e8ae",
+      "commit": "e5e7cb184",
       "worktree": "/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering",
       "branch": "product/v10.1-production",
       "evidence": [
-        "docs/development/v10.1/evidence/runtime-verification.json"
+        "docs/development/v10.1/evidence/product-build-section-ownership/verification.md",
+        "docs/development/v10.1/evidence/product-build-section-ownership/platform.section-ownership.json"
       ],
       "contract_id": "C-0007",
-      "integration_status": "foundation verified; product Build-section ownership declaration pending",
-      "acceptance_status": "pending",
+      "integration_status": "Rebased onto platform main a2060f057; integrated Haven.Desktop Release build 0 errors; ready for main integration",
+      "acceptance_status": "Product runtime verification: canonical platform.section-ownership.json audit s4.C.c valid=true, issues=0, registeredItems=5",
       "created_at": "2026-12-20T13:14:03Z",
-      "updated_at": "2026-12-20T13:42:48Z",
+      "updated_at": "2026-12-20T15:17:30Z",
       "history": [
         {
           "at": "2026-12-20T13:14:03Z",
@@ -3734,6 +3777,18 @@
           "at": "2026-12-20T13:42:48Z",
           "status": "ACKNOWLEDGED",
           "note": "Acknowledged on product branch rebased to e3ffc57e5. Target surfaces and integration plan will be recorded; completing R-0002/3/4 first in priority order.",
+          "by": "product-engineering"
+        },
+        {
+          "at": "2026-12-20T15:12:52Z",
+          "status": "READY_FOR_INTEGRATION",
+          "note": "Build section declaration implemented in BuildSectionOwnershipService and applied on first product V10 runtime boot; canonical audit valid and persisted. Ready for platform integration.",
+          "by": "product-engineering"
+        },
+        {
+          "at": "2026-12-20T15:17:30Z",
+          "status": "READY_FOR_INTEGRATION",
+          "note": "Rebased R-0007 declaration onto a2060f057 as e5e7cb184; integrated build 0 errors. Ready for platform integration.",
           "by": "product-engineering"
         }
       ]

@@ -710,10 +710,14 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
                 _status = $"Granted {role} V10 access to {recipient} on ‘{item.Name}’.";
             }
             var grants = await _browser.ListCanonicalGrantsAsync(item.Id.Value, linked.Token);
+            var directGrants = grants
+                .Where(grant => !string.Equals(grant.PrincipalId, _originalActor.ActorId, StringComparison.Ordinal))
+                .ToArray();
             _canonicalGrantItemId = item.Id.Value;
-            _canonicalGrantSummary = grants.Count == 0
+            _latestCanonicalGrantId = directGrants.LastOrDefault()?.GrantId;
+            _canonicalGrantSummary = directGrants.Length == 0
                 ? "V10 access grants: no active direct grants on this item."
-                : $"V10 access grants ({grants.Count}): " + string.Join("; ", grants.Select(grant => $"{grant.PrincipalId} · {grant.Role}"));
+                : $"V10 access grants ({directGrants.Length}): " + string.Join("; ", directGrants.Select(grant => $"{grant.PrincipalId} · {grant.Role}"));
             Changed();
         }
         finally { _operations.Release(); }

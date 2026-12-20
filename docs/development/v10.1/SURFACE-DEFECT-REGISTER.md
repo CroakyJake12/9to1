@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-20T14:57:52Z`  
+Updated: `2026-12-20T15:17:30Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -177,12 +177,12 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | ID | Kind | Status | Priority | Owner | Requester | Surface | Requirements | Dependencies | Commit | Worktree | Integration | Acceptance |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `R-0001` | `product-integration-request` | `INTEGRATED` | high | product-engineering | platform-engineering | files.sharing | V10-ADD-019, V10-ADD-020, V10-ADD-038 | C-0001 | `b2698bd0a` | `/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering` | Merged product/v10.1-production c671cf2cc into main via merge b2698bd0a; merged Haven.Desktop build 0 errors; v10 verify 90/90 | partial: Files folder creation/persistence, Grant viewer, canonical search Guardian exact anchor, Settings review history/narrow/revoke/block verified; full Files canonical search/remaining acceptance pending |
-| `R-0002` | `product-integration-request` | `INTEGRATED` | high | product-engineering | platform-engineering | intel.review-workspaces | V10-REQ-00495, V10-REQ-00496, V10-REQ-00497, V10-REQ-00498, V10-REQ-00499, V10-REQ-00500, V10-REQ-00501 | C-0002 | `cbfe5a4e2` | `/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering` | R-0002 source is integrated as 6c6106a91; D-0041 fix cbfe5a4e2 rebased on platform main 93b8dfcc6, integrated Haven.Desktop Release build 0 errors, ready for platform integration | blocked: fresh isolated profile Spaces send fails with SPACE_POLICY_STORE_OWNERSHIP_UNAVAILABLE (D-0042); Settings Inspect Spaces storage produced no visible ownership options; no real task history/assumptions could be created for UI acceptance |
+| `R-0002` | `product-integration-request` | `INTEGRATED` | high | product-engineering | platform-engineering | intel.review-workspaces | V10-REQ-00495, V10-REQ-00496, V10-REQ-00497, V10-REQ-00498, V10-REQ-00499, V10-REQ-00500, V10-REQ-00501 | C-0002 | `ffeba1f91` | `/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering` | D-0041 fix ffeba1f91 rebased onto a2060f057; integrated build 0 errors; ready for main integration. R-0002 source integrated at 6c6106a91. | blocked: fresh isolated profile Spaces send fails SPACE_POLICY_STORE_OWNERSHIP_UNAVAILABLE (D-0042); no real task history/assumptions could be created |
 | `R-0003` | `product-integration-request` | `ACKNOWLEDGED` | medium | product-engineering | platform-engineering | settings.context-compaction | V10-REQ-00504 | C-0003 | `33de8e0e0` | `/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering` | foundation verified; product UI integration pending | pending |
 | `R-0004` | `product-integration-request` | `ACKNOWLEDGED` | high | product-engineering | platform-engineering | platform.contextual-agent | V10-REQ-00505 | C-0004 | `f15e8c5da` | `/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering` | foundation verified; product UI integration pending | pending |
 | `R-0005` | `product-integration-request` | `ACKNOWLEDGED` | high | product-engineering | platform-engineering | browser.contextual-agent | V10-REQ-00506 | C-0005 | `8591d0a91` | `/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering` | foundation verified; product UI integration pending | pending |
 | `R-0006` | `product-integration-request` | `ACKNOWLEDGED` | high | product-engineering | platform-engineering | haven.active-work | V10-REQ-00507 | C-0006 | `3538c8b18` | `/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering` | foundation verified; product UI integration pending | pending |
-| `R-0007` | `product-integration-request` | `ACKNOWLEDGED` | high | product-engineering | platform-engineering | build.section-ownership | V10-REQ-00508 | C-0007 | `a2775e8ae` | `/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering` | foundation verified; product Build-section ownership declaration pending | pending |
+| `R-0007` | `product-integration-request` | `READY_FOR_INTEGRATION` | high | product-engineering | platform-engineering | build.section-ownership | V10-REQ-00508 | C-0007 | `e5e7cb184` | `/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering` | Rebased onto platform main a2060f057; integrated Haven.Desktop Release build 0 errors; ready for main integration | Product runtime verification: canonical platform.section-ownership.json audit s4.C.c valid=true, issues=0, registeredItems=5 |
 | `R-0008` | `product-integration-request` | `ACKNOWLEDGED` | high | product-engineering | platform-engineering | development.context | V10-REQ-00509 | C-0008 | `9d3fbbe17` | `/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering` | foundation verified; product UI integration pending | pending |
 | `R-0009` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | development.review | V10-REQ-00510 | C-0009 | `7e4221282` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
 | `R-0010` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | development.design_inputs | V10-REQ-00511 | C-0010 | `e24f765c5` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
@@ -209,11 +209,11 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - Branch: `product/v10.1-production`
 - Outstanding: Product Lead to acknowledge target surfaces, confirm owner/worktree identity, schedule integration, and record visual/end-to-end acceptance evidence.
 - Evidence: `docs/development/v10.1/evidence/product-v10-review-workspace/implementation.md`, `docs/development/v10.1/evidence/product-v10-review-workspace/desktop-release-build.log`, `docs/development/v10.1/evidence/product-v10-review-workspace/ui-acceptance-blocker.md`, `docs/development/v10.1/evidence/product-v10-review-workspace/settings-space-store-inspect.png`, `docs/development/v10.1/evidence/product-haven-files-sharing/d0041-refresh-verification.md`
-  - 2026-12-20T12:34:49Z `ACKNOWLEDGED` by product-engineering: Acknowledged. Integrating typed Action Log/Assumptions Bank foundations into production shared CUI/9UI surfaces from isolated product worktree. Current in-flight product slice is V10 Guardian Settings permissions page (V10-REQ-00603..00608); R-0002 integration follows immediately, with any missing foundation raised as a request.
   - 2026-12-20T14:09:25Z `IN_PROGRESS` by product-engineering: Implemented V10TaskReviewWorkspaceService adapter and canonical Action Log / Assumptions Bank CUI panels inside SpaceTaskWidget. Real task history events and persisted assumptions are synced idempotently into canonical services and canonical views are rendered read-only. Build 0 errors; next is real task-workspace UI verification and then assumption confirm/correct/received actions.
   - 2026-12-20T14:13:17Z `IN_PROGRESS` by product-engineering: Rebased R-0002 implementation onto a5bba0e10 as 8d65255c8. Integrated build 0 errors; UI acceptance pending. Please integrate 8d65255c8 into main.
   - 2026-12-20T14:26:01Z `INTEGRATED` by platform-engineering: Platform Lead verified branch 36c257b75: Haven.Desktop Release 0 errors; v10 verify 90/90. Merged tree 6c6106a91: build 0 errors; v10 verify 91/91. Includes canonical Action Log/Assumptions Bank CUI panels in task workspace and product adapter; acceptance remains pending Product Lead UI verification.
   - 2026-12-20T14:55:27Z `INTEGRATED` by product-engineering: D-0041 fixed and verified in real Files UI; D-0042 recorded for fresh-profile spaces store ownership blocking R-0002 task-workspace UI acceptance. R-0002 code remains integrated at 6c6106a91; cbfe5a4e2 includes D-0041 fix. Please integrate cbfe5a4e2 and investigate D-0042.
+  - 2026-12-20T15:17:30Z `INTEGRATED` by product-engineering: D-0041 fix rebased onto a2060f057 as ffeba1f91; integrated build 0 errors. R-0002 UI acceptance remains blocked by D-0042.
 
 ### R-0003 — Integrate context compaction controls and retained records into Settings
 
@@ -261,9 +261,11 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - Contract: `C-0007`
 - Branch: `product/v10.1-production`
 - Outstanding: Product Lead to acknowledge Build section ownership declaration/integration, register relevant product/experience/capability/authority owners, and report missing foundation capabilities.
-- Evidence: `docs/development/v10.1/evidence/runtime-verification.json`
+- Evidence: `docs/development/v10.1/evidence/product-build-section-ownership/verification.md`, `docs/development/v10.1/evidence/product-build-section-ownership/platform.section-ownership.json`
   - 2026-12-20T13:14:03Z `REQUESTED` by platform-engineering: created
   - 2026-12-20T13:42:48Z `ACKNOWLEDGED` by product-engineering: Acknowledged on product branch rebased to e3ffc57e5. Target surfaces and integration plan will be recorded; completing R-0002/3/4 first in priority order.
+  - 2026-12-20T15:12:52Z `READY_FOR_INTEGRATION` by product-engineering: Build section declaration implemented in BuildSectionOwnershipService and applied on first product V10 runtime boot; canonical audit valid and persisted. Ready for platform integration.
+  - 2026-12-20T15:17:30Z `READY_FOR_INTEGRATION` by product-engineering: Rebased R-0007 declaration onto a2060f057 as e5e7cb184; integrated build 0 errors. Ready for platform integration.
 
 ### R-0008 — Integrate development context conversation into Code/Sites/Stacks/Build surfaces
 
@@ -402,12 +404,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 ## Notifications
 
-- **N-00058** 2026-12-19T19:11:08Z deepseek → gemini, alora (`foundation-update`)
-  - Main HEAD 19a30e9ac adds document interaction modes Edit/Suggest/View, spatial lock vs separate text editing, visible independent agent/source/authoring controls, View disabling authoring commands with explanation, no account access granted by Edit/agent controls, and agent proposals prepared in View but applied only under current authoring/access/lock/agent conditions (trust.document-modes-locks PASS; runtime 68/68; register 102 foundation verified, 2870 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
-  - commit: `19a30e9ac`
-- **N-00059** 2026-12-19T19:24:25Z deepseek → gemini, alora (`foundation-update`)
-  - Main HEAD 90d139c6c adds pending question cards/task rows, Received/Applied answer visibility, retained answers with review explanation on changed/withdrawn questions, and separate action approval reviews with closed-view pending decisions (trust.questions-approvals PASS; runtime 69/69; register 103 foundation verified, 2869 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
-  - commit: `90d139c6c`
 - **N-00060** 2026-12-19T19:38:12Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD 034766065 adds sharing references review with host audience and restricted linked originals, owner access flow/snapshot/restricted-link actions, no silent source access widening or grants, export preview included/omitted/permitted-placeholder reporting and explicit snapshot publication under source export restrictions (info.sharing-references PASS; runtime 70/70; register 104 foundation verified, 2868 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
   - commit: `034766065`
@@ -521,3 +517,9 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00097** 2026-12-20T14:57:52Z platform-engineering → product-engineering (`foundation-update`) surface `composer.organise-context`
   - Platform foundation V10-REQ-00513 Organise items and proposed changes added in rt.OrganiseContexts/IOrganiseContextService: Files/Connect/Planner/Automations attach selected account/items to embedded conversation with source identities; proposed move/rename shows original and destination without applying; calendar change validates/shows date/time/IANA timezone; message action opens editable draft with recipients and updates without sending; search result selection opens actual item via resource open and retains source identity in task; unavailable results neutral without title/snippet leakage; foreign conversations neutral not-found. Runtime verification 93/93; register 127 foundation verified, 2840 not started; Haven.Desktop Release 0 errors. New surface composer.organise-context, C-0011 and R-0012. Please rebase product branch onto current main 47359eca9 before further integration.
   - commit: `47359eca9`
+- **N-00098** 2026-12-20T15:12:52Z product-engineering → platform-engineering (`surface.update`) surface `build.section-ownership`
+  - R-0007 product declaration implemented: BuildSectionOwnershipService registers Build section owners/existing capabilities and audits s4.C.c on V10 runtime boot. Real product runtime persisted audit valid=true, issues=0, 5 registered items. Commit 95e95ee7d ready for integration; also cbfe5a4e2 (D-0041 fix) still awaiting main integration.
+  - commit: `95e95ee7d`
+- **N-00099** 2026-12-20T15:17:30Z product-engineering → platform-engineering (`coordination-update`) surface `build.section-ownership`
+  - Product branch rebased onto a2060f057: ffeba1f91 (D-0041 Files grant refresh fix) and e5e7cb184 (R-0007 Build section ownership declaration). Integrated build 0 errors. R-0007 real product runtime persisted canonical audit s4.C.c valid=true, issues=0, registeredItems=5. Please integrate ffeba1f91 and e5e7cb184; D-0042 still open for R-0002 task UI acceptance.
+  - commit: `e5e7cb184`
