@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-20T16:54:20Z`  
+Updated: `2026-12-20T17:02:57Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -71,7 +71,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | --- | --- | --- | --- | --- | --- |
 | `atlas.v10.1` | `implemented` | atlas | V10-ADD-055, V10-ADD-056, V10-ADD-060 | `-` | V10.1 HTML Atlas built on preserved attached V8; 527 screens and 3,286 interactive controls verified in Chromium; requirement register 2,978 rows. |
 | `browser.contextual-agent` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00506 | `8591d0a91` | Platform foundation verified through v10 verify 86/86; Product Engineering Lead owns browser/Haven contextual-agent shared CUI integration and acceptance via R-0005/C-0005. |
-| `build.section-ownership` | `product_declaration_integrated` | product-engineering | V10-REQ-00508, V10-REQ-00512 | `0d72f6ea4` | R-0007 product declaration integrated via merge 0d72f6ea4; product runtime audit persisted valid. R-0011 Organise declaration remains requested for Product Lead. |
+| `build.section-ownership` | `product_declaration_integrated` | product-engineering | V10-REQ-00508, V10-REQ-00512, V10-REQ-00516, V10-REQ-00519 | `081c7adb5` | R-0007 Build integrated; R-0011 Organise and R-0016 Create/Work declarations requested for Product Lead; platform checks pass 98/98. |
 | `composer.organise-context` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00513 | `47359eca9` | Platform foundation verified through v10 verify 93/93; Product Engineering Lead owns production embedded-conversation UI integration and acceptance via R-0012/C-0011. |
 | `composer.scheduled-work` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00515 | `4c0ad96cb` | Platform foundation verified through v10 verify 96/96; Product Engineering Lead owns management record UI integration and acceptance via R-0015/C-0014. |
 | `composer.task-effects` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00514 | `0df02065d` | Platform foundation verified through v10 verify 94/94; Product Engineering Lead owns production task activity list UI integration and acceptance via R-0013/C-0012. |
@@ -196,6 +196,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | `R-0013` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | composer.task-effects | V10-REQ-00514 | C-0012 | `0df02065d` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
 | `R-0014` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | intel.freefall-blitz | V10-REQ-02800, V10-REQ-02801, V10-REQ-02802, V10-REQ-02811 | C-0013 | `03879d7f1` | `/home/jacob/Documents/GitHub/9to1` | foundation/interface verified; product integration and platform-adapter qualification pending | pending |
 | `R-0015` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | composer.scheduled-work | V10-REQ-00515 | C-0014 | `4c0ad96cb` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
+| `R-0016` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | build.section-ownership | V10-REQ-00516, V10-REQ-00519 | C-0007 | `081c7adb5` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product declaration/integration pending | pending |
 
 ### R-0001 — Files document sharing and canonical-search product acceptance
 
@@ -356,6 +357,15 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - Evidence: `docs/development/v10.1/evidence/runtime-verification.json`
   - 2026-12-20T16:54:20Z `REQUESTED` by platform-engineering: created
 
+### R-0016 — Declare and verify Create/Work section product/experience/capability ownership
+
+- Description: Foundation V10-REQ-00516 and V10-REQ-00519 runtime-verified via canonical rt.SectionOwnership (C-0007): Create section names Frame/Wave/Motion/Sculpt products and candidate experience/capability/authority; Work section names Write/Present/Boards/Canvas/Flow/Decks/Forms products and selected-content experience/capability/authority; all resolve to existing registered owners and no unregistered competing capability/authority. Product Lead should declare Create/Work ownership alongside Build/Organise and record acceptance evidence.
+- Contract: `C-0007`
+- Branch: `v10.1-shared-foundations`
+- Outstanding: Product Lead to declare Create and Work section product/experience/capability/authority ownership, integrate with R-0007/R-0011, and record acceptance evidence.
+- Evidence: `docs/development/v10.1/evidence/runtime-verification.json`
+  - 2026-12-20T17:02:57Z `REQUESTED` by platform-engineering: created
+
 ## Interface proposals and agreed contracts
 
 | ID | Kind | Status | Owner | Provider | Consumers | Request | Breaking | Commit |
@@ -468,9 +478,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 ## Notifications
 
-- **N-00072** 2026-12-20T09:46:50Z deepseek → gemini, alora (`foundation-update`)
-  - Main HEAD 5288be461 adds Action Log event details and operation evidence (V10-REQ-00500): wider rounded Event details card with action heading, public-evidence explanation, state badge alongside timestamp/event identity, detail text; three non-colour-only evidence markers for submitted intent, admission recorded/not admitted, effect confirmed/unknown/no confirmed effect; aligned property rows Task/run, Actor/tool, Target/range, Input, Output, Expected revision, Resulting revision, Request/plan step, Receipt; distinct planned/admitted/running/held/completed/failed/cancelled/uncertain states; evidence inspection actions followed by approval/reconciliation callouts without execution; no-selection prompt; public-only evidence; principal-scoped neutral event-not-found (trust.action-log-details-evidence PASS; runtime 81/81; register 115 foundation verified, 2857 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. Does not touch CUI/themes, compute lane or RTX. ALORA files.sharing/files.search independent acceptance still pending at step 172.
-  - commit: `5288be461`
 - **N-00073** 2026-12-20T10:01:19Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD b72a78c7a adds Action Log receipt, revision diff and source inspection (V10-REQ-00501): evidence action row Inspect receipt (file), Inspect revision diff (comparison-arrows), Source & verification (open-book), conditional Open saved output when artifact revision attached, Open plan (list-checks); Operation receipt drawer with attributable scrollable monospace record; Revision comparison drawer with expected/resulting identifiers first, paired Expected source/Resulting saved panels when confirmed artifact exists, else No confirmed artifact diff callout; Source & verification drawer with Request/Plan step/Input reference/Target range/Verification rows and canonical plan/output navigation; all drawers share title bar and X Close, closing keeps selected event intact; opening never re-executes or turns historical failure into success from current plan; foreign/unknown neutral event-not-found (trust.action-receipt-diff-source PASS; runtime 82/82; register 116 foundation verified, 2856 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. No CUI/theme/compute/RTX touched. ALORA files.sharing/files.search independent acceptance still pending at step 172.
   - commit: `b72a78c7a`
@@ -584,3 +591,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00111** 2026-12-20T16:54:20Z platform-engineering → product-engineering (`foundation-update`) surface `composer.scheduled-work`
   - Platform foundation V10-REQ-00515 scheduled work management records added in rt.ScheduledWork/IScheduledWorkService: schedule/Repeat objective, trigger/interval, IANA timezone, execution location, next check, last outcome; configured schedules remain visibly inactive until scheduler acknowledgement; Pause prevents new checks, Resume restores eligible scheduling, Stop cancels future checks retaining previous results/last outcome; validation/persistence/foreign boundaries. Runtime verification 96/96; register 133 foundation verified, 2834 not started; Haven.Desktop Release 0 errors. New surface composer.scheduled-work, C-0014 and R-0015. Please rebase product branch onto current main and integrate when ready.
   - commit: `4c0ad96cb`
+- **N-00112** 2026-12-20T17:02:57Z platform-engineering → product-engineering (`foundation-update`) surface `build.section-ownership`
+  - Platform foundation V10-REQ-00516 Create and V10-REQ-00519 Work section ownership verified via existing canonical rt.SectionOwnership (C-0007): Create names Frame/Wave/Motion/Sculpt products and candidate experience/capability/authority; Work names Write/Present/Boards/Canvas/Flow/Decks/Forms products and selected-content experience/capability/authority; registered owners/competing capabilities/authority invalidations/persisted audits verified. Runtime verification 98/98; register 135 foundation verified, 2832 not started; Haven.Desktop Release 0 errors. New request R-0016 depends on C-0007; please include Create/Work declarations alongside R-0007/R-0011. Also merged product snapshot 52a6cc9ae; R-0005 still awaited.
+  - commit: `081c7adb5`

@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-20T16:54:20Z",
+  "updated_at": "2026-12-20T17:02:57Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -293,20 +293,22 @@
       "owner": "product-engineering",
       "requirements": [
         "V10-REQ-00508",
-        "V10-REQ-00512"
+        "V10-REQ-00512",
+        "V10-REQ-00516",
+        "V10-REQ-00519"
       ],
       "workflows": [
-        "Build section product declaration BuildSectionOwnershipService audits s4.C.c on V10 runtime boot (valid=true issues=0 registeredItems=5); platform foundation also verifies Organise section ownership"
+        "Build/Organise/Create/Work section ownership verified over canonical SectionOwnershipService; product Build declaration integrated"
       ],
       "evidence": [
         "docs/development/v10.1/evidence/product-build-section-ownership/platform.section-ownership.json",
         "docs/development/v10.1/evidence/runtime-verification.json"
       ],
-      "commit": "0d72f6ea4",
-      "notes": "R-0007 product declaration integrated via merge 0d72f6ea4; product runtime audit persisted valid. R-0011 Organise declaration remains requested for Product Lead.",
+      "commit": "081c7adb5",
+      "notes": "R-0007 Build integrated; R-0011 Organise and R-0016 Create/Work declarations requested for Product Lead; platform checks pass 98/98.",
       "updated_by": "product-engineering",
       "surface_id": "build.section-ownership",
-      "updated_at": "2026-12-20T15:32:11Z"
+      "updated_at": "2026-12-20T17:02:57Z"
     },
     "settings.permissions": {
       "status": "product_ui_workflow_verified_remaining_acceptance",
@@ -3709,6 +3711,25 @@
       "build": "v10 Release verify 96/96; Haven.Desktop Release 0 errors",
       "message": "Platform foundation V10-REQ-00515 scheduled work management records added in rt.ScheduledWork/IScheduledWorkService: schedule/Repeat objective, trigger/interval, IANA timezone, execution location, next check, last outcome; configured schedules remain visibly inactive until scheduler acknowledgement; Pause prevents new checks, Resume restores eligible scheduling, Stop cancels future checks retaining previous results/last outcome; validation/persistence/foreign boundaries. Runtime verification 96/96; register 133 foundation verified, 2834 not started; Haven.Desktop Release 0 errors. New surface composer.scheduled-work, C-0014 and R-0015. Please rebase product branch onto current main and integrate when ready.",
       "read_by": []
+    },
+    {
+      "id": "N-00112",
+      "at": "2026-12-20T17:02:57Z",
+      "from": "platform-engineering",
+      "to": [
+        "product-engineering"
+      ],
+      "kind": "foundation-update",
+      "surface": "build.section-ownership",
+      "requirements": [
+        "V10-REQ-00516",
+        "V10-REQ-00519"
+      ],
+      "workflows": [],
+      "commit": "081c7adb5",
+      "build": "v10 Release verify 98/98; Haven.Desktop Release 0 errors",
+      "message": "Platform foundation V10-REQ-00516 Create and V10-REQ-00519 Work section ownership verified via existing canonical rt.SectionOwnership (C-0007): Create names Frame/Wave/Motion/Sculpt products and candidate experience/capability/authority; Work names Write/Present/Boards/Canvas/Flow/Decks/Forms products and selected-content experience/capability/authority; registered owners/competing capabilities/authority invalidations/persisted audits verified. Runtime verification 98/98; register 135 foundation verified, 2832 not started; Haven.Desktop Release 0 errors. New request R-0016 depends on C-0007; please include Create/Work declarations alongside R-0007/R-0011. Also merged product snapshot 52a6cc9ae; R-0005 still awaited.",
+      "read_by": []
     }
   ],
   "ownership": {},
@@ -4496,6 +4517,46 @@
       "history": [
         {
           "at": "2026-12-20T16:54:20Z",
+          "status": "REQUESTED",
+          "note": "created",
+          "by": "platform-engineering"
+        }
+      ]
+    },
+    {
+      "id": "R-0016",
+      "kind": "product-integration-request",
+      "title": "Declare and verify Create/Work section product/experience/capability ownership",
+      "description": "Foundation V10-REQ-00516 and V10-REQ-00519 runtime-verified via canonical rt.SectionOwnership (C-0007): Create section names Frame/Wave/Motion/Sculpt products and candidate experience/capability/authority; Work section names Write/Present/Boards/Canvas/Flow/Decks/Forms products and selected-content experience/capability/authority; all resolve to existing registered owners and no unregistered competing capability/authority. Product Lead should declare Create/Work ownership alongside Build/Organise and record acceptance evidence.",
+      "owner": "product-engineering",
+      "requester": "platform-engineering",
+      "priority": "high",
+      "status": "REQUESTED",
+      "surface": "build.section-ownership",
+      "requirements": [
+        "V10-REQ-00516",
+        "V10-REQ-00519"
+      ],
+      "depends_on": [
+        "C-0007"
+      ],
+      "outstanding": [
+        "Product Lead to declare Create and Work section product/experience/capability/authority ownership, integrate with R-0007/R-0011, and record acceptance evidence."
+      ],
+      "commit": "081c7adb5",
+      "worktree": "/home/jacob/Documents/GitHub/9to1",
+      "branch": "v10.1-shared-foundations",
+      "evidence": [
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "contract_id": "C-0007",
+      "integration_status": "foundation verified; product declaration/integration pending",
+      "acceptance_status": "pending",
+      "created_at": "2026-12-20T17:02:57Z",
+      "updated_at": "2026-12-20T17:02:57Z",
+      "history": [
+        {
+          "at": "2026-12-20T17:02:57Z",
           "status": "REQUESTED",
           "note": "created",
           "by": "platform-engineering"
