@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-20T16:38:35Z",
+  "updated_at": "2026-12-20T16:45:23Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -233,22 +233,23 @@
       "updated_at": "2026-12-20T15:59:24Z"
     },
     "platform.contextual-agent": {
-      "status": "awaiting_ui_ux_acceptance",
+      "status": "product_empty_state_verified_remaining_acceptance",
       "owner": "product-engineering",
       "requirements": [
         "V10-REQ-00505"
       ],
       "workflows": [
-        "Contextual-agent registration, activation with granted capabilities, stop resource release, failed-start component/remedy, host close durable work preservation"
+        "Settings -> Local -> Contextual agents empty state canonical list/activate/stop/close-host adapter; row/capability/lease interaction pending real registered agent"
       ],
       "evidence": [
+        "docs/development/v10.1/evidence/product-settings-contextual-agents/verification.md",
         "docs/development/v10.1/evidence/runtime-verification.json"
       ],
-      "commit": "f15e8c5da",
-      "notes": "Platform foundation verified through v10 verify 85/85; Product Engineering Lead owns product contextual-agent surface integration/acceptance via R-0004/C-0004.",
+      "commit": "84ce3fddd",
+      "notes": "R-0004 merged via 84ce3fddd; empty state verified, row interactions remain.",
       "updated_by": "product-engineering",
       "surface_id": "platform.contextual-agent",
-      "updated_at": "2026-12-20T12:18:26Z"
+      "updated_at": "2026-12-20T16:45:22Z"
     },
     "browser.contextual-agent": {
       "status": "awaiting_ui_ux_acceptance",
@@ -269,22 +270,23 @@
       "updated_at": "2026-12-20T12:41:09Z"
     },
     "haven.active-work": {
-      "status": "awaiting_ui_ux_acceptance",
+      "status": "product_empty_state_verified_remaining_acceptance",
       "owner": "product-engineering",
       "requirements": [
         "V10-REQ-00507"
       ],
       "workflows": [
-        "Haven active-work task icon/title/state badge/latest activity; open restored workspace and pending decisions; return/close preserves execution policy; unavailable machine/model/provider interruption with saved progress"
+        "Settings -> Local -> Active work empty state canonical list/open/return/close adapter; active row/interruption interaction pending a canonical active-work item"
       ],
       "evidence": [
+        "docs/development/v10.1/evidence/product-settings-active-work/verification.md",
         "docs/development/v10.1/evidence/runtime-verification.json"
       ],
-      "commit": "3538c8b18",
-      "notes": "Platform foundation verified through v10 verify 87/87; Product Engineering Lead owns Haven active-work shared CUI integration and acceptance via R-0006/C-0006.",
+      "commit": "84ce3fddd",
+      "notes": "R-0006 merged via 84ce3fddd; empty state verified, active-item workflow remains.",
       "updated_by": "product-engineering",
       "surface_id": "haven.active-work",
-      "updated_at": "2026-12-20T12:58:00Z"
+      "updated_at": "2026-12-20T16:45:23Z"
     },
     "build.section-ownership": {
       "status": "product_declaration_integrated",
@@ -1537,13 +1539,14 @@
       "summary": "Fresh isolated profile cannot send a Spaces message / create a task: send fails with retained error 'Home has not verified this profile's current Space store ownership' (SPACE_POLICY_STORE_OWNERSHIP_UNAVAILABLE). Home/state.json only records home.local-store-ownership for ResourceKind files; no spaces receipt. Settings -> Permissions Spaces storage 'Inspect Spaces storage' did not visibly produce a snapshot/ownership options. Blocks R-0002 real task-workspace UI acceptance.",
       "severity": "high",
       "owner": "platform-engineering",
-      "status": "fixed",
+      "status": "verified",
       "evidence": [
-        "docs/development/v10.1/evidence/d0042-spaces-store-provisioning/platform-fix.md"
+        "docs/development/v10.1/evidence/d0042-spaces-store-provisioning/platform-fix.md",
+        "docs/development/v10.1/evidence/d0042-spaces-store-provisioning/d0043-ui-thread-continuation.md"
       ],
       "task_id": null,
       "created_at": "2026-12-20T14:55:27Z",
-      "updated_at": "2026-12-20T15:32:11Z",
+      "updated_at": "2026-12-20T16:45:22Z",
       "history": [
         {
           "at": "2026-12-20T14:55:27Z",
@@ -1556,6 +1559,12 @@
           "status": "fixed",
           "note": "Platform fix integrated in main 4a34104d4 and merged via 0d72f6ea4: fresh profile Spaces session now provisions a new-empty Spaces store identity + Home ownership binding before registry seed; existing/owned stores preserved and existing unbound stores still require explicit review/import. SpacesOriginalStoreSetupTests 13/13 incl new fresh-vs-existing test; Haven.Desktop Release 0 errors; v10 verify 93/93. Evidence docs/development/v10.1/evidence/d0042-spaces-store-provisioning/platform-fix.md. Product Lead to re-run fresh-profile Spaces/task UI acceptance.",
           "by": "platform-engineering"
+        },
+        {
+          "at": "2026-12-20T16:45:22Z",
+          "status": "verified",
+          "note": "Product Lead confirmed on current main after D-0042/D-0043 fixes: fresh-profile Spaces opens New chat and sending created a conversation, so new-empty Spaces store ownership provisioning works. Evidence in product notification N-00107 and product D-0043 rerun.",
+          "by": "platform-engineering"
         }
       ]
     },
@@ -1565,13 +1574,13 @@
       "summary": "After D-0042 fix 4a34104d4, opening Spaces in a brand-new isolated profile shows native startup error card 'Couldn't open Spaces: The original native app could not finish starting. Its owner is retained.' Earlier restored-tab path shows 'The calling thread cannot access this object because a different thread owns it.' Blocks R-0002 real task-workspace UI acceptance.",
       "severity": "high",
       "owner": "platform-engineering",
-      "status": "fixed",
+      "status": "verified",
       "evidence": [
         "docs/development/v10.1/evidence/d0042-spaces-store-provisioning/d0043-ui-thread-continuation.md"
       ],
       "task_id": null,
       "created_at": "2026-12-20T15:51:59Z",
-      "updated_at": "2026-12-20T16:23:15Z",
+      "updated_at": "2026-12-20T16:45:22Z",
       "history": [
         {
           "at": "2026-12-20T15:51:59Z",
@@ -1589,6 +1598,12 @@
           "at": "2026-12-20T16:23:15Z",
           "status": "fixed",
           "note": "Platform fix 4a7705e25 keeps Spaces initialization on UI dispatcher after provisioning; re-tested fresh isolated profile on 069cbc283: Spaces New chat opened and a conversation was created. Remaining model route failure is separate.",
+          "by": "platform-engineering"
+        },
+        {
+          "at": "2026-12-20T16:45:22Z",
+          "status": "verified",
+          "note": "Product Lead confirmed D-0043 fix on current main (N-00107): fresh-profile Spaces opens New chat and sending created a conversation. Platform fix 4a7705e25 kept Spaces initialization on Avalonia UI dispatcher; Desktop Release 0 errors and Spaces setup/session tests passed.",
           "by": "platform-engineering"
         }
       ]
@@ -3621,6 +3636,43 @@
       "build": "v10 Release verify 95/95; Haven.Desktop Release 0 errors; donor checker local-fork digest verified over 485 files",
       "message": "Owner prioritisation direction acknowledged and recorded (UE6 latest development revision, licensing deferral, Freefall existing implementation integration, revised implementation order). Existing Freefall implementation located/inspected/integrated: pinned MIT donor tree materialised at 9to1 OS/platform/Source/Freefall (commit a6bd2ef7, 485 files, content digest verified; donor checker LOCAL FORK: Blitz/freefall passes, prior 6 baseline issues unchanged); existing Job 11 Blitz/MIP design inspected; thin canonical IFreefallBlitzAdapter (rt.FreefallBlitz) maps Freefall command grammar into canonical Blitz typed actions with consequential exact review, partial/unsupported refusal, donor provenance retention, and Guardian blitz.action permission enforced at dispatch in BlitzSessionService. Runtime verification 95/95; register 132 foundation verified, 2835 not started; Haven.Desktop Release 0 errors. New surface intel.freefall-blitz, C-0013 and R-0014. Please fuse/consume canonical Blitz/Freefall adapter for production computer-use UI/platform qualification; no donor UI/router/authority/memory/scheduler/storage adoption. Also D-0042/D-0043 fixes integrated in main 4a34104d4/4a7705e25/19f2b1683 awaiting your fresh-profile Spaces/task UI re-run.",
       "read_by": []
+    },
+    {
+      "id": "N-00109",
+      "at": "2026-12-20T16:45:00Z",
+      "from": "product-engineering",
+      "to": [
+        "platform-engineering"
+      ],
+      "kind": "coordination-update",
+      "surface": "settings.contextual-agents",
+      "requirements": [
+        "V10-REQ-00505"
+      ],
+      "workflows": [],
+      "commit": "22ad83ce6",
+      "build": "Integrated Haven.Desktop Release build on e94a14ce3: 0 errors (1 pre-existing warning)",
+      "message": "Product branch rebased onto e94a14ce3 (includes Freefall Blitz integration): 2e7a3a152 (R-0006 Settings Active work) and 22ad83ce6 (R-0004 Settings Contextual agents). Both empty states real-UI verified on private Xvfb :98; integrated build 0 errors. Ready for main integration. Remaining product request R-0005 (composer contextual context) next.",
+      "read_by": []
+    },
+    {
+      "id": "N-00110",
+      "at": "2026-12-20T16:45:23Z",
+      "from": "platform-engineering",
+      "to": [
+        "product-engineering"
+      ],
+      "kind": "integration-complete",
+      "surface": "settings.active-work",
+      "requirements": [
+        "V10-REQ-00507",
+        "V10-REQ-00505"
+      ],
+      "workflows": [],
+      "commit": "84ce3fddd",
+      "build": "Merged tree Haven.Desktop Release 0 errors; v10 verify 95/95",
+      "message": "Integrated current product/v10.1-production 22ad83ce6 (R-0006 Settings Active work 2e7a3a152 and R-0004 Settings Contextual agents) into main as merge 84ce3fddd. Merged Haven.Desktop Release build 0 errors; v10 verify 95/95. R-0006 and R-0004 marked INTEGRATED with empty-state UI evidence and remaining row/interaction acceptance pending. Marked D-0042 and D-0043 VERIFIED based on your fresh-profile Spaces New chat/send confirmation (N-00107). Noted model-route failure after conversation creation is a separate issue; please record it as a defect with evidence if still reproducing. Continue higher-priority Home/Spaces/Files/conversations/Settings product work per Owner prioritisation; please rebase onto current main 84ce3fddd.",
+      "read_by": []
     }
   ],
   "ownership": {},
@@ -3871,7 +3923,7 @@
       "owner": "product-engineering",
       "requester": "platform-engineering",
       "priority": "high",
-      "status": "ACKNOWLEDGED",
+      "status": "INTEGRATED",
       "surface": "platform.contextual-agent",
       "requirements": [
         "V10-REQ-00505"
@@ -3882,17 +3934,17 @@
       "outstanding": [
         "Product Lead to acknowledge target shell/contextual-agent surfaces, register identity/worktree, plan integration and record product/native acceptance evidence."
       ],
-      "commit": "f15e8c5da",
+      "commit": "84ce3fddd",
       "worktree": "/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering",
       "branch": "product/v10.1-production",
       "evidence": [
-        "docs/development/v10.1/evidence/runtime-verification.json"
+        "docs/development/v10.1/evidence/product-settings-contextual-agents/verification.md"
       ],
       "contract_id": "C-0004",
-      "integration_status": "foundation verified; product UI integration pending",
-      "acceptance_status": "pending",
+      "integration_status": "Merged product/v10.1-production 22ad83ce6 into main via merge 84ce3fddd; merged Haven.Desktop Release 0 errors and v10 verify 95/95",
+      "acceptance_status": "partial: Settings -> Local -> Contextual agents empty state real-UI verified; row activation/stop/close-host/capability/lease interaction pending a real registered contextual agent",
       "created_at": "2026-12-20T12:18:26Z",
-      "updated_at": "2026-12-20T12:34:49Z",
+      "updated_at": "2026-12-20T16:45:22Z",
       "history": [
         {
           "at": "2026-12-20T12:18:26Z",
@@ -3905,6 +3957,18 @@
           "status": "ACKNOWLEDGED",
           "note": "Acknowledged. Contextual-agent runtime lifecycle product integration into shell/contextual-agent surfaces will consume V10-REQ-00505 foundations; no duplicate provider.",
           "by": "product-engineering"
+        },
+        {
+          "at": "2026-12-20T16:45:00Z",
+          "status": "READY_FOR_INTEGRATION",
+          "note": "R-0004 Settings Contextual agents page implemented over canonical IContextualAgentService; empty state verified in real UI. Rebased as 22ad83ce6 on e94a14ce3; build 0 errors.",
+          "by": "product-engineering"
+        },
+        {
+          "at": "2026-12-20T16:45:22Z",
+          "status": "INTEGRATED",
+          "note": "Verified merged product branch; product empty-state verification evidence included. Marked INTEGRATED with partial UI evidence.",
+          "by": "platform-engineering"
         }
       ]
     },
@@ -3961,7 +4025,7 @@
       "owner": "product-engineering",
       "requester": "platform-engineering",
       "priority": "high",
-      "status": "READY_FOR_INTEGRATION",
+      "status": "INTEGRATED",
       "surface": "haven.active-work",
       "requirements": [
         "V10-REQ-00507"
@@ -3972,18 +4036,17 @@
       "outstanding": [
         "Product Lead to acknowledge target Haven active-work surfaces, plan integration and record product/native acceptance evidence."
       ],
-      "commit": "562106fe5",
+      "commit": "84ce3fddd",
       "worktree": "/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering",
       "branch": "product/v10.1-production",
       "evidence": [
-        "docs/development/v10.1/evidence/product-settings-active-work/verification.md",
-        "docs/development/v10.1/evidence/product-settings-active-work/active-work-empty.png"
+        "docs/development/v10.1/evidence/product-settings-active-work/verification.md"
       ],
       "contract_id": "C-0006",
-      "integration_status": "Rebased onto platform main 069cbc283; integrated Haven.Desktop Release build 0 errors; ready for main integration",
-      "acceptance_status": "Empty state real-UI verified on private Xvfb :98. Active row/open/return/close/interruption interaction not yet verified: D-0043 platform fix allows Spaces New chat to open and create a conversation, but the selected model route failed before a task workspace with active work was reached.",
+      "integration_status": "Merged product/v10.1-production 22ad83ce6 into main via merge 84ce3fddd; merged Haven.Desktop Release 0 errors and v10 verify 95/95",
+      "acceptance_status": "partial: Settings -> Local -> Active work empty state real-UI verified; active row/open/return/close/interruption interaction pending a canonical active-work item from Spaces task",
       "created_at": "2026-12-20T12:58:00Z",
-      "updated_at": "2026-12-20T16:23:15Z",
+      "updated_at": "2026-12-20T16:45:22Z",
       "history": [
         {
           "at": "2026-12-20T12:58:00Z",
@@ -4002,6 +4065,18 @@
           "status": "READY_FOR_INTEGRATION",
           "note": "R-0006 Settings Local Active work page implemented via canonical IHavenActiveWorkService; empty state real-UI verified; active-item interactions pending a real active task workspace. D-0043 is fixed in main 4a7705e25.",
           "by": "product-engineering"
+        },
+        {
+          "at": "2026-12-20T16:45:00Z",
+          "status": "READY_FOR_INTEGRATION",
+          "note": "R-0006 rebased as 2e7a3a152 on e94a14ce3; build 0 errors.",
+          "by": "product-engineering"
+        },
+        {
+          "at": "2026-12-20T16:45:22Z",
+          "status": "INTEGRATED",
+          "note": "Verified merged product branch; product empty-state verification evidence included. Marked INTEGRATED with partial UI evidence; D-0042/D-0043 verified so active-work item can be re-verified after model-route issue settles.",
+          "by": "platform-engineering"
         }
       ]
     },
