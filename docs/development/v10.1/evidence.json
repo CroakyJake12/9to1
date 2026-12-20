@@ -390,6 +390,11 @@
     ],
     "platform.editable-outputs-review": [
       "V10-REQ-00521"
+    ],
+    "intel.experiment-trial-results": [
+      "V10-REQ-00522",
+      "V10-REQ-00523",
+      "V10-REQ-00524"
     ]
   },
   "product_checks": [

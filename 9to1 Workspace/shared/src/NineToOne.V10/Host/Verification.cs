@@ -121,6 +121,7 @@ public sealed class VerificationRunner
         await Add(checks, "platform.create-section-ownership", CreateSectionOwnershipAsync).ConfigureAwait(false);
         await Add(checks, "platform.work-section-ownership", WorkSectionOwnershipAsync).ConfigureAwait(false);
         await Add(checks, "intel.create-brief-candidates", CreateBriefCandidatesAsync).ConfigureAwait(false);
+        await Add(checks, "intel.experiment-trial-results", ExperimentTrialResultsAsync).ConfigureAwait(false);
         await Add(checks, "platform.create-save-export-revisions", CreateSaveExportRevisionsAsync).ConfigureAwait(false);
         await Add(checks, "platform.work-document-content", WorkDocumentContentAsync).ConfigureAwait(false);
         await Add(checks, "platform.editable-outputs-review", EditableOutputsReviewAsync).ConfigureAwait(false);
@@ -13910,6 +13911,385 @@ public sealed class VerificationRunner
             "editable-output.change_set_not_found", "foreign related change result").ConfigureAwait(false);
 
         return "Requested editable result opens in its native app with sections, objects and relationships intact; output card distinguishes saved native item from preview, exported file and shared version; source-backed claims link to source, calculations link to evidence and layout checks show outstanding limitation; multi-item task lists related changes separately, preserves completed results when another item fails, blocks overwriting completed changes and supports correction; validation and foreign boundaries verified";
+    }
+
+    private async Task<string> ExperimentTrialResultsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var trial1Settings = new Dictionary<string, string> { ["temperature"] = "0.2", ["max_tokens"] = "512" };
+        var trial1 = await rt.Experiments.OpenTrialAsync(new ExperimentTrialRequest(
+            "trial-1", "ai-studio", "Which prompt gives the most reliable answers?",
+            ["dataset://eval-2026", "prompt://baseline-v1"], "model-a@2026-01", trial1Settings,
+            "baseline-v1 on model-a",
+            [new ExperimentMeasurement("accuracy", "0.72", false, "evidence://trial-1/baseline-accuracy"),
+             new ExperimentMeasurement("latency", "1200ms", true)]), owner).ConfigureAwait(false);
+        Expect(trial1.TrialId == "trial-1" && trial1.PrincipalId == rt.Owner.PrincipalId &&
+               trial1.Surface == "ai-studio" && trial1.State == "running" &&
+               trial1.Question == "Which prompt gives the most reliable answers?" &&
+               trial1.SelectedInputs.SequenceEqual(["dataset://eval-2026", "prompt://baseline-v1"], StringComparer.Ordinal) &&
+               trial1.EffectiveModel == "model-a@2026-01" &&
+               trial1.Settings.Count == 2 && trial1.Settings["temperature"] == "0.2" &&
+               trial1.Settings["max_tokens"] == "512" && trial1.Baseline == "baseline-v1 on model-a" &&
+               trial1.Measurements.Count == 2 &&
+               trial1.Measurements[0].Name == "accuracy" && trial1.Measurements[0].Value == "0.72" &&
+               !trial1.Measurements[0].Estimated && trial1.Measurements[0].Label == "measured" &&
+               trial1.Measurements[0].EvidenceRef == "evidence://trial-1/baseline-accuracy" &&
+               trial1.Measurements[1].Name == "latency" && trial1.Measurements[1].Value == "1200ms" &&
+               trial1.Measurements[1].Estimated && trial1.Measurements[1].Label == "estimated" &&
+               trial1.Evidence.SequenceEqual(["evidence://trial-1/baseline-accuracy"], StringComparer.Ordinal) &&
+               trial1.Limitations.Any(item => item.Contains("Estimated measurement: latency=1200ms", StringComparison.Ordinal)) &&
+               trial1.Message.Contains("Opened trial trial-1 on ai-studio", StringComparison.Ordinal) &&
+               trial1.Message.Contains("effective model model-a@2026-01", StringComparison.Ordinal) &&
+               trial1.Message.Contains("2 labelled measurement(s)", StringComparison.Ordinal),
+            "opening a trial did not record its question, selected inputs, effective model/settings, baseline and labelled measurements");
+
+        var completed1 = await rt.Experiments.RecordOutcomeAsync("trial-1",
+            new ExperimentTrialOutcomeRequest("completed",
+                [new ExperimentMeasurement("accuracy", "0.80", false, "evidence://trial-1/accuracy-run"),
+                 new ExperimentMeasurement("latency", "1500ms", true)],
+                ["evidence://trial-1/report"], ["Latency measured on one device"]), owner).ConfigureAwait(false);
+        Expect(completed1.State == "completed" && completed1.FailureReason is null &&
+               completed1.Measurements.Count == 2 && completed1.Measurements[0].Value == "0.80" &&
+               completed1.Measurements[1].Value == "1500ms" && completed1.Measurements[1].Estimated &&
+               completed1.Measurements[1].Label == "estimated" &&
+               completed1.Evidence.SequenceEqual(
+                   ["evidence://trial-1/baseline-accuracy", "evidence://trial-1/report", "evidence://trial-1/accuracy-run"],
+                   StringComparer.Ordinal) &&
+               completed1.Limitations.SequenceEqual(
+                   ["Latency measured on one device", "Estimated measurement: latency=1500ms"], StringComparer.Ordinal) &&
+               completed1.Message.Contains("completed with 2 result measurement(s)", StringComparison.Ordinal) &&
+               completed1.Message.Contains("2 labelled limitation(s)", StringComparison.Ordinal),
+            "completed trial did not retain labelled measurements, evidence and limitations");
+
+        var trial2Settings = new Dictionary<string, string> { ["temperature"] = "0.7", ["max_tokens"] = "512" };
+        var trial2 = await rt.Experiments.OpenTrialAsync(new ExperimentTrialRequest(
+            "trial-2", "ai-studio", "Which prompt gives the most reliable answers?",
+            ["dataset://eval-2026", "prompt://baseline-v1"], "model-b@2026-01", trial2Settings,
+            "baseline-v1 on model-a",
+            [new ExperimentMeasurement("accuracy", "0.70", false),
+             new ExperimentMeasurement("latency", "1600ms", true)]), owner).ConfigureAwait(false);
+        Expect(trial2.TrialId == "trial-2" && trial2.State == "running" &&
+               trial2.EffectiveModel == "model-b@2026-01" && trial2.Settings["temperature"] == "0.7" &&
+               trial2.Measurements[1].Label == "estimated",
+            "second trial was not opened as a distinct record");
+        var completed2 = await rt.Experiments.RecordOutcomeAsync("trial-2",
+            new ExperimentTrialOutcomeRequest("completed",
+                [new ExperimentMeasurement("accuracy", "0.75", false, "evidence://trial-2/accuracy-run"),
+                 new ExperimentMeasurement("latency", "1800ms", true)],
+                ["evidence://trial-2/report"]), owner).ConfigureAwait(false);
+        Expect(completed2.State == "completed" && completed2.Evidence.Count == 2 &&
+               completed2.Limitations.SequenceEqual(
+                   ["Estimated measurement: latency=1800ms"], StringComparer.Ordinal),
+            "second trial did not complete with its own results and estimated measurement label");
+
+        var retainedTrial1 = await rt.Experiments.OpenTrialForReviewAsync("trial-1", owner).ConfigureAwait(false);
+        var retainedTrial2 = await rt.Experiments.OpenTrialForReviewAsync("trial-2", owner).ConfigureAwait(false);
+        Expect(retainedTrial1.State == "completed" && retainedTrial1.Measurements[0].Value == "0.80" &&
+               retainedTrial1.Evidence.Count == 3 &&
+               retainedTrial2.State == "completed" && retainedTrial2.Measurements[0].Value == "0.75" &&
+               retainedTrial2.EffectiveModel == "model-b@2026-01" &&
+               retainedTrial1.TrialId != retainedTrial2.TrialId &&
+               retainedTrial1.EffectiveModel == "model-a@2026-01",
+            "starting another trial did not retain the previous trial record and its results");
+
+        var comparison = await rt.Experiments.CompareTrialsAsync("trial-1", "trial-2", owner).ConfigureAwait(false);
+        var modelDiff = comparison.ConfigurationDifferences.FirstOrDefault(diff => diff.Field == "effective-model");
+        var settingsDiff = comparison.ConfigurationDifferences.FirstOrDefault(diff => diff.Field == "settings");
+        var surfaceDiff = comparison.ConfigurationDifferences.FirstOrDefault(diff => diff.Field == "surface");
+        var accuracyDiff = comparison.ResultDifferences.FirstOrDefault(diff => diff.Field == "measurement:accuracy");
+        var latencyDiff = comparison.ResultDifferences.FirstOrDefault(diff => diff.Field == "measurement:latency");
+        var evidenceDiff = comparison.ResultDifferences.FirstOrDefault(diff => diff.Field == "evidence");
+        Expect(comparison.LeftTrialId == "trial-1" && comparison.RightTrialId == "trial-2" &&
+               modelDiff is { Different: true, Left: "model-a@2026-01", Right: "model-b@2026-01" } &&
+               settingsDiff is { Different: true } &&
+               settingsDiff.Left.Contains("temperature=0.2", StringComparison.Ordinal) &&
+               settingsDiff.Right.Contains("temperature=0.7", StringComparison.Ordinal) &&
+               surfaceDiff is { Different: false } &&
+               accuracyDiff is { Different: true, Left: "0.80 (measured)", Right: "0.75 (measured)", Estimated: false } &&
+               latencyDiff is { Different: true, Left: "1500ms (estimated)", Right: "1800ms (estimated)", Estimated: true } &&
+               evidenceDiff is { Different: true } &&
+               comparison.EstimatedMeasurements.SequenceEqual(
+                   ["trial-1:latency=1500ms (estimated)", "trial-2:latency=1800ms (estimated)"],
+                   StringComparer.Ordinal) &&
+               comparison.Message.Contains("configuration difference(s)", StringComparison.Ordinal) &&
+               comparison.Message.Contains("result difference(s)", StringComparison.Ordinal) &&
+               comparison.Message.Contains("estimated measurement(s) are labelled", StringComparison.Ordinal),
+            "comparison view did not show configuration/result differences and label estimated measurements");
+
+        var failedTrial = await rt.Experiments.OpenTrialAsync(new ExperimentTrialRequest(
+            "trial-failed-1", "eval-lab", "Does the new evaluator reduce timeout failures?",
+            ["dataset://eval-2026"], "model-c@2026-02",
+            new Dictionary<string, string> { ["batch_size"] = "32" }, "existing evaluator",
+            [new ExperimentMeasurement("accuracy", "0.69", false, "evidence://trial-failed-1/baseline-accuracy")]),
+            owner).ConfigureAwait(false);
+        var failedOutcome = await rt.Experiments.RecordOutcomeAsync("trial-failed-1",
+            new ExperimentTrialOutcomeRequest("failed", Evidence: ["evidence://trial-failed-1/run-log"],
+                Limitations: ["Run stopped after two batches"], FailureReason: "Model endpoint timed out"),
+            owner).ConfigureAwait(false);
+        Expect(failedOutcome.State == "failed" && failedOutcome.FailureReason == "Model endpoint timed out" &&
+               failedOutcome.Measurements.Count == 1 && failedOutcome.Measurements[0].Value == "0.69" &&
+               failedOutcome.Evidence.SequenceEqual(
+                   ["evidence://trial-failed-1/baseline-accuracy", "evidence://trial-failed-1/run-log"],
+                   StringComparer.Ordinal) &&
+               failedOutcome.Limitations.SequenceEqual(
+                   ["Run stopped after two batches", "Trial failed: Model endpoint timed out"],
+                   StringComparer.Ordinal) &&
+               failedOutcome.Message.Contains("failed: Model endpoint timed out", StringComparison.Ordinal) &&
+               failedOutcome.Message.Contains("retained 2 available evidence item(s)", StringComparison.Ordinal),
+            "failed run did not retain its available evidence, failure reason and limitations");
+
+        var failedNoEvidence = await rt.Experiments.OpenTrialAsync(new ExperimentTrialRequest(
+            "trial-failed-no-evidence", "eval-lab", "Does a crashed worker leave evidence?",
+            ["dataset://eval-2026"], "model-c@2026-02",
+            new Dictionary<string, string> { ["batch_size"] = "16" }, "existing evaluator",
+            [new ExperimentMeasurement("accuracy", "0.68", false)]), owner).ConfigureAwait(false);
+        var failedNoEvidenceOutcome = await rt.Experiments.RecordOutcomeAsync("trial-failed-no-evidence",
+            new ExperimentTrialOutcomeRequest("failed", FailureReason: "Worker crashed before reporting"),
+            owner).ConfigureAwait(false);
+        Expect(failedNoEvidenceOutcome.State == "failed" &&
+               failedNoEvidenceOutcome.Evidence.Count == 0 &&
+               failedNoEvidenceOutcome.Limitations.SequenceEqual(
+                   ["Trial failed: Worker crashed before reporting"], StringComparer.Ordinal) &&
+               failedNoEvidenceOutcome.Message.Contains("no evidence was available yet", StringComparison.Ordinal),
+            "failed run without available evidence fabricated evidence or omitted its limitation");
+
+        await rt.Experiments.OpenTrialAsync(new ExperimentTrialRequest(
+            "trial-validation-1", "ai-studio", "Validation trial?", ["dataset://eval-2026"],
+            "model-a@2026-01", new Dictionary<string, string> { ["temperature"] = "0.2" }, "baseline",
+            [new ExperimentMeasurement("accuracy", "0.70", false)]), owner).ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Experiments.OpenTrialAsync(new ExperimentTrialRequest(
+                "trial-1", "ai-studio", "Duplicate trial?", ["dataset://eval-2026"],
+                "model-a@2026-01", trial1Settings, "baseline",
+                [new ExperimentMeasurement("accuracy", "0.70", false)]), owner),
+            "experiment.trial_exists", "duplicate trial identity").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Experiments.OpenTrialAsync(new ExperimentTrialRequest(
+                "trial-bad", "ai-studio", "Missing settings?", ["dataset://eval-2026"],
+                "model-a@2026-01", new Dictionary<string, string>(), "baseline",
+                [new ExperimentMeasurement("accuracy", "0.70", false)]), owner),
+            "experiment.trial_invalid", "trial without settings").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Experiments.OpenTrialAsync(new ExperimentTrialRequest(
+                "trial-bad-measurement", "ai-studio", "Missing question?",
+                ["dataset://eval-2026"], "model-a@2026-01", trial1Settings, "baseline",
+                [new ExperimentMeasurement("accuracy", "0.70", false),
+                 new ExperimentMeasurement("accuracy", "0.71", false)]), owner),
+            "experiment.measurement_invalid", "duplicate trial measurement names").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Experiments.OpenTrialAsync(new ExperimentTrialRequest(
+                "trial-bad-question", "ai-studio", "", ["dataset://eval-2026"],
+                "model-a@2026-01", trial1Settings, "baseline",
+                [new ExperimentMeasurement("accuracy", "0.70", false)]), owner),
+            "experiment.trial_invalid", "trial without a question").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Experiments.RecordOutcomeAsync("trial-missing",
+                new ExperimentTrialOutcomeRequest("failed", FailureReason: "Missing"), owner),
+            "experiment.trial_not_found", "outcome for an unknown trial").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Experiments.RecordOutcomeAsync("trial-1",
+                new ExperimentTrialOutcomeRequest("failed", FailureReason: "Already done"), owner),
+            "experiment.outcome_already_recorded", "duplicate trial outcome").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Experiments.RecordOutcomeAsync("trial-validation-1",
+                new ExperimentTrialOutcomeRequest("unknown"), owner),
+            "experiment.outcome_state_invalid", "invalid trial outcome state").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Experiments.RecordOutcomeAsync("trial-validation-1",
+                new ExperimentTrialOutcomeRequest("completed"), owner),
+            "experiment.completed_measurements_required", "completed trial without result measurements").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Experiments.RecordOutcomeAsync("trial-validation-1",
+                new ExperimentTrialOutcomeRequest("failed"), owner),
+            "experiment.failure_reason_required", "failed trial without a failure reason").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Experiments.CompareTrialsAsync("trial-1", "trial-missing", owner),
+            "experiment.trial_not_found", "comparison with an unknown trial").ConfigureAwait(false);
+
+        var artifactSelection = await rt.Experiments.SelectResultAsync(new ExperimentSelectResultRequest(
+            "selection-artifact-1", "trial-1", "experiment-result", "report-v2", "artifact",
+            "dashboards/quarterly"), owner).ConfigureAwait(false);
+        Expect(artifactSelection.SelectionId == "selection-artifact-1" && artifactSelection.State == "selected" &&
+               artifactSelection.TrialId == "trial-1" && artifactSelection.CandidateKind == "experiment-result" &&
+               artifactSelection.CandidateVersion == "report-v2" &&
+               artifactSelection.DestinationKind == "artifact" &&
+               artifactSelection.Destination == "dashboards/quarterly" &&
+               artifactSelection.TrainingRunId is null &&
+               artifactSelection.Evidence.SequenceEqual(completed1.Evidence, StringComparer.Ordinal) &&
+               artifactSelection.Limitations.SequenceEqual(completed1.Limitations, StringComparer.Ordinal) &&
+               artifactSelection.Message.Contains("candidate version report-v2", StringComparison.Ordinal) &&
+               artifactSelection.Message.Contains("destination dashboards/quarterly", StringComparison.Ordinal) &&
+               artifactSelection.Message.Contains("3 retained evidence item(s)", StringComparison.Ordinal) &&
+               artifactSelection.Message.Contains("2 retained limitation(s)", StringComparison.Ordinal),
+            "candidate selection did not show version and destination alongside retained trial evidence and limitations");
+
+        await ExpectV10Async(
+            () => rt.Experiments.ApplySelectionAsync("selection-artifact-1",
+                new ExperimentApplyRequest(true), owner),
+            "experiment.acknowledgement_required", "successful application without destination acknowledgement").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Experiments.ApplySelectionAsync("selection-artifact-1",
+                new ExperimentApplyRequest(false), owner),
+            "experiment.apply_failure_reason_required", "failed application without destination failure reason").ConfigureAwait(false);
+        var applied = await rt.Experiments.ApplySelectionAsync("selection-artifact-1",
+            new ExperimentApplyRequest(true, "receipt://dashboards/quarterly/42"), owner).ConfigureAwait(false);
+        Expect(applied.State == "applied" && applied.Acknowledgement == "receipt://dashboards/quarterly/42" &&
+               applied.FailureReason is null && !applied.RolledBack &&
+               applied.Evidence.Count == 3 && applied.Limitations.Count == 2 &&
+               applied.Message.Contains("acknowledged candidate version report-v2", StringComparison.Ordinal),
+            "applying a selected candidate did not show the destination acknowledgement");
+        var appliedReview = await rt.Experiments.OpenSelectionAsync("selection-artifact-1", owner).ConfigureAwait(false);
+        Expect(appliedReview.State == "applied" &&
+               appliedReview.Acknowledgement == "receipt://dashboards/quarterly/42" &&
+               appliedReview.Evidence.Count == 3 && appliedReview.Limitations.Count == 2,
+            "applied candidate selection did not retain acknowledgement, evidence and limitations");
+        await ExpectV10Async(
+            () => rt.Experiments.ApplySelectionAsync("selection-artifact-1",
+                new ExperimentApplyRequest(true, "receipt://late"), owner),
+            "experiment.selection_already_finalized", "applying a finalized candidate selection").ConfigureAwait(false);
+
+        await rt.Experiments.SelectResultAsync(new ExperimentSelectResultRequest(
+            "selection-artifact-fail", "trial-2", "experiment-result", "report-v3", "artifact",
+            "dashboards/failing"), owner).ConfigureAwait(false);
+        var failedApply = await rt.Experiments.ApplySelectionAsync("selection-artifact-fail",
+            new ExperimentApplyRequest(false, FailureReason: "Dashboard destination rejected the artifact"), owner).ConfigureAwait(false);
+        Expect(failedApply.State == "apply-failed" && failedApply.Acknowledgement is null &&
+               failedApply.FailureReason == "Dashboard destination rejected the artifact" &&
+               !failedApply.RolledBack && failedApply.Evidence.Count == 2 && failedApply.Limitations.Count == 1 &&
+               failedApply.Message.Contains("destination failure state is shown", StringComparison.Ordinal),
+            "failed destination application did not show the failure state while retaining evidence and limitations");
+
+        await ExpectV10Async(
+            () => rt.Experiments.SelectResultAsync(new ExperimentSelectResultRequest(
+                "", "trial-1", "experiment-result", "v1", "artifact", "dashboards/x"), owner),
+            "experiment.selection_invalid", "candidate selection without identity").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Experiments.SelectResultAsync(new ExperimentSelectResultRequest(
+                "selection-artifact-1", "trial-1", "experiment-result", "report-v2", "artifact",
+                "dashboards/quarterly"), owner),
+            "experiment.selection_exists", "duplicate candidate selection identity").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Experiments.SelectResultAsync(new ExperimentSelectResultRequest(
+                "selection-bad-kind", "trial-1", "guess", "v1", "artifact", "dashboards/x"), owner),
+            "experiment.candidate_kind_invalid", "unknown candidate kind").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Experiments.SelectResultAsync(new ExperimentSelectResultRequest(
+                "selection-bad-destination", "trial-1", "experiment-result", "v1", "guess", "dashboards/x"), owner),
+            "experiment.destination_kind_invalid", "unknown destination kind").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Experiments.SelectResultAsync(new ExperimentSelectResultRequest(
+                "selection-result-serving", "trial-1", "experiment-result", "report-v9", "serving-model",
+                "models/assistant-route"), owner),
+            "experiment.serving_model_requires_training",
+            "experiment result attempting to replace the serving model").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Experiments.SelectResultAsync(new ExperimentSelectResultRequest(
+                "selection-model-no-run", "trial-1", "model-training", "assistant-v1", "serving-model",
+                "models/assistant-route"), owner),
+            "experiment.training_run_required", "model-training candidate without a Train run").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Experiments.SelectResultAsync(new ExperimentSelectResultRequest(
+                "selection-model-missing-run", "trial-1", "model-training", "assistant-v1", "serving-model",
+                "models/assistant-route", "training-run-missing"), owner),
+            "intel.training_not_found", "model-training candidate referencing an unknown Train run").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Experiments.OpenSelectionAsync("selection-missing", owner),
+            "experiment.selection_not_found", "unknown candidate selection").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Experiments.ApplySelectionAsync("selection-missing",
+                new ExperimentApplyRequest(true, "receipt://missing"), owner),
+            "experiment.selection_not_found", "applying an unknown candidate selection").ConfigureAwait(false);
+
+        var trainingRun = await rt.Training.AdmitAsync(new TrainingAdmissionRequest(
+            "verify-experiment-base", "sha256:experiment-base", "ALORA", "licence:apache-2.0", true,
+            "dataset:experiment-owned", ["gate", "up", "down"], ["router", "shared-experts"],
+            "{\"rank\":8}", "dulche-verify"), owner).ConfigureAwait(false);
+        _ = await rt.Training.RunAsync(trainingRun.TrainingRunId, owner).ConfigureAwait(false);
+        _ = await rt.Training.CheckpointAsync(trainingRun.TrainingRunId, "artifact:experiment-step-1",
+            "optimizer+sampler+state", owner).ConfigureAwait(false);
+        var trainingEvaluation = await rt.Training.EvaluateAsync(new EvaluationRequest(
+            trainingRun.TrainingRunId, ["held-out-experiment-1", "held-out-experiment-2"], "baseline-experiment",
+            0.70, 0.82, "evidence://training/experiment-eval", false), owner).ConfigureAwait(false);
+        Expect(trainingEvaluation.Passed, "test precondition failed: experiment Train evaluation did not pass");
+        _ = await rt.Training.QualifyServingAsync(trainingRun.TrainingRunId, owner).ConfigureAwait(false);
+
+        var modelSelection = await rt.Experiments.SelectResultAsync(new ExperimentSelectResultRequest(
+            "selection-model-1", "trial-1", "model-training", "assistant-v2", "serving-model",
+            "models/assistant-route", trainingRun.TrainingRunId), owner).ConfigureAwait(false);
+        Expect(modelSelection.CandidateKind == "model-training" &&
+               modelSelection.CandidateVersion == "assistant-v2" &&
+               modelSelection.Destination == "models/assistant-route" &&
+               modelSelection.TrainingRunId == trainingRun.TrainingRunId &&
+               modelSelection.TrainingState == "qualified" && !modelSelection.TrainingPromoted &&
+               modelSelection.Evidence.Count == 3 && modelSelection.Limitations.Count == 2 &&
+               modelSelection.Message.Contains("not yet promoted", StringComparison.Ordinal),
+            "model-training selection did not show Train state, version, destination, evidence and limitations");
+        await ExpectV10Async(
+            () => rt.Experiments.ApplySelectionAsync("selection-model-1",
+                new ExperimentApplyRequest(true, "receipt://models/assistant-route/premature"), owner),
+            "experiment.training_workflow_required",
+            "model-training candidate applied before Train promotion").ConfigureAwait(false);
+
+        var promotedTraining = await rt.Training.PromoteAsync(trainingRun.TrainingRunId, owner).ConfigureAwait(false);
+        Expect(promotedTraining.Promoted && promotedTraining.State == "promoted",
+            "test precondition failed: Train promotion did not complete");
+        var rolledBackApply = await rt.Experiments.ApplySelectionAsync("selection-model-1",
+            new ExperimentApplyRequest(false, FailureReason: "Serving route rejected the promoted model"), owner).ConfigureAwait(false);
+        var trainingAfterFailure = await rt.Training.GetAsync(trainingRun.TrainingRunId, owner).ConfigureAwait(false);
+        Expect(rolledBackApply.State == "apply-failed" && rolledBackApply.RolledBack &&
+               rolledBackApply.FailureReason == "Serving route rejected the promoted model" &&
+               rolledBackApply.Acknowledgement is null &&
+               rolledBackApply.TrainingState == "rolled-back" && !rolledBackApply.TrainingPromoted &&
+               rolledBackApply.Evidence.Count == 3 && rolledBackApply.Limitations.Count == 2 &&
+               rolledBackApply.Message.Contains("Train's rollback workflow", StringComparison.Ordinal) &&
+               trainingAfterFailure.State == "rolled-back" && !trainingAfterFailure.Promoted &&
+               trainingAfterFailure.Evaluation is { Passed: true } && trainingAfterFailure.ServingQualified,
+            "failed model destination did not roll back through Train's rollback workflow or lost trial evidence/limitations");
+
+        var repromoted = await rt.Training.PromoteAsync(trainingRun.TrainingRunId, owner).ConfigureAwait(false);
+        Expect(repromoted.Promoted && repromoted.State == "promoted",
+            "test precondition failed: Train re-promotion did not complete");
+        var modelSelection2 = await rt.Experiments.SelectResultAsync(new ExperimentSelectResultRequest(
+            "selection-model-2", "trial-1", "model-training", "assistant-v3", "serving-model",
+            "models/assistant-route", trainingRun.TrainingRunId), owner).ConfigureAwait(false);
+        Expect(modelSelection2.TrainingState == "promoted" && modelSelection2.TrainingPromoted,
+            "model-training selection did not reflect promoted Train state");
+        var modelApplied = await rt.Experiments.ApplySelectionAsync("selection-model-2",
+            new ExperimentApplyRequest(true, "receipt://models/assistant-route/rev-3"), owner).ConfigureAwait(false);
+        Expect(modelApplied.State == "applied" && !modelApplied.RolledBack &&
+               modelApplied.Acknowledgement == "receipt://models/assistant-route/rev-3" &&
+               modelApplied.TrainingPromoted && modelApplied.TrainingState == "promoted" &&
+               modelApplied.Evidence.Count == 3 && modelApplied.Limitations.Count == 2 &&
+               modelApplied.Message.Contains("acknowledged candidate version assistant-v3", StringComparison.Ordinal),
+            "promoted model-training candidate did not apply with destination acknowledgement");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-experiment-stranger",
+            PrincipalKind.User, "Experiment Stranger", "experiment-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Experiments.OpenTrialForReviewAsync("trial-1", stranger),
+            "experiment.trial_not_found", "foreign trial review").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Experiments.RecordOutcomeAsync("trial-validation-1",
+                new ExperimentTrialOutcomeRequest("failed", FailureReason: "Foreign"), stranger),
+            "experiment.trial_not_found", "foreign trial outcome").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Experiments.CompareTrialsAsync("trial-1", "trial-2", stranger),
+            "experiment.trial_not_found", "foreign trial comparison").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Experiments.SelectResultAsync(new ExperimentSelectResultRequest(
+                "selection-foreign", "trial-1", "experiment-result", "foreign-v1", "artifact",
+                "dashboards/foreign"), stranger),
+            "experiment.trial_not_found", "candidate selection from a foreign trial").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Experiments.OpenSelectionAsync("selection-artifact-1", stranger),
+            "experiment.selection_not_found", "foreign candidate selection open").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Experiments.ApplySelectionAsync("selection-artifact-1",
+                new ExperimentApplyRequest(true, "receipt://foreign"), stranger),
+            "experiment.selection_not_found", "foreign candidate selection apply").ConfigureAwait(false);
+
+        return "AI Studio and experimental surfaces open labelled trial records with question, selected inputs, effective model/settings, baseline and measurements; a second trial is distinct while retaining the first; comparison shows configuration and result differences with estimated measurements labelled; failed runs retain available evidence or disclose none; candidate selection shows version and destination beside retained evidence/limitations; applying shows destination acknowledgement or failure; model-training uses Train evaluation/qualification/promotion/rollback and an experiment result cannot replace the serving model; validation and foreign boundaries verified";
     }
 
     private async Task<string> UsefulWithoutAiAsync()

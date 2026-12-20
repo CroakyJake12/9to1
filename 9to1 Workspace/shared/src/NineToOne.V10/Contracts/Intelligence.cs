@@ -527,6 +527,7 @@ public interface ITrainingService
     Task<EvaluationResult> EvaluateAsync(EvaluationRequest request, RequestContext ctx, CancellationToken ct = default);
     Task<TrainingRun> QualifyServingAsync(string trainingRunId, RequestContext ctx, CancellationToken ct = default);
     Task<TrainingRun> PromoteAsync(string trainingRunId, RequestContext ctx, CancellationToken ct = default);
+    Task<TrainingRun> RollbackAsync(string trainingRunId, RequestContext ctx, CancellationToken ct = default);
     Task<TrainingRun> GetAsync(string trainingRunId, RequestContext ctx, CancellationToken ct = default);
 }
 

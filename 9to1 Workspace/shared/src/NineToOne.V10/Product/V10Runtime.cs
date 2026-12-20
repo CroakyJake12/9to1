@@ -153,6 +153,7 @@ public sealed class V10Runtime
         Blitz = new BlitzSessionService(dataDirectory, Threads, Permissions, Operations, Audit);
         FreefallBlitz = new FreefallBlitzAdapter(Blitz);
         Training = new TrainingService(dataDirectory);
+        Experiments = new ExperimentService(dataDirectory, Training, Audit);
         TrainingBoundary = new TrainingBoundaryService(dataDirectory, Training, Audit);
 
         Extensions = new ExtensionHost(dataDirectory, Signatures, Audit);
@@ -280,6 +281,7 @@ public sealed class V10Runtime
     public IBlitzSessionService Blitz { get; }
     public IFreefallBlitzAdapter FreefallBlitz { get; }
     public ITrainingService Training { get; }
+    public IExperimentService Experiments { get; }
     public ITrainingBoundaryService TrainingBoundary { get; }
     public IExtensionHost Extensions { get; }
     public ISourceWorkspace Sources { get; }

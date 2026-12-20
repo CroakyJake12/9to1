@@ -612,6 +612,33 @@ public sealed class TrainingService : ITrainingService
         }
     }
 
+    public async Task<TrainingRun> RollbackAsync(string trainingRunId, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(trainingRunId, nameof(trainingRunId));
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await _state.MutateAsync(state =>
+            {
+                var run = Read(state, trainingRunId);
+                if (!run.Promoted)
+                {
+                    throw V10Guard.Conflict("intel.rollback_requires_promotion", "F-INTEL",
+                        "Rollback requires a promoted training run.", ctx.TraceId);
+                }
+
+                var rolledBack = run with { State = "rolled-back", Promoted = false };
+                state.Runs[trainingRunId] = rolledBack;
+                return rolledBack;
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
     public async Task<TrainingRun> GetAsync(string trainingRunId, RequestContext ctx, CancellationToken ct = default)
     {
         V10Guard.EnsureContext(ctx, ct);
