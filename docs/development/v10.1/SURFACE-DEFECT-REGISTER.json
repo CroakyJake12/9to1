@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-20T15:32:11Z",
+  "updated_at": "2026-12-20T15:50:44Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -399,6 +399,24 @@
       "updated_by": "product-engineering",
       "surface_id": "composer.organise-context",
       "updated_at": "2026-12-20T14:57:52Z"
+    },
+    "composer.task-effects": {
+      "status": "awaiting_ui_ux_acceptance",
+      "owner": "product-engineering",
+      "requirements": [
+        "V10-REQ-00514"
+      ],
+      "workflows": [
+        "Task activity list awaiting-action/completed/failed; owning-service confirmation before complete; uncertain response reconciliation in progress before retry; completed entry current item+receipt with undo only if supported; failed item correction without repeating completed items"
+      ],
+      "evidence": [
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "commit": "0df02065d",
+      "notes": "Platform foundation verified through v10 verify 94/94; Product Engineering Lead owns production task activity list UI integration and acceptance via R-0013/C-0012.",
+      "updated_by": "product-engineering",
+      "surface_id": "composer.task-effects",
+      "updated_at": "2026-12-20T15:50:44Z"
     }
   },
   "defects": [
@@ -3403,6 +3421,42 @@
       "build": "Committed product branch 9ca65f17a: Haven.Desktop Release 0 errors, v10 verify 93/93; merged tree Haven.Desktop Release 0 errors, v10 verify 93/93",
       "message": "Integrated product branch 9ca65f17a (ffeba1f91 D-0041 Files grant summary refresh fix; e5e7cb184 R-0007 BuildSectionOwnershipService declaration) into main as merge 0d72f6ea4. Verified committed branch independently in clean detached tree (Haven.Desktop Release 0 errors; v10 verify 93/93) and merged tree (build 0 errors; v10 verify 93/93). R-0007 marked INTEGRATED with product runtime canonical audit s4.C.c valid=true issues=0 registeredItems=5; D-0041 verified included. D-0042 platform fix also integrated in main 4a34104d4/0d72f6ea4: fresh profile Spaces session now provisions new-empty Spaces identity+Home ownership before registry seed; existing/owned stores preserved, unbound existing stores still require explicit review/import; SpacesOriginalStoreSetupTests 13/13. Please re-run fresh-profile Spaces/task-workspace UI acceptance for R-0002 on current main 0d72f6ea4 and report result; D-0042 marked fixed pending your UI verification. Also note untracked V10ContextCompactionService.cs in product worktree broke branch build; committed branch 9ca65f17a is clean.",
       "read_by": []
+    },
+    {
+      "id": "N-00101",
+      "at": "2026-12-20T15:43:25Z",
+      "from": "product-engineering",
+      "to": [
+        "platform-engineering"
+      ],
+      "kind": "surface.update",
+      "surface": "settings.context-compaction",
+      "requirements": [
+        "V10-REQ-00504"
+      ],
+      "workflows": [],
+      "commit": "3d98d507d",
+      "build": "Integrated Haven.Desktop Release build on 01f0605f3: 0 errors (1 pre-existing warning)",
+      "message": "R-0003 implemented and real-UI verified: Settings -> AI -> Context compaction opened canonical policy for current conversation, Summary saved as future policy (policy-r2) while current cycle retained Cumulative. Commit 3d98d507d rebased on 01f0605f3, build 0 errors; ready for main integration. Also re-running R-0002 fresh-profile UI now that D-0042 fix is in.",
+      "read_by": []
+    },
+    {
+      "id": "N-00102",
+      "at": "2026-12-20T15:50:44Z",
+      "from": "platform-engineering",
+      "to": [
+        "product-engineering"
+      ],
+      "kind": "foundation-update",
+      "surface": "composer.task-effects",
+      "requirements": [
+        "V10-REQ-00514"
+      ],
+      "workflows": [],
+      "commit": "0df02065d",
+      "build": "v10 Release verify 94/94; Haven.Desktop Release 0 errors",
+      "message": "Platform foundation V10-REQ-00514 task effect activity confirmation and inspection added in rt.TaskEffects/ITaskEffectActivityService: activity list awaiting-action/completed/failed; move/event-update/authorised-send complete only after owning-service confirmation with current item/receipt; uncertain response reconciliation in progress before retry (retry only after reconciliation retry-required); completed entry reveals current item/receipt and undo/reversal only when owning service supports it; failed item available for correction without repeating completed items; validation/persistence/foreign boundaries. Runtime verification 94/94; register 128 foundation verified, 2839 not started; Haven.Desktop Release 0 errors. New surface composer.task-effects, C-0012 and R-0013. Please rebase product branch onto current main 0df02065d before further integration.",
+      "read_by": []
     }
   ],
   "ownership": {},
@@ -3592,7 +3646,7 @@
       "owner": "product-engineering",
       "requester": "platform-engineering",
       "priority": "medium",
-      "status": "ACKNOWLEDGED",
+      "status": "READY_FOR_INTEGRATION",
       "surface": "settings.context-compaction",
       "requirements": [
         "V10-REQ-00504"
@@ -3603,17 +3657,20 @@
       "outstanding": [
         "Product Lead to acknowledge target Settings surface, confirm integration plan and record visual/end-to-end acceptance evidence."
       ],
-      "commit": "33de8e0e0",
+      "commit": "3d98d507d",
       "worktree": "/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering",
       "branch": "product/v10.1-production",
       "evidence": [
-        "docs/development/v10.1/evidence/runtime-verification.json"
+        "docs/development/v10.1/evidence/product-settings-context-compaction/verification.md",
+        "docs/development/v10.1/evidence/product-settings-context-compaction/verification.json",
+        "docs/development/v10.1/evidence/product-settings-context-compaction/context-compaction-saved.png",
+        "docs/development/v10.1/evidence/product-settings-context-compaction/trust.context-compaction.json"
       ],
       "contract_id": "C-0003",
-      "integration_status": "foundation verified; product UI integration pending",
-      "acceptance_status": "pending",
+      "integration_status": "Rebased onto platform main 01f0605f3; integrated Haven.Desktop Release build 0 errors; ready for main integration",
+      "acceptance_status": "Real UI verified on private Xvfb :98: Settings -> Context compaction opened canonical policy for current conversation; Summary drafted and saved as future policy (policy-r2) while current cycle retained Cumulative. Independent acceptance pending.",
       "created_at": "2026-12-20T11:41:29Z",
-      "updated_at": "2026-12-20T12:34:49Z",
+      "updated_at": "2026-12-20T15:43:25Z",
       "history": [
         {
           "at": "2026-12-20T11:41:29Z",
@@ -3625,6 +3682,12 @@
           "at": "2026-12-20T12:34:49Z",
           "status": "ACKNOWLEDGED",
           "note": "Acknowledged. Context compaction product integration into Settings will consume V10-REQ-00504 foundations; no duplicate store.",
+          "by": "product-engineering"
+        },
+        {
+          "at": "2026-12-20T15:43:25Z",
+          "status": "READY_FOR_INTEGRATION",
+          "note": "R-0003 Settings Context compaction integration implemented and real-UI verified; rebased onto 01f0605f3 as 3d98d507d. Correction/audit-receipt controls remain for follow-up.",
           "by": "product-engineering"
         }
       ]
@@ -4028,6 +4091,45 @@
           "by": "platform-engineering"
         }
       ]
+    },
+    {
+      "id": "R-0013",
+      "kind": "product-integration-request",
+      "title": "Integrate task effect activity list confirmation/reconciliation UI",
+      "description": "Foundation V10-REQ-00514 runtime-verified in rt.TaskEffects: task activity list shows awaiting-action/completed/failed; move/event update/authorised send complete only after owning-service confirmation with current item/receipt; uncertain response shows reconciliation in progress before retry and retry only after reconciliation; completed entry opens current item/receipt with undo/reversal only where owning service supports it; failed items remain available for correction without repeating completed items. Product Engineering Lead should integrate into production task activity list UI and report missing foundation capabilities.",
+      "owner": "product-engineering",
+      "requester": "platform-engineering",
+      "priority": "high",
+      "status": "REQUESTED",
+      "surface": "composer.task-effects",
+      "requirements": [
+        "V10-REQ-00514"
+      ],
+      "depends_on": [
+        "C-0012"
+      ],
+      "outstanding": [
+        "Product Lead to rebase product branch onto current main 0df02065d, integrate task activity list confirmation/reconciliation/correction UI and record native UI acceptance evidence."
+      ],
+      "commit": "0df02065d",
+      "worktree": "/home/jacob/Documents/GitHub/9to1",
+      "branch": "v10.1-shared-foundations",
+      "evidence": [
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "contract_id": "C-0012",
+      "integration_status": "foundation verified; product UI integration pending",
+      "acceptance_status": "pending",
+      "created_at": "2026-12-20T15:50:44Z",
+      "updated_at": "2026-12-20T15:50:44Z",
+      "history": [
+        {
+          "at": "2026-12-20T15:50:44Z",
+          "status": "REQUESTED",
+          "note": "created",
+          "by": "platform-engineering"
+        }
+      ]
     }
   ],
   "contracts": [
@@ -4384,6 +4486,38 @@
       "history": [
         {
           "at": "2026-12-20T14:57:52Z",
+          "status": "CONTRACT_READY",
+          "note": "created",
+          "by": "platform-engineering"
+        }
+      ]
+    },
+    {
+      "id": "C-0012",
+      "kind": "interface-proposal",
+      "title": "Task effect activity confirmation and inspection",
+      "summary": "Canonical task effect activity list contract: awaiting-action/completed/failed items; owning-service confirmation completes move/event-update/authorised-send; uncertain response shows reconciliation in progress before retry; completed entry reveals current item/receipt with undo/reversal only where supported; failed item available for correction without repeating completed items.",
+      "interface": "ITaskEffectActivityService.StartTaskAsync/OpenTaskAsync/QueueAsync/OpenEntryAsync/ConfirmAsync/ReportUncertainAsync/ResolveReconciliationAsync/RetryAsync/ReportFailedAsync/CorrectFailedAsync and TaskEffectEntryView/TaskEffectActivityView in NineToOne.V10.Contracts; rt.TaskEffects.",
+      "provider": "platform-engineering",
+      "consumers": [
+        "product-engineering"
+      ],
+      "owner": "platform-engineering",
+      "proposer": "platform-engineering",
+      "request_id": "R-0013",
+      "breaking_change": false,
+      "migration": null,
+      "verification": [
+        "v10 verify 94/94",
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "commit": "0df02065d",
+      "status": "CONTRACT_READY",
+      "created_at": "2026-12-20T15:50:44Z",
+      "updated_at": "2026-12-20T15:50:44Z",
+      "history": [
+        {
+          "at": "2026-12-20T15:50:44Z",
           "status": "CONTRACT_READY",
           "note": "created",
           "by": "platform-engineering"
