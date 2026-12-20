@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-20T22:12:57Z",
+  "updated_at": "2026-12-20T22:16:34Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -522,7 +522,9 @@
       "status": "awaiting_ui_ux_acceptance",
       "owner": "product-engineering",
       "requirements": [
-        "V10-REQ-00522,V10-REQ-00523,V10-REQ-00524"
+        "V10-REQ-00522",
+        "V10-REQ-00523",
+        "V10-REQ-00524"
       ],
       "workflows": [
         "AI Studio/experimental surface trial records with question/inputs/model/settings/baseline/labelled measurements; distinct retained trials; config+result comparison with estimated labels and failed-run evidence; select result version/destination with retained evidence/limitations; destination acknowledgement/failure; model-training uses Train evaluation/qualification/promotion/rollback and cannot silently replace serving model"
@@ -531,16 +533,17 @@
         "docs/development/v10.1/evidence/runtime-verification.json"
       ],
       "commit": "f2f4fd6b7",
-      "notes": "Platform foundation verified through v10 verify 103/103; Product Engineering Lead owns production Experiment/AI Studio trial, comparison and result-selection UI integration and acceptance via R-0020/C-0018.",
-      "updated_by": "product-engineering",
+      "notes": "Platform foundation verified through v10 verify 103/103; Product Engineering Lead owns production Experiment/AI Studio trial, comparison and result-selection UI integration and acceptance via R-0020/C-0018. Requirement identifiers normalised to separate register entries.",
+      "updated_by": "coordination",
       "surface_id": "composer.experiment-trials",
-      "updated_at": "2026-12-20T18:29:15Z"
+      "updated_at": "2026-12-20T22:16:34Z"
     },
     "manage.task-inventory": {
       "status": "awaiting_ui_ux_acceptance",
       "owner": "product-engineering",
       "requirements": [
-        "V10-REQ-00525,V10-REQ-00526"
+        "V10-REQ-00525",
+        "V10-REQ-00526"
       ],
       "workflows": [
         "Task list rows with title, objective summary, responsible agent, current state, execution location and latest activity; read-only search/state filters; open row restores same Spaces workbench with Goal, Plan, questions, history, checkpoints, outputs; scheduled work next check"
@@ -549,16 +552,19 @@
         "docs/development/v10.1/evidence/runtime-verification.json"
       ],
       "commit": "15beeeb03",
-      "notes": "Platform foundation verified through v10 verify 104/104; V10-REQ-00527 remains verified via trust.inspect-control-work. Product Engineering Lead owns production Manage task inventory/Spaces workbench UI integration and acceptance via R-0021/C-0019.",
-      "updated_by": "product-engineering",
+      "notes": "Platform foundation verified through v10 verify 104/104; V10-REQ-00527 remains verified via trust.inspect-control-work. Product Engineering Lead owns production Manage task inventory/Spaces workbench UI integration and acceptance via R-0021/C-0019. Requirement identifiers normalised to separate register entries.",
+      "updated_by": "coordination",
       "surface_id": "manage.task-inventory",
-      "updated_at": "2026-12-20T18:46:57Z"
+      "updated_at": "2026-12-20T22:16:34Z"
     },
     "dev.contextual-agent-reviewed-work": {
       "status": "awaiting_ui_ux_acceptance",
       "owner": "product-engineering",
       "requirements": [
-        "V10-REQ-00528,V10-REQ-00529,V10-REQ-00530,V10-REQ-00531"
+        "V10-REQ-00528",
+        "V10-REQ-00529",
+        "V10-REQ-00530",
+        "V10-REQ-00531"
       ],
       "workflows": [
         "Shared contextual Agent entry at bottom default not separate bar; sparkles left, prompt middle; shared permission-level toggle/action controls; Conversation Options; conversation beside active work; project/source-file/page/component/range/scene-object/machine/model context; requested change+completion conditions same task; Open in Spaces expands existing conversation/source link; Data exact-action approval and Stacks root/Freeze boundaries stay enforced with general write authority; design/spec/scaffold inputs use shared Agent surfaces"
@@ -567,16 +573,17 @@
         "docs/development/v10.1/evidence/runtime-verification.json"
       ],
       "commit": "2a6fe7869",
-      "notes": "Platform foundation verified through v10 verify 106/106; Product Engineering Lead owns production Code/Sites/Stacks/Build start contextual Agent placement/design inputs and acceptance via R-0022/C-0020.",
-      "updated_by": "product-engineering",
+      "notes": "Platform foundation verified through v10 verify 106/106; Product Engineering Lead owns production Code/Sites/Stacks/Build start contextual Agent placement/design inputs and acceptance via R-0022/C-0020. Requirement identifiers normalised to separate register entries.",
+      "updated_by": "coordination",
       "surface_id": "dev.contextual-agent-reviewed-work",
-      "updated_at": "2026-12-20T19:21:26Z"
+      "updated_at": "2026-12-20T22:16:34Z"
     },
     "dev.organisation-composer-action-review": {
       "status": "awaiting_ui_ux_acceptance",
       "owner": "product-engineering",
       "requirements": [
-        "V10-REQ-00532,V10-REQ-00533"
+        "V10-REQ-00532",
+        "V10-REQ-00533"
       ],
       "workflows": [
         "Compact bottom Organisation composer entry for Files/Planner/Connect/Maps/Collection naming folder/schedule/message/route/collection, purpose, access level, supported Voice; expansion preserves references/unsent draft and same task without launching another; ACT-01 action review for file moves/event changes/message submission/automation activation/device actions; read-only can draft not acquire edit/send authority; retain shared policy without redundant approval; exact approvals and operation runtime receipts"
@@ -585,16 +592,37 @@
         "docs/development/v10.1/evidence/runtime-verification.json"
       ],
       "commit": "5fb0d59b5",
-      "notes": "Platform foundation verified through v10 verify 108/108; Product Engineering Lead owns production Org composer binding and ACT-01 action review UI integration and acceptance via R-0023/C-0021.",
-      "updated_by": "product-engineering",
+      "notes": "Platform foundation verified through v10 verify 108/108; Product Engineering Lead owns production Org composer binding and ACT-01 action review UI integration and acceptance via R-0023/C-0021. Requirement identifiers normalised to separate register entries.",
+      "updated_by": "coordination",
       "surface_id": "dev.organisation-composer-action-review",
-      "updated_at": "2026-12-20T20:08:58Z"
+      "updated_at": "2026-12-20T22:16:34Z"
     },
     "intel.integration-management": {
       "status": "awaiting_ui_ux_acceptance",
       "owner": "product-engineering",
       "requirements": [
-        "V10-REQ-00534,V10-REQ-00535,V10-REQ-00536,V10-REQ-00537,V10-REQ-00538,V10-REQ-00539,V10-REQ-00540,V10-REQ-00541,V10-REQ-00542,V10-REQ-00543,V10-REQ-00544,V10-REQ-00545,V10-REQ-00546,V10-REQ-00547,V10-REQ-00548,V10-REQ-00549,V10-REQ-00550,V10-REQ-00551,V10-REQ-00552,V10-REQ-00553,V10-REQ-00554,V10-REQ-00555"
+        "V10-REQ-00534",
+        "V10-REQ-00535",
+        "V10-REQ-00536",
+        "V10-REQ-00537",
+        "V10-REQ-00538",
+        "V10-REQ-00539",
+        "V10-REQ-00540",
+        "V10-REQ-00541",
+        "V10-REQ-00542",
+        "V10-REQ-00543",
+        "V10-REQ-00544",
+        "V10-REQ-00545",
+        "V10-REQ-00546",
+        "V10-REQ-00547",
+        "V10-REQ-00548",
+        "V10-REQ-00549",
+        "V10-REQ-00550",
+        "V10-REQ-00551",
+        "V10-REQ-00552",
+        "V10-REQ-00553",
+        "V10-REQ-00554",
+        "V10-REQ-00555"
       ],
       "workflows": [
         "Shared discovery/package registry for Actions/Skills/External App Connectors; manifest/lifecycle/updates/quarantine/assignment; Attach rows and query-only inline pilling; Controls catalogue/presets/readiness/Attach/mobile persistence; MCP server registry/config form/connection states/events/capability snapshots/reconnect"
@@ -603,10 +631,10 @@
         "docs/development/v10.1/evidence/runtime-verification.json"
       ],
       "commit": "5930ca131",
-      "notes": "Platform foundation verified through v10 verify 111/111 across commits 7b901b7ef, d70583b26 and 5930ca131; Product Engineering Lead owns production integration management UI and acceptance via R-0024/C-0022.",
-      "updated_by": "product-engineering",
+      "notes": "Platform foundation verified through v10 verify 111/111 across commits 7b901b7ef, d70583b26 and 5930ca131; Product Engineering Lead owns production integration management UI and acceptance via R-0024/C-0022. Requirement identifiers normalised to separate register entries.",
+      "updated_by": "coordination",
       "surface_id": "intel.integration-management",
-      "updated_at": "2026-12-20T22:12:57Z"
+      "updated_at": "2026-12-20T22:16:34Z"
     }
   },
   "defects": [
@@ -5055,7 +5083,9 @@
       "status": "REQUESTED",
       "surface": "composer.experiment-trials",
       "requirements": [
-        "V10-REQ-00522,V10-REQ-00523,V10-REQ-00524"
+        "V10-REQ-00522",
+        "V10-REQ-00523",
+        "V10-REQ-00524"
       ],
       "depends_on": [
         "C-0018"
@@ -5073,12 +5103,18 @@
       "integration_status": "foundation verified; product UI integration pending",
       "acceptance_status": "pending",
       "created_at": "2026-12-20T18:29:15Z",
-      "updated_at": "2026-12-20T18:29:15Z",
+      "updated_at": "2026-12-20T22:16:33Z",
       "history": [
         {
           "at": "2026-12-20T18:29:15Z",
           "status": "REQUESTED",
           "note": "created",
+          "by": "platform-engineering"
+        },
+        {
+          "at": "2026-12-20T22:16:33Z",
+          "status": "REQUESTED",
+          "note": "Normalise requirement identifiers into separate register entries.",
           "by": "platform-engineering"
         }
       ]
@@ -5094,7 +5130,8 @@
       "status": "REQUESTED",
       "surface": "manage.task-inventory",
       "requirements": [
-        "V10-REQ-00525,V10-REQ-00526"
+        "V10-REQ-00525",
+        "V10-REQ-00526"
       ],
       "depends_on": [
         "C-0019"
@@ -5112,12 +5149,18 @@
       "integration_status": "foundation verified; product UI integration pending",
       "acceptance_status": "pending",
       "created_at": "2026-12-20T18:46:57Z",
-      "updated_at": "2026-12-20T18:46:57Z",
+      "updated_at": "2026-12-20T22:16:34Z",
       "history": [
         {
           "at": "2026-12-20T18:46:57Z",
           "status": "REQUESTED",
           "note": "created",
+          "by": "platform-engineering"
+        },
+        {
+          "at": "2026-12-20T22:16:34Z",
+          "status": "REQUESTED",
+          "note": "Normalise requirement identifiers into separate register entries.",
           "by": "platform-engineering"
         }
       ]
@@ -5133,7 +5176,10 @@
       "status": "REQUESTED",
       "surface": "dev.contextual-agent-reviewed-work",
       "requirements": [
-        "V10-REQ-00528,V10-REQ-00529,V10-REQ-00530,V10-REQ-00531"
+        "V10-REQ-00528",
+        "V10-REQ-00529",
+        "V10-REQ-00530",
+        "V10-REQ-00531"
       ],
       "depends_on": [
         "C-0020"
@@ -5151,12 +5197,18 @@
       "integration_status": "foundation verified; product UI integration pending",
       "acceptance_status": "pending",
       "created_at": "2026-12-20T19:21:26Z",
-      "updated_at": "2026-12-20T19:21:26Z",
+      "updated_at": "2026-12-20T22:16:34Z",
       "history": [
         {
           "at": "2026-12-20T19:21:26Z",
           "status": "REQUESTED",
           "note": "created",
+          "by": "platform-engineering"
+        },
+        {
+          "at": "2026-12-20T22:16:34Z",
+          "status": "REQUESTED",
+          "note": "Normalise requirement identifiers into separate register entries.",
           "by": "platform-engineering"
         }
       ]
@@ -5172,7 +5224,8 @@
       "status": "REQUESTED",
       "surface": "dev.organisation-composer-action-review",
       "requirements": [
-        "V10-REQ-00532,V10-REQ-00533"
+        "V10-REQ-00532",
+        "V10-REQ-00533"
       ],
       "depends_on": [
         "C-0021"
@@ -5190,12 +5243,18 @@
       "integration_status": "foundation verified; product UI integration pending",
       "acceptance_status": "pending",
       "created_at": "2026-12-20T20:08:58Z",
-      "updated_at": "2026-12-20T20:08:58Z",
+      "updated_at": "2026-12-20T22:16:34Z",
       "history": [
         {
           "at": "2026-12-20T20:08:58Z",
           "status": "REQUESTED",
           "note": "created",
+          "by": "platform-engineering"
+        },
+        {
+          "at": "2026-12-20T22:16:34Z",
+          "status": "REQUESTED",
+          "note": "Normalise requirement identifiers into separate register entries.",
           "by": "platform-engineering"
         }
       ]
@@ -5250,13 +5309,34 @@
       "status": "REQUESTED",
       "surface": "intel.integration-management",
       "requirements": [
-        "V10-REQ-00534,V10-REQ-00535,V10-REQ-00536,V10-REQ-00537,V10-REQ-00538,V10-REQ-00539,V10-REQ-00540,V10-REQ-00541,V10-REQ-00542,V10-REQ-00543,V10-REQ-00544,V10-REQ-00545,V10-REQ-00546,V10-REQ-00547,V10-REQ-00548,V10-REQ-00549,V10-REQ-00550,V10-REQ-00551,V10-REQ-00552,V10-REQ-00553,V10-REQ-00554,V10-REQ-00555"
+        "V10-REQ-00534",
+        "V10-REQ-00535",
+        "V10-REQ-00536",
+        "V10-REQ-00537",
+        "V10-REQ-00538",
+        "V10-REQ-00539",
+        "V10-REQ-00540",
+        "V10-REQ-00541",
+        "V10-REQ-00542",
+        "V10-REQ-00543",
+        "V10-REQ-00544",
+        "V10-REQ-00545",
+        "V10-REQ-00546",
+        "V10-REQ-00547",
+        "V10-REQ-00548",
+        "V10-REQ-00549",
+        "V10-REQ-00550",
+        "V10-REQ-00551",
+        "V10-REQ-00552",
+        "V10-REQ-00553",
+        "V10-REQ-00554",
+        "V10-REQ-00555"
       ],
       "depends_on": [
         "C-0022"
       ],
       "outstanding": [
-        "Product Lead to rebase onto current main, integrate production integration-management/Attach/Controls/MCP UI surfacess and record native UI acceptance evidence across all 22 requirements."
+        "Product Lead to rebase onto current main, integrate production integration-management/Attach/Controls/MCP UI surfaces and record native UI acceptance evidence across all 22 requirements."
       ],
       "commit": "5930ca131",
       "worktree": "/home/jacob/Documents/GitHub/9to1",
@@ -5268,12 +5348,24 @@
       "integration_status": "foundation verified; product UI integration pending",
       "acceptance_status": "pending",
       "created_at": "2026-12-20T22:12:57Z",
-      "updated_at": "2026-12-20T22:12:57Z",
+      "updated_at": "2026-12-20T22:16:34Z",
       "history": [
         {
           "at": "2026-12-20T22:12:57Z",
           "status": "REQUESTED",
           "note": "created",
+          "by": "platform-engineering"
+        },
+        {
+          "at": "2026-12-20T22:16:34Z",
+          "status": "REQUESTED",
+          "note": "Normalise requirement identifiers into separate register entries.",
+          "by": "platform-engineering"
+        },
+        {
+          "at": "2026-12-20T22:16:34Z",
+          "status": "REQUESTED",
+          "note": "Correct wording; requirement identifiers and contract link retained.",
           "by": "platform-engineering"
         }
       ]
@@ -5971,7 +6063,7 @@
       ],
       "owner": "platform-engineering",
       "proposer": "platform-engineering",
-      "request_id": "R-0024",
+      "request_id": "R-0025",
       "breaking_change": false,
       "migration": null,
       "verification": [
@@ -5981,12 +6073,18 @@
       "commit": "5930ca131",
       "status": "CONTRACT_READY",
       "created_at": "2026-12-20T22:12:57Z",
-      "updated_at": "2026-12-20T22:12:57Z",
+      "updated_at": "2026-12-20T22:16:34Z",
       "history": [
         {
           "at": "2026-12-20T22:12:57Z",
           "status": "CONTRACT_READY",
           "note": "created",
+          "by": "platform-engineering"
+        },
+        {
+          "at": "2026-12-20T22:16:34Z",
+          "status": "CONTRACT_READY",
+          "note": "Link the platform integration-management interface proposal to its platform-originated request R-0025.",
           "by": "platform-engineering"
         }
       ]

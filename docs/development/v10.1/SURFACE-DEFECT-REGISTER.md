@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-20T22:12:57Z`  
+Updated: `2026-12-20T22:16:34Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -74,13 +74,13 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | `build.section-ownership` | `product_declaration_integrated` | product-engineering | V10-REQ-00508, V10-REQ-00512, V10-REQ-00516, V10-REQ-00519 | `081c7adb5` | R-0007 Build integrated; R-0011 Organise and R-0016 Create/Work declarations requested for Product Lead; platform checks pass 98/98. |
 | `composer.create-candidates` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00517, V10-REQ-00518 | `067974366` | Platform foundation verified through v10 verify 100/100; Product Engineering Lead owns production Create candidate UI integration and acceptance via R-0017/C-0015. |
 | `composer.editable-outputs-review` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00521 | `7e7706a6a` | Platform foundation verified through v10 verify 102/102; Product Engineering Lead owns production editable-output card/review UI integration and acceptance via R-0019/C-0017. |
-| `composer.experiment-trials` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00522,V10-REQ-00523,V10-REQ-00524 | `f2f4fd6b7` | Platform foundation verified through v10 verify 103/103; Product Engineering Lead owns production Experiment/AI Studio trial, comparison and result-selection UI integration and acceptance via R-0020/C-0018. |
+| `composer.experiment-trials` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00522, V10-REQ-00523, V10-REQ-00524 | `f2f4fd6b7` | Platform foundation verified through v10 verify 103/103; Product Engineering Lead owns production Experiment/AI Studio trial, comparison and result-selection UI integration and acceptance via R-0020/C-0018. Requirement identifiers normalised to separate register entries. |
 | `composer.organise-context` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00513 | `47359eca9` | Platform foundation verified through v10 verify 93/93; Product Engineering Lead owns production embedded-conversation UI integration and acceptance via R-0012/C-0011. |
 | `composer.scheduled-work` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00515 | `4c0ad96cb` | Platform foundation verified through v10 verify 96/96; Product Engineering Lead owns management record UI integration and acceptance via R-0015/C-0014. |
 | `composer.task-effects` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00514 | `0df02065d` | Platform foundation verified through v10 verify 94/94; Product Engineering Lead owns production task activity list UI integration and acceptance via R-0013/C-0012. |
 | `composer.work-document-context` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00520 | `3e1544951` | Platform foundation verified through v10 verify 101/101; Product Engineering Lead owns production Work document content UI integration and acceptance via R-0018/C-0016. |
-| `dev.contextual-agent-reviewed-work` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00528,V10-REQ-00529,V10-REQ-00530,V10-REQ-00531 | `2a6fe7869` | Platform foundation verified through v10 verify 106/106; Product Engineering Lead owns production Code/Sites/Stacks/Build start contextual Agent placement/design inputs and acceptance via R-0022/C-0020. |
-| `dev.organisation-composer-action-review` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00532,V10-REQ-00533 | `5fb0d59b5` | Platform foundation verified through v10 verify 108/108; Product Engineering Lead owns production Org composer binding and ACT-01 action review UI integration and acceptance via R-0023/C-0021. |
+| `dev.contextual-agent-reviewed-work` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00528, V10-REQ-00529, V10-REQ-00530, V10-REQ-00531 | `2a6fe7869` | Platform foundation verified through v10 verify 106/106; Product Engineering Lead owns production Code/Sites/Stacks/Build start contextual Agent placement/design inputs and acceptance via R-0022/C-0020. Requirement identifiers normalised to separate register entries. |
+| `dev.organisation-composer-action-review` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00532, V10-REQ-00533 | `5fb0d59b5` | Platform foundation verified through v10 verify 108/108; Product Engineering Lead owns production Org composer binding and ACT-01 action review UI integration and acceptance via R-0023/C-0021. Requirement identifiers normalised to separate register entries. |
 | `development.context` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00509 | `9d3fbbe17` | Platform foundation verified through v10 verify 89/89; Product Engineering Lead owns production development-context UI integration and acceptance via R-0008/C-0008. |
 | `development.design_inputs` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00511 | `e24f765c5` | Platform foundation verified through v10 verify 91/91; Product Engineering Lead owns production design view UI integration and acceptance via R-0010/C-0010. |
 | `development.review` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00510 | `7e4221282` | Platform foundation verified through v10 verify 90/90; Product Engineering Lead owns production development review UI integration and acceptance via R-0009/C-0009. |
@@ -89,9 +89,9 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | `files.sharing` | `acceptance_in_progress` | alora | V10-ADD-019, V10-ADD-020, V10-ADD-038 | `519174847` | Independent acceptance on the running main build (:99, disposable profile, Boards fixture) FAILED to reach the V10 access grants panel: Details pane clips below "Manage access" with no scroll affordance (D-0017, same family as Gemini FIL-001 fixed in 6808939b1 - not duplicated here), and keyboard text entry never reaches CUI inputs (D-0018). Grant viewer/editor, revoke and canonical search therefore NOT VERIFIED in this session. Re-acceptance required after integrating 6808939b1 and triaging D-0018. |
 | `haven.active-work` | `product_empty_state_verified_remaining_acceptance` | product-engineering | V10-REQ-00507 | `84ce3fddd` | R-0006 merged via 84ce3fddd; empty state verified, active-item workflow remains. |
 | `intel.freefall-blitz` | `foundation_verified_product_integration_pending` | product-engineering | V10-REQ-02800, V10-REQ-02801, V10-REQ-02802, V10-REQ-02811 | `03879d7f1` | Existing Freefall implementation located/inspected/integrated through canonical Blitz interfaces; donor source not executed; product UI/platform-adapter qualification remains Product Lead/qualification work (R-0014/C-0013). |
-| `intel.integration-management` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00534,V10-REQ-00535,V10-REQ-00536,V10-REQ-00537,V10-REQ-00538,V10-REQ-00539,V10-REQ-00540,V10-REQ-00541,V10-REQ-00542,V10-REQ-00543,V10-REQ-00544,V10-REQ-00545,V10-REQ-00546,V10-REQ-00547,V10-REQ-00548,V10-REQ-00549,V10-REQ-00550,V10-REQ-00551,V10-REQ-00552,V10-REQ-00553,V10-REQ-00554,V10-REQ-00555 | `5930ca131` | Platform foundation verified through v10 verify 111/111 across commits 7b901b7ef, d70583b26 and 5930ca131; Product Engineering Lead owns production integration management UI and acceptance via R-0024/C-0022. |
+| `intel.integration-management` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00534, V10-REQ-00535, V10-REQ-00536, V10-REQ-00537, V10-REQ-00538, V10-REQ-00539, V10-REQ-00540, V10-REQ-00541, V10-REQ-00542, V10-REQ-00543, V10-REQ-00544, V10-REQ-00545, V10-REQ-00546, V10-REQ-00547, V10-REQ-00548, V10-REQ-00549, V10-REQ-00550, V10-REQ-00551, V10-REQ-00552, V10-REQ-00553, V10-REQ-00554, V10-REQ-00555 | `5930ca131` | Platform foundation verified through v10 verify 111/111 across commits 7b901b7ef, d70583b26 and 5930ca131; Product Engineering Lead owns production integration management UI and acceptance via R-0024/C-0022. Requirement identifiers normalised to separate register entries. |
 | `intel.review-workspaces` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00495, V10-REQ-00496, V10-REQ-00497, V10-REQ-00498, V10-REQ-00499, V10-REQ-00500, V10-REQ-00501 | `b72a78c7a` | Platform foundations verified through v10 verify 82/82; product UI integration and visual acceptance owned by Product Engineering Lead via R-0002. |
-| `manage.task-inventory` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00525,V10-REQ-00526 | `15beeeb03` | Platform foundation verified through v10 verify 104/104; V10-REQ-00527 remains verified via trust.inspect-control-work. Product Engineering Lead owns production Manage task inventory/Spaces workbench UI integration and acceptance via R-0021/C-0019. |
+| `manage.task-inventory` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00525, V10-REQ-00526 | `15beeeb03` | Platform foundation verified through v10 verify 104/104; V10-REQ-00527 remains verified via trust.inspect-control-work. Product Engineering Lead owns production Manage task inventory/Spaces workbench UI integration and acceptance via R-0021/C-0019. Requirement identifiers normalised to separate register entries. |
 | `platform.contextual-agent` | `product_empty_state_verified_remaining_acceptance` | product-engineering | V10-REQ-00505 | `84ce3fddd` | R-0004 merged via 84ce3fddd; empty state verified, row interactions remain. |
 | `settings.context-compaction` | `product_ui_verified_remaining_acceptance` | product-engineering | V10-REQ-00504 | `19f2b1683` | R-0003 integrated via 19f2b1683; real UI verified for recent-conversation projection; remaining multi-conversation/correction/audit-receipt UI acceptance pending. |
 | `settings.permissions` | `product_ui_workflow_verified_remaining_acceptance` | product-engineering | V10-REQ-00603, V10-REQ-00604, V10-REQ-00605, V10-REQ-00607, V10-REQ-00608 | `e908cba34` | Rebased onto platform main e3ffc57e5 (runtime 89/89); integrated Haven.Desktop Release build 0 errors. Authored HomeSettings CUI panel + V10GuardianService wired. Real UI verified on private Xvfb :98. Approval defaults is read-only projection; independent acceptance pending. |
@@ -208,12 +208,12 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | `R-0017` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | composer.create-candidates | V10-REQ-00517, V10-REQ-00518 | C-0015 | `067974366` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
 | `R-0018` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | composer.work-document-context | V10-REQ-00520 | C-0016 | `3e1544951` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
 | `R-0019` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | composer.editable-outputs-review | V10-REQ-00521 | C-0017 | `7e7706a6a` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
-| `R-0020` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | composer.experiment-trials | V10-REQ-00522,V10-REQ-00523,V10-REQ-00524 | C-0018 | `f2f4fd6b7` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
-| `R-0021` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | manage.task-inventory | V10-REQ-00525,V10-REQ-00526 | C-0019 | `15beeeb03` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
-| `R-0022` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | dev.contextual-agent-reviewed-work | V10-REQ-00528,V10-REQ-00529,V10-REQ-00530,V10-REQ-00531 | C-0020 | `2a6fe7869` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
-| `R-0023` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | dev.organisation-composer-action-review | V10-REQ-00532,V10-REQ-00533 | C-0021 | `5fb0d59b5` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
+| `R-0020` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | composer.experiment-trials | V10-REQ-00522, V10-REQ-00523, V10-REQ-00524 | C-0018 | `f2f4fd6b7` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
+| `R-0021` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | manage.task-inventory | V10-REQ-00525, V10-REQ-00526 | C-0019 | `15beeeb03` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
+| `R-0022` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | dev.contextual-agent-reviewed-work | V10-REQ-00528, V10-REQ-00529, V10-REQ-00530, V10-REQ-00531 | C-0020 | `2a6fe7869` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
+| `R-0023` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | dev.organisation-composer-action-review | V10-REQ-00532, V10-REQ-00533 | C-0021 | `5fb0d59b5` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
 | `R-0024` | `foundation-request` | `REQUESTED` | medium | platform-engineering | product-engineering | browser.contextual-agent | V10-REQ-00506 | C-0005 | `-` | `-` | pending | pending |
-| `R-0025` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | intel.integration-management | V10-REQ-00534,V10-REQ-00535,V10-REQ-00536,V10-REQ-00537,V10-REQ-00538,V10-REQ-00539,V10-REQ-00540,V10-REQ-00541,V10-REQ-00542,V10-REQ-00543,V10-REQ-00544,V10-REQ-00545,V10-REQ-00546,V10-REQ-00547,V10-REQ-00548,V10-REQ-00549,V10-REQ-00550,V10-REQ-00551,V10-REQ-00552,V10-REQ-00553,V10-REQ-00554,V10-REQ-00555 | C-0022 | `5930ca131` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
+| `R-0025` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | intel.integration-management | V10-REQ-00534, V10-REQ-00535, V10-REQ-00536, V10-REQ-00537, V10-REQ-00538, V10-REQ-00539, V10-REQ-00540, V10-REQ-00541, V10-REQ-00542, V10-REQ-00543, V10-REQ-00544, V10-REQ-00545, V10-REQ-00546, V10-REQ-00547, V10-REQ-00548, V10-REQ-00549, V10-REQ-00550, V10-REQ-00551, V10-REQ-00552, V10-REQ-00553, V10-REQ-00554, V10-REQ-00555 | C-0022 | `5930ca131` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
 
 ### R-0001 — Files document sharing and canonical-search product acceptance
 
@@ -423,6 +423,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - Outstanding: Product Lead to rebase onto current main, integrate Experiment/AI Studio trial/comparison/result-selection UI and record native UI acceptance evidence.
 - Evidence: `docs/development/v10.1/evidence/runtime-verification.json`
   - 2026-12-20T18:29:15Z `REQUESTED` by platform-engineering: created
+  - 2026-12-20T22:16:33Z `REQUESTED` by platform-engineering: Normalise requirement identifiers into separate register entries.
 
 ### R-0021 — Integrate Manage task inventory and Spaces workbench
 
@@ -432,6 +433,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - Outstanding: Product Lead to rebase onto current main, integrate Manage task inventory/Spaces workbench UI and record native UI acceptance evidence.
 - Evidence: `docs/development/v10.1/evidence/runtime-verification.json`
   - 2026-12-20T18:46:57Z `REQUESTED` by platform-engineering: created
+  - 2026-12-20T22:16:34Z `REQUESTED` by platform-engineering: Normalise requirement identifiers into separate register entries.
 
 ### R-0022 — Integrate contextual Agent placement, context targets and review boundaries
 
@@ -441,6 +443,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - Outstanding: Product Lead to rebase onto current main, integrate shared contextual Agent placement/context targets/write boundaries/design surfaces and record native UI acceptance evidence.
 - Evidence: `docs/development/v10.1/evidence/runtime-verification.json`
   - 2026-12-20T19:21:26Z `REQUESTED` by platform-engineering: created
+  - 2026-12-20T22:16:34Z `REQUESTED` by platform-engineering: Normalise requirement identifiers into separate register entries.
 
 ### R-0023 — Integrate Organisation composer binding and ACT-01 action review
 
@@ -450,6 +453,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - Outstanding: Product Lead to rebase onto current main, integrate Organisation composer binding and ACT-01 review/write-boundary UI, wire real owning-service handlers and record native UI acceptance evidence.
 - Evidence: `docs/development/v10.1/evidence/runtime-verification.json`
   - 2026-12-20T20:08:58Z `REQUESTED` by platform-engineering: created
+  - 2026-12-20T22:16:34Z `REQUESTED` by platform-engineering: Normalise requirement identifiers into separate register entries.
 
 ### R-0024 — IHavenBrowserContextService: add explicit AddTargetAsync and draft instruction update
 
@@ -463,9 +467,11 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - Description: Foundation V10-REQ-00534 through V10-REQ-00555 runtime-verified across rt.Integrations, rt.IntegrationControls and rt.McpConnectors: unified discovery and package registry/manifest/lifecycle/updates/rollback/quarantine/assignment; Attach Actions/Skills/Controls rows, query-only pilling and management sidebar; Controls catalogue/presets/prerequisites/incompatibilities/readiness/mobile persistence; MCP server registry/config form/connection states/event history/capability snapshots/reconnect without side-effect replay, second authority or access grant. Product Engineering Lead should integrate these production surfaces and record native UI acceptance evidence.
 - Contract: `C-0022`
 - Branch: `v10.1-shared-foundations`
-- Outstanding: Product Lead to rebase onto current main, integrate production integration-management/Attach/Controls/MCP UI surfacess and record native UI acceptance evidence across all 22 requirements.
+- Outstanding: Product Lead to rebase onto current main, integrate production integration-management/Attach/Controls/MCP UI surfaces and record native UI acceptance evidence across all 22 requirements.
 - Evidence: `docs/development/v10.1/evidence/runtime-verification.json`
   - 2026-12-20T22:12:57Z `REQUESTED` by platform-engineering: created
+  - 2026-12-20T22:16:34Z `REQUESTED` by platform-engineering: Normalise requirement identifiers into separate register entries.
+  - 2026-12-20T22:16:34Z `REQUESTED` by platform-engineering: Correct wording; requirement identifiers and contract link retained.
 
 ## Interface proposals and agreed contracts
 
@@ -492,7 +498,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | `C-0019` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0021 | no | `15beeeb03` |
 | `C-0020` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0022 | no | `2a6fe7869` |
 | `C-0021` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0023 | no | `5fb0d59b5` |
-| `C-0022` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0024 | no | `5930ca131` |
+| `C-0022` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0025 | no | `5930ca131` |
 
 ### C-0001 — Files canonical sharing and search integration
 
