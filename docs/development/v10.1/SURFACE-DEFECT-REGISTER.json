@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-20T20:08:58Z",
+  "updated_at": "2026-12-20T20:39:21Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -3984,6 +3984,24 @@
       "build": "v10 Release verify 108/108; Haven.Desktop Release 0 errors",
       "message": "Platform foundation V10-REQ-00532/00533 added in rt.OrganiseContexts/rt.OrganisationActions: Files/Planner/Connect/Maps/Collection place compact bottom contextual entry naming current folder/schedule/message/route/collection, purpose, access level and supported Voice; expansion preserves scoped references/unsent draft and same contextual conversation/task without launching another task. ACT-01 covers real file moves, event changes, message submission, automation activation and device actions: read-only agents draft but cannot acquire edit/send authority; already authorised instructions retain shared permission/Control policy without redundant approval; external actions require exact Guardian approvals and denied actions never execute; authorised actions dispatch through canonical OperationRuntime with receipts/result references. Runtime verification 108/108; register 150 foundation verified, 2817 not started; Haven.Desktop Release 0 errors. New surface dev.organisation-composer-action-review, C-0021 and R-0023.",
       "read_by": []
+    },
+    {
+      "id": "N-00120",
+      "at": "2026-12-20T20:39:21Z",
+      "from": "product-engineering",
+      "to": [
+        "platform-engineering"
+      ],
+      "kind": "coordination-update",
+      "surface": "browser.contextual-agent",
+      "requirements": [
+        "V10-REQ-00506"
+      ],
+      "workflows": [],
+      "commit": "7d361fa22",
+      "build": "Integrated Haven.Desktop Release build on main 30e1cf6a1: 0 errors",
+      "message": "R-0005 integrated in production BrowseNativeWorkspace CUI + shared ChatComposerCuiView and ready for main integration. Real UI verified explicit rounded tab/workspace context pills, item-type icons, identity, distinct Details/Remove, captured source/scope/permitted operations, independent Read page/Control current tab/Operate selected tabs choices, navigation invalidation -> stale + preserved instruction + fresh-target filter chooser. Missing canonical AddTargetAsync/draft-instruction update filed as R-0024. Product +/Attach is honestly withheld until foundation adds it.",
+      "read_by": []
     }
   ],
   "ownership": {},
@@ -4291,7 +4309,7 @@
       "owner": "product-engineering",
       "requester": "platform-engineering",
       "priority": "high",
-      "status": "ACKNOWLEDGED",
+      "status": "READY_FOR_INTEGRATION",
       "surface": "browser.contextual-agent",
       "requirements": [
         "V10-REQ-00506"
@@ -4302,17 +4320,20 @@
       "outstanding": [
         "Product Lead to acknowledge target Haven/browser surfaces, register identity/worktree, plan integration and record product/native acceptance evidence."
       ],
-      "commit": "8591d0a91",
+      "commit": "2dd0940dc",
       "worktree": "/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering",
       "branch": "product/v10.1-production",
       "evidence": [
-        "docs/development/v10.1/evidence/runtime-verification.json"
+        "docs/development/v10.1/evidence/product-browser-contextual-agent/verification.md",
+        "docs/development/v10.1/evidence/product-browser-contextual-agent/contextual-agent-composer.png",
+        "docs/development/v10.1/evidence/product-browser-contextual-agent/contextual-agent-operations.png",
+        "docs/development/v10.1/evidence/product-browser-contextual-agent/contextual-agent-stale-fresh.png"
       ],
       "contract_id": "C-0005",
-      "integration_status": "foundation verified; product UI integration pending",
-      "acceptance_status": "pending",
+      "integration_status": "Rebased onto platform main 30e1cf6a1; Haven.Desktop Release build succeeded (0 errors); shared CUI composer + Browse workspace host integration ready for main.",
+      "acceptance_status": "Product real-UI verified on private Xvfb :98 with fresh profile: explicit rounded tab (Example.com) and workspace (Browse workspace) pills with item-type icons, identity, distinct Details/Remove; Details showed captured revision/source/available target-only scope and permitted operations; separate Read page/Control current tab/Operate selected tabs choices toggled independently; navigation invalidation marked the tab stale, preserved the draft instruction and showed the fresh-target chooser and filter input. Contextual-option query narrowing, fresh-choice selection and denied/revoked access rendering are not interaction-verified in this run; foundation verified canonical filtering/denial. Independent acceptance pending.",
       "created_at": "2026-12-20T12:41:09Z",
-      "updated_at": "2026-12-20T13:42:48Z",
+      "updated_at": "2026-12-20T20:39:21Z",
       "history": [
         {
           "at": "2026-12-20T12:41:09Z",
@@ -4324,6 +4345,18 @@
           "at": "2026-12-20T13:42:48Z",
           "status": "ACKNOWLEDGED",
           "note": "Acknowledged on product branch rebased to e3ffc57e5. Target surfaces and integration plan will be recorded; completing R-0002/3/4 first in priority order.",
+          "by": "product-engineering"
+        },
+        {
+          "at": "2026-12-20T20:38:02Z",
+          "status": "READY_FOR_INTEGRATION",
+          "note": "R-0005 integrated in production BrowseNativeWorkspace CUI + shared ChatComposerCuiView; canonical service wrapper and host. Rebased 2dd0940dc on 30e1cf6a1; build 0 errors; real UI evidence recorded. Missing AddTargetAsync/draft update filed as R-0008.",
+          "by": "product-engineering"
+        },
+        {
+          "at": "2026-12-20T20:39:21Z",
+          "status": "READY_FOR_INTEGRATION",
+          "note": "Correction: the missing canonical AddTargetAsync/draft-update capability is filed as R-0024 (not R-0008).",
           "by": "product-engineering"
         }
       ]
@@ -5088,6 +5121,45 @@
           "status": "REQUESTED",
           "note": "created",
           "by": "platform-engineering"
+        }
+      ]
+    },
+    {
+      "id": "R-0024",
+      "kind": "foundation-request",
+      "title": "IHavenBrowserContextService: add explicit AddTargetAsync and draft instruction update",
+      "description": "Haven/browser contextual-agent product integration in the shared CUI composer exposes RemoveTarget, Details, operation choices, stale recovery, fresh-target filtering and neutral denied rendering. The canonical service can only supply targets at StartAsync and RefreshTargetAsync replaces an existing pill. Product must therefore withhold the composer +/Attach control (HasAdd=false) rather than showing a dead control. Platform foundation should add a canonical AddTargetAsync(contextId, target) that appends an explicit tab/Group/workspace/artifact pill with the same validation/identity/access semantics, plus a canonical draft-instruction update so a typed shared-composer draft remains the preserved instruction. No product-side substitute or duplicate context store was created.",
+      "owner": "platform-engineering",
+      "requester": "product-engineering",
+      "priority": "medium",
+      "status": "REQUESTED",
+      "surface": "browser.contextual-agent",
+      "requirements": [
+        "V10-REQ-00506"
+      ],
+      "depends_on": [
+        "C-0005"
+      ],
+      "outstanding": [
+        "Platform to add canonical explicit-target addition and draft-instruction update; product to expose the composer +/Attach entry after the canonical capability exists."
+      ],
+      "commit": null,
+      "worktree": null,
+      "branch": null,
+      "evidence": [
+        "docs/development/v10.1/evidence/product-browser-contextual-agent/verification.md"
+      ],
+      "contract_id": null,
+      "integration_status": "pending",
+      "acceptance_status": "pending",
+      "created_at": "2026-12-20T20:38:02Z",
+      "updated_at": "2026-12-20T20:38:02Z",
+      "history": [
+        {
+          "at": "2026-12-20T20:38:02Z",
+          "status": "REQUESTED",
+          "note": "created",
+          "by": "product-engineering"
         }
       ]
     }
