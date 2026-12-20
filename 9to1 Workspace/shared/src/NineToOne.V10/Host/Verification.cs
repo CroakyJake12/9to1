@@ -120,6 +120,8 @@ public sealed class VerificationRunner
         await Add(checks, "platform.organise-section-ownership", OrganiseSectionOwnershipAsync).ConfigureAwait(false);
         await Add(checks, "platform.create-section-ownership", CreateSectionOwnershipAsync).ConfigureAwait(false);
         await Add(checks, "platform.work-section-ownership", WorkSectionOwnershipAsync).ConfigureAwait(false);
+        await Add(checks, "intel.create-brief-candidates", CreateBriefCandidatesAsync).ConfigureAwait(false);
+        await Add(checks, "platform.create-save-export-revisions", CreateSaveExportRevisionsAsync).ConfigureAwait(false);
         await Add(checks, "info.organise-conversation-items", OrganiseConversationAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
         await Add(checks, "platform.scheduled-work-management", ScheduledWorkManagementAsync).ConfigureAwait(false);
@@ -13018,6 +13020,407 @@ public sealed class VerificationRunner
             "scheduled-work.not_found", "foreign scheduled check").ConfigureAwait(false);
 
         return "Scheduled work management record shows objective, trigger/interval, timezone, execution location, next check and last outcome; configured but unacknowledged schedules remain visibly inactive and cannot run; Pause prevents new checks, Resume restores eligible scheduling, Stop cancels future checks while retaining previous results and last outcome; check results/next check persist; validation and neutral foreign boundaries verified";
+    }
+
+    private async Task<string> CreateBriefCandidatesAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var frame = await rt.CreateWorkspace.StartBriefAsync(new CreateBriefStartRequest(
+            "create-frame-1", "frame", "asset", "hero-shot", "asset-r4",
+            [new CreateSourceAsset("clip-1", "video", "r2"), new CreateSourceAsset("texture-1", "image", "r1")],
+            "video sequence", ["16:9", "24fps", "10s"], "project-r7"), owner).ConfigureAwait(false);
+        Expect(frame.WorkspaceId == "create-frame-1" && frame.PrincipalId == rt.Owner.PrincipalId &&
+               frame.App == "frame" && frame.AppLabel == "Frame" &&
+               frame.TargetKind == "asset" && frame.TargetId == "hero-shot" &&
+               frame.TargetRevision == "asset-r4" &&
+               frame.ConversationId == "conversation-frame-create-frame-1" &&
+               frame.ConversationPosition == "beside-selected-asset" &&
+               frame.ConversationBesideSelection &&
+               frame.SourceAssets.SequenceEqual(
+                   [new CreateSourceAsset("clip-1", "video", "r2"), new CreateSourceAsset("texture-1", "image", "r1")],
+                   EqualityComparer<CreateSourceAsset>.Default) &&
+               frame.OutputType == "video sequence" &&
+               frame.Constraints.SequenceEqual(["16:9", "24fps", "10s"], StringComparer.Ordinal) &&
+               frame.ProjectRevision == "project-r7" &&
+               frame.InspectedCandidateId is null && frame.CurrentCandidateId is null &&
+               frame.Candidates.Count == 0 &&
+               frame.Message.Contains("beside the selected asset", StringComparison.OrdinalIgnoreCase),
+            "Frame Create brief did not place the conversation beside the selected asset or retain source assets/output type/constraints");
+
+        foreach (var entry in new[]
+                 {
+                     (Id: "create-wave-1", App: "wave", Label: "Wave", Kind: "timeline", Position: "beside-timeline"),
+                     (Id: "create-motion-1", App: "motion", Label: "Motion", Kind: "asset", Position: "beside-selected-asset"),
+                     (Id: "create-sculpt-1", App: "sculpt", Label: "Sculpt", Kind: "asset", Position: "beside-selected-asset")
+                 })
+        {
+            var started = await rt.CreateWorkspace.StartBriefAsync(new CreateBriefStartRequest(
+                entry.Id, entry.App, entry.Kind, entry.App + "-target", "target-r1",
+                [new CreateSourceAsset(entry.App + "-asset-1", "asset", "r1")],
+                entry.Label + " output", ["constraint-1"], "project-r1"), owner).ConfigureAwait(false);
+            Expect(started.App == entry.App && started.AppLabel == entry.Label &&
+                   started.ConversationPosition == entry.Position &&
+                   started.ConversationBesideSelection &&
+                   started.SourceAssets.Single().AssetId == entry.App + "-asset-1",
+                $"{entry.Label} Create brief did not place the conversation beside the selected asset or timeline");
+        }
+
+        var candidate = await rt.CreateWorkspace.GenerateCandidateAsync("create-frame-1",
+            new CreateCandidateGenerateRequest("candidate-a", "v1", "video", "preview://frame/a",
+                ["play", "pause", "scrub"], "complete", "frame-project", EditableNative: true), owner).ConfigureAwait(false);
+        Expect(candidate.CandidateId == "candidate-a" && candidate.VersionLabel == "v1" &&
+               candidate.PreviewKind == "video" && candidate.PreviewReference == "preview://frame/a" &&
+               candidate.PlaybackControls.SequenceEqual(["play", "pause", "scrub"], StringComparer.Ordinal) &&
+               candidate.RenderState == "complete" && candidate.Format == "frame-project" &&
+               candidate.EditableNative && candidate.IsInspected && !candidate.IsCurrent &&
+               candidate.Actions.Select(action => action.Label).SequenceEqual(
+                   ["Compare", "Select", "Refine"], StringComparer.Ordinal) &&
+               candidate.Actions.Any(action => action.Action == "select" && !action.Enabled) &&
+               candidate.Actions.Any(action => action.Action == "refine" && action.Enabled) &&
+               candidate.Actions.All(action => !string.IsNullOrWhiteSpace(action.Icon)),
+            "generated candidate did not expose preview, playback controls, version label and Compare/Select/Refine actions");
+
+        var alternative = await rt.CreateWorkspace.CreateAlternativeAsync("create-frame-1",
+            new CreateCandidateGenerateRequest("candidate-b", "v2", "image", "preview://frame/b",
+                null, "incomplete", "png", EditableNative: false), owner).ConfigureAwait(false);
+        Expect(alternative.CandidateId == "candidate-b" && alternative.VersionLabel == "v2" &&
+               alternative.PreviewKind == "image" && alternative.PlaybackControls.Count == 0 &&
+               alternative.RenderState == "incomplete" && !alternative.EditableNative &&
+               !alternative.IsInspected && !alternative.IsCurrent &&
+               alternative.Actions.Single(action => action.Action == "compare").Enabled &&
+               alternative.Message.Contains("existing candidates remain available", StringComparison.OrdinalIgnoreCase),
+            "alternative candidate did not remain available with incomplete render label and candidate actions");
+
+        var afterAlternative = await rt.CreateWorkspace.OpenWorkspaceAsync("create-frame-1", owner).ConfigureAwait(false);
+        Expect(afterAlternative.Candidates.Count == 2 &&
+               afterAlternative.Candidates.Any(item => item.CandidateId == "candidate-a" && item.RenderState == "complete") &&
+               afterAlternative.Candidates.Any(item => item.CandidateId == "candidate-b" && item.RenderState == "incomplete") &&
+               afterAlternative.InspectedCandidateId == "candidate-a" &&
+               afterAlternative.CurrentCandidateId is null &&
+               afterAlternative.Candidates.All(item => item.Actions.Any(action => action.Label == "Compare" && action.Enabled)),
+            "creating an alternative did not keep the existing candidate available or changed inspection unexpectedly");
+
+        var comparison = await rt.CreateWorkspace.CompareCandidatesAsync("create-frame-1", "candidate-a", "candidate-b", owner).ConfigureAwait(false);
+        Expect(comparison.LeftCandidateId == "candidate-a" && comparison.RightCandidateId == "candidate-b" &&
+               comparison.LeftVersionLabel == "v1" && comparison.RightVersionLabel == "v2" &&
+               comparison.LeftPreviewReference == "preview://frame/a" &&
+               comparison.RightPreviewReference == "preview://frame/b" &&
+               comparison.Comparison.Contains("v1", StringComparison.Ordinal) &&
+               comparison.Comparison.Contains("v2", StringComparison.Ordinal) &&
+               comparison.Message.Contains("Comparing", StringComparison.OrdinalIgnoreCase),
+            "candidate comparison did not expose both versions and previews");
+        await ExpectV10Async(
+            () => rt.CreateWorkspace.CompareCandidatesAsync("create-frame-1", "candidate-a", "candidate-a", owner),
+            "create-workspace.compare_requires_two", "comparing a candidate with itself").ConfigureAwait(false);
+
+        var selectedB = await rt.CreateWorkspace.SelectCandidateAsync("create-frame-1", "candidate-b", owner).ConfigureAwait(false);
+        Expect(selectedB.InspectedCandidateId == "candidate-b" &&
+               selectedB.CurrentCandidateId is null &&
+               selectedB.Candidates.Single(item => item.CandidateId == "candidate-b").IsInspected &&
+               !selectedB.Candidates.Single(item => item.CandidateId == "candidate-b").IsCurrent &&
+               !selectedB.Candidates.Single(item => item.CandidateId == "candidate-a").IsInspected &&
+               selectedB.Message.Contains("inspected revision only", StringComparison.OrdinalIgnoreCase),
+            "selecting a candidate did not change only the inspected revision");
+        var selectedA = await rt.CreateWorkspace.SelectCandidateAsync("create-frame-1", "candidate-a", owner).ConfigureAwait(false);
+        Expect(selectedA.InspectedCandidateId == "candidate-a" && selectedA.CurrentCandidateId is null &&
+               selectedA.Candidates.Single(item => item.CandidateId == "candidate-a").IsInspected,
+            "re-selecting the first candidate did not restore the inspected revision");
+
+        await ExpectV10Async(
+            () => rt.CreateWorkspace.RefineCandidateAsync("create-frame-1", "candidate-b",
+                new CreateCandidateRefineRequest("candidate-c", "v3", "warmer grade", "video",
+                    "preview://frame/c", ["play", "scrub"], "complete", "frame-project", true), owner),
+            "create-workspace.refine_not_inspected", "refining a candidate that is not the selected inspected version").ConfigureAwait(false);
+        var refined = await rt.CreateWorkspace.RefineCandidateAsync("create-frame-1", "candidate-a",
+            new CreateCandidateRefineRequest("candidate-c", "v3", "warmer grade", "video",
+                "preview://frame/c", ["play", "scrub"], "complete", "frame-project", true), owner).ConfigureAwait(false);
+        Expect(refined.CandidateId == "candidate-c" && refined.VersionLabel == "v3" &&
+               refined.DerivedFromCandidateId == "candidate-a" &&
+               refined.RefineInstruction == "warmer grade" &&
+               refined.RenderState == "complete" && refined.PreviewKind == "video" &&
+               refined.PlaybackControls.SequenceEqual(["play", "scrub"], StringComparer.Ordinal) &&
+               refined.Message.Contains("existing candidates remain available", StringComparison.OrdinalIgnoreCase),
+            "refining did not target the selected version or produce a derived candidate while keeping existing candidates");
+        var afterRefine = await rt.CreateWorkspace.OpenWorkspaceAsync("create-frame-1", owner).ConfigureAwait(false);
+        Expect(afterRefine.Candidates.Count == 3 &&
+               afterRefine.InspectedCandidateId == "candidate-a" &&
+               afterRefine.Candidates.Select(item => item.CandidateId).SequenceEqual(
+                   ["candidate-a", "candidate-b", "candidate-c"], StringComparer.Ordinal),
+            "refinement lost an existing candidate or changed the selected base");
+
+        var generationFailed = await rt.CreateWorkspace.ReportGenerationFailureAsync("create-frame-1",
+            new CreateGenerationFailureRequest("gen-fail-1", "v4", "renderer offline"), owner).ConfigureAwait(false);
+        Expect(generationFailed.Candidates.Count == 3 &&
+               generationFailed.Failures.Count == 1 &&
+               generationFailed.Failures[0].FailureId == "gen-fail-1" &&
+               generationFailed.Failures[0].OperationKind == "generation" &&
+               generationFailed.Failures[0].RequestedVersionLabel == "v4" &&
+               generationFailed.Failures[0].Reason == "renderer offline" &&
+               generationFailed.InspectedCandidateId == "candidate-a" &&
+               generationFailed.LastValidCandidateId == "candidate-c" &&
+               generationFailed.Message.Contains("last valid candidate and revision request remain accessible", StringComparison.OrdinalIgnoreCase),
+            "generation failure did not keep the last valid candidate and revision request accessible");
+        var lastValid = await rt.CreateWorkspace.OpenCandidateAsync("create-frame-1", "candidate-c", owner).ConfigureAwait(false);
+        Expect(lastValid.CandidateId == "candidate-c" && lastValid.RenderState == "complete" &&
+               lastValid.DerivedFromCandidateId == "candidate-a",
+            "last valid candidate was not accessible after generation failure");
+
+        await ExpectV10Async(
+            () => rt.CreateWorkspace.StartBriefAsync(new CreateBriefStartRequest(
+                "create-frame-1", "frame", "asset", "target", "r1",
+                [new CreateSourceAsset("asset", "asset", "r1")], "output", ["constraint"], "project-r1"), owner),
+            "create-workspace.exists", "duplicate Create workspace identity").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.CreateWorkspace.StartBriefAsync(new CreateBriefStartRequest(
+                "create-bad-app", "terminal", "asset", "target", "r1",
+                [new CreateSourceAsset("asset", "asset", "r1")], "output", ["constraint"], "project-r1"), owner),
+            "create-workspace.app_invalid", "invalid Create app").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.CreateWorkspace.StartBriefAsync(new CreateBriefStartRequest(
+                "create-bad-target", "frame", "clip", "target", "r1",
+                [new CreateSourceAsset("asset", "asset", "r1")], "output", ["constraint"], "project-r1"), owner),
+            "create-workspace.target_kind_invalid", "invalid Create target kind").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.CreateWorkspace.StartBriefAsync(new CreateBriefStartRequest(
+                "create-no-assets", "frame", "asset", "target", "r1", [], "output", ["constraint"], "project-r1"), owner),
+            "create-workspace.source_assets_required", "Create brief without source assets").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.CreateWorkspace.StartBriefAsync(new CreateBriefStartRequest(
+                "create-dup-assets", "frame", "asset", "target", "r1",
+                [new CreateSourceAsset("asset", "asset", "r1"), new CreateSourceAsset("asset", "asset", "r2")],
+                "output", ["constraint"], "project-r1"), owner),
+            "create-workspace.source_assets_required", "Create brief with duplicate source asset identities").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.CreateWorkspace.StartBriefAsync(new CreateBriefStartRequest(
+                "create-no-constraints", "frame", "asset", "target", "r1",
+                [new CreateSourceAsset("asset", "asset", "r1")], "output", [], "project-r1"), owner),
+            "create-workspace.constraints_required", "Create brief without constraints").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.CreateWorkspace.GenerateCandidateAsync("create-frame-1",
+                new CreateCandidateGenerateRequest("candidate-a", "duplicate", "image", "preview://dup",
+                    null, "complete", "png", false), owner),
+            "create-workspace.candidate_exists", "duplicate candidate identity").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.CreateWorkspace.GenerateCandidateAsync("create-frame-1",
+                new CreateCandidateGenerateRequest("candidate-bad-preview", "v5", "slideshow", "preview://bad",
+                    null, "complete", "png", false), owner),
+            "create-workspace.preview_kind_invalid", "invalid candidate preview kind").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.CreateWorkspace.GenerateCandidateAsync("create-frame-1",
+                new CreateCandidateGenerateRequest("candidate-bad-render", "v5", "image", "preview://bad",
+                    null, "partial", "png", false), owner),
+            "create-workspace.render_state_invalid", "invalid candidate render state").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.CreateWorkspace.GenerateCandidateAsync("create-frame-1",
+                new CreateCandidateGenerateRequest("candidate-bad-controls", "v5", "video", "preview://bad",
+                    ["rewind"], "complete", "frame-project", true), owner),
+            "create-workspace.playback_control_invalid", "invalid candidate playback control").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.CreateWorkspace.RefineCandidateAsync("create-frame-1", "candidate-a",
+                new CreateCandidateRefineRequest("candidate-no-instruction", "v5", "", "video",
+                    "preview://frame/e", ["play"], "complete", "frame-project", true), owner),
+            "create-workspace.refine_invalid", "refinement without instruction").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.CreateWorkspace.OpenWorkspaceAsync("create-missing", owner),
+            "create-workspace.not_found", "unknown Create workspace").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.CreateWorkspace.OpenCandidateAsync("create-frame-1", "candidate-missing", owner),
+            "create-workspace.candidate_not_found", "unknown candidate").ConfigureAwait(false);
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-create-workspace-stranger",
+            PrincipalKind.User, "Create Workspace Stranger", "create-workspace-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.CreateWorkspace.OpenCandidateAsync("create-frame-1", "candidate-a", stranger),
+            "create-workspace.not_found", "foreign Create workspace candidate").ConfigureAwait(false);
+
+        return "Frame/Wave/Motion/Sculpt open agent conversation beside selected asset/timeline; brief retains source assets/output type/constraints; candidates expose previews/playback/version labels and Compare/Select/Refine; selection changes only inspected revision; refine targets selected version and alternatives keep existing candidates; generation failure keeps last valid candidate/revision request accessible; validation and neutral foreign boundaries verified";
+    }
+
+    private async Task<string> CreateSaveExportRevisionsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        await rt.CreateWorkspace.StartBriefAsync(new CreateBriefStartRequest(
+            "create-frame-save-1", "frame", "asset", "hero-shot", "asset-r4",
+            [new CreateSourceAsset("clip-1", "video", "r2")], "video sequence",
+            ["16:9", "24fps"], "project-r7"), owner).ConfigureAwait(false);
+        await rt.CreateWorkspace.GenerateCandidateAsync("create-frame-save-1",
+            new CreateCandidateGenerateRequest("candidate-a", "v1", "video", "preview://frame/save-a",
+                ["play", "pause"], "complete", "frame-project", EditableNative: true), owner).ConfigureAwait(false);
+        await rt.CreateWorkspace.CreateAlternativeAsync("create-frame-save-1",
+            new CreateCandidateGenerateRequest("candidate-b", "v2", "image", "preview://frame/save-b",
+                null, "complete", "png", EditableNative: false), owner).ConfigureAwait(false);
+        var selectedB = await rt.CreateWorkspace.SelectCandidateAsync("create-frame-save-1", "candidate-b", owner).ConfigureAwait(false);
+        Expect(selectedB.InspectedCandidateId == "candidate-b" && selectedB.CurrentCandidateId is null,
+            "selecting candidate B did not change only the inspected revision");
+
+        await ExpectV10Async(
+            () => rt.CreateWorkspace.ApplyOrSaveCandidateAsync("create-frame-save-1", "candidate-b",
+                new CreateCandidateCommitRequest("save", "project-r7", "project-r8", false, null, false), owner),
+            "create-workspace.native_save_unsupported", "native save for a non-editable candidate format").ConfigureAwait(false);
+        var selectedA = await rt.CreateWorkspace.SelectCandidateAsync("create-frame-save-1", "candidate-a", owner).ConfigureAwait(false);
+        Expect(selectedA.InspectedCandidateId == "candidate-a", "selecting candidate A did not change inspection");
+        await ExpectV10Async(
+            () => rt.CreateWorkspace.ApplyOrSaveCandidateAsync("create-frame-save-1", "candidate-a",
+                new CreateCandidateCommitRequest("save", "project-r6", "project-r8", false, null, false), owner),
+            "create-workspace.stale_project_revision", "save against a stale owning project revision").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.CreateWorkspace.ApplyOrSaveCandidateAsync("create-frame-save-1", "candidate-a",
+                new CreateCandidateCommitRequest("save", "project-r7", "project-r8", true, null, false), owner),
+            "create-workspace.review_required", "save requiring review without a review reference").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.CreateWorkspace.ApplyOrSaveCandidateAsync("create-frame-save-1", "candidate-a",
+                new CreateCandidateCommitRequest("save", "project-r7", "project-r8", false, null, true, null), owner),
+            "create-workspace.output_format_required", "flattened output without identifying its format").ConfigureAwait(false);
+
+        var saved = await rt.CreateWorkspace.ApplyOrSaveCandidateAsync("create-frame-save-1", "candidate-a",
+            new CreateCandidateCommitRequest("save", "project-r7", "project-r8", true, "review-1", false), owner).ConfigureAwait(false);
+        Expect(saved.InspectedCandidateId == "candidate-a" && saved.CurrentCandidateId == "candidate-a" &&
+               saved.ProjectRevision == "project-r8" &&
+               saved.RetainedEditableNative == true &&
+               saved.CommittedOutputFormat == "frame-project" &&
+               saved.Candidates.Single(item => item.CandidateId == "candidate-a").IsCurrent &&
+               !saved.Candidates.Single(item => item.CandidateId == "candidate-b").IsCurrent &&
+               saved.Message.Contains("project revision project-r8", StringComparison.OrdinalIgnoreCase) &&
+               saved.Message.Contains("review review-1", StringComparison.OrdinalIgnoreCase) &&
+               saved.Message.Contains("editable native result retained in frame-project", StringComparison.OrdinalIgnoreCase),
+            "Save did not make the candidate current through exact project revision/review while retaining the editable native result");
+
+        var selectedBForApply = await rt.CreateWorkspace.SelectCandidateAsync("create-frame-save-1", "candidate-b", owner).ConfigureAwait(false);
+        Expect(selectedBForApply.InspectedCandidateId == "candidate-b" &&
+               selectedBForApply.CurrentCandidateId == "candidate-a",
+            "selecting flattened candidate B changed the current candidate instead of only inspected revision");
+        var applied = await rt.CreateWorkspace.ApplyOrSaveCandidateAsync("create-frame-save-1", "candidate-b",
+            new CreateCandidateCommitRequest("apply", "project-r8", "project-r9", false, null, true, "mp4"), owner).ConfigureAwait(false);
+        Expect(applied.CurrentCandidateId == "candidate-b" && applied.InspectedCandidateId == "candidate-b" &&
+               applied.ProjectRevision == "project-r9" &&
+               applied.RetainedEditableNative == false &&
+               applied.CommittedOutputFormat == "mp4" &&
+               applied.Candidates.Single(item => item.CandidateId == "candidate-b").IsCurrent &&
+               !applied.Candidates.Single(item => item.CandidateId == "candidate-a").IsCurrent &&
+               applied.Message.Contains("flattened/rendered output format mp4", StringComparison.OrdinalIgnoreCase),
+            "Apply did not make flattened candidate B current with its identified output format");
+
+        var generationFailed = await rt.CreateWorkspace.ReportGenerationFailureAsync("create-frame-save-1",
+            new CreateGenerationFailureRequest("gen-fail-save-1", "v3", "provider timeout"), owner).ConfigureAwait(false);
+        Expect(generationFailed.Candidates.Count == 2 &&
+               generationFailed.CurrentCandidateId == "candidate-b" &&
+               generationFailed.ProjectRevision == "project-r9" &&
+               generationFailed.LastValidCandidateId == "candidate-b" &&
+               generationFailed.Failures.Any(failure => failure.FailureId == "gen-fail-save-1" &&
+                   failure.OperationKind == "generation" &&
+                   failure.RequestedVersionLabel == "v3" &&
+                   failure.Reason == "provider timeout") &&
+               generationFailed.Message.Contains("last valid candidate and revision request remain accessible", StringComparison.OrdinalIgnoreCase),
+            "generation failure changed the current candidate/project revision or lost the failed request");
+        var stillOpen = await rt.CreateWorkspace.OpenCandidateAsync("create-frame-save-1", "candidate-a", owner).ConfigureAwait(false);
+        Expect(stillOpen.CandidateId == "candidate-a" && stillOpen.RenderState == "complete" &&
+               !stillOpen.IsCurrent,
+            "existing candidate was not accessible after generation failure");
+
+        var planned = await rt.CreateWorkspace.PlanExportAsync("create-frame-save-1", new CreateExportPlanRequest(
+            "export-1", "candidate-b", "/tmp/exports/frame",
+            new Dictionary<string, string>(StringComparer.Ordinal) { ["resolution"] = "1920x1080", ["codec"] = "h264" },
+            "mp4"), owner).ConfigureAwait(false);
+        Expect(planned.ExportId == "export-1" && planned.CandidateId == "candidate-b" &&
+               planned.Destination == "/tmp/exports/frame" &&
+               planned.OutputSettings["resolution"] == "1920x1080" &&
+               planned.OutputSettings["codec"] == "h264" &&
+               planned.Format == "mp4" && planned.State == "planned" &&
+               !planned.Incomplete && planned.OutputReference is null &&
+               planned.Message.Contains("destination", StringComparison.OrdinalIgnoreCase) &&
+               planned.Message.Contains("output settings", StringComparison.OrdinalIgnoreCase),
+            "export plan did not choose destination, output settings and format separately");
+        var exported = await rt.CreateWorkspace.CompleteExportAsync("create-frame-save-1", "export-1",
+            new CreateExportCompletionRequest(true, false, "file:///tmp/exports/frame-b.mp4"), owner).ConfigureAwait(false);
+        Expect(exported.State == "completed" && !exported.Incomplete &&
+               exported.OutputReference == "file:///tmp/exports/frame-b.mp4" &&
+               exported.FailureReason is null &&
+               exported.Format == "mp4" && exported.Destination == "/tmp/exports/frame" &&
+               exported.OutputSettings["resolution"] == "1920x1080" &&
+               exported.Message.Contains("completed", StringComparison.OrdinalIgnoreCase) &&
+               exported.Message.Contains("mp4", StringComparison.OrdinalIgnoreCase),
+            "completed export did not retain destination, settings, format and output reference");
+
+        await rt.CreateWorkspace.PlanExportAsync("create-frame-save-1", new CreateExportPlanRequest(
+            "export-fail-1", "candidate-a", "/tmp/exports/fail",
+            new Dictionary<string, string>(StringComparer.Ordinal) { ["codec"] = "h264" }, "mp4"), owner).ConfigureAwait(false);
+        var failedExport = await rt.CreateWorkspace.CompleteExportAsync("create-frame-save-1", "export-fail-1",
+            new CreateExportCompletionRequest(false, false, null, "disk full"), owner).ConfigureAwait(false);
+        Expect(failedExport.State == "failed" && failedExport.FailureReason == "disk full" &&
+               failedExport.OutputReference is null && !failedExport.Incomplete &&
+               failedExport.Message.Contains("last valid candidate", StringComparison.OrdinalIgnoreCase) &&
+               failedExport.Message.Contains("revision request remain accessible", StringComparison.OrdinalIgnoreCase),
+            "export failure did not record failure and keep the last valid candidate/revision request accessible");
+        var afterExportFailure = await rt.CreateWorkspace.OpenWorkspaceAsync("create-frame-save-1", owner).ConfigureAwait(false);
+        Expect(afterExportFailure.Candidates.Count == 2 &&
+               afterExportFailure.CurrentCandidateId == "candidate-b" &&
+               afterExportFailure.ProjectRevision == "project-r9" &&
+               afterExportFailure.Failures.Count == 2 &&
+               afterExportFailure.Failures.Any(failure => failure.OperationKind == "export" &&
+                   failure.Reason == "disk full" && failure.Destination == "/tmp/exports/fail" &&
+                   failure.Format == "mp4"),
+            "export failure altered candidates/current revision or lost the failure record");
+
+        await rt.CreateWorkspace.PlanExportAsync("create-frame-save-1", new CreateExportPlanRequest(
+            "export-partial-1", "candidate-a", "/tmp/exports/partial",
+            new Dictionary<string, string>(StringComparer.Ordinal) { ["resolution"] = "1280x720" }, "png"), owner).ConfigureAwait(false);
+        var partial = await rt.CreateWorkspace.CompleteExportAsync("create-frame-save-1", "export-partial-1",
+            new CreateExportCompletionRequest(true, true, "file:///tmp/exports/a.png"), owner).ConfigureAwait(false);
+        Expect(partial.State == "incomplete" && partial.Incomplete &&
+               partial.OutputReference == "file:///tmp/exports/a.png" &&
+               partial.Format == "png" &&
+               partial.Message.Contains("partial render", StringComparison.OrdinalIgnoreCase) &&
+               partial.Message.Contains("labelled incomplete", StringComparison.OrdinalIgnoreCase),
+            "partial render did not remain labelled incomplete");
+
+        await ExpectV10Async(
+            () => rt.CreateWorkspace.PlanExportAsync("create-frame-save-1", new CreateExportPlanRequest(
+                "export-1", "candidate-a", "/tmp/exports/dup",
+                new Dictionary<string, string> { ["codec"] = "h264" }, "mp4"), owner),
+            "create-workspace.export_exists", "duplicate export identity").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.CreateWorkspace.PlanExportAsync("create-frame-save-1", new CreateExportPlanRequest(
+                "export-bad", "candidate-a", "", new Dictionary<string, string> { ["codec"] = "h264" }, "mp4"), owner),
+            "create-workspace.export_invalid", "export without destination").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.CreateWorkspace.PlanExportAsync("create-frame-save-1", new CreateExportPlanRequest(
+                "export-bad-settings", "candidate-a", "/tmp/export", new Dictionary<string, string>(), "mp4"), owner),
+            "create-workspace.export_invalid", "export without output settings").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.CreateWorkspace.CompleteExportAsync("create-frame-save-1", "export-missing",
+                new CreateExportCompletionRequest(true, false, "file:///tmp/x"), owner),
+            "create-workspace.export_not_found", "completing an unknown export").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.CreateWorkspace.CompleteExportAsync("create-frame-save-1", "export-1",
+                new CreateExportCompletionRequest(true, false, "file:///tmp/second"), owner),
+            "create-workspace.export_not_planned", "completing an already completed export").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.CreateWorkspace.ApplyOrSaveCandidateAsync("create-frame-save-1", "candidate-missing",
+                new CreateCandidateCommitRequest("apply", "project-r9", "project-r10", false, null, true, "mp4"), owner),
+            "create-workspace.candidate_not_found", "applying an unknown candidate").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.CreateWorkspace.ApplyOrSaveCandidateAsync("create-frame-save-1", "candidate-a",
+                new CreateCandidateCommitRequest("publish", "project-r9", "project-r10", false, null, true, "mp4"), owner),
+            "create-workspace.commit_mode_invalid", "invalid candidate commit mode").ConfigureAwait(false);
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-create-save-export-stranger",
+            PrincipalKind.User, "Create Save Export Stranger", "create-save-export-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.CreateWorkspace.ApplyOrSaveCandidateAsync("create-frame-save-1", "candidate-a",
+                new CreateCandidateCommitRequest("save", "project-r9", "project-r10", false, null, false), stranger),
+            "create-workspace.not_found", "foreign Create save/apply").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.CreateWorkspace.PlanExportAsync("create-frame-save-1", new CreateExportPlanRequest(
+                "export-foreign", "candidate-a", "/tmp/export",
+                new Dictionary<string, string> { ["codec"] = "h264" }, "mp4"), stranger),
+            "create-workspace.not_found", "foreign Create export plan").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.CreateWorkspace.CompleteExportAsync("create-frame-save-1", "export-partial-1",
+                new CreateExportCompletionRequest(true, false, "file:///tmp/foreign"), stranger),
+            "create-workspace.not_found", "foreign Create export completion").ConfigureAwait(false);
+
+        return "Selecting candidate changes only inspected revision; Save/Apply makes candidate current through exact owning-project revision and review; native save retains editable result and flattened/rendered output identifies format; export separates destination/output settings/format; generation/export failures keep last valid candidate and revision request accessible; partial render remains labelled incomplete; validation and neutral foreign boundaries verified";
     }
 
     private async Task<string> UsefulWithoutAiAsync()

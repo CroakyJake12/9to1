@@ -378,6 +378,12 @@
     ],
     "platform.work-section-ownership": [
       "V10-REQ-00519"
+    ],
+    "intel.create-brief-candidates": [
+      "V10-REQ-00517"
+    ],
+    "platform.create-save-export-revisions": [
+      "V10-REQ-00518"
     ]
   },
   "product_checks": [

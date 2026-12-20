@@ -168,6 +168,7 @@ public sealed class V10Runtime
         OrganiseContexts = new OrganiseContextService(dataDirectory, Open, Audit);
         TaskEffects = new TaskEffectActivityService(dataDirectory, Audit);
         ScheduledWork = new ScheduledWorkService(dataDirectory, Audit);
+        CreateWorkspace = new CreateCandidateService(dataDirectory, Audit);
         Diagnostics = new DiagnosticsService(dataDirectory);
     }
 
@@ -291,6 +292,7 @@ public sealed class V10Runtime
     public IOrganiseContextService OrganiseContexts { get; }
     public ITaskEffectActivityService TaskEffects { get; }
     public IScheduledWorkService ScheduledWork { get; }
+    public ICreateCandidateService CreateWorkspace { get; }
     public IDiagnosticsService Diagnostics { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
