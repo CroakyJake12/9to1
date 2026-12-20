@@ -130,6 +130,7 @@ public sealed class VerificationRunner
         await Add(checks, "platform.editable-outputs-review", EditableOutputsReviewAsync).ConfigureAwait(false);
         await Add(checks, "info.organise-conversation-items", OrganiseConversationAsync).ConfigureAwait(false);
         await Add(checks, "info.organise-composer-binding", OrganiseComposerBindingAsync).ConfigureAwait(false);
+        await Add(checks, "info.integration-package-registry", IntegrationPackageRegistryAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
         await Add(checks, "platform.scheduled-work-management", ScheduledWorkManagementAsync).ConfigureAwait(false);
@@ -15425,6 +15426,747 @@ public sealed class VerificationRunner
                     DateTimeOffset.UtcNow, ApprovalRef: operation.ApprovalRef),
                 false, resultReference, input));
         }
+    }
+
+    private async Task<string> IntegrationPackageRegistryAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var actionRequest = new IntegrationPackageRegisterRequest(
+            "pkg-action", "Expense actions", "Archive approved expense reports", "action", "1.0.0",
+            "Finance Team", "https://registry.example/expense-actions", ["finance:read"],
+            [new IntegrationPackageItem("action", "action-archive-expense", "Archive expense",
+                 "{\"type\":\"object\"}", "action-existing-permission"),
+             new IntegrationPackageItem("instruction", "instruction-expense-policy", "Expense policy",
+                 "Use approved vendors only", "instruction-only-no-permission")],
+            ["dependency://expense-api"]);
+        var actionPackage = await rt.Integrations.RegisterPackageAsync(actionRequest, owner).ConfigureAwait(false);
+        var skillPackage = await rt.Integrations.RegisterPackageAsync(new IntegrationPackageRegisterRequest(
+            "pkg-skill", "Quarterly analyst skill", "Instructions for quarterly analysis", "skill", "2.3.0",
+            "Research Team", "https://registry.example/analyst-skill", ["files:read"],
+            [new IntegrationPackageItem("instruction", "instruction-quarterly", "Quarterly workflow",
+                 "Follow the quarterly checklist.", "instruction-only-no-permission"),
+             new IntegrationPackageItem("resource", "resource-template", "Quarterly template",
+                 "template.xlsx", "supporting-resource"),
+             new IntegrationPackageItem("script", "script-check", "Validation script",
+                 "check.py", "supporting-script")],
+            ["dependency://quarterly-dataset"]), owner).ConfigureAwait(false);
+        var connectorPackage = await rt.Integrations.RegisterPackageAsync(new IntegrationPackageRegisterRequest(
+            "pkg-connector", "Bank connector", "Connect to the bank service through MIP", "external-app-connector",
+            "1.4.0", "Bank Team", "https://registry.example/bank-connector", ["bank:read"],
+            [new IntegrationPackageItem("connector-config", "mcp-bank", "Bank MCP transport config",
+                 "transport: mcp", "connector-configuration"),
+             new IntegrationPackageItem("app-surface", "bank-surface", "Bank connector surface",
+                 "surface: bank", "app-surface-only")]), owner).ConfigureAwait(false);
+
+        Expect(actionPackage.Installed == false && actionPackage.Enabled == false &&
+               actionPackage.Authenticated == false && actionPackage.Authorised == false &&
+               !actionPackage.Quarantined && actionPackage.InstalledVersion is null &&
+               actionPackage.ActiveVersion is null && actionPackage.StagedVersion is null &&
+               actionPackage.StagedUpdateState is null && actionPackage.UpdateAvailable == false &&
+               actionPackage.UpdateVersion is null && actionPackage.UpdateRollbackAvailable == false &&
+               actionPackage.RetainedRollbackVersion is null &&
+               actionPackage.LifecycleState == "Available" && actionPackage.DiscoveryState == "available" &&
+               actionPackage.InstalledStateLabel == "Not installed" &&
+               actionPackage.EnabledStateLabel == "Disabled" &&
+               actionPackage.AuthenticationStateLabel == "Not connected" &&
+               actionPackage.AuthorisationStateLabel == "Not authorised" &&
+               actionPackage.AssignmentSummary == "Unassigned" &&
+               actionPackage.TypeLabel == "Action package" && actionPackage.Version == "1.0.0" &&
+               actionPackage.Origin == "https://registry.example/expense-actions" &&
+               actionPackage.Author == "Finance Team" && actionPackage.ValidationResult == "valid" &&
+               actionPackage.RequestedScopes.SequenceEqual(["finance:read"], StringComparer.Ordinal) &&
+               actionPackage.AuthorisedScopes.Count == 0 && actionPackage.AssignedScopes.Count == 0 &&
+               actionPackage.Dependencies.SequenceEqual(["dependency://expense-api"], StringComparer.Ordinal) &&
+               actionPackage.Items.Count == 2 &&
+               actionPackage.Items[0].Kind == "action" && actionPackage.Items[0].ItemId == "action-archive-expense" &&
+               actionPackage.Items[0].Schema == "{\"type\":\"object\"}" &&
+               actionPackage.Items[0].Authority == "action-existing-permission" &&
+               actionPackage.Items[1].Kind == "instruction" &&
+               actionPackage.Items[1].Authority == "instruction-only-no-permission" &&
+               actionPackage.ExecutionDisabled && actionPackage.CredentialFieldShowsPlaintext == false &&
+               actionPackage.SecureCredentialField && !actionPackage.ViewingManifestExecutesContent &&
+               actionPackage.ManifestInspectionReadOnly && !actionPackage.SkillInstructionsAreInstructionsOnly &&
+               !actionPackage.SkillInstructionsGrantPermission &&
+               !actionPackage.EnabledAndAssignedSkillAvailableWithinScope &&
+               actionPackage.Message.Contains("Registered available package pkg-action", StringComparison.Ordinal) &&
+               actionPackage.Message.Contains("2 bundled item(s)", StringComparison.Ordinal) &&
+               actionPackage.Message.Contains("installation, authentication, assignment and authorisation remain separate", StringComparison.Ordinal),
+            "Action package registration did not expose the available manifest, provenance, states and separate authorities");
+        Expect(skillPackage.TypeLabel == "Skill" && skillPackage.SkillInstructionsAreInstructionsOnly &&
+               !skillPackage.SkillInstructionsGrantPermission &&
+               !skillPackage.EnabledAndAssignedSkillAvailableWithinScope &&
+               skillPackage.Items.Count == 3 &&
+               skillPackage.Items.Select(item => item.Kind).SequenceEqual(
+                   ["instruction", "resource", "script"], StringComparer.Ordinal) &&
+               skillPackage.Dependencies.SequenceEqual(["dependency://quarterly-dataset"], StringComparer.Ordinal),
+            "Skill registration did not preserve its instructions, supporting resources/scripts and shared registry surfaces");
+        Expect(connectorPackage.TypeLabel == "External App Connector" &&
+               connectorPackage.Items.Select(item => item.Kind).SequenceEqual(
+                   ["connector-config", "app-surface"], StringComparer.Ordinal) &&
+               connectorPackage.RequestedScopes.SequenceEqual(["bank:read"], StringComparer.Ordinal),
+            "External App Connector registration did not preserve its connector configuration and app surface as separate authorities");
+
+        var listed = await rt.Integrations.ListPackagesAsync(null, owner).ConfigureAwait(false);
+        Expect(listed.TotalCount == 3 && listed.ReturnedCount == 3 && listed.Packages.Count == 3 &&
+               listed.Packages.Select(package => package.PackageId).SequenceEqual(
+                   ["pkg-connector", "pkg-action", "pkg-skill"], StringComparer.Ordinal) &&
+               listed.Search is null && listed.TypeFilter is null && listed.StateFilter is null &&
+               listed.Message.Contains("Package registry shows all 3 package(s)", StringComparison.Ordinal),
+            "package registry did not list all packages with their current states");
+        var layout = listed.Layout;
+        Expect(layout.RegistryLayout == "rounded-thin-border-cards" &&
+               layout.RegistryTwoColumnsDesktop && layout.RegistryOneColumnMobile &&
+               layout.RegistryHeaderTitle == "External App Connectors" &&
+               layout.RegistryHeaderIcon == "plug" && layout.RegistryHeaderIconPosition == "upper-right" &&
+               layout.RegistryControlOrder == "search-packages,package-type,filter" &&
+               layout.CardLayout.Contains("name-top-left", StringComparison.Ordinal) &&
+               layout.CardNameTopLeft && layout.CardUpdateBadgeTopRight && layout.CardRoundedThinBorder &&
+               layout.CardDescriptionBadgeOrder == "description, type, version, installed-state, lifecycle-badges, assignment, origin" &&
+               layout.CardInspectLabel == "Inspect package" && layout.CardInspectIcon == "parcel-box" &&
+               layout.CardInspectPersistent && layout.CardInspectPosition == "lower-left",
+            "package registry cards did not use two desktop columns/one mobile column, header plug and persistent Inspect package parcel-box button");
+        var firstCard = listed.Packages[0];
+        Expect(firstCard.Name == "Bank connector" && firstCard.Description == "Connect to the bank service through MIP" &&
+               firstCard.TypeLabel == "External App Connector" && firstCard.Version == "1.4.0" &&
+               firstCard.InstalledStateLabel == "Not installed" && firstCard.EnabledStateLabel == "Disabled" &&
+               firstCard.AuthenticationStateLabel == "Not connected" &&
+               firstCard.AuthorisationStateLabel == "Not authorised" &&
+               firstCard.AssignmentSummary == "Unassigned" &&
+               firstCard.Origin == "https://registry.example/bank-connector" && firstCard.UpdateBadge is null,
+            "registry card did not show name, description, type/version/installed state, lifecycle states, assignment, origin and update availability");
+
+        var searchExpense = await rt.Integrations.ListPackagesAsync(
+            new IntegrationPackageFilter(Search: "expense"), owner).ConfigureAwait(false);
+        var searchQuarterly = await rt.Integrations.ListPackagesAsync(
+            new IntegrationPackageFilter(Search: "quarterly"), owner).ConfigureAwait(false);
+        var searchBank = await rt.Integrations.ListPackagesAsync(
+            new IntegrationPackageFilter(Search: "bank"), owner).ConfigureAwait(false);
+        var searchOrigin = await rt.Integrations.ListPackagesAsync(
+            new IntegrationPackageFilter(Search: "registry.example"), owner).ConfigureAwait(false);
+        var typeSkill = await rt.Integrations.ListPackagesAsync(
+            new IntegrationPackageFilter(PackageType: "skill"), owner).ConfigureAwait(false);
+        var typeActionLabel = await rt.Integrations.ListPackagesAsync(
+            new IntegrationPackageFilter(PackageType: "Action package"), owner).ConfigureAwait(false);
+        var typeConnector = await rt.Integrations.ListPackagesAsync(
+            new IntegrationPackageFilter(PackageType: "external-app-connector"), owner).ConfigureAwait(false);
+        var stateAvailable = await rt.Integrations.ListPackagesAsync(
+            new IntegrationPackageFilter(State: "available"), owner).ConfigureAwait(false);
+        var stateInstalled = await rt.Integrations.ListPackagesAsync(
+            new IntegrationPackageFilter(State: "installed"), owner).ConfigureAwait(false);
+        var combinedFilter = await rt.Integrations.ListPackagesAsync(
+            new IntegrationPackageFilter(Search: "bank", PackageType: "action"), owner).ConfigureAwait(false);
+        Expect(searchExpense.TotalCount == 3 && searchExpense.ReturnedCount == 1 &&
+               searchExpense.Packages.Single().PackageId == "pkg-action" &&
+               searchExpense.Search == "expense" &&
+               searchQuarterly.ReturnedCount == 1 && searchQuarterly.Packages.Single().PackageId == "pkg-skill" &&
+               searchBank.ReturnedCount == 1 && searchBank.Packages.Single().PackageId == "pkg-connector" &&
+               searchOrigin.ReturnedCount == 3 &&
+               searchExpense.Message.Contains("without changing any package", StringComparison.Ordinal) &&
+               typeSkill.TotalCount == 3 && typeSkill.ReturnedCount == 1 &&
+               typeSkill.Packages.Single().PackageId == "pkg-skill" && typeSkill.TypeFilter == "Skill" &&
+               typeActionLabel.ReturnedCount == 1 && typeActionLabel.Packages.Single().PackageId == "pkg-action" &&
+               typeActionLabel.TypeFilter == "Action package" &&
+               typeConnector.ReturnedCount == 1 && typeConnector.Packages.Single().PackageId == "pkg-connector" &&
+               typeConnector.TypeFilter == "External App Connector" &&
+               stateAvailable.TotalCount == 3 && stateAvailable.ReturnedCount == 3 &&
+               stateInstalled.TotalCount == 3 && stateInstalled.ReturnedCount == 0 &&
+               combinedFilter.ReturnedCount == 0 && combinedFilter.TotalCount == 3,
+            "package registry search/type/state filters did not narrow the list accurately or changed package records");
+        await ExpectV10Async(
+            () => rt.Integrations.ListPackagesAsync(new IntegrationPackageFilter(PackageType: "model-provider"), owner),
+            "integration-package.type_invalid", "model provider used as an External App Connector package type").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Integrations.ListPackagesAsync(new IntegrationPackageFilter(State: "running"), owner),
+            "integration-package.state_invalid", "invalid package registry state filter").ConfigureAwait(false);
+        var listedAgain = await rt.Integrations.ListPackagesAsync(null, owner).ConfigureAwait(false);
+        Expect(listedAgain.TotalCount == 3 && listedAgain.ReturnedCount == 3 &&
+               listedAgain.Packages.Select(package => package.PackageId).SequenceEqual(
+                   ["pkg-connector", "pkg-action", "pkg-skill"], StringComparer.Ordinal) &&
+               listedAgain.Packages[0].InstalledStateLabel == "Not installed" &&
+               listedAgain.Packages[1].LifecycleState == "Available",
+            "registry filters changed the stored package records");
+
+        var discovery = await rt.Integrations.OpenDiscoveryAsync(null, owner).ConfigureAwait(false);
+        Expect(discovery.Categories.SequenceEqual(["Action", "Skill", "External App Connector"], StringComparer.Ordinal) &&
+               discovery.TotalCount == 3 && discovery.ReturnedCount == 3 && discovery.Packages.Count == 3 &&
+               discovery.GuidedSetupSteps.SequenceEqual(
+                   ["install", "authenticate", "configure", "enable", "authorise-scopes"], StringComparer.Ordinal) &&
+               discovery.EachSetupStepSeparate && !discovery.InstallImpliesEnable &&
+               !discovery.InstallImpliesAuthentication && !discovery.InstallImpliesAssignment &&
+               !discovery.InstallImpliesAuthorisation && discovery.SecureCredentialField &&
+               !discovery.CredentialPlaintextShown && discovery.McpTransportIsOnlyConnectorDetail &&
+               !discovery.McpIsSecondDiscoverySurface && !discovery.McpIsSecondActionRegistry &&
+               !discovery.ModelProvidersMergedIntoConnectors && discovery.SharedPackageProvenance &&
+               discovery.EntryRoutes.Count == 3 &&
+               discovery.EntryRoutes[0].EntryPoint == "Attach" &&
+               discovery.EntryRoutes[1].EntryPoint == "Settings" &&
+               discovery.EntryRoutes[1].Destination == "Actions package registry" &&
+               discovery.EntryRoutes[2].EntryPoint == "Task management" &&
+               discovery.EntryRoutes[2].Destination == "External App Connectors" &&
+               discovery.Layout.Contains("shared-discovery", StringComparison.Ordinal) &&
+               discovery.Message.Contains("each step is separate", StringComparison.Ordinal) &&
+               discovery.Message.Contains("MCP transport remains configuration within its connector detail", StringComparison.Ordinal) &&
+               discovery.Message.Contains("model providers are not merged", StringComparison.Ordinal),
+            "shared discovery did not present Actions, Skills and External App Connectors with separate truthful setup, provenance and category detail");
+        var discoverySkill = await rt.Integrations.OpenDiscoveryAsync(
+            new IntegrationDiscoveryFilter(Category: "Skill"), owner).ConfigureAwait(false);
+        var discoverySearch = await rt.Integrations.OpenDiscoveryAsync(
+            new IntegrationDiscoveryFilter(Search: "bank"), owner).ConfigureAwait(false);
+        var discoveryNone = await rt.Integrations.OpenDiscoveryAsync(
+            new IntegrationDiscoveryFilter(State: "installed"), owner).ConfigureAwait(false);
+        Expect(discoverySkill.Category == "Skill" && discoverySkill.ReturnedCount == 1 &&
+               discoverySkill.Packages.Single().PackageId == "pkg-skill" &&
+               discoverySearch.ReturnedCount == 1 &&
+               discoverySearch.Packages.Single().PackageId == "pkg-connector" &&
+               discoveryNone.TotalCount == 3 && discoveryNone.ReturnedCount == 0 &&
+               discoveryNone.StateFilter == "installed",
+            "shared discovery category/search/state filters did not route to the right current packages");
+        await ExpectV10Async(
+            () => rt.Integrations.OpenDiscoveryAsync(new IntegrationDiscoveryFilter(Category: "model-provider"), owner),
+            "integration-discovery.category_invalid", "model provider merged into External App Connector discovery").ConfigureAwait(false);
+
+        var manifest = await rt.Integrations.OpenPackageAsync("pkg-action", owner).ConfigureAwait(false);
+        Expect(manifest.PackageId == "pkg-action" && manifest.Name == "Expense actions" &&
+               manifest.PackageType == "action" && manifest.TypeLabel == "Action package" &&
+               manifest.Version == "1.0.0" && manifest.Origin == "https://registry.example/expense-actions" &&
+               manifest.Author == "Finance Team" && manifest.ValidationResult == "valid" &&
+               manifest.RequestedScopes.SequenceEqual(["finance:read"], StringComparer.Ordinal) &&
+               manifest.AuthorisedScopes.Count == 0 && manifest.AssignedScopes.Count == 0 &&
+               manifest.Items.Count == 2 && manifest.Dependencies.SequenceEqual(["dependency://expense-api"], StringComparer.Ordinal) &&
+               !manifest.ViewingManifestExecutesContent && manifest.ManifestInspectionReadOnly,
+            "package manifest inspection did not show identity, type, origin, version, bundled contents, dependencies, scopes and validation result without executing");
+        Expect(manifest.Layout.PageHeaderBackLabel == "All packages" &&
+               manifest.Layout.PageHeaderBackIcon == "arrow-left" &&
+               manifest.Layout.PageHeaderBackPosition == "upper-right" &&
+               manifest.Layout.ManifestColumnLayout == "wider-left: Manifest & provenance, Requested scopes, staged-update; narrower-right: Lifecycle, Assignment, Validation" &&
+               manifest.Layout.ManifestSectionOrder == "Manifest & provenance, Requested scopes, Lifecycle, Assignment, Validation" &&
+               manifest.Layout.ManifestLabelStyle == "small-muted-labels-above-values" &&
+               manifest.Layout.ManifestHorizontalSeparators &&
+               manifest.Layout.InstallButtonPosition == "below-scope-list" &&
+               manifest.Layout.InstallButtonEmphasis == "emphasised" &&
+               manifest.Layout.InstallButtonIcon == "tray-down-arrow" &&
+               manifest.Layout.InstallVisibleBelowScopeList &&
+               !manifest.Layout.InstallEnables && !manifest.Layout.InstallConnectsCredentials &&
+               !manifest.Layout.InstallAssignsPackage && !manifest.Layout.InstallAuthorisesScopes &&
+               manifest.Layout.LifecycleBadgeLayout == "small-rounded-status-badges-together-above-vertical-control-stack" &&
+               manifest.Layout.LifecycleControlOrder == "enable-or-disable, authentication, stage-version, rollback" &&
+               manifest.Layout.LifecycleControlsVisibleWithoutHover &&
+               manifest.Layout.EnableControlFirst && manifest.Layout.AuthenticationControlFollowsEnable &&
+               manifest.Layout.AuthoriseScopedPosition == "separately-below-requested-scopes-in-left-column" &&
+               manifest.Layout.SaveAssignmentPosition == "immediately-below-assignment-checkboxes-in-right-column" &&
+               manifest.Layout.AssignmentCardColumn == "right" &&
+               manifest.Layout.AssignmentScopesLabel == "Available to these scopes" &&
+               manifest.Layout.AssignmentCheckboxesVertical && manifest.Layout.AssignmentCheckboxSquareOnLeft &&
+               manifest.Layout.AssignmentControlsVisibleWhileCardOpen &&
+               manifest.Layout.SaveAssignmentVisibleBelowCheckboxes &&
+               manifest.Layout.QuarantinedBadgeInCardAndDetail &&
+               manifest.Layout.QuarantinedBadgeStyle == "rounded-state-badge" &&
+               manifest.Layout.UpdateStageControlPosition == "below-enable-and-authentication-controls-in-lifecycle" &&
+               manifest.Layout.UpdateRollbackControlPosition == "beneath-stage-version" &&
+               manifest.Layout.StagedUpdateReviewCardPosition == "below-requested-scopes-in-left-column" &&
+               manifest.Layout.StagedUpdateReviewCardOrder == "installed-to-staged-version-line, additional-requested-scopes-list" &&
+               manifest.Layout.ApplyReviewedUpdateButtonPosition == "bottom-of-staged-update-review-card" &&
+               manifest.Layout.ApplyReviewedUpdateButtonEmphasis == "emphasised" &&
+               manifest.Layout.UpdateControlAvailabilityDependsOnUpdateOrRetained &&
+               manifest.Layout.UpdateControlsVisibleWithoutHover,
+            "manifest review layout did not separate manifest/provenance, scopes, lifecycle, assignment and validation with the required columns, badges, controls and persistent buttons");
+
+        var attached = await rt.Integrations.AttachActionAsync("pkg-action", "action-archive-expense",
+            "conversation-finance", owner).ConfigureAwait(false);
+        Expect(attached.PackageId == "pkg-action" && attached.ActionId == "action-archive-expense" &&
+               attached.ContextId == "conversation-finance" &&
+               attached.InlineReference == "@action:pkg-action:action-archive-expense" &&
+               attached.AvailableInContext && !attached.Executed && !attached.GrantsPermission &&
+               attached.ExistingPermissionPolicy == "action-existing-permission" &&
+               attached.Message.Contains("does not execute the tool or grant additional permission", StringComparison.Ordinal),
+            "attaching an Action capability did not make it available in context without executing or granting permission");
+        var afterAttach = await rt.Integrations.OpenPackageAsync("pkg-action", owner).ConfigureAwait(false);
+        Expect(!afterAttach.Installed && !afterAttach.Enabled && !afterAttach.Authenticated &&
+               !afterAttach.Authorised && afterAttach.AuthorisedScopes.Count == 0 &&
+               afterAttach.AssignedScopes.Count == 0,
+            "attaching an Action package silently installed, enabled, authenticated, assigned or authorised it");
+
+        await ExpectV10Async(
+            () => rt.Integrations.InstallPackageAsync("pkg-action", "0.9.0", owner),
+            "integration-package.version_mismatch", "installing a package version other than the reviewed manifest").ConfigureAwait(false);
+        var installedAction = await rt.Integrations.InstallPackageAsync("pkg-action", "1.0.0", owner).ConfigureAwait(false);
+        Expect(installedAction.Installed && installedAction.InstalledVersion == "1.0.0" &&
+               installedAction.ActiveVersion == "1.0.0" && installedAction.Version == "1.0.0" &&
+               !installedAction.Enabled && !installedAction.Authenticated && !installedAction.Authorised &&
+               installedAction.AuthorisedScopes.Count == 0 && installedAction.AssignedScopes.Count == 0 &&
+               installedAction.CredentialRef is null && installedAction.LifecycleState == "Installed" &&
+               installedAction.DiscoveryState == "installed" &&
+               installedAction.InstalledStateLabel == "Installed" &&
+               installedAction.ExecutionDisabled &&
+               installedAction.Message.Contains("Installed reviewed package pkg-action version 1.0.0", StringComparison.Ordinal) &&
+               installedAction.Message.Contains("without silently enabling it", StringComparison.Ordinal) &&
+               installedAction.Message.Contains("connecting credentials, assigning it or authorising its requested scopes", StringComparison.Ordinal) &&
+               !installedAction.Layout.InstallEnables && !installedAction.Layout.InstallConnectsCredentials &&
+               !installedAction.Layout.InstallAssignsPackage && !installedAction.Layout.InstallAuthorisesScopes &&
+               !installedAction.ViewingManifestExecutesContent,
+            "installation did not install the displayed version while leaving enablement, credentials, assignment and scopes separate");
+        await ExpectV10Async(
+            () => rt.Integrations.InstallPackageAsync("pkg-action", "1.0.0", owner),
+            "integration-package.already_installed", "installing an already installed package").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Integrations.SetEnabledAsync("pkg-skill", true, owner),
+            "integration-package.not_installed", "enabling a package before installation").ConfigureAwait(false);
+
+        var enabledAction = await rt.Integrations.SetEnabledAsync("pkg-action", true, owner).ConfigureAwait(false);
+        Expect(enabledAction.Enabled && enabledAction.Installed && !enabledAction.Authenticated &&
+               !enabledAction.Authorised && enabledAction.AuthorisedScopes.Count == 0 &&
+               enabledAction.AssignedScopes.Count == 0 &&
+               enabledAction.EnabledStateLabel == "Enabled" &&
+               enabledAction.LifecycleState == "Installed" &&
+               enabledAction.Message.Contains("authentication, assignment and scope authorisation remain separate", StringComparison.Ordinal),
+            "Enable package did not change only enablement or did not keep the independent lifecycle states visible");
+        await ExpectV10Async(
+            () => rt.Integrations.ConnectCredentialAsync("pkg-action", "plain-secret", owner),
+            "integration-package.credential_reference_invalid", "plaintext credential instead of credential-storage reference").ConfigureAwait(false);
+        var authenticatedAction = await rt.Integrations.ConnectCredentialAsync("pkg-action", "credential:finance-api", owner).ConfigureAwait(false);
+        Expect(authenticatedAction.Authenticated && authenticatedAction.CredentialRef == "credential:finance-api" &&
+               !authenticatedAction.CredentialFieldShowsPlaintext && authenticatedAction.SecureCredentialField &&
+               authenticatedAction.Enabled && !authenticatedAction.Authorised &&
+               authenticatedAction.AuthorisedScopes.Count == 0 && authenticatedAction.AssignedScopes.Count == 0 &&
+               authenticatedAction.AuthenticationStateLabel == "Connected" &&
+               authenticatedAction.Message.Contains("plaintext secret is not displayed", StringComparison.Ordinal) &&
+               authenticatedAction.Message.Contains("enablement, assignment and scope authorisation remain separate", StringComparison.Ordinal),
+            "authentication connection did not use a secure credential reference or changed other lifecycle states");
+        await ExpectV10Async(
+            () => rt.Integrations.AuthoriseScopesAsync("pkg-action", ["finance:write"], owner),
+            "integration-package.scope_not_requested", "authorising an unreviewed scope").ConfigureAwait(false);
+        var scopedAction = await rt.Integrations.AuthoriseScopesAsync("pkg-action", ["finance:read"], owner).ConfigureAwait(false);
+        Expect(scopedAction.AuthorisedScopes.SequenceEqual(["finance:read"], StringComparer.Ordinal) &&
+               scopedAction.Authorised && scopedAction.AuthorisationStateLabel == "Authorised" &&
+               scopedAction.Enabled && scopedAction.Authenticated &&
+               scopedAction.AssignedScopes.Count == 0 && scopedAction.Installed &&
+               scopedAction.Message.Contains("enablement, authentication, assignment and installation remain independent", StringComparison.Ordinal),
+            "Authorise reviewed scopes did not save only the reviewed scope or changed enablement, authentication and assignment");
+        await ExpectV10Async(
+            () => rt.Integrations.SaveAssignmentAsync("pkg-action", ["Everyone"], owner),
+            "integration-package.assignment_scope_invalid", "assignment to an unknown scope").ConfigureAwait(false);
+        var researchAssignment = await rt.Integrations.SaveAssignmentAsync("pkg-action", ["Research"], owner).ConfigureAwait(false);
+        Expect(researchAssignment.AssignedScopes.SequenceEqual(["Research"], StringComparer.Ordinal) &&
+               researchAssignment.AssignmentSummary == "Assigned to Research" &&
+               researchAssignment.Enabled && researchAssignment.Authenticated && researchAssignment.Authorised &&
+               researchAssignment.Message.Contains("does not widen access", StringComparison.Ordinal),
+            "Save assignment did not retain the independent assignment selection without widening access");
+        var blockedCallable = await rt.Integrations.CheckCallableAsync("pkg-action", "This conversation",
+            "integration.action.archive-expense", owner).ConfigureAwait(false);
+        Expect(!blockedCallable.Callable && blockedCallable.BlockingReasons.Contains("current-context-not-assigned") &&
+               blockedCallable.BlockingReasons.Contains("permission-denied:capability_unregistered") &&
+               blockedCallable.AssignedToContext == false && !blockedCallable.Executed &&
+               !blockedCallable.GrantsPermission && !blockedCallable.ExistingActionPermissionAllowed &&
+               blockedCallable.PermissionReason == "capability_unregistered" &&
+               blockedCallable.Message.Contains("not callable", StringComparison.Ordinal) &&
+               blockedCallable.Message.Contains("No tool was executed and no permission was granted", StringComparison.Ordinal),
+            "callability check did not require the current-context assignment or the action's existing permission");
+        var assignedAction = await rt.Integrations.SaveAssignmentAsync("pkg-action",
+            ["Agent", "Assistant", "Research", "This conversation"], owner).ConfigureAwait(false);
+        Expect(assignedAction.AssignedScopes.SequenceEqual(
+                   ["Agent", "Assistant", "Research", "This conversation"], StringComparer.Ordinal) &&
+               assignedAction.LifecycleState == "Configured" &&
+               assignedAction.DiscoveryState == "configured" &&
+               assignedAction.AssignedScopes.Count == 4,
+            "saving Agent/Assistant/Research/This conversation assignment did not complete the configured state");
+        _ = await rt.Permissions.RegisterCapabilityAsync(new CapabilityDescriptor
+        {
+            CapabilityId = "integration.action.archive-expense",
+            Version = V10Contract.Version,
+            Owner = "F-INFO",
+            Provider = "integration-package-package-management",
+            Description = "Archive expense action",
+            Consumers = ["product-engineering"],
+            EntryPoints = ["integration.action"],
+            Effects = [EffectClass.LocalWrite],
+            RequiredScopes = ["use"],
+            PlatformMatrix = ["desktop", "mobile"],
+            BackendMatrix = ["local"]
+        }, owner).ConfigureAwait(false);
+        _ = await rt.Permissions.IssueGrantAsync(new GrantInput(
+            rt.Owner.PrincipalId, "integration.action.archive-expense", "*", ["use"]), owner).ConfigureAwait(false);
+        var callable = await rt.Integrations.CheckCallableAsync("pkg-action", "This conversation",
+            "integration.action.archive-expense", owner).ConfigureAwait(false);
+        Expect(callable.Callable && callable.BlockingReasons.Count == 0 &&
+               callable.Installed && callable.Enabled && callable.Authenticated && callable.Authorised &&
+               callable.AssignedToContext && !callable.Quarantined &&
+               callable.ExistingActionPermissionAllowed && callable.PermissionReason == "trust.allowed" &&
+               callable.PermissionDecisionId is not null && !callable.Executed && !callable.GrantsPermission &&
+               callable.Message.Contains("is callable in context 'This conversation'", StringComparison.Ordinal) &&
+               callable.Message.Contains("executed nothing and granted no permission", StringComparison.Ordinal),
+            "fully configured package with existing action permission was not callable or the check executed/granted permission");
+        var disabledAction = await rt.Integrations.SetEnabledAsync("pkg-action", false, owner).ConfigureAwait(false);
+        Expect(!disabledAction.Enabled && disabledAction.Authenticated && disabledAction.Authorised &&
+               disabledAction.AssignedScopes.Count == 4 &&
+               disabledAction.Message.Contains("without changing its installation, authentication, assignment or scopes", StringComparison.Ordinal),
+            "disabling the package changed independent states");
+        var reenabledAction = await rt.Integrations.SetEnabledAsync("pkg-action", true, owner).ConfigureAwait(false);
+        Expect(reenabledAction.Enabled && reenabledAction.LifecycleState == "Configured",
+            "re-enabling the package did not restore the configured state");
+
+        await ExpectV10Async(
+            () => rt.Integrations.StageUpdateAsync("pkg-action",
+                new IntegrationPackageUpdateStageRequest("1.0.0", ["finance:write"]), owner),
+            "integration-package.update_version_invalid", "staging the already installed version").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Integrations.StageUpdateAsync("pkg-action",
+                new IntegrationPackageUpdateStageRequest("1.1.0", ["finance:read"]), owner),
+            "integration-package.update_scope_invalid", "staging an already requested scope as newly additional").ConfigureAwait(false);
+        var stagedAction = await rt.Integrations.StageUpdateAsync("pkg-action",
+            new IntegrationPackageUpdateStageRequest("1.1.0", ["finance:write"]), owner).ConfigureAwait(false);
+        Expect(stagedAction.InstalledVersion == "1.0.0" && stagedAction.ActiveVersion == "1.0.0" &&
+               stagedAction.Version == "1.0.0" && stagedAction.StagedVersion == "1.1.0" &&
+               stagedAction.StagedUpdateState == "staged" && stagedAction.StagedValidationResult == "valid" &&
+               stagedAction.StagedAdditionalScopes.SequenceEqual(["finance:write"], StringComparer.Ordinal) &&
+               stagedAction.UpdateAvailable && stagedAction.UpdateVersion == "1.1.0" &&
+               stagedAction.UpdateBadge == "Update available" &&
+               !stagedAction.UpdateRollbackAvailable && stagedAction.RetainedRollbackVersion is null &&
+               stagedAction.Enabled && stagedAction.AuthorisedScopes.SequenceEqual(["finance:read"], StringComparer.Ordinal) &&
+               stagedAction.RequestedScopes.SequenceEqual(["finance:read"], StringComparer.Ordinal) &&
+               stagedAction.Message.Contains("while installed version 1.0.0 remains active", StringComparison.Ordinal) &&
+               stagedAction.Message.Contains("staged update review shows 1.0.0 to 1.1.0", StringComparison.Ordinal) &&
+               stagedAction.Message.Contains("1 additional requested scope(s)", StringComparison.Ordinal),
+            "Stage version did not prepare the update while keeping the installed version active or staged its additional scopes");
+        await ExpectV10Async(
+            () => rt.Integrations.StageUpdateAsync("pkg-action",
+                new IntegrationPackageUpdateStageRequest("1.2.0", ["finance:admin"]), owner),
+            "integration-package.update_already_staged", "staging a second update while one is awaiting review").ConfigureAwait(false);
+        var updateReview = await rt.Integrations.OpenUpdateReviewAsync("pkg-action", owner).ConfigureAwait(false);
+        Expect(updateReview.UpdateReviewInstalledVersion == "1.0.0" &&
+               updateReview.UpdateReviewProposedVersion == "1.1.0" &&
+               updateReview.StagedAdditionalScopes.SequenceEqual(["finance:write"], StringComparer.Ordinal) &&
+               updateReview.UpdateAvailable && updateReview.UpdateBadge == "Update available" &&
+               !updateReview.UpdateRollbackAvailable &&
+               updateReview.InstalledVersion == "1.0.0" && updateReview.ActiveVersion == "1.0.0" &&
+               updateReview.Layout.StagedUpdateReviewCardPosition == "below-requested-scopes-in-left-column" &&
+               updateReview.Layout.StagedUpdateReviewCardOrder == "installed-to-staged-version-line, additional-requested-scopes-list" &&
+               updateReview.Layout.ApplyReviewedUpdateButtonPosition == "bottom-of-staged-update-review-card" &&
+               updateReview.Layout.ApplyReviewedUpdateButtonEmphasis == "emphasised" &&
+               updateReview.Layout.UpdateControlAvailabilityDependsOnUpdateOrRetained &&
+               updateReview.Layout.UpdateControlsVisibleWithoutHover,
+            "staged update review did not show old/proposed versions, additional requested scopes and the staged update review card/apply control");
+        var appliedUpdate = await rt.Integrations.ApplyUpdateAsync("pkg-action", owner).ConfigureAwait(false);
+        Expect(appliedUpdate.Version == "1.1.0" && appliedUpdate.InstalledVersion == "1.1.0" &&
+               appliedUpdate.ActiveVersion == "1.1.0" && appliedUpdate.StagedVersion is null &&
+               appliedUpdate.StagedUpdateState is null && appliedUpdate.StagedAdditionalScopes.Count == 0 &&
+               appliedUpdate.UpdateAvailable == false && appliedUpdate.UpdateVersion is null &&
+               appliedUpdate.UpdateBadge == "Rollback available" &&
+               appliedUpdate.RetainedRollbackVersion == "1.0.0" && appliedUpdate.UpdateRollbackAvailable &&
+               appliedUpdate.PreviousVersionRetainedForRollback &&
+               appliedUpdate.RequestedScopes.SequenceEqual(["finance:read", "finance:write"], StringComparer.Ordinal) &&
+               appliedUpdate.AuthorisedScopes.SequenceEqual(["finance:read"], StringComparer.Ordinal) &&
+               !appliedUpdate.Authorised && appliedUpdate.AuthorisationStateLabel == "Not authorised" &&
+               appliedUpdate.Enabled &&
+               appliedUpdate.Message.Contains("Applied reviewed update 1.0.0 to 1.1.0", StringComparison.Ordinal) &&
+               appliedUpdate.Message.Contains("newly requested scope(s) finance:write are not inherited from prior authorisation", StringComparison.Ordinal) &&
+               appliedUpdate.Message.Contains("previous version 1.0.0 remains available for rollback", StringComparison.Ordinal),
+            "Apply reviewed update did not change version, keep the previous version for rollback, or inherit newly requested scopes");
+        var blockedAfterUpdate = await rt.Integrations.CheckCallableAsync("pkg-action", "This conversation",
+            "integration.action.archive-expense", owner).ConfigureAwait(false);
+        Expect(!blockedAfterUpdate.Callable &&
+               blockedAfterUpdate.BlockingReasons.Contains("scopes-not-authorised") &&
+               blockedAfterUpdate.Authorised == false,
+            "newly requested scope was inherited from prior authorisation after applying the reviewed update");
+        _ = await rt.Integrations.AuthoriseScopesAsync("pkg-action", ["finance:read", "finance:write"], owner).ConfigureAwait(false);
+        var rolledBack = await rt.Integrations.RollbackUpdateAsync("pkg-action", owner).ConfigureAwait(false);
+        Expect(rolledBack.Version == "1.0.0" && rolledBack.InstalledVersion == "1.0.0" &&
+               rolledBack.ActiveVersion == "1.0.0" && rolledBack.RetainedRollbackVersion is null &&
+               !rolledBack.UpdateRollbackAvailable && rolledBack.UpdateBadge is null &&
+               rolledBack.StagedVersion is null &&
+               rolledBack.RequestedScopes.SequenceEqual(["finance:read"], StringComparer.Ordinal) &&
+               rolledBack.AuthorisedScopes.SequenceEqual(["finance:read"], StringComparer.Ordinal) &&
+               rolledBack.Authorised && rolledBack.Enabled &&
+               rolledBack.Message.Contains("Rolled back package pkg-action from 1.1.0 to retained version 1.0.0", StringComparison.Ordinal) &&
+               rolledBack.Message.Contains("scopes finance:read remain visible", StringComparison.Ordinal) &&
+               rolledBack.Message.Contains("newer requested scope(s) finance:write are no longer present", StringComparison.Ordinal),
+            "Rollback to retained version did not restore version/scopes or leave the resulting version and scope visible");
+        var persistedRollback = await rt.Integrations.OpenPackageAsync("pkg-action", owner).ConfigureAwait(false);
+        Expect(persistedRollback.InstalledVersion == "1.0.0" &&
+               persistedRollback.AuthorisedScopes.SequenceEqual(["finance:read"], StringComparer.Ordinal) &&
+               persistedRollback.RequestedScopes.SequenceEqual(["finance:read"], StringComparer.Ordinal) &&
+               persistedRollback.RetainedRollbackVersion is null && !persistedRollback.UpdateAvailable,
+            "rollback version and scope did not persist");
+        await ExpectV10Async(
+            () => rt.Integrations.OpenUpdateReviewAsync("pkg-action", owner),
+            "integration-package.update_not_staged", "opening an update review after rollback").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Integrations.RollbackUpdateAsync("pkg-action", owner),
+            "integration-package.rollback_unavailable", "rolling back without a retained previous version").ConfigureAwait(false);
+
+        var installedSkill = await rt.Integrations.InstallPackageAsync("pkg-skill", "2.3.0", owner).ConfigureAwait(false);
+        Expect(installedSkill.Installed && installedSkill.InstalledVersion == "2.3.0" &&
+               installedSkill.ActiveVersion == "2.3.0" && !installedSkill.Enabled &&
+               !installedSkill.Authenticated && !installedSkill.Authorised &&
+               installedSkill.SkillInstructionsAreInstructionsOnly &&
+               !installedSkill.SkillInstructionsGrantPermission &&
+               !installedSkill.EnabledAndAssignedSkillAvailableWithinScope &&
+               installedSkill.InstalledStateLabel == "Installed" &&
+               installedSkill.EnabledStateLabel == "Disabled" &&
+               installedSkill.EnabledStateLabel == "Disabled" &&
+               installedSkill.AuthenticationStateLabel == "Not connected" &&
+               installedSkill.AuthorisationStateLabel == "Not authorised" &&
+               installedSkill.AssignmentSummary == "Unassigned" &&
+               installedSkill.Items.Count == 3 &&
+               installedSkill.Items[0].Authority == "instruction-only-no-permission" &&
+               installedSkill.Dependencies.SequenceEqual(["dependency://quarterly-dataset"], StringComparer.Ordinal),
+            "Skill manifest did not expose its instructions, supporting resources/dependencies and actual independent registry/lifecycle state");
+        var enabledSkill = await rt.Integrations.SetEnabledAsync("pkg-skill", true, owner).ConfigureAwait(false);
+        Expect(enabledSkill.Enabled && !enabledSkill.Authenticated && !enabledSkill.Authorised &&
+               !enabledSkill.EnabledAndAssignedSkillAvailableWithinScope &&
+               enabledSkill.AssignmentSummary == "Unassigned",
+            "disabled/unassigned Skill state was not visible after enabling without assignment");
+        var assignedSkill = await rt.Integrations.SaveAssignmentAsync("pkg-skill", ["Research"], owner).ConfigureAwait(false);
+        Expect(assignedSkill.AssignedScopes.SequenceEqual(["Research"], StringComparer.Ordinal) &&
+               !assignedSkill.Authorised && !assignedSkill.EnabledAndAssignedSkillAvailableWithinScope,
+            "unassigned/unauthorised Skill was shown as available before its reviewed scope was authorised");
+        var authorisedSkill = await rt.Integrations.AuthoriseScopesAsync("pkg-skill", ["files:read"], owner).ConfigureAwait(false);
+        Expect(authorisedSkill.Authorised && authorisedSkill.Enabled &&
+               authorisedSkill.AssignedScopes.SequenceEqual(["Research"], StringComparer.Ordinal) &&
+               authorisedSkill.EnabledAndAssignedSkillAvailableWithinScope &&
+               authorisedSkill.SkillInstructionsAreInstructionsOnly &&
+               !authorisedSkill.SkillInstructionsGrantPermission,
+            "Enabled and assigned Skill did not become available within its indicated scope, or its instructions were treated as permission");
+
+        var installedConnector = await rt.Integrations.InstallPackageAsync("pkg-connector", "1.4.0", owner).ConfigureAwait(false);
+        Expect(installedConnector.Installed && !installedConnector.Enabled &&
+               installedConnector.TypeLabel == "External App Connector" &&
+               installedConnector.Items.Count == 2,
+            "External App Connector package did not install with its separate connector configuration");
+        _ = await rt.Integrations.ConnectCredentialAsync("pkg-connector", "credential:bank-oauth", owner).ConfigureAwait(false);
+        _ = await rt.Integrations.SetEnabledAsync("pkg-connector", true, owner).ConfigureAwait(false);
+        _ = await rt.Integrations.AuthoriseScopesAsync("pkg-connector", ["bank:read"], owner).ConfigureAwait(false);
+        _ = await rt.Integrations.SaveAssignmentAsync("pkg-connector", ["This conversation"], owner).ConfigureAwait(false);
+        var quarantined = await rt.Integrations.FailPackageAsync("pkg-connector", "schema",
+            "Connector schema removed in upstream version", owner).ConfigureAwait(false);
+        Expect(quarantined.Quarantined && quarantined.QuarantineKind == "schema" &&
+               quarantined.QuarantineReason == "Schema failure: Connector schema removed in upstream version" &&
+               !quarantined.Enabled && quarantined.EnabledStateLabel == "Disabled" &&
+               quarantined.AuthorisedScopes.Count == 0 && !quarantined.Authorised &&
+               quarantined.ExecutionDisabled && quarantined.LifecycleState == "Quarantined" &&
+               quarantined.DiscoveryState == "quarantined" &&
+               quarantined.Installed && quarantined.Authenticated &&
+               quarantined.CredentialRef == "credential:bank-oauth" &&
+               quarantined.AssignedScopes.SequenceEqual(["This conversation"], StringComparer.Ordinal) &&
+               quarantined.Items.Count == 2 && quarantined.Layout.QuarantinedBadgeInCardAndDetail &&
+               quarantined.Layout.QuarantinedBadgeStyle == "rounded-state-badge" &&
+               quarantined.Message.Contains("Quarantined after a schema failure", StringComparison.Ordinal) &&
+               quarantined.Message.Contains("execution is disabled and active authorisation was removed", StringComparison.Ordinal) &&
+               quarantined.Message.Contains("manifest and failure remain inspectable", StringComparison.Ordinal),
+            "schema failure did not place the package in Quarantined state with execution disabled, authorisation removed and manifest/failure inspectable");
+        var quarantineRows = await rt.Integrations.ListPackagesAsync(
+            new IntegrationPackageFilter(State: "quarantined"), owner).ConfigureAwait(false);
+        Expect(quarantineRows.TotalCount == 3 && quarantineRows.ReturnedCount == 1 &&
+               quarantineRows.Packages.Single().PackageId == "pkg-connector" &&
+               quarantineRows.Packages.Single().LifecycleState == "Quarantined" &&
+               quarantineRows.Packages.Single().UpdateBadge is null &&
+               quarantineRows.Packages.Single().EnabledStateLabel == "Disabled",
+            "quarantined package card did not show the Quarantined lifecycle badge and remaining states");
+        await ExpectV10Async(
+            () => rt.Integrations.SetEnabledAsync("pkg-connector", true, owner),
+            "integration-package.quarantined", "enabling a quarantined package before replacement validation").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Integrations.FailPackageAsync("pkg-action", "runtime", "Runtime failed", owner),
+            "integration-package.quarantine_kind_invalid", "quarantine for an unsupported failure kind").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Integrations.ReplaceQuarantinedPackageAsync("pkg-connector",
+                new IntegrationPackageReplacementRequest("1.4.1", "invalid",
+                    [new IntegrationPackageItem("connector-config", "mcp-bank-v2", "Bank MCP config",
+                        "transport: mcp", "connector-configuration")]), owner),
+            "integration-package.replacement_invalid", "failed replacement validation for a quarantined package").ConfigureAwait(false);
+        var stillQuarantined = await rt.Integrations.OpenPackageAsync("pkg-connector", owner).ConfigureAwait(false);
+        Expect(stillQuarantined.Quarantined && !stillQuarantined.Enabled &&
+               stillQuarantined.QuarantineReason == "Schema failure: Connector schema removed in upstream version",
+            "a replacement that failed validation cleared quarantine or enabled the package");
+        var validReplacement = await rt.Integrations.ReplaceQuarantinedPackageAsync("pkg-connector",
+            new IntegrationPackageReplacementRequest("1.4.1", "valid",
+                [new IntegrationPackageItem("connector-config", "mcp-bank-v2", "Bank MCP config v2",
+                     "transport: mcp", "connector-configuration"),
+                 new IntegrationPackageItem("app-surface", "bank-surface-v2", "Bank app surface v2",
+                     "surface: bank", "app-surface-only")],
+                ["dependency://mcp-bank"]), owner).ConfigureAwait(false);
+        Expect(!validReplacement.Quarantined && validReplacement.QuarantineReason is null &&
+               validReplacement.QuarantineKind is null && validReplacement.Installed &&
+               validReplacement.InstalledVersion == "1.4.1" && validReplacement.ActiveVersion == "1.4.1" &&
+               validReplacement.Version == "1.4.1" && !validReplacement.Enabled &&
+               !validReplacement.Authorised && validReplacement.AuthorisedScopes.Count == 0 &&
+               validReplacement.ValidationResult == "valid" &&
+               validReplacement.Items.Count == 2 &&
+               validReplacement.Dependencies.SequenceEqual(["dependency://mcp-bank"], StringComparer.Ordinal) &&
+               validReplacement.Message.Contains("Replacement version 1.4.1 passed manifest validation", StringComparison.Ordinal) &&
+               validReplacement.Message.Contains("remains disabled until explicitly enabled again", StringComparison.Ordinal) &&
+               validReplacement.Message.Contains("authorisation was removed", StringComparison.Ordinal),
+            "valid replacement did not clear quarantine, pass validation, remain disabled until explicitly enabled and keep authorisation removed");
+        var reenabledConnector = await rt.Integrations.SetEnabledAsync("pkg-connector", true, owner).ConfigureAwait(false);
+        Expect(reenabledConnector.Enabled && !reenabledConnector.Quarantined &&
+               !reenabledConnector.Authorised && reenabledConnector.AuthorisedScopes.Count == 0 &&
+               reenabledConnector.LifecycleState == "Installed",
+            "valid replacement could not be explicitly enabled, or implicitly restored authorisation");
+
+        var navigation = await rt.Integrations.OpenNavigationAsync(owner).ConfigureAwait(false);
+        var attachRows = navigation.AttachRows;
+        Expect(attachRows.Count == 5 &&
+               attachRows.Select(row => row.Label).SequenceEqual(
+                   ["Files", "Skills", "Controls", "Actions", "Specialists"], StringComparer.Ordinal) &&
+               attachRows.Select(row => row.Position).SequenceEqual([1, 2, 3, 4, 5]) &&
+               attachRows[1].Icon == "open-book" &&
+               attachRows[1].Position > attachRows[0].Position && attachRows[1].Position < attachRows[2].Position &&
+               attachRows[2].Icon == "sliders" &&
+               attachRows[2].Position > attachRows[1].Position && attachRows[2].Position < attachRows[3].Position &&
+               attachRows[3].Icon == "plug" && attachRows[3].LeadingIcon == "plug" &&
+               attachRows[3].TrailingIcon == "chevron-right" && attachRows[3].FullWidth &&
+               attachRows[3].Position > attachRows[2].Position && attachRows[3].Position < attachRows[4].Position &&
+               attachRows[3].VisibleWhileOpen &&
+               attachRows[3].Detail.Contains("between Controls and Specialists", StringComparison.Ordinal) &&
+               attachRows[3].Detail.Contains("downward chevron", StringComparison.Ordinal) &&
+               attachRows[1].Detail.Contains("below Files and above Controls", StringComparison.Ordinal) &&
+               navigation.AttachMenuOpen && attachRows.All(row => row.VisibleWhileOpen),
+            "Attach did not place Actions as the full-width row between Controls and Specialists with a plug and chevron, or Skills below Files and above Controls");
+        var managementRows = navigation.ManagementRows;
+        Expect(managementRows.Count == 3 &&
+               managementRows.Select(row => row.Label).SequenceEqual(
+                   ["Delegated work", "Actions & Skills", "External App Connectors"], StringComparer.Ordinal) &&
+               managementRows[1].Icon == "parcel-box" &&
+               managementRows[1].Position > managementRows[0].Position &&
+               managementRows[1].Position < managementRows[2].Position &&
+               managementRows[2].Icon == "plug" &&
+               managementRows[1].Detail.Contains("outlined parcel-box icon", StringComparison.Ordinal) &&
+               managementRows[1].Detail.Contains("below Delegated work and above External App Connectors", StringComparison.Ordinal) &&
+               navigation.SidebarOpen && navigation.EntryRowsVisible &&
+               navigation.CloseControlLabel == "Close Attach" && navigation.CloseControlIcon == "x" &&
+               managementRows.All(row => row.VisibleWhileOpen),
+            "management sidebar did not keep Actions & Skills with its parcel-box icon below Delegated work and above External App Connectors while visible");
+
+        var actionSearch = await rt.Integrations.SearchAttachAsync(
+            new IntegrationAttachSearchRequest("actions", "archive"), owner).ConfigureAwait(false);
+        Expect(actionSearch.Category == "actions" && actionSearch.Query == "archive" &&
+               actionSearch.Results.Count == 1 &&
+               actionSearch.Results[0].PackageId == "pkg-action" &&
+               actionSearch.Results[0].ItemId == "action-archive-expense" &&
+               actionSearch.Results[0].Kind == "action" && actionSearch.Results[0].Category == "actions" &&
+               actionSearch.Results[0].Label == "Archive expense" &&
+               actionSearch.Results[0].Icon == "plug" && actionSearch.Results[0].IconBeforeLabel &&
+               actionSearch.Results[0].InlineReference == "@action:pkg-action:action-archive-expense" &&
+               actionSearch.Results[0].Authority == "action-existing-permission" &&
+               actionSearch.ExpandedSection == "Actions" && actionSearch.AddPlusOnRight &&
+               actionSearch.IconBeforeLabel && !actionSearch.SearchFieldPresent &&
+               actionSearch.RetainedCursor && actionSearch.ExistingDraftAndReferencesIntact &&
+               actionSearch.Message.Contains("matching Actions results appear in the expanded section above Attach", StringComparison.Ordinal) &&
+               actionSearch.Message.Contains("no separate search field", StringComparison.Ordinal),
+            "Attach Actions search did not show matching Actions in the expanded section with add-plus, plug icons and no separate search field");
+        var actionSearchNone = await rt.Integrations.SearchAttachAsync(
+            new IntegrationAttachSearchRequest("actions", "quarterly"), owner).ConfigureAwait(false);
+        Expect(actionSearchNone.Results.Count == 0,
+            "Attach Actions search leaked a Skill result into the Actions category");
+        var skillSearch = await rt.Integrations.SearchAttachAsync(
+            new IntegrationAttachSearchRequest("skills", "analyst"), owner).ConfigureAwait(false);
+        Expect(skillSearch.Category == "skills" && skillSearch.Results.Count == 1 &&
+               skillSearch.Results[0].PackageId == "pkg-skill" &&
+               skillSearch.Results[0].ItemId == "pkg-skill" &&
+               skillSearch.Results[0].Kind == "skill" && skillSearch.Results[0].Category == "skills" &&
+               skillSearch.Results[0].Label == "Quarterly analyst skill" &&
+               skillSearch.Results[0].Icon == "open-book" && skillSearch.Results[0].IconBeforeLabel &&
+               skillSearch.Results[0].InlineReference == "@skill:pkg-skill" &&
+               skillSearch.Results[0].Authority == "instruction-only-no-permission" &&
+               skillSearch.ExpandedSection == "Skills" && skillSearch.AddPlusOnRight &&
+               skillSearch.Message.Contains("matching Skills results appear in the expanded section above Attach", StringComparison.Ordinal),
+            "Attach Skills search did not show Skill results with identifying icons, add-plus and the instruction-only authority");
+        await ExpectV10Async(
+            () => rt.Integrations.SearchAttachAsync(new IntegrationAttachSearchRequest("connectors", "bank"), owner),
+            "integration-attach.category_invalid", "Attach search using a separate connector category").ConfigureAwait(false);
+
+        const string actionDraft = "Review archive draft";
+        var actionSelected = await rt.Integrations.SelectAttachResultAsync("pkg-action", "action-archive-expense",
+            new IntegrationAttachSelectionRequest(actionDraft, "archive", actionDraft.IndexOf("archive", StringComparison.Ordinal)),
+            owner).ConfigureAwait(false);
+        Expect(actionSelected.PackageId == "pkg-action" && actionSelected.ItemId == "action-archive-expense" &&
+               actionSelected.Category == "actions" && actionSelected.Kind == "action" &&
+               actionSelected.InlineReference == "@action:pkg-action:action-archive-expense" &&
+               actionSelected.Draft == "Review @action:pkg-action:action-archive-expense draft" &&
+               actionSelected.OnlyQueryReplaced && actionSelected.RetainedRestOfDraft &&
+               actionSelected.RetainedExistingReferences && actionSelected.AvailableInContext &&
+               !actionSelected.Executed && !actionSelected.GrantsPermission &&
+               actionSelected.ExistingPermissionPolicy == "action-existing-permission" &&
+               actionSelected.Message.Contains("replaced only the newly typed query 'archive'", StringComparison.Ordinal) &&
+               actionSelected.Message.Contains("existing references remain intact", StringComparison.Ordinal),
+            "Selecting an Action Attach result did not replace only the query with its inline reference while retaining the rest of the draft and references");
+        const string skillDraft = "Use analyst insights";
+        var skillSelected = await rt.Integrations.SelectAttachResultAsync("pkg-skill", "pkg-skill",
+            new IntegrationAttachSelectionRequest(skillDraft, "analyst", skillDraft.IndexOf("analyst", StringComparison.Ordinal)),
+            owner).ConfigureAwait(false);
+        Expect(skillSelected.Category == "skills" && skillSelected.Kind == "skill" &&
+               skillSelected.InlineReference == "@skill:pkg-skill" &&
+               skillSelected.Draft == "Use @skill:pkg-skill insights" &&
+               skillSelected.OnlyQueryReplaced && skillSelected.RetainedRestOfDraft &&
+               skillSelected.AvailableInContext && !skillSelected.Executed &&
+               !skillSelected.GrantsPermission &&
+               skillSelected.ExistingPermissionPolicy == "instruction-only-no-permission" &&
+               skillSelected.Message.Contains("Skill", StringComparison.Ordinal),
+            "Selecting a Skill result did not replace the query with its Skill pill or treated the instructions as permission");
+        await ExpectV10Async(
+            () => rt.Integrations.SelectAttachResultAsync("pkg-action", "action-archive-expense",
+                new IntegrationAttachSelectionRequest(actionDraft, "draft", 0), owner),
+            "integration-attach.selection_invalid", "Attach selection whose query does not match the typed draft text").ConfigureAwait(false);
+        foreach (var closeMethod in new[] { "escape", "x" })
+        {
+            var closed = await rt.Integrations.CloseAttachAsync(closeMethod,
+                new IntegrationAttachCloseRequest("arch", actionDraft, ["@file:existing"]), owner).ConfigureAwait(false);
+            Expect(closed.Closed && closed.CloseMethod == closeMethod &&
+                   closed.RetainedTypedSearchText == "arch" &&
+                   closed.RetainedDraft == actionDraft &&
+                   closed.RetainedReferences.SequenceEqual(["@file:existing"], StringComparer.Ordinal) &&
+                   closed.Message.Contains("remain intact", StringComparison.Ordinal),
+                $"closing Attach via {closeMethod} did not keep the typed search text, existing draft and existing references");
+        }
+
+        await ExpectV10Async(
+            () => rt.Integrations.RegisterPackageAsync(actionRequest, owner),
+            "integration-package.exists", "duplicate package manifest identity").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Integrations.RegisterPackageAsync(new IntegrationPackageRegisterRequest(
+                "pkg-bad-type", "Bad type", "Invalid package type", "model-provider", "1.0.0",
+                "Team", "https://registry.example/bad", ["read"], actionRequest.Items), owner),
+            "integration-package.type_invalid", "model provider registered as an External App Connector package").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Integrations.RegisterPackageAsync(new IntegrationPackageRegisterRequest(
+                "pkg-bad-items", "Bad items", "Missing items", "action", "1.0.0",
+                "Team", "https://registry.example/bad", ["read"], []), owner),
+            "integration-package.item_invalid", "package manifest without bundled items").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Integrations.RegisterPackageAsync(new IntegrationPackageRegisterRequest(
+                "pkg-bad-connector", "Bad connector", "Missing connector config", "external-app-connector",
+                "1.0.0", "Team", "https://registry.example/bad-connector", ["read"],
+                [new IntegrationPackageItem("app-surface", "surface-only", "Surface only")]), owner),
+            "integration-package.item_invalid", "External App Connector package without connector configuration").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Integrations.RegisterPackageAsync(new IntegrationPackageRegisterRequest(
+                "pkg-bad-manifest", "Bad manifest", "", "action", "1.0.0",
+                "Team", "https://registry.example/bad", ["read"], actionRequest.Items), owner),
+            "integration-package.invalid", "package manifest without a description").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Integrations.OpenPackageAsync("pkg-missing", owner),
+            "integration-package.not_found", "opening an unknown package").ConfigureAwait(false);
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-integration-package-stranger",
+            PrincipalKind.User, "Integration Package Stranger", "integration-package-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Integrations.OpenPackageAsync("pkg-action", stranger),
+            "integration-package.not_found", "opening another principal's package").ConfigureAwait(false);
+        var strangerList = await rt.Integrations.ListPackagesAsync(null, stranger).ConfigureAwait(false);
+        Expect(strangerList.TotalCount == 0 && strangerList.ReturnedCount == 0 &&
+               strangerList.Packages.Count == 0,
+            "package registry list leaked another principal's packages");
+        await ExpectV10Async(
+            () => rt.Integrations.OpenPackageAsync("pkg-action", stranger),
+            "integration-package.not_found", "foreign package manifest").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Integrations.InstallPackageAsync("pkg-skill", "2.3.0", stranger),
+            "integration-package.not_found", "foreign package installation").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Integrations.StageUpdateAsync("pkg-action",
+                new IntegrationPackageUpdateStageRequest("9.0.0", ["new:scope"]), stranger),
+            "integration-package.not_found", "foreign package update staging").ConfigureAwait(false);
+
+        return "Shared integration package registry/discovery presents Actions, Skills and External App Connectors with category/search/type/state filters, shared provenance and truthful guided setup states; package cards and manifests show identity, type, version, installed/enabled/authentication/authorisation/assignment/lifecycle/update state, quarantined badges and persistent Inspect package plus separate install/auth/scope/assignment/update/rollback controls; attach Actions/Skills rows and management sidebar rows sit in the required order, search has no separate field and selection replaces only the query while retaining the draft/references; install does not enable/connect/assign/authorise; updates stage while installed stays active and rollback restores version/scopes; quarantine disables execution/removes authorisation until a validated replacement is enabled again; skill instructions stay instruction-only; validation and neutral foreign boundaries verified";
     }
 
     private async Task<string> UsefulWithoutAiAsync()

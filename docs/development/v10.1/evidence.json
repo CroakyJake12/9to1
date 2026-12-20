@@ -416,6 +416,18 @@
     ],
     "trust.organisation-action-review": [
       "V10-REQ-00533"
+    ],
+    "info.integration-package-registry": [
+      "V10-REQ-00536",
+      "V10-REQ-00537",
+      "V10-REQ-00538",
+      "V10-REQ-00539",
+      "V10-REQ-00540",
+      "V10-REQ-00541",
+      "V10-REQ-00542",
+      "V10-REQ-00543",
+      "V10-REQ-00544",
+      "V10-REQ-00545"
     ]
   },
   "product_checks": [

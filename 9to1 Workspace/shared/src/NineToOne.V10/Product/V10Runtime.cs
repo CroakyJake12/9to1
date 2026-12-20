@@ -59,6 +59,7 @@ public sealed class V10Runtime
         Sandbox = new SandboxService(dataDirectory, Permissions, Audit);
         Operations = new OperationRuntime(dataDirectory, Permissions, Audit);
         OrganisationActions = new OrganisationActionReviewService(dataDirectory, Permissions, Operations, Audit);
+        Integrations = new IntegrationPackageService(dataDirectory, Permissions, Audit);
         var replay = new ReplayService(dataDirectory, Resources, Permissions, Audit);
         Resources.AttachReplayObserver(replay);
         Replay = replay;
@@ -196,6 +197,7 @@ public sealed class V10Runtime
     public ISandboxService Sandbox { get; }
     public IOperationRuntime Operations { get; }
     public IOrganisationActionReviewService OrganisationActions { get; }
+    public IIntegrationPackageService Integrations { get; }
     public ISearchService Search { get; }
     public IGroundedSearchService GroundedSearch { get; }
     public SyncCoordinator Sync { get; }
