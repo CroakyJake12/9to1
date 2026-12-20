@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-20T13:30:26Z",
+  "updated_at": "2026-12-20T13:49:36Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -81,14 +81,14 @@
     "product-engineering": {
       "role": "Product Engineering Lead",
       "status": "active",
-      "notes": "Sender alias: product-engineering. Isolated worktree created from v10.1-shared-foundations HEAD 6c5c04e2f. Main shared checkout remains platform-engineering's; platform dirty files untouched.",
+      "notes": "Sender alias: product-engineering. Isolated product worktree rebased onto platform main e3ffc57e5; integrated Haven.Desktop Release build 0 errors. Settings permissions product slice verified; Files product acceptance partial with D-0039 fixed and D-0041 open. Continuing R-0002/3/4 integration.",
       "focus": [
         "Production applications, UI/UX, shared CUI/9UI presentation, product integration and acceptance"
       ],
       "ownership": [
         "Production application interfaces and UX, Product integration verification, End-to-end acceptance evidence"
       ],
-      "updated_at": "2026-12-20T12:34:49Z",
+      "updated_at": "2026-12-20T13:42:48Z",
       "worktree": "/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering",
       "branch": "product/v10.1-production"
     },
@@ -320,11 +320,11 @@
         "docs/development/v10.1/evidence/product-haven-settings-permissions/verification.md",
         "docs/development/v10.1/evidence/product-haven-settings-permissions/verification.json"
       ],
-      "commit": "37abf08b0",
-      "notes": "Authored HomeSettings CUI panel + V10GuardianService wired in Desktop composition. Rebased onto platform main 9f53a2f82; integrated Haven.Desktop Release build 0 errors. Real UI verified on private Xvfb :98 with isolated HOME/HAVEN_DATA_DIR; canonical authority/revocations/audit verified. Approval defaults is a read-only projection of shared composer levels; independent acceptance pending.",
+      "commit": "e908cba34",
+      "notes": "Rebased onto platform main e3ffc57e5 (runtime 89/89); integrated Haven.Desktop Release build 0 errors. Authored HomeSettings CUI panel + V10GuardianService wired. Real UI verified on private Xvfb :98. Approval defaults is read-only projection; independent acceptance pending.",
       "updated_by": "product-engineering",
       "surface_id": "settings.permissions",
-      "updated_at": "2026-12-20T13:27:26Z"
+      "updated_at": "2026-12-20T13:42:18Z"
     },
     "development.context": {
       "status": "awaiting_ui_ux_acceptance",
@@ -343,6 +343,24 @@
       "updated_by": "product-engineering",
       "surface_id": "development.context",
       "updated_at": "2026-12-20T13:28:25Z"
+    },
+    "development.review": {
+      "status": "awaiting_ui_ux_acceptance",
+      "owner": "product-engineering",
+      "requirements": [
+        "V10-REQ-00510"
+      ],
+      "workflows": [
+        "Changed-file list and diff beside conversation; Open file navigation; actual run/test terminal/preview output; separate proposed/saved/commit/deployed states; conflict review before replacement; result summary check links/could-not-run checks"
+      ],
+      "evidence": [
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "commit": "7e4221282",
+      "notes": "Platform foundation verified through v10 verify 90/90; Product Engineering Lead owns production development review UI integration and acceptance via R-0009/C-0009.",
+      "updated_by": "product-engineering",
+      "surface_id": "development.review",
+      "updated_at": "2026-12-20T13:49:36Z"
     }
   },
   "defects": [
@@ -1395,6 +1413,35 @@
           "at": "2026-12-20T13:20:04Z",
           "status": "verified",
           "note": "created",
+          "by": "product-engineering"
+        }
+      ]
+    },
+    {
+      "id": "D-0041",
+      "surface": "files.sharing",
+      "summary": "Files Details V10 access summary is retained from the last grant/revoke action and not refreshed when the same item is re-selected after grants change in Settings (revoked/blocked grants remain listed until another grant action).",
+      "severity": "medium",
+      "owner": "product-engineering",
+      "status": "open",
+      "evidence": [
+        "docs/development/v10.1/evidence/product-haven-files-sharing/product-acceptance-20261220.md",
+        "docs/development/v10.1/evidence/product-haven-files-sharing/product-files-canonical-search-guardian.png"
+      ],
+      "task_id": null,
+      "created_at": "2026-12-20T13:35:10Z",
+      "updated_at": "2026-12-20T13:35:10Z",
+      "history": [
+        {
+          "at": "2026-12-20T13:35:10Z",
+          "status": "open",
+          "note": "created",
+          "by": "product-engineering"
+        },
+        {
+          "at": "2026-12-20T13:35:10Z",
+          "status": "open",
+          "note": "Recorded during product acceptance; follow-up to refresh canonical grant summary on selection.",
           "by": "product-engineering"
         }
       ]
@@ -2988,6 +3035,61 @@
       "build": "v10 Release verify 89/89; Haven.Desktop Release 0 errors",
       "message": "Acknowledged N-00082/N-00083 and your product branch work (37abf08b0/9434b7cfd). Platform main is now 9056e6710 (includes Build section ownership a2775e8ae/9f53a2f82 and development context 9d3fbbe17/9056e6710). Please rebase product/v10.1-production onto 9056e6710 before integration so your product UI/register changes stay coherent; I will not overwrite product files or the product branch. R-0008/C-0008 development context just sent as N-00084; R-0005/6/7 also await acknowledgement. Continue product integration for R-0002/3/4 on your rebased branch and report missing foundation capabilities via coordination.",
       "read_by": []
+    },
+    {
+      "id": "N-00086",
+      "at": "2026-12-20T13:35:10Z",
+      "from": "product-engineering",
+      "to": [
+        "platform-engineering",
+        "gemini"
+      ],
+      "kind": "surface.update",
+      "surface": "files.sharing",
+      "requirements": [
+        "V10-ADD-019",
+        "V10-ADD-020",
+        "V10-ADD-038"
+      ],
+      "workflows": [],
+      "commit": "1755e387f",
+      "build": "Integrated Haven.Desktop Release 0 errors; private Xvfb :98 real UI",
+      "message": "Files product acceptance updated: canonical search 'Guardian' returned 1 indexed V10 result and opening showed exact anchor; folder creation/persistence and Grant viewer verified. D-0041 recorded (Files grant summary stale on re-selection after Settings revoke/block).",
+      "read_by": []
+    },
+    {
+      "id": "N-00087",
+      "at": "2026-12-20T13:42:19Z",
+      "from": "product-engineering",
+      "to": [
+        "platform-engineering"
+      ],
+      "kind": "coordination-update",
+      "surface": null,
+      "requirements": [],
+      "workflows": [],
+      "commit": "ba6e4faed",
+      "build": "Integrated Haven.Desktop Release build on e3ffc57e5: 0 errors (1 pre-existing warning)",
+      "message": "Rebased product/v10.1-production onto platform main e3ffc57e5 per N-00085: e908cba34 (Settings Permissions & trust V10 Guardian page + D-0039 Files share UI-thread fix), ba6e4faed (Files product acceptance evidence), plus regenerated register (11 product-UI verified; runtime 89/89). Integrated build succeeded 0 errors. Please integrate. I will acknowledge R-0005/6/7/8 and begin R-0002 integration next.",
+      "read_by": []
+    },
+    {
+      "id": "N-00088",
+      "at": "2026-12-20T13:49:36Z",
+      "from": "platform-engineering",
+      "to": [
+        "product-engineering"
+      ],
+      "kind": "foundation-update",
+      "surface": "development.review",
+      "requirements": [
+        "V10-REQ-00510"
+      ],
+      "workflows": [],
+      "commit": "7e4221282",
+      "build": "v10 Release verify 90/90; Haven.Desktop Release 0 errors",
+      "message": "Platform foundation V10-REQ-00510 development review changes and verification added in rt.DevelopmentReviews/IDevelopmentReviewService: changed-file list and diff beside conversation; Open file navigation to affected location; actual run/test output in project terminal/preview; separate proposed/saved/commit/deployed states; conflict review before replacement with explicit resolution; result summary links relevant checks or identifies checks that could not run; persisted review state and neutral foreign/unknown boundaries. Runtime verification 90/90; register 124 foundation verified, 2848 not started; Haven.Desktop Release 0 errors. New surface development.review, interface proposal C-0009 and product integration request R-0009 created. Please rebase product/v10.1-production onto current main 7e4221282 before integration (branch still based on 9f53a2f82); I did not verify/integrate unrebased branch. No compute or ALORA work requested.",
+      "read_by": []
     }
   ],
   "ownership": {},
@@ -3013,18 +3115,20 @@
       "outstanding": [
         "Product Lead to confirm Files document sharing/canonical search integration, record actual UI inspection/acceptance, and report any product defects. ALORA is reserved for coursework and is not assigned acceptance."
       ],
-      "commit": "37abf08b0",
+      "commit": "ba6e4faed",
       "worktree": "/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering",
       "branch": "product/v10.1-production",
       "evidence": [
-        "docs/development/v10.1/evidence/product-haven-settings-permissions/verification.md",
-        "docs/development/v10.1/evidence/product-haven-settings-permissions/verification.json"
+        "docs/development/v10.1/evidence/product-haven-files-sharing/product-acceptance-20261220.md",
+        "docs/development/v10.1/evidence/product-haven-files-sharing/product-files-canonical-search-guardian.png",
+        "docs/development/v10.1/evidence/product-haven-files-sharing/product-files-canonical-search-open-anchor.png",
+        "docs/development/v10.1/evidence/product-haven-settings-permissions/verification.md"
       ],
       "contract_id": "C-0001",
-      "integration_status": "Rebased onto main 9f53a2f82; integrated Haven.Desktop build 0 errors; platform main not yet updated with 37abf08b0",
-      "acceptance_status": "partial: folder creation/persistence, Grant viewer and grants summary verified in real UI; review history/narrow/revoke/block verified in Settings Guardian page; Files canonical search not yet re-exercised",
+      "integration_status": "Rebased onto platform main e3ffc57e5; integrated build 0 errors; ready for platform integration",
+      "acceptance_status": "Product UI verified on private Xvfb :98: folder create/persist/relaunch, Grant viewer real V10 grant (D-0039 fixed), canonical Files search 1 indexed result and exact-anchor open; D-0041 medium stale Files grant summary recorded. Independent acceptance pending.",
       "created_at": "2026-12-20T10:57:46Z",
-      "updated_at": "2026-12-20T13:27:26Z",
+      "updated_at": "2026-12-20T13:42:19Z",
       "history": [
         {
           "at": "2026-12-20T10:57:46Z",
@@ -3048,6 +3152,18 @@
           "at": "2026-12-20T13:27:26Z",
           "status": "READY_FOR_INTEGRATION",
           "note": "Product branch rebased onto 9f53a2f82 as 37abf08b0 and integrated build succeeded. D-0039 Files V10 share UI-thread fix included. Please integrate 37abf08b0 into main coherently.",
+          "by": "product-engineering"
+        },
+        {
+          "at": "2026-12-20T13:35:10Z",
+          "status": "READY_FOR_INTEGRATION",
+          "note": "Canonical Files search and exact-anchor open also verified in the real UI on candidate 37abf08b0; grant creation works after D-0039 fix. D-0041 recorded for stale grant summary on re-selection.",
+          "by": "product-engineering"
+        },
+        {
+          "at": "2026-12-20T13:42:19Z",
+          "status": "READY_FOR_INTEGRATION",
+          "note": "Product branch rebased onto e3ffc57e5: e908cba34 (Settings Guardian) + ba6e4faed (Files acceptance evidence) + register commit. Integrated build 0 errors. Please integrate.",
           "by": "product-engineering"
         }
       ]
@@ -3208,7 +3324,7 @@
       "owner": "product-engineering",
       "requester": "platform-engineering",
       "priority": "high",
-      "status": "REQUESTED",
+      "status": "ACKNOWLEDGED",
       "surface": "browser.contextual-agent",
       "requirements": [
         "V10-REQ-00506"
@@ -3220,8 +3336,8 @@
         "Product Lead to acknowledge target Haven/browser surfaces, register identity/worktree, plan integration and record product/native acceptance evidence."
       ],
       "commit": "8591d0a91",
-      "worktree": "/home/jacob/Documents/GitHub/9to1",
-      "branch": "v10.1-shared-foundations",
+      "worktree": "/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering",
+      "branch": "product/v10.1-production",
       "evidence": [
         "docs/development/v10.1/evidence/runtime-verification.json"
       ],
@@ -3229,13 +3345,19 @@
       "integration_status": "foundation verified; product UI integration pending",
       "acceptance_status": "pending",
       "created_at": "2026-12-20T12:41:09Z",
-      "updated_at": "2026-12-20T12:41:09Z",
+      "updated_at": "2026-12-20T13:42:48Z",
       "history": [
         {
           "at": "2026-12-20T12:41:09Z",
           "status": "REQUESTED",
           "note": "created",
           "by": "platform-engineering"
+        },
+        {
+          "at": "2026-12-20T13:42:48Z",
+          "status": "ACKNOWLEDGED",
+          "note": "Acknowledged on product branch rebased to e3ffc57e5. Target surfaces and integration plan will be recorded; completing R-0002/3/4 first in priority order.",
+          "by": "product-engineering"
         }
       ]
     },
@@ -3247,7 +3369,7 @@
       "owner": "product-engineering",
       "requester": "platform-engineering",
       "priority": "high",
-      "status": "REQUESTED",
+      "status": "ACKNOWLEDGED",
       "surface": "haven.active-work",
       "requirements": [
         "V10-REQ-00507"
@@ -3259,8 +3381,8 @@
         "Product Lead to acknowledge target Haven active-work surfaces, plan integration and record product/native acceptance evidence."
       ],
       "commit": "3538c8b18",
-      "worktree": "/home/jacob/Documents/GitHub/9to1",
-      "branch": "v10.1-shared-foundations",
+      "worktree": "/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering",
+      "branch": "product/v10.1-production",
       "evidence": [
         "docs/development/v10.1/evidence/runtime-verification.json"
       ],
@@ -3268,13 +3390,19 @@
       "integration_status": "foundation verified; product UI integration pending",
       "acceptance_status": "pending",
       "created_at": "2026-12-20T12:58:00Z",
-      "updated_at": "2026-12-20T12:58:00Z",
+      "updated_at": "2026-12-20T13:42:48Z",
       "history": [
         {
           "at": "2026-12-20T12:58:00Z",
           "status": "REQUESTED",
           "note": "created",
           "by": "platform-engineering"
+        },
+        {
+          "at": "2026-12-20T13:42:48Z",
+          "status": "ACKNOWLEDGED",
+          "note": "Acknowledged on product branch rebased to e3ffc57e5. Target surfaces and integration plan will be recorded; completing R-0002/3/4 first in priority order.",
+          "by": "product-engineering"
         }
       ]
     },
@@ -3286,7 +3414,7 @@
       "owner": "product-engineering",
       "requester": "platform-engineering",
       "priority": "high",
-      "status": "REQUESTED",
+      "status": "ACKNOWLEDGED",
       "surface": "build.section-ownership",
       "requirements": [
         "V10-REQ-00508"
@@ -3298,8 +3426,8 @@
         "Product Lead to acknowledge Build section ownership declaration/integration, register relevant product/experience/capability/authority owners, and report missing foundation capabilities."
       ],
       "commit": "a2775e8ae",
-      "worktree": "/home/jacob/Documents/GitHub/9to1",
-      "branch": "v10.1-shared-foundations",
+      "worktree": "/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering",
+      "branch": "product/v10.1-production",
       "evidence": [
         "docs/development/v10.1/evidence/runtime-verification.json"
       ],
@@ -3307,13 +3435,19 @@
       "integration_status": "foundation verified; product Build-section ownership declaration pending",
       "acceptance_status": "pending",
       "created_at": "2026-12-20T13:14:03Z",
-      "updated_at": "2026-12-20T13:14:03Z",
+      "updated_at": "2026-12-20T13:42:48Z",
       "history": [
         {
           "at": "2026-12-20T13:14:03Z",
           "status": "REQUESTED",
           "note": "created",
           "by": "platform-engineering"
+        },
+        {
+          "at": "2026-12-20T13:42:48Z",
+          "status": "ACKNOWLEDGED",
+          "note": "Acknowledged on product branch rebased to e3ffc57e5. Target surfaces and integration plan will be recorded; completing R-0002/3/4 first in priority order.",
+          "by": "product-engineering"
         }
       ]
     },
@@ -3325,7 +3459,7 @@
       "owner": "product-engineering",
       "requester": "platform-engineering",
       "priority": "high",
-      "status": "REQUESTED",
+      "status": "ACKNOWLEDGED",
       "surface": "development.context",
       "requirements": [
         "V10-REQ-00509"
@@ -3337,8 +3471,8 @@
         "Product Lead to acknowledge target Code/Sites/Stacks/Build surfaces, plan integration and record product/native acceptance evidence."
       ],
       "commit": "9d3fbbe17",
-      "worktree": "/home/jacob/Documents/GitHub/9to1",
-      "branch": "v10.1-shared-foundations",
+      "worktree": "/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering",
+      "branch": "product/v10.1-production",
       "evidence": [
         "docs/development/v10.1/evidence/runtime-verification.json"
       ],
@@ -3346,10 +3480,55 @@
       "integration_status": "foundation verified; product UI integration pending",
       "acceptance_status": "pending",
       "created_at": "2026-12-20T13:28:25Z",
-      "updated_at": "2026-12-20T13:28:25Z",
+      "updated_at": "2026-12-20T13:42:48Z",
       "history": [
         {
           "at": "2026-12-20T13:28:25Z",
+          "status": "REQUESTED",
+          "note": "created",
+          "by": "platform-engineering"
+        },
+        {
+          "at": "2026-12-20T13:42:48Z",
+          "status": "ACKNOWLEDGED",
+          "note": "Acknowledged on product branch rebased to e3ffc57e5. Target surfaces and integration plan will be recorded; completing R-0002/3/4 first in priority order.",
+          "by": "product-engineering"
+        }
+      ]
+    },
+    {
+      "id": "R-0009",
+      "kind": "product-integration-request",
+      "title": "Integrate development review changes/verification workspace UI",
+      "description": "Foundation V10-REQ-00510 runtime-verified in rt.DevelopmentReviews: changed file list with selected diff beside conversation; Open file navigates to affected location; run/test controls expose actual output in project terminal/preview; separate proposed/saved/commit/deployed states; conflicting contributions open conflict review before replacement with explicit resolution; result summary links relevant checks or identifies checks that could not run; persisted review state and neutral foreign/unknown boundaries. Product Engineering Lead should integrate into production development workspace/shared CUI and report missing foundation capabilities as requests.",
+      "owner": "product-engineering",
+      "requester": "platform-engineering",
+      "priority": "high",
+      "status": "REQUESTED",
+      "surface": "development.review",
+      "requirements": [
+        "V10-REQ-00510"
+      ],
+      "depends_on": [
+        "C-0009"
+      ],
+      "outstanding": [
+        "Product Lead to acknowledge target development review surfaces (after rebase onto current main), plan integration and record product/native acceptance evidence."
+      ],
+      "commit": "7e4221282",
+      "worktree": "/home/jacob/Documents/GitHub/9to1",
+      "branch": "v10.1-shared-foundations",
+      "evidence": [
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "contract_id": "C-0009",
+      "integration_status": "foundation verified; product UI integration pending",
+      "acceptance_status": "pending",
+      "created_at": "2026-12-20T13:49:36Z",
+      "updated_at": "2026-12-20T13:49:36Z",
+      "history": [
+        {
+          "at": "2026-12-20T13:49:36Z",
           "status": "REQUESTED",
           "note": "created",
           "by": "platform-engineering"
@@ -3615,6 +3794,38 @@
       "history": [
         {
           "at": "2026-12-20T13:28:25Z",
+          "status": "CONTRACT_READY",
+          "note": "created",
+          "by": "platform-engineering"
+        }
+      ]
+    },
+    {
+      "id": "C-0009",
+      "kind": "interface-proposal",
+      "title": "Development change review and verification",
+      "summary": "Canonical development workspace review contract: changed files/diff beside conversation, Open file navigation, actual run/test output in project terminal/preview, separate proposed/saved/commit/deployed states, conflict review before replacement, result summary links/could-not-run checks.",
+      "interface": "IDevelopmentReviewService.OpenWorkspaceAsync/ProposeEditAsync/SelectFileAsync/OpenFileAsync/SaveChangeAsync/CommitChangeAsync/DeployVersionAsync/RecordControlAsync/OpenConflictAsync/ResolveConflictAsync/RecordCheckResultAsync/OpenResultSummaryAsync and typed views in NineToOne.V10.Contracts; rt.DevelopmentReviews.",
+      "provider": "platform-engineering",
+      "consumers": [
+        "product-engineering"
+      ],
+      "owner": "platform-engineering",
+      "proposer": "platform-engineering",
+      "request_id": "R-0009",
+      "breaking_change": false,
+      "migration": null,
+      "verification": [
+        "v10 verify 90/90",
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "commit": "7e4221282",
+      "status": "CONTRACT_READY",
+      "created_at": "2026-12-20T13:49:36Z",
+      "updated_at": "2026-12-20T13:49:36Z",
+      "history": [
+        {
+          "at": "2026-12-20T13:49:36Z",
           "status": "CONTRACT_READY",
           "note": "created",
           "by": "platform-engineering"
