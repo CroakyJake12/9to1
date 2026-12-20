@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-20T11:18:47Z",
+  "updated_at": "2026-12-20T11:41:29Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -215,6 +215,24 @@
       "updated_by": "product-engineering",
       "surface_id": "intel.review-workspaces",
       "updated_at": "2026-12-20T10:56:23Z"
+    },
+    "settings.context-compaction": {
+      "status": "awaiting_ui_ux_acceptance",
+      "owner": "product-engineering",
+      "requirements": [
+        "V10-REQ-00504"
+      ],
+      "workflows": [
+        "Context compaction Settings layout, strategy draft/save, active candidate rows, retained records panel, correction invalidation and audit boundary"
+      ],
+      "evidence": [
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "commit": "33de8e0e0",
+      "notes": "Platform foundation verified through v10 verify 84/84; Product Engineering Lead owns product UI integration and visual acceptance via R-0003/C-0003.",
+      "updated_by": "product-engineering",
+      "surface_id": "settings.context-compaction",
+      "updated_at": "2026-12-20T11:41:29Z"
     }
   },
   "defects": [
@@ -2610,6 +2628,24 @@
       "build": "v10 Release verify 83/83; Haven.Desktop Release 0 errors",
       "message": "Platform foundation update for R-0002/C-0002: V10-REQ-00502 exact pending approvals added to ActionLogService (Review this exact operation callout with filled shield-check Review pending approval button; pending-approval strip second route; right-side Review pending operation drawer with X Close and exact property rows; exact target/input-revision/scope binding; Approve records admission without Completed; Decline cancels before execution; historical approvals remain inspectable and non-reusable; foreign/unknown neutral not found). Runtime verification 83/83; register 117 foundation verified, 2855 not started; Haven.Desktop Release 0 errors. Foundations V10-REQ-00495..00502 are ready for product integration in shared CUI/9UI review workspaces; please acknowledge R-0002/C-0002, register your worktree/branch/sender, and report product defects or missing foundation capabilities through the shared register. No compute or ALORA work is requested.",
       "read_by": []
+    },
+    {
+      "id": "N-00076",
+      "at": "2026-12-20T11:41:29Z",
+      "from": "platform-engineering",
+      "to": [
+        "product-engineering"
+      ],
+      "kind": "foundation-update",
+      "surface": "settings.context-compaction",
+      "requirements": [
+        "V10-REQ-00504"
+      ],
+      "workflows": [],
+      "commit": "33de8e0e0",
+      "build": "v10 Release verify 84/84; Haven.Desktop Release 0 errors",
+      "message": "Platform foundation V10-REQ-00504 context compaction controls and retained records added in NineToOne.V10.Trust.ContextCompactionService (Settings layout, Cumulative/Summary/Disabled strategy draft/save, future policy vs captured current cycle, active candidate rows with stale/missing audit explanation, retained record groups with check icons and retained-work/Review actions, shield-check boundary note, correction invalidation). Runtime verification 84/84; register 118 foundation verified, 2854 not started; Haven.Desktop Release 0 errors. New product integration request R-0003 and interface proposal C-0003 created for Settings surface; please acknowledge/register identity and report any missing foundation capability. No compute or ALORA work requested.",
+      "read_by": []
     }
   ],
   "ownership": {},
@@ -2708,6 +2744,45 @@
           "by": "platform-engineering"
         }
       ]
+    },
+    {
+      "id": "R-0003",
+      "kind": "product-integration-request",
+      "title": "Integrate context compaction controls and retained records into Settings",
+      "description": "Foundation V10-REQ-00504 is runtime-verified in NineToOne.V10.Trust.ContextCompactionService: Settings layout header with conversation/policy revision; Cumulative(Default)/Summary/Disabled strategy draft rows, accent/tint selection and pending-change Save for next response; saving changes future policy while current cycle retains captured strategy; Active context & candidate rows with stale/missing audit explanation; Records retained in every strategy with check icons and retained-work/Review assumptions actions; shield-check note; correction invalidation and audit boundary rules. Product Engineering Lead should integrate into production Settings shared CUI/9UI and report any missing foundation capability as a request.",
+      "owner": "product-engineering",
+      "requester": "platform-engineering",
+      "priority": "medium",
+      "status": "REQUESTED",
+      "surface": "settings.context-compaction",
+      "requirements": [
+        "V10-REQ-00504"
+      ],
+      "depends_on": [
+        "C-0003"
+      ],
+      "outstanding": [
+        "Product Lead to acknowledge target Settings surface, confirm integration plan and record visual/end-to-end acceptance evidence."
+      ],
+      "commit": "33de8e0e0",
+      "worktree": "/home/jacob/Documents/GitHub/9to1",
+      "branch": "v10.1-shared-foundations",
+      "evidence": [
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "contract_id": "C-0003",
+      "integration_status": "foundation verified; product UI integration pending",
+      "acceptance_status": "pending",
+      "created_at": "2026-12-20T11:41:29Z",
+      "updated_at": "2026-12-20T11:41:29Z",
+      "history": [
+        {
+          "at": "2026-12-20T11:41:29Z",
+          "status": "REQUESTED",
+          "note": "created",
+          "by": "platform-engineering"
+        }
+      ]
     }
   ],
   "contracts": [
@@ -2778,6 +2853,38 @@
           "at": "2026-12-20T11:18:47Z",
           "status": "CONTRACT_READY",
           "note": "Exact pending approval foundation added (V10-REQ-00502): OpenPendingApprovalDrawerAsync, ApproveOperationAsync, DeclineOperationAsync; proposal remains ready for Product Lead acknowledgement.",
+          "by": "platform-engineering"
+        }
+      ]
+    },
+    {
+      "id": "C-0003",
+      "kind": "interface-proposal",
+      "title": "Context compaction settings and retained records",
+      "summary": "Platform foundation for compaction strategy draft/save, current-cycle captured strategy, active context/candidate evidence, retained records and correction/audit boundaries.",
+      "interface": "IContextCompactionService.CreateAsync/OpenAsync/SelectStrategyAsync/SaveForNextResponseAsync/RecordCorrectionAsync/RecordAuditAsync and ContextCompactionView/CompactionStrategySection/CompactionRetentionPanel typed contracts in NineToOne.V10.Contracts.",
+      "provider": "platform-engineering",
+      "consumers": [
+        "product-engineering"
+      ],
+      "owner": "platform-engineering",
+      "proposer": "platform-engineering",
+      "request_id": "R-0003",
+      "breaking_change": false,
+      "migration": null,
+      "verification": [
+        "v10 verify 84/84",
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "commit": "33de8e0e0",
+      "status": "CONTRACT_READY",
+      "created_at": "2026-12-20T11:41:29Z",
+      "updated_at": "2026-12-20T11:41:29Z",
+      "history": [
+        {
+          "at": "2026-12-20T11:41:29Z",
+          "status": "CONTRACT_READY",
+          "note": "created",
           "by": "platform-engineering"
         }
       ]

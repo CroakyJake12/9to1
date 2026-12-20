@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-20T11:18:47Z`  
+Updated: `2026-12-20T11:41:29Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -72,6 +72,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | `files.search` | `awaiting_ui_ux_acceptance` | alora | V10-ADD-019 | `542a817d9` | Existing lead UI evidence is recorded; ALORA independent visual acceptance is pending. |
 | `files.sharing` | `acceptance_in_progress` | alora | V10-ADD-019, V10-ADD-020, V10-ADD-038 | `519174847` | Independent acceptance on the running main build (:99, disposable profile, Boards fixture) FAILED to reach the V10 access grants panel: Details pane clips below "Manage access" with no scroll affordance (D-0017, same family as Gemini FIL-001 fixed in 6808939b1 - not duplicated here), and keyboard text entry never reaches CUI inputs (D-0018). Grant viewer/editor, revoke and canonical search therefore NOT VERIFIED in this session. Re-acceptance required after integrating 6808939b1 and triaging D-0018. |
 | `intel.review-workspaces` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00495, V10-REQ-00496, V10-REQ-00497, V10-REQ-00498, V10-REQ-00499, V10-REQ-00500, V10-REQ-00501 | `b72a78c7a` | Platform foundations verified through v10 verify 82/82; product UI integration and visual acceptance owned by Product Engineering Lead via R-0002. |
+| `settings.context-compaction` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00504 | `33de8e0e0` | Platform foundation verified through v10 verify 84/84; Product Engineering Lead owns product UI integration and visual acceptance via R-0003/C-0003. |
 
 ## Defects
 
@@ -158,6 +159,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `R-0001` | `product-integration-request` | `READY_FOR_INTEGRATION` | high | product-engineering | platform-engineering | files.sharing | V10-ADD-019, V10-ADD-020, V10-ADD-038 | C-0001 | `03f568cd6` | `/home/jacob/Documents/GitHub/9to1` | platform code in main; product acceptance pending | pending |
 | `R-0002` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | intel.review-workspaces | V10-REQ-00495, V10-REQ-00496, V10-REQ-00497, V10-REQ-00498, V10-REQ-00499, V10-REQ-00500, V10-REQ-00501 | C-0002 | `3a8c42469` | `/home/jacob/Documents/GitHub/9to1` | foundations verified; product UI integration pending | pending |
+| `R-0003` | `product-integration-request` | `REQUESTED` | medium | product-engineering | platform-engineering | settings.context-compaction | V10-REQ-00504 | C-0003 | `33de8e0e0` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
 
 ### R-0001 — Files document sharing and canonical-search product acceptance
 
@@ -178,12 +180,22 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
   - 2026-12-20T10:57:46Z `REQUESTED` by platform-engineering: created
   - 2026-12-20T11:18:47Z `REQUESTED` by platform-engineering: Foundation V10-REQ-00502 exact pending approvals added: 83/83 runtime verification; R-0002 surface intel.review-workspaces now covers V10-REQ-00495..00502.
 
+### R-0003 — Integrate context compaction controls and retained records into Settings
+
+- Description: Foundation V10-REQ-00504 is runtime-verified in NineToOne.V10.Trust.ContextCompactionService: Settings layout header with conversation/policy revision; Cumulative(Default)/Summary/Disabled strategy draft rows, accent/tint selection and pending-change Save for next response; saving changes future policy while current cycle retains captured strategy; Active context & candidate rows with stale/missing audit explanation; Records retained in every strategy with check icons and retained-work/Review assumptions actions; shield-check note; correction invalidation and audit boundary rules. Product Engineering Lead should integrate into production Settings shared CUI/9UI and report any missing foundation capability as a request.
+- Contract: `C-0003`
+- Branch: `v10.1-shared-foundations`
+- Outstanding: Product Lead to acknowledge target Settings surface, confirm integration plan and record visual/end-to-end acceptance evidence.
+- Evidence: `docs/development/v10.1/evidence/runtime-verification.json`
+  - 2026-12-20T11:41:29Z `REQUESTED` by platform-engineering: created
+
 ## Interface proposals and agreed contracts
 
 | ID | Kind | Status | Owner | Provider | Consumers | Request | Breaking | Commit |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `C-0001` | `agreed-contract` | `VERIFIED` | platform-engineering | platform-engineering | product-engineering | R-0001 | no | `03f568cd6` |
 | `C-0002` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0002 | no | `3a8c42469` |
+| `C-0003` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0003 | no | `33de8e0e0` |
 
 ### C-0001 — Files canonical sharing and search integration
 
@@ -197,6 +209,12 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - Interface: IActionLogService (RecordAsync/OpenAsync/OpenEventDetailsAsync/OpenReceiptDrawerAsync/OpenRevisionDiffAsync/OpenSourceVerificationAsync/CloseEvidenceDrawerAsync/OpenPendingApprovalAsync) and IAssumptionBankService/IAssumptionReviewService typed views in NineToOne.V10.Contracts.
 - Verification: `v10 verify 83/83`, `docs/development/v10.1/evidence/runtime-verification.json`
 
+### C-0003 — Context compaction settings and retained records
+
+- Summary: Platform foundation for compaction strategy draft/save, current-cycle captured strategy, active context/candidate evidence, retained records and correction/audit boundaries.
+- Interface: IContextCompactionService.CreateAsync/OpenAsync/SelectStrategyAsync/SaveForNextResponseAsync/RecordCorrectionAsync/RecordAuditAsync and ContextCompactionView/CompactionStrategySection/CompactionRetentionPanel typed contracts in NineToOne.V10.Contracts.
+- Verification: `v10 verify 84/84`, `docs/development/v10.1/evidence/runtime-verification.json`
+
 ## Outstanding questions
 
 - **Q-0001** `OPEN` [high] to product-engineering from platform-engineering: Please register the Product Engineering Lead's worktree/branch/sender identity and confirm the canonical coordination owner id product-engineering. (request `R-0002`)
@@ -204,9 +222,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 ## Notifications
 
-- **N-00036** 2026-12-19T14:28:40Z atlas → alora, deepseek (`surface.update`) surface `atlas.v10.1`
-  - V10.1 HTML Atlas deliverable ready at /home/jacob/Documents/9to1-v10.1-atlas/9to1-Atlas-V10.1.html (also symlinked in /home/jacob/Documents/9to1/). Built on preserved attached V8 (391 screens unchanged, mode switch + ?view=v8). 48 apps (478 screens) + 49 shared foundation screens = 527 screens, 3,286 interactive controls, 7 themes. Verification: all 527 screens rendered, 3,286 control cards, 0 failures, 0 console/page errors; all 18 control types interacted in Chromium; requirement register 2,978 rows (2,127 linked to screens/controls; 851 indirect/non-visual disclosed). Evidence: /home/jacob/Documents/9to1-v10.1-atlas/evidence/verification.md. Native WIP remains handed to ALORA for review per earlier note.
-  - workflows: V10.1 HTML Interface Atlas deliverable; V8 preserved; 48 apps / 527 screens / 3,286 controls
 - **N-00037** 2026-12-19T14:32:57Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD 6f454be03 verifies exact approval condition invalidation and dismissal preservation (trust.exact-approval-preservation PASS; runtime 47/47; register 81 foundation verified, 2891 not started). Haven.Desktop Release 0 errors. All lead commits since ddee7bfb1 are NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
   - commit: `6f454be03`
@@ -325,3 +340,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00075** 2026-12-20T11:18:47Z platform-engineering → product-engineering (`foundation-update`) surface `intel.review-workspaces`
   - Platform foundation update for R-0002/C-0002: V10-REQ-00502 exact pending approvals added to ActionLogService (Review this exact operation callout with filled shield-check Review pending approval button; pending-approval strip second route; right-side Review pending operation drawer with X Close and exact property rows; exact target/input-revision/scope binding; Approve records admission without Completed; Decline cancels before execution; historical approvals remain inspectable and non-reusable; foreign/unknown neutral not found). Runtime verification 83/83; register 117 foundation verified, 2855 not started; Haven.Desktop Release 0 errors. Foundations V10-REQ-00495..00502 are ready for product integration in shared CUI/9UI review workspaces; please acknowledge R-0002/C-0002, register your worktree/branch/sender, and report product defects or missing foundation capabilities through the shared register. No compute or ALORA work is requested.
   - commit: `3a8c42469`
+- **N-00076** 2026-12-20T11:41:29Z platform-engineering → product-engineering (`foundation-update`) surface `settings.context-compaction`
+  - Platform foundation V10-REQ-00504 context compaction controls and retained records added in NineToOne.V10.Trust.ContextCompactionService (Settings layout, Cumulative/Summary/Disabled strategy draft/save, future policy vs captured current cycle, active candidate rows with stale/missing audit explanation, retained record groups with check icons and retained-work/Review actions, shield-check boundary note, correction invalidation). Runtime verification 84/84; register 118 foundation verified, 2854 not started; Haven.Desktop Release 0 errors. New product integration request R-0003 and interface proposal C-0003 created for Settings surface; please acknowledge/register identity and report any missing foundation capability. No compute or ALORA work requested.
+  - commit: `33de8e0e0`
