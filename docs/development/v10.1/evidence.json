@@ -369,6 +369,9 @@
       "V10-REQ-02801",
       "V10-REQ-02802",
       "V10-REQ-02811"
+    ],
+    "platform.scheduled-work-management": [
+      "V10-REQ-00515"
     ]
   },
   "product_checks": [

@@ -120,6 +120,7 @@ public sealed class VerificationRunner
         await Add(checks, "platform.organise-section-ownership", OrganiseSectionOwnershipAsync).ConfigureAwait(false);
         await Add(checks, "info.organise-conversation-items", OrganiseConversationAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
+        await Add(checks, "platform.scheduled-work-management", ScheduledWorkManagementAsync).ConfigureAwait(false);
         await Add(checks, "trust.useful-without-ai", UsefulWithoutAiAsync).ConfigureAwait(false);
         await Add(checks, "intel.dulche-boundary", DulcheBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "intel.memory-tools-compute-routing-residency", MemoryToolsComputeRoutingAsync).ConfigureAwait(false);
@@ -12694,6 +12695,170 @@ public sealed class VerificationRunner
             "task-effects.not_found", "foreign task effect reconciliation resolution").ConfigureAwait(false);
 
         return "Task activity list shows awaiting-action, completed, failed and reconciling items; move/event update/authorised send complete only after owning-service confirmation; completed entries reveal current item and receipt with undo action only when owning service supports it; uncertain response shows reconciliation in progress before retry and retry only after reconciliation; failed item remains available for correction without repeating completed items; persistence, validation and neutral foreign boundaries verified";
+    }
+
+    private async Task<string> ScheduledWorkManagementAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var configured = await rt.ScheduledWork.RegisterAsync(new ScheduledWorkRegisterRequest(
+            "schedule-weekly-backup", "Back up project data weekly", "repeat", "every Monday 09:00",
+            "Europe/London", "local-device", "2026-12-21T09:00:00+00:00"), owner).ConfigureAwait(false);
+        Expect(configured.WorkId == "schedule-weekly-backup" &&
+               configured.Objective == "Back up project data weekly" &&
+               configured.TriggerKind == "repeat" &&
+               configured.TriggerOrInterval == "every Monday 09:00" &&
+               configured.Timezone == "Europe/London" &&
+               configured.ExecutionLocation == "local-device" &&
+               configured.NextCheck == "2026-12-21T09:00:00+00:00" &&
+               configured.LastOutcome is null &&
+               configured.State == "configured-inactive" &&
+               !configured.IsActive && !configured.SchedulerAcknowledged &&
+               configured.PreventsNewChecks && !configured.CancelsFutureChecks &&
+               configured.Results.Count == 0 &&
+               configured.Message.Contains("visibly inactive until the scheduler acknowledges", StringComparison.OrdinalIgnoreCase),
+            "configured schedule did not open an inactive management record with objective, trigger, timezone, execution location and next check");
+        var openedConfigured = await rt.ScheduledWork.OpenAsync("schedule-weekly-backup", owner).ConfigureAwait(false);
+        Expect(openedConfigured.State == "configured-inactive" && !openedConfigured.IsActive &&
+               !openedConfigured.SchedulerAcknowledged &&
+               openedConfigured.Objective == configured.Objective &&
+               openedConfigured.TriggerOrInterval == configured.TriggerOrInterval &&
+               openedConfigured.Timezone == "Europe/London" &&
+               openedConfigured.ExecutionLocation == "local-device" &&
+               openedConfigured.NextCheck == "2026-12-21T09:00:00+00:00",
+            "persisted configured schedule lost its management fields or inactive state");
+        await ExpectV10Async(
+            () => rt.ScheduledWork.RecordCheckAsync("schedule-weekly-backup", "check-unregistered", "success",
+                "Should not run", null, owner),
+            "scheduled-work.not_registered", "check for a configured but unacknowledged schedule").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ScheduledWork.PauseAsync("schedule-weekly-backup", owner),
+            "scheduled-work.not_registered", "pausing a configured but unacknowledged schedule").ConfigureAwait(false);
+
+        var acknowledged = await rt.ScheduledWork.AcknowledgeAsync("schedule-weekly-backup", owner).ConfigureAwait(false);
+        Expect(acknowledged.State == "active" && acknowledged.IsActive &&
+               acknowledged.SchedulerAcknowledged && !acknowledged.PreventsNewChecks &&
+               acknowledged.Message.Contains("Scheduler acknowledged", StringComparison.OrdinalIgnoreCase),
+            "scheduler acknowledgement did not activate the configured schedule");
+        var acknowledgedAgain = await rt.ScheduledWork.AcknowledgeAsync("schedule-weekly-backup", owner).ConfigureAwait(false);
+        Expect(acknowledgedAgain.State == "active" && acknowledgedAgain.SchedulerAcknowledged,
+            "re-acknowledging an active schedule changed its state");
+
+        var first = await rt.ScheduledWork.RecordCheckAsync("schedule-weekly-backup", "check-1", "success",
+            "Backup completed", "2026-12-28T09:00:00+00:00", owner).ConfigureAwait(false);
+        Expect(first.Results.Count == 1 && first.LastOutcome == "success" &&
+               first.NextCheck == "2026-12-28T09:00:00+00:00" &&
+               first.Results[0].CheckId == "check-1" && first.Results[0].Outcome == "success" &&
+               first.Results[0].Detail == "Backup completed" &&
+               first.State == "active" && first.Message.Contains("last outcome success", StringComparison.OrdinalIgnoreCase),
+            "schedule check did not record last outcome, next check and retained result");
+        await ExpectV10Async(
+            () => rt.ScheduledWork.RecordCheckAsync("schedule-weekly-backup", "check-1", "success",
+                "Duplicate", null, owner),
+            "scheduled-work.check_exists", "duplicate scheduled check identity").ConfigureAwait(false);
+
+        var paused = await rt.ScheduledWork.PauseAsync("schedule-weekly-backup", owner).ConfigureAwait(false);
+        Expect(paused.State == "paused" && !paused.IsActive && paused.PreventsNewChecks &&
+               paused.Results.Count == 1 && paused.LastOutcome == "success" &&
+               paused.Message.Contains("no new check", StringComparison.OrdinalIgnoreCase),
+            "pause did not prevent new checks while retaining previous results");
+        await ExpectV10Async(
+            () => rt.ScheduledWork.RecordCheckAsync("schedule-weekly-backup", "check-paused", "success",
+                "Should not run", null, owner),
+            "scheduled-work.paused", "check while paused").ConfigureAwait(false);
+        var resumed = await rt.ScheduledWork.ResumeAsync("schedule-weekly-backup", owner).ConfigureAwait(false);
+        Expect(resumed.State == "active" && resumed.IsActive && !resumed.PreventsNewChecks &&
+               resumed.Results.Count == 1 && resumed.LastOutcome == "success" &&
+               resumed.Message.Contains("eligible scheduling is restored", StringComparison.OrdinalIgnoreCase),
+            "resume did not restore eligible scheduling while retaining previous results");
+        var second = await rt.ScheduledWork.RecordCheckAsync("schedule-weekly-backup", "check-2", "failed",
+            "Backup target unavailable", "2027-01-04T09:00:00+00:00", owner).ConfigureAwait(false);
+        Expect(second.Results.Count == 2 && second.LastOutcome == "failed" &&
+               second.NextCheck == "2027-01-04T09:00:00+00:00" &&
+               second.Results.Select(result => result.CheckId).SequenceEqual(["check-1", "check-2"], StringComparer.Ordinal),
+            "second check did not retain both results and update last outcome/next check");
+
+        var stopped = await rt.ScheduledWork.StopAsync("schedule-weekly-backup", owner).ConfigureAwait(false);
+        Expect(stopped.State == "stopped" && !stopped.IsActive && stopped.CancelsFutureChecks &&
+               stopped.PreventsNewChecks && stopped.NextCheck is null &&
+               stopped.Results.Count == 2 && stopped.LastOutcome == "failed" &&
+               stopped.Message.Contains("future checks are cancelled", StringComparison.OrdinalIgnoreCase) &&
+               stopped.Message.Contains("previous results remain retained", StringComparison.OrdinalIgnoreCase),
+            "stop did not cancel future checks while retaining previous results and last outcome");
+        await ExpectV10Async(
+            () => rt.ScheduledWork.RecordCheckAsync("schedule-weekly-backup", "check-stopped", "success",
+                "Should not run", null, owner),
+            "scheduled-work.stopped", "check after stop").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ScheduledWork.PauseAsync("schedule-weekly-backup", owner),
+            "scheduled-work.stopped", "pause after stop").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ScheduledWork.ResumeAsync("schedule-weekly-backup", owner),
+            "scheduled-work.stopped", "resume after stop").ConfigureAwait(false);
+        var stoppedAgain = await rt.ScheduledWork.StopAsync("schedule-weekly-backup", owner).ConfigureAwait(false);
+        Expect(stoppedAgain.State == "stopped" && stoppedAgain.Results.Count == 2 &&
+               stoppedAgain.LastOutcome == "failed",
+            "re-stopping a stopped schedule changed its retained results");
+
+        var configuredSchedule = await rt.ScheduledWork.RegisterAsync(new ScheduledWorkRegisterRequest(
+            "schedule-observe-nightly", "Check provider health", "schedule", "daily 23:00",
+            "America/New_York", "local-workspace", "2026-12-21T23:00:00-05:00"), owner).ConfigureAwait(false);
+        Expect(configuredSchedule.State == "configured-inactive" && !configuredSchedule.IsActive &&
+               !configuredSchedule.SchedulerAcknowledged &&
+               configuredSchedule.TriggerKind == "schedule" &&
+               configuredSchedule.TriggerOrInterval == "daily 23:00" &&
+               configuredSchedule.Timezone == "America/New_York",
+            "second configured schedule did not remain visibly inactive until scheduler acknowledgement");
+        var registeredDirect = await rt.ScheduledWork.RegisterAsync(new ScheduledWorkRegisterRequest(
+            "schedule-registered-direct", "Registered schedule", "schedule", "hourly",
+            "UTC", "local-workspace", "2026-12-20T17:00:00+00:00", SchedulingState: "registered"), owner).ConfigureAwait(false);
+        Expect(registeredDirect.State == "active" && registeredDirect.IsActive &&
+               registeredDirect.SchedulerAcknowledged,
+            "schedule registered with scheduler acknowledgement did not open active");
+
+        await ExpectV10Async(
+            () => rt.ScheduledWork.RegisterAsync(new ScheduledWorkRegisterRequest(
+                "schedule-weekly-backup", "Duplicate", "schedule", "hourly", "UTC", "local", "2026-12-20T17:00:00+00:00"), owner),
+            "scheduled-work.exists", "duplicate scheduled work identity").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ScheduledWork.RegisterAsync(new ScheduledWorkRegisterRequest(
+                "schedule-bad-trigger", "Bad trigger", "cron", "hourly", "UTC", "local", "2026-12-20T17:00:00+00:00"), owner),
+            "scheduled-work.trigger_kind_invalid", "invalid trigger kind").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ScheduledWork.RegisterAsync(new ScheduledWorkRegisterRequest(
+                "schedule-bad-zone", "Bad zone", "schedule", "hourly", "Mars/Olympus", "local", "2026-12-20T17:00:00+00:00"), owner),
+            "scheduled-work.timezone_invalid", "invalid timezone").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ScheduledWork.RegisterAsync(new ScheduledWorkRegisterRequest(
+                "schedule-bad-state", "Bad state", "schedule", "hourly", "UTC", "local", "2026-12-20T17:00:00+00:00", "paused"), owner),
+            "scheduled-work.state_invalid", "invalid initial scheduling state").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ScheduledWork.OpenAsync("schedule-missing", owner),
+            "scheduled-work.not_found", "unknown scheduled work").ConfigureAwait(false);
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-scheduled-work-stranger",
+            PrincipalKind.User, "Scheduled Work Stranger", "scheduled-work-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ScheduledWork.OpenAsync("schedule-weekly-backup", stranger),
+            "scheduled-work.not_found", "foreign scheduled work open").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ScheduledWork.AcknowledgeAsync("schedule-weekly-backup", stranger),
+            "scheduled-work.not_found", "foreign schedule acknowledgement").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ScheduledWork.PauseAsync("schedule-weekly-backup", stranger),
+            "scheduled-work.not_found", "foreign schedule pause").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ScheduledWork.ResumeAsync("schedule-weekly-backup", stranger),
+            "scheduled-work.not_found", "foreign schedule resume").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ScheduledWork.StopAsync("schedule-weekly-backup", stranger),
+            "scheduled-work.not_found", "foreign schedule stop").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ScheduledWork.RecordCheckAsync("schedule-weekly-backup", "check-foreign", "success",
+                null, null, stranger),
+            "scheduled-work.not_found", "foreign scheduled check").ConfigureAwait(false);
+
+        return "Scheduled work management record shows objective, trigger/interval, timezone, execution location, next check and last outcome; configured but unacknowledged schedules remain visibly inactive and cannot run; Pause prevents new checks, Resume restores eligible scheduling, Stop cancels future checks while retaining previous results and last outcome; check results/next check persist; validation and neutral foreign boundaries verified";
     }
 
     private async Task<string> UsefulWithoutAiAsync()
