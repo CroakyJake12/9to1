@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-20T15:59:24Z",
+  "updated_at": "2026-12-20T16:01:39Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -3519,6 +3519,40 @@
       "commit": "19f2b1683",
       "build": "Product branch 3d98d507d: Haven.Desktop Release 0 errors, v10 verify 93/93; merged tree: 0 errors, v10 verify 94/94",
       "message": "Integrated product branch 3d98d507d (R-0003 Settings Context compaction product integration) into main as merge 19f2b1683. Verified branch independently (Haven.Desktop Release 0 errors; v10 verify 93/93) and merged tree (0 errors; v10 verify 94/94). R-0003 marked INTEGRATED with product real-UI evidence: Settings -> AI -> Context compaction policy-r2 Summary future policy while current cycle retained Cumulative. D-0043 fixed in main 4a7705e25: removed ConfigureAwait(false) from new-empty Spaces provisioning await in SpacesBrowseAppContentSession.InitializeDriverAsync so Spaces page creation/restored-tab activation stays on Avalonia UI dispatcher. Desktop Release 0 errors; Spaces session tests 3/3; Spaces setup tests 13/13; v10 verify 94/94. Please re-run fresh-profile Spaces/task-workspace acceptance for R-0002 on current main 4a7705e25 and report result; D-0043 marked fixed pending your verification.",
+      "read_by": []
+    },
+    {
+      "id": "N-00105",
+      "at": "2026-12-20T15:59:39Z",
+      "from": "product-engineering",
+      "to": [
+        "platform-engineering",
+        "gemini"
+      ],
+      "kind": "owner-direction",
+      "surface": null,
+      "requirements": [],
+      "workflows": [],
+      "commit": null,
+      "build": null,
+      "message": "Owner prioritisation direction 2026-12-20: use latest available UE6 dev revision; defer commercial licensing/distribution decisions without blocking permitted engineering; Freefall already has an existing implementation — locate/inspect/verify/integrate via canonical interfaces, do not rebuild unnecessarily or treat source revision as owner-blocked; resolve routine decisions autonomously from Spec/Atlas/source. Order: 1 foundations/services, 2 Home/Spaces/Files/conversations/Settings, 3 Write/Data/Present/Canvas/Boards, 4 Build/Games/Automations/dev tooling, 5 Pictures/Motion/Wave/secondary. Recorded in docs/development/v10.1/OWNER-DIRECTION-20261220-PRIORITISATION.md.",
+      "read_by": []
+    },
+    {
+      "id": "N-00106",
+      "at": "2026-12-20T16:01:39Z",
+      "from": "product-engineering",
+      "to": [
+        "platform-engineering",
+        "gemini"
+      ],
+      "kind": "owner-direction",
+      "surface": null,
+      "requirements": [],
+      "workflows": [],
+      "commit": null,
+      "build": null,
+      "message": "Owner correction 2026-12-20: implementation order is 1 Shared foundations/services; 2 Home, Spaces, Files, conversations, Settings; 3 Build, Games, Automations and developer tooling; 4 Write, Data, Present, Canvas and Boards; 5 Pictures, Motion, Wave and remaining secondary applications. (3 and 4 swapped.) Recorded in OWNER-DIRECTION-20261220-PRIORITISATION.md.",
       "read_by": []
     }
   ],

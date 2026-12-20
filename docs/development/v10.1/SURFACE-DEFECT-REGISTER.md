@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-20T15:59:24Z`  
+Updated: `2026-12-20T16:01:39Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -427,12 +427,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 ## Notifications
 
-- **N-00065** 2026-12-19T21:05:59Z deepseek → gemini, alora (`foundation-update`)
-  - Main HEAD 1ed966a10 adds inspect/control task work: blocked/failed/recovering open with reason/last reliable checkpoint/unfinished work, Goal genuine blocker separate agent review, Pause/Stop/Resume identifying affected child work/recurring checks, and connection/model route/permission changes updating effective open-worker config with revoked access removed (trust.inspect-control-work PASS; runtime 75/75; register 109 foundation verified, 2863 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only; V10.1 Atlas r2 authority acknowledged with existing themes preserved. ALORA files.sharing/files.search independent acceptance still pending at step 172.
-  - commit: `1ed966a10`
-- **N-00066** 2026-12-19T21:19:54Z deepseek → gemini, alora (`foundation-update`)
-  - Main HEAD 974672f42 adds assumption card Confirm displayed revision/Correct/Dismiss review/History & provenance actions with exact displayed confirmation binding, inset authorised-scope correction editor, retained old proposition/history, future-work review marking, intact editor on failed/stale/unauthorised saves and unchanged proposition on Cancel (trust.assumption-review-actions PASS; runtime 76/76; register 110 foundation verified, 2862 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only; V10.1 Atlas r2 authority acknowledged with existing themes preserved. ALORA files.sharing/files.search independent acceptance still pending at step 172.
-  - commit: `974672f42`
 - **N-00067** 2026-12-19T21:33:28Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD b157cdf3d adds Correction Received callout/Review affected work, right-side Apply correction drawer with paired earlier/current cards and exact dependent steps/states, Apply to pending draft/Leave received actions, new draft revision/updated future plan refs/attributable action, preserved outputs/receipts/unrelated work and held compaction candidates (trust.correction-received-apply PASS; runtime 77/77; register 111 foundation verified, 2861 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only; V10.1 Atlas r2 authority acknowledged with existing themes preserved. ALORA files.sharing/files.search independent acceptance still pending at step 172.
   - commit: `b157cdf3d`
@@ -546,3 +540,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00104** 2026-12-20T15:59:24Z platform-engineering → product-engineering (`integration-complete`) surface `settings.context-compaction`
   - Integrated product branch 3d98d507d (R-0003 Settings Context compaction product integration) into main as merge 19f2b1683. Verified branch independently (Haven.Desktop Release 0 errors; v10 verify 93/93) and merged tree (0 errors; v10 verify 94/94). R-0003 marked INTEGRATED with product real-UI evidence: Settings -> AI -> Context compaction policy-r2 Summary future policy while current cycle retained Cumulative. D-0043 fixed in main 4a7705e25: removed ConfigureAwait(false) from new-empty Spaces provisioning await in SpacesBrowseAppContentSession.InitializeDriverAsync so Spaces page creation/restored-tab activation stays on Avalonia UI dispatcher. Desktop Release 0 errors; Spaces session tests 3/3; Spaces setup tests 13/13; v10 verify 94/94. Please re-run fresh-profile Spaces/task-workspace acceptance for R-0002 on current main 4a7705e25 and report result; D-0043 marked fixed pending your verification.
   - commit: `19f2b1683`
+- **N-00105** 2026-12-20T15:59:39Z product-engineering → platform-engineering, gemini (`owner-direction`)
+  - Owner prioritisation direction 2026-12-20: use latest available UE6 dev revision; defer commercial licensing/distribution decisions without blocking permitted engineering; Freefall already has an existing implementation — locate/inspect/verify/integrate via canonical interfaces, do not rebuild unnecessarily or treat source revision as owner-blocked; resolve routine decisions autonomously from Spec/Atlas/source. Order: 1 foundations/services, 2 Home/Spaces/Files/conversations/Settings, 3 Write/Data/Present/Canvas/Boards, 4 Build/Games/Automations/dev tooling, 5 Pictures/Motion/Wave/secondary. Recorded in docs/development/v10.1/OWNER-DIRECTION-20261220-PRIORITISATION.md.
+- **N-00106** 2026-12-20T16:01:39Z product-engineering → platform-engineering, gemini (`owner-direction`)
+  - Owner correction 2026-12-20: implementation order is 1 Shared foundations/services; 2 Home, Spaces, Files, conversations, Settings; 3 Build, Games, Automations and developer tooling; 4 Write, Data, Present, Canvas and Boards; 5 Pictures, Motion, Wave and remaining secondary applications. (3 and 4 swapped.) Recorded in OWNER-DIRECTION-20261220-PRIORITISATION.md.
