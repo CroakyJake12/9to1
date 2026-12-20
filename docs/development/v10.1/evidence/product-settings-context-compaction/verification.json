@@ -1,0 +1,36 @@
+{
+  "schema": "9to1.v10.1.product-host-verification/1.0",
+  "workflowId": "product.haven-settings-ui.v10-context-compaction",
+  "verifiedAt": "2026-12-20T15:20:00Z",
+  "product": "Haven desktop source-built Release on private Xvfb :98 + Openbox",
+  "canonicalState": {
+    "conversationCount": 1,
+    "settings": [
+      {
+        "principalId": "user:local-owner",
+        "conversationId": "78b5c341-140d-42a2-843c-e869c5fe4ce8",
+        "currentCycleStrategy": "Cumulative",
+        "futurePolicyStrategy": "Summary",
+        "draftStrategy": "Summary",
+        "policyRevision": "policy-r2",
+        "activeContextRevision": "context-r1",
+        "candidateRevision": "candidate-r1",
+        "candidateState": "ready",
+        "sourceCut": "cut-1",
+        "auditStale": false,
+        "futureContextInvalidated": false,
+        "message": "Saved for next response: future policy changes from Cumulative to Summary; the current cycle retains Cumulative.",
+        "at": "2026-12-20T15:33:53.0262771+00:00"
+      }
+    ]
+  },
+  "screenshots": [
+    "context-compaction-initial.png",
+    "context-compaction-summary-draft.png",
+    "context-compaction-saved.png"
+  ],
+  "limitations": [
+    "Recent-conversation projection only; correction/audit-receipt controls not yet exposed in Settings.",
+    "Independent acceptance pending."
+  ]
+}
