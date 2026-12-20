@@ -118,6 +118,8 @@ public sealed class VerificationRunner
         await Add(checks, "info.development-review-verification", DevelopmentReviewVerificationAsync).ConfigureAwait(false);
         await Add(checks, "platform.development-design-inputs", DevelopmentDesignInputsAsync).ConfigureAwait(false);
         await Add(checks, "platform.organise-section-ownership", OrganiseSectionOwnershipAsync).ConfigureAwait(false);
+        await Add(checks, "platform.create-section-ownership", CreateSectionOwnershipAsync).ConfigureAwait(false);
+        await Add(checks, "platform.work-section-ownership", WorkSectionOwnershipAsync).ConfigureAwait(false);
         await Add(checks, "info.organise-conversation-items", OrganiseConversationAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
         await Add(checks, "platform.scheduled-work-management", ScheduledWorkManagementAsync).ConfigureAwait(false);
@@ -12109,6 +12111,163 @@ public sealed class VerificationRunner
             "assumption.permission_denied", "foreign leave received").ConfigureAwait(false);
 
         return "A saved correction adds a Correction Received callout inside the card between evidence and editing actions with an explanation that interpretation is recorded but pending work has not adopted it; Review affected work opens the right-side Apply correction drawer with correction identity/revision/state/scope first, paired Earlier interpretation/Current correction cards, exact dependent steps/states and proposed pending-draft explanation; bottom actions Apply to pending draft and Leave received; applying within the authorised pending draft creates a new draft revision, updates dependent future plan references and records an attributable action; the card then shows Correction Applied and stops offering pending application; completed outputs and earlier receipts remain inspectable, unrelated work is not cancelled, and affected compaction candidates stay held for repair/audit";
+    }
+
+    private Task<string> CreateSectionOwnershipAsync() =>
+        VerifySectionOwnershipAsync(
+            "s4.C.e", "Create", "create",
+            ["product.create.frame", "product.create.wave", "product.create.motion", "product.create.sculpt"],
+            "experience.create.candidates", "capability.create.candidate", "authority.create.output");
+
+    private Task<string> WorkSectionOwnershipAsync() =>
+        VerifySectionOwnershipAsync(
+            "s4.C.f", "Work", "work",
+            [
+                "product.work.write", "product.work.present", "product.work.boards",
+                "product.work.canvas", "product.work.flow", "product.work.decks", "product.work.forms"
+            ],
+            "experience.work.selected-content", "capability.work.content", "authority.work.edit");
+
+    private async Task<string> VerifySectionOwnershipAsync(string sectionId, string sectionName, string prefix,
+        string[] products, string experience, string capability, string authority)
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var competing = $"capability.{prefix}.existing";
+        foreach (var descriptor in new[]
+                 {
+                     new CapabilityDescriptor
+                     {
+                         CapabilityId = capability,
+                         Version = "10.1.0",
+                         Owner = "F-INFO",
+                         Provider = $"haven-{prefix}",
+                         Consumers = ["F-PLAT", "F-INFO"],
+                         EntryPoints = [capability],
+                         Effects = [EffectClass.LocalWrite],
+                         RequiredScopes = ["use"],
+                         PlatformMatrix = ["linux-x64"],
+                         BackendMatrix = ["in-process"],
+                         Description = $"{sectionName} section capability with an existing registered owner."
+                     },
+                     new CapabilityDescriptor
+                     {
+                         CapabilityId = competing,
+                         Version = "10.1.0",
+                         Owner = "F-INFO",
+                         Provider = $"haven-{prefix}",
+                         Consumers = ["F-PLAT", "F-INFO"],
+                         EntryPoints = [competing],
+                         Effects = [EffectClass.LocalWrite],
+                         RequiredScopes = ["use"],
+                         PlatformMatrix = ["linux-x64"],
+                         BackendMatrix = ["in-process"],
+                         Description = $"Existing competing {sectionName} capability with a registered owner."
+                     }
+                 })
+        {
+            await rt.Ownership.RegisterAsync(descriptor, owner).ConfigureAwait(false);
+        }
+
+        var items = products.Select(product => new SectionOwnedItem("product", product, "F-INFO"))
+            .Concat(
+            [
+                new SectionOwnedItem("experience", experience, "F-PLAT"),
+                new SectionOwnedItem("capability", capability, "F-INFO"),
+                new SectionOwnedItem("authority", authority, "F-TRUST")
+            ]).ToArray();
+        foreach (var item in items)
+        {
+            var receipt = await rt.SectionOwnership.RegisterOwnerAsync(item, owner).ConfigureAwait(false);
+            Expect(receipt.Kind == item.Kind && receipt.Id == item.Id && receipt.Owner == item.Owner,
+                $"{sectionName} {item.Kind} owner registration did not persist its existing owner");
+        }
+
+        var valid = await rt.SectionOwnership.AuditSectionAsync(new SectionAuthorityDeclaration(
+            sectionId, sectionName, items, CompetingCapabilities: [competing]), owner).ConfigureAwait(false);
+        Expect(valid.Valid && valid.Issues.Count == 0 &&
+               valid.RegisteredItems.Count == products.Length + 3 &&
+               valid.RegisteredItems.Any(item => item.Kind == "product" && item.Owner == "F-INFO") &&
+               valid.RegisteredItems.Any(item => item.Kind == "experience" &&
+                   item.Id == experience && item.Owner == "F-PLAT") &&
+               valid.RegisteredItems.Any(item => item.Kind == "capability" &&
+                   item.Id == capability && item.Owner == "F-INFO") &&
+               valid.RegisteredItems.Any(item => item.Kind == "authority" &&
+                   item.Id == authority && item.Owner == "F-TRUST") &&
+               valid.UnregisteredItems.Count == 0 &&
+               valid.CompetingCapabilities.SequenceEqual([competing], StringComparer.Ordinal) &&
+               valid.UnregisteredCompetingCapabilities.Count == 0 &&
+               !valid.IntroducesUnregisteredCompetingCapability &&
+               !valid.IntroducesUnregisteredAuthority &&
+               valid.Message.Contains("registered owners", StringComparison.OrdinalIgnoreCase) &&
+               valid.Message.Contains("no unregistered competing capability or authority", StringComparison.OrdinalIgnoreCase),
+            $"valid {sectionName} section audit did not confirm existing owners for every named product/experience/capability/authority and no unregistered competing capability or authority");
+
+        var missingProduct = $"product.{prefix}.missing";
+        var missingExperience = $"experience.{prefix}.missing";
+        var missingCapability = $"capability.{prefix}.missing";
+        var missingAuthority = $"authority.{prefix}.missing";
+        var missingCompeting = $"capability.{prefix}.missing-competing";
+        var invalid = await rt.SectionOwnership.AuditSectionAsync(new SectionAuthorityDeclaration(
+            sectionId + ".invalid", sectionName,
+            [
+                new SectionOwnedItem("product", missingProduct, "F-INFO"),
+                new SectionOwnedItem("experience", missingExperience, "F-PLAT"),
+                new SectionOwnedItem("capability", missingCapability, "F-INFO"),
+                new SectionOwnedItem("capability", capability, "F-OTHER"),
+                new SectionOwnedItem("authority", missingAuthority, "F-TRUST")
+            ],
+            CompetingCapabilities: [missingCompeting, capability]), owner).ConfigureAwait(false);
+        Expect(!invalid.Valid && invalid.Issues.Count >= 6 &&
+               invalid.Issues.Any(issue => issue.Kind == "product" && issue.Code == "unregistered_product") &&
+               invalid.Issues.Any(issue => issue.Kind == "experience" && issue.Code == "unregistered_experience") &&
+               invalid.Issues.Any(issue => issue.Kind == "capability" && issue.Code == "unregistered_capability") &&
+               invalid.Issues.Any(issue => issue.Kind == "capability" &&
+                   issue.ItemId == capability && issue.Code == "owner_mismatch") &&
+               invalid.Issues.Any(issue => issue.Kind == "authority" && issue.Code == "unregistered_authority") &&
+               invalid.Issues.Any(issue => issue.Code == "unregistered_competing_capability" &&
+                   issue.ItemId == missingCompeting) &&
+               invalid.Issues.Any(issue => issue.Code == "competing_capability_not_distinct" &&
+                   issue.ItemId == capability) &&
+               invalid.UnregisteredItems.Contains($"product:{missingProduct}", StringComparer.Ordinal) &&
+               invalid.UnregisteredItems.Contains($"experience:{missingExperience}", StringComparer.Ordinal) &&
+               invalid.UnregisteredItems.Contains($"capability:{missingCapability}", StringComparer.Ordinal) &&
+               invalid.UnregisteredItems.Contains($"authority:{missingAuthority}", StringComparer.Ordinal) &&
+               invalid.UnregisteredCompetingCapabilities.SequenceEqual([missingCompeting], StringComparer.Ordinal) &&
+               invalid.IntroducesUnregisteredCompetingCapability &&
+               invalid.IntroducesUnregisteredAuthority &&
+               invalid.Message.Contains("ownership issue", StringComparison.OrdinalIgnoreCase),
+            $"invalid {sectionName} section audit did not report unregistered items, mismatched owner or unregistered competing capability/authority");
+
+        var inspectedValid = await rt.SectionOwnership.InspectSectionAsync(sectionId, owner).ConfigureAwait(false);
+        Expect(inspectedValid.Valid && inspectedValid.Issues.Count == 0 &&
+               inspectedValid.RegisteredItems.Count == products.Length + 3 &&
+               !inspectedValid.IntroducesUnregisteredCompetingCapability &&
+               !inspectedValid.IntroducesUnregisteredAuthority,
+            $"persisted valid {sectionName} section ownership audit was not inspectable");
+        var inspectedInvalid = await rt.SectionOwnership.InspectSectionAsync(sectionId + ".invalid", owner).ConfigureAwait(false);
+        Expect(!inspectedInvalid.Valid && inspectedInvalid.Issues.Count == invalid.Issues.Count &&
+               inspectedInvalid.IntroducesUnregisteredCompetingCapability &&
+               inspectedInvalid.IntroducesUnregisteredAuthority &&
+               inspectedInvalid.UnregisteredCompetingCapabilities.SequenceEqual([missingCompeting], StringComparer.Ordinal),
+            $"persisted invalid {sectionName} section ownership audit lost issues or authority findings");
+        await ExpectV10Async(
+            () => rt.SectionOwnership.InspectSectionAsync(sectionId + ".missing", owner),
+            "section-ownership.section_not_found", $"unknown {sectionName} section ownership audit").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.SectionOwnership.AuditSectionAsync(
+                new SectionAuthorityDeclaration(sectionId + ".empty", sectionName, []), owner),
+            "section-ownership.items_required", $"empty {sectionName} section ownership declaration").ConfigureAwait(false);
+
+        var stranger = await rt.RegisterAndAuthenticateAsync($"user:verify-{prefix}-section-stranger",
+            PrincipalKind.User, $"{sectionName} Section Stranger", $"{prefix}-section-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.SectionOwnership.AuditSectionAsync(new SectionAuthorityDeclaration(
+                sectionId + ".stranger", sectionName,
+                [new SectionOwnedItem("product", products[0], "F-INFO")]), stranger),
+            "platform.permission_denied", $"unauthorised {sectionName} section audit").ConfigureAwait(false);
+
+        return $"{sectionName} section ownership governance verifies every product, experience, capability and authority named by the section resolves to an existing registered owner; capability owners resolve from the canonical ownership registry and product/experience/authority owners from the registered owner map; competing capabilities are checked and unregistered competing capability/authority makes the section invalid; valid/invalid audits persist and are inspectable; unauthorised audit is refused";
     }
 
     private async Task<string> OrganiseConversationAsync()

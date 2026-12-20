@@ -372,6 +372,12 @@
     ],
     "platform.scheduled-work-management": [
       "V10-REQ-00515"
+    ],
+    "platform.create-section-ownership": [
+      "V10-REQ-00516"
+    ],
+    "platform.work-section-ownership": [
+      "V10-REQ-00519"
     ]
   },
   "product_checks": [
