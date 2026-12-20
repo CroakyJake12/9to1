@@ -357,6 +357,9 @@
     ],
     "platform.organise-section-ownership": [
       "V10-REQ-00512"
+    ],
+    "info.organise-conversation-items": [
+      "V10-REQ-00513"
     ]
   },
   "product_checks": [

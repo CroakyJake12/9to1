@@ -164,6 +164,7 @@ public sealed class V10Runtime
         DevelopmentContexts = new DevelopmentContextService(dataDirectory, Projects, Audit);
         DevelopmentReviews = (IDevelopmentReviewService)DevelopmentContexts;
         DevelopmentDesignInputs = (IDevelopmentDesignInputsService)DevelopmentContexts;
+        OrganiseContexts = new OrganiseContextService(dataDirectory, Open, Audit);
         Diagnostics = new DiagnosticsService(dataDirectory);
     }
 
@@ -283,6 +284,7 @@ public sealed class V10Runtime
     public IDevelopmentContextService DevelopmentContexts { get; }
     public IDevelopmentReviewService DevelopmentReviews { get; }
     public IDevelopmentDesignInputsService DevelopmentDesignInputs { get; }
+    public IOrganiseContextService OrganiseContexts { get; }
     public IDiagnosticsService Diagnostics { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);

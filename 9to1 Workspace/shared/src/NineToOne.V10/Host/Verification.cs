@@ -118,6 +118,7 @@ public sealed class VerificationRunner
         await Add(checks, "info.development-review-verification", DevelopmentReviewVerificationAsync).ConfigureAwait(false);
         await Add(checks, "platform.development-design-inputs", DevelopmentDesignInputsAsync).ConfigureAwait(false);
         await Add(checks, "platform.organise-section-ownership", OrganiseSectionOwnershipAsync).ConfigureAwait(false);
+        await Add(checks, "info.organise-conversation-items", OrganiseConversationAsync).ConfigureAwait(false);
         await Add(checks, "trust.useful-without-ai", UsefulWithoutAiAsync).ConfigureAwait(false);
         await Add(checks, "intel.dulche-boundary", DulcheBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "intel.memory-tools-compute-routing-residency", MemoryToolsComputeRoutingAsync).ConfigureAwait(false);
@@ -12105,6 +12106,315 @@ public sealed class VerificationRunner
             "assumption.permission_denied", "foreign leave received").ConfigureAwait(false);
 
         return "A saved correction adds a Correction Received callout inside the card between evidence and editing actions with an explanation that interpretation is recorded but pending work has not adopted it; Review affected work opens the right-side Apply correction drawer with correction identity/revision/state/scope first, paired Earlier interpretation/Current correction cards, exact dependent steps/states and proposed pending-draft explanation; bottom actions Apply to pending draft and Leave received; applying within the authorised pending draft creates a new draft revision, updates dependent future plan references and records an attributable action; the card then shows Correction Applied and stops offering pending application; completed outputs and earlier receipts remain inspectable, unrelated work is not cancelled, and affected compaction candidates stay held for repair/audit";
+    }
+
+    private async Task<string> OrganiseConversationAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        const string searchSourceApp = "app.organise.files";
+        await rt.PlatformHost.RegisterApplicationAsync(new ApplicationRegistration(
+            searchSourceApp, "Organise Files", "1.0.0", ["main"], ["resource.read"], ["organise-doc"],
+            ["linux-x64", "windows-x64"]), owner).ConfigureAwait(false);
+        await rt.Resources.RegisterTypeAsync(new ResourceTypeDescriptor(
+            "organise-doc", "1.0.0", "organise-doc", searchSourceApp, [], ["resource.read"]), owner).ConfigureAwait(false);
+        var actualSearchItem = new ResourceRef("search-item-1", searchSourceApp, "organise-doc");
+        await rt.Resources.RegisterAsync(new RegisterResourceRequest(
+            actualSearchItem, "Actual search result item", "organise-doc", "1.0.0", "organise-doc",
+            Classification.Private, "actual search result content", null, null), owner).ConfigureAwait(false);
+
+        var cases = new[]
+        {
+            (ConversationId: "organise-files-1", App: "files", Label: "Files", ItemId: "file-1", Kind: "file", Title: "Quarterly plan", Revision: "r3"),
+            (ConversationId: "organise-connect-1", App: "connect", Label: "Connect", ItemId: "thread-1", Kind: "thread", Title: "Launch thread", Revision: "r4"),
+            (ConversationId: "organise-planner-1", App: "planner", Label: "Planner", ItemId: "event-1", Kind: "event", Title: "Planning review", Revision: "r2"),
+            (ConversationId: "organise-automations-1", App: "automations", Label: "Automations", ItemId: "automation-1", Kind: "automation", Title: "Weekly summary", Revision: "r7")
+        };
+        foreach (var entry in cases)
+        {
+            var started = await rt.OrganiseContexts.StartConversationAsync(new OrganiseConversationStartRequest(
+                entry.ConversationId, entry.App, "acct-" + entry.App, "jacob@example.com " + entry.Label,
+                [new OrganiseContextItem(entry.ItemId, entry.Kind, entry.Title, entry.Revision)]), owner).ConfigureAwait(false);
+            Expect(started.ConversationId == entry.ConversationId && started.App == entry.App &&
+                   started.AppLabel == entry.Label &&
+                   started.Account.AccountId == "acct-" + entry.App &&
+                   started.Account.AccountLabel == "jacob@example.com " + entry.Label &&
+                   started.SelectedItems.Count == 1 &&
+                   started.SelectedItems[0].ItemId == entry.ItemId &&
+                   started.SelectedItems[0].Kind == entry.Kind &&
+                   started.SelectedItems[0].Title == entry.Title &&
+                   started.SelectedItems[0].Revision == entry.Revision &&
+                   started.SelectedItems[0].SourceApp == entry.App &&
+                   started.SelectedItems[0].SourceIdentity ==
+                       $"{entry.App}:{entry.Kind}:{entry.ItemId}@{entry.Revision}" &&
+                   started.Message.Contains(entry.Label, StringComparison.Ordinal) &&
+                   started.Message.Contains("attached selected account", StringComparison.OrdinalIgnoreCase) &&
+                   started.Message.Contains("embedded conversation", StringComparison.OrdinalIgnoreCase),
+                $"{entry.Label} did not attach its selected account and items to its embedded conversation");
+        }
+
+        var attached = await rt.OrganiseContexts.AttachItemsAsync("organise-files-1",
+            [
+                new OrganiseContextItem("file-2", "file", "Roadmap", "r9"),
+                new OrganiseContextItem("file-3", "file", "Meeting notes", "r1")
+            ], owner).ConfigureAwait(false);
+        Expect(attached.Account.AccountId == "acct-files" &&
+               attached.SelectedItems.Count == 3 &&
+               attached.SelectedItems.Any(item => item.ItemId == "file-2" &&
+                   item.SourceIdentity == "files:file:file-2@r9") &&
+               attached.SelectedItems.Any(item => item.ItemId == "file-3" &&
+                   item.SourceIdentity == "files:file:file-3@r1") &&
+               attached.Message.Contains("attached 2 selected item", StringComparison.OrdinalIgnoreCase),
+            "attaching additional selected items did not extend the Files embedded conversation selections");
+        var revised = await rt.OrganiseContexts.AttachItemsAsync("organise-files-1",
+            [new OrganiseContextItem("file-1", "file", "Quarterly plan", "r4")], owner).ConfigureAwait(false);
+        Expect(revised.SelectedItems.Count == 3 &&
+               revised.SelectedItems.Single(item => item.ItemId == "file-1").Revision == "r4" &&
+               revised.SelectedItems.Single(item => item.ItemId == "file-1").SourceIdentity == "files:file:file-1@r4",
+            "re-attaching a selected item did not retain its identity with the revised source identity");
+
+        var moved = await rt.OrganiseContexts.ProposeMoveOrRenameAsync("organise-files-1",
+            new OrganiseMoveRenameProposalRequest("move-files-1", "file-1", "move",
+                "/Inbox/Quarterly plan", "/Projects/Quarterly plan"), owner).ConfigureAwait(false);
+        Expect(moved.ProposalId == "move-files-1" && moved.ConversationId == "organise-files-1" &&
+               moved.ItemId == "file-1" && moved.ItemTitle == "Quarterly plan" &&
+               moved.ChangeKind == "move" &&
+               moved.Original == "/Inbox/Quarterly plan" &&
+               moved.Destination == "/Projects/Quarterly plan" &&
+               moved.State == "proposed" &&
+               moved.Message.Contains("original", StringComparison.OrdinalIgnoreCase) &&
+               moved.Message.Contains("destination", StringComparison.OrdinalIgnoreCase) &&
+               moved.Message.Contains("remains in place", StringComparison.OrdinalIgnoreCase),
+            "proposed move did not show original and destination without applying the change");
+        var renamed = await rt.OrganiseContexts.ProposeMoveOrRenameAsync("organise-files-1",
+            new OrganiseMoveRenameProposalRequest("rename-files-1", "file-2", "rename",
+                "Roadmap", "2027 Roadmap"), owner).ConfigureAwait(false);
+        Expect(renamed.ProposalId == "rename-files-1" && renamed.ItemId == "file-2" &&
+               renamed.ItemTitle == "Roadmap" && renamed.ChangeKind == "rename" &&
+               renamed.Original == "Roadmap" && renamed.Destination == "2027 Roadmap" &&
+               renamed.State == "proposed",
+            "proposed rename did not show original and destination without applying the change");
+
+        var calendar = await rt.OrganiseContexts.ProposeCalendarChangeAsync("organise-planner-1",
+            new OrganiseCalendarChangeRequest("calendar-1", "event-1", "Planning review",
+                "2026-12-20", "09:30", "Europe/London",
+                "2026-12-21", "14:00", "America/New_York"), owner).ConfigureAwait(false);
+        Expect(calendar.ProposalId == "calendar-1" && calendar.ConversationId == "organise-planner-1" &&
+               calendar.EventId == "event-1" && calendar.EventTitle == "Planning review" &&
+               calendar.OriginalDate == "2026-12-20" && calendar.OriginalTime == "09:30" &&
+               calendar.OriginalTimezone == "Europe/London" &&
+               calendar.NewDate == "2026-12-21" && calendar.NewTime == "14:00" &&
+               calendar.NewTimezone == "America/New_York" && calendar.State == "proposed" &&
+               calendar.Message.Contains("date", StringComparison.OrdinalIgnoreCase) &&
+               calendar.Message.Contains("time", StringComparison.OrdinalIgnoreCase) &&
+               calendar.Message.Contains("timezone", StringComparison.OrdinalIgnoreCase) &&
+               calendar.Message.Contains("not applied", StringComparison.OrdinalIgnoreCase),
+            "proposed calendar change did not show date, time and timezone without applying the change");
+
+        var draft = await rt.OrganiseContexts.OpenMessageDraftAsync("organise-connect-1",
+            new OrganiseMessageDraftRequest("draft-1", "action-reply-1",
+                ["alex@example.com", "sam@example.com"], "Re: launch", "Thanks, I will review it."),
+            owner).ConfigureAwait(false);
+        Expect(draft.DraftId == "draft-1" && draft.ConversationId == "organise-connect-1" &&
+               draft.ActionId == "action-reply-1" &&
+               draft.Recipients.SequenceEqual(["alex@example.com", "sam@example.com"], StringComparer.Ordinal) &&
+               draft.Subject == "Re: launch" && draft.Body == "Thanks, I will review it." &&
+               draft.State == "draft" && draft.Editable && !draft.Sent &&
+               draft.Message.Contains("editable draft", StringComparison.OrdinalIgnoreCase) &&
+               draft.Message.Contains("has not been sent", StringComparison.OrdinalIgnoreCase),
+            "message action did not open an editable draft with its recipients");
+        var draftUpdated = await rt.OrganiseContexts.UpdateMessageDraftAsync("organise-connect-1", "draft-1",
+            new OrganiseMessageDraftUpdate(
+                ["alex@example.com", "sam@example.com", "lee@example.com"],
+                "Re: launch plan", "Updated draft body."), owner).ConfigureAwait(false);
+        Expect(draftUpdated.DraftId == "draft-1" && draftUpdated.ConversationId == "organise-connect-1" &&
+               draftUpdated.Recipients.SequenceEqual(
+                   ["alex@example.com", "sam@example.com", "lee@example.com"], StringComparer.Ordinal) &&
+               draftUpdated.Subject == "Re: launch plan" && draftUpdated.Body == "Updated draft body." &&
+               draftUpdated.State == "draft" && draftUpdated.Editable && !draftUpdated.Sent &&
+               draftUpdated.Message.Contains("Editable message draft updated", StringComparison.Ordinal) &&
+               draftUpdated.Message.Contains("has not been sent", StringComparison.OrdinalIgnoreCase),
+            "updating the message draft did not retain editable state and recipients without sending");
+
+        var selected = await rt.OrganiseContexts.SelectSearchResultAsync("organise-files-1",
+            new OrganiseSearchResultSelection("result-1", searchSourceApp, actualSearchItem,
+                "1", "Actual search result item", "snippet with matched token", "summary"), owner).ConfigureAwait(false);
+        const string expectedSourceIdentity =
+            "search-result:result-1:app.organise.files:organise-doc:search-item-1@1";
+        Expect(selected.ConversationId == "organise-files-1" &&
+               selected.ResultId == "result-1" && selected.SourceApp == searchSourceApp &&
+               selected.SourceIdentity == expectedSourceIdentity &&
+               selected.Opened && selected.Outcome == "opened" &&
+               selected.Target == actualSearchItem.WithRevision("1") &&
+               selected.RetainedInTask &&
+               selected.Revision == "1" &&
+               selected.Title == "Actual search result item" &&
+               selected.Snippet == "snippet with matched token" &&
+               selected.MatchedAnchor == "summary" &&
+               selected.Message.Contains("actual item", StringComparison.OrdinalIgnoreCase) &&
+               selected.Message.Contains("source identity", StringComparison.OrdinalIgnoreCase),
+            "selecting a search result did not open the actual item or retain its source identity in the task");
+
+        var persistedFiles = await rt.OrganiseContexts.OpenConversationAsync("organise-files-1", owner).ConfigureAwait(false);
+        Expect(persistedFiles.SelectedItems.Count == 3 &&
+               persistedFiles.ProposedMovesRenames.Count == 2 &&
+               persistedFiles.ProposedMovesRenames.Any(proposal => proposal.ProposalId == "move-files-1" &&
+                   proposal.Original == "/Inbox/Quarterly plan" &&
+                   proposal.Destination == "/Projects/Quarterly plan" && proposal.State == "proposed") &&
+               persistedFiles.ProposedMovesRenames.Any(proposal => proposal.ProposalId == "rename-files-1" &&
+                   proposal.Original == "Roadmap" && proposal.Destination == "2027 Roadmap") &&
+               persistedFiles.SearchSelections.Count == 1 &&
+               persistedFiles.SearchSelections[0].SourceIdentity == expectedSourceIdentity &&
+               persistedFiles.SearchSelections[0].RetainedInTask &&
+               persistedFiles.SearchSelections[0].Target == actualSearchItem.WithRevision("1"),
+            "persisted Files Organise conversation lost selected items, proposed changes or search source identity");
+        var persistedPlanner = await rt.OrganiseContexts.OpenConversationAsync("organise-planner-1", owner).ConfigureAwait(false);
+        Expect(persistedPlanner.CalendarChanges.Count == 1 &&
+               persistedPlanner.CalendarChanges[0].NewDate == "2026-12-21" &&
+               persistedPlanner.CalendarChanges[0].NewTime == "14:00" &&
+               persistedPlanner.CalendarChanges[0].NewTimezone == "America/New_York",
+            "persisted Planner Organise conversation lost calendar date/time/timezone change");
+        var persistedConnect = await rt.OrganiseContexts.OpenConversationAsync("organise-connect-1", owner).ConfigureAwait(false);
+        Expect(persistedConnect.MessageDrafts.Count == 1 &&
+               persistedConnect.MessageDrafts[0].DraftId == "draft-1" &&
+               persistedConnect.MessageDrafts[0].Editable &&
+               !persistedConnect.MessageDrafts[0].Sent &&
+               persistedConnect.MessageDrafts[0].Recipients.Count == 3,
+            "persisted Connect Organise conversation lost editable message draft with recipients");
+        var persistedAutomations = await rt.OrganiseContexts.OpenConversationAsync("organise-automations-1", owner).ConfigureAwait(false);
+        Expect(persistedAutomations.SelectedItems.Count == 1 &&
+               persistedAutomations.SelectedItems[0].SourceIdentity == "automations:automation:automation-1@r7",
+            "persisted Automations Organise conversation lost selected account/items");
+
+        var missingSearch = await rt.OrganiseContexts.SelectSearchResultAsync("organise-files-1",
+            new OrganiseSearchResultSelection("result-missing", searchSourceApp,
+                new ResourceRef("search-item-missing", searchSourceApp, "organise-doc"), "1",
+                "Secret missing title", "secret missing snippet", null), owner).ConfigureAwait(false);
+        Expect(!missingSearch.Opened && missingSearch.Outcome == "missing-resource" &&
+               missingSearch.Target is null && !missingSearch.RetainedInTask &&
+               missingSearch.Title is null && missingSearch.Snippet is null &&
+               missingSearch.SourceIdentity == string.Empty &&
+               missingSearch.Message == "The resource is not available." &&
+               !V10Json.Serialize(missingSearch).Contains("Secret missing title", StringComparison.Ordinal) &&
+               !V10Json.Serialize(missingSearch).Contains("secret missing snippet", StringComparison.Ordinal),
+            "unavailable search result did not stay neutral or leaked its title/snippet/source identity");
+
+        await ExpectV10Async(
+            () => rt.OrganiseContexts.StartConversationAsync(new OrganiseConversationStartRequest(
+                "organise-bad-app", "terminal", "acct", "Account", [new OrganiseContextItem("i-1", "file", "Title", "r1")]), owner),
+            "organise-context.app_invalid", "Organise conversation in an invalid app").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganiseContexts.StartConversationAsync(new OrganiseConversationStartRequest(
+                "organise-bad-account", "files", "", "Account", [new OrganiseContextItem("i-1", "file", "Title", "r1")]), owner),
+            "organise-context.conversation_invalid", "Organise conversation without selected account").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganiseContexts.StartConversationAsync(new OrganiseConversationStartRequest(
+                "organise-no-items", "files", "acct", "Account", []), owner),
+            "organise-context.items_required", "Organise conversation without selected items").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganiseContexts.StartConversationAsync(new OrganiseConversationStartRequest(
+                "organise-duplicate-items", "files", "acct", "Account",
+                [new OrganiseContextItem("i-1", "file", "Title", "r1"), new OrganiseContextItem("i-1", "file", "Other", "r2")]), owner),
+            "organise-context.item_duplicate", "Organise conversation with duplicate selected item identities").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganiseContexts.StartConversationAsync(new OrganiseConversationStartRequest(
+                "organise-files-1", "files", "acct", "Account", [new OrganiseContextItem("i-1", "file", "Title", "r1")]), owner),
+            "organise-context.exists", "duplicate Organise conversation identity").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganiseContexts.AttachItemsAsync("organise-files-1", [], owner),
+            "organise-context.items_required", "attaching no Organise items").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganiseContexts.ProposeMoveOrRenameAsync("organise-files-1",
+                new OrganiseMoveRenameProposalRequest("move-bad", "file-1", "copy", "/A", "/B"), owner),
+            "organise-context.move_rename_kind_invalid", "invalid move/rename kind").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganiseContexts.ProposeMoveOrRenameAsync("organise-files-1",
+                new OrganiseMoveRenameProposalRequest("move-missing-item", "file-missing", "move", "/A", "/B"), owner),
+            "organise-context.item_not_found", "move proposal for an item not attached to the conversation").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganiseContexts.ProposeMoveOrRenameAsync("organise-files-1",
+                new OrganiseMoveRenameProposalRequest("move-unchanged", "file-1", "move", "/Same", "/Same"), owner),
+            "organise-context.move_rename_unchanged", "move proposal with identical original and destination").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganiseContexts.ProposeMoveOrRenameAsync("organise-files-1",
+                new OrganiseMoveRenameProposalRequest("move-files-1", "file-1", "move", "/A", "/B"), owner),
+            "organise-context.move_rename_exists", "duplicate move/rename proposal identity").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganiseContexts.ProposeCalendarChangeAsync("organise-planner-1",
+                new OrganiseCalendarChangeRequest("calendar-bad-date", "event-1", "Planning review",
+                    "20-12-2026", "09:30", "Europe/London", "2026-12-21", "14:00", "America/New_York"), owner),
+            "organise-context.calendar_date_invalid", "calendar change with invalid original date").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganiseContexts.ProposeCalendarChangeAsync("organise-planner-1",
+                new OrganiseCalendarChangeRequest("calendar-bad-time", "event-1", "Planning review",
+                    "2026-12-20", "9:30", "Europe/London", "2026-12-21", "14:00", "America/New_York"), owner),
+            "organise-context.calendar_time_invalid", "calendar change with invalid original time").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganiseContexts.ProposeCalendarChangeAsync("organise-planner-1",
+                new OrganiseCalendarChangeRequest("calendar-bad-zone", "event-1", "Planning review",
+                    "2026-12-20", "09:30", "Mars/Olympus", "2026-12-21", "14:00", "America/New_York"), owner),
+            "organise-context.timezone_invalid", "calendar change with invalid timezone").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganiseContexts.ProposeCalendarChangeAsync("organise-planner-1",
+                new OrganiseCalendarChangeRequest("calendar-unchanged", "event-1", "Planning review",
+                    "2026-12-20", "09:30", "Europe/London", "2026-12-20", "09:30", "Europe/London"), owner),
+            "organise-context.calendar_change_unchanged", "calendar change without changing date/time/timezone").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganiseContexts.ProposeCalendarChangeAsync("organise-planner-1",
+                new OrganiseCalendarChangeRequest("calendar-1", "event-1", "Planning review",
+                    "2026-12-20", "09:30", "Europe/London", "2026-12-21", "14:00", "America/New_York"), owner),
+            "organise-context.calendar_change_exists", "duplicate calendar change proposal identity").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganiseContexts.OpenMessageDraftAsync("organise-connect-1",
+                new OrganiseMessageDraftRequest("draft-no-recipients", "action-2", [], "Subject", "Body"), owner),
+            "organise-context.recipients_required", "message action draft without recipients").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganiseContexts.OpenMessageDraftAsync("organise-connect-1",
+                new OrganiseMessageDraftRequest("draft-1", "action-1", ["alex@example.com"], "Subject", "Body"), owner),
+            "organise-context.message_draft_exists", "duplicate message draft identity").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganiseContexts.UpdateMessageDraftAsync("organise-connect-1", "draft-missing",
+                new OrganiseMessageDraftUpdate(["alex@example.com"], "Subject", "Body"), owner),
+            "organise-context.message_draft_not_found", "updating an unknown message draft").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganiseContexts.SelectSearchResultAsync("organise-files-1",
+                new OrganiseSearchResultSelection("result-bad-source", "app.other", actualSearchItem,
+                    "1", "Title", "Snippet", null), owner),
+            "organise-context.search_result_source_mismatch", "search result source app not matching actual item owner").ConfigureAwait(false);
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-organise-context-stranger",
+            PrincipalKind.User, "Organise Context Stranger", "organise-context-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganiseContexts.OpenConversationAsync("organise-files-1", stranger),
+            "organise-context.not_found", "foreign Organise conversation open").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganiseContexts.AttachItemsAsync("organise-files-1",
+                [new OrganiseContextItem("file-stolen", "file", "Stolen", "r1")], stranger),
+            "organise-context.not_found", "foreign Organise items attach").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganiseContexts.ProposeMoveOrRenameAsync("organise-files-1",
+                new OrganiseMoveRenameProposalRequest("move-stranger", "file-1", "move", "/A", "/B"), stranger),
+            "organise-context.not_found", "foreign Organise move proposal").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganiseContexts.ProposeCalendarChangeAsync("organise-planner-1",
+                new OrganiseCalendarChangeRequest("calendar-stranger", "event-1", "Event",
+                    "2026-12-20", "09:30", "UTC", "2026-12-21", "10:00", "UTC"), stranger),
+            "organise-context.not_found", "foreign Organise calendar change").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganiseContexts.OpenMessageDraftAsync("organise-connect-1",
+                new OrganiseMessageDraftRequest("draft-stranger", "action-1", ["alex@example.com"], "S", "B"), stranger),
+            "organise-context.not_found", "foreign Organise message draft").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganiseContexts.UpdateMessageDraftAsync("organise-connect-1", "draft-1",
+                new OrganiseMessageDraftUpdate(["alex@example.com"], "S", "B"), stranger),
+            "organise-context.not_found", "foreign Organise message draft update").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.OrganiseContexts.SelectSearchResultAsync("organise-files-1",
+                new OrganiseSearchResultSelection("result-stranger", searchSourceApp, actualSearchItem,
+                    "1", "Actual search result item", "snippet", null), stranger),
+            "organise-context.not_found", "foreign Organise search result selection").ConfigureAwait(false);
+
+        return "Files, Connect, Planner and Automations attach selected account/items to embedded conversations and persist them; proposed move/rename shows original and destination without applying; calendar change shows date/time/timezone; message action opens an editable draft with recipients and updates without sending; selecting a search result opens the actual item and retains its source identity in the task; unavailable results are neutral without title/snippet leakage; invalid/duplicate inputs and foreign conversations are refused";
     }
 
     private async Task<string> UsefulWithoutAiAsync()
