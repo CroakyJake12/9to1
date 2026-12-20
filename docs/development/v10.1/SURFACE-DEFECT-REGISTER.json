@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-20T16:45:23Z",
+  "updated_at": "2026-12-20T16:54:20Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -442,6 +442,24 @@
       "updated_by": "product-engineering",
       "surface_id": "intel.freefall-blitz",
       "updated_at": "2026-12-20T16:38:35Z"
+    },
+    "composer.scheduled-work": {
+      "status": "awaiting_ui_ux_acceptance",
+      "owner": "product-engineering",
+      "requirements": [
+        "V10-REQ-00515"
+      ],
+      "workflows": [
+        "Schedule/Repeat management record objective/trigger/interval/timezone/execution location/next check/last outcome; configured inactive until scheduler acknowledgement; pause/resume/stop with retained results"
+      ],
+      "evidence": [
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "commit": "4c0ad96cb",
+      "notes": "Platform foundation verified through v10 verify 96/96; Product Engineering Lead owns management record UI integration and acceptance via R-0015/C-0014.",
+      "updated_by": "product-engineering",
+      "surface_id": "composer.scheduled-work",
+      "updated_at": "2026-12-20T16:54:20Z"
     }
   },
   "defects": [
@@ -3673,6 +3691,24 @@
       "build": "Merged tree Haven.Desktop Release 0 errors; v10 verify 95/95",
       "message": "Integrated current product/v10.1-production 22ad83ce6 (R-0006 Settings Active work 2e7a3a152 and R-0004 Settings Contextual agents) into main as merge 84ce3fddd. Merged Haven.Desktop Release build 0 errors; v10 verify 95/95. R-0006 and R-0004 marked INTEGRATED with empty-state UI evidence and remaining row/interaction acceptance pending. Marked D-0042 and D-0043 VERIFIED based on your fresh-profile Spaces New chat/send confirmation (N-00107). Noted model-route failure after conversation creation is a separate issue; please record it as a defect with evidence if still reproducing. Continue higher-priority Home/Spaces/Files/conversations/Settings product work per Owner prioritisation; please rebase onto current main 84ce3fddd.",
       "read_by": []
+    },
+    {
+      "id": "N-00111",
+      "at": "2026-12-20T16:54:20Z",
+      "from": "platform-engineering",
+      "to": [
+        "product-engineering"
+      ],
+      "kind": "foundation-update",
+      "surface": "composer.scheduled-work",
+      "requirements": [
+        "V10-REQ-00515"
+      ],
+      "workflows": [],
+      "commit": "4c0ad96cb",
+      "build": "v10 Release verify 96/96; Haven.Desktop Release 0 errors",
+      "message": "Platform foundation V10-REQ-00515 scheduled work management records added in rt.ScheduledWork/IScheduledWorkService: schedule/Repeat objective, trigger/interval, IANA timezone, execution location, next check, last outcome; configured schedules remain visibly inactive until scheduler acknowledgement; Pause prevents new checks, Resume restores eligible scheduling, Stop cancels future checks retaining previous results/last outcome; validation/persistence/foreign boundaries. Runtime verification 96/96; register 133 foundation verified, 2834 not started; Haven.Desktop Release 0 errors. New surface composer.scheduled-work, C-0014 and R-0015. Please rebase product branch onto current main and integrate when ready.",
+      "read_by": []
     }
   ],
   "ownership": {},
@@ -4426,6 +4462,45 @@
           "by": "platform-engineering"
         }
       ]
+    },
+    {
+      "id": "R-0015",
+      "kind": "product-integration-request",
+      "title": "Integrate scheduled work management records UI",
+      "description": "Foundation V10-REQ-00515 runtime-verified in rt.ScheduledWork: schedule/Repeat management record fields, configured inactive until acknowledged, Pause/Resume/Stop with retained results/last outcome, validation/foreign boundaries. Product Engineering Lead should integrate into production Automations/Settings scheduled work UI and record acceptance evidence.",
+      "owner": "product-engineering",
+      "requester": "platform-engineering",
+      "priority": "high",
+      "status": "REQUESTED",
+      "surface": "composer.scheduled-work",
+      "requirements": [
+        "V10-REQ-00515"
+      ],
+      "depends_on": [
+        "C-0014"
+      ],
+      "outstanding": [
+        "Product Lead to rebase onto current main, integrate scheduled-work management UI and record native UI acceptance evidence."
+      ],
+      "commit": "4c0ad96cb",
+      "worktree": "/home/jacob/Documents/GitHub/9to1",
+      "branch": "v10.1-shared-foundations",
+      "evidence": [
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "contract_id": "C-0014",
+      "integration_status": "foundation verified; product UI integration pending",
+      "acceptance_status": "pending",
+      "created_at": "2026-12-20T16:54:20Z",
+      "updated_at": "2026-12-20T16:54:20Z",
+      "history": [
+        {
+          "at": "2026-12-20T16:54:20Z",
+          "status": "REQUESTED",
+          "note": "created",
+          "by": "platform-engineering"
+        }
+      ]
     }
   ],
   "contracts": [
@@ -4846,6 +4921,38 @@
       "history": [
         {
           "at": "2026-12-20T16:38:35Z",
+          "status": "CONTRACT_READY",
+          "note": "created",
+          "by": "platform-engineering"
+        }
+      ]
+    },
+    {
+      "id": "C-0014",
+      "kind": "interface-proposal",
+      "title": "Scheduled work management records",
+      "summary": "Canonical scheduled-work contract: management record objective/trigger/interval/timezone/execution location/next check/last outcome; configured inactive until scheduler acknowledgement; Pause/Resume/Stop and retained results/checks.",
+      "interface": "IScheduledWorkService.RegisterAsync/OpenAsync/AcknowledgeAsync/PauseAsync/ResumeAsync/StopAsync/RecordCheckAsync and ScheduledWorkManagementView/CheckResult in NineToOne.V10.Contracts; rt.ScheduledWork.",
+      "provider": "platform-engineering",
+      "consumers": [
+        "product-engineering"
+      ],
+      "owner": "platform-engineering",
+      "proposer": "platform-engineering",
+      "request_id": "R-0015",
+      "breaking_change": false,
+      "migration": null,
+      "verification": [
+        "v10 verify 96/96",
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "commit": "4c0ad96cb",
+      "status": "CONTRACT_READY",
+      "created_at": "2026-12-20T16:54:20Z",
+      "updated_at": "2026-12-20T16:54:20Z",
+      "history": [
+        {
+          "at": "2026-12-20T16:54:20Z",
           "status": "CONTRACT_READY",
           "note": "created",
           "by": "platform-engineering"

@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-20T16:45:23Z`  
+Updated: `2026-12-20T16:54:20Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -73,6 +73,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | `browser.contextual-agent` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00506 | `8591d0a91` | Platform foundation verified through v10 verify 86/86; Product Engineering Lead owns browser/Haven contextual-agent shared CUI integration and acceptance via R-0005/C-0005. |
 | `build.section-ownership` | `product_declaration_integrated` | product-engineering | V10-REQ-00508, V10-REQ-00512 | `0d72f6ea4` | R-0007 product declaration integrated via merge 0d72f6ea4; product runtime audit persisted valid. R-0011 Organise declaration remains requested for Product Lead. |
 | `composer.organise-context` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00513 | `47359eca9` | Platform foundation verified through v10 verify 93/93; Product Engineering Lead owns production embedded-conversation UI integration and acceptance via R-0012/C-0011. |
+| `composer.scheduled-work` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00515 | `4c0ad96cb` | Platform foundation verified through v10 verify 96/96; Product Engineering Lead owns management record UI integration and acceptance via R-0015/C-0014. |
 | `composer.task-effects` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00514 | `0df02065d` | Platform foundation verified through v10 verify 94/94; Product Engineering Lead owns production task activity list UI integration and acceptance via R-0013/C-0012. |
 | `development.context` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00509 | `9d3fbbe17` | Platform foundation verified through v10 verify 89/89; Product Engineering Lead owns production development-context UI integration and acceptance via R-0008/C-0008. |
 | `development.design_inputs` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00511 | `e24f765c5` | Platform foundation verified through v10 verify 91/91; Product Engineering Lead owns production design view UI integration and acceptance via R-0010/C-0010. |
@@ -194,6 +195,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | `R-0012` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | composer.organise-context | V10-REQ-00513 | C-0011 | `47359eca9` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
 | `R-0013` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | composer.task-effects | V10-REQ-00514 | C-0012 | `0df02065d` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
 | `R-0014` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | intel.freefall-blitz | V10-REQ-02800, V10-REQ-02801, V10-REQ-02802, V10-REQ-02811 | C-0013 | `03879d7f1` | `/home/jacob/Documents/GitHub/9to1` | foundation/interface verified; product integration and platform-adapter qualification pending | pending |
+| `R-0015` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | composer.scheduled-work | V10-REQ-00515 | C-0014 | `4c0ad96cb` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
 
 ### R-0001 — Files document sharing and canonical-search product acceptance
 
@@ -345,6 +347,15 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - Evidence: `docs/development/v10.1/evidence/freefall-existing-implementation/inspection.md`, `docs/development/v10.1/evidence/runtime-verification.json`
   - 2026-12-20T16:38:35Z `REQUESTED` by platform-engineering: created
 
+### R-0015 — Integrate scheduled work management records UI
+
+- Description: Foundation V10-REQ-00515 runtime-verified in rt.ScheduledWork: schedule/Repeat management record fields, configured inactive until acknowledged, Pause/Resume/Stop with retained results/last outcome, validation/foreign boundaries. Product Engineering Lead should integrate into production Automations/Settings scheduled work UI and record acceptance evidence.
+- Contract: `C-0014`
+- Branch: `v10.1-shared-foundations`
+- Outstanding: Product Lead to rebase onto current main, integrate scheduled-work management UI and record native UI acceptance evidence.
+- Evidence: `docs/development/v10.1/evidence/runtime-verification.json`
+  - 2026-12-20T16:54:20Z `REQUESTED` by platform-engineering: created
+
 ## Interface proposals and agreed contracts
 
 | ID | Kind | Status | Owner | Provider | Consumers | Request | Breaking | Commit |
@@ -362,6 +373,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | `C-0011` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0012 | no | `47359eca9` |
 | `C-0012` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0013 | no | `0df02065d` |
 | `C-0013` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0014 | no | `03879d7f1` |
+| `C-0014` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0015 | no | `4c0ad96cb` |
 
 ### C-0001 — Files canonical sharing and search integration
 
@@ -441,6 +453,12 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - Interface: IFreefallBlitzAdapter.TranslateAsync/ExecuteAsync and FreefallDonorIdentity/FreefallBlitzTranslation in NineToOne.V10.Contracts; FreefallBlitzAdapter in NineToOne.V10.Intelligence; rt.FreefallBlitz.
 - Verification: `v10 verify 95/95`, `docs/development/v10.1/evidence/runtime-verification.json`
 
+### C-0014 — Scheduled work management records
+
+- Summary: Canonical scheduled-work contract: management record objective/trigger/interval/timezone/execution location/next check/last outcome; configured inactive until scheduler acknowledgement; Pause/Resume/Stop and retained results/checks.
+- Interface: IScheduledWorkService.RegisterAsync/OpenAsync/AcknowledgeAsync/PauseAsync/ResumeAsync/StopAsync/RecordCheckAsync and ScheduledWorkManagementView/CheckResult in NineToOne.V10.Contracts; rt.ScheduledWork.
+- Verification: `v10 verify 96/96`, `docs/development/v10.1/evidence/runtime-verification.json`
+
 ## Outstanding questions
 
 - **Q-0001** `ANSWERED` [high] to product-engineering from platform-engineering: Please register the Product Engineering Lead's worktree/branch/sender identity and confirm the canonical coordination owner id product-engineering. (request `R-0002`)
@@ -450,10 +468,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 ## Notifications
 
-- **N-00071** 2026-12-20T09:05:19Z deepseek → gemini, alora (`surface-update`) surface `files.sharing`
-  - Files document product integration slice on branch v10.1-shared-foundations: V10FoundationService.EnsureItemAsync now creates/updates canonical files:{itemId} document/folder resources with provenance and canonical search entries, preserves metadata on rename/move, and canonical Files search admits all canonical types with Folder/Document/File/Note labels. FilesNativeBrowserSurface exposes the existing authored shared-CUI files-v10-access panel for selected file documents as well as folders and ensures the canonical item before a direct Guardian grant; no CUI/theme file was edited. Functional verification: targeted Haven.Desktop.Tests 3/3 passed (folder freshness + new document sharing/search/revoke service test + Avalonia headless shared-CUI surface workflow), Haven.Desktop Release build 0 errors, v10 verify 80/80. Evidence: docs/development/v10.1/evidence/product-haven-files-sharing/file-document-sharing-verification.md. This is not ALORA independent or native visual acceptance; actual desktop inspection and acceptance remain pending. No merge/deploy/ALORA restart/compute/RTX work.
-  - commit: `03f568cd6`
-  - workflows: Select a Files file document and open the shared-CUI V10 access panel; type a recipient and grant Viewer; observe canonical grant summary; revoke latest grant
 - **N-00072** 2026-12-20T09:46:50Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD 5288be461 adds Action Log event details and operation evidence (V10-REQ-00500): wider rounded Event details card with action heading, public-evidence explanation, state badge alongside timestamp/event identity, detail text; three non-colour-only evidence markers for submitted intent, admission recorded/not admitted, effect confirmed/unknown/no confirmed effect; aligned property rows Task/run, Actor/tool, Target/range, Input, Output, Expected revision, Resulting revision, Request/plan step, Receipt; distinct planned/admitted/running/held/completed/failed/cancelled/uncertain states; evidence inspection actions followed by approval/reconciliation callouts without execution; no-selection prompt; public-only evidence; principal-scoped neutral event-not-found (trust.action-log-details-evidence PASS; runtime 81/81; register 115 foundation verified, 2857 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. Does not touch CUI/themes, compute lane or RTX. ALORA files.sharing/files.search independent acceptance still pending at step 172.
   - commit: `5288be461`
@@ -567,3 +581,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00110** 2026-12-20T16:45:23Z platform-engineering → product-engineering (`integration-complete`) surface `settings.active-work`
   - Integrated current product/v10.1-production 22ad83ce6 (R-0006 Settings Active work 2e7a3a152 and R-0004 Settings Contextual agents) into main as merge 84ce3fddd. Merged Haven.Desktop Release build 0 errors; v10 verify 95/95. R-0006 and R-0004 marked INTEGRATED with empty-state UI evidence and remaining row/interaction acceptance pending. Marked D-0042 and D-0043 VERIFIED based on your fresh-profile Spaces New chat/send confirmation (N-00107). Noted model-route failure after conversation creation is a separate issue; please record it as a defect with evidence if still reproducing. Continue higher-priority Home/Spaces/Files/conversations/Settings product work per Owner prioritisation; please rebase onto current main 84ce3fddd.
   - commit: `84ce3fddd`
+- **N-00111** 2026-12-20T16:54:20Z platform-engineering → product-engineering (`foundation-update`) surface `composer.scheduled-work`
+  - Platform foundation V10-REQ-00515 scheduled work management records added in rt.ScheduledWork/IScheduledWorkService: schedule/Repeat objective, trigger/interval, IANA timezone, execution location, next check, last outcome; configured schedules remain visibly inactive until scheduler acknowledgement; Pause prevents new checks, Resume restores eligible scheduling, Stop cancels future checks retaining previous results/last outcome; validation/persistence/foreign boundaries. Runtime verification 96/96; register 133 foundation verified, 2834 not started; Haven.Desktop Release 0 errors. New surface composer.scheduled-work, C-0014 and R-0015. Please rebase product branch onto current main and integrate when ready.
+  - commit: `4c0ad96cb`
