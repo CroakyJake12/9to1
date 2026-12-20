@@ -114,6 +114,7 @@ public sealed class VerificationRunner
         await Add(checks, "trust.haven-browser-context", HavenBrowserContextAsync).ConfigureAwait(false);
         await Add(checks, "platform.haven-active-work-continuation", HavenActiveWorkContinuationAsync).ConfigureAwait(false);
         await Add(checks, "platform.build-section-ownership", BuildSectionOwnershipAsync).ConfigureAwait(false);
+        await Add(checks, "info.development-context-conversation", DevelopmentContextConversationAsync).ConfigureAwait(false);
         await Add(checks, "trust.useful-without-ai", UsefulWithoutAiAsync).ConfigureAwait(false);
         await Add(checks, "intel.dulche-boundary", DulcheBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "intel.memory-tools-compute-routing-residency", MemoryToolsComputeRoutingAsync).ConfigureAwait(false);
@@ -10546,6 +10547,206 @@ public sealed class VerificationRunner
             "platform.permission_denied", "unauthorised ownership registration").ConfigureAwait(false);
 
         return "Section ownership governance verifies every product, experience, capability and authority named by a section resolves to an existing registered owner; capability owners come from the canonical ownership registry, product/experience/authority owners from the registered owner map; duplicate/conflicting/missing owners and capability identifiers used as owners are refused; competing capabilities/authorities are checked and unregistered competing capability or authority makes the section invalid; valid/invalid audits persist and are inspectable";
+    }
+
+    private async Task<string> DevelopmentContextConversationAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var project = await rt.Projects.CreateAsync(new ProjectCreateRequest(
+            "BuildProj", "code", "/tmp/buildproj", "dev", true, ["main"]), owner).ConfigureAwait(false);
+        Expect(project.State == "created" && project.SourceCreated &&
+               !string.IsNullOrWhiteSpace(project.ProjectId),
+            "development project was not created for the context workflow");
+        var projectId = project.ProjectId;
+        const string instructions = "Follow the existing project instructions and code style.";
+        const string configuration = "Target framework: net10.0; build configuration: Release.";
+        var conditions = new[] { "The project still builds cleanly.", "The summary is documented." };
+        var started = await rt.DevelopmentContexts.StartAsync(new DevelopmentContextStartRequest(
+            "devctx-code", projectId, "Code", "Add a concise summary to the project page.",
+            conditions,
+            [
+                new DevelopmentContextFile("file-1", "src/Home.cs", "r12"),
+                new DevelopmentContextFile("file-2", "docs/README.md", "r4")
+            ],
+            "Project specification v3", "project-r9", instructions, configuration,
+            SpecificationId: "spec-42", SpecificationRevision: "spec-r3"), owner).ConfigureAwait(false);
+        Expect(started.ContextId == "devctx-code" && started.ProjectId == projectId &&
+               started.PrincipalId == rt.Owner.PrincipalId &&
+               started.EntrySurface == "code" && started.EntrySurfaceLabel == "Code" &&
+               started.ConversationPosition == "beside-active-project" &&
+               started.ConversationBesideActiveProject &&
+               started.ConversationId.Contains(projectId, StringComparison.Ordinal) &&
+               started.ProjectRevision == "project-r9" &&
+               started.RequestedChange == "Add a concise summary to the project page." &&
+               started.TaskHeader.Title == "Requested change and completion conditions" &&
+               started.TaskHeader.RequestedChange == started.RequestedChange &&
+               started.TaskHeader.CompletionConditionsLabel == "Completion conditions" &&
+               started.TaskHeader.CompletionConditions.SequenceEqual(conditions, StringComparer.Ordinal) &&
+               started.TaskHeader.CompletionConditionCount == 2 &&
+               started.ExistingInstructions == instructions &&
+               started.ExistingConfiguration == configuration &&
+               started.UsesExistingInstructions && started.UsesExistingConfiguration &&
+               started.InstructionsSource == "existing-project" &&
+               started.ConfigurationSource == "existing-project" &&
+               started.ProposedChanges.Count == 0 &&
+               (started.Message ?? string.Empty).Contains("Code", StringComparison.Ordinal) &&
+               (started.Message ?? string.Empty).Contains("existing project instructions/configuration", StringComparison.OrdinalIgnoreCase),
+            "development context did not open an agent conversation beside the active project with the requested-change/completion-conditions header and existing instructions/configuration");
+
+        Expect(started.ContextPills.Count == 4 &&
+               started.ContextPills.Select(pill => pill.Kind).SequenceEqual(
+                   ["file", "file", "specification", "project-revision"], StringComparer.Ordinal) &&
+               started.ContextPills.Select(pill => pill.Label).SequenceEqual(
+                   ["src/Home.cs", "docs/README.md", "Project specification v3", "Current project revision"],
+                   StringComparer.Ordinal) &&
+               started.ContextPills.Select(pill => pill.Revision).SequenceEqual(
+                   ["r12", "r4", "spec-r3", "project-r9"], StringComparer.Ordinal) &&
+               started.ContextPills.Select(pill => pill.Icon).SequenceEqual(
+                   ["file", "file", "specification", "project-revision"], StringComparer.Ordinal) &&
+               started.ContextPills.Select(pill => pill.ItemId).SequenceEqual(
+                   ["file-1", "file-2", "spec-42", projectId], StringComparer.Ordinal) &&
+               started.ContextPills.Select(pill => pill.Identity).SequenceEqual(
+                   ["file:file-1@r12", "file:file-2@r4", "specification:spec-42@spec-r3", $"project-revision:{projectId}@project-r9"],
+                   StringComparer.Ordinal),
+            "development context pills did not identify the selected files, specification and current project revision with their identities");
+
+        foreach (var pair in new[] { ("sites", "Sites"), ("stacks", "Stacks"), ("build-start", "Build start") })
+        {
+            var entry = await rt.DevelopmentContexts.StartAsync(new DevelopmentContextStartRequest(
+                "devctx-" + pair.Item1, projectId, pair.Item1, "Change from " + pair.Item2,
+                ["Primary completion condition"],
+                [new DevelopmentContextFile("file-" + pair.Item1, "src/" + pair.Item1 + ".cs", "r1")],
+                "Specification", "project-r9", instructions, configuration), owner).ConfigureAwait(false);
+            Expect(entry.EntrySurface == pair.Item1 && entry.EntrySurfaceLabel == pair.Item2 &&
+                   entry.ConversationPosition == "beside-active-project" &&
+                   entry.ConversationBesideActiveProject &&
+                   entry.ContextPills.Any(pill => pill.Kind == "file") &&
+                   entry.ContextPills.Any(pill => pill.Kind == "specification") &&
+                   entry.ContextPills.Any(pill => pill.Kind == "project-revision") &&
+                   entry.UsesExistingInstructions && entry.UsesExistingConfiguration,
+                $"development context entry {pair.Item2} did not open beside the active project with file/specification/project-revision pills");
+        }
+
+        var proposedInstructions = await rt.DevelopmentContexts.ProposeChangeAsync("devctx-code",
+            new DevelopmentConfigChangeRequest("instructions",
+                "Use the updated formatting and test naming rules.",
+                ["src/Home.cs", "docs/README.md"]), owner).ConfigureAwait(false);
+        Expect(proposedInstructions.ExistingInstructions == instructions &&
+               proposedInstructions.ExistingConfiguration == configuration &&
+               proposedInstructions.UsesExistingInstructions && proposedInstructions.UsesExistingConfiguration &&
+               proposedInstructions.ProposedChanges.Count == 1 &&
+               proposedInstructions.ProposedChanges[0].Kind == "instructions" &&
+               proposedInstructions.ProposedChanges[0].CurrentContent == instructions &&
+               proposedInstructions.ProposedChanges[0].ProposedContent == "Use the updated formatting and test naming rules." &&
+               proposedInstructions.ProposedChanges[0].State == "proposed" &&
+               proposedInstructions.ProposedChanges[0].AffectedWork.SequenceEqual(
+                   ["src/Home.cs", "docs/README.md"], StringComparer.Ordinal) &&
+               proposedInstructions.Review.SameReview &&
+               proposedInstructions.Review.ReviewId == "review-devctx-code" &&
+               proposedInstructions.Review.QueueEntryId == "review-queue-devctx-code" &&
+               proposedInstructions.Review.ProposedChanges.Count == 1 &&
+               proposedInstructions.Review.AffectedWork.SequenceEqual(
+                   ["docs/README.md", "src/Home.cs"], StringComparer.Ordinal) &&
+               (proposedInstructions.Message ?? string.Empty).Contains("same review as affected work", StringComparison.OrdinalIgnoreCase),
+            "proposed instruction change did not share the same review as affected work while keeping existing instructions in use");
+
+        var proposedConfiguration = await rt.DevelopmentContexts.ProposeChangeAsync("devctx-code",
+            new DevelopmentConfigChangeRequest("configuration",
+                "Enable nullable reference types and treat warnings as errors.",
+                ["src/Home.cs", "src/Home.Tests.cs"]), owner).ConfigureAwait(false);
+        Expect(proposedConfiguration.ExistingInstructions == instructions &&
+               proposedConfiguration.ExistingConfiguration == configuration &&
+               proposedConfiguration.ProposedChanges.Count == 2 &&
+               proposedConfiguration.ProposedChanges.Select(proposal => proposal.Kind).SequenceEqual(
+                   ["instructions", "configuration"], StringComparer.Ordinal) &&
+               proposedConfiguration.ProposedChanges[1].CurrentContent == configuration &&
+               proposedConfiguration.ProposedChanges[1].ProposedContent ==
+                   "Enable nullable reference types and treat warnings as errors." &&
+               proposedConfiguration.ProposedChanges[1].AffectedWork.SequenceEqual(
+                   ["src/Home.cs", "src/Home.Tests.cs"], StringComparer.Ordinal) &&
+               proposedConfiguration.Review.SameReview &&
+               proposedConfiguration.Review.QueueEntryId == "review-queue-devctx-code" &&
+               proposedConfiguration.Review.ProposedChanges.Count == 2 &&
+               proposedConfiguration.Review.AffectedWork.SequenceEqual(
+                   ["docs/README.md", "src/Home.Tests.cs", "src/Home.cs"], StringComparer.Ordinal) &&
+               proposedConfiguration.UsesExistingInstructions && proposedConfiguration.UsesExistingConfiguration,
+            "proposed configuration change did not appear in the same review with its affected work and existing configuration still in use");
+
+        var review = await rt.DevelopmentContexts.OpenReviewAsync("devctx-code", owner).ConfigureAwait(false);
+        Expect(review.SameReview && review.ReviewId == "review-devctx-code" &&
+               review.QueueEntryId == "review-queue-devctx-code" &&
+               review.ProposedChanges.Count == 2 &&
+               review.AffectedWork.SequenceEqual(
+                   ["docs/README.md", "src/Home.Tests.cs", "src/Home.cs"], StringComparer.Ordinal) &&
+               review.ProposedChanges.All(proposal => proposal.State == "proposed") &&
+               review.Message.Contains("same review", StringComparison.OrdinalIgnoreCase),
+            "opening the review did not return both proposed changes and their affected work in the same review");
+
+        var persisted = await rt.DevelopmentContexts.InspectAsync("devctx-code", owner).ConfigureAwait(false);
+        Expect(persisted.ProposedChanges.Count == 2 &&
+               persisted.ExistingInstructions == instructions &&
+               persisted.ExistingConfiguration == configuration &&
+               persisted.ContextPills.Count == 4 &&
+               persisted.TaskHeader.CompletionConditions.SequenceEqual(conditions, StringComparer.Ordinal) &&
+               persisted.UsesExistingInstructions && persisted.UsesExistingConfiguration,
+            "persisted development context lost proposals, existing instructions/configuration, pills or header");
+
+        await ExpectV10Async(
+            () => rt.DevelopmentContexts.StartAsync(new DevelopmentContextStartRequest(
+                "devctx-code", projectId, "Code", "Duplicate", ["Condition"],
+                [new DevelopmentContextFile("f-1", "f.cs", "r1")], "Spec", "project-r9",
+                instructions, configuration), owner),
+            "development-context.exists", "duplicate development context").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentContexts.StartAsync(new DevelopmentContextStartRequest(
+                "devctx-bad-entry", projectId, "Terminal", "Change", ["Condition"],
+                [new DevelopmentContextFile("f-1", "f.cs", "r1")], "Spec", "project-r9",
+                instructions, configuration), owner),
+            "development-context.entry_invalid", "invalid development entry surface").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentContexts.StartAsync(new DevelopmentContextStartRequest(
+                "devctx-no-conditions", projectId, "Code", "Change", [],
+                [new DevelopmentContextFile("f-1", "f.cs", "r1")], "Spec", "project-r9",
+                instructions, configuration), owner),
+            "development-context.completion_conditions_required", "development context without completion conditions").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentContexts.StartAsync(new DevelopmentContextStartRequest(
+                "devctx-no-files", projectId, "Code", "Change", ["Condition"], [], "Spec", "project-r9",
+                instructions, configuration), owner),
+            "development-context.selected_files_required", "development context without selected files").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentContexts.ProposeChangeAsync("devctx-code",
+                new DevelopmentConfigChangeRequest("editor", "Changed", ["src/Home.cs"]), owner),
+            "development-context.change_kind_invalid", "invalid proposed change kind").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentContexts.ProposeChangeAsync("devctx-code",
+                new DevelopmentConfigChangeRequest("instructions", "Changed", []), owner),
+            "development-context.affected_work_required", "proposed change without affected work").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentContexts.InspectAsync("devctx-missing", owner),
+            "development-context.not_found", "unknown development context").ConfigureAwait(false);
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-development-context-stranger",
+            PrincipalKind.User, "Development Context Stranger", "development-context-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentContexts.InspectAsync("devctx-code", stranger),
+            "development-context.not_found", "foreign development context inspect").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentContexts.ProposeChangeAsync("devctx-code",
+                new DevelopmentConfigChangeRequest("configuration", "Changed", ["src/Home.cs"]), stranger),
+            "development-context.not_found", "foreign development context proposal").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentContexts.OpenReviewAsync("devctx-code", stranger),
+            "development-context.not_found", "foreign development context review").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentContexts.StartAsync(new DevelopmentContextStartRequest(
+                "devctx-foreign", projectId, "Code", "Change", ["Condition"],
+                [new DevelopmentContextFile("f-1", "f.cs", "r1")], "Spec", "project-r9",
+                instructions, configuration), stranger),
+            "development-context.not_found", "foreign project development context").ConfigureAwait(false);
+
+        return "Code, Sites, Stacks and the Build start surface open an agent conversation beside the active project; context pills identify the selected files, specification and current project revision with stable identities; the task header shows the requested change and completion conditions; the agent uses the project's existing instructions and configuration; proposed instruction/configuration changes stay proposed and appear in the same review queue as their affected work; foreign/unknown development contexts return neutral not-found";
     }
 
     private async Task<string> AssumptionsBankFiltersAsync()

@@ -338,6 +338,9 @@
     ],
     "platform.build-section-ownership": [
       "V10-REQ-00508"
+    ],
+    "info.development-context-conversation": [
+      "V10-REQ-00509"
     ]
   },
   "product_checks": [

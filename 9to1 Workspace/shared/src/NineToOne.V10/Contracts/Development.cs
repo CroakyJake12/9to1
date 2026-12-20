@@ -217,3 +217,105 @@ public interface IDiagnosticsService
     Task<DiagnosticItem> PublishAsync(DiagnosticItem diagnostic, RequestContext ctx, CancellationToken ct = default);
     Task<IReadOnlyList<DiagnosticItem>> QueryAsync(string? owner, RequestContext ctx, CancellationToken ct = default);
 }
+
+/// <summary>Development context for Code, Sites, Stacks and the Build start
+/// surface. Opens an agent conversation beside the active project with context
+/// pills identifying selected files, specification and current project
+/// revision; task header shows requested change and completion conditions; the
+/// agent uses existing project instructions/configuration, and proposed changes
+/// to them appear in the same review as affected work.</summary>
+public sealed record DevelopmentContextFile(
+    string FileId,
+    string Path,
+    string Revision);
+
+public sealed record DevelopmentContextStartRequest(
+    string ContextId,
+    string ProjectId,
+    string EntrySurface,
+    string RequestedChange,
+    IReadOnlyList<string> CompletionConditions,
+    IReadOnlyList<DevelopmentContextFile> SelectedFiles,
+    string Specification,
+    string ProjectRevision,
+    string ExistingInstructions,
+    string ExistingConfiguration,
+    string? SpecificationId = null,
+    string? SpecificationRevision = null);
+
+public sealed record DevelopmentContextPill(
+    string PillId,
+    string Kind,
+    string ItemId,
+    string Label,
+    string Revision,
+    string Icon,
+    string Identity);
+
+public sealed record DevelopmentTaskHeader(
+    string Title,
+    string RequestedChange,
+    string CompletionConditionsLabel,
+    IReadOnlyList<string> CompletionConditions,
+    int CompletionConditionCount);
+
+public sealed record DevelopmentConfigChangeRequest(
+    string Kind,
+    string ProposedContent,
+    IReadOnlyList<string> AffectedWork);
+
+public sealed record DevelopmentConfigProposal(
+    string ProposalId,
+    string Kind,
+    string CurrentContent,
+    string ProposedContent,
+    string State,
+    IReadOnlyList<string> AffectedWork,
+    DateTimeOffset At);
+
+public sealed record DevelopmentReviewView(
+    string ReviewId,
+    string ContextId,
+    bool SameReview,
+    string QueueEntryId,
+    IReadOnlyList<DevelopmentConfigProposal> ProposedChanges,
+    IReadOnlyList<string> AffectedWork,
+    string Message,
+    DateTimeOffset At);
+
+public sealed record DevelopmentContextView(
+    string ContextId,
+    string ProjectId,
+    string PrincipalId,
+    string EntrySurface,
+    string EntrySurfaceLabel,
+    string ConversationId,
+    string ConversationPosition,
+    bool ConversationBesideActiveProject,
+    string ProjectRevision,
+    string RequestedChange,
+    DevelopmentTaskHeader TaskHeader,
+    IReadOnlyList<DevelopmentContextPill> ContextPills,
+    string ExistingInstructions,
+    string ExistingConfiguration,
+    bool UsesExistingInstructions,
+    bool UsesExistingConfiguration,
+    string InstructionsSource,
+    string ConfigurationSource,
+    IReadOnlyList<DevelopmentConfigProposal> ProposedChanges,
+    IReadOnlyList<string> AffectedWork,
+    DevelopmentReviewView Review,
+    string? Message,
+    DateTimeOffset At);
+
+public interface IDevelopmentContextService
+{
+    Task<DevelopmentContextView> StartAsync(DevelopmentContextStartRequest request, RequestContext ctx,
+        CancellationToken ct = default);
+    Task<DevelopmentContextView> InspectAsync(string contextId, RequestContext ctx,
+        CancellationToken ct = default);
+    Task<DevelopmentContextView> ProposeChangeAsync(string contextId, DevelopmentConfigChangeRequest request,
+        RequestContext ctx, CancellationToken ct = default);
+    Task<DevelopmentReviewView> OpenReviewAsync(string contextId, RequestContext ctx,
+        CancellationToken ct = default);
+}
