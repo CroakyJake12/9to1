@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-20T18:46:57Z",
+  "updated_at": "2026-12-20T19:21:26Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -553,6 +553,24 @@
       "updated_by": "product-engineering",
       "surface_id": "manage.task-inventory",
       "updated_at": "2026-12-20T18:46:57Z"
+    },
+    "dev.contextual-agent-reviewed-work": {
+      "status": "awaiting_ui_ux_acceptance",
+      "owner": "product-engineering",
+      "requirements": [
+        "V10-REQ-00528,V10-REQ-00529,V10-REQ-00530,V10-REQ-00531"
+      ],
+      "workflows": [
+        "Shared contextual Agent entry at bottom default not separate bar; sparkles left, prompt middle; shared permission-level toggle/action controls; Conversation Options; conversation beside active work; project/source-file/page/component/range/scene-object/machine/model context; requested change+completion conditions same task; Open in Spaces expands existing conversation/source link; Data exact-action approval and Stacks root/Freeze boundaries stay enforced with general write authority; design/spec/scaffold inputs use shared Agent surfaces"
+      ],
+      "evidence": [
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "commit": "2a6fe7869",
+      "notes": "Platform foundation verified through v10 verify 106/106; Product Engineering Lead owns production Code/Sites/Stacks/Build start contextual Agent placement/design inputs and acceptance via R-0022/C-0020.",
+      "updated_by": "product-engineering",
+      "surface_id": "dev.contextual-agent-reviewed-work",
+      "updated_at": "2026-12-20T19:21:26Z"
     }
   },
   "defects": [
@@ -3912,6 +3930,24 @@
       "build": "v10 Release verify 104/104; Haven.Desktop Release 0 errors",
       "message": "Platform foundation V10-REQ-00525/00526 Manage task inventory added in rt.TaskInventory/ITaskInventoryService: owner-scoped rows show title, objective summary, responsible agent, current state, execution location, latest activity and scheduled next check; search/state filters narrow read-only without changing tasks; opening a row restores the same Spaces workbench with Goal, Plan, questions, history, checkpoints and outputs. Runtime verification 104/104; register 144 foundation verified, 2823 not started; Haven.Desktop Release 0 errors. New surface manage.task-inventory, C-0019 and R-0021. V10-REQ-00527 remains via trust.inspect-control-work.",
       "read_by": []
+    },
+    {
+      "id": "N-00118",
+      "at": "2026-12-20T19:21:26Z",
+      "from": "platform-engineering",
+      "to": [
+        "product-engineering"
+      ],
+      "kind": "foundation-update",
+      "surface": "dev.contextual-agent-reviewed-work",
+      "requirements": [
+        "V10-REQ-00528,V10-REQ-00529,V10-REQ-00530,V10-REQ-00531"
+      ],
+      "workflows": [],
+      "commit": "2a6fe7869",
+      "build": "v10 Release verify 106/106; Haven.Desktop Release 0 errors",
+      "message": "Platform foundation V10-REQ-00528/00529/00530/00531 Contextual Agent and reviewed work verified in rt.DevelopmentContexts/rt.DevelopmentReviews: Code/Sites/Stacks/Build start use single shared contextual-agent entry at default bottom position (not separate bar), sparkles left, prompt middle, shared permission-level/action controls, Conversation Options; conversation beside active work; context identifies actual project, selected source file and page/component/range/scene-object/machine/model; requested change/completion conditions remain on same task; Open in Spaces expands existing conversation without unrelated task/source-link loss; Data exact-action approval and Stacks root/Freeze boundaries remain enforced under general write authority; design/spec/scaffold inputs use shared Agent surfaces. Runtime verification 106/106; register 148 foundation verified, 2819 not started; Haven.Desktop Release 0 errors. New surface dev.contextual-agent-reviewed-work, C-0020 and R-0022.",
+      "read_by": []
     }
   ],
   "ownership": {},
@@ -4940,6 +4976,45 @@
           "by": "platform-engineering"
         }
       ]
+    },
+    {
+      "id": "R-0022",
+      "kind": "product-integration-request",
+      "title": "Integrate contextual Agent placement, context targets and review boundaries",
+      "description": "Foundation V10-REQ-00528/00529/00530/00531 runtime-verified: Code/Sites/Stacks/Build start use the single shared contextual-agent entry at default approved bottom position with sparkles-left/prompt-middle and shared permission-level/action controls/Conversation Options; conversation beside active work; context identifies project, selected source file and page/component/range/scene-object/machine/model; requested change/completion conditions remain on same task; Open in Spaces expands existing conversation retaining source link; Data exact-action approval and Stacks root/Freeze boundaries remain enforced despite general write authority; design/spec/scaffold inputs use shared Agent surfaces. Product Engineering Lead should integrate into production editor/Agent surfaces and record native UI acceptance evidence.",
+      "owner": "product-engineering",
+      "requester": "platform-engineering",
+      "priority": "high",
+      "status": "REQUESTED",
+      "surface": "dev.contextual-agent-reviewed-work",
+      "requirements": [
+        "V10-REQ-00528,V10-REQ-00529,V10-REQ-00530,V10-REQ-00531"
+      ],
+      "depends_on": [
+        "C-0020"
+      ],
+      "outstanding": [
+        "Product Lead to rebase onto current main, integrate shared contextual Agent placement/context targets/write boundaries/design surfaces and record native UI acceptance evidence."
+      ],
+      "commit": "2a6fe7869",
+      "worktree": "/home/jacob/Documents/GitHub/9to1",
+      "branch": "v10.1-shared-foundations",
+      "evidence": [
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "contract_id": "C-0020",
+      "integration_status": "foundation verified; product UI integration pending",
+      "acceptance_status": "pending",
+      "created_at": "2026-12-20T19:21:26Z",
+      "updated_at": "2026-12-20T19:21:26Z",
+      "history": [
+        {
+          "at": "2026-12-20T19:21:26Z",
+          "status": "REQUESTED",
+          "note": "created",
+          "by": "platform-engineering"
+        }
+      ]
     }
   ],
   "contracts": [
@@ -5552,6 +5627,38 @@
       "history": [
         {
           "at": "2026-12-20T18:46:57Z",
+          "status": "CONTRACT_READY",
+          "note": "created",
+          "by": "platform-engineering"
+        }
+      ]
+    },
+    {
+      "id": "C-0020",
+      "kind": "interface-proposal",
+      "title": "Contextual Agent placement, review boundaries and shared design surfaces",
+      "summary": "Shared contextual Agent placement entry and context targets; Open in Spaces expansion; Data exact-action approval and Stacks root/Freeze boundaries enforced even with general write authority; design inputs use the same shared Agent surfaces/task.",
+      "interface": "IDevelopmentContextService.OpenAgentPlacementAsync/AddAgentContextTargetsAsync/SelectAgentPermissionLevelAsync/OpenInSpacesAsync and DevelopmentAgentPlacementView/DevelopmentAgentContextTargetView; IDevelopmentReviewService.CheckDataWriteAsync/CheckStackWriteAsync and DevelopmentAgentWriteBoundaryView/DevelopmentStackAgentWriteResult in NineToOne.V10.Contracts; rt.DevelopmentContexts/rt.DevelopmentReviews.",
+      "provider": "platform-engineering",
+      "consumers": [
+        "product-engineering"
+      ],
+      "owner": "platform-engineering",
+      "proposer": "platform-engineering",
+      "request_id": "R-0022",
+      "breaking_change": false,
+      "migration": null,
+      "verification": [
+        "v10 verify 106/106",
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "commit": "2a6fe7869",
+      "status": "CONTRACT_READY",
+      "created_at": "2026-12-20T19:21:26Z",
+      "updated_at": "2026-12-20T19:21:26Z",
+      "history": [
+        {
+          "at": "2026-12-20T19:21:26Z",
           "status": "CONTRACT_READY",
           "note": "created",
           "by": "platform-engineering"

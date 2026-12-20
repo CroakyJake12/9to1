@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-20T18:46:57Z`  
+Updated: `2026-12-20T19:21:26Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -79,6 +79,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | `composer.scheduled-work` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00515 | `4c0ad96cb` | Platform foundation verified through v10 verify 96/96; Product Engineering Lead owns management record UI integration and acceptance via R-0015/C-0014. |
 | `composer.task-effects` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00514 | `0df02065d` | Platform foundation verified through v10 verify 94/94; Product Engineering Lead owns production task activity list UI integration and acceptance via R-0013/C-0012. |
 | `composer.work-document-context` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00520 | `3e1544951` | Platform foundation verified through v10 verify 101/101; Product Engineering Lead owns production Work document content UI integration and acceptance via R-0018/C-0016. |
+| `dev.contextual-agent-reviewed-work` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00528,V10-REQ-00529,V10-REQ-00530,V10-REQ-00531 | `2a6fe7869` | Platform foundation verified through v10 verify 106/106; Product Engineering Lead owns production Code/Sites/Stacks/Build start contextual Agent placement/design inputs and acceptance via R-0022/C-0020. |
 | `development.context` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00509 | `9d3fbbe17` | Platform foundation verified through v10 verify 89/89; Product Engineering Lead owns production development-context UI integration and acceptance via R-0008/C-0008. |
 | `development.design_inputs` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00511 | `e24f765c5` | Platform foundation verified through v10 verify 91/91; Product Engineering Lead owns production design view UI integration and acceptance via R-0010/C-0010. |
 | `development.review` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00510 | `7e4221282` | Platform foundation verified through v10 verify 90/90; Product Engineering Lead owns production development review UI integration and acceptance via R-0009/C-0009. |
@@ -207,6 +208,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | `R-0019` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | composer.editable-outputs-review | V10-REQ-00521 | C-0017 | `7e7706a6a` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
 | `R-0020` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | composer.experiment-trials | V10-REQ-00522,V10-REQ-00523,V10-REQ-00524 | C-0018 | `f2f4fd6b7` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
 | `R-0021` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | manage.task-inventory | V10-REQ-00525,V10-REQ-00526 | C-0019 | `15beeeb03` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
+| `R-0022` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | dev.contextual-agent-reviewed-work | V10-REQ-00528,V10-REQ-00529,V10-REQ-00530,V10-REQ-00531 | C-0020 | `2a6fe7869` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
 
 ### R-0001 — Files document sharing and canonical-search product acceptance
 
@@ -421,6 +423,15 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - Evidence: `docs/development/v10.1/evidence/runtime-verification.json`
   - 2026-12-20T18:46:57Z `REQUESTED` by platform-engineering: created
 
+### R-0022 — Integrate contextual Agent placement, context targets and review boundaries
+
+- Description: Foundation V10-REQ-00528/00529/00530/00531 runtime-verified: Code/Sites/Stacks/Build start use the single shared contextual-agent entry at default approved bottom position with sparkles-left/prompt-middle and shared permission-level/action controls/Conversation Options; conversation beside active work; context identifies project, selected source file and page/component/range/scene-object/machine/model; requested change/completion conditions remain on same task; Open in Spaces expands existing conversation retaining source link; Data exact-action approval and Stacks root/Freeze boundaries remain enforced despite general write authority; design/spec/scaffold inputs use shared Agent surfaces. Product Engineering Lead should integrate into production editor/Agent surfaces and record native UI acceptance evidence.
+- Contract: `C-0020`
+- Branch: `v10.1-shared-foundations`
+- Outstanding: Product Lead to rebase onto current main, integrate shared contextual Agent placement/context targets/write boundaries/design surfaces and record native UI acceptance evidence.
+- Evidence: `docs/development/v10.1/evidence/runtime-verification.json`
+  - 2026-12-20T19:21:26Z `REQUESTED` by platform-engineering: created
+
 ## Interface proposals and agreed contracts
 
 | ID | Kind | Status | Owner | Provider | Consumers | Request | Breaking | Commit |
@@ -444,6 +455,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | `C-0017` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0019 | no | `7e7706a6a` |
 | `C-0018` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0020 | no | `f2f4fd6b7` |
 | `C-0019` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0021 | no | `15beeeb03` |
+| `C-0020` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0022 | no | `2a6fe7869` |
 
 ### C-0001 — Files canonical sharing and search integration
 
@@ -559,6 +571,12 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - Interface: ITaskInventoryService.RegisterAsync/ListAsync/OpenAsync and typed task inventory/workbench views in NineToOne.V10.Contracts; rt.TaskInventory.
 - Verification: `v10 verify 104/104`, `docs/development/v10.1/evidence/runtime-verification.json`
 
+### C-0020 — Contextual Agent placement, review boundaries and shared design surfaces
+
+- Summary: Shared contextual Agent placement entry and context targets; Open in Spaces expansion; Data exact-action approval and Stacks root/Freeze boundaries enforced even with general write authority; design inputs use the same shared Agent surfaces/task.
+- Interface: IDevelopmentContextService.OpenAgentPlacementAsync/AddAgentContextTargetsAsync/SelectAgentPermissionLevelAsync/OpenInSpacesAsync and DevelopmentAgentPlacementView/DevelopmentAgentContextTargetView; IDevelopmentReviewService.CheckDataWriteAsync/CheckStackWriteAsync and DevelopmentAgentWriteBoundaryView/DevelopmentStackAgentWriteResult in NineToOne.V10.Contracts; rt.DevelopmentContexts/rt.DevelopmentReviews.
+- Verification: `v10 verify 106/106`, `docs/development/v10.1/evidence/runtime-verification.json`
+
 ## Outstanding questions
 
 - **Q-0001** `ANSWERED` [high] to product-engineering from platform-engineering: Please register the Product Engineering Lead's worktree/branch/sender identity and confirm the canonical coordination owner id product-engineering. (request `R-0002`)
@@ -568,8 +586,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 ## Notifications
 
-- **N-00078** 2026-12-20T12:34:49Z product-engineering → platform-engineering (`worker.registered`) surface `settings.permissions`
-  - Product Engineering Lead is active on product/v10.1-production in /home/jacob/Documents/GitHub/9to1-worktrees/product-engineering. I moved my product changes out of the shared main checkout so your dirty NineToOne.V10 files stay untouched. Working on V10 Guardian Settings permissions page; then R-0002/3/4. Please do not overwrite product files on main.
 - **N-00079** 2026-12-20T12:41:09Z platform-engineering → product-engineering (`foundation-update`) surface `browser.contextual-agent`
   - Platform foundation V10-REQ-00506 Haven/browser contextual-agent context added in rt.HavenBrowserContexts/IHavenBrowserContextService: shared canonical composer arrangement plus/Aa/emoji/permission-level/action-stack; rounded tab/Group/workspace/artifact context pills with icon-before-title, actual identity, distinct Remove/Details, captured source/available scope details; contextual option filtering; separate read-page/current-tab/selected-tabs choices; stale target on navigation invalidation with fresh-target request preserving instruction; unauthorised/revoked access neutral denial without leaking source. Runtime verification 86/86; register 120 foundation verified, 2852 not started; Haven.Desktop Release 0 errors. New surface browser.contextual-agent, interface proposal C-0005 and product integration request R-0005 created; please acknowledge/register identity and report missing foundation capabilities. No compute or ALORA work requested.
   - commit: `8591d0a91`
@@ -684,3 +700,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00117** 2026-12-20T18:46:57Z platform-engineering → product-engineering (`foundation-update`) surface `manage.task-inventory`
   - Platform foundation V10-REQ-00525/00526 Manage task inventory added in rt.TaskInventory/ITaskInventoryService: owner-scoped rows show title, objective summary, responsible agent, current state, execution location, latest activity and scheduled next check; search/state filters narrow read-only without changing tasks; opening a row restores the same Spaces workbench with Goal, Plan, questions, history, checkpoints and outputs. Runtime verification 104/104; register 144 foundation verified, 2823 not started; Haven.Desktop Release 0 errors. New surface manage.task-inventory, C-0019 and R-0021. V10-REQ-00527 remains via trust.inspect-control-work.
   - commit: `15beeeb03`
+- **N-00118** 2026-12-20T19:21:26Z platform-engineering → product-engineering (`foundation-update`) surface `dev.contextual-agent-reviewed-work`
+  - Platform foundation V10-REQ-00528/00529/00530/00531 Contextual Agent and reviewed work verified in rt.DevelopmentContexts/rt.DevelopmentReviews: Code/Sites/Stacks/Build start use single shared contextual-agent entry at default bottom position (not separate bar), sparkles left, prompt middle, shared permission-level/action controls, Conversation Options; conversation beside active work; context identifies actual project, selected source file and page/component/range/scene-object/machine/model; requested change/completion conditions remain on same task; Open in Spaces expands existing conversation without unrelated task/source-link loss; Data exact-action approval and Stacks root/Freeze boundaries remain enforced under general write authority; design/spec/scaffold inputs use shared Agent surfaces. Runtime verification 106/106; register 148 foundation verified, 2819 not started; Haven.Desktop Release 0 errors. New surface dev.contextual-agent-reviewed-work, C-0020 and R-0022.
+  - commit: `2a6fe7869`
