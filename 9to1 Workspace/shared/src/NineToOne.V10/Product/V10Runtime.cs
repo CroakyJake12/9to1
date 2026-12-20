@@ -170,6 +170,7 @@ public sealed class V10Runtime
         ScheduledWork = new ScheduledWorkService(dataDirectory, Audit);
         CreateWorkspace = new CreateCandidateService(dataDirectory, Audit);
         WorkDocumentContexts = new WorkDocumentContextService(dataDirectory, Audit);
+        EditableOutputs = new EditableOutputService(dataDirectory, Audit);
         Diagnostics = new DiagnosticsService(dataDirectory);
     }
 
@@ -295,6 +296,7 @@ public sealed class V10Runtime
     public IScheduledWorkService ScheduledWork { get; }
     public ICreateCandidateService CreateWorkspace { get; }
     public IWorkDocumentContextService WorkDocumentContexts { get; }
+    public IEditableOutputService EditableOutputs { get; }
     public IDiagnosticsService Diagnostics { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);

@@ -123,6 +123,7 @@ public sealed class VerificationRunner
         await Add(checks, "intel.create-brief-candidates", CreateBriefCandidatesAsync).ConfigureAwait(false);
         await Add(checks, "platform.create-save-export-revisions", CreateSaveExportRevisionsAsync).ConfigureAwait(false);
         await Add(checks, "platform.work-document-content", WorkDocumentContentAsync).ConfigureAwait(false);
+        await Add(checks, "platform.editable-outputs-review", EditableOutputsReviewAsync).ConfigureAwait(false);
         await Add(checks, "info.organise-conversation-items", OrganiseConversationAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
         await Add(checks, "platform.scheduled-work-management", ScheduledWorkManagementAsync).ConfigureAwait(false);
@@ -13603,6 +13604,312 @@ public sealed class VerificationRunner
             "work-document.not_found", "foreign Work document continuation").ConfigureAwait(false);
 
         return "Write/Present/Boards/Canvas/Flow/Decks/Forms open agent beside active item with document and selected text/slide/objects/range/cards context pills; proposed edit appears in editor/difference view preserving surrounding content and formatting without mutating document; inspect at original location and continue same conversation in Spaces; validation and neutral foreign boundaries verified";
+    }
+
+    private async Task<string> EditableOutputsReviewAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var sections = new[]
+        {
+            new EditableOutputSection("section-findings", "Findings", ["object-heading", "object-table"])
+        };
+        var objects = new[]
+        {
+            new EditableOutputObject("object-heading", "heading", "Quarterly revenue"),
+            new EditableOutputObject("object-table", "table", "Regional revenue table")
+        };
+        var relationships = new[]
+        {
+            new EditableOutputRelationship("relationship-1", "summarises", "object-heading", "object-table")
+        };
+        var opened = await rt.EditableOutputs.OpenEditableResultAsync(new EditableOutputOpenRequest(
+            "output-report-1", "task-report-1", "write", "Quarterly report",
+            "native://write/quarterly-report.docx", "docx", sections, objects, relationships,
+            new EditableOutputRepresentation("preview://write/quarterly-report.png", "png", "Report preview"),
+            new EditableOutputRepresentation("export://write/quarterly-report.pdf", "pdf", "Exported PDF"),
+            new EditableOutputRepresentation("shared://write/quarterly-report@rev-2", "shared-link", "Shared version 2")),
+            owner).ConfigureAwait(false);
+        Expect(opened.OutputId == "output-report-1" && opened.PrincipalId == rt.Owner.PrincipalId &&
+               opened.TaskId == "task-report-1" && opened.NativeApp == "write" &&
+               opened.Title == "Quarterly report" &&
+               opened.NativeItemReference == "native://write/quarterly-report.docx" &&
+               opened.NativeFormat == "docx" && opened.OpenedInNativeApp &&
+               opened.NativeSectionsObjectsAndRelationshipsIntact &&
+               opened.Sections.Count == 1 && opened.Sections[0].SectionId == "section-findings" &&
+               opened.Sections[0].Title == "Findings" &&
+               opened.Sections[0].ObjectIds.SequenceEqual(["object-heading", "object-table"], StringComparer.Ordinal) &&
+               opened.Objects.Count == 2 && opened.Objects[0].ObjectId == "object-heading" &&
+               opened.Objects[0].Kind == "heading" && opened.Objects[0].Label == "Quarterly revenue" &&
+               opened.Objects[1].ObjectId == "object-table" && opened.Objects[1].Kind == "table" &&
+               opened.Objects[1].Label == "Regional revenue table" &&
+               opened.Relationships.Count == 1 &&
+               opened.Relationships[0].RelationshipId == "relationship-1" &&
+               opened.Relationships[0].Kind == "summarises" &&
+               opened.Relationships[0].FromObjectId == "object-heading" &&
+               opened.Relationships[0].ToObjectId == "object-table" &&
+               opened.ConversationId == $"conversation-{rt.Owner.PrincipalId}-output-report-1" &&
+               opened.ConversationPosition == "beside-output-card" &&
+               opened.Message.Contains("Opened requested editable result", StringComparison.Ordinal) &&
+               opened.Message.Contains("in native app write", StringComparison.Ordinal) &&
+               opened.Message.Contains("section(s), 2 object(s)", StringComparison.Ordinal) &&
+               opened.Message.Contains("relationship(s) intact", StringComparison.Ordinal),
+            "requested editable result did not open with its sections, objects and relationships intact in the native app");
+
+        var cardArtifacts = opened.CardArtifacts;
+        Expect(cardArtifacts.Count == 4 &&
+               cardArtifacts[0].Kind == "saved-native-item" && cardArtifacts[0].IsSavedNativeItem &&
+               cardArtifacts[0].Editable && !cardArtifacts[0].IsPreview &&
+               !cardArtifacts[0].IsExportedFile && !cardArtifacts[0].IsSharedVersion &&
+               cardArtifacts[0].Reference == "native://write/quarterly-report.docx" &&
+               cardArtifacts[0].Format == "docx" &&
+               cardArtifacts[0].Distinction.Contains("Saved native item", StringComparison.Ordinal) &&
+               cardArtifacts[1].Kind == "preview" && cardArtifacts[1].IsPreview &&
+               !cardArtifacts[1].Editable && !cardArtifacts[1].IsSavedNativeItem &&
+               cardArtifacts[1].Reference == "preview://write/quarterly-report.png" &&
+               cardArtifacts[1].Format == "png" &&
+               cardArtifacts[1].Distinction.Contains("not the saved native item", StringComparison.Ordinal) &&
+               cardArtifacts[2].Kind == "exported-file" && cardArtifacts[2].IsExportedFile &&
+               !cardArtifacts[2].Editable && !cardArtifacts[2].IsSavedNativeItem &&
+               cardArtifacts[2].Reference == "export://write/quarterly-report.pdf" &&
+               cardArtifacts[2].Format == "pdf" &&
+               cardArtifacts[2].Distinction.Contains("separate output", StringComparison.Ordinal) &&
+               cardArtifacts[3].Kind == "shared-version" && cardArtifacts[3].IsSharedVersion &&
+               !cardArtifacts[3].Editable && !cardArtifacts[3].IsSavedNativeItem &&
+               cardArtifacts[3].Reference == "shared://write/quarterly-report@rev-2" &&
+               cardArtifacts[3].Format == "shared-link" &&
+               cardArtifacts[3].Distinction.Contains("separate shared output", StringComparison.Ordinal),
+            "output card did not distinguish the saved native item from preview, exported file and shared version");
+
+        var reopened = await rt.EditableOutputs.OpenOutputCardAsync("output-report-1", owner).ConfigureAwait(false);
+        Expect(reopened.OutputId == opened.OutputId && reopened.CardArtifacts.Count == 4 &&
+               reopened.Sections.Count == 1 && reopened.Objects.Count == 2 &&
+               reopened.Relationships.Count == 1 && reopened.OpenedInNativeApp,
+            "saved editable output card did not preserve its native structure and card representations");
+
+        var sourceClaim = await rt.EditableOutputs.LinkClaimAsync("output-report-1",
+            new EditableOutputEvidenceRequest("claim-source-1", "source", "Revenue grew 12 percent",
+                "source://finance/q4#table-2"), owner).ConfigureAwait(false);
+        Expect(sourceClaim.LinkId == "claim-source-1" && sourceClaim.Kind == "source" &&
+               sourceClaim.Status == "linked" &&
+               sourceClaim.Target == "source://finance/q4#table-2" &&
+               sourceClaim.Limitation is null &&
+               sourceClaim.Message.Contains("Source-backed claim", StringComparison.Ordinal) &&
+               sourceClaim.Message.Contains("source://finance/q4#table-2", StringComparison.Ordinal),
+            "source-backed claim did not link to its source");
+
+        var calculationClaim = await rt.EditableOutputs.LinkClaimAsync("output-report-1",
+            new EditableOutputEvidenceRequest("claim-calculation-1", "calculation", "Total is 4.2m",
+                "evidence://calculation/sheet-4"), owner).ConfigureAwait(false);
+        Expect(calculationClaim.Kind == "calculation" && calculationClaim.Status == "linked" &&
+               calculationClaim.Target == "evidence://calculation/sheet-4" &&
+               calculationClaim.Message.Contains("Calculation claim", StringComparison.Ordinal) &&
+               calculationClaim.Message.Contains("evidence://calculation/sheet-4", StringComparison.Ordinal),
+            "calculation claim did not link to its evidence");
+
+        var layoutClaim = await rt.EditableOutputs.LinkClaimAsync("output-report-1",
+            new EditableOutputEvidenceRequest("claim-layout-1", "layout-check", "Table fits the report page",
+                Status: "outstanding-limitation", Limitation: "Column widths are not yet checked on mobile"),
+            owner).ConfigureAwait(false);
+        Expect(layoutClaim.Kind == "layout-check" && layoutClaim.Status == "outstanding-limitation" &&
+               layoutClaim.Target is null &&
+               layoutClaim.Limitation == "Column widths are not yet checked on mobile" &&
+               layoutClaim.Message.Contains("Layout check claim", StringComparison.Ordinal) &&
+               layoutClaim.Message.Contains("outstanding limitation", StringComparison.Ordinal) &&
+               layoutClaim.Message.Contains("Column widths are not yet checked on mobile", StringComparison.Ordinal),
+            "layout check without evidence did not show its outstanding limitation");
+
+        var reviewed = await rt.EditableOutputs.OpenOutputCardAsync("output-report-1", owner).ConfigureAwait(false);
+        Expect(reviewed.Claims.Count == 3 && reviewed.Claims[0].Kind == "source" &&
+               reviewed.Claims[1].Kind == "calculation" &&
+               reviewed.Claims[2].Kind == "layout-check" &&
+               reviewed.Claims[2].Status == "outstanding-limitation" && reviewed.CardArtifacts.Count == 4,
+            "output card review did not retain claim links and evidence/limitation state");
+
+        var changeItems = new[]
+        {
+            new EditableOutputChangeItemRequest("change-1", "section-update", "Update the findings heading", "section-findings"),
+            new EditableOutputChangeItemRequest("change-2", "chart-update", "Update the revenue chart", "object-chart"),
+            new EditableOutputChangeItemRequest("change-3", "layout-update", "Adjust the table layout", "object-table")
+        };
+        var changeSet = await rt.EditableOutputs.StartChangeSetAsync(new EditableOutputChangeSetRequest(
+            "change-set-1", "task-changes-1", "Update report sections, chart and layout", changeItems), owner).ConfigureAwait(false);
+        Expect(changeSet.ChangeSetId == "change-set-1" && changeSet.TaskId == "task-changes-1" &&
+               changeSet.State == "in-progress" && changeSet.Items.Count == 3 &&
+               changeSet.CompletedItems.Count == 0 && changeSet.FailedItems.Count == 0 &&
+               changeSet.PendingItems.Count == 3 &&
+               changeSet.Items.Select(item => item.ItemId).SequenceEqual(
+                   ["change-1", "change-2", "change-3"], StringComparer.Ordinal) &&
+               changeSet.Items.All(item => item.State == "pending" && !item.CanRetry) &&
+               changeSet.Message.Contains("lists 3 related change item(s) separately", StringComparison.Ordinal) &&
+               changeSet.Message.Contains("completed changes remain available", StringComparison.Ordinal),
+            "multi-item change task did not list its related items separately");
+
+        var completedFirst = await rt.EditableOutputs.RecordChangeResultAsync("change-set-1", "change-1",
+            new EditableOutputChangeResultRequest("completed", "result://report/rev-2#section-findings"), owner).ConfigureAwait(false);
+        Expect(completedFirst.ItemId == "change-1" && completedFirst.State == "completed" &&
+               completedFirst.ResultReference == "result://report/rev-2#section-findings" &&
+               completedFirst.FailureReason is null && !completedFirst.CanRetry &&
+               completedFirst.Message.Contains("completed", StringComparison.Ordinal) &&
+               completedFirst.Message.Contains("remain available", StringComparison.Ordinal),
+            "completed related change item did not retain its result reference");
+
+        var failedSecond = await rt.EditableOutputs.RecordChangeResultAsync("change-set-1", "change-2",
+            new EditableOutputChangeResultRequest("failed", FailureReason: "Native chart engine was unavailable"), owner).ConfigureAwait(false);
+        Expect(failedSecond.ItemId == "change-2" && failedSecond.State == "failed" &&
+               failedSecond.ResultReference is null &&
+               failedSecond.FailureReason == "Native chart engine was unavailable" &&
+               failedSecond.CanRetry &&
+               failedSecond.Message.Contains("1 completed change(s) remain available", StringComparison.Ordinal),
+            "failed related change item did not retain retry state and completed changes");
+
+        var afterFailure = await rt.EditableOutputs.OpenChangeSetAsync("change-set-1", owner).ConfigureAwait(false);
+        Expect(afterFailure.State == "completed-with-failures" &&
+               afterFailure.CompletedItems.Count == 1 &&
+               afterFailure.CompletedItems[0].ItemId == "change-1" &&
+               afterFailure.CompletedItems[0].ResultReference == "result://report/rev-2#section-findings" &&
+               afterFailure.FailedItems.Count == 1 && afterFailure.FailedItems[0].ItemId == "change-2" &&
+               afterFailure.FailedItems[0].FailureReason == "Native chart engine was unavailable" &&
+               afterFailure.FailedItems[0].CanRetry &&
+               afterFailure.PendingItems.Count == 1 && afterFailure.PendingItems[0].ItemId == "change-3" &&
+               afterFailure.Message.Contains("completed change(s) remain available", StringComparison.Ordinal),
+            "failed item did not keep completed changes available or list every related item separately");
+
+        await ExpectV10Async(
+            () => rt.EditableOutputs.RecordChangeResultAsync("change-set-1", "change-1",
+                new EditableOutputChangeResultRequest("failed", FailureReason: "Late overwrite"), owner),
+            "editable-output.change_item_already_completed", "overwriting a completed related change").ConfigureAwait(false);
+
+        var correctedSecond = await rt.EditableOutputs.RecordChangeResultAsync("change-set-1", "change-2",
+            new EditableOutputChangeResultRequest("completed", "result://report/rev-3#chart-2"), owner).ConfigureAwait(false);
+        Expect(correctedSecond.State == "completed" && !correctedSecond.CanRetry &&
+               correctedSecond.ResultReference == "result://report/rev-3#chart-2" &&
+               correctedSecond.FailureReason is null,
+            "failed change item could not be corrected to completed");
+
+        var completedThird = await rt.EditableOutputs.RecordChangeResultAsync("change-set-1", "change-3",
+            new EditableOutputChangeResultRequest("completed", "result://report/rev-3#layout-table"), owner).ConfigureAwait(false);
+        var finishedChangeSet = await rt.EditableOutputs.OpenChangeSetAsync("change-set-1", owner).ConfigureAwait(false);
+        Expect(completedThird.State == "completed" && finishedChangeSet.State == "completed" &&
+               finishedChangeSet.CompletedItems.Count == 3 && finishedChangeSet.FailedItems.Count == 0 &&
+               finishedChangeSet.PendingItems.Count == 0 &&
+               finishedChangeSet.Items[0].ResultReference == "result://report/rev-2#section-findings" &&
+               finishedChangeSet.Items[1].ResultReference == "result://report/rev-3#chart-2" &&
+               finishedChangeSet.Items[2].ResultReference == "result://report/rev-3#layout-table" &&
+               finishedChangeSet.Message.Contains("completed all 3 related change item(s)", StringComparison.Ordinal),
+            "related change task did not complete with every item's separate result intact");
+
+        await ExpectV10Async(
+            () => rt.EditableOutputs.OpenEditableResultAsync(new EditableOutputOpenRequest(
+                "output-report-1", "task-report-1", "write", "Duplicate", "native://dup", "docx",
+                sections, objects, relationships), owner),
+            "editable-output.exists", "duplicate editable output card").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.EditableOutputs.OpenEditableResultAsync(new EditableOutputOpenRequest(
+                "output-bad-structure", "task-report-1", "write", "Bad structure", "native://bad", "docx",
+                [new EditableOutputSection("section-missing", "Missing", ["object-absent"])],
+                objects, relationships), owner),
+            "editable-output.structure_invalid", "native section referencing a missing object").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.EditableOutputs.OpenEditableResultAsync(new EditableOutputOpenRequest(
+                "output-bad-relationship", "task-report-1", "write", "Bad relationship", "native://bad", "docx",
+                sections, objects,
+                [new EditableOutputRelationship("relationship-bad", "summarises", "object-heading", "object-absent")]),
+                owner),
+            "editable-output.structure_invalid", "native relationship referencing a missing object").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.EditableOutputs.OpenEditableResultAsync(new EditableOutputOpenRequest(
+                "output-bad-preview", "task-report-1", "write", "Bad preview", "native://bad", "docx",
+                sections, objects, relationships,
+                Preview: new EditableOutputRepresentation("", "png")), owner),
+            "editable-output.representation_invalid", "preview representation without its own reference").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.EditableOutputs.OpenEditableResultAsync(new EditableOutputOpenRequest(
+                "output-no-content", null, "", "No app", "native://bad", "docx",
+                sections, objects, relationships), owner),
+            "editable-output.open_invalid", "editable result without a native app").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.EditableOutputs.LinkClaimAsync("output-report-1",
+                new EditableOutputEvidenceRequest("claim-source-missing", "source", "Unsupported claim"), owner),
+            "editable-output.source_link_required", "source-backed claim without a source").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.EditableOutputs.LinkClaimAsync("output-report-1",
+                new EditableOutputEvidenceRequest("claim-source-limitation", "source", "Unsupported claim",
+                    Status: "outstanding-limitation", Limitation: "No source"), owner),
+            "editable-output.source_link_required", "source-backed claim replaced by a limitation").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.EditableOutputs.LinkClaimAsync("output-report-1",
+                new EditableOutputEvidenceRequest("claim-calc-missing", "calculation", "Unsupported calculation"), owner),
+            "editable-output.evidence_link_required", "linked calculation without evidence").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.EditableOutputs.LinkClaimAsync("output-report-1",
+                new EditableOutputEvidenceRequest("claim-layout-empty", "layout-check", "Unverified layout",
+                    Status: "outstanding-limitation"), owner),
+            "editable-output.limitation_required", "layout check limitation without a limitation statement").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.EditableOutputs.LinkClaimAsync("output-report-1",
+                new EditableOutputEvidenceRequest("claim-layout-1", "layout-check", "Duplicate",
+                    "evidence://layout/1"), owner),
+            "editable-output.claim_exists", "duplicate output claim link").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.EditableOutputs.LinkClaimAsync("output-report-1",
+                new EditableOutputEvidenceRequest("claim-kind-bad", "guess", "Bad kind",
+                    "evidence://guess/1"), owner),
+            "editable-output.claim_kind_invalid", "invalid output claim kind").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.EditableOutputs.StartChangeSetAsync(new EditableOutputChangeSetRequest(
+                "change-set-1", "task-changes-1", "Duplicate", changeItems), owner),
+            "editable-output.change_set_exists", "duplicate related change task").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.EditableOutputs.StartChangeSetAsync(new EditableOutputChangeSetRequest(
+                "change-set-empty", "task-changes-2", "Empty", []), owner),
+            "editable-output.change_set_invalid", "multi-item change task without items").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.EditableOutputs.StartChangeSetAsync(new EditableOutputChangeSetRequest(
+                "change-set-dup-item", "task-changes-2", "Duplicate item",
+                [changeItems[0], changeItems[0]]), owner),
+            "editable-output.change_item_duplicate", "duplicate related change item identity").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.EditableOutputs.RecordChangeResultAsync("change-set-1", "change-missing",
+                new EditableOutputChangeResultRequest("completed", "result://missing"), owner),
+            "editable-output.change_item_not_found", "result for an unknown related change item").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.EditableOutputs.RecordChangeResultAsync("change-set-1", "change-1",
+                new EditableOutputChangeResultRequest("completed"), owner),
+            "editable-output.change_result_reference_required", "completed change item without a result reference").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.EditableOutputs.RecordChangeResultAsync("change-set-1", "change-2",
+                new EditableOutputChangeResultRequest("failed"), owner),
+            "editable-output.change_failure_reason_required", "failed change item without a failure reason").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.EditableOutputs.RecordChangeResultAsync("change-set-1", "change-2",
+                new EditableOutputChangeResultRequest("unknown"), owner),
+            "editable-output.change_state_invalid", "unknown change item result state").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.EditableOutputs.OpenOutputCardAsync("output-missing", owner),
+            "editable-output.not_found", "unknown editable output card").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.EditableOutputs.OpenChangeSetAsync("change-set-missing", owner),
+            "editable-output.change_set_not_found", "unknown related change task").ConfigureAwait(false);
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-editable-output-stranger",
+            PrincipalKind.User, "Editable Output Stranger", "editable-output-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.EditableOutputs.OpenOutputCardAsync("output-report-1", stranger),
+            "editable-output.not_found", "foreign editable output card open").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.EditableOutputs.LinkClaimAsync("output-report-1",
+                new EditableOutputEvidenceRequest("claim-foreign", "source", "Foreign", "source://foreign"), stranger),
+            "editable-output.not_found", "foreign editable output claim link").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.EditableOutputs.OpenChangeSetAsync("change-set-1", stranger),
+            "editable-output.change_set_not_found", "foreign related change task").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.EditableOutputs.RecordChangeResultAsync("change-set-1", "change-1",
+                new EditableOutputChangeResultRequest("completed", "result://foreign"), stranger),
+            "editable-output.change_set_not_found", "foreign related change result").ConfigureAwait(false);
+
+        return "Requested editable result opens in its native app with sections, objects and relationships intact; output card distinguishes saved native item from preview, exported file and shared version; source-backed claims link to source, calculations link to evidence and layout checks show outstanding limitation; multi-item task lists related changes separately, preserves completed results when another item fails, blocks overwriting completed changes and supports correction; validation and foreign boundaries verified";
     }
 
     private async Task<string> UsefulWithoutAiAsync()

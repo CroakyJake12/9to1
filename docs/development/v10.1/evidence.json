@@ -387,6 +387,9 @@
     ],
     "platform.work-document-content": [
       "V10-REQ-00520"
+    ],
+    "platform.editable-outputs-review": [
+      "V10-REQ-00521"
     ]
   },
   "product_checks": [
