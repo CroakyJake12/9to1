@@ -9,6 +9,7 @@
     <Action name="SettingsV10GuardianSelectReview" command="SettingsV10GuardianSelectReview" parameter="{Binding review.Key}" />
     <Action name="SettingsV10GuardianNarrowToggle" command="SettingsV10GuardianNarrowToggle" parameter="{Binding scope.Key}" />
     <Action name="SettingsV10CompactionSelect" command="SettingsV10CompactionSelect" parameter="{Binding strategy.Key}" />
+    <Action name="SettingsV10ActiveWorkSelect" command="SettingsV10ActiveWorkSelect" parameter="{Binding work.Key}" />
   </Actions>
   <Theme Name="user_preference">
     <Page AccessibleName="Home Settings">
@@ -313,6 +314,56 @@
                 <Container Type="Grid" ColumnSizes="Auto 1fr" CellGap="10" Padding="14" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" BorderColor="{Resource CuiLineBrush}" BorderWidth="1">
                   <Text Text="✓" FontSize="15" FontWeight="700" VerticalAlignment="Top" />
                   <Text Column="1" Text="{Binding SettingsV10CompactionBoundaryNote}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                </Container>
+              </Container>
+            </Container>
+            <Container id="home-settings-v10-active-work" Type="Vertical Stack" CellGap="14"
+                       IsVisible="{Binding SettingsV10ActiveWorkVisible, fallback=false}">
+              <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="12">
+                <Container Type="Vertical Stack" CellGap="4">
+                  <Text Text="Tasks and conversations that can continue. Open restores the saved workspace; returning or closing keeps the recorded execution policy in effect." FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Text id="home-settings-v10-active-work-status" Text="{Binding SettingsV10ActiveWorkStatus}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                </Container>
+                <Button id="home-settings-v10-active-work-refresh" Column="1" Action="SettingsV10ActiveWorkRefresh" Content="Refresh" VerticalAlignment="Center" />
+              </Container>
+              <Container Type="Vertical Stack" CellGap="8" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="18"
+                         IsVisible="{Binding SettingsV10ActiveWorkEmpty, fallback=false}">
+                <Text Text="No active work" FontSize="17" FontRole="SectionTitle" />
+                <Text id="home-settings-v10-active-work-empty" Text="{Binding SettingsV10ActiveWorkEmptyMessage}" FontSize="13" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+              </Container>
+              <Container id="home-settings-v10-active-work-pair" Type="Grid" ColumnSizes="1.1fr 1fr" CellGap="16"
+                         IsVisible="{Binding SettingsV10ActiveWorkAvailable, fallback=false}">
+                <Container Type="Vertical Stack" CellGap="0" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="14 10">
+                  <Repeat id="home-settings-v10-active-work-rows" Source="{Binding SettingsV10ActiveWorkRows}" As="work" Key="{Binding work.Key}">
+                    <Button id="home-settings-v10-active-work-row" Action="SettingsV10ActiveWorkSelect" AccessibleName="{Binding work.Title}"
+                            Selected="{Binding work.Selected, fallback=false}" Background="Transparent" BorderWidth="0"
+                            HorizontalContentAlignment="Stretch" Padding="10 10" CornerRadius="10">
+                      <Container Type="Vertical Stack" CellGap="3">
+                        <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+                          <Text Text="{Binding work.Title}" FontSize="14" FontWeight="650" TextWrapping="Wrap" />
+                          <Text Column="1" Text="{Binding work.StateBadge}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" VerticalAlignment="Center" />
+                        </Container>
+                        <Text Text="{Binding work.Latest}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                        <Text Text="{Binding work.Interrupted}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiAccentPrimaryBrush}" />
+                      </Container>
+                    </Button>
+                  </Repeat>
+                </Container>
+                <Container Column="1" Type="Vertical Stack" CellGap="8" Background="{Resource CuiSurfaceMaterial}" CornerRadius="14" Padding="16"
+                           IsVisible="{Binding SettingsV10ActiveWorkDetailVisible, fallback=false}">
+                  <Text Text="{Binding SettingsV10ActiveWorkDetailTitle}" FontSize="18" FontRole="SectionTitle" TextWrapping="Wrap" />
+                  <Text Text="{Binding SettingsV10ActiveWorkDetailState}" FontSize="13" FontWeight="650" TextWrapping="Wrap" />
+                  <Text Text="{Binding SettingsV10ActiveWorkDetailLatest}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Text Text="{Binding SettingsV10ActiveWorkDetailInterruption}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiAccentPrimaryBrush}" />
+                  <Text Text="{Binding SettingsV10ActiveWorkDetailWorkspace}" FontSize="12" TextWrapping="Wrap" />
+                  <Text Text="{Binding SettingsV10ActiveWorkDetailDraft}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Text Text="{Binding SettingsV10ActiveWorkDetailPending}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Text Text="{Binding SettingsV10ActiveWorkDetailPolicy}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+                  <Container Type="Horizontal Stack" CellGap="8">
+                    <Button id="home-settings-v10-active-work-open" Action="SettingsV10ActiveWorkOpen" Content="Open workspace" />
+                    <Button id="home-settings-v10-active-work-return" Action="SettingsV10ActiveWorkReturn" Content="Return to app" />
+                    <Button id="home-settings-v10-active-work-close" Action="SettingsV10ActiveWorkClose" Content="Close view" />
+                  </Container>
                 </Container>
               </Container>
             </Container>
