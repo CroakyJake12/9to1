@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-20T12:58:00Z",
+  "updated_at": "2026-12-20T13:14:03Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -284,6 +284,24 @@
       "updated_by": "product-engineering",
       "surface_id": "haven.active-work",
       "updated_at": "2026-12-20T12:58:00Z"
+    },
+    "build.section-ownership": {
+      "status": "awaiting_ui_ux_acceptance",
+      "owner": "product-engineering",
+      "requirements": [
+        "V10-REQ-00508"
+      ],
+      "workflows": [
+        "Declare Build section products/experiences/capabilities/authorities; audit existing registered owners; refuse unregistered competing capability/authority"
+      ],
+      "evidence": [
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "commit": "a2775e8ae",
+      "notes": "Platform governance foundation verified through v10 verify 88/88; Product Engineering Lead should declare/integrate Build section ownership declarations via R-0007/C-0007.",
+      "updated_by": "product-engineering",
+      "surface_id": "build.section-ownership",
+      "updated_at": "2026-12-20T13:14:03Z"
     }
   },
   "defects": [
@@ -2772,6 +2790,24 @@
       "build": "v10 Release verify 87/87; Haven.Desktop Release 0 errors",
       "message": "Platform foundation V10-REQ-00507 Haven active-work continuation added in rt.HavenActiveWork/IHavenActiveWorkService (task icon/title, labelled state badge, smaller latest-activity line; open restores same title/state/workspace/draft/pending decisions with recognisable return destination; return-to-app/close preserves recorded execution policy; unavailable selected machine/model/provider shows interruption and saved progress without implying work continued; neutral foreign/unknown not-found). Runtime verification 87/87; register 121 foundation verified, 2851 not started; Haven.Desktop Release 0 errors. New surface haven.active-work, interface proposal C-0006 and product integration request R-0006 created; please acknowledge/plan integration and report missing foundation capabilities. No compute or ALORA work requested.",
       "read_by": []
+    },
+    {
+      "id": "N-00081",
+      "at": "2026-12-20T13:14:03Z",
+      "from": "platform-engineering",
+      "to": [
+        "product-engineering"
+      ],
+      "kind": "foundation-update",
+      "surface": "build.section-ownership",
+      "requirements": [
+        "V10-REQ-00508"
+      ],
+      "workflows": [],
+      "commit": "a2775e8ae",
+      "build": "v10 Release verify 88/88; Haven.Desktop Release 0 errors",
+      "message": "Platform governance foundation V10-REQ-00508 Build section ownership added in rt.SectionOwnership/ISectionOwnershipService: existing product/experience/capability/authority owner registry and section audit ensuring every named item has an existing registered owner and no unregistered competing capability or authority; capability owners from canonical runtime ownership registry; conflicting/missing/mismatched owners, capability-as-owner and unregistered competing capability/authority fail; audit results persisted/inspectable; registration/audit permission checked. Runtime verification 88/88; register 122 foundation verified, 2850 not started; Haven.Desktop Release 0 errors. New surface build.section-ownership, interface proposal C-0007 and product integration request R-0007 created; please acknowledge and provide Build section ownership declarations/integration. No compute or ALORA work requested.",
+      "read_by": []
     }
   ],
   "ownership": {},
@@ -3050,6 +3086,45 @@
           "by": "platform-engineering"
         }
       ]
+    },
+    {
+      "id": "R-0007",
+      "kind": "product-integration-request",
+      "title": "Declare and verify Build section product/experience/capability ownership",
+      "description": "Foundation V10-REQ-00508 runtime-verified in rt.SectionOwnership: register existing product/experience/capability/authority owners; audit section declarations requiring every named item to have existing registered owner and no unregistered competing capability or authority; capability owners from canonical ownership registry; conflicting/missing/mismatched owners and capability-as-owner refused; audit results persisted/inspectable; registration/audit permission checked. Product Engineering Lead should provide the Build section ownership declaration/integration and report any missing foundation owner/capability as a request.",
+      "owner": "product-engineering",
+      "requester": "platform-engineering",
+      "priority": "high",
+      "status": "REQUESTED",
+      "surface": "build.section-ownership",
+      "requirements": [
+        "V10-REQ-00508"
+      ],
+      "depends_on": [
+        "C-0007"
+      ],
+      "outstanding": [
+        "Product Lead to acknowledge Build section ownership declaration/integration, register relevant product/experience/capability/authority owners, and report missing foundation capabilities."
+      ],
+      "commit": "a2775e8ae",
+      "worktree": "/home/jacob/Documents/GitHub/9to1",
+      "branch": "v10.1-shared-foundations",
+      "evidence": [
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "contract_id": "C-0007",
+      "integration_status": "foundation verified; product Build-section ownership declaration pending",
+      "acceptance_status": "pending",
+      "created_at": "2026-12-20T13:14:03Z",
+      "updated_at": "2026-12-20T13:14:03Z",
+      "history": [
+        {
+          "at": "2026-12-20T13:14:03Z",
+          "status": "REQUESTED",
+          "note": "created",
+          "by": "platform-engineering"
+        }
+      ]
     }
   ],
   "contracts": [
@@ -3246,6 +3321,38 @@
       "history": [
         {
           "at": "2026-12-20T12:58:00Z",
+          "status": "CONTRACT_READY",
+          "note": "created",
+          "by": "platform-engineering"
+        }
+      ]
+    },
+    {
+      "id": "C-0007",
+      "kind": "interface-proposal",
+      "title": "Section ownership governance for Build and other specification sections",
+      "summary": "Canonical section ownership registry/audit: products, experiences, capabilities and authorities resolve to existing registered owners; capability owners use runtime ownership registry; competing capability/authority must be registered and distinct; valid/invalid audit results persist.",
+      "interface": "ISectionOwnershipService.RegisterOwnerAsync/AuditSectionAsync/InspectSectionAsync and SectionAuthorityDeclaration/SectionOwnedItem/SectionAuthorityAuditResult in NineToOne.V10.Contracts; rt.SectionOwnership.",
+      "provider": "platform-engineering",
+      "consumers": [
+        "product-engineering"
+      ],
+      "owner": "platform-engineering",
+      "proposer": "platform-engineering",
+      "request_id": "R-0007",
+      "breaking_change": false,
+      "migration": null,
+      "verification": [
+        "v10 verify 88/88",
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "commit": "a2775e8ae",
+      "status": "CONTRACT_READY",
+      "created_at": "2026-12-20T13:14:03Z",
+      "updated_at": "2026-12-20T13:14:03Z",
+      "history": [
+        {
+          "at": "2026-12-20T13:14:03Z",
           "status": "CONTRACT_READY",
           "note": "created",
           "by": "platform-engineering"

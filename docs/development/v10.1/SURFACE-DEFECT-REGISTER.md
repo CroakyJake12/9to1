@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-20T12:58:00Z`  
+Updated: `2026-12-20T13:14:03Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -71,6 +71,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | --- | --- | --- | --- | --- | --- |
 | `atlas.v10.1` | `implemented` | atlas | V10-ADD-055, V10-ADD-056, V10-ADD-060 | `-` | V10.1 HTML Atlas built on preserved attached V8; 527 screens and 3,286 interactive controls verified in Chromium; requirement register 2,978 rows. |
 | `browser.contextual-agent` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00506 | `8591d0a91` | Platform foundation verified through v10 verify 86/86; Product Engineering Lead owns browser/Haven contextual-agent shared CUI integration and acceptance via R-0005/C-0005. |
+| `build.section-ownership` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00508 | `a2775e8ae` | Platform governance foundation verified through v10 verify 88/88; Product Engineering Lead should declare/integrate Build section ownership declarations via R-0007/C-0007. |
 | `files.lifecycle` | `awaiting_ui_ux_acceptance` | alora | V10-ADD-020, V10-ADD-038 | `542a817d9` | Existing lead UI evidence is recorded; ALORA independent visual acceptance is pending. |
 | `files.search` | `awaiting_ui_ux_acceptance` | alora | V10-ADD-019 | `542a817d9` | Existing lead UI evidence is recorded; ALORA independent visual acceptance is pending. |
 | `files.sharing` | `acceptance_in_progress` | alora | V10-ADD-019, V10-ADD-020, V10-ADD-038 | `519174847` | Independent acceptance on the running main build (:99, disposable profile, Boards fixture) FAILED to reach the V10 access grants panel: Details pane clips below "Manage access" with no scroll affordance (D-0017, same family as Gemini FIL-001 fixed in 6808939b1 - not duplicated here), and keyboard text entry never reaches CUI inputs (D-0018). Grant viewer/editor, revoke and canonical search therefore NOT VERIFIED in this session. Re-acceptance required after integrating 6808939b1 and triaging D-0018. |
@@ -168,6 +169,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | `R-0004` | `product-integration-request` | `ACKNOWLEDGED` | high | product-engineering | platform-engineering | platform.contextual-agent | V10-REQ-00505 | C-0004 | `f15e8c5da` | `/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering` | foundation verified; product UI integration pending | pending |
 | `R-0005` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | browser.contextual-agent | V10-REQ-00506 | C-0005 | `8591d0a91` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
 | `R-0006` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | haven.active-work | V10-REQ-00507 | C-0006 | `3538c8b18` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
+| `R-0007` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | build.section-ownership | V10-REQ-00508 | C-0007 | `a2775e8ae` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product Build-section ownership declaration pending | pending |
 
 ### R-0001 — Files document sharing and canonical-search product acceptance
 
@@ -228,6 +230,15 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - Evidence: `docs/development/v10.1/evidence/runtime-verification.json`
   - 2026-12-20T12:58:00Z `REQUESTED` by platform-engineering: created
 
+### R-0007 — Declare and verify Build section product/experience/capability ownership
+
+- Description: Foundation V10-REQ-00508 runtime-verified in rt.SectionOwnership: register existing product/experience/capability/authority owners; audit section declarations requiring every named item to have existing registered owner and no unregistered competing capability or authority; capability owners from canonical ownership registry; conflicting/missing/mismatched owners and capability-as-owner refused; audit results persisted/inspectable; registration/audit permission checked. Product Engineering Lead should provide the Build section ownership declaration/integration and report any missing foundation owner/capability as a request.
+- Contract: `C-0007`
+- Branch: `v10.1-shared-foundations`
+- Outstanding: Product Lead to acknowledge Build section ownership declaration/integration, register relevant product/experience/capability/authority owners, and report missing foundation capabilities.
+- Evidence: `docs/development/v10.1/evidence/runtime-verification.json`
+  - 2026-12-20T13:14:03Z `REQUESTED` by platform-engineering: created
+
 ## Interface proposals and agreed contracts
 
 | ID | Kind | Status | Owner | Provider | Consumers | Request | Breaking | Commit |
@@ -238,6 +249,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | `C-0004` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0004 | no | `f15e8c5da` |
 | `C-0005` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0005 | no | `8591d0a91` |
 | `C-0006` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0006 | no | `3538c8b18` |
+| `C-0007` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0007 | no | `a2775e8ae` |
 
 ### C-0001 — Files canonical sharing and search integration
 
@@ -275,6 +287,12 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - Interface: IHavenActiveWorkService.StartAsync/ListAsync/InspectAsync/OpenAsync/ReturnToAppAsync/CloseViewAsync/ReportUnavailableAsync/ReportAvailableAsync and HavenActiveWorkView/HavenRestoredWorkspace in NineToOne.V10.Contracts; rt.HavenActiveWork.
 - Verification: `v10 verify 87/87`, `docs/development/v10.1/evidence/runtime-verification.json`
 
+### C-0007 — Section ownership governance for Build and other specification sections
+
+- Summary: Canonical section ownership registry/audit: products, experiences, capabilities and authorities resolve to existing registered owners; capability owners use runtime ownership registry; competing capability/authority must be registered and distinct; valid/invalid audit results persist.
+- Interface: ISectionOwnershipService.RegisterOwnerAsync/AuditSectionAsync/InspectSectionAsync and SectionAuthorityDeclaration/SectionOwnedItem/SectionAuthorityAuditResult in NineToOne.V10.Contracts; rt.SectionOwnership.
+- Verification: `v10 verify 88/88`, `docs/development/v10.1/evidence/runtime-verification.json`
+
 ## Outstanding questions
 
 - **Q-0001** `ANSWERED` [high] to product-engineering from platform-engineering: Please register the Product Engineering Lead's worktree/branch/sender identity and confirm the canonical coordination owner id product-engineering. (request `R-0002`)
@@ -284,9 +302,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 ## Notifications
 
-- **N-00041** 2026-12-19T15:25:49Z deepseek → gemini, alora (`foundation-update`)
-  - Main HEAD 7c9493293 adds task continuation through compaction/resume with retained state, permission-scoped context retrieval and action reconciliation (intel.task-continuation PASS; runtime 51/51; register 85 foundation verified, 2887 not started). Haven.Desktop Release 0 errors. All lead commits since ddee7bfb1 are NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
-  - commit: `7c9493293`
 - **N-00042** 2026-12-19T15:38:38Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD 1d0f58091 adds durable work states and background runs that survive panel closure (intel.work-state PASS; runtime 52/52; register 86 foundation verified, 2886 not started). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
   - commit: `1d0f58091`
@@ -404,3 +419,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00080** 2026-12-20T12:58:00Z platform-engineering → product-engineering (`foundation-update`) surface `haven.active-work`
   - Platform foundation V10-REQ-00507 Haven active-work continuation added in rt.HavenActiveWork/IHavenActiveWorkService (task icon/title, labelled state badge, smaller latest-activity line; open restores same title/state/workspace/draft/pending decisions with recognisable return destination; return-to-app/close preserves recorded execution policy; unavailable selected machine/model/provider shows interruption and saved progress without implying work continued; neutral foreign/unknown not-found). Runtime verification 87/87; register 121 foundation verified, 2851 not started; Haven.Desktop Release 0 errors. New surface haven.active-work, interface proposal C-0006 and product integration request R-0006 created; please acknowledge/plan integration and report missing foundation capabilities. No compute or ALORA work requested.
   - commit: `3538c8b18`
+- **N-00081** 2026-12-20T13:14:03Z platform-engineering → product-engineering (`foundation-update`) surface `build.section-ownership`
+  - Platform governance foundation V10-REQ-00508 Build section ownership added in rt.SectionOwnership/ISectionOwnershipService: existing product/experience/capability/authority owner registry and section audit ensuring every named item has an existing registered owner and no unregistered competing capability or authority; capability owners from canonical runtime ownership registry; conflicting/missing/mismatched owners, capability-as-owner and unregistered competing capability/authority fail; audit results persisted/inspectable; registration/audit permission checked. Runtime verification 88/88; register 122 foundation verified, 2850 not started; Haven.Desktop Release 0 errors. New surface build.section-ownership, interface proposal C-0007 and product integration request R-0007 created; please acknowledge and provide Build section ownership declarations/integration. No compute or ALORA work requested.
+  - commit: `a2775e8ae`
