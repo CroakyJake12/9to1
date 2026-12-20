@@ -112,6 +112,7 @@ public sealed class VerificationRunner
         await Add(checks, "trust.context-compaction-controls-retained", ContextCompactionRetainedRecordsAsync).ConfigureAwait(false);
         await Add(checks, "platform.contextual-agent-lifecycle", ContextualAgentLifecycleAsync).ConfigureAwait(false);
         await Add(checks, "trust.haven-browser-context", HavenBrowserContextAsync).ConfigureAwait(false);
+        await Add(checks, "platform.haven-active-work-continuation", HavenActiveWorkContinuationAsync).ConfigureAwait(false);
         await Add(checks, "trust.useful-without-ai", UsefulWithoutAiAsync).ConfigureAwait(false);
         await Add(checks, "intel.dulche-boundary", DulcheBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "intel.memory-tools-compute-routing-residency", MemoryToolsComputeRoutingAsync).ConfigureAwait(false);
@@ -10191,6 +10192,201 @@ public sealed class VerificationRunner
             "reopened Haven browser context lost its instruction, refreshed pill or composer state");
 
         return "Haven's contextual agent entry opens the single shared composer with explicit rounded tab/Group/workspace/artifact context pills placing item-type icons before titles and separating Remove from Details; the composer retains plus/Aa/emoji/permission-level/action-stack arrangement and contextual option filtering; pills identify actual items, opening details shows captured source and available permission scope, and reading the page/controlling the current tab/operating selected tabs remain separate choices; navigation invalidation marks the target stale and requests a fresh target while preserving the instruction; unauthorised/revoked source access is denied neutrally without leaking source content and foreign contexts return not-found";
+    }
+
+    private async Task<string> HavenActiveWorkContinuationAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        const string policy = "Allow tool actions only on selected sources";
+        var pending = new[] { "decide-budget", "decide-audience" };
+        var started = await rt.HavenActiveWork.StartAsync(new HavenActiveWorkStartRequest(
+            "work-haven-1", "task-haven-1", "Prepare quarterly report", "task-icon", "running",
+            "Drafting the quarterly report", "ws-haven-7", "page-overview", "Draft quarterly report content",
+            pending, policy, "machine-alpha", "model-beta", "provider-gamma"), owner).ConfigureAwait(false);
+        Expect(started.WorkId == "work-haven-1" && started.TaskId == "task-haven-1" &&
+               started.PrincipalId == rt.Owner.PrincipalId &&
+               started.TaskTitle == "Prepare quarterly report" && started.TaskIcon == "task-icon" &&
+               started.State == "running" && started.StateBadge == "Running" &&
+               started.LatestActivityLine == "Drafting the quarterly report" &&
+               started.LatestActivityStyle == "smaller" &&
+               started.WorkspaceId == "ws-haven-7" && started.CurrentApp == "haven" &&
+               !started.WorkspaceOpen && !started.ViewOpen &&
+               started.PendingDecisions.SequenceEqual(pending, StringComparer.Ordinal) &&
+               started.ExecutionPolicy == policy && started.ExecutionPolicyInEffect &&
+               started.SelectedMachine == "machine-alpha" && started.SelectedModel == "model-beta" &&
+               started.SelectedProvider == "provider-gamma" &&
+               started.MachineAvailable && started.ModelAvailable && started.ProviderAvailable &&
+               !started.Interrupted && started.WorkContinued && started.SavedProgressPreserved &&
+               !started.Workspace.Restored &&
+               started.Workspace.WorkspaceId == "ws-haven-7" &&
+               started.Workspace.SelectedPage == "page-overview" &&
+               started.Workspace.Draft == "Draft quarterly report content" &&
+               started.Workspace.PendingDecisions.SequenceEqual(pending, StringComparer.Ordinal) &&
+               started.Workspace.TaskTitle == started.TaskTitle &&
+               started.Workspace.State == started.State &&
+               started.Workspace.StateBadge == started.StateBadge &&
+               started.Workspace.RecognisableWithoutTransientStatus,
+            "active-work item did not show task icon/title, labelled state badge, smaller latest-activity line, recorded policy and saved workspace/decisions");
+
+        var listed = await rt.HavenActiveWork.ListAsync(owner).ConfigureAwait(false);
+        Expect(listed.Count == 1 && listed[0].WorkId == "work-haven-1" &&
+               listed[0].TaskTitle == started.TaskTitle &&
+               listed[0].StateBadge == started.StateBadge &&
+               listed[0].LatestActivityStyle == "smaller" &&
+               listed[0].LatestActivityLine == started.LatestActivityLine,
+            "Haven active-work list did not retain the item icon/title, state badge and smaller latest-activity line");
+
+        var opened = await rt.HavenActiveWork.OpenAsync("work-haven-1", owner).ConfigureAwait(false);
+        Expect(opened.WorkspaceOpen && opened.ViewOpen && opened.CurrentApp == "haven" &&
+               opened.TaskTitle == started.TaskTitle && opened.State == started.State &&
+               opened.StateBadge == started.StateBadge &&
+               opened.Workspace.Restored &&
+               opened.Workspace.WorkspaceId == "ws-haven-7" &&
+               opened.Workspace.SelectedPage == "page-overview" &&
+               opened.Workspace.Draft == "Draft quarterly report content" &&
+               opened.Workspace.PendingDecisions.SequenceEqual(pending, StringComparer.Ordinal) &&
+               opened.PendingDecisions.SequenceEqual(pending, StringComparer.Ordinal) &&
+               opened.Workspace.TaskTitle == started.TaskTitle &&
+               opened.Workspace.State == started.State &&
+               opened.Workspace.StateBadge == started.StateBadge &&
+               opened.Workspace.RecognisableWithoutTransientStatus &&
+               opened.ExecutionPolicy == policy && opened.ExecutionPolicyInEffect &&
+               (opened.Message ?? string.Empty).Contains("return destination", StringComparison.OrdinalIgnoreCase) &&
+               (opened.Message ?? string.Empty).Contains("pending decisions were restored", StringComparison.OrdinalIgnoreCase),
+            "opening an active-work item did not present the same task title/state in its restored workspace with pending decisions and recognisable return destination");
+
+        var returned = await rt.HavenActiveWork.ReturnToAppAsync("work-haven-1", "app.spaces", owner).ConfigureAwait(false);
+        Expect(returned.CurrentApp == "app.spaces" && !returned.WorkspaceOpen && !returned.ViewOpen &&
+               returned.State == "running" && returned.StateBadge == "Running" &&
+               returned.ExecutionPolicy == policy && returned.ExecutionPolicyInEffect &&
+               returned.SavedProgressPreserved &&
+               (returned.Message ?? string.Empty).Contains("remains in effect", StringComparison.OrdinalIgnoreCase),
+            "returning to another app did not leave the recorded execution policy in effect or changed the task state");
+
+        _ = await rt.HavenActiveWork.OpenAsync("work-haven-1", owner).ConfigureAwait(false);
+        var closed = await rt.HavenActiveWork.CloseViewAsync("work-haven-1", owner).ConfigureAwait(false);
+        Expect(!closed.WorkspaceOpen && !closed.ViewOpen &&
+               closed.State == "running" && closed.StateBadge == "Running" &&
+               closed.ExecutionPolicy == policy && closed.ExecutionPolicyInEffect &&
+               closed.SavedProgressPreserved &&
+               closed.Workspace.SelectedPage == "page-overview" &&
+               closed.Workspace.Draft == "Draft quarterly report content" &&
+               closed.Workspace.PendingDecisions.SequenceEqual(pending, StringComparer.Ordinal) &&
+               (closed.Message ?? string.Empty).Contains("remains in effect", StringComparison.OrdinalIgnoreCase),
+            "closing the view did not leave the recorded execution policy and saved workspace/decisions intact");
+
+        var unavailable = await rt.HavenActiveWork.ReportUnavailableAsync("work-haven-1", "model",
+            "model-beta", "The selected model endpoint is offline.", owner).ConfigureAwait(false);
+        Expect(unavailable.Interrupted && unavailable.State == "interrupted" &&
+               unavailable.StateBadge == "Interrupted" &&
+               unavailable.InterruptionKind == "model" &&
+               unavailable.InterruptionResourceId == "model-beta" &&
+               unavailable.InterruptionReason == "The selected model endpoint is offline." &&
+               !unavailable.WorkContinued && unavailable.SavedProgressPreserved &&
+               unavailable.LatestActivityStyle == "smaller" &&
+               unavailable.LatestActivityLine.Contains("Interrupted", StringComparison.OrdinalIgnoreCase) &&
+               unavailable.LatestActivityLine.Contains("model-beta", StringComparison.OrdinalIgnoreCase) &&
+               unavailable.LatestActivityLine.Contains("saved progress preserved", StringComparison.OrdinalIgnoreCase) &&
+               !unavailable.ModelAvailable && unavailable.MachineAvailable && unavailable.ProviderAvailable &&
+               unavailable.Workspace.SelectedPage == "page-overview" &&
+               unavailable.Workspace.Draft == "Draft quarterly report content" &&
+               unavailable.Workspace.PendingDecisions.SequenceEqual(pending, StringComparer.Ordinal) &&
+               unavailable.ExecutionPolicy == policy && unavailable.ExecutionPolicyInEffect &&
+               (unavailable.Message ?? string.Empty).Contains("interruption", StringComparison.OrdinalIgnoreCase) &&
+               (unavailable.Message ?? string.Empty).Contains("preserves saved progress", StringComparison.OrdinalIgnoreCase),
+            "unavailable selected model did not show interruption, preserve saved progress/workspace/decisions or avoid implying work continued");
+
+        var unavailableAgain = await rt.HavenActiveWork.InspectAsync("work-haven-1", owner).ConfigureAwait(false);
+        Expect(unavailableAgain.Interrupted && unavailableAgain.State == "interrupted" &&
+               !unavailableAgain.WorkContinued && unavailableAgain.SavedProgressPreserved &&
+               unavailableAgain.Workspace.Draft == "Draft quarterly report content" &&
+               unavailableAgain.Workspace.PendingDecisions.SequenceEqual(pending, StringComparer.Ordinal),
+            "interruption state or saved progress was not persisted");
+
+        var restored = await rt.HavenActiveWork.ReportAvailableAsync("work-haven-1", "model", owner).ConfigureAwait(false);
+        Expect(!restored.Interrupted && restored.ModelAvailable &&
+               restored.State == "running" && restored.StateBadge == "Running" &&
+               restored.WorkContinued && restored.SavedProgressPreserved &&
+               restored.InterruptionKind is null && restored.InterruptionReason is null &&
+               restored.LatestActivityLine == "Drafting the quarterly report" &&
+               restored.ExecutionPolicy == policy && restored.ExecutionPolicyInEffect &&
+               restored.Workspace.Draft == "Draft quarterly report content" &&
+               restored.Workspace.PendingDecisions.SequenceEqual(pending, StringComparer.Ordinal),
+            "return of the selected model did not restore the saved task state/progress and clear the interruption");
+
+        var machineDown = await rt.HavenActiveWork.ReportUnavailableAsync("work-haven-1", "machine",
+            "machine-alpha", "The selected machine is suspended.", owner).ConfigureAwait(false);
+        Expect(machineDown.Interrupted && !machineDown.MachineAvailable &&
+               machineDown.InterruptionKind == "machine" && !machineDown.WorkContinued,
+            "unavailable selected machine did not interrupt active work");
+        var providerDown = await rt.HavenActiveWork.ReportUnavailableAsync("work-haven-1", "provider",
+            "provider-gamma", "The selected provider is offline.", owner).ConfigureAwait(false);
+        Expect(providerDown.Interrupted && !providerDown.MachineAvailable && !providerDown.ProviderAvailable &&
+               providerDown.InterruptionKind == "provider" && !providerDown.WorkContinued,
+            "a second unavailable selected resource did not retain interruption");
+        var machineUp = await rt.HavenActiveWork.ReportAvailableAsync("work-haven-1", "machine", owner).ConfigureAwait(false);
+        Expect(machineUp.Interrupted && machineUp.MachineAvailable && !machineUp.ProviderAvailable &&
+               !machineUp.WorkContinued &&
+               (machineUp.Message ?? string.Empty).Contains("another selected resource remains unavailable", StringComparison.OrdinalIgnoreCase),
+            "partial resource recovery incorrectly ended interruption");
+        var allUp = await rt.HavenActiveWork.ReportAvailableAsync("work-haven-1", "provider", owner).ConfigureAwait(false);
+        Expect(!allUp.Interrupted && allUp.MachineAvailable && allUp.ProviderAvailable && allUp.ModelAvailable &&
+               allUp.State == "running" && allUp.WorkContinued,
+            "full selected-resource recovery did not restore active work");
+
+        await ExpectV10Async(
+            () => rt.HavenActiveWork.ReportUnavailableAsync("work-haven-1", "model", "wrong-model", "offline", owner),
+            "haven-active-work.resource_not_selected", "unavailability for a non-selected model").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.HavenActiveWork.ReportUnavailableAsync("work-haven-1", "network", "net-1", "offline", owner),
+            "haven-active-work.resource_kind_invalid", "unavailability for an invalid resource kind").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.HavenActiveWork.StartAsync(new HavenActiveWorkStartRequest(
+                "work-haven-1", "task-haven-other", "Other task", "task-icon", "running", "Other activity",
+                "ws-other", "page-other", "", [], policy, "m", "mo", "p"), owner),
+            "haven-active-work.exists", "duplicate active-work identity").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.HavenActiveWork.StartAsync(new HavenActiveWorkStartRequest(
+                "work-haven-other", "task-haven-1", "Duplicate task", "task-icon", "running", "Other activity",
+                "ws-other", "page-other", "", [], policy, "m", "mo", "p"), owner),
+            "haven-active-work.task_exists", "duplicate active-work task").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.HavenActiveWork.StartAsync(new HavenActiveWorkStartRequest(
+                "work-haven-bad", "task-haven-bad", "Bad state", "task-icon", "exploded", "Other activity",
+                "ws-bad", "page-bad", "", [], policy, "m", "mo", "p"), owner),
+            "haven-active-work.state_invalid", "invalid active-work state").ConfigureAwait(false);
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-haven-active-work-stranger",
+            PrincipalKind.User, "Haven Active Work Stranger", "haven-active-work-stranger-pass").ConfigureAwait(false);
+        Expect((await rt.HavenActiveWork.ListAsync(stranger).ConfigureAwait(false)).Count == 0,
+            "foreign principal saw another principal's active-work list");
+        await ExpectV10Async(
+            () => rt.HavenActiveWork.InspectAsync("work-haven-1", stranger),
+            "haven-active-work.not_found", "foreign active-work inspect").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.HavenActiveWork.OpenAsync("work-haven-1", stranger),
+            "haven-active-work.not_found", "foreign active-work open").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.HavenActiveWork.ReturnToAppAsync("work-haven-1", "app.spaces", stranger),
+            "haven-active-work.not_found", "foreign active-work return").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.HavenActiveWork.ReportUnavailableAsync("work-haven-1", "model", "model-beta", "offline", stranger),
+            "haven-active-work.not_found", "foreign active-work interruption").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.HavenActiveWork.InspectAsync("work-missing", owner),
+            "haven-active-work.not_found", "unknown active-work inspect").ConfigureAwait(false);
+
+        var finalList = await rt.HavenActiveWork.ListAsync(owner).ConfigureAwait(false);
+        Expect(finalList.Count == 1 && finalList[0].WorkId == "work-haven-1" &&
+               finalList[0].TaskTitle == "Prepare quarterly report" &&
+               finalList[0].StateBadge == "Running" &&
+               finalList[0].ExecutionPolicy == policy && finalList[0].ExecutionPolicyInEffect &&
+               finalList[0].Workspace.Draft == "Draft quarterly report content" &&
+               finalList[0].Workspace.PendingDecisions.SequenceEqual(pending, StringComparer.Ordinal),
+            "final active-work list lost task identity, execution policy, workspace or pending decisions");
+
+        return "Haven active-work items show task icon/title, a labelled state badge and smaller latest-activity line; opening presents the same task title and selected state in its restored workspace with pending decisions and a recognisable return destination independent of transient status; returning to another app or closing the view leaves the recorded execution policy in effect; unavailable selected machine/model/provider shows interruption and preserves saved progress/workspace/decisions instead of implying work continued, with restoration on recovery and neutral not-found for foreign/unknown work";
     }
 
     private async Task<string> AssumptionsBankFiltersAsync()

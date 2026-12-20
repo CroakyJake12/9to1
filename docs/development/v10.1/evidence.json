@@ -332,6 +332,9 @@
     ],
     "trust.haven-browser-context": [
       "V10-REQ-00506"
+    ],
+    "platform.haven-active-work-continuation": [
+      "V10-REQ-00507"
     ]
   },
   "product_checks": [

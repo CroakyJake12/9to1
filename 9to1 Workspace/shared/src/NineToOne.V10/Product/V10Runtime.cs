@@ -131,6 +131,7 @@ public sealed class V10Runtime
         SharedAgents = new SharedAgentIdentityService(dataDirectory, Identity, Permissions, Threads, Audit);
         ManualLocal = new ManualLocalCapabilityService(dataDirectory, Audit);
         TaskContinuations = new TaskContinuationService(dataDirectory, Operations, Resources, Permissions, Audit);
+        HavenActiveWork = new HavenActiveWorkService(dataDirectory, Audit);
         WorkStates = new WorkStateService(dataDirectory, Audit);
         RemoteOperations = new RemoteOperationService(dataDirectory, DeviceScopes, Audit);
         FailureContracts = new FailureContractService(dataDirectory, Notifications, Audit);
@@ -246,6 +247,7 @@ public sealed class V10Runtime
     public ISharedAgentIdentityService SharedAgents { get; }
     public IManualLocalCapabilityService ManualLocal { get; }
     public ITaskContinuationService TaskContinuations { get; }
+    public IHavenActiveWorkService HavenActiveWork { get; }
     public IWorkStateService WorkStates { get; }
     public IRemoteOperationService RemoteOperations { get; }
     public IFailureContractService FailureContracts { get; }

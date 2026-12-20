@@ -545,3 +545,91 @@ public interface IContextualAgentService
     Task<ContextualAgentHostCloseReceipt> CloseHostAsync(RequestContext ctx,
         CancellationToken ct = default);
 }
+
+/// <summary>Continue an existing task from Haven's active-work list. An
+/// active-work item shows task icon/title, labelled state badge and smaller
+/// latest-activity line; opening presents the same task title/state in its
+/// workspace and restores workspace/pending decisions without relying only on
+/// a transient status message. Returning to another app or closing the view
+/// leaves the recorded execution policy in effect. Unavailable selected
+/// machine/model/provider shows an interruption and preserves saved progress
+/// instead of implying work continued.</summary>
+public sealed record HavenActiveWorkStartRequest(
+    string WorkId,
+    string TaskId,
+    string TaskTitle,
+    string TaskIcon,
+    string State,
+    string LatestActivity,
+    string WorkspaceId,
+    string SelectedPage,
+    string Draft,
+    IReadOnlyList<string> PendingDecisions,
+    string ExecutionPolicy,
+    string SelectedMachine,
+    string SelectedModel,
+    string SelectedProvider,
+    string? StateBadge = null,
+    string CurrentApp = "haven");
+
+public sealed record HavenRestoredWorkspace(
+    string WorkspaceId,
+    string SelectedPage,
+    string Draft,
+    IReadOnlyList<string> PendingDecisions,
+    bool Restored,
+    string TaskTitle,
+    string State,
+    string StateBadge,
+    bool RecognisableWithoutTransientStatus,
+    DateTimeOffset At);
+
+public sealed record HavenActiveWorkView(
+    string WorkId,
+    string TaskId,
+    string PrincipalId,
+    string TaskTitle,
+    string TaskIcon,
+    string State,
+    string StateBadge,
+    string LatestActivityLine,
+    string LatestActivityStyle,
+    string WorkspaceId,
+    string CurrentApp,
+    bool WorkspaceOpen,
+    bool ViewOpen,
+    bool Interrupted,
+    string? InterruptionKind,
+    string? InterruptionResourceId,
+    string? InterruptionReason,
+    bool WorkContinued,
+    bool SavedProgressPreserved,
+    string SelectedMachine,
+    string SelectedModel,
+    string SelectedProvider,
+    bool MachineAvailable,
+    bool ModelAvailable,
+    bool ProviderAvailable,
+    string ExecutionPolicy,
+    bool ExecutionPolicyInEffect,
+    HavenRestoredWorkspace Workspace,
+    IReadOnlyList<string> PendingDecisions,
+    string? Message,
+    DateTimeOffset UpdatedAt);
+
+public interface IHavenActiveWorkService
+{
+    Task<HavenActiveWorkView> StartAsync(HavenActiveWorkStartRequest request, RequestContext ctx,
+        CancellationToken ct = default);
+    Task<IReadOnlyList<HavenActiveWorkView>> ListAsync(RequestContext ctx, CancellationToken ct = default);
+    Task<HavenActiveWorkView> InspectAsync(string workId, RequestContext ctx, CancellationToken ct = default);
+    Task<HavenActiveWorkView> OpenAsync(string workId, RequestContext ctx, CancellationToken ct = default);
+    Task<HavenActiveWorkView> ReturnToAppAsync(string workId, string appId, RequestContext ctx,
+        CancellationToken ct = default);
+    Task<HavenActiveWorkView> CloseViewAsync(string workId, RequestContext ctx,
+        CancellationToken ct = default);
+    Task<HavenActiveWorkView> ReportUnavailableAsync(string workId, string resourceKind, string resourceId,
+        string reason, RequestContext ctx, CancellationToken ct = default);
+    Task<HavenActiveWorkView> ReportAvailableAsync(string workId, string resourceKind, RequestContext ctx,
+        CancellationToken ct = default);
+}
