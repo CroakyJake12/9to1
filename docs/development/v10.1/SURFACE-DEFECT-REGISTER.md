@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-20T18:04:00Z`  
+Updated: `2026-12-20T18:29:15Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -74,6 +74,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | `build.section-ownership` | `product_declaration_integrated` | product-engineering | V10-REQ-00508, V10-REQ-00512, V10-REQ-00516, V10-REQ-00519 | `081c7adb5` | R-0007 Build integrated; R-0011 Organise and R-0016 Create/Work declarations requested for Product Lead; platform checks pass 98/98. |
 | `composer.create-candidates` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00517, V10-REQ-00518 | `067974366` | Platform foundation verified through v10 verify 100/100; Product Engineering Lead owns production Create candidate UI integration and acceptance via R-0017/C-0015. |
 | `composer.editable-outputs-review` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00521 | `7e7706a6a` | Platform foundation verified through v10 verify 102/102; Product Engineering Lead owns production editable-output card/review UI integration and acceptance via R-0019/C-0017. |
+| `composer.experiment-trials` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00522,V10-REQ-00523,V10-REQ-00524 | `f2f4fd6b7` | Platform foundation verified through v10 verify 103/103; Product Engineering Lead owns production Experiment/AI Studio trial, comparison and result-selection UI integration and acceptance via R-0020/C-0018. |
 | `composer.organise-context` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00513 | `47359eca9` | Platform foundation verified through v10 verify 93/93; Product Engineering Lead owns production embedded-conversation UI integration and acceptance via R-0012/C-0011. |
 | `composer.scheduled-work` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00515 | `4c0ad96cb` | Platform foundation verified through v10 verify 96/96; Product Engineering Lead owns management record UI integration and acceptance via R-0015/C-0014. |
 | `composer.task-effects` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00514 | `0df02065d` | Platform foundation verified through v10 verify 94/94; Product Engineering Lead owns production task activity list UI integration and acceptance via R-0013/C-0012. |
@@ -203,6 +204,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | `R-0017` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | composer.create-candidates | V10-REQ-00517, V10-REQ-00518 | C-0015 | `067974366` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
 | `R-0018` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | composer.work-document-context | V10-REQ-00520 | C-0016 | `3e1544951` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
 | `R-0019` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | composer.editable-outputs-review | V10-REQ-00521 | C-0017 | `7e7706a6a` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
+| `R-0020` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | composer.experiment-trials | V10-REQ-00522,V10-REQ-00523,V10-REQ-00524 | C-0018 | `f2f4fd6b7` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
 
 ### R-0001 — Files document sharing and canonical-search product acceptance
 
@@ -399,6 +401,15 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - Evidence: `docs/development/v10.1/evidence/runtime-verification.json`
   - 2026-12-20T18:04:00Z `REQUESTED` by platform-engineering: created
 
+### R-0020 — Integrate Experiment trial records, comparison and result selection
+
+- Description: Foundation V10-REQ-00522/00523/00524 runtime-verified in rt.Experiments: AI Studio and other experimental surfaces open trial records with question, selected inputs, effective model/settings, baseline and labelled measurements; starting another trial creates a distinct record while retaining previous; comparison shows configuration/result differences with estimated measurements labelled and failed runs retain available evidence; selecting a candidate shows version/destination alongside retained evidence and limitations; applying shows destination acknowledgement/failure; model-training candidates use Train evaluation/qualification/promotion/rollback and an experiment result alone cannot replace the serving model. Product Engineering Lead should integrate into production Experiment/AI Studio surfaces and record native UI acceptance evidence.
+- Contract: `C-0018`
+- Branch: `v10.1-shared-foundations`
+- Outstanding: Product Lead to rebase onto current main, integrate Experiment/AI Studio trial/comparison/result-selection UI and record native UI acceptance evidence.
+- Evidence: `docs/development/v10.1/evidence/runtime-verification.json`
+  - 2026-12-20T18:29:15Z `REQUESTED` by platform-engineering: created
+
 ## Interface proposals and agreed contracts
 
 | ID | Kind | Status | Owner | Provider | Consumers | Request | Breaking | Commit |
@@ -420,6 +431,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | `C-0015` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0017 | no | `067974366` |
 | `C-0016` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0018 | no | `3e1544951` |
 | `C-0017` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0019 | no | `7e7706a6a` |
+| `C-0018` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0020 | no | `f2f4fd6b7` |
 
 ### C-0001 — Files canonical sharing and search integration
 
@@ -523,6 +535,12 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - Interface: IEditableOutputService.OpenEditableResultAsync/OpenOutputCardAsync/LinkClaimAsync/StartChangeSetAsync/OpenChangeSetAsync/RecordChangeResultAsync and typed views in NineToOne.V10.Contracts; rt.EditableOutputs.
 - Verification: `v10 verify 102/102`, `docs/development/v10.1/evidence/runtime-verification.json`
 
+### C-0018 — Experiment trials, comparison and result selection
+
+- Summary: Canonical experiment trial records, comparison, candidate selection and destination application. Trial configuration retains question, selected inputs, effective model/settings, baseline and labelled measurements; compare shows config/result differences and estimated labels while failed runs retain available evidence; select/apply shows version, destination, retained evidence/limitations and destination acknowledgement/failure; TrainingService adds rollback for model-training candidates and experiment results cannot replace the serving model.
+- Interface: IExperimentService.OpenTrialAsync/OpenTrialForReviewAsync/RecordOutcomeAsync/CompareTrialsAsync/SelectResultAsync/OpenSelectionAsync/ApplySelectionAsync and typed views in NineToOne.V10.Contracts; rt.Experiments; ITrainingService/TrainingService.RollbackAsync.
+- Verification: `v10 verify 103/103`, `docs/development/v10.1/evidence/runtime-verification.json`
+
 ## Outstanding questions
 
 - **Q-0001** `ANSWERED` [high] to product-engineering from platform-engineering: Please register the Product Engineering Lead's worktree/branch/sender identity and confirm the canonical coordination owner id product-engineering. (request `R-0002`)
@@ -532,9 +550,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 ## Notifications
 
-- **N-00076** 2026-12-20T11:41:29Z platform-engineering → product-engineering (`foundation-update`) surface `settings.context-compaction`
-  - Platform foundation V10-REQ-00504 context compaction controls and retained records added in NineToOne.V10.Trust.ContextCompactionService (Settings layout, Cumulative/Summary/Disabled strategy draft/save, future policy vs captured current cycle, active candidate rows with stale/missing audit explanation, retained record groups with check icons and retained-work/Review actions, shield-check boundary note, correction invalidation). Runtime verification 84/84; register 118 foundation verified, 2854 not started; Haven.Desktop Release 0 errors. New product integration request R-0003 and interface proposal C-0003 created for Settings surface; please acknowledge/register identity and report any missing foundation capability. No compute or ALORA work requested.
-  - commit: `33de8e0e0`
 - **N-00077** 2026-12-20T12:18:26Z platform-engineering → product-engineering (`foundation-update`) surface `platform.contextual-agent`
   - Platform foundation V10-REQ-00505 contextual-agent runtime lifecycle added in canonical PlatformHost/rt.ContextualAgents (ICS/IContextualAgentService): shared-only registration, declared vs granted capabilities, single runtime lifecycle receipts, accounted resource lease/release, failed-start component/remedy with no ready registration and preserved previous version/workspace, stop resource release, host close preserving durable work without cancelling jobs. Runtime verification 85/85; register 119 foundation verified, 2853 not started; Haven.Desktop Release 0 errors. New surface platform.contextual-agent, interface proposal C-0004 and product integration request R-0004 created; please acknowledge/register identity and report missing foundation capabilities. No compute or ALORA work requested.
   - commit: `f15e8c5da`
@@ -648,3 +663,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00115** 2026-12-20T18:04:00Z platform-engineering → product-engineering (`foundation-update`) surface `composer.editable-outputs-review`
   - Platform foundation V10-REQ-00521 editable outputs and review added in rt.EditableOutputs/IEditableOutputService: requested editable result opens in native app with sections, objects and relationships intact; output card distinguishes saved native item from preview, exported file and shared version; source-backed claims link to source; calculations and layout checks link evidence or show outstanding limitation; multi-item tasks list related items separately, keep completed changes available when another item fails, block overwriting completed changes and allow correcting failed items. Runtime verification 102/102; register 139 foundation verified, 2828 not started; Haven.Desktop Release 0 errors. New surface composer.editable-outputs-review, C-0017 and R-0019.
   - commit: `7e7706a6a`
+- **N-00116** 2026-12-20T18:29:15Z platform-engineering → product-engineering (`foundation-update`) surface `composer.experiment-trials`
+  - Platform foundation V10-REQ-00522/00523/00524 Experiment added in rt.Experiments/IExperimentService: AI Studio and other experimental surfaces open labelled trial records with question, selected inputs, effective model/settings, baseline and measurements; another trial creates a distinct record while retaining previous; comparison shows configuration and result differences with estimated measurements labelled; failed runs retain available evidence or disclose none; candidate selection shows version/destination with retained evidence/limitations; apply shows destination acknowledgement/failure; model-training candidates use Train evaluation/qualification/promotion/rollback (TrainingService.RollbackAsync added) and experiment results cannot silently replace the serving model. Runtime verification 103/103; register 142 foundation verified, 2825 not started; Haven.Desktop Release 0 errors. New surface composer.experiment-trials, C-0018 and R-0020.
+  - commit: `f2f4fd6b7`

@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-20T18:04:00Z",
+  "updated_at": "2026-12-20T18:29:15Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -517,6 +517,24 @@
       "updated_by": "product-engineering",
       "surface_id": "composer.editable-outputs-review",
       "updated_at": "2026-12-20T18:03:59Z"
+    },
+    "composer.experiment-trials": {
+      "status": "awaiting_ui_ux_acceptance",
+      "owner": "product-engineering",
+      "requirements": [
+        "V10-REQ-00522,V10-REQ-00523,V10-REQ-00524"
+      ],
+      "workflows": [
+        "AI Studio/experimental surface trial records with question/inputs/model/settings/baseline/labelled measurements; distinct retained trials; config+result comparison with estimated labels and failed-run evidence; select result version/destination with retained evidence/limitations; destination acknowledgement/failure; model-training uses Train evaluation/qualification/promotion/rollback and cannot silently replace serving model"
+      ],
+      "evidence": [
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "commit": "f2f4fd6b7",
+      "notes": "Platform foundation verified through v10 verify 103/103; Product Engineering Lead owns production Experiment/AI Studio trial, comparison and result-selection UI integration and acceptance via R-0020/C-0018.",
+      "updated_by": "product-engineering",
+      "surface_id": "composer.experiment-trials",
+      "updated_at": "2026-12-20T18:29:15Z"
     }
   },
   "defects": [
@@ -3840,6 +3858,24 @@
       "build": "v10 Release verify 102/102; Haven.Desktop Release 0 errors",
       "message": "Platform foundation V10-REQ-00521 editable outputs and review added in rt.EditableOutputs/IEditableOutputService: requested editable result opens in native app with sections, objects and relationships intact; output card distinguishes saved native item from preview, exported file and shared version; source-backed claims link to source; calculations and layout checks link evidence or show outstanding limitation; multi-item tasks list related items separately, keep completed changes available when another item fails, block overwriting completed changes and allow correcting failed items. Runtime verification 102/102; register 139 foundation verified, 2828 not started; Haven.Desktop Release 0 errors. New surface composer.editable-outputs-review, C-0017 and R-0019.",
       "read_by": []
+    },
+    {
+      "id": "N-00116",
+      "at": "2026-12-20T18:29:15Z",
+      "from": "platform-engineering",
+      "to": [
+        "product-engineering"
+      ],
+      "kind": "foundation-update",
+      "surface": "composer.experiment-trials",
+      "requirements": [
+        "V10-REQ-00522,V10-REQ-00523,V10-REQ-00524"
+      ],
+      "workflows": [],
+      "commit": "f2f4fd6b7",
+      "build": "v10 Release verify 103/103; Haven.Desktop Release 0 errors",
+      "message": "Platform foundation V10-REQ-00522/00523/00524 Experiment added in rt.Experiments/IExperimentService: AI Studio and other experimental surfaces open labelled trial records with question, selected inputs, effective model/settings, baseline and measurements; another trial creates a distinct record while retaining previous; comparison shows configuration and result differences with estimated measurements labelled; failed runs retain available evidence or disclose none; candidate selection shows version/destination with retained evidence/limitations; apply shows destination acknowledgement/failure; model-training candidates use Train evaluation/qualification/promotion/rollback (TrainingService.RollbackAsync added) and experiment results cannot silently replace the serving model. Runtime verification 103/103; register 142 foundation verified, 2825 not started; Haven.Desktop Release 0 errors. New surface composer.experiment-trials, C-0018 and R-0020.",
+      "read_by": []
     }
   ],
   "ownership": {},
@@ -4790,6 +4826,45 @@
           "by": "platform-engineering"
         }
       ]
+    },
+    {
+      "id": "R-0020",
+      "kind": "product-integration-request",
+      "title": "Integrate Experiment trial records, comparison and result selection",
+      "description": "Foundation V10-REQ-00522/00523/00524 runtime-verified in rt.Experiments: AI Studio and other experimental surfaces open trial records with question, selected inputs, effective model/settings, baseline and labelled measurements; starting another trial creates a distinct record while retaining previous; comparison shows configuration/result differences with estimated measurements labelled and failed runs retain available evidence; selecting a candidate shows version/destination alongside retained evidence and limitations; applying shows destination acknowledgement/failure; model-training candidates use Train evaluation/qualification/promotion/rollback and an experiment result alone cannot replace the serving model. Product Engineering Lead should integrate into production Experiment/AI Studio surfaces and record native UI acceptance evidence.",
+      "owner": "product-engineering",
+      "requester": "platform-engineering",
+      "priority": "high",
+      "status": "REQUESTED",
+      "surface": "composer.experiment-trials",
+      "requirements": [
+        "V10-REQ-00522,V10-REQ-00523,V10-REQ-00524"
+      ],
+      "depends_on": [
+        "C-0018"
+      ],
+      "outstanding": [
+        "Product Lead to rebase onto current main, integrate Experiment/AI Studio trial/comparison/result-selection UI and record native UI acceptance evidence."
+      ],
+      "commit": "f2f4fd6b7",
+      "worktree": "/home/jacob/Documents/GitHub/9to1",
+      "branch": "v10.1-shared-foundations",
+      "evidence": [
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "contract_id": "C-0018",
+      "integration_status": "foundation verified; product UI integration pending",
+      "acceptance_status": "pending",
+      "created_at": "2026-12-20T18:29:15Z",
+      "updated_at": "2026-12-20T18:29:15Z",
+      "history": [
+        {
+          "at": "2026-12-20T18:29:15Z",
+          "status": "REQUESTED",
+          "note": "created",
+          "by": "platform-engineering"
+        }
+      ]
     }
   ],
   "contracts": [
@@ -5338,6 +5413,38 @@
       "history": [
         {
           "at": "2026-12-20T18:03:59Z",
+          "status": "CONTRACT_READY",
+          "note": "created",
+          "by": "platform-engineering"
+        }
+      ]
+    },
+    {
+      "id": "C-0018",
+      "kind": "interface-proposal",
+      "title": "Experiment trials, comparison and result selection",
+      "summary": "Canonical experiment trial records, comparison, candidate selection and destination application. Trial configuration retains question, selected inputs, effective model/settings, baseline and labelled measurements; compare shows config/result differences and estimated labels while failed runs retain available evidence; select/apply shows version, destination, retained evidence/limitations and destination acknowledgement/failure; TrainingService adds rollback for model-training candidates and experiment results cannot replace the serving model.",
+      "interface": "IExperimentService.OpenTrialAsync/OpenTrialForReviewAsync/RecordOutcomeAsync/CompareTrialsAsync/SelectResultAsync/OpenSelectionAsync/ApplySelectionAsync and typed views in NineToOne.V10.Contracts; rt.Experiments; ITrainingService/TrainingService.RollbackAsync.",
+      "provider": "platform-engineering",
+      "consumers": [
+        "product-engineering"
+      ],
+      "owner": "platform-engineering",
+      "proposer": "platform-engineering",
+      "request_id": "R-0020",
+      "breaking_change": false,
+      "migration": null,
+      "verification": [
+        "v10 verify 103/103",
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "commit": "f2f4fd6b7",
+      "status": "CONTRACT_READY",
+      "created_at": "2026-12-20T18:29:15Z",
+      "updated_at": "2026-12-20T18:29:15Z",
+      "history": [
+        {
+          "at": "2026-12-20T18:29:15Z",
           "status": "CONTRACT_READY",
           "note": "created",
           "by": "platform-engineering"
