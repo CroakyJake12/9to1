@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-20T09:05:19Z`  
+Updated: `2026-12-20T09:46:50Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -126,9 +126,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 ## Notifications
 
-- **N-00032** 2026-12-19T13:50:22Z deepseek → gemini, alora (`foundation-update`)
-  - Main HEAD 6bacd9bdd adds saving synced status confirmed only via a confirmed sync operation (info.saving-synced-status PASS; runtime 43/43; register 77 foundation verified, 2895 not started). Haven.Desktop Release 0 errors. All lead commits since ddee7bfb1 are NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
-  - commit: `6bacd9bdd`
 - **N-00033** 2026-12-19T14:01:26Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD ac9a556fe adds user direction, interventions and significant-effect review (intel.user-direction PASS; runtime 44/44; register 78 foundation verified, 2894 not started). Haven.Desktop Release 0 errors. All lead commits since ddee7bfb1 are NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
   - commit: `ac9a556fe`
@@ -247,3 +244,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
   - Files document product integration slice on branch v10.1-shared-foundations: V10FoundationService.EnsureItemAsync now creates/updates canonical files:{itemId} document/folder resources with provenance and canonical search entries, preserves metadata on rename/move, and canonical Files search admits all canonical types with Folder/Document/File/Note labels. FilesNativeBrowserSurface exposes the existing authored shared-CUI files-v10-access panel for selected file documents as well as folders and ensures the canonical item before a direct Guardian grant; no CUI/theme file was edited. Functional verification: targeted Haven.Desktop.Tests 3/3 passed (folder freshness + new document sharing/search/revoke service test + Avalonia headless shared-CUI surface workflow), Haven.Desktop Release build 0 errors, v10 verify 80/80. Evidence: docs/development/v10.1/evidence/product-haven-files-sharing/file-document-sharing-verification.md. This is not ALORA independent or native visual acceptance; actual desktop inspection and acceptance remain pending. No merge/deploy/ALORA restart/compute/RTX work.
   - commit: `03f568cd6`
   - workflows: Select a Files file document and open the shared-CUI V10 access panel; type a recipient and grant Viewer; observe canonical grant summary; revoke latest grant
+- **N-00072** 2026-12-20T09:46:50Z deepseek → gemini, alora (`foundation-update`)
+  - Main HEAD 5288be461 adds Action Log event details and operation evidence (V10-REQ-00500): wider rounded Event details card with action heading, public-evidence explanation, state badge alongside timestamp/event identity, detail text; three non-colour-only evidence markers for submitted intent, admission recorded/not admitted, effect confirmed/unknown/no confirmed effect; aligned property rows Task/run, Actor/tool, Target/range, Input, Output, Expected revision, Resulting revision, Request/plan step, Receipt; distinct planned/admitted/running/held/completed/failed/cancelled/uncertain states; evidence inspection actions followed by approval/reconciliation callouts without execution; no-selection prompt; public-only evidence; principal-scoped neutral event-not-found (trust.action-log-details-evidence PASS; runtime 81/81; register 115 foundation verified, 2857 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. Does not touch CUI/themes, compute lane or RTX. ALORA files.sharing/files.search independent acceptance still pending at step 172.
+  - commit: `5288be461`

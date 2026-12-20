@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-20T09:05:19Z",
+  "updated_at": "2026-12-20T09:46:50Z",
   "workers": {
     "deepseek": {
       "role": "Lead engineer",
@@ -2438,6 +2438,23 @@
       "commit": "03f568cd6",
       "build": "Haven.Desktop Release 0 errors; targeted Haven.Desktop.Tests 3/3; v10 verify 80/80",
       "message": "Files document product integration slice on branch v10.1-shared-foundations: V10FoundationService.EnsureItemAsync now creates/updates canonical files:{itemId} document/folder resources with provenance and canonical search entries, preserves metadata on rename/move, and canonical Files search admits all canonical types with Folder/Document/File/Note labels. FilesNativeBrowserSurface exposes the existing authored shared-CUI files-v10-access panel for selected file documents as well as folders and ensures the canonical item before a direct Guardian grant; no CUI/theme file was edited. Functional verification: targeted Haven.Desktop.Tests 3/3 passed (folder freshness + new document sharing/search/revoke service test + Avalonia headless shared-CUI surface workflow), Haven.Desktop Release build 0 errors, v10 verify 80/80. Evidence: docs/development/v10.1/evidence/product-haven-files-sharing/file-document-sharing-verification.md. This is not ALORA independent or native visual acceptance; actual desktop inspection and acceptance remain pending. No merge/deploy/ALORA restart/compute/RTX work.",
+      "read_by": []
+    },
+    {
+      "id": "N-00072",
+      "at": "2026-12-20T09:46:50Z",
+      "from": "deepseek",
+      "to": [
+        "gemini",
+        "alora"
+      ],
+      "kind": "foundation-update",
+      "surface": null,
+      "requirements": [],
+      "workflows": [],
+      "commit": "5288be461",
+      "build": "v10 Release verify 81/81; Haven.Desktop Release 0 errors",
+      "message": "Main HEAD 5288be461 adds Action Log event details and operation evidence (V10-REQ-00500): wider rounded Event details card with action heading, public-evidence explanation, state badge alongside timestamp/event identity, detail text; three non-colour-only evidence markers for submitted intent, admission recorded/not admitted, effect confirmed/unknown/no confirmed effect; aligned property rows Task/run, Actor/tool, Target/range, Input, Output, Expected revision, Resulting revision, Request/plan step, Receipt; distinct planned/admitted/running/held/completed/failed/cancelled/uncertain states; evidence inspection actions followed by approval/reconciliation callouts without execution; no-selection prompt; public-only evidence; principal-scoped neutral event-not-found (trust.action-log-details-evidence PASS; runtime 81/81; register 115 foundation verified, 2857 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. Does not touch CUI/themes, compute lane or RTX. ALORA files.sharing/files.search independent acceptance still pending at step 172.",
       "read_by": []
     }
   ],
