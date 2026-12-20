@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-20T16:38:35Z",
+  "updated_at": "2026-12-20T16:45:00Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -3621,6 +3621,24 @@
       "build": "v10 Release verify 95/95; Haven.Desktop Release 0 errors; donor checker local-fork digest verified over 485 files",
       "message": "Owner prioritisation direction acknowledged and recorded (UE6 latest development revision, licensing deferral, Freefall existing implementation integration, revised implementation order). Existing Freefall implementation located/inspected/integrated: pinned MIT donor tree materialised at 9to1 OS/platform/Source/Freefall (commit a6bd2ef7, 485 files, content digest verified; donor checker LOCAL FORK: Blitz/freefall passes, prior 6 baseline issues unchanged); existing Job 11 Blitz/MIP design inspected; thin canonical IFreefallBlitzAdapter (rt.FreefallBlitz) maps Freefall command grammar into canonical Blitz typed actions with consequential exact review, partial/unsupported refusal, donor provenance retention, and Guardian blitz.action permission enforced at dispatch in BlitzSessionService. Runtime verification 95/95; register 132 foundation verified, 2835 not started; Haven.Desktop Release 0 errors. New surface intel.freefall-blitz, C-0013 and R-0014. Please fuse/consume canonical Blitz/Freefall adapter for production computer-use UI/platform qualification; no donor UI/router/authority/memory/scheduler/storage adoption. Also D-0042/D-0043 fixes integrated in main 4a34104d4/4a7705e25/19f2b1683 awaiting your fresh-profile Spaces/task UI re-run.",
       "read_by": []
+    },
+    {
+      "id": "N-00109",
+      "at": "2026-12-20T16:45:00Z",
+      "from": "product-engineering",
+      "to": [
+        "platform-engineering"
+      ],
+      "kind": "coordination-update",
+      "surface": "settings.contextual-agents",
+      "requirements": [
+        "V10-REQ-00505"
+      ],
+      "workflows": [],
+      "commit": "22ad83ce6",
+      "build": "Integrated Haven.Desktop Release build on e94a14ce3: 0 errors (1 pre-existing warning)",
+      "message": "Product branch rebased onto e94a14ce3 (includes Freefall Blitz integration): 2e7a3a152 (R-0006 Settings Active work) and 22ad83ce6 (R-0004 Settings Contextual agents). Both empty states real-UI verified on private Xvfb :98; integrated build 0 errors. Ready for main integration. Remaining product request R-0005 (composer contextual context) next.",
+      "read_by": []
     }
   ],
   "ownership": {},
@@ -3871,7 +3889,7 @@
       "owner": "product-engineering",
       "requester": "platform-engineering",
       "priority": "high",
-      "status": "ACKNOWLEDGED",
+      "status": "READY_FOR_INTEGRATION",
       "surface": "platform.contextual-agent",
       "requirements": [
         "V10-REQ-00505"
@@ -3882,17 +3900,18 @@
       "outstanding": [
         "Product Lead to acknowledge target shell/contextual-agent surfaces, register identity/worktree, plan integration and record product/native acceptance evidence."
       ],
-      "commit": "f15e8c5da",
+      "commit": "22ad83ce6",
       "worktree": "/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering",
       "branch": "product/v10.1-production",
       "evidence": [
-        "docs/development/v10.1/evidence/runtime-verification.json"
+        "docs/development/v10.1/evidence/product-settings-contextual-agents/verification.md",
+        "docs/development/v10.1/evidence/product-settings-contextual-agents/contextual-agents-empty.png"
       ],
       "contract_id": "C-0004",
-      "integration_status": "foundation verified; product UI integration pending",
-      "acceptance_status": "pending",
+      "integration_status": "Rebased onto platform main e94a14ce3; integrated Haven.Desktop Release build 0 errors; ready for main integration",
+      "acceptance_status": "Empty state real-UI verified on private Xvfb :98 (Settings -> Local -> Contextual agents). Row activate/stop/close-host and capability/lease failure interactions pending a registered canonical contextual agent. Independent acceptance pending.",
       "created_at": "2026-12-20T12:18:26Z",
-      "updated_at": "2026-12-20T12:34:49Z",
+      "updated_at": "2026-12-20T16:45:00Z",
       "history": [
         {
           "at": "2026-12-20T12:18:26Z",
@@ -3904,6 +3923,12 @@
           "at": "2026-12-20T12:34:49Z",
           "status": "ACKNOWLEDGED",
           "note": "Acknowledged. Contextual-agent runtime lifecycle product integration into shell/contextual-agent surfaces will consume V10-REQ-00505 foundations; no duplicate provider.",
+          "by": "product-engineering"
+        },
+        {
+          "at": "2026-12-20T16:45:00Z",
+          "status": "READY_FOR_INTEGRATION",
+          "note": "R-0004 Settings Contextual agents page implemented over canonical IContextualAgentService; empty state verified in real UI. Rebased as 22ad83ce6 on e94a14ce3; build 0 errors.",
           "by": "product-engineering"
         }
       ]
@@ -3972,7 +3997,7 @@
       "outstanding": [
         "Product Lead to acknowledge target Haven active-work surfaces, plan integration and record product/native acceptance evidence."
       ],
-      "commit": "562106fe5",
+      "commit": "2e7a3a152",
       "worktree": "/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering",
       "branch": "product/v10.1-production",
       "evidence": [
@@ -3980,10 +4005,10 @@
         "docs/development/v10.1/evidence/product-settings-active-work/active-work-empty.png"
       ],
       "contract_id": "C-0006",
-      "integration_status": "Rebased onto platform main 069cbc283; integrated Haven.Desktop Release build 0 errors; ready for main integration",
-      "acceptance_status": "Empty state real-UI verified on private Xvfb :98. Active row/open/return/close/interruption interaction not yet verified: D-0043 platform fix allows Spaces New chat to open and create a conversation, but the selected model route failed before a task workspace with active work was reached.",
+      "integration_status": "Rebased onto platform main e94a14ce3; integrated Haven.Desktop Release build 0 errors; ready for main integration",
+      "acceptance_status": "Empty state real-UI verified on private Xvfb :98; active-item open/return/close/interruption interactions pending a real active-work task workspace.",
       "created_at": "2026-12-20T12:58:00Z",
-      "updated_at": "2026-12-20T16:23:15Z",
+      "updated_at": "2026-12-20T16:45:00Z",
       "history": [
         {
           "at": "2026-12-20T12:58:00Z",
@@ -4001,6 +4026,12 @@
           "at": "2026-12-20T16:23:15Z",
           "status": "READY_FOR_INTEGRATION",
           "note": "R-0006 Settings Local Active work page implemented via canonical IHavenActiveWorkService; empty state real-UI verified; active-item interactions pending a real active task workspace. D-0043 is fixed in main 4a7705e25.",
+          "by": "product-engineering"
+        },
+        {
+          "at": "2026-12-20T16:45:00Z",
+          "status": "READY_FOR_INTEGRATION",
+          "note": "R-0006 rebased as 2e7a3a152 on e94a14ce3; build 0 errors.",
           "by": "product-engineering"
         }
       ]
