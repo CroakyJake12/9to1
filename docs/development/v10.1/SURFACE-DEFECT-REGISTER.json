@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-20T11:41:29Z",
+  "updated_at": "2026-12-20T12:18:26Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -233,6 +233,24 @@
       "updated_by": "product-engineering",
       "surface_id": "settings.context-compaction",
       "updated_at": "2026-12-20T11:41:29Z"
+    },
+    "platform.contextual-agent": {
+      "status": "awaiting_ui_ux_acceptance",
+      "owner": "product-engineering",
+      "requirements": [
+        "V10-REQ-00505"
+      ],
+      "workflows": [
+        "Contextual-agent registration, activation with granted capabilities, stop resource release, failed-start component/remedy, host close durable work preservation"
+      ],
+      "evidence": [
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "commit": "f15e8c5da",
+      "notes": "Platform foundation verified through v10 verify 85/85; Product Engineering Lead owns product contextual-agent surface integration/acceptance via R-0004/C-0004.",
+      "updated_by": "product-engineering",
+      "surface_id": "platform.contextual-agent",
+      "updated_at": "2026-12-20T12:18:26Z"
     }
   },
   "defects": [
@@ -2646,6 +2664,24 @@
       "build": "v10 Release verify 84/84; Haven.Desktop Release 0 errors",
       "message": "Platform foundation V10-REQ-00504 context compaction controls and retained records added in NineToOne.V10.Trust.ContextCompactionService (Settings layout, Cumulative/Summary/Disabled strategy draft/save, future policy vs captured current cycle, active candidate rows with stale/missing audit explanation, retained record groups with check icons and retained-work/Review actions, shield-check boundary note, correction invalidation). Runtime verification 84/84; register 118 foundation verified, 2854 not started; Haven.Desktop Release 0 errors. New product integration request R-0003 and interface proposal C-0003 created for Settings surface; please acknowledge/register identity and report any missing foundation capability. No compute or ALORA work requested.",
       "read_by": []
+    },
+    {
+      "id": "N-00077",
+      "at": "2026-12-20T12:18:26Z",
+      "from": "platform-engineering",
+      "to": [
+        "product-engineering"
+      ],
+      "kind": "foundation-update",
+      "surface": "platform.contextual-agent",
+      "requirements": [
+        "V10-REQ-00505"
+      ],
+      "workflows": [],
+      "commit": "f15e8c5da",
+      "build": "v10 Release verify 85/85; Haven.Desktop Release 0 errors",
+      "message": "Platform foundation V10-REQ-00505 contextual-agent runtime lifecycle added in canonical PlatformHost/rt.ContextualAgents (ICS/IContextualAgentService): shared-only registration, declared vs granted capabilities, single runtime lifecycle receipts, accounted resource lease/release, failed-start component/remedy with no ready registration and preserved previous version/workspace, stop resource release, host close preserving durable work without cancelling jobs. Runtime verification 85/85; register 119 foundation verified, 2853 not started; Haven.Desktop Release 0 errors. New surface platform.contextual-agent, interface proposal C-0004 and product integration request R-0004 created; please acknowledge/register identity and report missing foundation capabilities. No compute or ALORA work requested.",
+      "read_by": []
     }
   ],
   "ownership": {},
@@ -2783,6 +2819,45 @@
           "by": "platform-engineering"
         }
       ]
+    },
+    {
+      "id": "R-0004",
+      "kind": "product-integration-request",
+      "title": "Integrate contextual-agent runtime lifecycle into product shell/contextual agent surfaces",
+      "description": "Foundation V10-REQ-00505 runtime-verified in PlatformHost/rt.ContextualAgents: private runtime registration refused; installed registration with declared capabilities; activation only with Guardian-granted capabilities and acknowledged resource lease; stop releases lease; failed start names component/remedy, leaves no ready registration and preserves previous version/workspace; host close stops agents, releases resources and preserves durable work references without cancelling durable jobs. Product Engineering Lead should integrate into production contextual-agent/app shell UI and report any missing foundation capability as a request.",
+      "owner": "product-engineering",
+      "requester": "platform-engineering",
+      "priority": "high",
+      "status": "REQUESTED",
+      "surface": "platform.contextual-agent",
+      "requirements": [
+        "V10-REQ-00505"
+      ],
+      "depends_on": [
+        "C-0004"
+      ],
+      "outstanding": [
+        "Product Lead to acknowledge target shell/contextual-agent surfaces, register identity/worktree, plan integration and record product/native acceptance evidence."
+      ],
+      "commit": "f15e8c5da",
+      "worktree": "/home/jacob/Documents/GitHub/9to1",
+      "branch": "v10.1-shared-foundations",
+      "evidence": [
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "contract_id": "C-0004",
+      "integration_status": "foundation verified; product UI integration pending",
+      "acceptance_status": "pending",
+      "created_at": "2026-12-20T12:18:26Z",
+      "updated_at": "2026-12-20T12:18:26Z",
+      "history": [
+        {
+          "at": "2026-12-20T12:18:26Z",
+          "status": "REQUESTED",
+          "note": "created",
+          "by": "platform-engineering"
+        }
+      ]
     }
   ],
   "contracts": [
@@ -2883,6 +2958,38 @@
       "history": [
         {
           "at": "2026-12-20T11:41:29Z",
+          "status": "CONTRACT_READY",
+          "note": "created",
+          "by": "platform-engineering"
+        }
+      ]
+    },
+    {
+      "id": "C-0004",
+      "kind": "interface-proposal",
+      "title": "Contextual-agent runtime lifecycle and receipts",
+      "summary": "Canonical PlatformHost lifecycle contract for contextual agents: shared registration, declared vs Guardian-granted capabilities, single runtime identity/lifecycle receipts, accounted resource lease/release, failed-start component/remedy, previous version/workspace preservation, host close durable work preservation.",
+      "interface": "IContextualAgentService.RegisterAsync/InspectAsync/ListAsync/ActivateAsync(agentId, ContextualAgentStartRequest)/StopAsync/CloseHostAsync and ContextualAgentRegistration/ContextualAgentRuntimeView/LifecycleReceipt/HostCloseReceipt in NineToOne.V10.Contracts; rt.ContextualAgents.",
+      "provider": "platform-engineering",
+      "consumers": [
+        "product-engineering"
+      ],
+      "owner": "platform-engineering",
+      "proposer": "platform-engineering",
+      "request_id": "R-0004",
+      "breaking_change": false,
+      "migration": null,
+      "verification": [
+        "v10 verify 85/85",
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "commit": "f15e8c5da",
+      "status": "CONTRACT_READY",
+      "created_at": "2026-12-20T12:18:26Z",
+      "updated_at": "2026-12-20T12:18:26Z",
+      "history": [
+        {
+          "at": "2026-12-20T12:18:26Z",
           "status": "CONTRACT_READY",
           "note": "created",
           "by": "platform-engineering"

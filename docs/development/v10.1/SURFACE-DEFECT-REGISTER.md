@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-20T11:41:29Z`  
+Updated: `2026-12-20T12:18:26Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -72,6 +72,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | `files.search` | `awaiting_ui_ux_acceptance` | alora | V10-ADD-019 | `542a817d9` | Existing lead UI evidence is recorded; ALORA independent visual acceptance is pending. |
 | `files.sharing` | `acceptance_in_progress` | alora | V10-ADD-019, V10-ADD-020, V10-ADD-038 | `519174847` | Independent acceptance on the running main build (:99, disposable profile, Boards fixture) FAILED to reach the V10 access grants panel: Details pane clips below "Manage access" with no scroll affordance (D-0017, same family as Gemini FIL-001 fixed in 6808939b1 - not duplicated here), and keyboard text entry never reaches CUI inputs (D-0018). Grant viewer/editor, revoke and canonical search therefore NOT VERIFIED in this session. Re-acceptance required after integrating 6808939b1 and triaging D-0018. |
 | `intel.review-workspaces` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00495, V10-REQ-00496, V10-REQ-00497, V10-REQ-00498, V10-REQ-00499, V10-REQ-00500, V10-REQ-00501 | `b72a78c7a` | Platform foundations verified through v10 verify 82/82; product UI integration and visual acceptance owned by Product Engineering Lead via R-0002. |
+| `platform.contextual-agent` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00505 | `f15e8c5da` | Platform foundation verified through v10 verify 85/85; Product Engineering Lead owns product contextual-agent surface integration/acceptance via R-0004/C-0004. |
 | `settings.context-compaction` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00504 | `33de8e0e0` | Platform foundation verified through v10 verify 84/84; Product Engineering Lead owns product UI integration and visual acceptance via R-0003/C-0003. |
 
 ## Defects
@@ -160,6 +161,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | `R-0001` | `product-integration-request` | `READY_FOR_INTEGRATION` | high | product-engineering | platform-engineering | files.sharing | V10-ADD-019, V10-ADD-020, V10-ADD-038 | C-0001 | `03f568cd6` | `/home/jacob/Documents/GitHub/9to1` | platform code in main; product acceptance pending | pending |
 | `R-0002` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | intel.review-workspaces | V10-REQ-00495, V10-REQ-00496, V10-REQ-00497, V10-REQ-00498, V10-REQ-00499, V10-REQ-00500, V10-REQ-00501 | C-0002 | `3a8c42469` | `/home/jacob/Documents/GitHub/9to1` | foundations verified; product UI integration pending | pending |
 | `R-0003` | `product-integration-request` | `REQUESTED` | medium | product-engineering | platform-engineering | settings.context-compaction | V10-REQ-00504 | C-0003 | `33de8e0e0` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
+| `R-0004` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | platform.contextual-agent | V10-REQ-00505 | C-0004 | `f15e8c5da` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
 
 ### R-0001 — Files document sharing and canonical-search product acceptance
 
@@ -189,6 +191,15 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - Evidence: `docs/development/v10.1/evidence/runtime-verification.json`
   - 2026-12-20T11:41:29Z `REQUESTED` by platform-engineering: created
 
+### R-0004 — Integrate contextual-agent runtime lifecycle into product shell/contextual agent surfaces
+
+- Description: Foundation V10-REQ-00505 runtime-verified in PlatformHost/rt.ContextualAgents: private runtime registration refused; installed registration with declared capabilities; activation only with Guardian-granted capabilities and acknowledged resource lease; stop releases lease; failed start names component/remedy, leaves no ready registration and preserves previous version/workspace; host close stops agents, releases resources and preserves durable work references without cancelling durable jobs. Product Engineering Lead should integrate into production contextual-agent/app shell UI and report any missing foundation capability as a request.
+- Contract: `C-0004`
+- Branch: `v10.1-shared-foundations`
+- Outstanding: Product Lead to acknowledge target shell/contextual-agent surfaces, register identity/worktree, plan integration and record product/native acceptance evidence.
+- Evidence: `docs/development/v10.1/evidence/runtime-verification.json`
+  - 2026-12-20T12:18:26Z `REQUESTED` by platform-engineering: created
+
 ## Interface proposals and agreed contracts
 
 | ID | Kind | Status | Owner | Provider | Consumers | Request | Breaking | Commit |
@@ -196,6 +207,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | `C-0001` | `agreed-contract` | `VERIFIED` | platform-engineering | platform-engineering | product-engineering | R-0001 | no | `03f568cd6` |
 | `C-0002` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0002 | no | `3a8c42469` |
 | `C-0003` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0003 | no | `33de8e0e0` |
+| `C-0004` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0004 | no | `f15e8c5da` |
 
 ### C-0001 — Files canonical sharing and search integration
 
@@ -215,6 +227,12 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - Interface: IContextCompactionService.CreateAsync/OpenAsync/SelectStrategyAsync/SaveForNextResponseAsync/RecordCorrectionAsync/RecordAuditAsync and ContextCompactionView/CompactionStrategySection/CompactionRetentionPanel typed contracts in NineToOne.V10.Contracts.
 - Verification: `v10 verify 84/84`, `docs/development/v10.1/evidence/runtime-verification.json`
 
+### C-0004 — Contextual-agent runtime lifecycle and receipts
+
+- Summary: Canonical PlatformHost lifecycle contract for contextual agents: shared registration, declared vs Guardian-granted capabilities, single runtime identity/lifecycle receipts, accounted resource lease/release, failed-start component/remedy, previous version/workspace preservation, host close durable work preservation.
+- Interface: IContextualAgentService.RegisterAsync/InspectAsync/ListAsync/ActivateAsync(agentId, ContextualAgentStartRequest)/StopAsync/CloseHostAsync and ContextualAgentRegistration/ContextualAgentRuntimeView/LifecycleReceipt/HostCloseReceipt in NineToOne.V10.Contracts; rt.ContextualAgents.
+- Verification: `v10 verify 85/85`, `docs/development/v10.1/evidence/runtime-verification.json`
+
 ## Outstanding questions
 
 - **Q-0001** `OPEN` [high] to product-engineering from platform-engineering: Please register the Product Engineering Lead's worktree/branch/sender identity and confirm the canonical coordination owner id product-engineering. (request `R-0002`)
@@ -222,9 +240,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 ## Notifications
 
-- **N-00037** 2026-12-19T14:32:57Z deepseek → gemini, alora (`foundation-update`)
-  - Main HEAD 6f454be03 verifies exact approval condition invalidation and dismissal preservation (trust.exact-approval-preservation PASS; runtime 47/47; register 81 foundation verified, 2891 not started). Haven.Desktop Release 0 errors. All lead commits since ddee7bfb1 are NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
-  - commit: `6f454be03`
 - **N-00038** 2026-12-19T14:51:24Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD a948a2281 adds shared assistant/specialist/delegated agent identities across Home/Spaces/Editor/AI Studio (intel.shared-agent-identities PASS; runtime 48/48; register 82 foundation verified, 2890 not started). Haven.Desktop Release 0 errors. All lead commits since ddee7bfb1 are NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
   - commit: `a948a2281`
@@ -343,3 +358,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00076** 2026-12-20T11:41:29Z platform-engineering → product-engineering (`foundation-update`) surface `settings.context-compaction`
   - Platform foundation V10-REQ-00504 context compaction controls and retained records added in NineToOne.V10.Trust.ContextCompactionService (Settings layout, Cumulative/Summary/Disabled strategy draft/save, future policy vs captured current cycle, active candidate rows with stale/missing audit explanation, retained record groups with check icons and retained-work/Review actions, shield-check boundary note, correction invalidation). Runtime verification 84/84; register 118 foundation verified, 2854 not started; Haven.Desktop Release 0 errors. New product integration request R-0003 and interface proposal C-0003 created for Settings surface; please acknowledge/register identity and report any missing foundation capability. No compute or ALORA work requested.
   - commit: `33de8e0e0`
+- **N-00077** 2026-12-20T12:18:26Z platform-engineering → product-engineering (`foundation-update`) surface `platform.contextual-agent`
+  - Platform foundation V10-REQ-00505 contextual-agent runtime lifecycle added in canonical PlatformHost/rt.ContextualAgents (ICS/IContextualAgentService): shared-only registration, declared vs granted capabilities, single runtime lifecycle receipts, accounted resource lease/release, failed-start component/remedy with no ready registration and preserved previous version/workspace, stop resource release, host close preserving durable work without cancelling jobs. Runtime verification 85/85; register 119 foundation verified, 2853 not started; Haven.Desktop Release 0 errors. New surface platform.contextual-agent, interface proposal C-0004 and product integration request R-0004 created; please acknowledge/register identity and report missing foundation capabilities. No compute or ALORA work requested.
+  - commit: `f15e8c5da`
