@@ -2610,7 +2610,14 @@ public sealed record ActionLogEventRequest(
     bool ReconciliationRequired = false,
     string? ApprovalOrReconciliationCallout = null,
     string? CalloutActionLabel = null,
-    string? CalloutActionIcon = null);
+    string? CalloutActionIcon = null,
+    string? SavedArtifactRevision = null,
+    bool SavedArtifactConfirmed = false,
+    string? ExpectedSourceRevision = null,
+    string? ResultingSavedRevision = null,
+    string? InputReference = null,
+    string? VerificationSummary = null,
+    string? OperationRecord = null);
 
 public sealed record ActionLogOpenRequest(
     string TaskId,
@@ -2790,10 +2797,114 @@ public sealed record ActionLogPendingApprovalView(
     bool ExecutedOperation,
     DateTimeOffset At);
 
+/// <summary>Receipt, diff and source inspection. Below the event property rows,
+/// the action row begins with file-marked Inspect receipt and comparison-arrows
+/// Inspect revision diff, followed by open-book Source &amp; verification.
+/// Open saved output appears when a saved artifact revision is attached;
+/// list-checks Open plan remains beside the evidence actions. Inspect receipt
+/// opens an Operation receipt drawer with the attributable operation record in
+/// a scrollable monospace block. Revision comparison opens expected and
+/// resulting revision identifiers first, then paired Expected source revision
+/// and Resulting saved revision panels where a confirmed artifact exists, or
+/// a No confirmed artifact diff callout explaining that no saved comparison
+/// is available. Source and verification opens request, plan-step,
+/// input-reference, target/range and verification rows with canonical
+/// plan/output navigation below. These drawers share a title bar and X-marked
+/// Close at the upper right; closing leaves the selected event intact.
+/// Opening evidence does not re-execute the action, and historical evidence
+/// cannot become a successful effect because the current plan describes one.</summary>
+public sealed record ActionLogMonospaceBlock(
+    string Content,
+    string Font,
+    bool Scrollable,
+    bool Attributable);
+
+public sealed record ActionLogReceiptDrawer(
+    string EventId,
+    bool DrawerOpen,
+    string Title,
+    string TitleBar,
+    string CloseIcon,
+    string ClosePosition,
+    AssumptionActionView CloseAction,
+    ActionLogMonospaceBlock OperationRecord,
+    string HistoricalEffectState,
+    bool EffectSucceeded,
+    bool ReExecutedOperation,
+    bool CurrentPlanDescriptionAloneConfirmsEffect,
+    string Message,
+    DateTimeOffset At);
+
+public sealed record ActionLogRevisionDiffPanel(
+    string Label,
+    string Revision,
+    bool ConfirmedArtifact,
+    string? Content);
+
+public sealed record ActionLogRevisionDiffDrawer(
+    string EventId,
+    bool DrawerOpen,
+    string Title,
+    string TitleBar,
+    string CloseIcon,
+    string ClosePosition,
+    AssumptionActionView CloseAction,
+    string ExpectedRevisionIdentifier,
+    string ResultingRevisionIdentifier,
+    string ExpectedRevisionPosition,
+    string ResultingRevisionPosition,
+    string PanelPairing,
+    ActionLogRevisionDiffPanel? ExpectedSourcePanel,
+    ActionLogRevisionDiffPanel? ResultingSavedPanel,
+    bool ConfirmedArtifactExists,
+    string? NoConfirmedArtifactCallout,
+    string HistoricalEffectState,
+    bool EffectSucceeded,
+    bool ReExecutedOperation,
+    bool CurrentPlanDescriptionAloneConfirmsEffect,
+    string Message,
+    DateTimeOffset At);
+
+public sealed record ActionLogSourceVerificationDrawer(
+    string EventId,
+    bool DrawerOpen,
+    string Title,
+    string TitleBar,
+    string CloseIcon,
+    string ClosePosition,
+    AssumptionActionView CloseAction,
+    IReadOnlyList<ActionLogPropertyRow> Rows,
+    IReadOnlyList<AssumptionActionView> NavigationActions,
+    string NavigationPlacement,
+    string NavigationStyle,
+    string HistoricalEffectState,
+    bool EffectSucceeded,
+    bool ReExecutedOperation,
+    bool CurrentPlanDescriptionAloneConfirmsEffect,
+    string Message,
+    DateTimeOffset At);
+
+public sealed record ActionLogDrawerClosedView(
+    string EventId,
+    string TaskId,
+    bool DrawerOpen,
+    string TitleBar,
+    string CloseIcon,
+    string ClosePosition,
+    AssumptionActionView CloseAction,
+    ActionLogDetailPane SelectedEventDetails,
+    bool ReExecutedOperation,
+    string Message,
+    DateTimeOffset At);
+
 public interface IActionLogService
 {
     Task<ActionLogView> RecordAsync(ActionLogEventRequest request, RequestContext ctx, CancellationToken ct = default);
     Task<ActionLogView> OpenAsync(ActionLogOpenRequest request, RequestContext ctx, CancellationToken ct = default);
     Task<ActionLogPendingApprovalView> OpenPendingApprovalAsync(string taskId, RequestContext ctx, CancellationToken ct = default);
     Task<ActionLogDetailPane> OpenEventDetailsAsync(string eventId, RequestContext ctx, CancellationToken ct = default);
+    Task<ActionLogReceiptDrawer> OpenReceiptDrawerAsync(string eventId, RequestContext ctx, CancellationToken ct = default);
+    Task<ActionLogRevisionDiffDrawer> OpenRevisionDiffAsync(string eventId, RequestContext ctx, CancellationToken ct = default);
+    Task<ActionLogSourceVerificationDrawer> OpenSourceVerificationAsync(string eventId, RequestContext ctx, CancellationToken ct = default);
+    Task<ActionLogDrawerClosedView> CloseEvidenceDrawerAsync(string eventId, RequestContext ctx, CancellationToken ct = default);
 }

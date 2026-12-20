@@ -70,7 +70,26 @@ public sealed class ActionLogService : IActionLogService
             ReconciliationRequired = request.ReconciliationRequired,
             ApprovalOrReconciliationCallout = request.ApprovalOrReconciliationCallout,
             CalloutActionLabel = request.CalloutActionLabel,
-            CalloutActionIcon = request.CalloutActionIcon
+            CalloutActionIcon = request.CalloutActionIcon,
+            SavedArtifactRevision = string.IsNullOrWhiteSpace(request.SavedArtifactRevision)
+                ? null
+                : request.SavedArtifactRevision.Trim(),
+            SavedArtifactConfirmed = request.SavedArtifactConfirmed,
+            ExpectedSourceRevision = string.IsNullOrWhiteSpace(request.ExpectedSourceRevision)
+                ? null
+                : request.ExpectedSourceRevision.Trim(),
+            ResultingSavedRevision = string.IsNullOrWhiteSpace(request.ResultingSavedRevision)
+                ? null
+                : request.ResultingSavedRevision.Trim(),
+            InputReference = string.IsNullOrWhiteSpace(request.InputReference)
+                ? string.Empty
+                : request.InputReference.Trim(),
+            VerificationSummary = string.IsNullOrWhiteSpace(request.VerificationSummary)
+                ? "No verification recorded."
+                : request.VerificationSummary.Trim(),
+            OperationRecord = string.IsNullOrWhiteSpace(request.OperationRecord)
+                ? BuildDefaultOperationRecord(request)
+                : request.OperationRecord
         };
         var key = Key(stored.PrincipalId, stored.EventId);
         await _gate.WaitAsync(ct).ConfigureAwait(false);
@@ -411,6 +430,151 @@ public sealed class ActionLogService : IActionLogService
         return BuildDetailPane(item, DateTimeOffset.UtcNow);
     }
 
+    public async Task<ActionLogReceiptDrawer> OpenReceiptDrawerAsync(string eventId, RequestContext ctx,
+        CancellationToken ct = default)
+    {
+        var item = await ReadOwnedEventAsync(eventId, ctx, ct).ConfigureAwait(false);
+        return new ActionLogReceiptDrawer(
+            item.EventId,
+            DrawerOpen: true,
+            Title: "Operation receipt",
+            TitleBar: "shared",
+            CloseIcon: "x",
+            ClosePosition: "upper-right",
+            CloseAction: CloseDrawerAction(),
+            OperationRecord: new ActionLogMonospaceBlock(
+                string.IsNullOrWhiteSpace(item.OperationRecord)
+                    ? $"operation_id: {item.EventId}\naction: {item.Action}\nactor: {item.Actor}\nreceipt: {item.Receipt}"
+                    : item.OperationRecord,
+                Font: "monospace",
+                Scrollable: true,
+                Attributable: true),
+            HistoricalEffectState: item.EventState,
+            EffectSucceeded: EffectSucceeded(item),
+            ReExecutedOperation: false,
+            CurrentPlanDescriptionAloneConfirmsEffect: false,
+            Message: DrawerMessage(item),
+            DateTimeOffset.UtcNow);
+    }
+
+    public async Task<ActionLogRevisionDiffDrawer> OpenRevisionDiffAsync(string eventId, RequestContext ctx,
+        CancellationToken ct = default)
+    {
+        var item = await ReadOwnedEventAsync(eventId, ctx, ct).ConfigureAwait(false);
+        var confirmed = HasConfirmedArtifact(item);
+        var expected = string.IsNullOrWhiteSpace(item.ExpectedRevision)
+            ? "Not recorded"
+            : item.ExpectedRevision;
+        var resulting = string.IsNullOrWhiteSpace(item.ResultingRevision)
+            ? "Not recorded"
+            : item.ResultingRevision;
+        var expectedSourceRevision = item.ExpectedSourceRevision ?? expected;
+        var resultingSavedRevision = item.ResultingSavedRevision ?? item.SavedArtifactRevision ?? resulting;
+        return new ActionLogRevisionDiffDrawer(
+            item.EventId,
+            DrawerOpen: true,
+            Title: "Revision comparison",
+            TitleBar: "shared",
+            CloseIcon: "x",
+            ClosePosition: "upper-right",
+            CloseAction: CloseDrawerAction(),
+            ExpectedRevisionIdentifier: expected,
+            ResultingRevisionIdentifier: resulting,
+            ExpectedRevisionPosition: "first",
+            ResultingRevisionPosition: "second",
+            PanelPairing: confirmed ? "paired-expected-resulting" : "none",
+            ExpectedSourcePanel: confirmed
+                ? new ActionLogRevisionDiffPanel("Expected source revision", expectedSourceRevision, true, null)
+                : null,
+            ResultingSavedPanel: confirmed
+                ? new ActionLogRevisionDiffPanel("Resulting saved revision", resultingSavedRevision, true, null)
+                : null,
+            ConfirmedArtifactExists: confirmed,
+            NoConfirmedArtifactCallout: confirmed
+                ? null
+                : "No confirmed artifact diff — no saved comparison is available for this event.",
+            HistoricalEffectState: item.EventState,
+            EffectSucceeded: EffectSucceeded(item),
+            ReExecutedOperation: false,
+            CurrentPlanDescriptionAloneConfirmsEffect: false,
+            Message: DrawerMessage(item),
+            DateTimeOffset.UtcNow);
+    }
+
+    public async Task<ActionLogSourceVerificationDrawer> OpenSourceVerificationAsync(string eventId,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        var item = await ReadOwnedEventAsync(eventId, ctx, ct).ConfigureAwait(false);
+        var rows = new[]
+        {
+            new ActionLogPropertyRow("Request", item.RequestId),
+            new ActionLogPropertyRow("Plan step", item.PlanStep),
+            new ActionLogPropertyRow("Input reference", RecordedValue(item.InputReference)),
+            new ActionLogPropertyRow("Target / range", item.Target),
+            new ActionLogPropertyRow("Verification", RecordedValue(item.VerificationSummary))
+        };
+        var hasArtifact = HasSavedArtifact(item);
+        var navigation = new[]
+        {
+            new AssumptionActionView("open-plan", "Open plan", "list-checks", true, false),
+            new AssumptionActionView("open-saved-output", "Open saved output", "file", hasArtifact, true)
+        };
+        return new ActionLogSourceVerificationDrawer(
+            item.EventId,
+            DrawerOpen: true,
+            Title: "Source & verification",
+            TitleBar: "shared",
+            CloseIcon: "x",
+            ClosePosition: "upper-right",
+            CloseAction: CloseDrawerAction(),
+            Rows: rows,
+            NavigationActions: navigation,
+            NavigationPlacement: "below-rows",
+            NavigationStyle: "canonical-plan-output",
+            HistoricalEffectState: item.EventState,
+            EffectSucceeded: EffectSucceeded(item),
+            ReExecutedOperation: false,
+            CurrentPlanDescriptionAloneConfirmsEffect: false,
+            Message: DrawerMessage(item),
+            DateTimeOffset.UtcNow);
+    }
+
+    public async Task<ActionLogDrawerClosedView> CloseEvidenceDrawerAsync(string eventId,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        var item = await ReadOwnedEventAsync(eventId, ctx, ct).ConfigureAwait(false);
+        var at = DateTimeOffset.UtcNow;
+        return new ActionLogDrawerClosedView(
+            item.EventId,
+            item.TaskId,
+            DrawerOpen: false,
+            TitleBar: "shared",
+            CloseIcon: "x",
+            ClosePosition: "upper-right",
+            CloseAction: CloseDrawerAction(),
+            SelectedEventDetails: BuildDetailPane(item, at),
+            ReExecutedOperation: false,
+            Message: "The evidence drawer was closed; the selected event and its recorded state remain intact.",
+            at);
+    }
+
+    private async Task<StoredActionEvent> ReadOwnedEventAsync(string eventId, RequestContext ctx,
+        CancellationToken ct)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(eventId, nameof(eventId));
+        var key = Key(ctx.Principal.PrincipalId, eventId);
+        var item = await _state.ReadAsync(persisted =>
+            persisted.Events.TryGetValue(key, out var found) ? found : null, ct).ConfigureAwait(false);
+        if (item is null)
+        {
+            throw V10Guard.NotFound("actionlog.event_not_found", "F-INFO",
+                "The action-log event does not exist for this principal.");
+        }
+
+        return item;
+    }
+
     public async Task<ActionLogPendingApprovalView> OpenPendingApprovalAsync(string taskId,
         RequestContext ctx, CancellationToken ct = default)
     {
@@ -476,7 +640,7 @@ public sealed class ActionLogService : IActionLogService
             EvidenceMarkers: BuildEvidenceMarkers(item),
             PropertyRowsLayout: "aligned-label-value",
             PropertyRows: BuildPropertyRows(item),
-            EvidenceInspectionActions: BuildEvidenceInspectionActions(),
+            EvidenceInspectionActions: BuildEvidenceInspectionActions(item),
             Callout: BuildCallout(item),
             EventState: item.EventState,
             EventStateLabel: EventStateLabel(item.EventState),
@@ -528,13 +692,51 @@ public sealed class ActionLogService : IActionLogService
     private static string RecordedValue(string value) =>
         string.IsNullOrWhiteSpace(value) ? "Not recorded" : value;
 
-    private static IReadOnlyList<AssumptionActionView> BuildEvidenceInspectionActions() =>
-    [
-        new AssumptionActionView("inspect-receipt", "Inspect receipt", "file", true, false),
-        new AssumptionActionView("inspect-revision-diff", "Inspect revision diff", "comparison-arrows", true, false),
-        new AssumptionActionView("source-verification", "Source & verification", "open-book", true, false),
-        new AssumptionActionView("open-plan", "Open plan", "list-checks", true, true)
-    ];
+    private static IReadOnlyList<AssumptionActionView> BuildEvidenceInspectionActions(StoredActionEvent item)
+    {
+        var actions = new List<AssumptionActionView>
+        {
+            new("inspect-receipt", "Inspect receipt", "file", true, false),
+            new("inspect-revision-diff", "Inspect revision diff", "comparison-arrows", true, false),
+            new("source-verification", "Source & verification", "open-book", true, false)
+        };
+        if (HasSavedArtifact(item))
+        {
+            actions.Add(new AssumptionActionView("open-saved-output", "Open saved output", "file", true, true));
+        }
+
+        actions.Add(new AssumptionActionView("open-plan", "Open plan", "list-checks", true, true));
+        return actions;
+    }
+
+    private static bool HasSavedArtifact(StoredActionEvent item) =>
+        !string.IsNullOrWhiteSpace(item.SavedArtifactRevision);
+
+    private static bool HasConfirmedArtifact(StoredActionEvent item) =>
+        item.SavedArtifactConfirmed && HasSavedArtifact(item);
+
+    private static bool EffectSucceeded(StoredActionEvent item) =>
+        string.Equals(item.EventState, "completed", StringComparison.Ordinal);
+
+    private static string BuildDefaultOperationRecord(ActionLogEventRequest request) =>
+        string.Join('\n',
+            $"operation_id: {request.EventId}",
+            $"action: {request.Action}",
+            $"actor: {request.Actor}",
+            $"tool: {request.Tool}",
+            $"task: {request.TaskId}",
+            $"run: {request.RunId}",
+            $"attempt: {request.AttemptId}",
+            $"target: {request.Target}",
+            $"receipt: {request.Receipt}",
+            $"expected_revision: {(string.IsNullOrWhiteSpace(request.ExpectedRevision) ? "Not recorded" : request.ExpectedRevision)}",
+            $"resulting_revision: {(string.IsNullOrWhiteSpace(request.ResultingRevision) ? "Not recorded" : request.ResultingRevision)}");
+
+    private static AssumptionActionView CloseDrawerAction() =>
+        new("close-evidence-drawer", "Close", "x", true, true);
+
+    private static string DrawerMessage(StoredActionEvent item) =>
+        "Evidence is inspected as recorded; opening or closing it does not re-execute the action, and historical evidence cannot become a successful effect merely because the current plan describes one.";
 
     private static ActionLogCalloutView? BuildCallout(StoredActionEvent item)
     {
@@ -714,5 +916,12 @@ public sealed class ActionLogService : IActionLogService
         public string? ApprovalOrReconciliationCallout { get; set; }
         public string? CalloutActionLabel { get; set; }
         public string? CalloutActionIcon { get; set; }
+        public string? SavedArtifactRevision { get; set; }
+        public bool SavedArtifactConfirmed { get; set; }
+        public string? ExpectedSourceRevision { get; set; }
+        public string? ResultingSavedRevision { get; set; }
+        public string InputReference { get; set; } = string.Empty;
+        public string VerificationSummary { get; set; } = string.Empty;
+        public string OperationRecord { get; set; } = string.Empty;
     }
 }

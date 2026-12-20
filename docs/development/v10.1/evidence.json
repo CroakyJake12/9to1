@@ -317,6 +317,9 @@
     ],
     "trust.action-log-details-evidence": [
       "V10-REQ-00500"
+    ],
+    "trust.action-receipt-diff-source": [
+      "V10-REQ-00501"
     ]
   },
   "product_checks": [

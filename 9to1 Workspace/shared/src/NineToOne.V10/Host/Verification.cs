@@ -107,6 +107,7 @@ public sealed class VerificationRunner
         await Add(checks, "info.assumptions-bank-filters", AssumptionsBankFiltersAsync).ConfigureAwait(false);
         await Add(checks, "info.action-log-discovery-filters", ActionLogDiscoveryFiltersAsync).ConfigureAwait(false);
         await Add(checks, "trust.action-log-details-evidence", ActionLogDetailsEvidenceAsync).ConfigureAwait(false);
+        await Add(checks, "trust.action-receipt-diff-source", ActionLogReceiptDiffSourceAsync).ConfigureAwait(false);
         await Add(checks, "trust.useful-without-ai", UsefulWithoutAiAsync).ConfigureAwait(false);
         await Add(checks, "intel.dulche-boundary", DulcheBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "intel.memory-tools-compute-routing-residency", MemoryToolsComputeRoutingAsync).ConfigureAwait(false);
@@ -9054,6 +9055,230 @@ public sealed class VerificationRunner
             "actionlog.event_state_invalid", "invalid event state").ConfigureAwait(false);
 
         return "The selected log event appears in a wider rounded Event details card beside the event list with action heading, smaller public-evidence explanation and state badge alongside timestamp and event identity; event detail text precedes three compact non-colour-only evidence markers for Submitted intent, Admission recorded/Not admitted and Effect confirmed/Effect unknown/No confirmed effect using checkmarks/accent for recorded stages and outlined-circle/muted icons for pending stages; aligned property rows identify Task/run, Actor/tool, Target/range, Input, Output, Expected revision, Resulting revision, Request/plan step and Receipt; Planned, admitted, running, held, completed, failed, cancelled and uncertain effects remain distinct; evidence-inspection actions follow the property list and approval or reconciliation callouts appear beneath those actions without executing; with no selected record Event details asks the user to select an event from the filtered list; the pane exposes only public execution evidence separately from private model reasoning";
+    }
+
+    private async Task<string> ActionLogReceiptDiffSourceAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var now = DateTimeOffset.UtcNow;
+        async Task<ActionLogView> RecordEvidence(string eventId, string action, string actor, string outcome,
+            string state, string badge, string target, string receipt, string expected, string resulting,
+            string? input = "draft input", string? output = "saved output",
+            string? requestId = "request-88", string? planStep = "plan-step-4",
+            string? inputReference = "input-ref-44", string? verification = "Checked against current plan and saved artifact.",
+            string? savedArtifactRevision = null, bool savedArtifactConfirmed = false,
+            string? expectedSourceRevision = null, string? resultingSavedRevision = null,
+            string? operationRecord = null)
+        {
+            return await rt.ActionLogs.RecordAsync(new ActionLogEventRequest(
+                eventId, "task-log-evidence", "conv-log-evidence", action, actor, "Files", outcome,
+                "run-21", "attempt-1", target, receipt, StateBadge: badge, At: now,
+                DetailText: "Detail for " + eventId + ".", EventState: state,
+                Input: input, Output: output, ExpectedRevision: expected, ResultingRevision: resulting,
+                RequestId: requestId, PlanStep: planStep,
+                PublicEvidenceExplanation: "Public evidence for " + eventId + ".",
+                SavedArtifactRevision: savedArtifactRevision,
+                SavedArtifactConfirmed: savedArtifactConfirmed,
+                ExpectedSourceRevision: expectedSourceRevision,
+                ResultingSavedRevision: resultingSavedRevision,
+                InputReference: inputReference, VerificationSummary: verification,
+                OperationRecord: operationRecord), owner).ConfigureAwait(false);
+        }
+
+        _ = await RecordEvidence("ev-artifact", "files.write", "actor-maya", "succeeded", "completed",
+            "Completed", "doc-21", "receipt-901", "rev-1", "rev-2",
+            savedArtifactRevision: "saved-r9", savedArtifactConfirmed: true,
+            expectedSourceRevision: "source-r4", resultingSavedRevision: "saved-r9",
+            operationRecord: "operation_id: op-901\naction: files.write\nactor: actor-maya\ntool: Files\nreceipt: receipt-901\nexpected_revision: rev-1\nresulting_revision: rev-2").ConfigureAwait(false);
+        _ = await RecordEvidence("ev-noartifact", "files.delete", "actor-liam", "failed", "failed",
+            "Failed", "doc-22", "receipt-902", "rev-5", "rev-6",
+            input: "delete request", output: "", requestId: "request-89", planStep: "plan-step-5",
+            inputReference: "input-ref-45", verification: "No artifact was saved; operation failed.").ConfigureAwait(false);
+        _ = await RecordEvidence("ev-unconfirmed-artifact", "files.rename", "actor-noah", "uncertain", "uncertain",
+            "Uncertain", "doc-23", "receipt-903", "rev-7", "rev-8",
+            requestId: "request-90", planStep: "plan-step-6", inputReference: "input-ref-46",
+            verification: "Saved artifact revision exists but has not been confirmed.",
+            savedArtifactRevision: "saved-r10", savedArtifactConfirmed: false).ConfigureAwait(false);
+
+        var log = await rt.ActionLogs.OpenAsync(new ActionLogOpenRequest(
+            "task-log-evidence", SelectedEventId: "ev-artifact", PageSize: 20), owner).ConfigureAwait(false);
+        var card = log.DetailPane;
+        Expect(log.Pagination.TotalEventCount == 3 &&
+               card.EvidenceInspectionActions is not null &&
+               card.EvidenceInspectionActions.Select(action => action.Label).SequenceEqual(
+                   ["Inspect receipt", "Inspect revision diff", "Source & verification",
+                    "Open saved output", "Open plan"], StringComparer.Ordinal) &&
+               card.EvidenceInspectionActions.Select(action => action.Icon).SequenceEqual(
+                   ["file", "comparison-arrows", "open-book", "file", "list-checks"], StringComparer.Ordinal) &&
+               card.EvidenceInspectionActions.All(action => action.Enabled),
+            "artifact event did not place Inspect receipt, Inspect revision diff, Source & verification, Open saved output and Open plan below the property rows");
+
+        var receipt = await rt.ActionLogs.OpenReceiptDrawerAsync("ev-artifact", owner).ConfigureAwait(false);
+        Expect(receipt.DrawerOpen && receipt.Title == "Operation receipt" &&
+               receipt.TitleBar == "shared" && receipt.CloseIcon == "x" &&
+               receipt.ClosePosition == "upper-right" &&
+               receipt.CloseAction == new AssumptionActionView("close-evidence-drawer", "Close", "x", true, true) &&
+               receipt.OperationRecord.Font == "monospace" &&
+               receipt.OperationRecord.Scrollable && receipt.OperationRecord.Attributable &&
+               receipt.OperationRecord.Content.Contains("operation_id: op-901", StringComparison.Ordinal) &&
+               receipt.OperationRecord.Content.Contains("files.write", StringComparison.Ordinal) &&
+               receipt.OperationRecord.Content.Contains("actor-maya", StringComparison.Ordinal) &&
+               receipt.OperationRecord.Content.Contains("receipt-901", StringComparison.Ordinal) &&
+               receipt.HistoricalEffectState == "completed" && receipt.EffectSucceeded &&
+               !receipt.ReExecutedOperation && !receipt.CurrentPlanDescriptionAloneConfirmsEffect &&
+               receipt.Message.Contains("does not re-execute", StringComparison.OrdinalIgnoreCase),
+            "Inspect receipt did not open an Operation receipt drawer with attributable scrollable monospace record and shared Close chrome");
+
+        var diff = await rt.ActionLogs.OpenRevisionDiffAsync("ev-artifact", owner).ConfigureAwait(false);
+        Expect(diff.DrawerOpen && diff.Title == "Revision comparison" &&
+               diff.TitleBar == "shared" && diff.CloseIcon == "x" &&
+               diff.ClosePosition == "upper-right" &&
+               diff.CloseAction == new AssumptionActionView("close-evidence-drawer", "Close", "x", true, true) &&
+               diff.ExpectedRevisionIdentifier == "rev-1" &&
+               diff.ResultingRevisionIdentifier == "rev-2" &&
+               diff.ExpectedRevisionPosition == "first" &&
+               diff.ResultingRevisionPosition == "second" &&
+               diff.PanelPairing == "paired-expected-resulting" &&
+               diff.ConfirmedArtifactExists && diff.NoConfirmedArtifactCallout is null &&
+               diff.ExpectedSourcePanel is not null &&
+               diff.ExpectedSourcePanel.Label == "Expected source revision" &&
+               diff.ExpectedSourcePanel.Revision == "source-r4" &&
+               diff.ExpectedSourcePanel.ConfirmedArtifact &&
+               diff.ResultingSavedPanel is not null &&
+               diff.ResultingSavedPanel.Label == "Resulting saved revision" &&
+               diff.ResultingSavedPanel.Revision == "saved-r9" &&
+               diff.ResultingSavedPanel.ConfirmedArtifact &&
+               diff.HistoricalEffectState == "completed" && diff.EffectSucceeded &&
+               !diff.ReExecutedOperation && !diff.CurrentPlanDescriptionAloneConfirmsEffect,
+            "Inspect revision diff did not open expected/resulting identifiers first and paired Expected source/Resulting saved panels with shared Close chrome");
+
+        var source = await rt.ActionLogs.OpenSourceVerificationAsync("ev-artifact", owner).ConfigureAwait(false);
+        Expect(source.DrawerOpen && source.Title == "Source & verification" &&
+               source.TitleBar == "shared" && source.CloseIcon == "x" &&
+               source.ClosePosition == "upper-right" &&
+               source.CloseAction == new AssumptionActionView("close-evidence-drawer", "Close", "x", true, true) &&
+               source.Rows.Count == 5 &&
+               source.Rows.Select(row => row.Label).SequenceEqual(
+                   ["Request", "Plan step", "Input reference", "Target / range", "Verification"],
+                   StringComparer.Ordinal) &&
+               source.Rows[0].Value == "request-88" &&
+               source.Rows[1].Value == "plan-step-4" &&
+               source.Rows[2].Value == "input-ref-44" &&
+               source.Rows[3].Value == "doc-21" &&
+               source.Rows[4].Value == "Checked against current plan and saved artifact." &&
+               source.NavigationPlacement == "below-rows" &&
+               source.NavigationStyle == "canonical-plan-output" &&
+               source.NavigationActions.Count == 2 &&
+               source.NavigationActions[0].ActionId == "open-plan" &&
+               source.NavigationActions[0].Label == "Open plan" &&
+               source.NavigationActions[0].Icon == "list-checks" &&
+               source.NavigationActions[0].Enabled &&
+               source.NavigationActions[1].ActionId == "open-saved-output" &&
+               source.NavigationActions[1].Label == "Open saved output" &&
+               source.NavigationActions[1].Icon == "file" &&
+               source.NavigationActions[1].Enabled &&
+               source.HistoricalEffectState == "completed" && source.EffectSucceeded &&
+               !source.ReExecutedOperation && !source.CurrentPlanDescriptionAloneConfirmsEffect,
+            "Source & verification did not open request/plan-step/input-reference/target-range/verification rows with canonical plan/output navigation and shared Close chrome");
+
+        var noArtifactLog = await rt.ActionLogs.OpenAsync(new ActionLogOpenRequest(
+            "task-log-evidence", SelectedEventId: "ev-noartifact", PageSize: 20), owner).ConfigureAwait(false);
+        Expect(noArtifactLog.DetailPane.EvidenceInspectionActions is not null &&
+               noArtifactLog.DetailPane.EvidenceInspectionActions.Select(action => action.Label).SequenceEqual(
+                   ["Inspect receipt", "Inspect revision diff", "Source & verification", "Open plan"],
+                   StringComparer.Ordinal),
+            "Open saved output appeared without an attached saved artifact revision");
+        var noArtifactReceipt = await rt.ActionLogs.OpenReceiptDrawerAsync("ev-noartifact", owner).ConfigureAwait(false);
+        Expect(noArtifactReceipt.OperationRecord.Font == "monospace" &&
+               noArtifactReceipt.OperationRecord.Content.Contains("operation_id: ev-noartifact", StringComparison.Ordinal) &&
+               noArtifactReceipt.OperationRecord.Content.Contains("action: files.delete", StringComparison.Ordinal) &&
+               noArtifactReceipt.OperationRecord.Content.Contains("actor: actor-liam", StringComparison.Ordinal) &&
+               noArtifactReceipt.OperationRecord.Content.Contains("receipt: receipt-902", StringComparison.Ordinal) &&
+               noArtifactReceipt.HistoricalEffectState == "failed" &&
+               !noArtifactReceipt.EffectSucceeded && !noArtifactReceipt.ReExecutedOperation,
+            "failed event receipt did not record its attributable default operation record or falsely became a successful effect");
+        var noArtifactDiff = await rt.ActionLogs.OpenRevisionDiffAsync("ev-noartifact", owner).ConfigureAwait(false);
+        Expect(noArtifactDiff.ExpectedRevisionIdentifier == "rev-5" &&
+               noArtifactDiff.ResultingRevisionIdentifier == "rev-6" &&
+               noArtifactDiff.PanelPairing == "none" &&
+               !noArtifactDiff.ConfirmedArtifactExists &&
+               noArtifactDiff.ExpectedSourcePanel is null && noArtifactDiff.ResultingSavedPanel is null &&
+               noArtifactDiff.NoConfirmedArtifactCallout is not null &&
+               noArtifactDiff.NoConfirmedArtifactCallout.Contains("No confirmed artifact diff", StringComparison.OrdinalIgnoreCase) &&
+               noArtifactDiff.NoConfirmedArtifactCallout.Contains("no saved comparison is available", StringComparison.OrdinalIgnoreCase) &&
+               noArtifactDiff.HistoricalEffectState == "failed" &&
+               !noArtifactDiff.EffectSucceeded && !noArtifactDiff.ReExecutedOperation &&
+               !noArtifactDiff.CurrentPlanDescriptionAloneConfirmsEffect,
+            "revision comparison without a confirmed artifact did not show its callout or turned historical failure into success");
+        var noArtifactSource = await rt.ActionLogs.OpenSourceVerificationAsync("ev-noartifact", owner).ConfigureAwait(false);
+        Expect(noArtifactSource.Rows[0].Value == "request-89" &&
+               noArtifactSource.Rows[1].Value == "plan-step-5" &&
+               noArtifactSource.Rows[2].Value == "input-ref-45" &&
+               noArtifactSource.Rows[3].Value == "doc-22" &&
+               noArtifactSource.Rows[4].Value == "No artifact was saved; operation failed." &&
+               noArtifactSource.NavigationActions[0].Enabled &&
+               !noArtifactSource.NavigationActions[1].Enabled &&
+               noArtifactSource.HistoricalEffectState == "failed" &&
+               !noArtifactSource.EffectSucceeded &&
+               !noArtifactSource.ReExecutedOperation &&
+               !noArtifactSource.CurrentPlanDescriptionAloneConfirmsEffect,
+            "Source & verification for a failed event without artifact did not preserve its historical state or canonical navigation availability");
+
+        var unconfirmedLog = await rt.ActionLogs.OpenAsync(new ActionLogOpenRequest(
+            "task-log-evidence", SelectedEventId: "ev-unconfirmed-artifact", PageSize: 20), owner).ConfigureAwait(false);
+        Expect(unconfirmedLog.DetailPane.EvidenceInspectionActions is not null &&
+               unconfirmedLog.DetailPane.EvidenceInspectionActions.Any(action => action.Label == "Open saved output"),
+            "Open saved output did not appear for an attached unconfirmed saved artifact revision");
+        var unconfirmedDiff = await rt.ActionLogs.OpenRevisionDiffAsync("ev-unconfirmed-artifact", owner).ConfigureAwait(false);
+        Expect(!unconfirmedDiff.ConfirmedArtifactExists &&
+               unconfirmedDiff.ExpectedSourcePanel is null && unconfirmedDiff.ResultingSavedPanel is null &&
+               unconfirmedDiff.NoConfirmedArtifactCallout is not null &&
+               unconfirmedDiff.NoConfirmedArtifactCallout.Contains("No confirmed artifact diff", StringComparison.OrdinalIgnoreCase),
+            "an unconfirmed saved artifact erroneously produced paired comparison panels");
+
+        var closed = await rt.ActionLogs.CloseEvidenceDrawerAsync("ev-noartifact", owner).ConfigureAwait(false);
+        Expect(!closed.DrawerOpen && closed.TitleBar == "shared" &&
+               closed.CloseIcon == "x" && closed.ClosePosition == "upper-right" &&
+               closed.CloseAction == new AssumptionActionView("close-evidence-drawer", "Close", "x", true, true) &&
+               closed.EventId == "ev-noartifact" && closed.TaskId == "task-log-evidence" &&
+               closed.SelectedEventDetails.SelectedEventId == "ev-noartifact" &&
+               closed.SelectedEventDetails.EventState == "failed" &&
+               closed.SelectedEventDetails.EventStateLabel == "Failed" &&
+               !closed.ReExecutedOperation &&
+               closed.Message.Contains("remain intact", StringComparison.OrdinalIgnoreCase),
+            "closing the evidence drawer lost the selected event or changed its recorded state");
+
+        var after = await rt.ActionLogs.OpenAsync(new ActionLogOpenRequest(
+            "task-log-evidence", PageSize: 20), owner).ConfigureAwait(false);
+        Expect(after.Pagination.TotalEventCount == 3 &&
+               !after.InspectionExecutedOperation && !after.FilteringExecutedOperation &&
+               after.EventList.All(entry => entry.Event is null ||
+                   entry.Event.EventId is not ("ev-artifact" or "ev-noartifact" or "ev-unconfirmed-artifact") ||
+                   entry.Event.EventId == "ev-artifact" && entry.Event.StateBadge == "Completed" ||
+                   entry.Event.EventId == "ev-noartifact" && entry.Event.StateBadge == "Failed" ||
+                   entry.Event.EventId == "ev-unconfirmed-artifact" && entry.Event.StateBadge == "Uncertain"),
+            "opening receipt/diff/source evidence or closing the drawer executed an operation or changed recorded states");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-action-evidence-stranger",
+            PrincipalKind.User, "Action Evidence Stranger", "action-evidence-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ActionLogs.OpenReceiptDrawerAsync("ev-artifact", stranger),
+            "actionlog.event_not_found", "foreign receipt drawer").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ActionLogs.OpenRevisionDiffAsync("ev-artifact", stranger),
+            "actionlog.event_not_found", "foreign revision diff").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ActionLogs.OpenSourceVerificationAsync("ev-artifact", stranger),
+            "actionlog.event_not_found", "foreign source verification").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ActionLogs.CloseEvidenceDrawerAsync("ev-artifact", stranger),
+            "actionlog.event_not_found", "foreign close evidence drawer").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ActionLogs.OpenReceiptDrawerAsync("ev-missing", owner),
+            "actionlog.event_not_found", "unknown receipt drawer").ConfigureAwait(false);
+
+        return "Below event property rows the action row starts with file-marked Inspect receipt, comparison-arrows Inspect revision diff and open-book Source & verification; Open saved output appears only when a saved artifact revision is attached, and list-checks Open plan remains beside the evidence actions; Inspect receipt opens an Operation receipt drawer with an attributable scrollable monospace operation record; Inspect revision diff opens Revision comparison with expected then resulting revision identifiers followed by paired Expected source revision and Resulting saved revision panels only when a confirmed artifact exists, otherwise a No confirmed artifact diff callout explains no saved comparison is available; Source & verification opens Request, Plan step, Input reference, Target / range and Verification rows with canonical plan/output navigation below; all drawers share a title bar and X-marked Close at the upper right and closing leaves the selected event intact; opening evidence never re-executes the action and historical evidence cannot become a successful effect merely because the current plan describes one; foreign or unknown events return neutral event-not-found";
     }
 
     private async Task<string> AssumptionsBankFiltersAsync()
