@@ -162,6 +162,7 @@ public sealed class V10Runtime
         Redactor = new SecretRedactor(Audit);
         Projects = new ProjectService(dataDirectory);
         DevelopmentContexts = new DevelopmentContextService(dataDirectory, Projects, Audit);
+        DevelopmentReviews = (IDevelopmentReviewService)DevelopmentContexts;
         Diagnostics = new DiagnosticsService(dataDirectory);
     }
 
@@ -279,6 +280,7 @@ public sealed class V10Runtime
     public ISecretRedactor Redactor { get; }
     public IProjectService Projects { get; }
     public IDevelopmentContextService DevelopmentContexts { get; }
+    public IDevelopmentReviewService DevelopmentReviews { get; }
     public IDiagnosticsService Diagnostics { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);

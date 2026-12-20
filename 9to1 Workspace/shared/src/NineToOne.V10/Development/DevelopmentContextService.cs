@@ -9,7 +9,7 @@ namespace NineToOne.V10.Development;
 /// header shows requested change and completion conditions; the agent uses
 /// existing project instructions/configuration and proposed changes share the
 /// same review as affected work.</summary>
-public sealed class DevelopmentContextService : IDevelopmentContextService
+public sealed class DevelopmentContextService : IDevelopmentContextService, IDevelopmentReviewService
 {
     private static readonly string[] EntrySurfaces = ["code", "sites", "stacks", "build-start"];
     private static readonly string[] EntryLabels = ["Code", "Sites", "Stacks", "Build start"];
@@ -180,6 +180,529 @@ public sealed class DevelopmentContextService : IDevelopmentContextService
         var current = await ReadOwnedAsync(contextId, ctx, ct).ConfigureAwait(false);
         return BuildReview(current);
     }
+
+    public async Task<DevelopmentWorkspaceView> OpenWorkspaceAsync(string contextId, string? selectedFileId,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(contextId, nameof(contextId));
+        var current = await ReadOwnedAsync(contextId, ctx, ct).ConfigureAwait(false);
+        string? selected = selectedFileId;
+        if (!string.IsNullOrWhiteSpace(selected) &&
+            current.ChangedFiles.All(file => !string.Equals(file.FileId, selected, StringComparison.Ordinal)))
+        {
+            throw V10Guard.NotFound("development-review.file_not_found", "F-INFO",
+                "The changed file does not exist in this development workspace.");
+        }
+
+        return BuildWorkspaceView(current, selected);
+    }
+
+    public async Task<DevelopmentWorkspaceView> ProposeEditAsync(string contextId,
+        DevelopmentChangeRequest request, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(contextId, nameof(contextId));
+        V10Guard.NotNull(request, nameof(request));
+        V10Guard.Required(request.FileId, nameof(request.FileId));
+        V10Guard.Required(request.Path, nameof(request.Path));
+        V10Guard.Required(request.ChangeKind, nameof(request.ChangeKind));
+        V10Guard.Required(request.Diff, nameof(request.Diff));
+        V10Guard.Required(request.AffectedLocation, nameof(request.AffectedLocation));
+        var changeKind = NormalizeChangeKindForFile(request.ChangeKind);
+        var updated = await MutateOwnedAsync(contextId, ctx, current =>
+        {
+            var existing = current.ChangedFiles.FirstOrDefault(file =>
+                string.Equals(file.FileId, request.FileId.Trim(), StringComparison.Ordinal));
+            if (existing is null)
+            {
+                existing = new StoredChangedFile
+                {
+                    FileId = request.FileId.Trim(),
+                    Path = request.Path.Trim(),
+                    ChangeKind = changeKind,
+                    Diff = request.Diff.Trim(),
+                    AffectedLocation = request.AffectedLocation.Trim(),
+                    Content = request.ProposedContent ?? request.Diff.Trim(),
+                    ProposedEditState = "proposed",
+                    SavedChangeState = "unchanged",
+                    CommitState = "not-committed",
+                    DeploymentState = "not-deployed"
+                };
+                current.ChangedFiles.Add(existing);
+            }
+            else
+            {
+                existing.Path = request.Path.Trim();
+                existing.ChangeKind = changeKind;
+                existing.Diff = request.Diff.Trim();
+                existing.AffectedLocation = request.AffectedLocation.Trim();
+                existing.Content = request.ProposedContent ?? existing.Content;
+                existing.ProposedEditState = "proposed";
+            }
+
+            current.SelectedFileId = existing.FileId;
+            current.Message =
+                $"Proposed edit recorded for {existing.Path}; proposed edit, saved change, commit and deployed version states remain separate.";
+            current.At = DateTimeOffset.UtcNow;
+            return current;
+        }, ct).ConfigureAwait(false);
+        await AuditAsync("development_context.edit_proposed", ctx, updated, request.FileId.Trim(), ct).ConfigureAwait(false);
+        return BuildWorkspaceView(updated, updated.SelectedFileId);
+    }
+
+    public async Task<DevelopmentWorkspaceView> SelectFileAsync(string contextId, string fileId,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(contextId, nameof(contextId));
+        V10Guard.Required(fileId, nameof(fileId));
+        var updated = await MutateOwnedAsync(contextId, ctx, current =>
+        {
+            if (current.ChangedFiles.All(file => !string.Equals(file.FileId, fileId.Trim(), StringComparison.Ordinal)))
+            {
+                throw V10Guard.NotFound("development-review.file_not_found", "F-INFO",
+                    "The changed file does not exist in this development workspace.");
+            }
+
+            current.SelectedFileId = fileId.Trim();
+            current.Message = $"Selected difference opened beside the conversation for {fileId.Trim()}.";
+            current.At = DateTimeOffset.UtcNow;
+            return current;
+        }, ct).ConfigureAwait(false);
+        await AuditAsync("development_context.file_selected", ctx, updated, fileId.Trim(), ct).ConfigureAwait(false);
+        return BuildWorkspaceView(updated, updated.SelectedFileId);
+    }
+
+    public async Task<DevelopmentOpenFileResult> OpenFileAsync(string contextId, string fileId,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(contextId, nameof(contextId));
+        V10Guard.Required(fileId, nameof(fileId));
+        var current = await ReadOwnedAsync(contextId, ctx, ct).ConfigureAwait(false);
+        var file = current.ChangedFiles.FirstOrDefault(item =>
+            string.Equals(item.FileId, fileId.Trim(), StringComparison.Ordinal));
+        if (file is null)
+        {
+            throw V10Guard.NotFound("development-review.file_not_found", "F-INFO",
+                "The changed file does not exist in this development workspace.");
+        }
+
+        await AuditAsync("development_context.file_opened", ctx, current, fileId.Trim(), ct).ConfigureAwait(false);
+        return new DevelopmentOpenFileResult(
+            current.ContextId,
+            file.FileId,
+            file.Path,
+            Navigated: true,
+            file.AffectedLocation,
+            $"Opened file {file.Path} and navigated to affected location {file.AffectedLocation}.",
+            DateTimeOffset.UtcNow);
+    }
+
+    public async Task<DevelopmentWorkspaceView> SaveChangeAsync(string contextId, string fileId,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(contextId, nameof(contextId));
+        V10Guard.Required(fileId, nameof(fileId));
+        var updated = await MutateOwnedAsync(contextId, ctx, current =>
+        {
+            var file = FindFile(current, fileId);
+            file.SavedChangeState = "saved";
+            current.SelectedFileId = file.FileId;
+            current.Message =
+                $"Saved change recorded for {file.Path}; proposed edit, saved change, commit and deployed version states remain separate.";
+            current.At = DateTimeOffset.UtcNow;
+            return current;
+        }, ct).ConfigureAwait(false);
+        await AuditAsync("development_context.change_saved", ctx, updated, fileId.Trim(), ct).ConfigureAwait(false);
+        return BuildWorkspaceView(updated, updated.SelectedFileId);
+    }
+
+    public async Task<DevelopmentWorkspaceView> CommitChangeAsync(string contextId, string fileId,
+        string commitId, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(contextId, nameof(contextId));
+        V10Guard.Required(fileId, nameof(fileId));
+        V10Guard.Required(commitId, nameof(commitId));
+        var updated = await MutateOwnedAsync(contextId, ctx, current =>
+        {
+            var file = FindFile(current, fileId);
+            if (!string.Equals(file.SavedChangeState, "saved", StringComparison.Ordinal))
+            {
+                throw V10Guard.Conflict("development-review.not_saved", "F-INFO",
+                    "A change must be saved before it can be committed.", ctx.TraceId);
+            }
+
+            file.CommitState = "committed";
+            file.CommitId = commitId.Trim();
+            current.SelectedFileId = file.FileId;
+            current.Message =
+                $"Commit {commitId.Trim()} recorded for {file.Path}; commit state is separate from saved change and deployment state.";
+            current.At = DateTimeOffset.UtcNow;
+            return current;
+        }, ct).ConfigureAwait(false);
+        await AuditAsync("development_context.change_committed", ctx, updated, commitId.Trim(), ct).ConfigureAwait(false);
+        return BuildWorkspaceView(updated, updated.SelectedFileId);
+    }
+
+    public async Task<DevelopmentWorkspaceView> DeployVersionAsync(string contextId, string fileId,
+        string versionId, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(contextId, nameof(contextId));
+        V10Guard.Required(fileId, nameof(fileId));
+        V10Guard.Required(versionId, nameof(versionId));
+        var updated = await MutateOwnedAsync(contextId, ctx, current =>
+        {
+            var file = FindFile(current, fileId);
+            if (!string.Equals(file.CommitState, "committed", StringComparison.Ordinal))
+            {
+                throw V10Guard.Conflict("development-review.not_committed", "F-INFO",
+                    "A change must be committed before its deployed version can be recorded.", ctx.TraceId);
+            }
+
+            file.DeploymentState = "deployed";
+            file.DeployedVersion = versionId.Trim();
+            current.SelectedFileId = file.FileId;
+            current.Message =
+                $"Deployed version {versionId.Trim()} recorded for {file.Path}; deployment state is separate from proposed, saved and commit states.";
+            current.At = DateTimeOffset.UtcNow;
+            return current;
+        }, ct).ConfigureAwait(false);
+        await AuditAsync("development_context.version_deployed", ctx, updated, versionId.Trim(), ct).ConfigureAwait(false);
+        return BuildWorkspaceView(updated, updated.SelectedFileId);
+    }
+
+    public async Task<DevelopmentWorkspaceView> RecordControlAsync(string contextId, string controlId,
+        string outputSurface, string? command, string actualOutput, int exitCode, RequestContext ctx,
+        CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(contextId, nameof(contextId));
+        V10Guard.Required(actualOutput, nameof(actualOutput));
+        var control = controlId?.Trim().ToLowerInvariant();
+        if (control is not ("run" or "test"))
+        {
+            throw V10Guard.Validation("development-review.control_invalid", "F-INFO",
+                "Development controls are run and test.");
+        }
+
+        var expectedSurface = control == "run" ? "project-terminal" : "project-preview";
+        if (!string.Equals(outputSurface?.Trim(), expectedSurface, StringComparison.Ordinal))
+        {
+            throw V10Guard.Validation("development-review.output_surface_invalid", "F-INFO",
+                $"The {control} control exposes output in {expectedSurface}.");
+        }
+
+        var updated = await MutateOwnedAsync(contextId, ctx, current =>
+        {
+            if (control == "run")
+            {
+                current.RunCommand = command;
+                current.RunOutput = actualOutput;
+                current.RunExitCode = exitCode;
+                current.RunOutputState = "recorded";
+                current.RunAt = DateTimeOffset.UtcNow;
+            }
+            else
+            {
+                current.TestCommand = command;
+                current.TestOutput = actualOutput;
+                current.TestExitCode = exitCode;
+                current.TestOutputState = "recorded";
+                current.TestAt = DateTimeOffset.UtcNow;
+            }
+
+            current.Message = $"{TitleCase(control)} control exposed actual output in the {expectedSurface}.";
+            current.At = DateTimeOffset.UtcNow;
+            return current;
+        }, ct).ConfigureAwait(false);
+        await AuditAsync("development_context.control_output", ctx, updated, control, ct).ConfigureAwait(false);
+        return BuildWorkspaceView(updated, updated.SelectedFileId);
+    }
+
+    public async Task<DevelopmentConflictView> OpenConflictAsync(string contextId,
+        DevelopmentConflictRequest request, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(contextId, nameof(contextId));
+        V10Guard.NotNull(request, nameof(request));
+        V10Guard.Required(request.FileId, nameof(request.FileId));
+        V10Guard.Required(request.IncomingContributionId, nameof(request.IncomingContributionId));
+        V10Guard.Required(request.IncomingAuthor, nameof(request.IncomingAuthor));
+        V10Guard.Required(request.IncomingContent, nameof(request.IncomingContent));
+        var conflictId = $"conflict-{Guid.NewGuid():N}";
+        var updated = await MutateOwnedAsync(contextId, ctx, current =>
+        {
+            var file = FindFile(current, request.FileId);
+            current.Conflicts.Add(new StoredConflict
+            {
+                ConflictId = conflictId,
+                FileId = file.FileId,
+                IncomingContributionId = request.IncomingContributionId.Trim(),
+                IncomingAuthor = request.IncomingAuthor.Trim(),
+                IncomingContent = request.IncomingContent,
+                IncomingRevision = request.IncomingRevision,
+                CurrentContent = file.Content,
+                State = "open",
+                ReplacementBlocked = true,
+                ReviewOpened = true,
+                Resolution = null,
+                At = DateTimeOffset.UtcNow
+            });
+            current.Message = "Conflicting contribution opened in conflict review; replacement is blocked until the review is resolved.";
+            current.At = DateTimeOffset.UtcNow;
+            return current;
+        }, ct).ConfigureAwait(false);
+        await AuditAsync("development_context.conflict_opened", ctx, updated, conflictId, ct).ConfigureAwait(false);
+        var conflict = updated.Conflicts.First(item =>
+            string.Equals(item.ConflictId, conflictId, StringComparison.Ordinal));
+        return ToConflictView(updated, conflict);
+    }
+
+    public async Task<DevelopmentConflictView> ResolveConflictAsync(string contextId, string conflictId,
+        string resolution, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(contextId, nameof(contextId));
+        V10Guard.Required(conflictId, nameof(conflictId));
+        V10Guard.Required(resolution, nameof(resolution));
+        var action = resolution.Trim().ToLowerInvariant();
+        if (action is not ("keep-current" or "replace-with-incoming" or "merge"))
+        {
+            throw V10Guard.Validation("development-review.conflict_resolution_invalid", "F-INFO",
+                "Conflict resolution must keep-current, replace-with-incoming or merge.");
+        }
+
+        var snapshot = await ReadOwnedAsync(contextId, ctx, ct).ConfigureAwait(false);
+        var conflict = snapshot.Conflicts.FirstOrDefault(item =>
+            string.Equals(item.ConflictId, conflictId.Trim(), StringComparison.Ordinal))
+            ?? throw V10Guard.NotFound("development-review.conflict_not_found", "F-INFO",
+                "The conflict review does not exist.");
+        if (!string.Equals(conflict.State, "open", StringComparison.Ordinal))
+        {
+            throw V10Guard.Conflict("development-review.conflict_not_open", "F-INFO",
+                "Only an open conflict review can be resolved.", ctx.TraceId);
+        }
+
+        var updated = await MutateOwnedAsync(contextId, ctx, current =>
+        {
+            var storedConflict = current.Conflicts.First(item =>
+                string.Equals(item.ConflictId, conflictId.Trim(), StringComparison.Ordinal));
+            var file = FindFile(current, storedConflict.FileId);
+            if (action == "replace-with-incoming")
+            {
+                file.Content = storedConflict.IncomingContent;
+                file.Diff = storedConflict.IncomingContent;
+                file.SavedChangeState = "saved";
+            }
+            else if (action == "merge")
+            {
+                file.Content = storedConflict.CurrentContent + "\n" + storedConflict.IncomingContent;
+                file.Diff = file.Content;
+                file.SavedChangeState = "saved";
+            }
+
+            storedConflict.Resolution = action;
+            storedConflict.State = "resolved";
+            storedConflict.ReplacementBlocked = false;
+            storedConflict.At = DateTimeOffset.UtcNow;
+            current.Message = action == "keep-current"
+                ? "Conflict reviewed; current contribution retained without replacement."
+                : $"Conflict reviewed and resolved with {action}.";
+            current.At = DateTimeOffset.UtcNow;
+            return current;
+        }, ct).ConfigureAwait(false);
+        await AuditAsync("development_context.conflict_resolved", ctx, updated, action, ct).ConfigureAwait(false);
+        var resolved = updated.Conflicts.First(item =>
+            string.Equals(item.ConflictId, conflictId.Trim(), StringComparison.Ordinal));
+        return ToConflictView(updated, resolved);
+    }
+
+    public async Task<DevelopmentResultSummaryView> RecordCheckResultAsync(string contextId,
+        DevelopmentCheckRequest request, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(contextId, nameof(contextId));
+        V10Guard.NotNull(request, nameof(request));
+        V10Guard.Required(request.CheckId, nameof(request.CheckId));
+        V10Guard.Required(request.CheckName, nameof(request.CheckName));
+        V10Guard.Required(request.Outcome, nameof(request.Outcome));
+        var outcome = request.Outcome.Trim().ToLowerInvariant();
+        if (outcome is not ("passed" or "failed" or "could-not-run"))
+        {
+            throw V10Guard.Validation("development-review.check_outcome_invalid", "F-INFO",
+                "Check outcome must be passed, failed or could-not-run.");
+        }
+
+        if (outcome == "could-not-run" && string.IsNullOrWhiteSpace(request.CouldNotRunReason))
+        {
+            throw V10Guard.Validation("development-review.check_reason_required", "F-INFO",
+                "A check that could not run must identify why it could not run.");
+        }
+
+        if ((outcome is "passed" or "failed") && string.IsNullOrWhiteSpace(request.Link))
+        {
+            throw V10Guard.Validation("development-review.check_link_required", "F-INFO",
+                "A completed check result summary must link the relevant check.");
+        }
+
+        var summary = new DevelopmentCheckSummary(
+            request.CheckId.Trim(),
+            request.CheckName.Trim(),
+            outcome,
+            request.Output,
+            request.Link,
+            outcome == "could-not-run" ? request.CouldNotRunReason : null);
+        var updated = await MutateOwnedAsync(contextId, ctx, current =>
+        {
+            var existing = current.Checks.FindIndex(check =>
+                string.Equals(check.CheckId, summary.CheckId, StringComparison.Ordinal));
+            if (existing >= 0)
+            {
+                current.Checks[existing] = summary;
+            }
+            else
+            {
+                current.Checks.Add(summary);
+            }
+
+            current.Message = "Result summary updated with linked checks and checks that could not run.";
+            current.At = DateTimeOffset.UtcNow;
+            return current;
+        }, ct).ConfigureAwait(false);
+        await AuditAsync("development_context.check_result", ctx, updated, outcome, ct).ConfigureAwait(false);
+        return BuildResultSummary(updated);
+    }
+
+    public async Task<DevelopmentResultSummaryView> OpenResultSummaryAsync(string contextId,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(contextId, nameof(contextId));
+        var current = await ReadOwnedAsync(contextId, ctx, ct).ConfigureAwait(false);
+        return BuildResultSummary(current);
+    }
+
+    private static StoredChangedFile FindFile(StoredDevelopmentContext current, string fileId) =>
+        current.ChangedFiles.FirstOrDefault(file =>
+            string.Equals(file.FileId, fileId.Trim(), StringComparison.Ordinal))
+        ?? throw V10Guard.NotFound("development-review.file_not_found", "F-INFO",
+            "The changed file does not exist in this development workspace.");
+
+    private static string NormalizeChangeKindForFile(string? kind)
+    {
+        var value = kind?.Trim().ToLowerInvariant();
+        if (value is not ("modified" or "added" or "deleted"))
+        {
+            throw V10Guard.Validation("development-review.change_kind_invalid", "F-INFO",
+                "A changed file kind must be modified, added or deleted.");
+        }
+
+        return value;
+    }
+
+    private static DevelopmentWorkspaceView BuildWorkspaceView(StoredDevelopmentContext current,
+        string? selectedOverride = null)
+    {
+        var selectedId = string.IsNullOrWhiteSpace(selectedOverride)
+            ? current.SelectedFileId
+            : selectedOverride;
+        var selected = current.ChangedFiles.FirstOrDefault(file =>
+            string.Equals(file.FileId, selectedId, StringComparison.Ordinal))
+            ?? current.ChangedFiles.FirstOrDefault();
+        var files = current.ChangedFiles.Select(file => new DevelopmentChangedFileView(
+            file.FileId,
+            file.Path,
+            file.ChangeKind,
+            file.Diff,
+            file.AffectedLocation,
+            file.Content,
+            file.ProposedEditState,
+            file.SavedChangeState,
+            file.CommitState,
+            file.CommitId,
+            file.DeploymentState,
+            file.DeployedVersion,
+            string.Equals(file.FileId, selected?.FileId, StringComparison.Ordinal),
+            new AssumptionActionView("open-file", "Open file", "file-code", true, false))).ToArray();
+        return new DevelopmentWorkspaceView(
+            current.ContextId,
+            current.ProjectId,
+            current.ConversationId,
+            current.ConversationPosition,
+            files,
+            selected?.FileId,
+            selected?.Diff,
+            DiffBesideConversation: true,
+            selected?.AffectedLocation,
+            new DevelopmentRunControlView(
+                "run", "Run", "play", true, "project-terminal", current.RunCommand,
+                current.RunOutput ?? string.Empty, current.RunExitCode,
+                current.RunOutputState ?? "not-run-yet", current.RunAt),
+            new DevelopmentTestControlView(
+                "test", "Test", "play-circle", true, "project-preview", current.TestCommand,
+                current.TestOutput ?? string.Empty, current.TestExitCode,
+                current.TestOutputState ?? "not-run-yet", current.TestAt),
+            current.Message,
+            current.At);
+    }
+
+    private static DevelopmentConflictView ToConflictView(StoredDevelopmentContext current,
+        StoredConflict conflict)
+    {
+        var file = current.ChangedFiles.FirstOrDefault(item =>
+            string.Equals(item.FileId, conflict.FileId, StringComparison.Ordinal));
+        return new DevelopmentConflictView(
+            current.ContextId,
+            conflict.ConflictId,
+            conflict.FileId,
+            file?.Path ?? string.Empty,
+            conflict.CurrentContent,
+            conflict.IncomingContent,
+            conflict.IncomingAuthor,
+            conflict.State,
+            conflict.ReplacementBlocked,
+            conflict.ReviewOpened,
+            [
+                new AssumptionActionView("keep-current", "Keep current", "check", conflict.State == "open", false),
+                new AssumptionActionView("replace-with-incoming", "Replace with incoming", "swap", conflict.State == "open", false),
+                new AssumptionActionView("merge", "Merge", "git-merge", conflict.State == "open", true)
+            ],
+            conflict.Resolution,
+            conflict.State == "open"
+                ? "Conflicting contribution requires review before replacement; current content is unchanged."
+                : $"Conflict resolved with {conflict.Resolution}.",
+            conflict.At);
+    }
+
+    private static DevelopmentResultSummaryView BuildResultSummary(StoredDevelopmentContext current)
+    {
+        var checks = current.Checks.ToArray();
+        var linked = checks.Where(check => !string.IsNullOrWhiteSpace(check.Link))
+            .Select(check => check.Link!).ToArray();
+        var couldNotRun = checks.Where(check => check.Outcome == "could-not-run")
+            .Select(check => check.CheckId).ToArray();
+        var message = checks.Length == 0
+            ? "No check results have been recorded yet."
+            : couldNotRun.Length > 0
+                ? $"Result summary links {linked.Length} check(s) and identifies check(s) that could not run: {string.Join(", ", couldNotRun)}."
+                : $"Result summary links the relevant check(s): {string.Join(", ", linked)}.";
+        return new DevelopmentResultSummaryView(
+            current.ContextId,
+            $"summary-{current.ContextId}",
+            checks,
+            linked,
+            couldNotRun,
+            message,
+            DateTimeOffset.UtcNow);
+    }
+
+    private static string TitleCase(string value) =>
+        value.Length == 0 ? value : char.ToUpperInvariant(value[0]) + value[1..];
 
     private static string NormalizeEntry(string? entry)
     {
@@ -371,7 +894,53 @@ public sealed class DevelopmentContextService : IDevelopmentContextService
         public string ExistingInstructions { get; set; } = string.Empty;
         public string ExistingConfiguration { get; set; } = string.Empty;
         public List<DevelopmentConfigProposal> Proposals { get; set; } = [];
+        public List<StoredChangedFile> ChangedFiles { get; set; } = [];
+        public string? SelectedFileId { get; set; }
+        public string? RunCommand { get; set; }
+        public string? RunOutput { get; set; }
+        public int? RunExitCode { get; set; }
+        public string? RunOutputState { get; set; }
+        public DateTimeOffset? RunAt { get; set; }
+        public string? TestCommand { get; set; }
+        public string? TestOutput { get; set; }
+        public int? TestExitCode { get; set; }
+        public string? TestOutputState { get; set; }
+        public DateTimeOffset? TestAt { get; set; }
+        public List<StoredConflict> Conflicts { get; set; } = [];
+        public List<DevelopmentCheckSummary> Checks { get; set; } = [];
         public string? Message { get; set; }
+        public DateTimeOffset At { get; set; }
+    }
+
+    private sealed class StoredChangedFile
+    {
+        public string FileId { get; set; } = string.Empty;
+        public string Path { get; set; } = string.Empty;
+        public string ChangeKind { get; set; } = "modified";
+        public string Diff { get; set; } = string.Empty;
+        public string AffectedLocation { get; set; } = string.Empty;
+        public string Content { get; set; } = string.Empty;
+        public string ProposedEditState { get; set; } = "none";
+        public string SavedChangeState { get; set; } = "unchanged";
+        public string CommitState { get; set; } = "not-committed";
+        public string? CommitId { get; set; }
+        public string DeploymentState { get; set; } = "not-deployed";
+        public string? DeployedVersion { get; set; }
+    }
+
+    private sealed class StoredConflict
+    {
+        public string ConflictId { get; set; } = string.Empty;
+        public string FileId { get; set; } = string.Empty;
+        public string IncomingContributionId { get; set; } = string.Empty;
+        public string IncomingAuthor { get; set; } = string.Empty;
+        public string IncomingContent { get; set; } = string.Empty;
+        public string? IncomingRevision { get; set; }
+        public string CurrentContent { get; set; } = string.Empty;
+        public string State { get; set; } = "open";
+        public bool ReplacementBlocked { get; set; } = true;
+        public bool ReviewOpened { get; set; } = true;
+        public string? Resolution { get; set; }
         public DateTimeOffset At { get; set; }
     }
 

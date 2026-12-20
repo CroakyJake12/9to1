@@ -319,3 +319,159 @@ public interface IDevelopmentContextService
     Task<DevelopmentReviewView> OpenReviewAsync(string contextId, RequestContext ctx,
         CancellationToken ct = default);
 }
+
+/// <summary>Development workspace review and verification. Changed files are
+/// listed with the selected difference opened beside the conversation; Open
+/// file navigates to the affected location; run/test controls expose actual
+/// output in the project terminal or preview; proposed edits, saved changes,
+/// commits and deployed versions have separate states; conflicting
+/// contributions open conflict review before replacement; the result summary
+/// links checks or identifies checks that could not run.</summary>
+public sealed record DevelopmentChangeRequest(
+    string FileId,
+    string Path,
+    string ChangeKind,
+    string Diff,
+    string AffectedLocation,
+    string? ProposedContent = null);
+
+public sealed record DevelopmentChangedFileView(
+    string FileId,
+    string Path,
+    string ChangeKind,
+    string Diff,
+    string AffectedLocation,
+    string Content,
+    string ProposedEditState,
+    string SavedChangeState,
+    string CommitState,
+    string? CommitId,
+    string DeploymentState,
+    string? DeployedVersion,
+    bool Selected,
+    AssumptionActionView OpenFileAction);
+
+public sealed record DevelopmentRunControlView(
+    string ControlId,
+    string Label,
+    string Icon,
+    bool Enabled,
+    string OutputSurface,
+    string? Command,
+    string ActualOutput,
+    int? ExitCode,
+    string OutputState,
+    DateTimeOffset? At);
+
+public sealed record DevelopmentTestControlView(
+    string ControlId,
+    string Label,
+    string Icon,
+    bool Enabled,
+    string OutputSurface,
+    string? Command,
+    string ActualOutput,
+    int? ExitCode,
+    string OutputState,
+    DateTimeOffset? At);
+
+public sealed record DevelopmentWorkspaceView(
+    string ContextId,
+    string ProjectId,
+    string ConversationId,
+    string ConversationPosition,
+    IReadOnlyList<DevelopmentChangedFileView> ChangedFiles,
+    string? SelectedFileId,
+    string? SelectedDiff,
+    bool DiffBesideConversation,
+    string? SelectedFileAffectedLocation,
+    DevelopmentRunControlView RunControl,
+    DevelopmentTestControlView TestControl,
+    string? Message,
+    DateTimeOffset At);
+
+public sealed record DevelopmentOpenFileResult(
+    string ContextId,
+    string FileId,
+    string Path,
+    bool Navigated,
+    string TargetLocation,
+    string Message,
+    DateTimeOffset At);
+
+public sealed record DevelopmentConflictRequest(
+    string FileId,
+    string IncomingContributionId,
+    string IncomingAuthor,
+    string IncomingContent,
+    string? IncomingRevision = null);
+
+public sealed record DevelopmentConflictView(
+    string ContextId,
+    string ConflictId,
+    string FileId,
+    string Path,
+    string CurrentContent,
+    string IncomingContent,
+    string IncomingAuthor,
+    string State,
+    bool ReplacementBlocked,
+    bool ReviewOpened,
+    IReadOnlyList<AssumptionActionView> Actions,
+    string? Resolution,
+    string Message,
+    DateTimeOffset At);
+
+public sealed record DevelopmentCheckRequest(
+    string CheckId,
+    string CheckName,
+    string Outcome,
+    string? Output = null,
+    string? Link = null,
+    string? CouldNotRunReason = null);
+
+public sealed record DevelopmentCheckSummary(
+    string CheckId,
+    string CheckName,
+    string Outcome,
+    string? Output,
+    string? Link,
+    string? CouldNotRunReason);
+
+public sealed record DevelopmentResultSummaryView(
+    string ContextId,
+    string SummaryId,
+    IReadOnlyList<DevelopmentCheckSummary> Checks,
+    IReadOnlyList<string> LinkedChecks,
+    IReadOnlyList<string> CouldNotRunChecks,
+    string Message,
+    DateTimeOffset At);
+
+public interface IDevelopmentReviewService
+{
+    Task<DevelopmentWorkspaceView> OpenWorkspaceAsync(string contextId, string? selectedFileId,
+        RequestContext ctx, CancellationToken ct = default);
+    Task<DevelopmentWorkspaceView> ProposeEditAsync(string contextId, DevelopmentChangeRequest request,
+        RequestContext ctx, CancellationToken ct = default);
+    Task<DevelopmentWorkspaceView> SelectFileAsync(string contextId, string fileId, RequestContext ctx,
+        CancellationToken ct = default);
+    Task<DevelopmentOpenFileResult> OpenFileAsync(string contextId, string fileId, RequestContext ctx,
+        CancellationToken ct = default);
+    Task<DevelopmentWorkspaceView> SaveChangeAsync(string contextId, string fileId, RequestContext ctx,
+        CancellationToken ct = default);
+    Task<DevelopmentWorkspaceView> CommitChangeAsync(string contextId, string fileId, string commitId,
+        RequestContext ctx, CancellationToken ct = default);
+    Task<DevelopmentWorkspaceView> DeployVersionAsync(string contextId, string fileId, string versionId,
+        RequestContext ctx, CancellationToken ct = default);
+    Task<DevelopmentWorkspaceView> RecordControlAsync(string contextId, string controlId,
+        string outputSurface, string? command, string actualOutput, int exitCode, RequestContext ctx,
+        CancellationToken ct = default);
+    Task<DevelopmentConflictView> OpenConflictAsync(string contextId, DevelopmentConflictRequest request,
+        RequestContext ctx, CancellationToken ct = default);
+    Task<DevelopmentConflictView> ResolveConflictAsync(string contextId, string conflictId, string resolution,
+        RequestContext ctx, CancellationToken ct = default);
+    Task<DevelopmentResultSummaryView> RecordCheckResultAsync(string contextId, DevelopmentCheckRequest request,
+        RequestContext ctx, CancellationToken ct = default);
+    Task<DevelopmentResultSummaryView> OpenResultSummaryAsync(string contextId, RequestContext ctx,
+        CancellationToken ct = default);
+}

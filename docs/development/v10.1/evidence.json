@@ -341,6 +341,9 @@
     ],
     "info.development-context-conversation": [
       "V10-REQ-00509"
+    ],
+    "info.development-review-verification": [
+      "V10-REQ-00510"
     ]
   },
   "product_checks": [

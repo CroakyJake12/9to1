@@ -115,6 +115,7 @@ public sealed class VerificationRunner
         await Add(checks, "platform.haven-active-work-continuation", HavenActiveWorkContinuationAsync).ConfigureAwait(false);
         await Add(checks, "platform.build-section-ownership", BuildSectionOwnershipAsync).ConfigureAwait(false);
         await Add(checks, "info.development-context-conversation", DevelopmentContextConversationAsync).ConfigureAwait(false);
+        await Add(checks, "info.development-review-verification", DevelopmentReviewVerificationAsync).ConfigureAwait(false);
         await Add(checks, "trust.useful-without-ai", UsefulWithoutAiAsync).ConfigureAwait(false);
         await Add(checks, "intel.dulche-boundary", DulcheBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "intel.memory-tools-compute-routing-residency", MemoryToolsComputeRoutingAsync).ConfigureAwait(false);
@@ -10747,6 +10748,260 @@ public sealed class VerificationRunner
             "development-context.not_found", "foreign project development context").ConfigureAwait(false);
 
         return "Code, Sites, Stacks and the Build start surface open an agent conversation beside the active project; context pills identify the selected files, specification and current project revision with stable identities; the task header shows the requested change and completion conditions; the agent uses the project's existing instructions and configuration; proposed instruction/configuration changes stay proposed and appear in the same review queue as their affected work; foreign/unknown development contexts return neutral not-found";
+    }
+
+    private async Task<string> DevelopmentReviewVerificationAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var project = await rt.Projects.CreateAsync(new ProjectCreateRequest(
+            "ReviewProj", "code", "/tmp/reviewproj", "dev", true, ["main"]), owner).ConfigureAwait(false);
+        var projectId = project.ProjectId;
+        var context = await rt.DevelopmentContexts.StartAsync(new DevelopmentContextStartRequest(
+            "devctx-review", projectId, "Code", "Review the proposed development changes.",
+            ["The review checks pass."],
+            [new DevelopmentContextFile("project-file-1", "src/Home.cs", "r1")],
+            "Specification", "project-r1", "Existing instructions", "Existing configuration"), owner).ConfigureAwait(false);
+        var emptyWorkspace = await rt.DevelopmentReviews.OpenWorkspaceAsync("devctx-review", null, owner).ConfigureAwait(false);
+        Expect(emptyWorkspace.ChangedFiles.Count == 0 &&
+               emptyWorkspace.SelectedFileId is null && emptyWorkspace.SelectedDiff is null &&
+               emptyWorkspace.DiffBesideConversation &&
+               emptyWorkspace.ConversationId == context.ConversationId &&
+               emptyWorkspace.ConversationPosition == "beside-active-project" &&
+               emptyWorkspace.RunControl.ControlId == "run" &&
+               emptyWorkspace.RunControl.OutputSurface == "project-terminal" &&
+               emptyWorkspace.RunControl.ActualOutput == string.Empty &&
+               emptyWorkspace.RunControl.OutputState == "not-run-yet" &&
+               emptyWorkspace.TestControl.ControlId == "test" &&
+               emptyWorkspace.TestControl.OutputSurface == "project-preview" &&
+               emptyWorkspace.TestControl.ActualOutput == string.Empty &&
+               emptyWorkspace.TestControl.OutputState == "not-run-yet",
+            "development workspace did not start with an empty changed-file list beside the conversation and run/test controls");
+
+        var proposed = await rt.DevelopmentReviews.ProposeEditAsync("devctx-review", new DevelopmentChangeRequest(
+            "src/Home.cs", "src/Home.cs", "modified", "- old line\n+ new line", "src/Home.cs:12:4",
+            "new content"), owner).ConfigureAwait(false);
+        Expect(proposed.ChangedFiles.Count == 1 &&
+               proposed.SelectedFileId == "src/Home.cs" &&
+               proposed.SelectedDiff == "- old line\n+ new line" &&
+               proposed.DiffBesideConversation &&
+               proposed.SelectedFileAffectedLocation == "src/Home.cs:12:4" &&
+               proposed.ChangedFiles[0].Selected &&
+               proposed.ChangedFiles[0].Content == "new content" &&
+               proposed.ChangedFiles[0].ProposedEditState == "proposed" &&
+               proposed.ChangedFiles[0].SavedChangeState == "unchanged" &&
+               proposed.ChangedFiles[0].CommitState == "not-committed" &&
+               proposed.ChangedFiles[0].CommitId is null &&
+               proposed.ChangedFiles[0].DeploymentState == "not-deployed" &&
+               proposed.ChangedFiles[0].DeployedVersion is null &&
+               proposed.ChangedFiles[0].OpenFileAction ==
+                   new AssumptionActionView("open-file", "Open file", "file-code", true, false) &&
+               (proposed.Message ?? string.Empty).Contains("states remain separate", StringComparison.OrdinalIgnoreCase),
+            "proposed edit did not add the changed file with diff beside conversation, open-file action and separate lifecycle states");
+
+        var second = await rt.DevelopmentReviews.ProposeEditAsync("devctx-review", new DevelopmentChangeRequest(
+            "docs/Guide.md", "docs/Guide.md", "added", "+ # Guide", "docs/Guide.md:1:1",
+            "# Guide"), owner).ConfigureAwait(false);
+        Expect(second.ChangedFiles.Count == 2 && second.SelectedFileId == "docs/Guide.md" &&
+               second.SelectedDiff == "+ # Guide" &&
+               second.ChangedFiles.Single(file => file.FileId == "docs/Guide.md").Selected &&
+               !second.ChangedFiles.Single(file => file.FileId == "src/Home.cs").Selected,
+            "second proposed file did not appear in the changed-file list or become the selected difference");
+
+        var selected = await rt.DevelopmentReviews.SelectFileAsync("devctx-review", "src/Home.cs", owner).ConfigureAwait(false);
+        Expect(selected.SelectedFileId == "src/Home.cs" &&
+               selected.SelectedDiff == "- old line\n+ new line" &&
+               selected.SelectedFileAffectedLocation == "src/Home.cs:12:4" &&
+               selected.ChangedFiles.Single(file => file.FileId == "src/Home.cs").Selected &&
+               !selected.ChangedFiles.Single(file => file.FileId == "docs/Guide.md").Selected,
+            "SelectFile did not open the selected difference beside the conversation");
+        var openedWorkspace = await rt.DevelopmentReviews.OpenWorkspaceAsync("devctx-review", "docs/Guide.md", owner).ConfigureAwait(false);
+        Expect(openedWorkspace.SelectedFileId == "docs/Guide.md" &&
+               openedWorkspace.SelectedDiff == "+ # Guide" &&
+               openedWorkspace.DiffBesideConversation,
+            "OpenWorkspace did not show the requested selected difference beside the conversation");
+        var openedFile = await rt.DevelopmentReviews.OpenFileAsync("devctx-review", "src/Home.cs", owner).ConfigureAwait(false);
+        Expect(openedFile.FileId == "src/Home.cs" && openedFile.Path == "src/Home.cs" &&
+               openedFile.Navigated && openedFile.TargetLocation == "src/Home.cs:12:4" &&
+               (openedFile.Message ?? string.Empty).Contains("navigated", StringComparison.OrdinalIgnoreCase) &&
+               (openedFile.Message ?? string.Empty).Contains("affected location", StringComparison.OrdinalIgnoreCase),
+            "Open file did not navigate to the affected location");
+
+        var run = await rt.DevelopmentReviews.RecordControlAsync("devctx-review", "run", "project-terminal",
+            "dotnet build", "Build succeeded.\n0 Warning(s)", 0, owner).ConfigureAwait(false);
+        Expect(run.RunControl.OutputSurface == "project-terminal" &&
+               run.RunControl.Command == "dotnet build" &&
+               run.RunControl.ActualOutput == "Build succeeded.\n0 Warning(s)" &&
+               run.RunControl.ExitCode == 0 &&
+               run.RunControl.OutputState == "recorded" &&
+               run.TestControl.ActualOutput == string.Empty &&
+               run.TestControl.OutputState == "not-run-yet" &&
+               (run.Message ?? string.Empty).Contains("actual output", StringComparison.OrdinalIgnoreCase),
+            "run control did not expose actual output in the project terminal without changing test output");
+        var test = await rt.DevelopmentReviews.RecordControlAsync("devctx-review", "test", "project-preview",
+            "dotnet test", "Passed 12 tests.", 0, owner).ConfigureAwait(false);
+        Expect(test.TestControl.OutputSurface == "project-preview" &&
+               test.TestControl.Command == "dotnet test" &&
+               test.TestControl.ActualOutput == "Passed 12 tests." &&
+               test.TestControl.ExitCode == 0 &&
+               test.TestControl.OutputState == "recorded" &&
+               test.RunControl.ActualOutput == "Build succeeded.\n0 Warning(s)" &&
+               test.RunControl.OutputState == "recorded",
+            "test control did not expose actual output in the project preview without changing run output");
+        await ExpectV10Async(
+            () => rt.DevelopmentReviews.RecordControlAsync("devctx-review", "run", "project-preview",
+                "dotnet build", "output", 0, owner),
+            "development-review.output_surface_invalid", "run output in preview surface").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentReviews.RecordControlAsync("devctx-review", "deploy", "project-terminal",
+                "deploy", "output", 0, owner),
+            "development-review.control_invalid", "invalid development control").ConfigureAwait(false);
+
+        var saved = await rt.DevelopmentReviews.SaveChangeAsync("devctx-review", "src/Home.cs", owner).ConfigureAwait(false);
+        var savedHome = saved.ChangedFiles.Single(file => file.FileId == "src/Home.cs");
+        Expect(savedHome.ProposedEditState == "proposed" && savedHome.SavedChangeState == "saved" &&
+               savedHome.CommitState == "not-committed" && savedHome.CommitId is null &&
+               savedHome.DeploymentState == "not-deployed" && savedHome.DeployedVersion is null &&
+               saved.ChangedFiles.Single(file => file.FileId == "docs/Guide.md").SavedChangeState == "unchanged",
+            "saving a change did not leave proposed, saved, commit and deployed states separate");
+        await ExpectV10Async(
+            () => rt.DevelopmentReviews.CommitChangeAsync("devctx-review", "docs/Guide.md", "commit-bad", owner),
+            "development-review.not_saved", "committing an unsaved change").ConfigureAwait(false);
+        var committed = await rt.DevelopmentReviews.CommitChangeAsync("devctx-review", "src/Home.cs", "commit-abc", owner).ConfigureAwait(false);
+        var committedHome = committed.ChangedFiles.Single(file => file.FileId == "src/Home.cs");
+        Expect(committedHome.SavedChangeState == "saved" && committedHome.CommitState == "committed" &&
+               committedHome.CommitId == "commit-abc" && committedHome.DeploymentState == "not-deployed" &&
+               committedHome.DeployedVersion is null,
+            "commit did not have a separate committed state and commit identity");
+        await ExpectV10Async(
+            () => rt.DevelopmentReviews.DeployVersionAsync("devctx-review", "docs/Guide.md", "v-bad", owner),
+            "development-review.not_committed", "deploying an uncommitted change").ConfigureAwait(false);
+        var deployed = await rt.DevelopmentReviews.DeployVersionAsync("devctx-review", "src/Home.cs", "v-1.0.0", owner).ConfigureAwait(false);
+        var deployedHome = deployed.ChangedFiles.Single(file => file.FileId == "src/Home.cs");
+        Expect(deployedHome.ProposedEditState == "proposed" && deployedHome.SavedChangeState == "saved" &&
+               deployedHome.CommitState == "committed" && deployedHome.CommitId == "commit-abc" &&
+               deployedHome.DeploymentState == "deployed" && deployedHome.DeployedVersion == "v-1.0.0",
+            "deployed version did not have a separate deployment state");
+
+        var conflict = await rt.DevelopmentReviews.OpenConflictAsync("devctx-review", new DevelopmentConflictRequest(
+            "src/Home.cs", "contribution-77", "actor-liam", "incoming from liam", "r7"), owner).ConfigureAwait(false);
+        Expect(conflict.State == "open" && conflict.ReviewOpened && conflict.ReplacementBlocked &&
+               conflict.FileId == "src/Home.cs" && conflict.Path == "src/Home.cs" &&
+               conflict.CurrentContent == "new content" &&
+               conflict.IncomingContent == "incoming from liam" &&
+               conflict.IncomingAuthor == "actor-liam" &&
+               conflict.Actions.Count == 3 &&
+               conflict.Actions.Select(action => action.Label).SequenceEqual(
+                   ["Keep current", "Replace with incoming", "Merge"], StringComparer.Ordinal) &&
+               conflict.Actions.All(action => action.Enabled) &&
+               conflict.Resolution is null && conflict.Message.Contains("before replacement", StringComparison.OrdinalIgnoreCase),
+            "conflicting contribution did not open a conflict review before replacement");
+        var beforeResolution = await rt.DevelopmentReviews.OpenWorkspaceAsync("devctx-review", "src/Home.cs", owner).ConfigureAwait(false);
+        Expect(beforeResolution.ChangedFiles.Single(file => file.FileId == "src/Home.cs").Content == "new content" &&
+               beforeResolution.ChangedFiles.Single(file => file.FileId == "src/Home.cs").CommitId == "commit-abc",
+            "conflict review replaced current content before resolution");
+        await ExpectV10Async(
+            () => rt.DevelopmentReviews.ResolveConflictAsync("devctx-review", conflict.ConflictId, "promote", owner),
+            "development-review.conflict_resolution_invalid", "invalid conflict resolution").ConfigureAwait(false);
+        var resolved = await rt.DevelopmentReviews.ResolveConflictAsync("devctx-review", conflict.ConflictId,
+            "replace-with-incoming", owner).ConfigureAwait(false);
+        Expect(resolved.State == "resolved" && !resolved.ReplacementBlocked &&
+               resolved.Resolution == "replace-with-incoming" &&
+               resolved.Actions.All(action => !action.Enabled) &&
+               resolved.Message.Contains("replace-with-incoming", StringComparison.OrdinalIgnoreCase),
+            "conflict resolution did not close conflict review with explicit replacement resolution");
+        await ExpectV10Async(
+            () => rt.DevelopmentReviews.ResolveConflictAsync("devctx-review", conflict.ConflictId, "keep-current", owner),
+            "development-review.conflict_not_open", "resolving an already resolved conflict").ConfigureAwait(false);
+        var afterResolution = await rt.DevelopmentReviews.OpenWorkspaceAsync("devctx-review", "src/Home.cs", owner).ConfigureAwait(false);
+        Expect(afterResolution.ChangedFiles.Single(file => file.FileId == "src/Home.cs").Content == "incoming from liam" &&
+               afterResolution.ChangedFiles.Single(file => file.FileId == "src/Home.cs").Diff == "incoming from liam" &&
+               afterResolution.ChangedFiles.Single(file => file.FileId == "src/Home.cs").SavedChangeState == "saved",
+            "resolved replacement did not update the reviewed file content");
+
+        await ExpectV10Async(
+            () => rt.DevelopmentReviews.RecordCheckResultAsync("devctx-review",
+                new DevelopmentCheckRequest("check-no-link", "No link", "passed", "ok", null), owner),
+            "development-review.check_link_required", "passed check without summary link").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentReviews.RecordCheckResultAsync("devctx-review",
+                new DevelopmentCheckRequest("check-no-reason", "No reason", "could-not-run", null, null, null), owner),
+            "development-review.check_reason_required", "could-not-run check without reason").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentReviews.RecordCheckResultAsync("devctx-review",
+                new DevelopmentCheckRequest("check-bad", "Bad outcome", "maybe", null, "link"), owner),
+            "development-review.check_outcome_invalid", "invalid check outcome").ConfigureAwait(false);
+        var summary = await rt.DevelopmentReviews.RecordCheckResultAsync("devctx-review",
+            new DevelopmentCheckRequest("check-build", "Build", "passed", "Build succeeded.", "check://build/123"), owner).ConfigureAwait(false);
+        Expect(summary.Checks.Count == 1 && summary.LinkedChecks.SequenceEqual(["check://build/123"], StringComparer.Ordinal) &&
+               summary.CouldNotRunChecks.Count == 0 &&
+               summary.Checks[0].Outcome == "passed" && summary.Checks[0].Output == "Build succeeded." &&
+               summary.Message.Contains("links", StringComparison.OrdinalIgnoreCase),
+            "result summary did not link the relevant passed check");
+        var summaryWithUnavailable = await rt.DevelopmentReviews.RecordCheckResultAsync("devctx-review",
+            new DevelopmentCheckRequest("check-preview", "Device preview", "could-not-run", null, null,
+                "The selected preview device is offline."), owner).ConfigureAwait(false);
+        Expect(summaryWithUnavailable.Checks.Count == 2 &&
+               summaryWithUnavailable.LinkedChecks.SequenceEqual(["check://build/123"], StringComparer.Ordinal) &&
+               summaryWithUnavailable.CouldNotRunChecks.SequenceEqual(["check-preview"], StringComparer.Ordinal) &&
+               summaryWithUnavailable.Checks.Single(check => check.CheckId == "check-preview").CouldNotRunReason ==
+                   "The selected preview device is offline." &&
+               summaryWithUnavailable.Message.Contains("could not run", StringComparison.OrdinalIgnoreCase) &&
+               summaryWithUnavailable.Message.Contains("check-preview", StringComparison.Ordinal),
+            "result summary did not identify the check that could not run");
+        var reopenedSummary = await rt.DevelopmentReviews.OpenResultSummaryAsync("devctx-review", owner).ConfigureAwait(false);
+        Expect(reopenedSummary.Checks.Count == 2 &&
+               reopenedSummary.LinkedChecks.SequenceEqual(["check://build/123"], StringComparer.Ordinal) &&
+               reopenedSummary.CouldNotRunChecks.SequenceEqual(["check-preview"], StringComparer.Ordinal),
+            "result summary did not persist linked and could-not-run checks");
+
+        var persistedWorkspace = await rt.DevelopmentReviews.OpenWorkspaceAsync("devctx-review", null, owner).ConfigureAwait(false);
+        Expect(persistedWorkspace.ChangedFiles.Count == 2 &&
+               persistedWorkspace.RunControl.ActualOutput == "Build succeeded.\n0 Warning(s)" &&
+               persistedWorkspace.TestControl.ActualOutput == "Passed 12 tests." &&
+               persistedWorkspace.ChangedFiles.Single(file => file.FileId == "src/Home.cs").Content == "incoming from liam" &&
+               persistedWorkspace.ChangedFiles.Single(file => file.FileId == "src/Home.cs").CommitId == "commit-abc" &&
+               persistedWorkspace.ChangedFiles.Single(file => file.FileId == "src/Home.cs").DeployedVersion == "v-1.0.0" &&
+               persistedWorkspace.ChangedFiles.Single(file => file.FileId == "docs/Guide.md").ProposedEditState == "proposed" &&
+               persistedWorkspace.ChangedFiles.Single(file => file.FileId == "docs/Guide.md").SavedChangeState == "unchanged",
+            "persisted development workspace lost changed files, diffs, separate states or run/test actual output");
+
+        await ExpectV10Async(
+            () => rt.DevelopmentReviews.OpenFileAsync("devctx-review", "missing-file", owner),
+            "development-review.file_not_found", "opening an unknown changed file").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentReviews.SelectFileAsync("devctx-review", "missing-file", owner),
+            "development-review.file_not_found", "selecting an unknown changed file").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentReviews.ResolveConflictAsync("devctx-review", "missing-conflict", "keep-current", owner),
+            "development-review.conflict_not_found", "resolving an unknown conflict").ConfigureAwait(false);
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-development-review-stranger",
+            PrincipalKind.User, "Development Review Stranger", "development-review-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentReviews.OpenWorkspaceAsync("devctx-review", null, stranger),
+            "development-context.not_found", "foreign development review workspace").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentReviews.ProposeEditAsync("devctx-review", new DevelopmentChangeRequest(
+                "src/Other.cs", "src/Other.cs", "modified", "+ x", "src/Other.cs:1:1"), stranger),
+            "development-context.not_found", "foreign development review proposal").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentReviews.RecordControlAsync("devctx-review", "run", "project-terminal",
+                "dotnet build", "output", 0, stranger),
+            "development-context.not_found", "foreign development control output").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentReviews.OpenConflictAsync("devctx-review", new DevelopmentConflictRequest(
+                "src/Home.cs", "foreign", "actor", "content"), stranger),
+            "development-context.not_found", "foreign development conflict review").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentReviews.RecordCheckResultAsync("devctx-review",
+                new DevelopmentCheckRequest("foreign-check", "Foreign", "passed", "ok", "link"), stranger),
+            "development-context.not_found", "foreign development check result").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentReviews.OpenResultSummaryAsync("devctx-review", stranger),
+            "development-context.not_found", "foreign development result summary").ConfigureAwait(false);
+
+        return "Development workspace lists changed files and opens the selected difference beside the conversation; Open file navigates to the affected location; run/test controls expose actual output in the project terminal/preview; proposed edits, saved changes, commits and deployed versions have separate states; conflicting contributions open conflict review before replacement and explicit resolution updates content; result summary links relevant checks or identifies checks that could not run; persisted state and neutral foreign/unknown boundaries";
     }
 
     private async Task<string> AssumptionsBankFiltersAsync()
