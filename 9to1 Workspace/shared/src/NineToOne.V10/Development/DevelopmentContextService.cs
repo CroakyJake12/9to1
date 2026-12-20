@@ -14,6 +14,9 @@ public sealed class DevelopmentContextService : IDevelopmentContextService, IDev
     private static readonly string[] EntrySurfaces = ["code", "sites", "stacks", "build-start"];
     private static readonly string[] EntryLabels = ["Code", "Sites", "Stacks", "Build start"];
     private static readonly string[] ChangeKinds = ["instructions", "configuration"];
+    private static readonly string[] AgentPermissionLevels = ["ask", "read-only", "allow-actions"];
+    private static readonly string[] AgentContextTargetKinds =
+        ["page", "component", "range", "scene-object", "machine", "model"];
 
     private readonly IProjectService _projects;
     private readonly JsonState<DevelopmentContextStore> _state;
@@ -179,6 +182,277 @@ public sealed class DevelopmentContextService : IDevelopmentContextService, IDev
         V10Guard.Required(contextId, nameof(contextId));
         var current = await ReadOwnedAsync(contextId, ctx, ct).ConfigureAwait(false);
         return BuildReview(current);
+    }
+
+    public async Task<DevelopmentAgentPlacementView> OpenAgentPlacementAsync(string contextId, RequestContext ctx,
+        CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(contextId, nameof(contextId));
+        var current = await ReadOwnedAsync(contextId.Trim(), ctx, ct).ConfigureAwait(false);
+        return ToAgentPlacementView(current);
+    }
+
+    public async Task<DevelopmentAgentPlacementView> AddAgentContextTargetsAsync(string contextId,
+        IReadOnlyList<DevelopmentAgentContextTargetInput> targets, RequestContext ctx,
+        CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(contextId, nameof(contextId));
+        if (targets is null || targets.Count == 0)
+        {
+            throw V10Guard.Validation("development-context.agent_context_invalid", "F-INFO",
+                "Contextual Agent context requires at least one explicit page, component, range, scene-object, machine or model target.");
+        }
+
+        var normalized = new List<StoredAgentContextTarget>();
+        foreach (var target in targets)
+        {
+            if (target is null || string.IsNullOrWhiteSpace(target.ItemId) ||
+                string.IsNullOrWhiteSpace(target.Label) || string.IsNullOrWhiteSpace(target.Revision))
+            {
+                throw V10Guard.Validation("development-context.agent_context_invalid", "F-INFO",
+                    "Each contextual Agent target requires an item identity, label and revision.");
+            }
+
+            var kind = NormalizeAgentTargetKind(target.Kind);
+            var itemId = target.ItemId.Trim();
+            var revision = target.Revision.Trim();
+            normalized.Add(new StoredAgentContextTarget
+            {
+                Kind = kind,
+                ItemId = itemId,
+                Label = target.Label.Trim(),
+                Revision = revision,
+                Identity = $"{kind}:{itemId}@{revision}",
+                Detail = string.IsNullOrWhiteSpace(target.Detail) ? null : target.Detail.Trim(),
+                At = DateTimeOffset.UtcNow
+            });
+        }
+
+        var updated = await MutateOwnedAsync(contextId.Trim(), ctx, current =>
+        {
+            var identities = new HashSet<string>(current.AgentContextTargets.Select(target => target.Identity),
+                StringComparer.Ordinal);
+            foreach (var target in normalized)
+            {
+                if (!identities.Add(target.Identity))
+                {
+                    throw V10Guard.Conflict("development-context.agent_context_exists", "F-INFO",
+                        "A contextual Agent target with this identity already exists in the development task.", ctx.TraceId);
+                }
+            }
+
+            foreach (var target in normalized)
+            {
+                current.AgentContextTargets.Add(target);
+            }
+
+            current.Message =
+                $"Added {normalized.Count} explicit contextual Agent target(s); the shared contextual Agent entry and conversation {current.ConversationId} remain beside the active work.";
+            current.At = DateTimeOffset.UtcNow;
+            return current;
+        }, ct).ConfigureAwait(false);
+        await AuditAsync("development_context.agent_context_added", ctx, updated,
+            string.Join(",", normalized.Select(target => target.Identity)), ct).ConfigureAwait(false);
+        return ToAgentPlacementView(updated, updated.Message);
+    }
+
+    public async Task<DevelopmentAgentPlacementView> SelectAgentPermissionLevelAsync(string contextId,
+        string permissionLevel, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(contextId, nameof(contextId));
+        var level = NormalizeAgentPermissionLevel(permissionLevel);
+        var updated = await MutateOwnedAsync(contextId.Trim(), ctx, current =>
+        {
+            current.AgentPermissionLevel = level;
+            current.Message =
+                $"Shared composer permission level set to {level}; action controls remain shared and conversation settings remain in Conversation Options.";
+            current.At = DateTimeOffset.UtcNow;
+            return current;
+        }, ct).ConfigureAwait(false);
+        await AuditAsync("development_context.agent_permission_selected", ctx, updated, level, ct).ConfigureAwait(false);
+        return ToAgentPlacementView(updated, updated.Message);
+    }
+
+    public async Task<DevelopmentAgentPlacementView> OpenInSpacesAsync(string contextId, RequestContext ctx,
+        CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(contextId, nameof(contextId));
+        var updated = await MutateOwnedAsync(contextId.Trim(), ctx, current =>
+        {
+            current.OpenedInSpaces = true;
+            current.Message =
+                $"Open in Spaces expanded the existing conversation {current.ConversationId} for task {current.ContextId} without creating an unrelated task; source link {BuildAgentSourceLink(current)} remains retained.";
+            current.At = DateTimeOffset.UtcNow;
+            return current;
+        }, ct).ConfigureAwait(false);
+        await AuditAsync("development_context.opened_in_spaces", ctx, updated, updated.ConversationId, ct).ConfigureAwait(false);
+        return ToAgentPlacementView(updated);
+    }
+
+    public async Task<DevelopmentAgentWriteBoundaryView> CheckDataWriteAsync(string contextId,
+        DevelopmentDataAgentWriteRequest request, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(contextId, nameof(contextId));
+        if (request is null || string.IsNullOrWhiteSpace(request.Action) ||
+            string.IsNullOrWhiteSpace(request.Target) || string.IsNullOrWhiteSpace(request.Payload) ||
+            string.IsNullOrWhiteSpace(request.TargetRevision))
+        {
+            throw V10Guard.Validation("development-agent-write.data_invalid", "F-PLAT",
+                "A Data write check requires action, target, payload and target revision.");
+        }
+
+        var current = await ReadOwnedAsync(contextId.Trim(), ctx, ct).ConfigureAwait(false);
+        var action = request.Action.Trim();
+        var target = request.Target.Trim();
+        var payload = request.Payload.Trim();
+        var revision = request.TargetRevision.Trim();
+        var matched = false;
+        string? approvalRef = null;
+        string state;
+        bool allowed;
+        string? reason;
+        string message;
+        if (request.Approval is null)
+        {
+            state = "awaiting-approval";
+            allowed = false;
+            reason = "exact-action-approval-required";
+            message =
+                $"Data requires exact-action approval for action '{action}' on {target}@{revision} even though the Agent has general write authority.";
+        }
+        else
+        {
+            var approval = request.Approval;
+            if (string.IsNullOrWhiteSpace(approval.ApprovalRef) ||
+                string.IsNullOrWhiteSpace(approval.ApprovedAction) ||
+                string.IsNullOrWhiteSpace(approval.ApprovedTarget) ||
+                string.IsNullOrWhiteSpace(approval.ApprovedPayload) ||
+                string.IsNullOrWhiteSpace(approval.ApprovedTargetRevision))
+            {
+                throw V10Guard.Validation("development-agent-write.approval_invalid", "F-PLAT",
+                    "Exact-action approval requires reference, action, target, payload and target revision.");
+            }
+
+            approvalRef = approval.ApprovalRef.Trim();
+            matched = string.Equals(approval.ApprovedAction.Trim(), action, StringComparison.Ordinal) &&
+                string.Equals(approval.ApprovedTarget.Trim(), target, StringComparison.Ordinal) &&
+                string.Equals(approval.ApprovedPayload.Trim(), payload, StringComparison.Ordinal) &&
+                string.Equals(approval.ApprovedTargetRevision.Trim(), revision, StringComparison.Ordinal);
+            if (matched)
+            {
+                state = "approved";
+                allowed = true;
+                reason = null;
+                message =
+                    $"Exact-action approval {approvalRef} matched action '{action}', target {target}@{revision} and payload; Data write allowed while general write authority alone remains insufficient.";
+            }
+            else
+            {
+                state = "approval-mismatch";
+                allowed = false;
+                reason = "exact-action-approval-mismatch";
+                message =
+                    $"Data write for action '{action}' on {target}@{revision} does not match exact-action approval {approvalRef}; exact action, target, payload and revision must all match even when the Agent has general write authority.";
+            }
+        }
+
+        await AuditAsync("development_agent_write.data_checked", ctx, current, state, ct).ConfigureAwait(false);
+        return new(
+            current.ContextId,
+            "data",
+            action,
+            target,
+            revision,
+            request.AgentHasGeneralWriteAuthority,
+            RequiresExactActionApproval: true,
+            ExactActionApprovalMatched: matched,
+            approvalRef,
+            state,
+            allowed,
+            reason,
+            message,
+            DateTimeOffset.UtcNow);
+    }
+
+    public async Task<DevelopmentStackAgentWriteResult> CheckStackWriteAsync(string contextId,
+        DevelopmentStackAgentWriteRequest request, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(contextId, nameof(contextId));
+        if (request is null || string.IsNullOrWhiteSpace(request.Action) ||
+            string.IsNullOrWhiteSpace(request.Target) || string.IsNullOrWhiteSpace(request.TargetRevision) ||
+            string.IsNullOrWhiteSpace(request.StackRoot) || request.FreezeBoundaries is null ||
+            request.FreezeBoundaries.Any(string.IsNullOrWhiteSpace))
+        {
+            throw V10Guard.Validation("development-agent-write.stack_invalid", "F-PLAT",
+                "A Stacks write check requires action, target, target revision, stack root and explicit Freeze boundaries.");
+        }
+
+        var current = await ReadOwnedAsync(contextId.Trim(), ctx, ct).ConfigureAwait(false);
+        var action = request.Action.Trim();
+        var target = NormalizeStackPath(request.Target);
+        var root = NormalizeStackPath(request.StackRoot);
+        var freeze = request.FreezeBoundaries.Select(NormalizeStackPath).Distinct(StringComparer.Ordinal).ToArray();
+        if (target.Length == 0 || root.Length == 0 || freeze.Any(value => value.Length == 0))
+        {
+            throw V10Guard.Validation("development-agent-write.stack_invalid", "F-PLAT",
+                "Stacks root, target and Freeze boundaries must be valid paths.");
+        }
+
+        var withinRoot = IsWithinPath(target, root);
+        var frozenBoundary = freeze.FirstOrDefault(boundary => IsWithinPath(target, boundary));
+        var hitsFreeze = frozenBoundary is not null;
+        string state;
+        bool allowed;
+        string? reason;
+        string message;
+        if (!withinRoot)
+        {
+            state = "denied-outside-root";
+            allowed = false;
+            reason = "stacks-root-boundary";
+            message =
+                $"Stacks write '{action}' to {target} is outside stack root {root}; the root boundary is retained even though the Agent has general write authority.";
+        }
+        else if (hitsFreeze)
+        {
+            state = "denied-frozen-boundary";
+            allowed = false;
+            reason = "stacks-freeze-boundary";
+            message =
+                $"Stacks write '{action}' to {target} hits Freeze boundary {frozenBoundary} under root {root}; the Freeze boundary is retained even though the Agent has general write authority.";
+        }
+        else
+        {
+            state = "allowed";
+            allowed = true;
+            reason = null;
+            message =
+                $"Stacks write '{action}' to {target} is inside root {root} and outside Freeze boundaries; root and Freeze boundaries remain enforced under general write authority.";
+        }
+
+        await AuditAsync("development_agent_write.stack_checked", ctx, current, state, ct).ConfigureAwait(false);
+        return new(
+            current.ContextId,
+            action,
+            target,
+            root,
+            freeze,
+            request.AgentHasGeneralWriteAuthority,
+            withinRoot,
+            hitsFreeze,
+            RootBoundaryEnforced: true,
+            FreezeBoundaryEnforced: true,
+            state,
+            allowed,
+            reason,
+            message,
+            DateTimeOffset.UtcNow);
     }
 
     public async Task<DevelopmentWorkspaceView> OpenWorkspaceAsync(string contextId, string? selectedFileId,
@@ -1177,6 +1451,134 @@ public sealed class DevelopmentContextService : IDevelopmentContextService, IDev
         return match;
     }
 
+    private static string NormalizeAgentTargetKind(string? kind)
+    {
+        var match = AgentContextTargetKinds.FirstOrDefault(value =>
+            string.Equals(value, kind?.Trim(), StringComparison.OrdinalIgnoreCase));
+        return match ?? throw V10Guard.Validation("development-context.agent_context_kind_invalid", "F-INFO",
+            "A contextual Agent target kind must be page, component, range, scene-object, machine or model.");
+    }
+
+    private static string NormalizeAgentPermissionLevel(string? level)
+    {
+        var match = AgentPermissionLevels.FirstOrDefault(value =>
+            string.Equals(value, level?.Trim(), StringComparison.OrdinalIgnoreCase));
+        return match ?? throw V10Guard.Validation("development-context.permission_level_invalid", "F-INFO",
+            "The shared composer permission level must be ask, read-only or allow-actions.");
+    }
+
+    private static string NormalizeStackPath(string value)
+    {
+        var path = value.Trim().Replace('\\', '/');
+        while (path.Contains("//", StringComparison.Ordinal))
+        {
+            path = path.Replace("//", "/", StringComparison.Ordinal);
+        }
+
+        return path.Length > 1 ? path.TrimEnd('/') : path;
+    }
+
+    private static bool IsWithinPath(string target, string boundary)
+    {
+        if (string.Equals(target, boundary, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        if (string.Equals(boundary, "/", StringComparison.Ordinal))
+        {
+            return target.StartsWith("/", StringComparison.Ordinal);
+        }
+
+        return target.StartsWith(boundary + "/", StringComparison.Ordinal);
+    }
+
+    private static string BuildAgentSourceLink(StoredDevelopmentContext current) =>
+        $"project:{current.ProjectId}@{current.ProjectRevision}|files:" +
+        string.Join(",", current.SelectedFiles.Select(file => $"file:{file.FileId}@{file.Revision}"));
+
+    private static DevelopmentAgentPlacementView ToAgentPlacementView(StoredDevelopmentContext current,
+        string? messageOverride = null)
+    {
+        var controls = new[]
+        {
+            new HavenComposerControl("plus", "Plus", "button", "leading"),
+            new HavenComposerControl("Aa", "Aa", "toggle", "leading"),
+            new HavenComposerControl("emoji", "Emoji", "button", "leading"),
+            new HavenComposerControl("permission-level", "Permission level", "select", "trailing"),
+            new HavenComposerControl("action-stack", "Action stack", "stack", "trailing")
+        };
+        var targets = new List<DevelopmentAgentContextTargetView>
+        {
+            new(
+                "project",
+                current.ProjectId,
+                current.ProjectId,
+                current.ProjectRevision,
+                $"project:{current.ProjectId}@{current.ProjectRevision}",
+                "project",
+                current.Specification)
+        };
+        foreach (var file in current.SelectedFiles)
+        {
+            targets.Add(new(
+                "source-file",
+                file.FileId,
+                file.Path,
+                file.Revision,
+                $"file:{file.FileId}@{file.Revision}",
+                "selected-source-file",
+                null));
+        }
+
+        foreach (var target in current.AgentContextTargets)
+        {
+            targets.Add(new(
+                target.Kind,
+                target.ItemId,
+                target.Label,
+                target.Revision,
+                target.Identity,
+                "context-target",
+                target.Detail));
+        }
+
+        var sourceLink = BuildAgentSourceLink(current);
+        var message = current.OpenedInSpaces
+            ? $"Opened in Spaces expanded the existing conversation {current.ConversationId} for task {current.ContextId} without creating an unrelated task; source link {sourceLink} remains retained."
+            : $"Shared contextual Agent entry 'contextual-agent' is available for {current.EntrySurfaceLabel} at the default bottom position (not a separate mandatory bar), with sparkles icon at left and prompt in the middle; the shared composer permission-level toggle and action controls are used, conversation settings remain in Conversation Options, and conversation {current.ConversationId} is presented beside the active work.";
+        return new(
+            current.ContextId,
+            current.ProjectId,
+            current.PrincipalId,
+            current.ContextId,
+            current.EntrySurface,
+            current.EntrySurfaceLabel,
+            "contextual-agent",
+            UsesSingleSharedEntry: true,
+            Position: "bottom",
+            IsDefaultApprovedPosition: true,
+            IsSeparateMandatoryBar: false,
+            Icon: "sparkles",
+            IconPlacement: "left",
+            PromptPlacement: "middle",
+            controls,
+            current.AgentPermissionLevel,
+            ConversationSettingsLocation: "conversation-options",
+            current.ConversationId,
+            current.ConversationPosition,
+            ConversationBesideActiveWork: true,
+            current.RequestedChange,
+            current.CompletionConditions,
+            targets,
+            ExpandedExistingConversation: current.OpenedInSpaces,
+            CreatedUnrelatedTask: false,
+            SourceLinkRetained: true,
+            sourceLink,
+            messageOverride ?? message,
+            DateTimeOffset.UtcNow);
+    }
+
     private static DevelopmentReviewView BuildReview(StoredDevelopmentContext current)
     {
         var affected = current.Proposals.SelectMany(proposal => proposal.AffectedWork)
@@ -1355,7 +1757,21 @@ public sealed class DevelopmentContextService : IDevelopmentContextService, IDev
         public List<StoredPingPongSource> PingPongSources { get; set; } = [];
         public List<StoredAcceptedDesign> AcceptedDesigns { get; set; } = [];
         public List<StoredImplementationChange> ImplementationChanges { get; set; } = [];
+        public List<StoredAgentContextTarget> AgentContextTargets { get; set; } = [];
+        public string AgentPermissionLevel { get; set; } = "ask";
+        public bool OpenedInSpaces { get; set; }
         public string? Message { get; set; }
+        public DateTimeOffset At { get; set; }
+    }
+
+    private sealed class StoredAgentContextTarget
+    {
+        public string Kind { get; set; } = string.Empty;
+        public string ItemId { get; set; } = string.Empty;
+        public string Label { get; set; } = string.Empty;
+        public string Revision { get; set; } = string.Empty;
+        public string Identity { get; set; } = string.Empty;
+        public string? Detail { get; set; }
         public DateTimeOffset At { get; set; }
     }
 

@@ -308,6 +308,53 @@ public sealed record DevelopmentContextView(
     string? Message,
     DateTimeOffset At);
 
+public sealed record DevelopmentAgentContextTargetInput(
+    string Kind,
+    string ItemId,
+    string Label,
+    string Revision,
+    string? Detail = null);
+
+public sealed record DevelopmentAgentContextTargetView(
+    string Kind,
+    string ItemId,
+    string Label,
+    string Revision,
+    string Identity,
+    string Source,
+    string? Detail);
+
+public sealed record DevelopmentAgentPlacementView(
+    string ContextId,
+    string ProjectId,
+    string PrincipalId,
+    string TaskId,
+    string EntrySurface,
+    string EntrySurfaceLabel,
+    string SharedEntryId,
+    bool UsesSingleSharedEntry,
+    string Position,
+    bool IsDefaultApprovedPosition,
+    bool IsSeparateMandatoryBar,
+    string Icon,
+    string IconPlacement,
+    string PromptPlacement,
+    IReadOnlyList<HavenComposerControl> ComposerControls,
+    string PermissionLevel,
+    string ConversationSettingsLocation,
+    string ConversationId,
+    string ConversationPosition,
+    bool ConversationBesideActiveWork,
+    string RequestedChange,
+    IReadOnlyList<string> CompletionConditions,
+    IReadOnlyList<DevelopmentAgentContextTargetView> ContextTargets,
+    bool ExpandedExistingConversation,
+    bool CreatedUnrelatedTask,
+    bool SourceLinkRetained,
+    string SourceLink,
+    string Message,
+    DateTimeOffset At);
+
 public interface IDevelopmentContextService
 {
     Task<DevelopmentContextView> StartAsync(DevelopmentContextStartRequest request, RequestContext ctx,
@@ -317,6 +364,15 @@ public interface IDevelopmentContextService
     Task<DevelopmentContextView> ProposeChangeAsync(string contextId, DevelopmentConfigChangeRequest request,
         RequestContext ctx, CancellationToken ct = default);
     Task<DevelopmentReviewView> OpenReviewAsync(string contextId, RequestContext ctx,
+        CancellationToken ct = default);
+    Task<DevelopmentAgentPlacementView> OpenAgentPlacementAsync(string contextId, RequestContext ctx,
+        CancellationToken ct = default);
+    Task<DevelopmentAgentPlacementView> AddAgentContextTargetsAsync(string contextId,
+        IReadOnlyList<DevelopmentAgentContextTargetInput> targets, RequestContext ctx,
+        CancellationToken ct = default);
+    Task<DevelopmentAgentPlacementView> SelectAgentPermissionLevelAsync(string contextId, string permissionLevel,
+        RequestContext ctx, CancellationToken ct = default);
+    Task<DevelopmentAgentPlacementView> OpenInSpacesAsync(string contextId, RequestContext ctx,
         CancellationToken ct = default);
 }
 
@@ -474,7 +530,72 @@ public interface IDevelopmentReviewService
         RequestContext ctx, CancellationToken ct = default);
     Task<DevelopmentResultSummaryView> OpenResultSummaryAsync(string contextId, RequestContext ctx,
         CancellationToken ct = default);
+    Task<DevelopmentAgentWriteBoundaryView> CheckDataWriteAsync(string contextId,
+        DevelopmentDataAgentWriteRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<DevelopmentStackAgentWriteResult> CheckStackWriteAsync(string contextId,
+        DevelopmentStackAgentWriteRequest request, RequestContext ctx, CancellationToken ct = default);
 }
+
+/// <summary>Contextual-agent write boundaries that remain in force even when
+/// the Agent has general write authority. Data requires exact-action
+/// approval matching action, target, payload and revision. Stacks retains its
+/// root and Freeze boundaries and refuses writes outside the root or inside a
+/// frozen boundary.</summary>
+public sealed record DevelopmentExactActionApproval(
+    string ApprovalRef,
+    string ApprovedAction,
+    string ApprovedTarget,
+    string ApprovedPayload,
+    string ApprovedTargetRevision);
+
+public sealed record DevelopmentDataAgentWriteRequest(
+    string Action,
+    string Target,
+    string Payload,
+    string TargetRevision,
+    bool AgentHasGeneralWriteAuthority = true,
+    DevelopmentExactActionApproval? Approval = null);
+
+public sealed record DevelopmentAgentWriteBoundaryView(
+    string ContextId,
+    string Kind,
+    string Action,
+    string Target,
+    string TargetRevision,
+    bool AgentHasGeneralWriteAuthority,
+    bool RequiresExactActionApproval,
+    bool ExactActionApprovalMatched,
+    string? ApprovalRef,
+    string State,
+    bool Allowed,
+    string? Reason,
+    string Message,
+    DateTimeOffset At);
+
+public sealed record DevelopmentStackAgentWriteRequest(
+    string Action,
+    string Target,
+    string TargetRevision,
+    string StackRoot,
+    IReadOnlyList<string> FreezeBoundaries,
+    bool AgentHasGeneralWriteAuthority = true);
+
+public sealed record DevelopmentStackAgentWriteResult(
+    string ContextId,
+    string Action,
+    string Target,
+    string StackRoot,
+    IReadOnlyList<string> FreezeBoundaries,
+    bool AgentHasGeneralWriteAuthority,
+    bool WithinRoot,
+    bool HitsFreezeBoundary,
+    bool RootBoundaryEnforced,
+    bool FreezeBoundaryEnforced,
+    string State,
+    bool Allowed,
+    string? Reason,
+    string Message,
+    DateTimeOffset At);
 
 /// <summary>Design inputs for a development task. Visual Planning keeps the
 /// selected interface proposal available from the task's design view;

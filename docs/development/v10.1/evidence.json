@@ -343,7 +343,8 @@
       "V10-REQ-00509"
     ],
     "info.development-review-verification": [
-      "V10-REQ-00510"
+      "V10-REQ-00510",
+      "V10-REQ-00530"
     ],
     "product.haven-settings-ui.v10-permissions-grants-narrow-revoke-block": [
       "V10-REQ-00603",
@@ -353,7 +354,8 @@
       "V10-REQ-00608"
     ],
     "platform.development-design-inputs": [
-      "V10-REQ-00511"
+      "V10-REQ-00511",
+      "V10-REQ-00531"
     ],
     "platform.organise-section-ownership": [
       "V10-REQ-00512"
@@ -399,6 +401,15 @@
     "info.task-inventory": [
       "V10-REQ-00525",
       "V10-REQ-00526"
+    ],
+    "trust.development-agent-placement": [
+      "V10-REQ-00528",
+      "V10-REQ-00529",
+      "V10-REQ-00531"
+    ],
+    "trust.development-agent-review-boundaries": [
+      "V10-REQ-00528",
+      "V10-REQ-00530"
     ]
   },
   "product_checks": [

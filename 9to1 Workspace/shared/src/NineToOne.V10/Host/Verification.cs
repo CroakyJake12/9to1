@@ -117,6 +117,8 @@ public sealed class VerificationRunner
         await Add(checks, "info.development-context-conversation", DevelopmentContextConversationAsync).ConfigureAwait(false);
         await Add(checks, "info.development-review-verification", DevelopmentReviewVerificationAsync).ConfigureAwait(false);
         await Add(checks, "platform.development-design-inputs", DevelopmentDesignInputsAsync).ConfigureAwait(false);
+        await Add(checks, "trust.development-agent-placement", DevelopmentAgentPlacementAsync).ConfigureAwait(false);
+        await Add(checks, "trust.development-agent-review-boundaries", DevelopmentAgentReviewBoundariesAsync).ConfigureAwait(false);
         await Add(checks, "platform.organise-section-ownership", OrganiseSectionOwnershipAsync).ConfigureAwait(false);
         await Add(checks, "platform.create-section-ownership", CreateSectionOwnershipAsync).ConfigureAwait(false);
         await Add(checks, "platform.work-section-ownership", WorkSectionOwnershipAsync).ConfigureAwait(false);
@@ -11192,7 +11194,26 @@ public sealed class VerificationRunner
                 "Foreign resolution", stranger),
             "development-context.not_found", "foreign design decision resolution").ConfigureAwait(false);
 
-        return "Visual Planning keeps the selected interface proposal available from the task design view; In-Depth Plan keeps the complete specification beside the implementation plan; Ping Pong retains the user's supplied design/scaffold as an identified source with user provenance; an implementation change departing from an accepted design identifies the affected requirement and unresolved decision and blocks dependent work until the decision is resolved; design inputs persist and neutral foreign/unknown boundaries refuse access";
+        var sharedPlacement = await rt.DevelopmentContexts.OpenAgentPlacementAsync("devctx-design", owner).ConfigureAwait(false);
+        var sharedSurfaceDesign = await rt.DevelopmentDesignInputs.OpenDesignViewAsync("devctx-design", owner).ConfigureAwait(false);
+        Expect(sharedPlacement.TaskId == sharedSurfaceDesign.TaskId &&
+               sharedPlacement.ContextId == sharedSurfaceDesign.ContextId &&
+               sharedPlacement.UsesSingleSharedEntry && sharedPlacement.SharedEntryId == "contextual-agent" &&
+               sharedPlacement.Position == "bottom" && !sharedPlacement.IsSeparateMandatoryBar &&
+               sharedPlacement.ComposerControls.Select(control => control.ControlId).SequenceEqual(
+                   ["plus", "Aa", "emoji", "permission-level", "action-stack"], StringComparer.Ordinal) &&
+               sharedPlacement.PermissionLevel == "ask" &&
+               sharedPlacement.ConversationSettingsLocation == "conversation-options" &&
+               sharedPlacement.ContextTargets.Any(target => target.Kind == "project" && target.ItemId == projectId) &&
+               sharedPlacement.ContextTargets.Any(target => target.Kind == "source-file" && target.ItemId == "design-file-1") &&
+               sharedSurfaceDesign.VisualPlanningView?.SelectedProposalId == "proposal-ui-1" &&
+               sharedSurfaceDesign.InDepthPlanView?.CompleteSpecification == completeSpecification &&
+               sharedSurfaceDesign.PingPongSources.Count == 2 &&
+               sharedPlacement.Message.Contains("Shared contextual Agent entry 'contextual-agent'", StringComparison.Ordinal) &&
+               sharedPlacement.Message.Contains("Conversation Options", StringComparison.Ordinal),
+            "design inputs did not use the same shared Agent surface/task as the contextual Agent placement");
+
+        return "Visual Planning keeps the selected interface proposal available from the task design view using the shared Agent surfaces; In-Depth Plan keeps the complete specification beside the implementation plan; Ping Pong retains the user's supplied design/scaffold as an identified source with user provenance; an implementation change departing from an accepted design identifies the affected requirement and unresolved decision and blocks dependent work until the decision is resolved; design inputs persist and neutral foreign/unknown boundaries refuse access";
     }
 
     private async Task<string> DevelopmentReviewVerificationAsync()
@@ -14516,6 +14537,342 @@ public sealed class VerificationRunner
             "task-inventory.not_found", "foreign task inventory row open").ConfigureAwait(false);
 
         return "Management task inventory rows show title, objective summary, responsible agent, current state, execution location and latest activity; search and state filters narrow the list read-only without changing tasks; opening a row shows the same Spaces workbench with Goal, Plan, questions, history, checkpoints and outputs; scheduled work shows its next check; validation and neutral foreign boundaries verified";
+    }
+
+    private async Task<string> DevelopmentAgentPlacementAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var project = await rt.Projects.CreateAsync(new ProjectCreateRequest(
+            "AgentPlacementProj", "code", "/tmp/agentplacementproj", "dev", true, ["main"]), owner).ConfigureAwait(false);
+        var projectId = project.ProjectId;
+        const string requestedChange = "Add reviewed contextual actions to the active editor.";
+        var conditions = new[] { "Agent placement uses the shared entry.", "Requested change and completion conditions remain on the same task." };
+        var files = new[]
+        {
+            new DevelopmentContextFile("agent-file-1", "src/App.cs", "r7"),
+            new DevelopmentContextFile("agent-file-2", "src/Panel.cs", "r4")
+        };
+        var surfaces = new[]
+        {
+            ("code", "Code", "devctx-agent-code"),
+            ("sites", "Sites", "devctx-agent-sites"),
+            ("stacks", "Stacks", "devctx-agent-stacks"),
+            ("build-start", "Build start", "devctx-agent-build-start")
+        };
+        foreach (var (surface, label, contextId) in surfaces)
+        {
+            _ = await rt.DevelopmentContexts.StartAsync(new DevelopmentContextStartRequest(
+                contextId, projectId, surface, requestedChange, conditions, files,
+                "Placement specification", "project-r5", "Existing instructions", "Existing configuration"),
+                owner).ConfigureAwait(false);
+        }
+
+        var codePlacement = await rt.DevelopmentContexts.OpenAgentPlacementAsync("devctx-agent-code", owner).ConfigureAwait(false);
+        var expectedConversation = $"conversation-{projectId}-devctx-agent-code";
+        var expectedSourceLink = $"project:{projectId}@project-r5|files:file:agent-file-1@r7,file:agent-file-2@r4";
+        Expect(codePlacement.ContextId == "devctx-agent-code" && codePlacement.ProjectId == projectId &&
+               codePlacement.PrincipalId == rt.Owner.PrincipalId &&
+               codePlacement.TaskId == "devctx-agent-code" &&
+               codePlacement.EntrySurface == "code" && codePlacement.EntrySurfaceLabel == "Code" &&
+               codePlacement.SharedEntryId == "contextual-agent" && codePlacement.UsesSingleSharedEntry &&
+               codePlacement.Position == "bottom" && codePlacement.IsDefaultApprovedPosition &&
+               !codePlacement.IsSeparateMandatoryBar &&
+               codePlacement.Icon == "sparkles" && codePlacement.IconPlacement == "left" &&
+               codePlacement.PromptPlacement == "middle" &&
+               codePlacement.ComposerControls.Count == 5 &&
+               codePlacement.ComposerControls.Select(control => control.ControlId).SequenceEqual(
+                   ["plus", "Aa", "emoji", "permission-level", "action-stack"], StringComparer.Ordinal) &&
+               codePlacement.ComposerControls.Select(control => control.Kind).SequenceEqual(
+                   ["button", "toggle", "button", "select", "stack"], StringComparer.Ordinal) &&
+               codePlacement.ComposerControls.Select(control => control.Placement).SequenceEqual(
+                   ["leading", "leading", "leading", "trailing", "trailing"], StringComparer.Ordinal) &&
+               codePlacement.PermissionLevel == "ask" &&
+               codePlacement.ConversationSettingsLocation == "conversation-options" &&
+               codePlacement.ConversationId == expectedConversation &&
+               codePlacement.ConversationPosition == "beside-active-project" &&
+               codePlacement.ConversationBesideActiveWork &&
+               codePlacement.RequestedChange == requestedChange &&
+               codePlacement.CompletionConditions.SequenceEqual(conditions, StringComparer.Ordinal) &&
+               !codePlacement.ExpandedExistingConversation && !codePlacement.CreatedUnrelatedTask &&
+               codePlacement.SourceLinkRetained && codePlacement.SourceLink == expectedSourceLink &&
+               codePlacement.ContextTargets.Count == 3 &&
+               codePlacement.ContextTargets[0].Kind == "project" &&
+               codePlacement.ContextTargets[0].ItemId == projectId &&
+               codePlacement.ContextTargets[0].Label == projectId &&
+               codePlacement.ContextTargets[0].Revision == "project-r5" &&
+               codePlacement.ContextTargets[0].Identity == $"project:{projectId}@project-r5" &&
+               codePlacement.ContextTargets[0].Source == "project" &&
+               codePlacement.ContextTargets[0].Detail == "Placement specification" &&
+               codePlacement.ContextTargets[1].Kind == "source-file" &&
+               codePlacement.ContextTargets[1].ItemId == "agent-file-1" &&
+               codePlacement.ContextTargets[1].Label == "src/App.cs" &&
+               codePlacement.ContextTargets[1].Revision == "r7" &&
+               codePlacement.ContextTargets[1].Identity == "file:agent-file-1@r7" &&
+               codePlacement.ContextTargets[1].Source == "selected-source-file" &&
+               codePlacement.ContextTargets[2].Kind == "source-file" &&
+               codePlacement.ContextTargets[2].ItemId == "agent-file-2" &&
+               codePlacement.ContextTargets[2].Label == "src/Panel.cs" &&
+               codePlacement.ContextTargets[2].Revision == "r4" &&
+               codePlacement.ContextTargets[2].Identity == "file:agent-file-2@r4" &&
+               codePlacement.ContextTargets[2].Source == "selected-source-file" &&
+               codePlacement.Message.Contains("Shared contextual Agent entry 'contextual-agent'", StringComparison.Ordinal) &&
+               codePlacement.Message.Contains("default bottom position", StringComparison.Ordinal) &&
+               codePlacement.Message.Contains("not a separate mandatory bar", StringComparison.Ordinal) &&
+               codePlacement.Message.Contains("sparkles icon at left", StringComparison.Ordinal) &&
+               codePlacement.Message.Contains("prompt in the middle", StringComparison.Ordinal) &&
+               codePlacement.Message.Contains("permission-level toggle and action controls", StringComparison.Ordinal) &&
+               codePlacement.Message.Contains("Conversation Options", StringComparison.Ordinal) &&
+               codePlacement.Message.Contains("beside the active work", StringComparison.Ordinal),
+            "shared contextual Agent entry did not show default bottom placement, sparkles-left/prompt-middle arrangement, shared composer controls, Conversation Options, beside-active-work conversation and actual project/source-file context");
+
+        var extraTargets = new[]
+        {
+            new DevelopmentAgentContextTargetInput("page", "page-1", "Dashboard page", "r2", "Route /dashboard"),
+            new DevelopmentAgentContextTargetInput("component", "component-1", "Revenue card", "r3", "RevenueCard component"),
+            new DevelopmentAgentContextTargetInput("range", "range-1", "Lines 12-24", "r4", "src/Panel.cs:12-24"),
+            new DevelopmentAgentContextTargetInput("scene-object", "scene-1", "Sidebar layer", "r5", "Scene layer 4"),
+            new DevelopmentAgentContextTargetInput("machine", "machine-1", "Build workstation", "rev-3", "Machine build-01"),
+            new DevelopmentAgentContextTargetInput("model", "model-1", "Assistant route model", "2026-12", "Model route primary")
+        };
+        var targeted = await rt.DevelopmentContexts.AddAgentContextTargetsAsync(
+            "devctx-agent-code", extraTargets, owner).ConfigureAwait(false);
+        Expect(targeted.ContextTargets.Count == 9 &&
+               targeted.ContextTargets.Select(target => target.Kind).SequenceEqual(
+                   ["project", "source-file", "source-file", "page", "component", "range", "scene-object", "machine", "model"],
+                   StringComparer.Ordinal) &&
+               targeted.ContextTargets.Skip(3).Select(target => target.Identity).SequenceEqual(
+                   ["page:page-1@r2", "component:component-1@r3", "range:range-1@r4",
+                    "scene-object:scene-1@r5", "machine:machine-1@rev-3", "model:model-1@2026-12"],
+                   StringComparer.Ordinal) &&
+               targeted.ContextTargets.Skip(3).All(target => target.Source == "context-target") &&
+               targeted.ContextTargets.Skip(3).Select(target => target.Detail).SequenceEqual(
+                   ["Route /dashboard", "RevenueCard component", "src/Panel.cs:12-24",
+                    "Scene layer 4", "Machine build-01", "Model route primary"], StringComparer.Ordinal) &&
+               targeted.Message.Contains("Added 6 explicit contextual Agent target(s)", StringComparison.Ordinal) &&
+               targeted.ConversationId == expectedConversation,
+            "contextual Agent context did not identify page/component/range/scene-object/machine/model targets alongside project and selected source files");
+
+        var permission = await rt.DevelopmentContexts.SelectAgentPermissionLevelAsync(
+            "devctx-agent-code", "allow-actions", owner).ConfigureAwait(false);
+        Expect(permission.PermissionLevel == "allow-actions" && permission.ComposerControls.Count == 5 &&
+               permission.ComposerControls.Any(control => control.ControlId == "permission-level" &&
+                   control.Kind == "select") &&
+               permission.ComposerControls.Any(control => control.ControlId == "action-stack" &&
+                   control.Kind == "stack") &&
+               permission.Message.Contains("permission level set to allow-actions", StringComparison.Ordinal) &&
+               permission.Message.Contains("Conversation Options", StringComparison.Ordinal),
+            "shared composer permission-level toggle did not update the permission level while retaining shared action controls and Conversation Options");
+
+        var inSpaces = await rt.DevelopmentContexts.OpenInSpacesAsync("devctx-agent-code", owner).ConfigureAwait(false);
+        Expect(inSpaces.ExpandedExistingConversation && !inSpaces.CreatedUnrelatedTask &&
+               inSpaces.SourceLinkRetained && inSpaces.ContextId == "devctx-agent-code" &&
+               inSpaces.TaskId == "devctx-agent-code" &&
+               inSpaces.ConversationId == expectedConversation &&
+               inSpaces.RequestedChange == requestedChange &&
+               inSpaces.CompletionConditions.SequenceEqual(conditions, StringComparer.Ordinal) &&
+               inSpaces.SourceLink == expectedSourceLink &&
+               inSpaces.PermissionLevel == "allow-actions" && inSpaces.ContextTargets.Count == 9 &&
+               inSpaces.Message.Contains($"expanded the existing conversation {expectedConversation}", StringComparison.Ordinal) &&
+               inSpaces.Message.Contains("without creating an unrelated task", StringComparison.Ordinal) &&
+               inSpaces.Message.Contains(expectedSourceLink, StringComparison.Ordinal),
+            "Open in Spaces did not expand the existing conversation while retaining the same task, source link, permission level and contextual targets");
+
+        var reopenedPlacement = await rt.DevelopmentContexts.OpenAgentPlacementAsync("devctx-agent-code", owner).ConfigureAwait(false);
+        var unchangedContext = await rt.DevelopmentContexts.InspectAsync("devctx-agent-code", owner).ConfigureAwait(false);
+        Expect(reopenedPlacement.ExpandedExistingConversation && reopenedPlacement.ConversationId == expectedConversation &&
+               reopenedPlacement.PermissionLevel == "allow-actions" && reopenedPlacement.ContextTargets.Count == 9 &&
+               unchangedContext.ContextId == "devctx-agent-code" &&
+               unchangedContext.ConversationId == expectedConversation &&
+               unchangedContext.RequestedChange == requestedChange &&
+               unchangedContext.TaskHeader.RequestedChange == requestedChange &&
+               unchangedContext.TaskHeader.CompletionConditionCount == 2 &&
+               unchangedContext.TaskHeader.CompletionConditions.SequenceEqual(conditions, StringComparer.Ordinal),
+            "shared contextual Agent placement or Open in Spaces state did not persist on the existing task");
+
+        foreach (var (surface, label, contextId) in surfaces.Skip(1))
+        {
+            var placement = await rt.DevelopmentContexts.OpenAgentPlacementAsync(contextId, owner).ConfigureAwait(false);
+            Expect(placement.UsesSingleSharedEntry && placement.SharedEntryId == "contextual-agent" &&
+                   placement.Position == "bottom" && placement.IsDefaultApprovedPosition &&
+                   !placement.IsSeparateMandatoryBar && placement.Icon == "sparkles" &&
+                   placement.IconPlacement == "left" && placement.PromptPlacement == "middle" &&
+                   placement.EntrySurface == surface && placement.EntrySurfaceLabel == label &&
+                   placement.TaskId == contextId && placement.ContextId == contextId &&
+                   placement.ConversationBesideActiveWork &&
+                   placement.ConversationId == $"conversation-{projectId}-{contextId}" &&
+                   placement.RequestedChange == requestedChange &&
+                   placement.CompletionConditions.SequenceEqual(conditions, StringComparer.Ordinal) &&
+                   placement.ContextTargets.Any(target => target.Kind == "project" && target.ItemId == projectId) &&
+                   placement.ContextTargets.Any(target => target.Kind == "source-file" && target.Label == "src/App.cs") &&
+                   placement.ComposerControls.Count == 5 &&
+                   placement.ConversationSettingsLocation == "conversation-options" &&
+                   placement.Message.Contains("default bottom position", StringComparison.Ordinal) &&
+                   placement.Message.Contains(label, StringComparison.Ordinal),
+                $"shared contextual Agent placement was not preserved for {label} with the same requested change and completion conditions");
+        }
+
+        await ExpectV10Async(
+            () => rt.DevelopmentContexts.AddAgentContextTargetsAsync("devctx-agent-code", [], owner),
+            "development-context.agent_context_invalid", "adding no contextual Agent targets").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentContexts.AddAgentContextTargetsAsync("devctx-agent-code",
+                [new DevelopmentAgentContextTargetInput("terminal", "term-1", "Terminal", "r1")], owner),
+            "development-context.agent_context_kind_invalid", "contextual Agent target with invalid kind").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentContexts.AddAgentContextTargetsAsync("devctx-agent-code",
+                [new DevelopmentAgentContextTargetInput("page", "page-1", "Dashboard page", "r2", "Duplicate")], owner),
+            "development-context.agent_context_exists", "duplicate contextual Agent target identity").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentContexts.SelectAgentPermissionLevelAsync("devctx-agent-code", "always", owner),
+            "development-context.permission_level_invalid", "invalid shared composer permission level").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentContexts.OpenAgentPlacementAsync("devctx-agent-missing", owner),
+            "development-context.not_found", "unknown contextual Agent placement").ConfigureAwait(false);
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-agent-placement-stranger",
+            PrincipalKind.User, "Agent Placement Stranger", "agent-placement-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentContexts.OpenAgentPlacementAsync("devctx-agent-code", stranger),
+            "development-context.not_found", "foreign contextual Agent placement").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentContexts.AddAgentContextTargetsAsync("devctx-agent-code",
+                [new DevelopmentAgentContextTargetInput("page", "page-foreign", "Foreign page", "r1")], stranger),
+            "development-context.not_found", "foreign contextual Agent target addition").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentContexts.SelectAgentPermissionLevelAsync("devctx-agent-code", "ask", stranger),
+            "development-context.not_found", "foreign permission level selection").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentContexts.OpenInSpacesAsync("devctx-agent-code", stranger),
+            "development-context.not_found", "foreign Open in Spaces").ConfigureAwait(false);
+
+        return "Applicable Code/Sites/Stacks/Build start editors use the single shared contextual Agent entry at the default approved bottom position (not a separate mandatory bar), with sparkles icon left, prompt middle, shared permission-level toggle/action controls and conversation settings in Conversation Options; conversation opens beside active work with actual project, selected source files and page/component/range/scene-object/machine/model context; requested change and completion conditions remain on the same task; Open in Spaces expands the existing conversation without creating an unrelated task or losing the source link; validation and neutral foreign boundaries verified";
+    }
+
+    private async Task<string> DevelopmentAgentReviewBoundariesAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var project = await rt.Projects.CreateAsync(new ProjectCreateRequest(
+            "AgentBoundaryProj", "code", "/tmp/agentboundaryproj", "dev", true, ["main"]), owner).ConfigureAwait(false);
+        _ = await rt.DevelopmentContexts.StartAsync(new DevelopmentContextStartRequest(
+            "devctx-agent-boundaries", project.ProjectId, "Code", "Apply reviewed changes with Agent write authority.",
+            ["Data approval and Stacks root/Freeze boundaries remain in force."],
+            [new DevelopmentContextFile("boundary-file-1", "src/features/dashboard/App.cs", "r3")],
+            "Boundary specification", "project-r3", "Existing instructions", "Existing configuration"),
+            owner).ConfigureAwait(false);
+
+        var pendingData = await rt.DevelopmentReviews.CheckDataWriteAsync("devctx-agent-boundaries",
+            new DevelopmentDataAgentWriteRequest("update-records", "dataset://finance/q4", "revenue=42", "r5",
+                AgentHasGeneralWriteAuthority: true), owner).ConfigureAwait(false);
+        Expect(pendingData.ContextId == "devctx-agent-boundaries" && pendingData.Kind == "data" &&
+               pendingData.Action == "update-records" && pendingData.Target == "dataset://finance/q4" &&
+               pendingData.TargetRevision == "r5" && pendingData.AgentHasGeneralWriteAuthority &&
+               pendingData.RequiresExactActionApproval && !pendingData.ExactActionApprovalMatched &&
+               pendingData.ApprovalRef is null && pendingData.State == "awaiting-approval" &&
+               !pendingData.Allowed && pendingData.Reason == "exact-action-approval-required" &&
+               pendingData.Message.Contains("exact-action approval", StringComparison.OrdinalIgnoreCase) &&
+               pendingData.Message.Contains("general write authority", StringComparison.OrdinalIgnoreCase),
+            "Data write with general Agent write authority did not require exact-action approval");
+
+        var mismatchedData = await rt.DevelopmentReviews.CheckDataWriteAsync("devctx-agent-boundaries",
+            new DevelopmentDataAgentWriteRequest("update-records", "dataset://finance/q4", "revenue=42", "r5",
+                AgentHasGeneralWriteAuthority: true,
+                Approval: new DevelopmentExactActionApproval("approval-data-1", "delete-records",
+                    "dataset://finance/q4", "revenue=42", "r5")), owner).ConfigureAwait(false);
+        Expect(mismatchedData.State == "approval-mismatch" && !mismatchedData.Allowed &&
+               mismatchedData.RequiresExactActionApproval && !mismatchedData.ExactActionApprovalMatched &&
+               mismatchedData.ApprovalRef == "approval-data-1" &&
+               mismatchedData.Reason == "exact-action-approval-mismatch" &&
+               mismatchedData.Message.Contains("exact action, target, payload and revision must all match", StringComparison.Ordinal) &&
+               mismatchedData.Message.Contains("general write authority", StringComparison.OrdinalIgnoreCase),
+            "Data write did not reject an approval whose exact action differed from the requested action");
+
+        var approvedData = await rt.DevelopmentReviews.CheckDataWriteAsync("devctx-agent-boundaries",
+            new DevelopmentDataAgentWriteRequest("update-records", "dataset://finance/q4", "revenue=42", "r5",
+                AgentHasGeneralWriteAuthority: true,
+                Approval: new DevelopmentExactActionApproval("approval-data-1", "update-records",
+                    "dataset://finance/q4", "revenue=42", "r5")), owner).ConfigureAwait(false);
+        Expect(approvedData.State == "approved" && approvedData.Allowed &&
+               approvedData.RequiresExactActionApproval && approvedData.ExactActionApprovalMatched &&
+               approvedData.ApprovalRef == "approval-data-1" && approvedData.Reason is null &&
+               approvedData.Message.Contains("Exact-action approval approval-data-1 matched action 'update-records'", StringComparison.Ordinal) &&
+               approvedData.Message.Contains("general write authority alone remains insufficient", StringComparison.Ordinal),
+            "Data write did not allow an exact action/target/payload/revision approval while keeping general authority insufficient");
+
+        var stackAllowed = await rt.DevelopmentReviews.CheckStackWriteAsync("devctx-agent-boundaries",
+            new DevelopmentStackAgentWriteRequest("edit", "src/features/dashboard/App.cs", "r3",
+                "src/features/dashboard/", ["src/features/dashboard/frozen", "src/features/dashboard/generated"],
+                AgentHasGeneralWriteAuthority: true), owner).ConfigureAwait(false);
+        Expect(stackAllowed.ContextId == "devctx-agent-boundaries" && stackAllowed.Action == "edit" &&
+               stackAllowed.Target == "src/features/dashboard/App.cs" &&
+               stackAllowed.StackRoot == "src/features/dashboard" &&
+               stackAllowed.FreezeBoundaries.SequenceEqual(
+                   ["src/features/dashboard/frozen", "src/features/dashboard/generated"], StringComparer.Ordinal) &&
+               stackAllowed.AgentHasGeneralWriteAuthority && stackAllowed.WithinRoot &&
+               !stackAllowed.HitsFreezeBoundary && stackAllowed.RootBoundaryEnforced &&
+               stackAllowed.FreezeBoundaryEnforced && stackAllowed.State == "allowed" &&
+               stackAllowed.Allowed && stackAllowed.Reason is null &&
+               stackAllowed.Message.Contains("inside root src/features/dashboard", StringComparison.Ordinal) &&
+               stackAllowed.Message.Contains("outside Freeze boundaries", StringComparison.Ordinal) &&
+               stackAllowed.Message.Contains("general write authority", StringComparison.OrdinalIgnoreCase),
+            "Stacks write inside root and outside Freeze boundaries was not allowed with root/Freeze boundaries enforced");
+
+        var stackOutsideRoot = await rt.DevelopmentReviews.CheckStackWriteAsync("devctx-agent-boundaries",
+            new DevelopmentStackAgentWriteRequest("edit", "src/other/App.cs", "r3",
+                "src/features/dashboard", ["src/features/dashboard/frozen"], AgentHasGeneralWriteAuthority: true),
+            owner).ConfigureAwait(false);
+        Expect(stackOutsideRoot.State == "denied-outside-root" && !stackOutsideRoot.Allowed &&
+               !stackOutsideRoot.WithinRoot && !stackOutsideRoot.HitsFreezeBoundary &&
+               stackOutsideRoot.RootBoundaryEnforced && stackOutsideRoot.FreezeBoundaryEnforced &&
+               stackOutsideRoot.Reason == "stacks-root-boundary" &&
+               stackOutsideRoot.Message.Contains("outside stack root src/features/dashboard", StringComparison.Ordinal) &&
+               stackOutsideRoot.Message.Contains("root boundary is retained", StringComparison.Ordinal) &&
+               stackOutsideRoot.Message.Contains("general write authority", StringComparison.OrdinalIgnoreCase),
+            "Stacks write outside its root was not refused despite general Agent write authority");
+
+        var stackFrozen = await rt.DevelopmentReviews.CheckStackWriteAsync("devctx-agent-boundaries",
+            new DevelopmentStackAgentWriteRequest("edit", "src/features/dashboard/frozen/Secrets.cs", "r3",
+                "src/features/dashboard", ["src/features/dashboard/frozen", "src/features/dashboard/generated"],
+                AgentHasGeneralWriteAuthority: true), owner).ConfigureAwait(false);
+        Expect(stackFrozen.State == "denied-frozen-boundary" && !stackFrozen.Allowed &&
+               stackFrozen.WithinRoot && stackFrozen.HitsFreezeBoundary &&
+               stackFrozen.RootBoundaryEnforced && stackFrozen.FreezeBoundaryEnforced &&
+               stackFrozen.Reason == "stacks-freeze-boundary" &&
+               stackFrozen.Message.Contains("hits Freeze boundary src/features/dashboard/frozen", StringComparison.Ordinal) &&
+               stackFrozen.Message.Contains("Freeze boundary is retained", StringComparison.Ordinal) &&
+               stackFrozen.Message.Contains("general write authority", StringComparison.OrdinalIgnoreCase),
+            "Stacks write inside a Freeze boundary was not refused despite general Agent write authority");
+
+        await ExpectV10Async(
+            () => rt.DevelopmentReviews.CheckDataWriteAsync("devctx-agent-boundaries",
+                new DevelopmentDataAgentWriteRequest("", "dataset://finance/q4", "revenue=42", "r5"), owner),
+            "development-agent-write.data_invalid", "Data write check without an action").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentReviews.CheckDataWriteAsync("devctx-agent-boundaries",
+                new DevelopmentDataAgentWriteRequest("update-records", "dataset://finance/q4", "revenue=42", "r5",
+                    Approval: new DevelopmentExactActionApproval("approval-x", "update-records",
+                        "dataset://finance/q4", "", "r5")), owner),
+            "development-agent-write.approval_invalid", "exact-action approval without its approved payload").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentReviews.CheckStackWriteAsync("devctx-agent-boundaries",
+                new DevelopmentStackAgentWriteRequest("edit", "src/features/dashboard/App.cs", "r3", "", []), owner),
+            "development-agent-write.stack_invalid", "Stacks write check without a stack root").ConfigureAwait(false);
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-agent-review-boundaries-stranger",
+            PrincipalKind.User, "Agent Boundary Stranger", "agent-boundary-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentReviews.CheckDataWriteAsync("devctx-agent-boundaries",
+                new DevelopmentDataAgentWriteRequest("update-records", "dataset://finance/q4", "revenue=42", "r5"),
+                stranger),
+            "development-context.not_found", "foreign Data write check").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentReviews.CheckStackWriteAsync("devctx-agent-boundaries",
+                new DevelopmentStackAgentWriteRequest("edit", "src/features/dashboard/App.cs", "r3",
+                    "src/features/dashboard", []), stranger),
+            "development-context.not_found", "foreign Stacks write check").ConfigureAwait(false);
+
+        return "Change review and verification retains Data exact-action approval (matching action, target, payload and revision) and Stacks root/Freeze boundaries even when the Agent has general write authority; unavailable/mismatched approvals and outside-root or frozen Stacks writes are refused; validation and neutral foreign boundaries verified";
     }
 
     private async Task<string> UsefulWithoutAiAsync()
