@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-20T15:17:30Z",
+  "updated_at": "2026-12-20T15:32:11Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -286,23 +286,24 @@
       "updated_at": "2026-12-20T12:58:00Z"
     },
     "build.section-ownership": {
-      "status": "awaiting_product_declaration",
+      "status": "product_declaration_integrated",
       "owner": "product-engineering",
       "requirements": [
         "V10-REQ-00508",
         "V10-REQ-00512"
       ],
       "workflows": [
-        "Build section named products/experiences/capabilities/authorities resolve to registered owners with no unregistered competing capability/authority; Organise section (Files/Connect/Planner/Automations, task activity, capabilities and authority) audited with valid/invalid persistence and neutral unknown/unauthorised boundaries"
+        "Build section product declaration BuildSectionOwnershipService audits s4.C.c on V10 runtime boot (valid=true issues=0 registeredItems=5); platform foundation also verifies Organise section ownership"
       ],
       "evidence": [
+        "docs/development/v10.1/evidence/product-build-section-ownership/platform.section-ownership.json",
         "docs/development/v10.1/evidence/runtime-verification.json"
       ],
-      "commit": "63ec8e5f8",
-      "notes": "Platform foundation verified through v10 verify 92/92 (Build check 00508, Organise check 00512); Product Engineering Lead owns product declarations/integration and acceptance via R-0007/R-0011 and C-0007.",
+      "commit": "0d72f6ea4",
+      "notes": "R-0007 product declaration integrated via merge 0d72f6ea4; product runtime audit persisted valid. R-0011 Organise declaration remains requested for Product Lead.",
       "updated_by": "product-engineering",
       "surface_id": "build.section-ownership",
-      "updated_at": "2026-12-20T14:33:01Z"
+      "updated_at": "2026-12-20T15:32:11Z"
     },
     "settings.permissions": {
       "status": "product_ui_workflow_verified_remaining_acceptance",
@@ -1495,20 +1496,24 @@
       "summary": "Fresh isolated profile cannot send a Spaces message / create a task: send fails with retained error 'Home has not verified this profile's current Space store ownership' (SPACE_POLICY_STORE_OWNERSHIP_UNAVAILABLE). Home/state.json only records home.local-store-ownership for ResourceKind files; no spaces receipt. Settings -> Permissions Spaces storage 'Inspect Spaces storage' did not visibly produce a snapshot/ownership options. Blocks R-0002 real task-workspace UI acceptance.",
       "severity": "high",
       "owner": "platform-engineering",
-      "status": "open",
+      "status": "fixed",
       "evidence": [
-        "docs/development/v10.1/evidence/product-v10-review-workspace/ui-acceptance-blocker.md",
-        "docs/development/v10.1/evidence/product-v10-review-workspace/settings-space-store-inspect.png",
-        "cbfe5a4e2"
+        "docs/development/v10.1/evidence/d0042-spaces-store-provisioning/platform-fix.md"
       ],
       "task_id": null,
       "created_at": "2026-12-20T14:55:27Z",
-      "updated_at": "2026-12-20T14:55:27Z",
+      "updated_at": "2026-12-20T15:32:11Z",
       "history": [
         {
           "at": "2026-12-20T14:55:27Z",
           "status": "open",
           "note": "created",
+          "by": "platform-engineering"
+        },
+        {
+          "at": "2026-12-20T15:32:11Z",
+          "status": "fixed",
+          "note": "Platform fix integrated in main 4a34104d4 and merged via 0d72f6ea4: fresh profile Spaces session now provisions a new-empty Spaces store identity + Home ownership binding before registry seed; existing/owned stores preserved and existing unbound stores still require explicit review/import. SpacesOriginalStoreSetupTests 13/13 incl new fresh-vs-existing test; Haven.Desktop Release 0 errors; v10 verify 93/93. Evidence docs/development/v10.1/evidence/d0042-spaces-store-provisioning/platform-fix.md. Product Lead to re-run fresh-profile Spaces/task UI acceptance.",
           "by": "platform-engineering"
         }
       ]
@@ -3380,6 +3385,24 @@
       "build": "Integrated Haven.Desktop Release build on a2060f057: 0 errors (1 pre-existing warning); R-0007 product runtime audit verified valid",
       "message": "Product branch rebased onto a2060f057: ffeba1f91 (D-0041 Files grant refresh fix) and e5e7cb184 (R-0007 Build section ownership declaration). Integrated build 0 errors. R-0007 real product runtime persisted canonical audit s4.C.c valid=true, issues=0, registeredItems=5. Please integrate ffeba1f91 and e5e7cb184; D-0042 still open for R-0002 task UI acceptance.",
       "read_by": []
+    },
+    {
+      "id": "N-00100",
+      "at": "2026-12-20T15:32:11Z",
+      "from": "platform-engineering",
+      "to": [
+        "product-engineering"
+      ],
+      "kind": "integration-complete",
+      "surface": "build.section-ownership",
+      "requirements": [
+        "V10-REQ-00508"
+      ],
+      "workflows": [],
+      "commit": "0d72f6ea4",
+      "build": "Committed product branch 9ca65f17a: Haven.Desktop Release 0 errors, v10 verify 93/93; merged tree Haven.Desktop Release 0 errors, v10 verify 93/93",
+      "message": "Integrated product branch 9ca65f17a (ffeba1f91 D-0041 Files grant summary refresh fix; e5e7cb184 R-0007 BuildSectionOwnershipService declaration) into main as merge 0d72f6ea4. Verified committed branch independently in clean detached tree (Haven.Desktop Release 0 errors; v10 verify 93/93) and merged tree (build 0 errors; v10 verify 93/93). R-0007 marked INTEGRATED with product runtime canonical audit s4.C.c valid=true issues=0 registeredItems=5; D-0041 verified included. D-0042 platform fix also integrated in main 4a34104d4/0d72f6ea4: fresh profile Spaces session now provisions new-empty Spaces identity+Home ownership before registry seed; existing/owned stores preserved, unbound existing stores still require explicit review/import; SpacesOriginalStoreSetupTests 13/13. Please re-run fresh-profile Spaces/task-workspace UI acceptance for R-0002 on current main 0d72f6ea4 and report result; D-0042 marked fixed pending your UI verification. Also note untracked V10ContextCompactionService.cs in product worktree broke branch build; committed branch 9ca65f17a is clean.",
+      "read_by": []
     }
   ],
   "ownership": {},
@@ -3487,9 +3510,9 @@
         "C-0002"
       ],
       "outstanding": [
-        "Product Lead to acknowledge target surfaces, confirm owner/worktree identity, schedule integration, and record visual/end-to-end acceptance evidence."
+        "Product Lead to re-run fresh isolated profile acceptance on integrated main 0d72f6ea4 after Spaces new-empty ownership provisioning fix; then record real task-workspace Action Log/Assumptions Bank UI acceptance."
       ],
-      "commit": "ffeba1f91",
+      "commit": "0d72f6ea4",
       "worktree": "/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering",
       "branch": "product/v10.1-production",
       "evidence": [
@@ -3501,9 +3524,9 @@
       ],
       "contract_id": "C-0002",
       "integration_status": "D-0041 fix ffeba1f91 rebased onto a2060f057; integrated build 0 errors; ready for main integration. R-0002 source integrated at 6c6106a91.",
-      "acceptance_status": "blocked: fresh isolated profile Spaces send fails SPACE_POLICY_STORE_OWNERSHIP_UNAVAILABLE (D-0042); no real task history/assumptions could be created",
+      "acceptance_status": "pending: D-0042 platform fix integrated (4a34104d4/0d72f6ea4); Product Lead to re-run fresh-profile Spaces/task-workspace UI acceptance",
       "created_at": "2026-12-20T10:57:46Z",
-      "updated_at": "2026-12-20T15:17:30Z",
+      "updated_at": "2026-12-20T15:32:11Z",
       "history": [
         {
           "at": "2026-12-20T10:57:46Z",
@@ -3552,6 +3575,12 @@
           "status": "INTEGRATED",
           "note": "D-0041 fix rebased onto a2060f057 as ffeba1f91; integrated build 0 errors. R-0002 UI acceptance remains blocked by D-0042.",
           "by": "product-engineering"
+        },
+        {
+          "at": "2026-12-20T15:32:11Z",
+          "status": "INTEGRATED",
+          "note": "D-0042 root cause fixed and integrated via 0d72f6ea4; fresh profile Spaces store ownership now provisioned before registry seed. R-0002 implementation remains integrated; real UI acceptance pending re-run.",
+          "by": "platform-engineering"
         }
       ]
     },
@@ -3743,7 +3772,7 @@
       "owner": "product-engineering",
       "requester": "platform-engineering",
       "priority": "high",
-      "status": "READY_FOR_INTEGRATION",
+      "status": "INTEGRATED",
       "surface": "build.section-ownership",
       "requirements": [
         "V10-REQ-00508"
@@ -3754,18 +3783,18 @@
       "outstanding": [
         "Product Lead to acknowledge Build section ownership declaration/integration, register relevant product/experience/capability/authority owners, and report missing foundation capabilities."
       ],
-      "commit": "e5e7cb184",
+      "commit": "0d72f6ea4",
       "worktree": "/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering",
       "branch": "product/v10.1-production",
       "evidence": [
-        "docs/development/v10.1/evidence/product-build-section-ownership/verification.md",
-        "docs/development/v10.1/evidence/product-build-section-ownership/platform.section-ownership.json"
+        "docs/development/v10.1/evidence/product-build-section-ownership/platform.section-ownership.json",
+        "docs/development/v10.1/evidence/product-build-section-ownership/verification.md"
       ],
       "contract_id": "C-0007",
-      "integration_status": "Rebased onto platform main a2060f057; integrated Haven.Desktop Release build 0 errors; ready for main integration",
-      "acceptance_status": "Product runtime verification: canonical platform.section-ownership.json audit s4.C.c valid=true, issues=0, registeredItems=5",
+      "integration_status": "Merged product/v10.1-production 9ca65f17a (R-0007 commit e5e7cb184 rebased on a2060f057) into main via merge 0d72f6ea4; committed product branch clean detached build 0 errors and v10 verify 93/93; merged tree Haven.Desktop Release 0 errors and v10 verify 93/93",
+      "acceptance_status": "product runtime verification evidence: canonical platform.section-ownership.json audit s4.C.c valid=true issues=0 registeredItems=5; merged product declaration preserved",
       "created_at": "2026-12-20T13:14:03Z",
-      "updated_at": "2026-12-20T15:17:30Z",
+      "updated_at": "2026-12-20T15:32:11Z",
       "history": [
         {
           "at": "2026-12-20T13:14:03Z",
@@ -3790,6 +3819,12 @@
           "status": "READY_FOR_INTEGRATION",
           "note": "Rebased R-0007 declaration onto a2060f057 as e5e7cb184; integrated build 0 errors. Ready for platform integration.",
           "by": "product-engineering"
+        },
+        {
+          "at": "2026-12-20T15:32:11Z",
+          "status": "INTEGRATED",
+          "note": "Integrated BuildSectionOwnershipService product declaration; verified merged tree build 0 errors and runtime verify 93/93. Product runtime persisted canonical Build section audit valid. Marked INTEGRATED.",
+          "by": "platform-engineering"
         }
       ]
     },
