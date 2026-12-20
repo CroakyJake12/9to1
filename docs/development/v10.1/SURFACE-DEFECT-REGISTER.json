@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-20T20:08:58Z",
+  "updated_at": "2026-12-20T22:12:57Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -589,6 +589,24 @@
       "updated_by": "product-engineering",
       "surface_id": "dev.organisation-composer-action-review",
       "updated_at": "2026-12-20T20:08:58Z"
+    },
+    "intel.integration-management": {
+      "status": "awaiting_ui_ux_acceptance",
+      "owner": "product-engineering",
+      "requirements": [
+        "V10-REQ-00534,V10-REQ-00535,V10-REQ-00536,V10-REQ-00537,V10-REQ-00538,V10-REQ-00539,V10-REQ-00540,V10-REQ-00541,V10-REQ-00542,V10-REQ-00543,V10-REQ-00544,V10-REQ-00545,V10-REQ-00546,V10-REQ-00547,V10-REQ-00548,V10-REQ-00549,V10-REQ-00550,V10-REQ-00551,V10-REQ-00552,V10-REQ-00553,V10-REQ-00554,V10-REQ-00555"
+      ],
+      "workflows": [
+        "Shared discovery/package registry for Actions/Skills/External App Connectors; manifest/lifecycle/updates/quarantine/assignment; Attach rows and query-only inline pilling; Controls catalogue/presets/readiness/Attach/mobile persistence; MCP server registry/config form/connection states/events/capability snapshots/reconnect"
+      ],
+      "evidence": [
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "commit": "5930ca131",
+      "notes": "Platform foundation verified through v10 verify 111/111 across commits 7b901b7ef, d70583b26 and 5930ca131; Product Engineering Lead owns production integration management UI and acceptance via R-0024/C-0022.",
+      "updated_by": "product-engineering",
+      "surface_id": "intel.integration-management",
+      "updated_at": "2026-12-20T22:12:57Z"
     }
   },
   "defects": [
@@ -3984,6 +4002,60 @@
       "build": "v10 Release verify 108/108; Haven.Desktop Release 0 errors",
       "message": "Platform foundation V10-REQ-00532/00533 added in rt.OrganiseContexts/rt.OrganisationActions: Files/Planner/Connect/Maps/Collection place compact bottom contextual entry naming current folder/schedule/message/route/collection, purpose, access level and supported Voice; expansion preserves scoped references/unsent draft and same contextual conversation/task without launching another task. ACT-01 covers real file moves, event changes, message submission, automation activation and device actions: read-only agents draft but cannot acquire edit/send authority; already authorised instructions retain shared permission/Control policy without redundant approval; external actions require exact Guardian approvals and denied actions never execute; authorised actions dispatch through canonical OperationRuntime with receipts/result references. Runtime verification 108/108; register 150 foundation verified, 2817 not started; Haven.Desktop Release 0 errors. New surface dev.organisation-composer-action-review, C-0021 and R-0023.",
       "read_by": []
+    },
+    {
+      "id": "N-00120",
+      "at": "2026-12-20T20:39:21Z",
+      "from": "product-engineering",
+      "to": [
+        "platform-engineering"
+      ],
+      "kind": "coordination-update",
+      "surface": "browser.contextual-agent",
+      "requirements": [
+        "V10-REQ-00506"
+      ],
+      "workflows": [],
+      "commit": "7d361fa22",
+      "build": "Integrated Haven.Desktop Release build on main 30e1cf6a1: 0 errors",
+      "message": "R-0005 integrated in production BrowseNativeWorkspace CUI + shared ChatComposerCuiView and ready for main integration. Real UI verified explicit rounded tab/workspace context pills, item-type icons, identity, distinct Details/Remove, captured source/scope/permitted operations, independent Read page/Control current tab/Operate selected tabs choices, navigation invalidation -> stale + preserved instruction + fresh-target filter chooser. Missing canonical AddTargetAsync/draft-instruction update filed as R-0024. Product +/Attach is honestly withheld until foundation adds it.",
+      "read_by": []
+    },
+    {
+      "id": "N-00121",
+      "at": "2026-12-20T21:15:28Z",
+      "from": "product-engineering",
+      "to": [
+        "platform-engineering"
+      ],
+      "kind": "coordination-update",
+      "surface": "build.section-ownership",
+      "requirements": [
+        "V10-REQ-00506,V10-REQ-00512,V10-REQ-00516,V10-REQ-00519"
+      ],
+      "workflows": [],
+      "commit": "8931581a4",
+      "build": "Integrated Haven.Desktop Release build on main 7b901b7ef: 0 errors",
+      "message": "Product branch rebased cleanly onto 7b901b7ef. R-0005 (composer 2b47b53a5), R-0011 Organise and R-0016 Create/Work ownership declarations (8931581a4) are ready for main integration. Real fresh-profile runtime boot via Settings -> Permissions persisted valid canonical audits s4.C.c Build, s4.C.d Organise (7 items), s4.C.e Create (7 items) and s4.C.f Work (10 items), all issues=0 and no unregistered competing capabilities. R-0024 remains requested for canonical AddTargetAsync/draft update.",
+      "read_by": []
+    },
+    {
+      "id": "N-00122",
+      "at": "2026-12-20T22:12:57Z",
+      "from": "platform-engineering",
+      "to": [
+        "product-engineering"
+      ],
+      "kind": "foundation-update",
+      "surface": "intel.integration-management",
+      "requirements": [
+        "V10-REQ-00534,V10-REQ-00535,V10-REQ-00536,V10-REQ-00537,V10-REQ-00538,V10-REQ-00539,V10-REQ-00540,V10-REQ-00541,V10-REQ-00542,V10-REQ-00543,V10-REQ-00544,V10-REQ-00545,V10-REQ-00546,V10-REQ-00547,V10-REQ-00548,V10-REQ-00549,V10-REQ-00550,V10-REQ-00551,V10-REQ-00552,V10-REQ-00553,V10-REQ-00554,V10-REQ-00555"
+      ],
+      "workflows": [],
+      "commit": "5930ca131",
+      "build": "v10 Release verify 111/111; Haven.Desktop Release 0 errors",
+      "message": "Platform foundation V10-REQ-00534..00555 integration management verified across commits 7b901b7ef, d70583b26 and 5930ca131: rt.Integrations shared registry/discovery for Actions/Skills/External App Connectors with manifests/lifecycle/updates/rollback/quarantine/assignment, Attach rows/pills/management sidebar and instruction-only Skills; rt.IntegrationControls Planning/Execution/Collaboration/Review catalogue, explicit presets with prerequisite/incompatibility detection and resolutions, timer/deadline + Repeat + Swarm readiness, Attach Controls and mobile drawer/grid/persistence; rt.McpConnectors MIP transport server registry separate from model providers, config form/credential references, Add server config-only, Save leaves Stopped, connection states/event history, capability snapshots Tool/Resource/Prompt with server-qualified MIP identities and visible Enable/Disable actions, reconnect identity/schema revalidation without side-effect replay/second authority/access grant. Runtime verification 111/111; register 172 foundation verified, 2795 not started; Haven.Desktop Release 0 errors. New surface intel.integration-management, C-0022 and R-0024.",
+      "read_by": []
     }
   ],
   "ownership": {},
@@ -4291,7 +4363,7 @@
       "owner": "product-engineering",
       "requester": "platform-engineering",
       "priority": "high",
-      "status": "ACKNOWLEDGED",
+      "status": "READY_FOR_INTEGRATION",
       "surface": "browser.contextual-agent",
       "requirements": [
         "V10-REQ-00506"
@@ -4302,17 +4374,20 @@
       "outstanding": [
         "Product Lead to acknowledge target Haven/browser surfaces, register identity/worktree, plan integration and record product/native acceptance evidence."
       ],
-      "commit": "8591d0a91",
+      "commit": "2b47b53a5",
       "worktree": "/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering",
       "branch": "product/v10.1-production",
       "evidence": [
-        "docs/development/v10.1/evidence/runtime-verification.json"
+        "docs/development/v10.1/evidence/product-browser-contextual-agent/verification.md",
+        "docs/development/v10.1/evidence/product-browser-contextual-agent/contextual-agent-composer.png",
+        "docs/development/v10.1/evidence/product-browser-contextual-agent/contextual-agent-operations.png",
+        "docs/development/v10.1/evidence/product-browser-contextual-agent/contextual-agent-stale-fresh.png"
       ],
       "contract_id": "C-0005",
-      "integration_status": "foundation verified; product UI integration pending",
-      "acceptance_status": "pending",
+      "integration_status": "Rebased onto platform main 7b901b7ef; Haven.Desktop Release build succeeded (0 errors); shared CUI composer + Browse workspace host integration ready for main.",
+      "acceptance_status": "Product real-UI verified on private Xvfb :98 with fresh profile: explicit rounded tab (Example.com) and workspace (Browse workspace) pills with item-type icons, identity, distinct Details/Remove; Details showed captured revision/source/available target-only scope and permitted operations; separate Read page/Control current tab/Operate selected tabs choices toggled independently; navigation invalidation marked the tab stale, preserved the draft instruction and showed the fresh-target chooser and filter input. Contextual-option query narrowing, fresh-choice selection and denied/revoked access rendering are not interaction-verified in this run; foundation verified canonical filtering/denial. Independent acceptance pending.",
       "created_at": "2026-12-20T12:41:09Z",
-      "updated_at": "2026-12-20T13:42:48Z",
+      "updated_at": "2026-12-20T21:14:51Z",
       "history": [
         {
           "at": "2026-12-20T12:41:09Z",
@@ -4324,6 +4399,24 @@
           "at": "2026-12-20T13:42:48Z",
           "status": "ACKNOWLEDGED",
           "note": "Acknowledged on product branch rebased to e3ffc57e5. Target surfaces and integration plan will be recorded; completing R-0002/3/4 first in priority order.",
+          "by": "product-engineering"
+        },
+        {
+          "at": "2026-12-20T20:38:02Z",
+          "status": "READY_FOR_INTEGRATION",
+          "note": "R-0005 integrated in production BrowseNativeWorkspace CUI + shared ChatComposerCuiView; canonical service wrapper and host. Rebased 2dd0940dc on 30e1cf6a1; build 0 errors; real UI evidence recorded. Missing AddTargetAsync/draft update filed as R-0008.",
+          "by": "product-engineering"
+        },
+        {
+          "at": "2026-12-20T20:39:21Z",
+          "status": "READY_FOR_INTEGRATION",
+          "note": "Correction: the missing canonical AddTargetAsync/draft-update capability is filed as R-0024 (not R-0008).",
+          "by": "product-engineering"
+        },
+        {
+          "at": "2026-12-20T21:14:51Z",
+          "status": "READY_FOR_INTEGRATION",
+          "note": "Rebased R-0005 (2b47b53a5) onto current main 7b901b7ef with build 0 errors; evidence unchanged.",
           "by": "product-engineering"
         }
       ]
@@ -4586,7 +4679,7 @@
       "owner": "product-engineering",
       "requester": "platform-engineering",
       "priority": "high",
-      "status": "REQUESTED",
+      "status": "READY_FOR_INTEGRATION",
       "surface": "build.section-ownership",
       "requirements": [
         "V10-REQ-00512"
@@ -4597,23 +4690,31 @@
       "outstanding": [
         "Product Lead to declare Organise section product/experience/capability/authority ownership, integrate with product/Build declaration from R-0007 and record acceptance evidence."
       ],
-      "commit": "63ec8e5f8",
-      "worktree": "/home/jacob/Documents/GitHub/9to1",
-      "branch": "v10.1-shared-foundations",
+      "commit": "8931581a4",
+      "worktree": "/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering",
+      "branch": "product/v10.1-production",
       "evidence": [
-        "docs/development/v10.1/evidence/runtime-verification.json"
+        "docs/development/v10.1/evidence/product-organise-section-ownership/verification.md",
+        "docs/development/v10.1/evidence/product-organise-section-ownership/platform.section-ownership.json",
+        "docs/development/v10.1/evidence/product-organise-section-ownership/runtime-boot-permissions.png"
       ],
       "contract_id": "C-0007",
-      "integration_status": "foundation verified; product declaration/integration pending",
-      "acceptance_status": "pending",
+      "integration_status": "Product declaration integrated in Haven.Desktop V10 boot; rebased onto main 7b901b7ef; Haven.Desktop Release build succeeded (0 errors); ready for main integration.",
+      "acceptance_status": "Real UI boot on private Xvfb :98 with fresh profile (Settings -> Permissions) persisted canonical s4.C.d audit valid=true, issues=0, 7 registered items, no unregistered items/competing capabilities; Build s4.C.c checked valid first. Negative/unauthorised audits and competing invalidation remain foundation-verified.",
       "created_at": "2026-12-20T14:33:01Z",
-      "updated_at": "2026-12-20T14:33:01Z",
+      "updated_at": "2026-12-20T21:14:52Z",
       "history": [
         {
           "at": "2026-12-20T14:33:01Z",
           "status": "REQUESTED",
           "note": "created",
           "by": "platform-engineering"
+        },
+        {
+          "at": "2026-12-20T21:14:52Z",
+          "status": "READY_FOR_INTEGRATION",
+          "note": "R-0011 Organise declaration audited on runtime boot after Build declaration. Rebased 8931581a4 on 7b901b7ef; build 0 errors; persisted JSON evidence recorded.",
+          "by": "product-engineering"
         }
       ]
     },
@@ -4785,7 +4886,7 @@
       "owner": "product-engineering",
       "requester": "platform-engineering",
       "priority": "high",
-      "status": "REQUESTED",
+      "status": "READY_FOR_INTEGRATION",
       "surface": "build.section-ownership",
       "requirements": [
         "V10-REQ-00516",
@@ -4797,23 +4898,31 @@
       "outstanding": [
         "Product Lead to declare Create and Work section product/experience/capability/authority ownership, integrate with R-0007/R-0011, and record acceptance evidence."
       ],
-      "commit": "081c7adb5",
-      "worktree": "/home/jacob/Documents/GitHub/9to1",
-      "branch": "v10.1-shared-foundations",
+      "commit": "8931581a4",
+      "worktree": "/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering",
+      "branch": "product/v10.1-production",
       "evidence": [
-        "docs/development/v10.1/evidence/runtime-verification.json"
+        "docs/development/v10.1/evidence/product-create-work-section-ownership/verification.md",
+        "docs/development/v10.1/evidence/product-create-work-section-ownership/platform.section-ownership.json",
+        "docs/development/v10.1/evidence/product-create-work-section-ownership/runtime-boot-permissions.png"
       ],
       "contract_id": "C-0007",
-      "integration_status": "foundation verified; product declaration/integration pending",
-      "acceptance_status": "pending",
+      "integration_status": "Create/Work declarations integrated in Haven.Desktop V10 boot with Build/Organise; rebased onto main 7b901b7ef; Haven.Desktop Release build succeeded (0 errors); ready for main integration.",
+      "acceptance_status": "Real UI boot on private Xvfb :98 with fresh profile (Settings -> Permissions) persisted canonical s4.C.e Create (7 registered items) and s4.C.f Work (10 registered items) audits valid=true, issues=0, no unregistered items/competing capabilities after checking Build s4.C.c and Organise s4.C.d valid. Negative/unauthorised and competing invalidation remain foundation-verified.",
       "created_at": "2026-12-20T17:02:57Z",
-      "updated_at": "2026-12-20T17:02:57Z",
+      "updated_at": "2026-12-20T21:14:52Z",
       "history": [
         {
           "at": "2026-12-20T17:02:57Z",
           "status": "REQUESTED",
           "note": "created",
           "by": "platform-engineering"
+        },
+        {
+          "at": "2026-12-20T21:14:52Z",
+          "status": "READY_FOR_INTEGRATION",
+          "note": "R-0016 Create and Work declarations audited on runtime boot after Build/Organise. Rebased 8931581a4 on 7b901b7ef; build 0 errors; persisted JSON evidence recorded.",
+          "by": "product-engineering"
         }
       ]
     },
@@ -5085,6 +5194,84 @@
       "history": [
         {
           "at": "2026-12-20T20:08:58Z",
+          "status": "REQUESTED",
+          "note": "created",
+          "by": "platform-engineering"
+        }
+      ]
+    },
+    {
+      "id": "R-0024",
+      "kind": "foundation-request",
+      "title": "IHavenBrowserContextService: add explicit AddTargetAsync and draft instruction update",
+      "description": "Haven/browser contextual-agent product integration in the shared CUI composer exposes RemoveTarget, Details, operation choices, stale recovery, fresh-target filtering and neutral denied rendering. The canonical service can only supply targets at StartAsync and RefreshTargetAsync replaces an existing pill. Product must therefore withhold the composer +/Attach control (HasAdd=false) rather than showing a dead control. Platform foundation should add a canonical AddTargetAsync(contextId, target) that appends an explicit tab/Group/workspace/artifact pill with the same validation/identity/access semantics, plus a canonical draft-instruction update so a typed shared-composer draft remains the preserved instruction. No product-side substitute or duplicate context store was created.",
+      "owner": "platform-engineering",
+      "requester": "product-engineering",
+      "priority": "medium",
+      "status": "REQUESTED",
+      "surface": "browser.contextual-agent",
+      "requirements": [
+        "V10-REQ-00506"
+      ],
+      "depends_on": [
+        "C-0005"
+      ],
+      "outstanding": [
+        "Platform to add canonical explicit-target addition and draft-instruction update; product to expose the composer +/Attach entry after the canonical capability exists."
+      ],
+      "commit": null,
+      "worktree": null,
+      "branch": null,
+      "evidence": [
+        "docs/development/v10.1/evidence/product-browser-contextual-agent/verification.md"
+      ],
+      "contract_id": null,
+      "integration_status": "pending",
+      "acceptance_status": "pending",
+      "created_at": "2026-12-20T20:38:02Z",
+      "updated_at": "2026-12-20T20:38:02Z",
+      "history": [
+        {
+          "at": "2026-12-20T20:38:02Z",
+          "status": "REQUESTED",
+          "note": "created",
+          "by": "product-engineering"
+        }
+      ]
+    },
+    {
+      "id": "R-0025",
+      "kind": "product-integration-request",
+      "title": "Integrate shared integration management: packages, Controls and MCP connectors",
+      "description": "Foundation V10-REQ-00534 through V10-REQ-00555 runtime-verified across rt.Integrations, rt.IntegrationControls and rt.McpConnectors: unified discovery and package registry/manifest/lifecycle/updates/rollback/quarantine/assignment; Attach Actions/Skills/Controls rows, query-only pilling and management sidebar; Controls catalogue/presets/prerequisites/incompatibilities/readiness/mobile persistence; MCP server registry/config form/connection states/event history/capability snapshots/reconnect without side-effect replay, second authority or access grant. Product Engineering Lead should integrate these production surfaces and record native UI acceptance evidence.",
+      "owner": "product-engineering",
+      "requester": "platform-engineering",
+      "priority": "high",
+      "status": "REQUESTED",
+      "surface": "intel.integration-management",
+      "requirements": [
+        "V10-REQ-00534,V10-REQ-00535,V10-REQ-00536,V10-REQ-00537,V10-REQ-00538,V10-REQ-00539,V10-REQ-00540,V10-REQ-00541,V10-REQ-00542,V10-REQ-00543,V10-REQ-00544,V10-REQ-00545,V10-REQ-00546,V10-REQ-00547,V10-REQ-00548,V10-REQ-00549,V10-REQ-00550,V10-REQ-00551,V10-REQ-00552,V10-REQ-00553,V10-REQ-00554,V10-REQ-00555"
+      ],
+      "depends_on": [
+        "C-0022"
+      ],
+      "outstanding": [
+        "Product Lead to rebase onto current main, integrate production integration-management/Attach/Controls/MCP UI surfacess and record native UI acceptance evidence across all 22 requirements."
+      ],
+      "commit": "5930ca131",
+      "worktree": "/home/jacob/Documents/GitHub/9to1",
+      "branch": "v10.1-shared-foundations",
+      "evidence": [
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "contract_id": "C-0022",
+      "integration_status": "foundation verified; product UI integration pending",
+      "acceptance_status": "pending",
+      "created_at": "2026-12-20T22:12:57Z",
+      "updated_at": "2026-12-20T22:12:57Z",
+      "history": [
+        {
+          "at": "2026-12-20T22:12:57Z",
           "status": "REQUESTED",
           "note": "created",
           "by": "platform-engineering"
@@ -5766,6 +5953,38 @@
       "history": [
         {
           "at": "2026-12-20T20:08:58Z",
+          "status": "CONTRACT_READY",
+          "note": "created",
+          "by": "platform-engineering"
+        }
+      ]
+    },
+    {
+      "id": "C-0022",
+      "kind": "interface-proposal",
+      "title": "Integration package registry, Controls and External App Connector MCP management",
+      "summary": "Canonical shared integration discovery/registry for Actions, Skills and External App Connectors; package manifests/lifecycle/updates/rollback/quarantine/assignment; Attach search/selection/navigation; Controls catalogue/categories/presets/prerequisites/incompatibilities/readiness/mobile persistence; External App Connector MCP server registry/config/connection states/events/capability snapshots/reconnect with stable MIP identities and no second authority or access grant.",
+      "interface": "IIntegrationPackageService.RegisterPackageAsync/ListPackagesAsync/OpenDiscoveryAsync/InstallPackageAsync/SetEnabledAsync/ConnectCredentialAsync/AuthoriseScopesAsync/SaveAssignmentAsync/StageUpdateAsync/OpenUpdateReviewAsync/ApplyUpdateAsync/RollbackUpdateAsync/FailPackageAsync/ReplaceQuarantinedPackageAsync/CheckCallableAsync/AttachActionAsync/OpenNavigationAsync/SearchAttachAsync/SelectAttachResultAsync/CloseAttachAsync; IIntegrationControlService.RegisterControlAsync/RegisterPresetAsync/OpenControlsAsync/SelectControlRowAsync/SetControlEnabledAsync/SaveControlSettingsAsync/ApplyPresetAsync/SearchControlsAsync/SelectControlAsync/OpenControlPillAsync/ChangeConversationStagedControlAsync/RemoveDraftControlReferenceAsync; IMcpConnectorService.AddServerAsync/ListServersAsync/OpenServerAsync/UpdateConfigurationAsync/SaveConfigurationAsync/ConnectAsync/ReconnectAsync/StopConnectionAsync/SetCapabilityEnabledAsync; rt.Integrations/rt.IntegrationControls/rt.McpConnectors.",
+      "provider": "platform-engineering",
+      "consumers": [
+        "product-engineering"
+      ],
+      "owner": "platform-engineering",
+      "proposer": "platform-engineering",
+      "request_id": "R-0024",
+      "breaking_change": false,
+      "migration": null,
+      "verification": [
+        "v10 verify 111/111",
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "commit": "5930ca131",
+      "status": "CONTRACT_READY",
+      "created_at": "2026-12-20T22:12:57Z",
+      "updated_at": "2026-12-20T22:12:57Z",
+      "history": [
+        {
+          "at": "2026-12-20T22:12:57Z",
           "status": "CONTRACT_READY",
           "note": "created",
           "by": "platform-engineering"
