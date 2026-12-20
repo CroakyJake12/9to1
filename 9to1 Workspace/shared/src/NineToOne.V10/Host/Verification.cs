@@ -131,6 +131,7 @@ public sealed class VerificationRunner
         await Add(checks, "info.organise-conversation-items", OrganiseConversationAsync).ConfigureAwait(false);
         await Add(checks, "info.organise-composer-binding", OrganiseComposerBindingAsync).ConfigureAwait(false);
         await Add(checks, "info.integration-package-registry", IntegrationPackageRegistryAsync).ConfigureAwait(false);
+        await Add(checks, "info.integration-controls", IntegrationControlsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
         await Add(checks, "platform.scheduled-work-management", ScheduledWorkManagementAsync).ConfigureAwait(false);
@@ -16167,6 +16168,610 @@ public sealed class VerificationRunner
             "integration-package.not_found", "foreign package update staging").ConfigureAwait(false);
 
         return "Shared integration package registry/discovery presents Actions, Skills and External App Connectors with category/search/type/state filters, shared provenance and truthful guided setup states; package cards and manifests show identity, type, version, installed/enabled/authentication/authorisation/assignment/lifecycle/update state, quarantined badges and persistent Inspect package plus separate install/auth/scope/assignment/update/rollback controls; attach Actions/Skills rows and management sidebar rows sit in the required order, search has no separate field and selection replaces only the query while retaining the draft/references; install does not enable/connect/assign/authorise; updates stage while installed stays active and rollback restores version/scopes; quarantine disables execution/removes authorisation until a validated replacement is enabled again; skill instructions stay instruction-only; validation and neutral foreign boundaries verified";
+    }
+
+    private async Task<string> IntegrationControlsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        _ = await rt.IntegrationControls.RegisterControlAsync(new IntegrationControlRegisterRequest(
+            "control-focus", "Stay on task", "Planning", "Stay on task", "Finish the active task",
+            "Limits side work while focus is active", "target", Approved: true), owner).ConfigureAwait(false);
+        _ = await rt.IntegrationControls.RegisterControlAsync(new IntegrationControlRegisterRequest(
+            "control-timer", "Timer and deadline", "Planning", "Timer and deadline", "Finish before deadline",
+            "Tracks a timer and deadline for active work", "timer",
+            RequiredSettings: ["timer", "deadline"], Approved: true), owner).ConfigureAwait(false);
+        _ = await rt.IntegrationControls.RegisterControlAsync(new IntegrationControlRegisterRequest(
+            "control-repeat", "Repeat checks", "Execution", "Repeat checks", "Checks repeat",
+            "Repeats checks at a target interval", "repeat",
+            RequiredSettings: ["repeat-target", "repeat-interval"], Approved: true), owner).ConfigureAwait(false);
+        _ = await rt.IntegrationControls.RegisterControlAsync(new IntegrationControlRegisterRequest(
+            "control-swarm", "Swarm help", "Collaboration", "Swarm help", "Team collaborates",
+            "Swarm requires a mentor or at least two Team members", "swarm",
+            Prerequisites: ["control-focus"], Approved: true), owner).ConfigureAwait(false);
+        _ = await rt.IntegrationControls.RegisterControlAsync(new IntegrationControlRegisterRequest(
+            "control-quiet", "Quiet mode", "Execution", "Quiet mode", "Suppress notifications",
+            "Quiet mode conflicts with rapid response", "moon",
+            IncompatibleWith: ["control-swarm"], Approved: true), owner).ConfigureAwait(false);
+        _ = await rt.IntegrationControls.RegisterControlAsync(new IntegrationControlRegisterRequest(
+            "control-review", "Review gate", "Review", "Review gate", "Review before completion",
+            "Requires a named reviewer", "check", RequiredSettings: ["reviewer"], Approved: true),
+            owner).ConfigureAwait(false);
+        var planningPreset = await rt.IntegrationControls.RegisterPresetAsync(new IntegrationControlPresetRequest(
+            "preset-planning", "Focus planning", ["control-focus", "control-timer"],
+            new Dictionary<string, string> { ["timer"] = "25m" }), owner).ConfigureAwait(false);
+        _ = await rt.IntegrationControls.RegisterPresetAsync(new IntegrationControlPresetRequest(
+            "preset-conflict", "Conflicting quiet swarm", ["control-focus", "control-swarm", "control-quiet"],
+            new Dictionary<string, string>()), owner).ConfigureAwait(false);
+        _ = await rt.IntegrationControls.RegisterPresetAsync(new IntegrationControlPresetRequest(
+            "preset-swarm", "Swarm alone", ["control-swarm"],
+            new Dictionary<string, string>()), owner).ConfigureAwait(false);
+        Expect(planningPreset.PresetId == "preset-planning" && planningPreset.Name == "Focus planning" &&
+               planningPreset.ControlIds.SequenceEqual(["control-focus", "control-timer"], StringComparer.Ordinal) &&
+               planningPreset.ConfigurationDefaults["timer"] == "25m" &&
+               planningPreset.ApplyActionLabel == "Apply preset",
+            "Control preset did not retain its selected Control identities and supported defaults");
+
+        var desktop = await rt.IntegrationControls.OpenControlsAsync(new IntegrationControlsRequest(
+            "task-controls-1", null, true), owner).ConfigureAwait(false);
+        Expect(desktop.TaskId == "task-controls-1" && desktop.ConversationId is null &&
+               desktop.HasLinkedTask && desktop.CurrentTaskLabel == "Task task-controls-1" &&
+               desktop.CurrentTaskVisible && desktop.BackToTaskLabel == "Back to task" &&
+               desktop.BackToTaskIcon == "arrow-left" &&
+               desktop.BackToTaskPosition == "upper-right-of-heading" &&
+               desktop.EntryPoints.SequenceEqual(["Attach", "Advanced -> Controls"], StringComparer.Ordinal) &&
+               desktop.AdvancedOpensDedicatedView &&
+               desktop.CategoryOrder.SequenceEqual(
+                   ["Planning", "Execution", "Collaboration", "Review"], StringComparer.Ordinal) &&
+               desktop.Categories.Count == 4 &&
+               desktop.Categories.Select(category => category.Name).SequenceEqual(
+                   ["Planning", "Execution", "Collaboration", "Review"], StringComparer.Ordinal) &&
+               desktop.Categories.Select(category => category.Order).SequenceEqual([1, 2, 3, 4]) &&
+               desktop.Categories.Select(category => category.Controls.Count).SequenceEqual([2, 2, 1, 1]) &&
+               desktop.Presets.Count == 3 && desktop.Presets.Any(preset => preset.PresetId == "preset-planning") &&
+               desktop.SelectedControlId == "control-focus" && desktop.Detail is not null &&
+               desktop.ActiveControlIds.Count == 0 && desktop.MissingSettings.Count == 0 &&
+               desktop.ReadinessMessage is null && desktop.CanStartWork &&
+               !desktop.GrantsNewAccess && !desktop.GrantsPublishingAuthority &&
+               desktop.SelectionsAndConfigurationPersistWithTask &&
+               desktop.SwitchingTasksLoadsOwnControls &&
+               !desktop.PresetSilentlyAppliedToNewTask &&
+               desktop.Message.Contains("Controls view for task 'task-controls-1'", StringComparison.Ordinal) &&
+               desktop.Layout.DesktopListCategorised && desktop.Layout.DesktopDetailPanelRight &&
+               desktop.Layout.DesktopRowRoundedBorderedCard &&
+               desktop.Layout.DesktopRowUnfilledOutlineIconLeft &&
+               desktop.Layout.DesktopRowBoldNameSmallerDescriptionMiddle &&
+               desktop.Layout.DesktopRowPillIndicatorRight &&
+               desktop.Layout.IndicatorThumbLeftWhenDisabled &&
+               desktop.Layout.IndicatorThumbRightWhenEnabled &&
+               desktop.Layout.IndicatorTrackAccentFilledWhenEnabled &&
+               desktop.Layout.SelectedRowAccentBorderAndTintedBackground &&
+               desktop.Layout.SelectionHighlightSeparateFromEnabledState &&
+               desktop.Layout.CategoryBelowControls == "Actions" &&
+               desktop.Layout.CategoryLabelChangeDoesNotAlterControlWorkflow &&
+               desktop.Layout.ControlsVisibleWithoutHover,
+            "desktop Controls view did not show the categorised applicable Controls, right detail panel, row status/selection styling, current task/Back and presets");
+        var rowsById = desktop.Categories.SelectMany(category => category.Controls).ToDictionary(row => row.ControlId);
+        Expect(rowsById["control-focus"].Selected && rowsById["control-focus"].AccentBorder &&
+               rowsById["control-focus"].TintedBackground && !rowsById["control-focus"].EnabledOnTask &&
+               !rowsById["control-focus"].IndicatorThumbRight && !rowsById["control-focus"].IndicatorTrackFilled &&
+               rowsById["control-focus"].PillIndicatorOnRight && rowsById["control-focus"].UnfilledOutlineIcon &&
+               rowsById["control-focus"].RoundedBorderedCard && rowsById["control-timer"].Icon == "timer" &&
+               rowsById["control-timer"].OutcomeDescription == "Finish before deadline" &&
+               rowsById["control-timer"].ShortDescription == "Timer and deadline" &&
+               !rowsById["control-timer"].Selected && !rowsById["control-timer"].EnabledOnTask &&
+               rowsById["control-timer"].IndicatorThumbRight == false,
+            "Control rows did not retain icon/name/short outcome/description and a separate selection highlight versus enabled indicator");
+        var focusDetail = desktop.Detail!;
+        Expect(focusDetail.ControlId == "control-focus" && focusDetail.Category == "Planning" &&
+               focusDetail.Icon == "target" && focusDetail.LargerOutlineIconLeftOfName &&
+               focusDetail.ShortDescription == "Stay on task" &&
+               focusDetail.Behaviour == "Limits side work while focus is active" &&
+               focusDetail.ButtonLabel == "Enable Control" && focusDetail.ButtonEmphasis == "emphasised" &&
+               focusDetail.RequiredSettings.Count == 0 && focusDetail.MissingSettings.Count == 0 &&
+               focusDetail.ReadinessMessage is null && focusDetail.CanStartWork &&
+               !focusDetail.CombinedBehaviourVisible && focusDetail.CombinedBehaviourInSeparateCardBelow &&
+               !focusDetail.MissingConfigurationStripVisible &&
+               focusDetail.MissingConfigurationStripTinted &&
+               focusDetail.MissingConfigurationInfoIcon == "info" &&
+               focusDetail.VisibleWithoutHover && focusDetail.EnableControlEmphasised &&
+               focusDetail.DisableControlSecondary && focusDetail.FieldLabelsAboveInputs &&
+               focusDetail.FullWidthRoundedInputs && focusDetail.HelperTextBelow &&
+               focusDetail.SaveSettingsAction.Label == "Save" &&
+               !focusDetail.GrantsNewAccess && !focusDetail.GrantsPublishingAuthority,
+            "Control detail did not show behaviour, button emphasis, Save action and readiness/visibility fields");
+
+        var selectedTimer = await rt.IntegrationControls.SelectControlRowAsync(new IntegrationControlsRequest(
+            "task-controls-1", null, true, SelectedControlId: "control-timer"), owner).ConfigureAwait(false);
+        var selectedTimerRows = selectedTimer.Categories.SelectMany(category => category.Controls)
+            .ToDictionary(row => row.ControlId);
+        var timerDetail = selectedTimer.Detail!;
+        var timerMissing = timerDetail.ReadinessMessage ?? string.Empty;
+        Expect(selectedTimer.SelectedControlId == "control-timer" &&
+               selectedTimerRows["control-timer"].Selected &&
+               !selectedTimerRows["control-focus"].Selected &&
+               selectedTimerRows["control-timer"].AccentBorder &&
+               selectedTimerRows["control-timer"].TintedBackground &&
+               !selectedTimerRows["control-timer"].EnabledOnTask &&
+               timerDetail.ControlId == "control-timer" &&
+               timerDetail.RequiredSettings.SequenceEqual(["timer", "deadline"], StringComparer.Ordinal) &&
+               timerDetail.MissingSettings.SequenceEqual(["timer", "deadline"], StringComparer.Ordinal) &&
+               timerMissing.Contains("Missing required settings", StringComparison.Ordinal) &&
+               timerMissing.Contains("timer", StringComparison.Ordinal) &&
+               timerMissing.Contains("deadline", StringComparison.Ordinal) &&
+               timerDetail.ButtonLabel == "Enable Control" &&
+               selectedTimer.MissingSettings.Count == 0 &&
+               selectedTimer.Message.Contains("without changing whether it is enabled", StringComparison.Ordinal),
+            "Selecting a Control row did not open its detail without changing enablement, or did not show missing timer/deadline readiness");
+
+        var enabledTimer = await rt.IntegrationControls.SetControlEnabledAsync("task-controls-1", null, true,
+            "control-timer", true, owner).ConfigureAwait(false);
+        var enabledRows = enabledTimer.Categories.SelectMany(category => category.Controls)
+            .ToDictionary(row => row.ControlId);
+        var enabledDetail = enabledTimer.Detail!;
+        Expect(enabledRows["control-timer"].EnabledOnTask &&
+               enabledRows["control-timer"].IndicatorThumbRight &&
+               enabledRows["control-timer"].IndicatorTrackFilled &&
+               enabledRows["control-timer"].Selected &&
+               enabledRows["control-timer"].AccentBorder &&
+               enabledRows["control-timer"].TintedBackground &&
+               !enabledRows["control-focus"].EnabledOnTask &&
+               enabledDetail.ControlId == "control-timer" &&
+               enabledDetail.ButtonLabel == "Disable Control" && enabledDetail.ButtonEmphasis == "secondary" &&
+               enabledDetail.CombinedBehaviourVisible &&
+               enabledDetail.CombinedBehaviour.Contains("Tracks a timer and deadline", StringComparison.Ordinal) &&
+               enabledDetail.MissingConfigurationStripVisible &&
+               enabledDetail.MissingSettings.SequenceEqual(["timer", "deadline"], StringComparer.Ordinal) &&
+               !enabledTimer.CanStartWork &&
+               enabledTimer.Message.Contains("Enabled Control 'control-timer' on task task-controls-1", StringComparison.Ordinal),
+            "Enable Control did not change only that task selection, show the enabled indicator separate from selection, or make the detail/switching state reflect missing settings");
+
+        var partialSettings = await rt.IntegrationControls.SaveControlSettingsAsync(
+            new IntegrationControlSettingsRequest("task-controls-1", null, true, "control-timer",
+                new Dictionary<string, string> { ["timer"] = "25m" }), owner).ConfigureAwait(false);
+        var partialDetail = partialSettings.Detail!;
+        var partialReadiness = partialDetail.ReadinessMessage ?? string.Empty;
+        Expect(partialSettings.SelectionsAndConfigurationPersistWithTask &&
+               partialDetail.Settings["timer"] == "25m" && partialDetail.SettingsSaved &&
+               partialDetail.MissingSettings.SequenceEqual(["deadline"], StringComparer.Ordinal) &&
+               partialReadiness.Contains("Missing required settings", StringComparison.Ordinal) &&
+               partialReadiness.Contains("deadline", StringComparison.Ordinal) &&
+               !partialDetail.CanStartWork && partialSettings.MissingSettings.Count == 1 &&
+               partialSettings.MissingSettings[0].Contains("Timer and deadline", StringComparison.Ordinal) &&
+               partialSettings.MissingSettings[0].Contains("deadline", StringComparison.Ordinal) &&
+               partialSettings.ReadinessMessage is not null &&
+               partialSettings.ReadinessMessage.Contains("deadline", StringComparison.Ordinal) &&
+               partialDetail.MissingConfigurationStripVisible &&
+               partialDetail.MissingConfigurationStripTinted &&
+               partialDetail.MissingConfigurationInfoIcon == "info" &&
+               partialDetail.VisibleWithoutHover && partialDetail.FieldLabelsAboveInputs &&
+               partialDetail.FullWidthRoundedInputs && partialDetail.HelperTextBelow &&
+               !partialSettings.GrantsNewAccess && !partialSettings.GrantsPublishingAuthority,
+            "Partially saved timer settings did not retain task persistence, explicit Save and a truthful missing-deadline readiness message/strip");
+        var completeSettings = await rt.IntegrationControls.SaveControlSettingsAsync(
+            new IntegrationControlSettingsRequest("task-controls-1", null, true, "control-timer",
+                new Dictionary<string, string> { ["timer"] = "25m", ["deadline"] = "17:00" }), owner).ConfigureAwait(false);
+        Expect(completeSettings.Detail!.MissingSettings.Count == 0 &&
+               completeSettings.Detail.ReadinessMessage is null && completeSettings.Detail.CanStartWork &&
+               completeSettings.MissingSettings.Count == 0 && completeSettings.ReadinessMessage is null &&
+               completeSettings.CanStartWork && completeSettings.Detail.Settings["deadline"] == "17:00" &&
+               completeSettings.Detail.CombinedBehaviourVisible &&
+               completeSettings.Detail.CombinedBehaviour.Contains("Tracks a timer and deadline", StringComparison.Ordinal) &&
+               !completeSettings.Detail.MissingConfigurationStripVisible,
+            "Saved timer and deadline settings did not clear missing readiness or retain combined behaviour");
+
+        var mobile = desktop.Layout;
+        Expect(mobile.MobileNavigation == "Navigation drawer from floating bottom App bar" &&
+               mobile.MobileNavigationOpensFromFloatingBottomAppBar &&
+               mobile.MobileNavigationDrawerTitlePosition == "upper-left" &&
+               mobile.MobileNavigationDrawerCloseIcon == "x" &&
+               mobile.MobileNavigationDrawerClosePosition == "upper-right" &&
+               mobile.MobileNavigationDrawerOverDimmedWorkspace &&
+               mobile.MobileListLayout == "two-column grid above the detail panel" &&
+               mobile.MobileTwoColumnGridAboveDetailPanel && mobile.MobileEqualWidthCardsFitScreen &&
+               mobile.MobileGridRetainsIconNameAndEnabledIndicator &&
+               mobile.MobileGridHidesSmallerDescriptions &&
+               mobile.MobileSelectedFullDescriptionRemainsInPanelBelow &&
+               mobile.MobilePageHeadingAndActionsStackVertically &&
+               mobile.MobileBottomNavigationRetainsAppAndHavenLayerSelectors &&
+               mobile.MobileAppLayerControls.SequenceEqual(["Spaces", "Navigation", "More"], StringComparer.Ordinal) &&
+               mobile.ButtonsVisibleKeyboardFocusOutline && mobile.MobileMinimumTouchHeightPx == 40,
+            "mobile Controls layout did not preserve the Navigation drawer, two-column grid, hidden descriptions, bottom navigation, focus outline or 40-pixel touch height");
+
+        var newTaskBeforePreset = await rt.IntegrationControls.OpenControlsAsync(new IntegrationControlsRequest(
+            "task-controls-8", null, true), owner).ConfigureAwait(false);
+        Expect(newTaskBeforePreset.ActiveControlIds.Count == 0 && newTaskBeforePreset.MissingSettings.Count == 0 &&
+               newTaskBeforePreset.CanStartWork,
+            "test precondition failed: a fresh task unexpectedly started with Controls or presets applied");
+        var appliedPreset = await rt.IntegrationControls.ApplyPresetAsync(new IntegrationControlPresetApplyRequest(
+            "task-controls-3", null, true, "preset-planning"), owner).ConfigureAwait(false);
+        Expect(appliedPreset.PresetId == "preset-planning" && appliedPreset.Applied &&
+               appliedPreset.TaskId == "task-controls-3" && appliedPreset.ConversationId is null &&
+               appliedPreset.HasLinkedTask &&
+               appliedPreset.AppliedControlIds.SequenceEqual(["control-focus", "control-timer"], StringComparer.Ordinal) &&
+               appliedPreset.Conflicts.Count == 0 && appliedPreset.OfferedResolutions.Count == 0 &&
+               appliedPreset.MissingPrerequisites.Count == 0 && appliedPreset.ChosenControlsRetained &&
+               !appliedPreset.TaskControlsUnchanged && appliedPreset.ConfigurationDefaultsApplied &&
+               appliedPreset.AppliedDefaults["timer"] == "25m" &&
+               appliedPreset.MissingSettings.Count == 1 &&
+               appliedPreset.MissingSettings[0].Contains("deadline", StringComparison.Ordinal) &&
+               appliedPreset.ReadinessMessage is not null &&
+               appliedPreset.ReadinessMessage.Contains("deadline", StringComparison.Ordinal) &&
+               !appliedPreset.CanStartWork && !appliedPreset.PermissionGranted &&
+               !appliedPreset.GrantsNewAccess && !appliedPreset.GrantsPublishingAuthority &&
+               appliedPreset.ConflictExplanation is null &&
+               appliedPreset.Message.Contains("Applied preset 'Focus planning' explicitly to task task-controls-3", StringComparison.Ordinal) &&
+               appliedPreset.Message.Contains("no new access or publishing authority was granted", StringComparison.Ordinal),
+            "Explicit preset application did not enable its Controls and supported defaults only on the named task or reported untruthful readiness");
+        var task3Timer = await rt.IntegrationControls.OpenControlsAsync(new IntegrationControlsRequest(
+            "task-controls-3", null, true, SelectedControlId: "control-timer"), owner).ConfigureAwait(false);
+        Expect(task3Timer.ActiveControlIds.SequenceEqual(["control-focus", "control-timer"], StringComparer.Ordinal) &&
+               task3Timer.Detail!.Settings["timer"] == "25m" &&
+               !task3Timer.Detail.Settings.ContainsKey("deadline") &&
+               task3Timer.Detail.MissingSettings.SequenceEqual(["deadline"], StringComparer.Ordinal) &&
+               !task3Timer.CanStartWork,
+            "Preset default settings or Controls did not persist on the named task");
+        _ = await rt.IntegrationControls.SaveControlSettingsAsync(new IntegrationControlSettingsRequest(
+            "task-controls-3", null, true, "control-timer",
+            new Dictionary<string, string> { ["timer"] = "50m", ["deadline"] = "18:00" }), owner).ConfigureAwait(false);
+        var overridePreset = await rt.IntegrationControls.ApplyPresetAsync(new IntegrationControlPresetApplyRequest(
+            "task-controls-3", null, true, "preset-planning"), owner).ConfigureAwait(false);
+        var task3Override = await rt.IntegrationControls.OpenControlsAsync(new IntegrationControlsRequest(
+            "task-controls-3", null, true, SelectedControlId: "control-timer"), owner).ConfigureAwait(false);
+        Expect(overridePreset.Applied && overridePreset.AppliedControlIds.Count == 2 &&
+               !overridePreset.ConfigurationDefaultsApplied && overridePreset.AppliedDefaults.Count == 0 &&
+               overridePreset.CanStartWork && task3Override.Detail!.Settings["timer"] == "50m" &&
+               task3Override.Detail.Settings["deadline"] == "18:00" &&
+               task3Override.Detail.SettingsSaved && task3Override.CanStartWork,
+            "Applying a preset again overwrote the task-specific timer override or changed existing settings/procedure semantics");
+
+        var conflictPreset = await rt.IntegrationControls.ApplyPresetAsync(new IntegrationControlPresetApplyRequest(
+            "task-controls-4", null, true, "preset-conflict"), owner).ConfigureAwait(false);
+        Expect(!conflictPreset.Applied && conflictPreset.AppliedControlIds.Count == 0 &&
+               conflictPreset.Conflicts.Count == 1 &&
+               conflictPreset.Conflicts[0].Kind == "incompatible" &&
+               conflictPreset.Conflicts[0].ControlId == "control-quiet" &&
+               conflictPreset.Conflicts[0].OtherControlId == "control-swarm" &&
+               conflictPreset.Conflicts[0].Explanation.Contains("Quiet mode cannot be combined with Swarm help", StringComparison.Ordinal) &&
+               conflictPreset.Conflicts[0].OfferedResolutions.SequenceEqual(
+                   ["Keep control-quiet and omit control-swarm", "Keep control-swarm and omit control-quiet"], StringComparer.Ordinal) &&
+               conflictPreset.ConflictControlIds.SequenceEqual(["control-quiet", "control-swarm"], StringComparer.Ordinal) &&
+               conflictPreset.OfferedResolutions.Count == 2 &&
+               conflictPreset.ChosenControlsRetained && conflictPreset.TaskControlsUnchanged &&
+               !conflictPreset.ConfigurationDefaultsApplied && !conflictPreset.PermissionGranted &&
+               !conflictPreset.GrantsNewAccess && !conflictPreset.GrantsPublishingAuthority &&
+               conflictPreset.ConflictExplanation is not null &&
+               conflictPreset.ConflictExplanation.Contains("supported resolutions are offered", StringComparison.Ordinal) &&
+               conflictPreset.ConflictExplanation.Contains("no chosen Control was silently removed", StringComparison.Ordinal) &&
+               conflictPreset.Message.Contains("requires resolution before it can be applied", StringComparison.Ordinal),
+            "Incompatible preset application did not explain the conflict and offer resolutions without silently removing a chosen Control or granting permission");
+        var task4AfterConflict = await rt.IntegrationControls.OpenControlsAsync(new IntegrationControlsRequest(
+            "task-controls-4", null, true), owner).ConfigureAwait(false);
+        Expect(task4AfterConflict.ActiveControlIds.Count == 0,
+            "Incompatible preset silently applied or removed controls on the task");
+        var swarmPreset = await rt.IntegrationControls.ApplyPresetAsync(new IntegrationControlPresetApplyRequest(
+            "task-controls-4", null, true, "preset-swarm"), owner).ConfigureAwait(false);
+        Expect(!swarmPreset.Applied && swarmPreset.Conflicts.Count == 1 &&
+               swarmPreset.Conflicts[0].Kind == "missing-prerequisite" &&
+               swarmPreset.Conflicts[0].ControlId == "control-swarm" &&
+               swarmPreset.Conflicts[0].OtherControlId == "control-focus" &&
+               swarmPreset.MissingPrerequisites.SequenceEqual(["control-focus"], StringComparer.Ordinal) &&
+               swarmPreset.Conflicts[0].OfferedResolutions.SequenceEqual(
+                   ["Enable prerequisite control-focus before control-swarm", "Do not apply control-swarm"], StringComparer.Ordinal) &&
+               swarmPreset.TaskControlsUnchanged && swarmPreset.ChosenControlsRetained &&
+               !swarmPreset.PermissionGranted && !swarmPreset.GrantsNewAccess &&
+               !swarmPreset.GrantsPublishingAuthority,
+            "Preset with a missing prerequisite did not identify it and offer resolutions without changing task selections or granting permission");
+        var task4AfterMissing = await rt.IntegrationControls.OpenControlsAsync(new IntegrationControlsRequest(
+            "task-controls-4", null, true), owner).ConfigureAwait(false);
+        Expect(task4AfterMissing.ActiveControlIds.Count == 0,
+            "Preset with missing prerequisite partially applied to the task");
+
+        await ExpectV10Async(
+            () => rt.IntegrationControls.SetControlEnabledAsync("task-controls-8", null, true, "control-swarm", true, owner),
+            "integration-control.missing_prerequisite", "enabling Swarm without its focus prerequisite").ConfigureAwait(false);
+        var task8AfterPrereqFailure = await rt.IntegrationControls.OpenControlsAsync(new IntegrationControlsRequest(
+            "task-controls-8", null, true), owner).ConfigureAwait(false);
+        Expect(task8AfterPrereqFailure.ActiveControlIds.Count == 0,
+            "failed prerequisite check partially enabled the Control or removed existing Controls");
+
+        _ = await rt.IntegrationControls.SetControlEnabledAsync("task-controls-5", null, true,
+            "control-focus", true, owner).ConfigureAwait(false);
+        _ = await rt.IntegrationControls.SetControlEnabledAsync("task-controls-5", null, true,
+            "control-swarm", true, owner).ConfigureAwait(false);
+        var swarmOneMember = await rt.IntegrationControls.SaveControlSettingsAsync(
+            new IntegrationControlSettingsRequest("task-controls-5", null, true, "control-swarm",
+                new Dictionary<string, string> { ["team-members"] = "Alex" }), owner).ConfigureAwait(false);
+        Expect(!swarmOneMember.CanStartWork && swarmOneMember.MissingSettings.Count == 1 &&
+               swarmOneMember.MissingSettings.Any(item => item.Contains(
+                   "mentor or at least two Team members", StringComparison.Ordinal)) &&
+               swarmOneMember.ReadinessMessage is not null &&
+               swarmOneMember.ReadinessMessage.Contains("mentor or at least two Team members", StringComparison.Ordinal),
+            "Swarm readiness did not require a mentor or at least two Team members");
+        var swarmTwoMembers = await rt.IntegrationControls.SaveControlSettingsAsync(
+            new IntegrationControlSettingsRequest("task-controls-5", null, true, "control-swarm",
+                new Dictionary<string, string> { ["team-members"] = "Alex, Sam" }), owner).ConfigureAwait(false);
+        Expect(swarmTwoMembers.CanStartWork && swarmTwoMembers.MissingSettings.Count == 0 &&
+               swarmTwoMembers.ReadinessMessage is null,
+            "Swarm with two Team members was not ready to start");
+        _ = await rt.IntegrationControls.SetControlEnabledAsync("task-controls-6", null, true,
+            "control-focus", true, owner).ConfigureAwait(false);
+        _ = await rt.IntegrationControls.SetControlEnabledAsync("task-controls-6", null, true,
+            "control-swarm", true, owner).ConfigureAwait(false);
+        _ = await rt.IntegrationControls.SaveControlSettingsAsync(
+            new IntegrationControlSettingsRequest("task-controls-6", null, true, "control-swarm",
+                new Dictionary<string, string> { ["team-members"] = "Alex" }), owner).ConfigureAwait(false);
+        var swarmMentor = await rt.IntegrationControls.SaveControlSettingsAsync(
+            new IntegrationControlSettingsRequest("task-controls-6", null, true, "control-swarm",
+                new Dictionary<string, string> { ["mentor"] = "Sam" }), owner).ConfigureAwait(false);
+        Expect(swarmMentor.CanStartWork && swarmMentor.MissingSettings.Count == 0 &&
+               swarmMentor.Detail!.Settings["mentor"] == "Sam",
+            "Swarm with a named mentor was not ready to start");
+
+        _ = await rt.IntegrationControls.SetControlEnabledAsync("task-controls-7", null, true,
+            "control-repeat", true, owner).ConfigureAwait(false);
+        var repeatPartial = await rt.IntegrationControls.SaveControlSettingsAsync(
+            new IntegrationControlSettingsRequest("task-controls-7", null, true, "control-repeat",
+                new Dictionary<string, string> { ["repeat-target"] = "nightly" }), owner).ConfigureAwait(false);
+        Expect(!repeatPartial.CanStartWork &&
+               repeatPartial.Detail!.MissingSettings.SequenceEqual(["repeat-interval"], StringComparer.Ordinal) &&
+               repeatPartial.ReadinessMessage is not null &&
+               repeatPartial.ReadinessMessage.Contains("repeat-interval", StringComparison.Ordinal),
+            "Repeat readiness did not require its target and interval");
+        var repeatComplete = await rt.IntegrationControls.SaveControlSettingsAsync(
+            new IntegrationControlSettingsRequest("task-controls-7", null, true, "control-repeat",
+                new Dictionary<string, string> { ["repeat-target"] = "nightly", ["repeat-interval"] = "30m" }), owner).ConfigureAwait(false);
+        Expect(repeatComplete.CanStartWork && repeatComplete.MissingSettings.Count == 0,
+            "Repeat with target and interval was not ready to start");
+
+        var task1Reloaded = await rt.IntegrationControls.OpenControlsAsync(new IntegrationControlsRequest(
+            "task-controls-2", null, true, SelectedControlId: "control-timer"), owner).ConfigureAwait(false);
+        Expect(task1Reloaded.TaskId == "task-controls-2" &&
+               task1Reloaded.ActiveControlIds.Count == 0 &&
+               task1Reloaded.Detail!.Settings.Count == 0 &&
+               task1Reloaded.Detail.ButtonLabel == "Enable Control" &&
+               task1Reloaded.CanStartWork && !task1Reloaded.PresetSilentlyAppliedToNewTask,
+            "a new task did not start with no enabled Controls or silently applied preset/settings");
+        var task1Again = await rt.IntegrationControls.OpenControlsAsync(new IntegrationControlsRequest(
+            "task-controls-1", null, true, SelectedControlId: "control-timer"), owner).ConfigureAwait(false);
+        var task1AgainDetail = task1Again.Detail!;
+        Expect(task1Again.ActiveControlIds.SequenceEqual(["control-timer"], StringComparer.Ordinal) &&
+               task1AgainDetail.ButtonLabel == "Disable Control" &&
+               task1AgainDetail.Settings["timer"] == "25m" &&
+               task1AgainDetail.Settings["deadline"] == "17:00" &&
+               task1Again.CanStartWork,
+            "switching tasks lost task-controls-1's own Controls/settings or exposed another task's selection");
+        var task3Again = await rt.IntegrationControls.OpenControlsAsync(new IntegrationControlsRequest(
+            "task-controls-3", null, true, SelectedControlId: "control-timer"), owner).ConfigureAwait(false);
+        Expect(task3Again.ActiveControlIds.SequenceEqual(["control-focus", "control-timer"], StringComparer.Ordinal) &&
+               task3Again.Detail!.Settings["timer"] == "50m" &&
+               task3Again.Detail.Settings["deadline"] == "18:00",
+            "switching tasks did not retain task-controls-3's own Controls and configuration");
+
+        var linkedDraft = "Use timer now";
+        var linkedRequest = new IntegrationControlSelectRequest("task-controls-2", null, true, "control-timer",
+            linkedDraft, "timer", linkedDraft.IndexOf("timer", StringComparison.Ordinal),
+            ["@file:existing"], ["@control:control-focus"]);
+        var linkedSelected = await rt.IntegrationControls.SelectControlAsync(linkedRequest, owner).ConfigureAwait(false);
+        Expect(linkedSelected.ControlId == "control-timer" && linkedSelected.HasLinkedTask &&
+               linkedSelected.InlineReference == "@control:control-timer" &&
+               linkedSelected.Draft == "Use @control:control-timer now" &&
+               linkedSelected.OnlyQueryReplaced && linkedSelected.RetainedTextAndReferences &&
+               linkedSelected.RetainedControlReferences.SequenceEqual(
+                   ["@control:control-focus", "@control:control-timer"], StringComparer.Ordinal) &&
+               linkedSelected.EnabledOnTask && !linkedSelected.StagedForConversation &&
+               linkedSelected.Scope == "task:task-controls-2" && linkedSelected.ScopeState == "Enabled" &&
+               linkedSelected.SelectionChanged && !linkedSelected.AlreadySelected &&
+               linkedSelected.DoesNotSwitchOff && linkedSelected.OtherTasksUnchanged &&
+               !linkedSelected.PermissionGranted &&
+               linkedSelected.Message.Contains("only the query was replaced", StringComparison.Ordinal),
+            "Selecting a Control in a linked task conversation did not enable it on that task, replace only the query with a named inline pill and retain the rest");
+        var linkedRepeated = await rt.IntegrationControls.SelectControlAsync(linkedRequest, owner).ConfigureAwait(false);
+        Expect(linkedRepeated.Draft == linkedSelected.Draft && linkedRepeated.AlreadySelected &&
+               !linkedRepeated.SelectionChanged && linkedRepeated.EnabledOnTask &&
+               linkedRepeated.DoesNotSwitchOff &&
+               linkedRepeated.RetainedControlReferences.SequenceEqual(
+                   ["@control:control-focus", "@control:control-timer"], StringComparer.Ordinal) &&
+               linkedRepeated.Message.Contains("did not switch it off or duplicate its reference", StringComparison.Ordinal),
+            "Repeating a Control selection switched it off or duplicated its inline reference");
+        var task2AfterSelect = await rt.IntegrationControls.OpenControlsAsync(new IntegrationControlsRequest(
+            "task-controls-2", null, true), owner).ConfigureAwait(false);
+        Expect(task2AfterSelect.ActiveControlIds.SequenceEqual(["control-timer"], StringComparer.Ordinal),
+            "Selecting a Control pill did not persist its task selection");
+        var task1AfterTask2Select = await rt.IntegrationControls.OpenControlsAsync(new IntegrationControlsRequest(
+            "task-controls-1", null, true), owner).ConfigureAwait(false);
+        Expect(task1AfterTask2Select.ActiveControlIds.SequenceEqual(["control-timer"], StringComparer.Ordinal),
+            "Selecting a Control on one task changed another task's Controls");
+
+        var linkedSearch = await rt.IntegrationControls.SearchControlsAsync(new IntegrationControlSearchRequest(
+            "task-controls-1", null, true, "repeat", "timer focus", ["@file:existing"]), owner).ConfigureAwait(false);
+        Expect(linkedSearch.Rows.Count == 1 && linkedSearch.Rows[0].ControlId == "control-repeat" &&
+               !linkedSearch.Rows[0].CheckmarkWhenSelected &&
+               !linkedSearch.Rows[0].StagedForConversation &&
+               linkedSearch.OnlyNewQuerySearched && linkedSearch.ExistingDraftAndReferencesIntact &&
+               linkedSearch.ExpandedList && linkedSearch.SliderTracksLeft == 3 &&
+               linkedSearch.DisclosureChevron == "chevron-right" &&
+               linkedSearch.AttachPosition == "below Skills and above Actions" &&
+               linkedSearch.AddPlusOnRight &&
+               linkedSearch.Rows[0].AddPlusOnRight && !linkedSearch.CheckmarkEnabledOrStaged &&
+               !linkedSearch.PermissionGranted &&
+               linkedSearch.Message.Contains("using only the newly entered query 'repeat'", StringComparison.Ordinal) &&
+               linkedSearch.Message.Contains("no separate search field", StringComparison.Ordinal) is false &&
+               linkedSearch.Message.Contains("checkedmark", StringComparison.Ordinal) is false,
+            "Attach Control search did not use only the newly entered query or retain the existing draft/references and add-plus rows");
+        var timerSearch = await rt.IntegrationControls.SearchControlsAsync(new IntegrationControlSearchRequest(
+            "task-controls-1", null, true, "timer", "repeat", ["@file:existing"]), owner).ConfigureAwait(false);
+        Expect(timerSearch.Rows.Count == 1 && timerSearch.Rows[0].ControlId == "control-timer" &&
+               timerSearch.Rows[0].EnabledOnTask && timerSearch.Rows[0].CheckmarkWhenSelected &&
+               timerSearch.CheckmarkEnabledOrStaged &&
+               timerSearch.Rows[0].InlineReference == "@control:control-timer" &&
+               timerSearch.Message.Contains("Using only", StringComparison.Ordinal) is false &&
+               timerSearch.Message.Contains("existing draft text and references remain intact", StringComparison.Ordinal),
+            "Attach Control search did not mark an enabled Control on the linked task with a checkmark or searched the old draft text");
+
+        var conversationDraft = "Use focus here";
+        var conversationRequest = new IntegrationControlSelectRequest(null, "conversation-controls-1", false,
+            "control-focus", conversationDraft, "focus",
+            conversationDraft.IndexOf("focus", StringComparison.Ordinal), ["@file:existing"]);
+        var conversationSelected = await rt.IntegrationControls.SelectControlAsync(conversationRequest, owner).ConfigureAwait(false);
+        Expect(!conversationSelected.HasLinkedTask && conversationSelected.ConversationId == "conversation-controls-1" &&
+               conversationSelected.Draft == "Use @control:control-focus here" &&
+               conversationSelected.StagedForConversation && !conversationSelected.EnabledOnTask &&
+               conversationSelected.Scope == "conversation:conversation-controls-1" &&
+               conversationSelected.ScopeState == "Staged" &&
+               conversationSelected.SelectionChanged && !conversationSelected.AlreadySelected &&
+               conversationSelected.DoesNotSwitchOff && conversationSelected.OtherTasksUnchanged &&
+               conversationSelected.OnlyQueryReplaced && conversationSelected.RetainedTextAndReferences &&
+               conversationSelected.RetainedControlReferences.SequenceEqual(
+                   ["@control:control-focus"], StringComparer.Ordinal) && !conversationSelected.PermissionGranted &&
+               conversationSelected.Message.Contains("other tasks remain unchanged", StringComparison.Ordinal),
+            "Selecting a Control in a conversation without a linked task did not stage it for that conversation while leaving other tasks unchanged");
+        var conversationRepeated = await rt.IntegrationControls.SelectControlAsync(conversationRequest, owner).ConfigureAwait(false);
+        Expect(conversationRepeated.AlreadySelected && !conversationRepeated.SelectionChanged &&
+               conversationRepeated.StagedForConversation && conversationRepeated.DoesNotSwitchOff &&
+               conversationRepeated.RetainedControlReferences.SequenceEqual(
+                   ["@control:control-focus"], StringComparer.Ordinal),
+            "Repeating a staged Control selection switched it off or duplicated its reference");
+        var linkedTaskAfterConversation = await rt.IntegrationControls.OpenControlsAsync(new IntegrationControlsRequest(
+            "task-controls-1", null, true, SelectedControlId: "control-timer"), owner).ConfigureAwait(false);
+        Expect(linkedTaskAfterConversation.ActiveControlIds.SequenceEqual(["control-timer"], StringComparer.Ordinal),
+            "staging a Control for a conversation changed another task's saved selection");
+        var conversationSearch = await rt.IntegrationControls.SearchControlsAsync(new IntegrationControlSearchRequest(
+            null, "conversation-controls-1", false, "focus", "timer", ["@file:existing"]), owner).ConfigureAwait(false);
+        Expect(conversationSearch.Rows.Count == 1 && conversationSearch.Rows[0].ControlId == "control-focus" &&
+               conversationSearch.Rows[0].StagedForConversation &&
+               !conversationSearch.Rows[0].EnabledOnTask && conversationSearch.Rows[0].CheckmarkWhenSelected &&
+               conversationSearch.CheckmarkEnabledOrStaged,
+            "Attach Control search did not mark a Control staged for the conversation with a checkmark");
+
+        var taskPill = await rt.IntegrationControls.OpenControlPillAsync(new IntegrationControlPillRequest(
+            "control-timer", true, "task-controls-1", null), owner).ConfigureAwait(false);
+        Expect(taskPill.HasLinkedTask && taskPill.TaskId == "task-controls-1" &&
+               taskPill.NamedReference == "task:task-controls-1" &&
+               taskPill.Scope == "task:task-controls-1" && taskPill.ScopeState == "Enabled" &&
+               taskPill.AvailableActions.Count == 1 &&
+               taskPill.AvailableActions[0].Label == "Open Control settings" &&
+               taskPill.AffectsOnlyThatControl && !taskPill.PermissionGranted,
+            "a task Control pill did not show its named task/scope/Enabled state and Open Control settings action");
+        var disabledTaskPill = await rt.IntegrationControls.OpenControlPillAsync(new IntegrationControlPillRequest(
+            "control-timer", true, "task-controls-8", null), owner).ConfigureAwait(false);
+        Expect(disabledTaskPill.ScopeState == "Disabled" &&
+               disabledTaskPill.AvailableActions.Count == 1 &&
+               disabledTaskPill.AvailableActions[0].Label == "Open Control settings" &&
+               disabledTaskPill.AffectsOnlyThatControl,
+            "a disabled task Control pill did not show Disabled with its Open Control settings action");
+        var stagedPill = await rt.IntegrationControls.OpenControlPillAsync(new IntegrationControlPillRequest(
+            "control-focus", false, null, "conversation-controls-1"), owner).ConfigureAwait(false);
+        Expect(stagedPill.NamedReference == "conversation:conversation-controls-1" &&
+               stagedPill.Scope == "conversation:conversation-controls-1" &&
+               stagedPill.ScopeState == "Staged" && stagedPill.AvailableActions.Count == 1 &&
+               stagedPill.AvailableActions[0].Label == "Remove staged Control" &&
+               stagedPill.AffectsOnlyThatControl && !stagedPill.PermissionGranted,
+            "a staged conversation Control pill did not show its named conversation/scope/Staged state and Remove staged Control action");
+        var unstagedPill = await rt.IntegrationControls.OpenControlPillAsync(new IntegrationControlPillRequest(
+            "control-repeat", false, null, "conversation-controls-1"), owner).ConfigureAwait(false);
+        Expect(unstagedPill.ScopeState == "Not staged" && unstagedPill.AvailableActions.Count == 1 &&
+               unstagedPill.AvailableActions[0].Label == "Stage for this conversation" &&
+               unstagedPill.AffectsOnlyThatControl,
+            "an unstaged conversation Control pill did not offer Stage for this conversation only for that Control");
+        var stagedRepeat = await rt.IntegrationControls.ChangeConversationStagedControlAsync(
+            "conversation-controls-1", "control-repeat", true, owner).ConfigureAwait(false);
+        Expect(stagedRepeat.ScopeState == "Staged" &&
+               stagedRepeat.AvailableActions.Single().Label == "Remove staged Control",
+            "staging another Control for the conversation did not affect only that Control");
+        var focusStillStaged = await rt.IntegrationControls.OpenControlPillAsync(new IntegrationControlPillRequest(
+            "control-focus", false, null, "conversation-controls-1"), owner).ConfigureAwait(false);
+        var task1AfterStagingRepeat = await rt.IntegrationControls.OpenControlsAsync(new IntegrationControlsRequest(
+            "task-controls-1", null, true), owner).ConfigureAwait(false);
+        Expect(focusStillStaged.ScopeState == "Staged" &&
+               task1AfterStagingRepeat.ActiveControlIds.SequenceEqual(["control-timer"], StringComparer.Ordinal),
+            "conversation staging affected another Control or task");
+        var unstagedRepeat = await rt.IntegrationControls.ChangeConversationStagedControlAsync(
+            "conversation-controls-1", "control-repeat", false, owner).ConfigureAwait(false);
+        Expect(unstagedRepeat.ScopeState == "Not staged" &&
+               unstagedRepeat.AvailableActions.Single().Label == "Stage for this conversation",
+            "removing a staged Control did not leave the other Control and task selections unchanged");
+
+        const string draftWithPill = "Use @control:control-timer now";
+        var removedDraft = await rt.IntegrationControls.RemoveDraftControlReferenceAsync(
+            new IntegrationControlDraftReferenceRequest(draftWithPill, "@control:control-timer"), owner).ConfigureAwait(false);
+        Expect(removedDraft.Draft == "Use now" &&
+               removedDraft.RemovedReference == "@control:control-timer" &&
+               removedDraft.SavedTaskSelectionUnchanged &&
+               removedDraft.SavedConversationSelectionUnchanged &&
+               removedDraft.Message.Contains("saved task or conversation selection remains unchanged", StringComparison.Ordinal),
+            "removing the pill's draft reference did not remove only that reference while leaving saved selections unchanged");
+        var task1AfterDraftRemove = await rt.IntegrationControls.OpenControlsAsync(new IntegrationControlsRequest(
+            "task-controls-1", null, true), owner).ConfigureAwait(false);
+        Expect(task1AfterDraftRemove.ActiveControlIds.SequenceEqual(["control-timer"], StringComparer.Ordinal),
+            "removing a draft reference removed the saved task Control selection");
+
+        await ExpectV10Async(
+            () => rt.IntegrationControls.RegisterControlAsync(new IntegrationControlRegisterRequest(
+                "control-focus", "Duplicate", "Planning", "Short", "Outcome", "Behaviour", "target"), owner),
+            "integration-control.exists", "duplicate Control identity").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.IntegrationControls.RegisterControlAsync(new IntegrationControlRegisterRequest(
+                "control-bad-category", "Bad", "Model Providers", "Short", "Outcome", "Behaviour", "icon"), owner),
+            "integration-control.category_invalid", "Control outside Planning/Execution/Collaboration/Review").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.IntegrationControls.RegisterPresetAsync(new IntegrationControlPresetRequest(
+                "preset-bad", "Bad", ["control-missing"], new Dictionary<string, string>()), owner),
+            "integration-control.preset_invalid", "preset referencing an unknown Control").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.IntegrationControls.RegisterPresetAsync(new IntegrationControlPresetRequest(
+                "preset-planning", "Duplicate", ["control-focus"], new Dictionary<string, string>()), owner),
+            "integration-control.preset_exists", "duplicate Control preset identity").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.IntegrationControls.SelectControlRowAsync(new IntegrationControlsRequest(
+                "task-controls-1", null, true, SelectedControlId: "control-missing"), owner),
+            "integration-control.not_found", "selecting an unknown Control row").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.IntegrationControls.OpenControlsAsync(new IntegrationControlsRequest(
+                "task-controls-1", null, true, CategoryFilter: "Model Providers"), owner),
+            "integration-control.category_invalid", "Controls category filter outside the canonical categories").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.IntegrationControls.SearchControlsAsync(new IntegrationControlSearchRequest(
+                "task-controls-1", null, true, "", "draft", []), owner),
+            "integration-control.query_invalid", "Attach Control search without a newly entered query").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.IntegrationControls.ApplyPresetAsync(new IntegrationControlPresetApplyRequest(
+                "task-controls-8", null, true, "preset-missing"), owner),
+            "integration-control.preset_not_found", "applying an unknown preset").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.IntegrationControls.SelectControlAsync(new IntegrationControlSelectRequest(
+                "task-controls-8", null, true, "control-timer", "Use timer now", "timer", 0, []), owner),
+            "integration-control.selection_invalid", "Attach Control selection whose query does not match the typed draft").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.IntegrationControls.RemoveDraftControlReferenceAsync(
+                new IntegrationControlDraftReferenceRequest("No pill here", "@control:control-timer"), owner),
+            "integration-control.draft_reference_invalid", "removing a draft reference not present in the draft").ConfigureAwait(false);
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-integration-control-stranger",
+            PrincipalKind.User, "Integration Control Stranger", "integration-control-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.IntegrationControls.OpenControlsAsync(new IntegrationControlsRequest(
+                "task-controls-1", null, true, SelectedControlId: "control-timer"), stranger),
+            "integration-control.not_found", "foreign principal selecting another principal's Control").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.IntegrationControls.OpenControlPillAsync(new IntegrationControlPillRequest(
+                "control-timer", true, "task-controls-1", null), stranger),
+            "integration-control.not_found", "foreign Control pill").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.IntegrationControls.ApplyPresetAsync(new IntegrationControlPresetApplyRequest(
+                "task-controls-8", null, true, "preset-planning"), stranger),
+            "integration-control.preset_not_found", "foreign preset application").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.IntegrationControls.SaveControlSettingsAsync(new IntegrationControlSettingsRequest(
+                "task-controls-1", null, true, "control-timer",
+                new Dictionary<string, string> { ["timer"] = "5m" }), stranger),
+            "integration-control.not_found", "foreign Control settings save").ConfigureAwait(false);
+        var strangerSearch = await rt.IntegrationControls.SearchControlsAsync(new IntegrationControlSearchRequest(
+            "task-controls-1", null, true, "timer", "draft", []), stranger).ConfigureAwait(false);
+        Expect(strangerSearch.Rows.Count == 0,
+            "Attach Control search leaked another principal's Controls");
+
+        return "Controls are organised under Planning, Execution, Collaboration and Review and exposed through Attach and Advanced -> Controls with the dedicated task view, Back to task, categorised list/right detail, row icon/name/outcome/description/enabled indicator, separate selection highlight and enable/disable controls; selecting a row or pill never changes enablement. Presets are explicit, detect missing prerequisites and incompatible combinations with resolutions without silently removing chosen Controls or granting permission, and preserve task-specific overrides. Timer/deadline, Repeat target/interval and Swarm mentor or at least two Team members gate readiness; settings have explicit Save actions and truthful missing messages, never new access or publishing authority. Attach Controls sits below Skills and above Actions with three slider tracks/chevron, expanded add-plus rows, newly-entered-query search, checkmarks for enabled/staged Controls, query-only inline pill replacement/retention, repeated-selection no-switch/no-duplicate, pill details/actions and draft X removal. Mobile/persistence preserve Navigation drawer, two-column grid, bottom navigation, focus/touch dimensions, each task's own selections/settings and no silent preset on new tasks; validation and neutral foreign boundaries verified";
     }
 
     private async Task<string> UsefulWithoutAiAsync()

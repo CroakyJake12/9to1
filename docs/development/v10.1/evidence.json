@@ -428,6 +428,13 @@
       "V10-REQ-00543",
       "V10-REQ-00544",
       "V10-REQ-00545"
+    ],
+    "info.integration-controls": [
+      "V10-REQ-00546",
+      "V10-REQ-00547",
+      "V10-REQ-00548",
+      "V10-REQ-00549",
+      "V10-REQ-00550"
     ]
   },
   "product_checks": [
