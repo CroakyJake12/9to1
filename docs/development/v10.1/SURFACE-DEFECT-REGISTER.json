@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-20T16:01:39Z",
+  "updated_at": "2026-12-20T16:23:15Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -1549,7 +1549,7 @@
       ],
       "task_id": null,
       "created_at": "2026-12-20T15:51:59Z",
-      "updated_at": "2026-12-20T15:59:24Z",
+      "updated_at": "2026-12-20T16:23:15Z",
       "history": [
         {
           "at": "2026-12-20T15:51:59Z",
@@ -1561,6 +1561,12 @@
           "at": "2026-12-20T15:59:24Z",
           "status": "fixed",
           "note": "Platform fix integrated in main 4a7705e25: removed ConfigureAwait(false) from the new-empty Spaces provisioning await in SpacesBrowseAppContentSession.InitializeDriverAsync so Spaces page creation/restored-tab activation stays on Avalonia UI dispatcher after provisioning. Desktop Release 0 errors; Spaces session tests 3/3; Spaces setup tests 13/13; v10 verify 94/94. Evidence docs/development/v10.1/evidence/d0042-spaces-store-provisioning/d0043-ui-thread-continuation.md. Product Lead to re-run fresh-profile Spaces/task UI acceptance.",
+          "by": "platform-engineering"
+        },
+        {
+          "at": "2026-12-20T16:23:15Z",
+          "status": "fixed",
+          "note": "Platform fix 4a7705e25 keeps Spaces initialization on UI dispatcher after provisioning; re-tested fresh isolated profile on 069cbc283: Spaces New chat opened and a conversation was created. Remaining model route failure is separate.",
           "by": "platform-engineering"
         }
       ]
@@ -3554,6 +3560,24 @@
       "build": null,
       "message": "Owner correction 2026-12-20: implementation order is 1 Shared foundations/services; 2 Home, Spaces, Files, conversations, Settings; 3 Build, Games, Automations and developer tooling; 4 Write, Data, Present, Canvas and Boards; 5 Pictures, Motion, Wave and remaining secondary applications. (3 and 4 swapped.) Recorded in OWNER-DIRECTION-20261220-PRIORITISATION.md.",
       "read_by": []
+    },
+    {
+      "id": "N-00107",
+      "at": "2026-12-20T16:23:15Z",
+      "from": "product-engineering",
+      "to": [
+        "platform-engineering"
+      ],
+      "kind": "surface.update",
+      "surface": "haven.active-work",
+      "requirements": [
+        "V10-REQ-00507"
+      ],
+      "workflows": [],
+      "commit": "562106fe5",
+      "build": "Integrated Haven.Desktop Release build on 069cbc283: 0 errors (1 pre-existing warning)",
+      "message": "R-0006 Settings Local Active work page implemented over canonical IHavenActiveWorkService; empty state real-UI verified. Commit 562106fe5 rebased on 069cbc283, build 0 errors; ready for main integration. Also confirmed D-0043 fix opens Spaces fresh-profile New chat; sending created a conversation, though the default V100 model route failed before a task workspace.",
+      "read_by": []
     }
   ],
   "ownership": {},
@@ -3894,7 +3918,7 @@
       "owner": "product-engineering",
       "requester": "platform-engineering",
       "priority": "high",
-      "status": "ACKNOWLEDGED",
+      "status": "READY_FOR_INTEGRATION",
       "surface": "haven.active-work",
       "requirements": [
         "V10-REQ-00507"
@@ -3905,17 +3929,18 @@
       "outstanding": [
         "Product Lead to acknowledge target Haven active-work surfaces, plan integration and record product/native acceptance evidence."
       ],
-      "commit": "3538c8b18",
+      "commit": "562106fe5",
       "worktree": "/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering",
       "branch": "product/v10.1-production",
       "evidence": [
-        "docs/development/v10.1/evidence/runtime-verification.json"
+        "docs/development/v10.1/evidence/product-settings-active-work/verification.md",
+        "docs/development/v10.1/evidence/product-settings-active-work/active-work-empty.png"
       ],
       "contract_id": "C-0006",
-      "integration_status": "foundation verified; product UI integration pending",
-      "acceptance_status": "pending",
+      "integration_status": "Rebased onto platform main 069cbc283; integrated Haven.Desktop Release build 0 errors; ready for main integration",
+      "acceptance_status": "Empty state real-UI verified on private Xvfb :98. Active row/open/return/close/interruption interaction not yet verified: D-0043 platform fix allows Spaces New chat to open and create a conversation, but the selected model route failed before a task workspace with active work was reached.",
       "created_at": "2026-12-20T12:58:00Z",
-      "updated_at": "2026-12-20T13:42:48Z",
+      "updated_at": "2026-12-20T16:23:15Z",
       "history": [
         {
           "at": "2026-12-20T12:58:00Z",
@@ -3927,6 +3952,12 @@
           "at": "2026-12-20T13:42:48Z",
           "status": "ACKNOWLEDGED",
           "note": "Acknowledged on product branch rebased to e3ffc57e5. Target surfaces and integration plan will be recorded; completing R-0002/3/4 first in priority order.",
+          "by": "product-engineering"
+        },
+        {
+          "at": "2026-12-20T16:23:15Z",
+          "status": "READY_FOR_INTEGRATION",
+          "note": "R-0006 Settings Local Active work page implemented via canonical IHavenActiveWorkService; empty state real-UI verified; active-item interactions pending a real active task workspace. D-0043 is fixed in main 4a7705e25.",
           "by": "product-engineering"
         }
       ]

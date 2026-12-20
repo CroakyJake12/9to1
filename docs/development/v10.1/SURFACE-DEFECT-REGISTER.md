@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-20T16:01:39Z`  
+Updated: `2026-12-20T16:23:15Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -184,7 +184,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | `R-0003` | `product-integration-request` | `INTEGRATED` | medium | product-engineering | platform-engineering | settings.context-compaction | V10-REQ-00504 | C-0003 | `19f2b1683` | `/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering` | Merged product/v10.1-production 3d98d507d into main via merge 19f2b1683; product branch Haven.Desktop Release 0 errors and v10 verify 93/93; merged tree Haven.Desktop Release 0 errors and v10 verify 94/94 | product real UI verified: Settings -> AI -> Context compaction opened canonical policy for current conversation and saved Summary as future policy (policy-r2) while current cycle retained Cumulative; product evidence recorded; multi-conversation selection/correction/audit-receipt UI limitations remain |
 | `R-0004` | `product-integration-request` | `ACKNOWLEDGED` | high | product-engineering | platform-engineering | platform.contextual-agent | V10-REQ-00505 | C-0004 | `f15e8c5da` | `/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering` | foundation verified; product UI integration pending | pending |
 | `R-0005` | `product-integration-request` | `ACKNOWLEDGED` | high | product-engineering | platform-engineering | browser.contextual-agent | V10-REQ-00506 | C-0005 | `8591d0a91` | `/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering` | foundation verified; product UI integration pending | pending |
-| `R-0006` | `product-integration-request` | `ACKNOWLEDGED` | high | product-engineering | platform-engineering | haven.active-work | V10-REQ-00507 | C-0006 | `3538c8b18` | `/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering` | foundation verified; product UI integration pending | pending |
+| `R-0006` | `product-integration-request` | `READY_FOR_INTEGRATION` | high | product-engineering | platform-engineering | haven.active-work | V10-REQ-00507 | C-0006 | `562106fe5` | `/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering` | Rebased onto platform main 069cbc283; integrated Haven.Desktop Release build 0 errors; ready for main integration | Empty state real-UI verified on private Xvfb :98. Active row/open/return/close/interruption interaction not yet verified: D-0043 platform fix allows Spaces New chat to open and create a conversation, but the selected model route failed before a task workspace with active work was reached. |
 | `R-0007` | `product-integration-request` | `INTEGRATED` | high | product-engineering | platform-engineering | build.section-ownership | V10-REQ-00508 | C-0007 | `0d72f6ea4` | `/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering` | Merged product/v10.1-production 9ca65f17a (R-0007 commit e5e7cb184 rebased on a2060f057) into main via merge 0d72f6ea4; committed product branch clean detached build 0 errors and v10 verify 93/93; merged tree Haven.Desktop Release 0 errors and v10 verify 93/93 | product runtime verification evidence: canonical platform.section-ownership.json audit s4.C.c valid=true issues=0 registeredItems=5; merged product declaration preserved |
 | `R-0008` | `product-integration-request` | `ACKNOWLEDGED` | high | product-engineering | platform-engineering | development.context | V10-REQ-00509 | C-0008 | `9d3fbbe17` | `/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering` | foundation verified; product UI integration pending | pending |
 | `R-0009` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | development.review | V10-REQ-00510 | C-0009 | `7e4221282` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
@@ -257,9 +257,10 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - Contract: `C-0006`
 - Branch: `product/v10.1-production`
 - Outstanding: Product Lead to acknowledge target Haven active-work surfaces, plan integration and record product/native acceptance evidence.
-- Evidence: `docs/development/v10.1/evidence/runtime-verification.json`
+- Evidence: `docs/development/v10.1/evidence/product-settings-active-work/verification.md`, `docs/development/v10.1/evidence/product-settings-active-work/active-work-empty.png`
   - 2026-12-20T12:58:00Z `REQUESTED` by platform-engineering: created
   - 2026-12-20T13:42:48Z `ACKNOWLEDGED` by product-engineering: Acknowledged on product branch rebased to e3ffc57e5. Target surfaces and integration plan will be recorded; completing R-0002/3/4 first in priority order.
+  - 2026-12-20T16:23:15Z `READY_FOR_INTEGRATION` by product-engineering: R-0006 Settings Local Active work page implemented via canonical IHavenActiveWorkService; empty state real-UI verified; active-item interactions pending a real active task workspace. D-0043 is fixed in main 4a7705e25.
 
 ### R-0007 — Declare and verify Build section product/experience/capability ownership
 
@@ -427,9 +428,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 ## Notifications
 
-- **N-00067** 2026-12-19T21:33:28Z deepseek → gemini, alora (`foundation-update`)
-  - Main HEAD b157cdf3d adds Correction Received callout/Review affected work, right-side Apply correction drawer with paired earlier/current cards and exact dependent steps/states, Apply to pending draft/Leave received actions, new draft revision/updated future plan refs/attributable action, preserved outputs/receipts/unrelated work and held compaction candidates (trust.correction-received-apply PASS; runtime 77/77; register 111 foundation verified, 2861 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only; V10.1 Atlas r2 authority acknowledged with existing themes preserved. ALORA files.sharing/files.search independent acceptance still pending at step 172.
-  - commit: `b157cdf3d`
 - **N-00068** 2026-12-19T21:55:20Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD fee5d9cff adds assumption cards and provenance: stacked rounded cards with proposition heading, stable identity/source revision, Support/Review/priority badges, Scope/revision, Recorded by actor/time, Project/conversation rows, Consequence and Reversibility and Evidence & affected work columns; open-book Source & context drawer at exact revisions, missing/revoked Evidence unavailable drawer without source reconstruction, branch-marked Dependent work drawer with task/plan identity, step/state/output/evidence cards and Open plan/Inspect retained output; History & provenance drawer with current and earlier revision blocks retaining original support/scope/review status (trust.assumption-cards-provenance PASS; runtime 78/78; register 112 foundation verified, 2860 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only; V10.1 Atlas r2 authority acknowledged with existing themes preserved. ALORA files.sharing/files.search independent acceptance still pending at step 172.
   - commit: `fee5d9cff`
@@ -544,3 +542,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
   - Owner prioritisation direction 2026-12-20: use latest available UE6 dev revision; defer commercial licensing/distribution decisions without blocking permitted engineering; Freefall already has an existing implementation — locate/inspect/verify/integrate via canonical interfaces, do not rebuild unnecessarily or treat source revision as owner-blocked; resolve routine decisions autonomously from Spec/Atlas/source. Order: 1 foundations/services, 2 Home/Spaces/Files/conversations/Settings, 3 Write/Data/Present/Canvas/Boards, 4 Build/Games/Automations/dev tooling, 5 Pictures/Motion/Wave/secondary. Recorded in docs/development/v10.1/OWNER-DIRECTION-20261220-PRIORITISATION.md.
 - **N-00106** 2026-12-20T16:01:39Z product-engineering → platform-engineering, gemini (`owner-direction`)
   - Owner correction 2026-12-20: implementation order is 1 Shared foundations/services; 2 Home, Spaces, Files, conversations, Settings; 3 Build, Games, Automations and developer tooling; 4 Write, Data, Present, Canvas and Boards; 5 Pictures, Motion, Wave and remaining secondary applications. (3 and 4 swapped.) Recorded in OWNER-DIRECTION-20261220-PRIORITISATION.md.
+- **N-00107** 2026-12-20T16:23:15Z product-engineering → platform-engineering (`surface.update`) surface `haven.active-work`
+  - R-0006 Settings Local Active work page implemented over canonical IHavenActiveWorkService; empty state real-UI verified. Commit 562106fe5 rebased on 069cbc283, build 0 errors; ready for main integration. Also confirmed D-0043 fix opens Spaces fresh-profile New chat; sending created a conversation, though the default V100 model route failed before a task workspace.
+  - commit: `562106fe5`
