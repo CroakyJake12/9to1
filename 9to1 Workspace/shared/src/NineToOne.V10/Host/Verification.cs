@@ -132,6 +132,7 @@ public sealed class VerificationRunner
         await Add(checks, "info.organise-composer-binding", OrganiseComposerBindingAsync).ConfigureAwait(false);
         await Add(checks, "info.integration-package-registry", IntegrationPackageRegistryAsync).ConfigureAwait(false);
         await Add(checks, "info.integration-controls", IntegrationControlsAsync).ConfigureAwait(false);
+        await Add(checks, "intel.mcp-connectors", McpConnectorsAsync).ConfigureAwait(false);
         await Add(checks, "trust.organisation-action-review", OrganisationActionReviewAsync).ConfigureAwait(false);
         await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
         await Add(checks, "platform.scheduled-work-management", ScheduledWorkManagementAsync).ConfigureAwait(false);
@@ -16773,6 +16774,521 @@ public sealed class VerificationRunner
 
         return "Controls are organised under Planning, Execution, Collaboration and Review and exposed through Attach and Advanced -> Controls with the dedicated task view, Back to task, categorised list/right detail, row icon/name/outcome/description/enabled indicator, separate selection highlight and enable/disable controls; selecting a row or pill never changes enablement. Presets are explicit, detect missing prerequisites and incompatible combinations with resolutions without silently removing chosen Controls or granting permission, and preserve task-specific overrides. Timer/deadline, Repeat target/interval and Swarm mentor or at least two Team members gate readiness; settings have explicit Save actions and truthful missing messages, never new access or publishing authority. Attach Controls sits below Skills and above Actions with three slider tracks/chevron, expanded add-plus rows, newly-entered-query search, checkmarks for enabled/staged Controls, query-only inline pill replacement/retention, repeated-selection no-switch/no-duplicate, pill details/actions and draft X removal. Mobile/persistence preserve Navigation drawer, two-column grid, bottom navigation, focus/touch dimensions, each task's own selections/settings and no silent preset on new tasks; validation and neutral foreign boundaries verified";
     }
+
+    private async Task<string> McpConnectorsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var bankRequest = new McpServerRegisterRequest(
+            "server-bank", "Bank connector", "server", "streamable-http", "https://mcp.bank.example/mcp",
+            null, "credential:bank-mcp", "Finance", ["bank:read", "bank:write"], "trusted");
+        var addedBank = await rt.McpConnectors.AddServerAsync(bankRequest, owner).ConfigureAwait(false);
+        Expect(addedBank.ServerId == "server-bank" && addedBank.PrincipalId == rt.Owner.PrincipalId &&
+               addedBank.Name == "Bank connector" && addedBank.Role == "server" &&
+               addedBank.RoleLabel == "Server" && addedBank.Transport == "streamable-http" &&
+               addedBank.Endpoint == "https://mcp.bank.example/mcp" && addedBank.ProcessCommand is null &&
+               addedBank.CredentialReference == "credential:bank-mcp" &&
+               !addedBank.CredentialPlaintextShown && addedBank.Owner == "Finance" &&
+               addedBank.AuthorisedScopes.SequenceEqual(["bank:read", "bank:write"], StringComparer.Ordinal) &&
+               addedBank.Trust == "trusted" && addedBank.DiscoveryState == "available" &&
+               !addedBank.ConfigSaved && !addedBank.ModelProviderRecord &&
+               addedBank.SeparateFromModelProviders && addedBank.ConnectionState == "Stopped" &&
+               addedBank.ConnectionFailureReason is null && addedBank.CapabilitySnapshot is null &&
+               addedBank.ConnectionEvents.Count == 0 &&
+               addedBank.Message.Contains("separate from model provider records", StringComparison.Ordinal) &&
+               addedBank.Message.Contains("without starting a process or network connection", StringComparison.Ordinal) &&
+               addedBank.Message.Contains("save the configuration before Connect", StringComparison.Ordinal),
+            "Add server did not create a MIP transport configuration separate from model providers without starting a process/network or exposing plaintext credentials");
+        var addLayout = addedBank.Layout;
+        Expect(addLayout.ServerCardLayout.Contains("server-name-first", StringComparison.Ordinal) &&
+               addLayout.ServerCardLayout.Contains("connection/role/transport badges in one wrapping row", StringComparison.Ordinal) &&
+               addLayout.ServerCardLayout.Contains("endpoint-or-process, owner, authorised-scope, discovery-state", StringComparison.Ordinal) &&
+               addLayout.ServerCardsTwoColumnsDesktop && addLayout.ServerCardsStackOnMobile &&
+               addLayout.ServerCardRoundedBordered && addLayout.ServerNameFirst &&
+               addLayout.ServerCardBadgeRow == "connection-state, role, transport" && addLayout.BadgeRowWraps &&
+               addLayout.ServerCardInfoOrder == "endpoint-or-process, owner, authorised-scope, discovery-state" &&
+               addLayout.ConfigureButtonLabel == "Configure and inspect" &&
+               addLayout.ConfigureButtonIcon == "plug" && addLayout.ConfigureButtonPosition == "lower-left" &&
+               addLayout.AddServerButtonLabel == "Add server" && addLayout.AddServerButtonIcon == "plus" &&
+               addLayout.AddServerButtonPosition == "upper-right-of-page-heading" &&
+               addLayout.AddServerButtonPersistent && addLayout.AddServerCreatesConfigOnly &&
+               !addLayout.AddServerStartsProcessOrNetwork &&
+               addLayout.ExternalConnectorsIcon == "plug" &&
+               addLayout.ExternalConnectorsPosition == "directly below Actions & Skills" &&
+               addLayout.LifecycleOnlyInConnectorDetail && !addLayout.McpFirstLifecycle &&
+               addLayout.ConfigFormLayout == "wider-left-column" &&
+               addLayout.ConfigFieldOrder == "Server name, Role, Transport, Endpoint URL or process command, Credential reference, Owner, Authorised scope, Trust" &&
+               addLayout.ConfigFieldOrderAfterName.Contains("Role and Transport share a row", StringComparison.Ordinal) &&
+               addLayout.ConfigFieldOrderAfterName.Contains("run vertically in that order", StringComparison.Ordinal) &&
+               addLayout.ServerNameSpansCard && addLayout.RoleTransportShareRow &&
+               addLayout.ConfigRemainingOrder == "Endpoint URL or process command, Credential reference, Owner, Authorised scope, Trust" &&
+               addLayout.SaveConfigurationButtonPosition == "below Trust" &&
+               addLayout.LabelsAboveRoundedInputs && addLayout.PairedRoleTransportStackOnMobile &&
+               addLayout.CredentialReferenceFromStorage && !addLayout.CredentialPlaintextShown &&
+               addLayout.AllServersBackLabel == "All servers" && addLayout.AllServersBackIcon == "arrow-left" &&
+               addLayout.AllServersBackPosition == "upper-right-of-page-heading" &&
+               addLayout.ConnectionCardColumn == "narrower-right-column" &&
+               addLayout.ConnectionCardPosition == "upper-card" &&
+               addLayout.ConnectionStateBadgePosition == "above-buttons" &&
+               addLayout.ConnectionButtonOrder == "Connect, Reconnect and revalidate, Stop connection" &&
+               addLayout.ConnectionButtonLayout == "three vertically stacked text buttons" &&
+               addLayout.ConnectionButtonsVisibleAfterSave &&
+               addLayout.ConnectionEventsCardPosition == "directly below Connection card" &&
+               addLayout.ConnectionEventLayout == "each event beside a short vertical rule with its timestamp in smaller muted text" &&
+               addLayout.ConnectionEventVerticalRule && addLayout.ConnectionEventTimestampStyle == "smaller muted" &&
+               addLayout.CapabilitySnapshotPosition == "below Server configuration in left column" &&
+               addLayout.CapabilityHeaderOrder == "revision, negotiated protocol" &&
+               addLayout.CapabilityCardListLayout == "vertical list of rounded capability cards" &&
+               addLayout.CapabilityCardsRounded && addLayout.CapabilityNameTopLeft &&
+               addLayout.CapabilityBadgeTopRight && addLayout.CapabilityDescriptionAboveSchema &&
+               addLayout.CapabilitySchemaShadedFixedWidth && addLayout.CapabilityStateBadgeAtBottom &&
+               addLayout.CapabilityActionAtBottom && addLayout.CapabilityVisibleWithoutHover,
+            "server registry/config/connection/capability layout did not preserve card order, desktop/mobile columns, plug/Add server, form field order, connection/event card arrangement and capability card placement");
+
+        var initialConnection = addedBank.Connection;
+        Expect(initialConnection.ServerId == "server-bank" && initialConnection.State == "Stopped" &&
+               initialConnection.StateBadge == "Stopped" &&
+               initialConnection.Column == "narrower-right-column" &&
+               initialConnection.Position == "upper-card" &&
+               initialConnection.StateBadgePosition == "above-buttons" &&
+               initialConnection.ButtonOrder == "Connect, Reconnect and revalidate, Stop connection" &&
+               initialConnection.ButtonLayout == "three vertically stacked text buttons" &&
+               !initialConnection.ButtonsVisible &&
+               initialConnection.ShowsSaveInstructionInsteadOfButtons &&
+               initialConnection.SaveInstruction is not null &&
+               initialConnection.SaveInstruction.Contains("Save configuration before connecting", StringComparison.Ordinal) &&
+               initialConnection.Actions.Count == 0 &&
+               initialConnection.ButtonsRemainVisibleAfterSave &&
+               initialConnection.StateFollowsTransport && !initialConnection.SideEffectsReplayed &&
+               initialConnection.VisibleStates.SequenceEqual(
+                   ["Connecting", "Ready", "Degraded", "Reconnecting", "Failed", "Stopped"], StringComparer.Ordinal) &&
+               !initialConnection.FailedOrStoppedToolsReady &&
+               initialConnection.Message.Contains("in place of Connect, Reconnect and revalidate, and Stop connection", StringComparison.Ordinal),
+            "a new unsaved server configuration did not show the save instruction in place of the Connection buttons");
+
+        var addedDocs = await rt.McpConnectors.AddServerAsync(new McpServerRegisterRequest(
+            "server-docs", "Docs connector", "client", "stdio", null, "mcp-docs --stdio",
+            "credential:docs-mcp", "Research", ["docs:read"], "pending"), owner).ConfigureAwait(false);
+        Expect(addedDocs.Role == "client" && addedDocs.RoleLabel == "Client" &&
+               addedDocs.Transport == "stdio" && addedDocs.Endpoint is null &&
+               addedDocs.ProcessCommand == "mcp-docs --stdio" && addedDocs.Trust == "pending" &&
+               addedDocs.ConnectionState == "Stopped" && !addedDocs.ConfigSaved &&
+               addedDocs.SeparateFromModelProviders,
+            "stdio/client server configuration did not retain its process command, Client role and pending Trust state");
+
+        var listed = await rt.McpConnectors.ListServersAsync(null, null, owner).ConfigureAwait(false);
+        Expect(listed.TotalCount == 2 && listed.ReturnedCount == 2 && listed.Servers.Count == 2 &&
+               listed.Servers.Select(server => server.ServerId).SequenceEqual(
+                   ["server-bank", "server-docs"], StringComparer.Ordinal) &&
+               listed.AddServerButtonLabel == "Add server" && listed.AddServerButtonIcon == "plus" &&
+               listed.AddServerButtonPosition == "upper-right-of-page-heading" &&
+               listed.AddServerButtonPersistent && listed.ExternalConnectorsIcon == "plug" &&
+               listed.ExternalConnectorsPosition == "directly below Actions & Skills" &&
+               listed.LifecycleOnlyInConnectorDetail && listed.Search is null &&
+               listed.ConnectionStateFilter is null &&
+               listed.Message.Contains("shows all 2 MIP transport configuration(s) separate from model provider records", StringComparison.Ordinal),
+            "server registry list did not retain its cards, Add server control, plug below Actions & Skills and separate MIP configuration records");
+        var searchDocs = await rt.McpConnectors.ListServersAsync("docs", null, owner).ConfigureAwait(false);
+        var readyServers = await rt.McpConnectors.ListServersAsync(null, "Ready", owner).ConfigureAwait(false);
+        Expect(searchDocs.TotalCount == 2 && searchDocs.ReturnedCount == 1 &&
+               searchDocs.Servers.Single().ServerId == "server-docs" &&
+               readyServers.TotalCount == 2 && readyServers.ReturnedCount == 0 &&
+               readyServers.ConnectionStateFilter == "Ready",
+            "server registry search/connection-state filters did not narrow the list accurately");
+        await ExpectV10Async(
+            () => rt.McpConnectors.ListServersAsync(null, "Online", owner),
+            "mcp-connector.state_invalid", "invalid connection-state filter").ConfigureAwait(false);
+
+        await ExpectV10Async(
+            () => rt.McpConnectors.AddServerAsync(bankRequest, owner),
+            "mcp-connector.exists", "duplicate server configuration identity").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.McpConnectors.AddServerAsync(new McpServerRegisterRequest(
+                "server-bad-credential", "Bad credential", "server", "streamable-http",
+                "https://mcp.example", null, "plain-secret", "Finance", ["bank:read"], "trusted"), owner),
+            "mcp-connector.credential_reference_invalid", "server configuration carrying a plaintext secret").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.McpConnectors.AddServerAsync(new McpServerRegisterRequest(
+                "server-bad-trust", "Bad trust", "server", "streamable-http",
+                "https://mcp.example", null, "credential:bad-trust", "Finance", ["bank:read"], "always"), owner),
+            "mcp-connector.trust_invalid", "server configuration with invalid Trust").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.McpConnectors.AddServerAsync(new McpServerRegisterRequest(
+                "server-bad-role", "Bad role", "peer", "streamable-http",
+                "https://mcp.example", null, "credential:bad-role", "Finance", ["bank:read"], "trusted"), owner),
+            "mcp-connector.role_invalid", "server configuration with invalid Role").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.McpConnectors.AddServerAsync(new McpServerRegisterRequest(
+                "server-bad-stdio", "Bad stdio", "server", "stdio",
+                null, null, "credential:bad-stdio", "Finance", ["bank:read"], "trusted"), owner),
+            "mcp-connector.config_invalid", "stdio server configuration without a process command").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.McpConnectors.AddServerAsync(new McpServerRegisterRequest(
+                "server-bad-http", "Bad http", "server", "streamable-http",
+                null, null, "credential:bad-http", "Finance", ["bank:read"], "trusted"), owner),
+            "mcp-connector.config_invalid", "streamable-http server configuration without an endpoint URL").ConfigureAwait(false);
+
+        await ExpectV10Async(
+            () => rt.McpConnectors.ConnectAsync("server-bank", new McpTransportResult(
+                true, false, "mcp/2025-06-18", [new McpCapabilityInput("tool", "search", "bank.search",
+                    "Search bank transactions", "{\"type\":\"object\"}")]), owner),
+            "mcp-connector.config_unsaved", "connecting before the new configuration is saved").ConfigureAwait(false);
+        var savedBank = await rt.McpConnectors.SaveConfigurationAsync("server-bank", owner).ConfigureAwait(false);
+        Expect(savedBank.ConfigSaved && savedBank.ConnectionState == "Stopped" &&
+               savedBank.DiscoveryState == "configured" && savedBank.ConnectionFailureReason is null &&
+               savedBank.Connection.ButtonsVisible &&
+               !savedBank.Connection.ShowsSaveInstructionInsteadOfButtons &&
+               savedBank.Connection.SaveInstruction is null &&
+               savedBank.Connection.State == "Stopped" && savedBank.Connection.StateBadge == "Stopped" &&
+               savedBank.Connection.Actions.Count == 3 &&
+               savedBank.Connection.Actions.Select(action => action.Label).SequenceEqual(
+                   ["Connect", "Reconnect and revalidate", "Stop connection"], StringComparer.Ordinal) &&
+               savedBank.Connection.Actions[0].Enabled && savedBank.Connection.Actions[1].Enabled &&
+               !savedBank.Connection.Actions[2].Enabled &&
+               savedBank.Connection.ButtonsRemainVisibleAfterSave &&
+               !savedBank.Connection.FailedOrStoppedToolsReady &&
+               savedBank.CapabilitySnapshot is null &&
+               savedBank.Message.Contains("connection remains Stopped until it is explicitly re-established", StringComparison.Ordinal) &&
+               savedBank.Message.Contains("Credentials are referenced from credential storage and no plaintext secret is displayed", StringComparison.Ordinal),
+            "saving configuration did not leave the connection Stopped with the three Connection buttons visible or referenced credentials securely");
+
+        var bankCapabilities = new[]
+        {
+            new McpCapabilityInput("tool", "search", "bank.search", "Search bank transactions",
+                "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"}}}"),
+            new McpCapabilityInput("resource", "accounts", "bank.accounts", "Bank account list",
+                ResourceUri: "bank://accounts"),
+            new McpCapabilityInput("prompt", "summary", "bank.summary", "Summarize account activity",
+                "{\"type\":\"object\"}")
+        };
+        var connectedBank = await rt.McpConnectors.ConnectAsync("server-bank", new McpTransportResult(
+            true, false, "mcp/2025-06-18", bankCapabilities), owner).ConfigureAwait(false);
+        var snapshot = connectedBank.CapabilitySnapshot!;
+        var bankEntries = snapshot.Entries.ToDictionary(entry => entry.Type);
+        Expect(connectedBank.ConnectionState == "Ready" && connectedBank.DiscoveryState == "ready" &&
+               connectedBank.ConnectionFailureReason is null &&
+               connectedBank.Connection.State == "Ready" && connectedBank.Connection.StateBadge == "Ready" &&
+               connectedBank.Connection.Actions.Count == 3 &&
+               !connectedBank.Connection.Actions[0].Enabled &&
+               connectedBank.Connection.Actions[1].Enabled &&
+               connectedBank.Connection.Actions[2].Enabled &&
+               snapshot.Revision == 1 && snapshot.NegotiatedProtocol == "mcp/2025-06-18" &&
+               snapshot.Entries.Count == 3 &&
+               snapshot.Entries.Select(entry => entry.Type).SequenceEqual(
+                   ["tool", "resource", "prompt"], StringComparer.Ordinal) &&
+               snapshot.Entries.Select(entry => entry.TypeLabel).SequenceEqual(
+                   ["Tool", "Resource", "Prompt"], StringComparer.Ordinal) &&
+               snapshot.Entries.Select(entry => entry.TypeBadge).SequenceEqual(
+                   ["Tool", "Resource", "Prompt"], StringComparer.Ordinal) &&
+               bankEntries["tool"].ServerId == "server-bank" && bankEntries["tool"].ServerName == "Bank connector" &&
+               bankEntries["tool"].CapabilityId == "server-bank:tool:bank.search" &&
+               bankEntries["tool"].Name == "search" && bankEntries["tool"].QualifiedName == "bank.search" &&
+               bankEntries["tool"].ServerQualifiedName == "Bank connector/bank.search" &&
+               bankEntries["tool"].Description == "Search bank transactions" &&
+               bankEntries["tool"].InputSchema == "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"}}}" &&
+               bankEntries["tool"].ResourceUri is null && bankEntries["tool"].Enabled &&
+               bankEntries["tool"].Ready && bankEntries["tool"].StateBadge == "Enabled" &&
+               bankEntries["tool"].ActionLabel == "Disable action" &&
+               bankEntries["tool"].ActionId == "disable-capability" && bankEntries["tool"].ActionEnabled &&
+               bankEntries["tool"].SchemaDisplayedWithoutHover && bankEntries["tool"].ActionVisibleWithoutHover &&
+               bankEntries["tool"].Identity == "server-bank:tool:bank.search" &&
+               bankEntries["resource"].InputSchema is null &&
+               bankEntries["resource"].ResourceUri == "bank://accounts" &&
+               bankEntries["resource"].Enabled && bankEntries["resource"].Ready &&
+               bankEntries["resource"].StateBadge == "Enabled" &&
+               bankEntries["prompt"].InputSchema == "{\"type\":\"object\"}" &&
+               bankEntries["prompt"].Enabled && bankEntries["prompt"].Ready &&
+               snapshot.Position == "below Server configuration in left column" &&
+               snapshot.HeaderOrder == "revision, negotiated protocol" &&
+               snapshot.CardListLayout == "vertical list of rounded capability cards" &&
+               snapshot.RoundedCards && snapshot.NameTopLeft && snapshot.TypeBadgeTopRight &&
+               snapshot.DescriptionAboveSchema && snapshot.SchemaShadedFixedWidth &&
+               snapshot.StateBadgeAtBottom && snapshot.ActionAtBottom && snapshot.VisibleWithoutHover &&
+               snapshot.StableMipIdentities && !snapshot.RegistersSecondAuthority &&
+               !snapshot.GrantsAccessOnEnumeration &&
+               snapshot.Message.Contains("stable MIP identities without registering a second authority or granting access", StringComparison.Ordinal) &&
+               connectedBank.ConnectionEvents.Count == 1 &&
+               connectedBank.ConnectionEvents[0].EventId.StartsWith("mcp-event-", StringComparison.Ordinal) &&
+               connectedBank.ConnectionEvents[0].ServerId == "server-bank" &&
+               connectedBank.ConnectionEvents[0].Transition == "Connecting -> Ready" &&
+               connectedBank.ConnectionEvents[0].PreviousState == "Connecting" &&
+               connectedBank.ConnectionEvents[0].NewState == "Ready" &&
+               connectedBank.ConnectionEvents[0].FailureReason is null &&
+               (connectedBank.ConnectionEvents[0].Detail ?? string.Empty).Contains("Transport and capability discovery succeeded", StringComparison.Ordinal) &&
+               connectedBank.ConnectionEvents[0].HasShortVerticalRule &&
+               connectedBank.ConnectionEvents[0].TimestampStyle == "smaller muted" &&
+               connectedBank.ConnectionEvents[0].At > DateTimeOffset.MinValue &&
+               connectedBank.Message.Contains("Connection is Ready from actual transport and discovery results", StringComparison.Ordinal) &&
+               connectedBank.Message.Contains("capability snapshot revision 1 uses negotiated protocol mcp/2025-06-18", StringComparison.Ordinal),
+            "Connect did not follow the transport/discovery result into Ready with a typed revision/protocol capability snapshot, connection events and non-authority MIP identities");
+        await ExpectV10Async(
+            () => rt.McpConnectors.ConnectAsync("server-bank", new McpTransportResult(
+                true, false, "mcp/2025-06-18", bankCapabilities), owner),
+            "mcp-connector.already_connected", "connecting an already connected server").ConfigureAwait(false);
+
+        _ = await rt.McpConnectors.SaveConfigurationAsync("server-docs", owner).ConfigureAwait(false);
+        var connectedDocs = await rt.McpConnectors.ConnectAsync("server-docs", new McpTransportResult(
+            true, false, "mcp/2025-06-18",
+            [new McpCapabilityInput("tool", "search", "docs.search", "Search documentation", "{\"type\":\"object\"}")]),
+            owner).ConfigureAwait(false);
+        var docsSearch = connectedDocs.CapabilitySnapshot!.Entries.Single();
+        var reopenedBankForDuplicate = await rt.McpConnectors.OpenServerAsync("server-bank", owner).ConfigureAwait(false);
+        var bankSearch = reopenedBankForDuplicate.CapabilitySnapshot!.Entries.Single(entry => entry.Type == "tool");
+        Expect(docsSearch.Name == "search" && bankSearch.Name == "search" &&
+               docsSearch.ServerId == "server-docs" && bankSearch.ServerId == "server-bank" &&
+               docsSearch.CapabilityId == "server-docs:tool:docs.search" &&
+               bankSearch.CapabilityId == "server-bank:tool:bank.search" &&
+               docsSearch.ServerQualifiedName == "Docs connector/docs.search" &&
+               bankSearch.ServerQualifiedName == "Bank connector/bank.search" &&
+               docsSearch.Identity != bankSearch.Identity &&
+               connectedDocs.CapabilitySnapshot.Entries.Count == 1 &&
+               reopenedBankForDuplicate.CapabilitySnapshot!.Entries.Count == 3,
+            "Duplicate capability names from different servers were not distinguishable by stable server-qualified identities");
+
+        var updatedConfig = await rt.McpConnectors.UpdateConfigurationAsync("server-bank", new McpServerRegisterRequest(
+            "server-bank", "Bank connector", "server", "streamable-http", "https://mcp.bank.example/v2",
+            null, "credential:bank-mcp-v2", "Finance", ["bank:read"], "trusted"), owner).ConfigureAwait(false);
+        Expect(!updatedConfig.ConfigSaved && updatedConfig.ConnectionState == "Stopped" &&
+               updatedConfig.ConnectionFailureReason is null &&
+               updatedConfig.DiscoveryState == "available" &&
+               updatedConfig.Endpoint == "https://mcp.bank.example/v2" &&
+               updatedConfig.CredentialReference == "credential:bank-mcp-v2" &&
+               !updatedConfig.CredentialPlaintextShown && updatedConfig.SeparateFromModelProviders &&
+               updatedConfig.Connection.ShowsSaveInstructionInsteadOfButtons &&
+               !updatedConfig.Connection.ButtonsVisible && updatedConfig.Connection.Actions.Count == 0 &&
+               updatedConfig.Connection.SaveInstruction is not null &&
+               updatedConfig.CapabilitySnapshot is not null &&
+               updatedConfig.CapabilitySnapshot.Revision == 1 &&
+               updatedConfig.CapabilitySnapshot.NegotiatedProtocol == "mcp/2025-06-18" &&
+               updatedConfig.CapabilitySnapshot.Entries.All(entry => !entry.Ready) &&
+               updatedConfig.CapabilitySnapshot.Message.Contains("not presented as ready", StringComparison.Ordinal) &&
+               updatedConfig.CapabilitySnapshot.Message.Contains("no authority or access was granted", StringComparison.Ordinal) &&
+               updatedConfig.ConnectionEvents.Count == 2 &&
+               updatedConfig.ConnectionEvents[1].Transition == "Ready -> Stopped" &&
+               updatedConfig.ConnectionEvents[1].PreviousState == "Ready" &&
+               updatedConfig.ConnectionEvents[1].NewState == "Stopped" &&
+               updatedConfig.ConnectionEvents[1].FailureReason is null &&
+               (updatedConfig.ConnectionEvents[1].Detail ?? string.Empty).Contains("Configuration changed; connection stopped until the configuration is saved", StringComparison.Ordinal) &&
+               updatedConfig.Message.Contains("Updated configuration for server Bank connector (server-bank)", StringComparison.Ordinal) &&
+               updatedConfig.Message.Contains("Connection card shows the save instruction instead of buttons", StringComparison.Ordinal) &&
+               updatedConfig.Message.Contains("not ready until the configuration is saved", StringComparison.Ordinal),
+            "Updating configuration did not stop the connection, hide the buttons behind the save instruction or make the retained snapshot not ready");
+        await ExpectV10Async(
+            () => rt.McpConnectors.ConnectAsync("server-bank", new McpTransportResult(
+                true, false, "mcp/2025-06-18", bankCapabilities), owner),
+            "mcp-connector.config_unsaved", "connecting before saving changed configuration").ConfigureAwait(false);
+        var resavedBank = await rt.McpConnectors.SaveConfigurationAsync("server-bank", owner).ConfigureAwait(false);
+        Expect(resavedBank.ConfigSaved && resavedBank.ConnectionState == "Stopped" &&
+               resavedBank.DiscoveryState == "configured" &&
+               resavedBank.Connection.ButtonsVisible &&
+               !resavedBank.Connection.ShowsSaveInstructionInsteadOfButtons &&
+               resavedBank.Connection.SaveInstruction is null &&
+               resavedBank.Connection.Actions.Count == 3 &&
+               resavedBank.Connection.Actions.Select(action => action.Label).SequenceEqual(
+                   ["Connect", "Reconnect and revalidate", "Stop connection"], StringComparer.Ordinal) &&
+               resavedBank.Connection.Actions[0].Enabled &&
+               resavedBank.CapabilitySnapshot!.Entries.All(entry => !entry.Ready) &&
+               !resavedBank.Connection.FailedOrStoppedToolsReady &&
+               resavedBank.Message.Contains("connection remains Stopped until it is explicitly re-established", StringComparison.Ordinal) &&
+               resavedBank.Message.Contains("no plaintext secret is displayed", StringComparison.Ordinal),
+            "saving changed configuration did not keep the connection Stopped while restoring the buttons and retaining unavailable capabilities");
+        var reconnectedAgain = await rt.McpConnectors.ConnectAsync("server-bank", new McpTransportResult(
+            true, false, "mcp/2025-06-18", bankCapabilities), owner).ConfigureAwait(false);
+        Expect(reconnectedAgain.ConnectionState == "Ready" &&
+               reconnectedAgain.CapabilitySnapshot!.Revision == 2 &&
+               reconnectedAgain.ConnectionEvents.Count == 3 &&
+               reconnectedAgain.ConnectionEvents[2].Transition == "Connecting -> Ready",
+            "re-establishing the connection after saving did not update the snapshot revision and connection event history");
+
+        var stopped = await rt.McpConnectors.StopConnectionAsync("server-bank",
+            "User paused the bank connector", owner).ConfigureAwait(false);
+        Expect(stopped.ConnectionState == "Stopped" && stopped.DiscoveryState == "configured" &&
+               stopped.ConnectionFailureReason is null &&
+               stopped.Connection.State == "Stopped" && stopped.Connection.StateBadge == "Stopped" &&
+               stopped.Connection.ButtonsVisible && stopped.Connection.Actions.Count == 3 &&
+               !stopped.Connection.Actions[2].Enabled &&
+               !stopped.Connection.FailedOrStoppedToolsReady &&
+               stopped.CapabilitySnapshot is not null &&
+               stopped.CapabilitySnapshot.Revision == 2 &&
+               stopped.CapabilitySnapshot.NegotiatedProtocol == "mcp/2025-06-18" &&
+               stopped.CapabilitySnapshot.Entries.All(entry => !entry.Ready) &&
+               stopped.CapabilitySnapshot.Entries.All(entry => entry.Enabled) &&
+               stopped.CapabilitySnapshot.Entries.All(entry => entry.StateBadge == "Unavailable") &&
+               stopped.CapabilitySnapshot.Message.Contains("not presented as ready", StringComparison.Ordinal) &&
+               stopped.ConnectionEvents.Count == 4 &&
+               stopped.ConnectionEvents[3].Transition == "Ready -> Stopped" &&
+               stopped.ConnectionEvents[3].PreviousState == "Ready" &&
+               stopped.ConnectionEvents[3].NewState == "Stopped" &&
+               stopped.ConnectionEvents[3].FailureReason is null &&
+               stopped.ConnectionEvents[3].Detail == "User paused the bank connector" &&
+               stopped.ConnectionEvents[3].HasShortVerticalRule &&
+               stopped.Message.Contains("Connection stopped: User paused the bank connector", StringComparison.Ordinal) &&
+               stopped.Message.Contains("cannot present its tools as ready until it is connected again", StringComparison.Ordinal),
+            "Stopping the connection did not leave the server Stopped with its tools unavailable and an event history entry");
+
+        var failedConnection = await rt.McpConnectors.ConnectAsync("server-bank", new McpTransportResult(
+            false, false, null, null, "Transport handshake failed"), owner).ConfigureAwait(false);
+        Expect(failedConnection.ConnectionState == "Failed" &&
+               failedConnection.ConnectionFailureReason == "Transport handshake failed" &&
+               failedConnection.DiscoveryState == "failed" &&
+               failedConnection.Connection.State == "Failed" &&
+               failedConnection.Connection.StateBadge == "Failed" &&
+               failedConnection.Connection.ButtonsVisible &&
+               failedConnection.Connection.Actions.Count == 3 &&
+               !failedConnection.Connection.FailedOrStoppedToolsReady &&
+               failedConnection.CapabilitySnapshot is not null &&
+               failedConnection.CapabilitySnapshot.Revision == 2 &&
+               failedConnection.CapabilitySnapshot.Entries.All(entry => !entry.Ready) &&
+               failedConnection.ConnectionEvents.Count == 5 &&
+               failedConnection.ConnectionEvents[4].Transition == "Connecting -> Failed" &&
+               failedConnection.ConnectionEvents[4].PreviousState == "Connecting" &&
+               failedConnection.ConnectionEvents[4].NewState == "Failed" &&
+               failedConnection.ConnectionEvents[4].FailureReason == "Transport handshake failed" &&
+               (failedConnection.ConnectionEvents[4].Detail ?? string.Empty).Contains("Transport or discovery failed", StringComparison.Ordinal) &&
+               failedConnection.Message.Contains("Connection failed: Transport handshake failed", StringComparison.Ordinal) &&
+               failedConnection.Message.Contains("cannot present its tools as ready", StringComparison.Ordinal) &&
+               failedConnection.Message.Contains("previous capability snapshot remains unavailable", StringComparison.Ordinal),
+            "a failed connection did not follow the actual transport result into Failed with tools not ready and its failure recorded in event history");
+
+        var identityMismatch = await rt.McpConnectors.ReconnectAsync("server-bank", new McpTransportResult(
+            true, false, null, null, "Server identity changed", IdentityMatches: false, SchemasMatch: true),
+            owner).ConfigureAwait(false);
+        Expect(identityMismatch.ConnectionState == "Failed" &&
+               identityMismatch.ConnectionFailureReason == "Server identity changed" &&
+               identityMismatch.DiscoveryState == "failed" &&
+               identityMismatch.Connection.SideEffectsReplayed == false &&
+               identityMismatch.CapabilitySnapshot is not null &&
+               identityMismatch.CapabilitySnapshot.Revision == 2 &&
+               identityMismatch.CapabilitySnapshot.NegotiatedProtocol == "mcp/2025-06-18" &&
+               identityMismatch.CapabilitySnapshot.Entries.All(entry => !entry.Ready) &&
+               identityMismatch.ConnectionEvents.Count == 6 &&
+               identityMismatch.ConnectionEvents[5].Transition == "Reconnecting -> Failed" &&
+               identityMismatch.ConnectionEvents[5].FailureReason == "Server identity changed" &&
+               (identityMismatch.ConnectionEvents[5].Detail ?? string.Empty).Contains("no completed side effects were replayed", StringComparison.Ordinal) &&
+               identityMismatch.Message.Contains("Reconnect failed: Server identity changed", StringComparison.Ordinal) &&
+               identityMismatch.Message.Contains("availability did not return", StringComparison.Ordinal) &&
+               identityMismatch.Message.Contains("no completed side effects were replayed", StringComparison.Ordinal),
+            "Reconnect with a mismatched server identity did not fail before restoring availability or replayed completed side effects");
+        var schemaMismatch = await rt.McpConnectors.ReconnectAsync("server-bank", new McpTransportResult(
+            true, false, null, null, "Search tool schema changed", IdentityMatches: true, SchemasMatch: false),
+            owner).ConfigureAwait(false);
+        Expect(schemaMismatch.ConnectionState == "Failed" &&
+               schemaMismatch.ConnectionFailureReason == "Search tool schema changed" &&
+               schemaMismatch.CapabilitySnapshot!.Revision == 2 &&
+               schemaMismatch.CapabilitySnapshot.Entries.All(entry => !entry.Ready) &&
+               schemaMismatch.ConnectionEvents.Count == 7 &&
+               schemaMismatch.ConnectionEvents[6].Transition == "Reconnecting -> Failed" &&
+               (schemaMismatch.ConnectionEvents[6].Detail ?? string.Empty).Contains("no completed side effects were replayed", StringComparison.Ordinal) &&
+               schemaMismatch.Message.Contains("no completed side effects were replayed", StringComparison.Ordinal) &&
+               !schemaMismatch.Connection.SideEffectsReplayed,
+            "Reconnect with mismatched schemas did not fail before restoring availability or replayed completed side effects");
+
+        var updatedBankCapabilities = new[]
+        {
+            new McpCapabilityInput("tool", "search", "bank.search", "Search bank transactions",
+                "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"},\"limit\":{\"type\":\"number\"}}}"),
+            new McpCapabilityInput("resource", "accounts", "bank.accounts", "Bank account list",
+                ResourceUri: "bank://accounts"),
+            new McpCapabilityInput("prompt", "summary", "bank.summary", "Summarize account activity",
+                "{\"type\":\"object\"}")
+        };
+        var revalidated = await rt.McpConnectors.ReconnectAsync("server-bank", new McpTransportResult(
+            true, false, "mcp/2025-06-18-rev2", updatedBankCapabilities,
+            IdentityMatches: true, SchemasMatch: true), owner).ConfigureAwait(false);
+        Expect(revalidated.ConnectionState == "Ready" &&
+               revalidated.DiscoveryState == "ready" && revalidated.ConnectionFailureReason is null &&
+               revalidated.Connection.State == "Ready" &&
+               ConnectionActionsSafe(revalidated) &&
+               revalidated.CapabilitySnapshot is not null &&
+               revalidated.CapabilitySnapshot.Revision == 3 &&
+               revalidated.CapabilitySnapshot.NegotiatedProtocol == "mcp/2025-06-18-rev2" &&
+               revalidated.CapabilitySnapshot.Entries.Count == 3 &&
+               revalidated.CapabilitySnapshot.Entries.All(entry => entry.Ready && entry.Enabled) &&
+               revalidated.CapabilitySnapshot.Entries.Single(entry => entry.Type == "tool").InputSchema ==
+                   "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"},\"limit\":{\"type\":\"number\"}}}" &&
+               revalidated.ConnectionEvents.Count == 8 &&
+               revalidated.ConnectionEvents[7].Transition == "Reconnecting -> Ready" &&
+               revalidated.ConnectionEvents[7].FailureReason is null &&
+               (revalidated.ConnectionEvents[7].Detail ?? string.Empty).Contains("Server identity and schemas were revalidated before availability returned; no completed side effects were replayed", StringComparison.Ordinal) &&
+               !revalidated.Connection.SideEffectsReplayed &&
+               revalidated.Message.Contains("Reconnected and revalidated server identity and schemas before availability returned", StringComparison.Ordinal) &&
+               revalidated.Message.Contains("capability snapshot revision 3 uses negotiated protocol mcp/2025-06-18-rev2", StringComparison.Ordinal) &&
+               revalidated.Message.Contains("no completed side effects were replayed", StringComparison.Ordinal),
+            "Reconnect did not revalidate identity/schemas, update the negotiated protocol/snapshot and restore availability without replaying side effects");
+
+        var disabledCapability = await rt.McpConnectors.SetCapabilityEnabledAsync("server-bank",
+            "server-bank:tool:bank.search", false, owner).ConfigureAwait(false);
+        var disabledSearch = disabledCapability.CapabilitySnapshot!.Entries.Single(entry => entry.Type == "tool");
+        Expect(disabledCapability.ConnectionState == "Ready" &&
+               !disabledSearch.Enabled && !disabledSearch.Ready &&
+               disabledSearch.StateBadge == "Disabled" &&
+               disabledSearch.ActionLabel == "Enable action" &&
+               disabledSearch.ActionId == "enable-capability" && disabledSearch.ActionEnabled &&
+               disabledSearch.SchemaDisplayedWithoutHover && disabledSearch.ActionVisibleWithoutHover &&
+               disabledCapability.CapabilitySnapshot.Entries.Single(entry => entry.Type == "resource").Ready &&
+               disabledCapability.Message.Contains("Disabled capability bank.search", StringComparison.Ordinal) &&
+               disabledCapability.Message.Contains("Enable action", StringComparison.Ordinal) &&
+               disabledCapability.Message.Contains("not presented as ready", StringComparison.Ordinal),
+            "disabling a capability did not update its enabled/ready state, badge and Enable action at the bottom of the card");
+        var enabledCapability = await rt.McpConnectors.SetCapabilityEnabledAsync("server-bank",
+            "server-bank:tool:bank.search", true, owner).ConfigureAwait(false);
+        var enabledSearch = enabledCapability.CapabilitySnapshot!.Entries.Single(entry => entry.Type == "tool");
+        Expect(enabledSearch.Enabled && enabledSearch.Ready &&
+               enabledSearch.StateBadge == "Enabled" &&
+               enabledSearch.ActionLabel == "Disable action" &&
+               enabledSearch.ActionId == "disable-capability" &&
+               enabledCapability.Message.Contains("Enabled capability bank.search", StringComparison.Ordinal) &&
+               enabledCapability.Message.Contains("Disable action", StringComparison.Ordinal) &&
+               enabledCapability.Message.Contains("without hovering", StringComparison.Ordinal),
+            "re-enabling a capability did not restore its enabled/ready state and Disable action");
+        await ExpectV10Async(
+            () => rt.McpConnectors.SetCapabilityEnabledAsync("server-bank", "server-bank:tool:missing", false, owner),
+            "mcp-connector.capability_not_found", "toggling an unknown capability").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.McpConnectors.StopConnectionAsync("server-bank", "", owner),
+            "mcp-connector.stop_reason_required", "stopping a connection without a reason").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.McpConnectors.OpenServerAsync("server-missing", owner),
+            "mcp-connector.not_found", "opening an unknown MCP server").ConfigureAwait(false);
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-mcp-connector-stranger",
+            PrincipalKind.User, "MCP Connector Stranger", "mcp-connector-stranger-pass").ConfigureAwait(false);
+        var strangerList = await rt.McpConnectors.ListServersAsync(null, null, stranger).ConfigureAwait(false);
+        Expect(strangerList.TotalCount == 0 && strangerList.ReturnedCount == 0 &&
+               strangerList.Servers.Count == 0,
+            "MCP server registry leaked another principal's server configurations");
+        await ExpectV10Async(
+            () => rt.McpConnectors.OpenServerAsync("server-bank", stranger),
+            "mcp-connector.not_found", "opening another principal's MCP server").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.McpConnectors.ConnectAsync("server-bank", new McpTransportResult(
+                true, false, "mcp/2025-06-18", bankCapabilities), stranger),
+            "mcp-connector.not_found", "connecting another principal's MCP server").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.McpConnectors.SaveConfigurationAsync("server-bank", stranger),
+            "mcp-connector.not_found", "saving another principal's MCP server").ConfigureAwait(false);
+
+        var finalBank = await rt.McpConnectors.OpenServerAsync("server-bank", owner).ConfigureAwait(false);
+        Expect(finalBank.ConnectionState == "Ready" && finalBank.ConfigSaved &&
+               finalBank.DiscoveryState == "ready" &&
+               finalBank.CapabilitySnapshot!.Revision == 3 &&
+               finalBank.CapabilitySnapshot.NegotiatedProtocol == "mcp/2025-06-18-rev2" &&
+               finalBank.CapabilitySnapshot.Entries.All(entry => entry.Ready) &&
+               finalBank.Connection.SideEffectsReplayed == false &&
+               !finalBank.Connection.FailedOrStoppedToolsReady &&
+               finalBank.ConnectionEvents.Count == 8 &&
+               !finalBank.ModelProviderRecord && finalBank.SeparateFromModelProviders,
+            "the server's final connection, event history and capability snapshot did not persist");
+
+        return "External App Connector MCP server registry records MIP transport configurations separate from model providers; Add server creates configuration only without starting processes/network, cards show name/connection/role/transport badges and Configure and inspect, form fields/secure credentials and two-column mobile stacking, Save configuration below Trust, All servers back, Connect/Reconnect and revalidate/Stop connection states following actual transport/discovery results with event history and no tools ready while failed/stopped. Saving changed configuration leaves Stopped; reconnect revalidates server identity and schemas without replaying completed side effects. Capability snapshots show revision/negotiated protocol, typed Tool/Resource/Prompt cards with server-qualified identities, descriptions/schemas/URIs, enabled/ready state and bottom Enable/Disable actions visible without hover; duplicate names across servers stay distinct; enumeration registers no second authority or access. Validation and neutral foreign boundaries verified";
+    }
+
+    private static bool ConnectionActionsSafe(McpServerView server) =>
+        server.Connection.Actions.Count == 3 &&
+        server.Connection.Actions.Select(action => action.Label).SequenceEqual(
+            ["Connect", "Reconnect and revalidate", "Stop connection"], StringComparer.Ordinal) &&
+        server.Connection.Actions[1].Enabled && server.Connection.Actions[2].Enabled &&
+        server.Connection.ButtonsVisible && !server.Connection.ShowsSaveInstructionInsteadOfButtons;
 
     private async Task<string> UsefulWithoutAiAsync()
     {

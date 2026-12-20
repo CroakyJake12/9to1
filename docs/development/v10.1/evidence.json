@@ -427,14 +427,28 @@
       "V10-REQ-00542",
       "V10-REQ-00543",
       "V10-REQ-00544",
-      "V10-REQ-00545"
+      "V10-REQ-00545",
+      "V10-REQ-00534",
+      "V10-REQ-00535"
     ],
     "info.integration-controls": [
       "V10-REQ-00546",
       "V10-REQ-00547",
       "V10-REQ-00548",
       "V10-REQ-00549",
-      "V10-REQ-00550"
+      "V10-REQ-00550",
+      "V10-REQ-00534",
+      "V10-REQ-00535"
+    ],
+    "intel.mcp-connectors": [
+      "V10-REQ-00534",
+      "V10-REQ-00535",
+      "V10-REQ-00537",
+      "V10-REQ-00551",
+      "V10-REQ-00552",
+      "V10-REQ-00553",
+      "V10-REQ-00554",
+      "V10-REQ-00555"
     ]
   },
   "product_checks": [

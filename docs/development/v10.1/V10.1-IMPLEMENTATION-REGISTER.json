@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.persistent-implementation-register/1.0",
-  "generated_at": "2026-12-20T21:40:16.403674+00:00",
+  "generated_at": "2026-12-20T22:10:45.039976+00:00",
   "baseline": {
     "specification": "9to1 V10.1",
     "spec_deliverables": "/home/jacob/9to1-v10-specification/v10.1/deliverables",
@@ -11,8 +11,8 @@
   },
   "summary": {
     "requirement_statuses": {
-      "NOT_STARTED": 2802,
-      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 165,
+      "NOT_STARTED": 2795,
+      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 172,
       "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE": 11
     },
     "work_package_statuses": {
@@ -21,9 +21,9 @@
       "BLOCKED_OWNER_DECISION": 12
     },
     "foundation_runtime_status_requirements_by_foundation": {
-      "F-INFO": 46,
-      "F-TRUST": 55,
-      "F-INTEL": 13,
+      "F-INFO": 47,
+      "F-TRUST": 56,
+      "F-INTEL": 18,
       "F-PLAT": 18,
       "GOVERNANCE": 33
     },
@@ -42,9 +42,9 @@
     ],
     "product_parity_verdict": "NOT COMPLETE \u2014 foundation runtime implemented and runtime-verified; one real Haven desktop Files workflow (create/rename/persist) verified as the first product consumer; the remaining product experiences, Atlas and acceptance contracts remain",
     "runtime_verification": {
-      "passed": 110,
+      "passed": 111,
       "failed": 0,
-      "total": 110,
+      "total": 111,
       "report": "docs/development/v10.1/evidence/runtime-verification.json"
     },
     "architecture_valid": true,
@@ -576,9 +576,10 @@
         "V10-REQ-00519",
         "V10-REQ-00522",
         "V10-REQ-00525",
-        "V10-REQ-00532"
+        "V10-REQ-00532",
+        "V10-REQ-00554"
       ],
-      "remaining_requirement_count": 32,
+      "remaining_requirement_count": 31,
       "evidence_checks": [
         "info.development-context-conversation",
         "info.development-review-verification",
@@ -596,6 +597,7 @@
         "info.sync-operations",
         "info.task-inventory",
         "intel.experiment-trial-results",
+        "intel.mcp-connectors",
         "platform.create-section-ownership",
         "platform.organise-section-ownership",
         "platform.work-section-ownership"
@@ -655,7 +657,8 @@
         "info.references-backlinks-replay",
         "info.replay-review-agent-continuation",
         "info.task-inventory",
-        "info.uncertain-effects-retries"
+        "info.uncertain-effects-retries",
+        "intel.mcp-connectors"
       ],
       "note": "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
     },
@@ -862,9 +865,14 @@
         "V10-REQ-00261",
         "V10-REQ-00501",
         "V10-REQ-00517",
+        "V10-REQ-00534",
+        "V10-REQ-00535",
         "V10-REQ-00545",
         "V10-REQ-00549",
         "V10-REQ-00550",
+        "V10-REQ-00551",
+        "V10-REQ-00552",
+        "V10-REQ-00555",
         "V10-REQ-00604",
         "V10-REQ-00605",
         "V10-REQ-02801",
@@ -872,7 +880,7 @@
         "V10-REQ-02811",
         "V10-ADD-030"
       ],
-      "remaining_requirement_count": 54,
+      "remaining_requirement_count": 49,
       "evidence_checks": [
         "info.ai-proposal-review",
         "info.app-registration",
@@ -880,6 +888,7 @@
         "info.integration-package-registry",
         "intel.create-brief-candidates",
         "intel.freefall-blitz-integration",
+        "intel.mcp-connectors",
         "intel.memory-tools-compute-routing-residency",
         "product.haven-settings-ui.v10-permissions-grants-narrow-revoke-block",
         "trust.action-receipt-diff-source"
@@ -1216,10 +1225,12 @@
       "status": "IN_PROGRESS",
       "covered_requirement_count": 4,
       "foundation_runtime_verified_requirements": [
-        "V10-REQ-00265"
+        "V10-REQ-00265",
+        "V10-REQ-00553"
       ],
-      "remaining_requirement_count": 3,
+      "remaining_requirement_count": 2,
       "evidence_checks": [
+        "intel.mcp-connectors",
         "trust.failure-contract"
       ],
       "note": "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
@@ -12019,9 +12030,13 @@
       "owning_capability": "CAP-MIP",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "info.integration-package-registry",
+        "info.integration-controls",
+        "intel.mcp-connectors"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-00535",
@@ -12030,9 +12045,13 @@
       "owning_capability": "CAP-MIP",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "info.integration-package-registry",
+        "info.integration-controls",
+        "intel.mcp-connectors"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-00536",
@@ -12056,7 +12075,8 @@
       "actionable": true,
       "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
       "evidence_checks": [
-        "info.integration-package-registry"
+        "info.integration-package-registry",
+        "intel.mcp-connectors"
       ],
       "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
@@ -12236,9 +12256,11 @@
       "owning_capability": "CAP-MIP",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "intel.mcp-connectors"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-00552",
@@ -12247,9 +12269,11 @@
       "owning_capability": "CAP-MIP",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "intel.mcp-connectors"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-00553",
@@ -12258,9 +12282,11 @@
       "owning_capability": "CAP-TRUST-SECRETS",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "intel.mcp-connectors"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-00554",
@@ -12269,9 +12295,11 @@
       "owning_capability": "CAP-SEARCH",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "intel.mcp-connectors"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-00555",
@@ -12280,9 +12308,11 @@
       "owning_capability": "CAP-MIP",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "intel.mcp-connectors"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-00556",
