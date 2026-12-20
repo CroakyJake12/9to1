@@ -295,6 +295,7 @@ internal sealed class V10FoundationService : IFilesCanonicalOperationRecorder, I
                 BackendMatrix = ["haven-desktop"],
                 Description = "Canonical V10 record of a committed Files provider operation."
             }, runtime.OwnerContext).ConfigureAwait(false);
+            await BuildSectionOwnershipService.EnsureOnRuntimeAsync(runtime, token).ConfigureAwait(false);
             _runtime = runtime;
             return runtime;
         }
