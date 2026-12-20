@@ -152,6 +152,17 @@ public sealed partial class BrowseChrome : IAsyncDisposable
     public string StandardProfileDirectory { get; }
     public bool HasUnassignedLegacyProfileData => Haven.Browser.BrowserProfileStorage.HasUnassignedLegacyData(_profilePaths);
     public event EventHandler<BrowseChromeSnapshot>? StateChanged;
+
+    /// <summary>Reads the visible page text from one open browser tab through its
+    /// existing native engine session. Used only for explicit contextual-agent
+    /// source capture for that real tab; missing/retired tabs are refused.</summary>
+    public async Task<string> ReadTabTextAsync(Guid tabId, CancellationToken cancellationToken)
+    {
+        var tab = _tabs.FirstOrDefault(item => item.Id == tabId)
+            ?? throw new InvalidOperationException("The browser tab is no longer open.");
+        return await tab.Session.ExtractVisibleTextAsync(cancellationToken).ConfigureAwait(false);
+    }
+
     /// <summary>Raised only after ordinary unsaved-work preflight accepted retirement.
     /// Observers cannot prevent the original resources from being drained.</summary>
     public event EventHandler? RetirementStarted;

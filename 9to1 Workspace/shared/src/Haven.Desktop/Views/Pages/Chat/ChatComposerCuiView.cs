@@ -82,6 +82,7 @@ public interface IChatComposerSource
 {
     object? ActionIdentity => null;
     IChatComposerConversationActions? ConversationActions => null;
+    IChatComposerHavenContext? HavenContext => null;
     bool CanRefreshTaskControls => false;
     ValueTask RefreshTaskControls() => ValueTask.FromException(new NotSupportedException("No actual task controls owner is bound."));
     bool CanEnterVoice => false;
@@ -253,6 +254,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
     public bool TryGetValue(string path, out object? value)
     {
         if (TryGetConversationOptionValue(path, out value)) return true;
+        if (TryGetHavenContextValue(path, out value)) return true;
         value = null;
         const string actionChoice = "Composer.ActionChoice.";
         const string responseChoice = "Composer.ResponseChoice.";
@@ -384,6 +386,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
 
     public bool TrySetValue(string path, object? value)
     {
+        if (TrySetHavenContextValue(path, value)) return true;
         if (path == "Composer.Draft")
         {
             if (_source.IsSafetyLocked) return false;
@@ -420,6 +423,8 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
     public bool? IsActionAvailable(string command)
     {
         if (IsBlockedBySafetyLock(command)) return false;
+        if (command.StartsWith("composer.haven-context-", StringComparison.Ordinal))
+            return IsHavenContextActionAvailable(command);
         return command switch
         {
             "composer.refresh-task-controls" => _source.CanRefreshTaskControls,
@@ -461,6 +466,8 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
     {
         if (IsBlockedBySafetyLock(command) || command == "composer.add" && !_source.HasAdd)
             return ValueTask.FromException(new InvalidOperationException("This conversation action is no longer available. The draft was retained."));
+        if (command.StartsWith("composer.haven-context-", StringComparison.Ordinal))
+            return DispatchHavenContextAsync(command, parameter);
         switch (command)
         {
             case "composer.submit" when parameter is CuiInputSubmitRequest request && _ownsSubmitSender?.Invoke(request.Sender) == true &&
@@ -729,6 +736,7 @@ public sealed partial class ChatComposerBindings : ICuiWritableBindingContext, I
 
     public bool TryGetItemValue(object item, string path, out object? value)
     {
+        if (TryGetHavenContextItemValue(item, path, out value)) return true;
         value = null;
         if (item is ChatComposerChip chip)
         {

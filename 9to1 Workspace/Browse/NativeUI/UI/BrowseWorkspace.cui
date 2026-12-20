@@ -142,6 +142,7 @@
             </Container>
           </Button>
           <Container id="HavenSharedCluster" Type="Horizontal Stack" Column="5" CellGap="4" VerticalAlignment="Center" IsVisible="{Binding Haven.Embedded}" AccessibleName="Haven model and notifications">
+            <Button id="BrowseContextAgentButton" action="9to1.Browse.ToggleContextAgent" IsVisible="{Binding Haven.ContextAgentAvailable}" accessible-name="Haven contextual agent" Tooltip="Haven contextual agent · attach this page and tabs to the shared composer" Interactive="{Binding Can.ToggleContextAgent}" Selected="{Binding Haven.ContextAgentOpen}" Height="34" MinHeight="34" Padding="10 0" Background="{Resource CuiTransparentBrush}" BorderWidth="0" CornerRadius="17" FontSize="12" FontWeight="650" Content="{Binding Haven.ContextAgentToggleLabel}" />
             <Button id="HavenModelButton" action="9to1.Haven.OpenModel" accessible-name="{Binding Haven.ModelAccessibleName}" Tooltip="{Binding Haven.ModelTooltip}" Interactive="{Binding Haven.ModelAvailable}" Height="36" MinHeight="36" MinWidth="35" MaxWidth="{Binding Browse.ModelMaximumWidth}" Padding="{Binding Browse.ModelPadding}" HorizontalAlignment="Center" AccentRole="Primary" BorderWidth="0" CornerRadius="18">
               <Container Type="Horizontal Stack" CellGap="6" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False">
                 <Image Source="avares://Haven/Assets/haven-model.svg" Width="17" Height="17" VerticalAlignment="Center" />
@@ -181,6 +182,17 @@
         </Container>
       <Container id="BrowseContentViewport" Type="Grid" Row="1" Column="0" ColumnSizes="1fr" RowSizes="1fr" MinHeight="180">
         <Object Type="browse.engine" id="BrowseEngineView" MinHeight="180" AccessibleName="Original native browser engine surface" />
+        <Container id="BrowseContextAgentPanel" Type="Vertical Stack" Column="0" Width="380" HorizontalAlignment="Right" VerticalAlignment="Stretch" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" CornerRadius="18" Padding="12" CellGap="8" IsVisible="{Binding Haven.ContextAgentOpen}" AccessibleName="Haven contextual agent">
+          <Container id="BrowseContextAgentHeader" Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
+            <Container Type="Vertical Stack" CellGap="2">
+              <Text Text="Haven contextual agent" FontSize="16" FontWeight="750" />
+              <Text Text="Explicit page, group, workspace and artifact context in the shared composer." FontSize="11" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            </Container>
+            <Button id="BrowseContextAgentCloseButton" Column="1" action="9to1.Browse.CloseContextAgent" AccessibleName="Close contextual agent" Tooltip="Close contextual agent" Interactive="{Binding Can.CloseContextAgent}" Width="30" Height="30" MinWidth="30" MinHeight="30" Padding="2" Background="Transparent" Color="{Resource CuiTextBrush}" BorderWidth="0" CornerRadius="10">×</Button>
+          </Container>
+          <Text id="BrowseContextAgentStatus" Text="{Binding Haven.ContextAgentStatus}" FontSize="12" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+          <Object Type="contextual.agent" id="BrowseContextAgentComposer" MinHeight="180" AccessibleName="Haven contextual agent shared composer" />
+        </Container>
         <Container id="BrowseNativePagePanel" Type="Overlay" VerticalScrolling="True" HorizontalScrolling="False" IsVisible="{Binding IsNativePage}">
           <Container Type="Vertical Stack" CellGap="8" Margin="12">
             <Text Text="{Binding NativeTitle}" AccessibleName="Native Browse page title" />

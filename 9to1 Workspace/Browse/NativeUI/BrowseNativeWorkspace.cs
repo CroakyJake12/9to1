@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Globalization;
+using Avalonia.Controls;
 using Avalonia.Threading;
 using Avalonia;
 using Avalonia.Media;
@@ -44,6 +45,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
     private readonly BrowseChrome _chrome;
     private readonly Func<string, bool> _originalActionAvailability;
     private readonly IHavenHostContext? _hostContext;
+    private readonly IBrowseContextualAgentHost? _contextualAgent;
     private readonly Func<AppContentAddress, string?>? _tabIconSource;
     private readonly object _sourceGate = new();
     private readonly List<Task> _originalCommands = [], _originalOperations = [], _originalNotifications = [], _originalUiOperations = [];
@@ -84,13 +86,14 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
     public BrowseNativeWorkspace(BrowseChrome originalChrome, Func<string, bool> originalActionAvailability,
         IBrowserOriginalDownloadFilesService? originalDownloadFilesService, IHavenHostContext? sharedContext,
         Func<AppContentAddress, string?>? tabIconSource, IBrowseNativeWindowControls? windowControls = null,
-        Func<string>? tabSearchShortcut = null)
+        Func<string>? tabSearchShortcut = null, IBrowseContextualAgentHost? contextualAgent = null)
     {
         _tabIconSource = tabIconSource;
         _windowControls = windowControls;
         _tabSearchShortcut = tabSearchShortcut;
         _originalDownloadFilesService = originalDownloadFilesService;
         _hostContext = sharedContext;
+        _contextualAgent = contextualAgent;
         _chrome = originalChrome ?? throw new ArgumentNullException(nameof(originalChrome));
         _originalActionAvailability = originalActionAvailability ?? throw new ArgumentNullException(nameof(originalActionAvailability));
         _snapshot = _chrome.State; _observedPageTab = _snapshot.SelectedTabId; _address = _snapshot.SelectedTab.Address.ToString(); _status = _snapshot.Status;
@@ -99,6 +102,15 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         IssueCurrentRows(); IssueGroupRows(); IssueSavedEntryRows(); IssuePendingDownloadRows(); _chrome.StateChanged += OnChromeStateChanged;
         _chrome.RetirementStarted += OnChromeRetirementStarted;
         if (_windowControls is not null) _windowControls.StateChanged += OnWindowControlsChanged;
+        if (_contextualAgent is not null) _contextualAgent.Changed += OnContextualAgentChanged;
+    }
+
+    public Control ContextualAgentView => _contextualAgent is { } agent ? agent.View : new Border();
+
+    private void OnContextualAgentChanged()
+    {
+        if (_retiring || _disposed) return;
+        Changed();
     }
     public static CuiDocument LoadDocument()
     {
@@ -240,6 +252,10 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
                 ? unread > 99 ? "99+" : unread.ToString(System.Globalization.CultureInfo.InvariantCulture) : "",
             "Haven.NotificationsAccessibleName" => _hostContext?.NotificationsUnreadCount is { } unreadCount && unreadCount > 0
                 ? $"Notifications, {unreadCount} unread" : "Notifications",
+            "Haven.ContextAgentAvailable" => _contextualAgent is not null,
+            "Haven.ContextAgentOpen" => _contextualAgent?.IsOpen == true,
+            "Haven.ContextAgentStatus" => _contextualAgent?.Status ?? string.Empty,
+            "Haven.ContextAgentToggleLabel" => _contextualAgent?.IsOpen == true ? "Close context agent" : "Context agent",
             "Haven.ProfileAvailable" => _hostContext?.ProfileSupported == true,
             "Haven.ModelName" => model?.Name ?? string.Empty,
             "Haven.ModelDisplayName" => string.IsNullOrWhiteSpace(model?.Name) ? "Choose model" : model.Name,
@@ -369,6 +385,8 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         if (command == "9to1.Browse.ApplyTabName") return CanApplyTabName();
         if (command == "9to1.Browse.CancelTabName") return TabNameOpen || TabGroupMoveOpen;
         if (command == "9to1.Browse.JoinContextGroup") return _tabGroupRows.Any(row => CanJoinContextGroup(row.Target));
+        if (command == "9to1.Browse.ToggleContextAgent") return _contextualAgent is not null;
+        if (command == "9to1.Browse.CloseContextAgent") return _contextualAgent?.IsOpen == true;
         var shared = HavenSharedActionAvailable(command);
         if (shared.HasValue) return shared;
         var tab = _snapshot.SelectedTab; var interactive = tab.EngineState == BrowseEngineState.Ready && _chrome.ObserveOriginalEngine(tab.Id) is not null;
@@ -467,6 +485,19 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
             _omniboxMode = command == "9to1.Browse.SearchHome" ? OmniboxMode.Home :
                 command == "9to1.Browse.SearchFiles" ? OmniboxMode.Files : OmniboxMode.Web;
             Changed(); return ValueTask.CompletedTask;
+        }
+        if (command is "9to1.Browse.ToggleContextAgent" or "9to1.Browse.CloseContextAgent")
+        {
+            DismissTransientMenus();
+            lock (_sourceGate) CheckAdmission(_originalOperations);
+            var agentStart = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var agentPrior = LogicalDriver.Value;
+            var agentInvocation = new CommandInvocation(this, agentPrior);
+            var agentOriginal = RunContextualAgentCommandAsync(agentStart.Task, command, token, agentInvocation);
+            agentInvocation.Self = agentOriginal;
+            lock (_sourceGate) Retain(_originalOperations, agentOriginal);
+            agentStart.SetResult();
+            return new(agentOriginal);
         }
         if (IsHavenSharedCommand(command) || command == "9to1.Browse.RunPageCommand")
         {
@@ -995,6 +1026,7 @@ public sealed partial class BrowseNativeWorkspace : ICuiWritableBindingContext, 
         if (failures.Count != 0) throw new AggregateException("Browse retained its same source or engine retirement failure.", failures);
         _chrome.StateChanged -= OnChromeStateChanged;
         _chrome.RetirementStarted -= OnChromeRetirementStarted;
+        if (_contextualAgent is not null) _contextualAgent.Changed -= OnContextualAgentChanged;
         if (_windowControls is not null)
         {
             _windowControls.StateChanged -= OnWindowControlsChanged;

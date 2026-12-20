@@ -105,6 +105,7 @@ internal sealed partial class BrowserHavenScene : IDisposable
         TabsManagerButton = Tool("Browser.Tools.Tabs", "All tabs");
         PageActionsButton = Tool("Browser.Tools.PageActions", "Page");
         AssistantButton = Tool("Browser.Tools.Assistant", "Ask 9to1");
+        ContextAgentButton = Tool("Browser.Tools.ContextAgent", "Context agent");
         SettingsButton = Tool("Browser.Tools.Settings", "Settings");
         PrivateTabButton = Tool("Browser.Tools.Private", "Private tab");
         ExtensionsButton = Tool("Browser.Tools.Extensions", "Extensions");
@@ -115,6 +116,7 @@ internal sealed partial class BrowserHavenScene : IDisposable
         tools.Add(TabsManagerButton);
         tools.Add(PageActionsButton);
         tools.Add(AssistantButton);
+        tools.Add(ContextAgentButton);
         BuildResearchTool(tools);
         tools.Add(SettingsButton);
         tools.Add(PrivateTabButton);
@@ -160,6 +162,7 @@ internal sealed partial class BrowserHavenScene : IDisposable
     public HavenButton TabsManagerButton { get; }
     public HavenButton PageActionsButton { get; }
     public HavenButton AssistantButton { get; }
+    public HavenButton ContextAgentButton { get; }
     public HavenButton SettingsButton { get; }
     public HavenButton PrivateTabButton { get; }
     public HavenButton ExtensionsButton { get; }
@@ -193,6 +196,7 @@ internal sealed partial class BrowserHavenScene : IDisposable
         TabsManagerButton.Invoked += (_, _) => _page.ToggleTabsManagerCommand.Execute(null);
         PageActionsButton.Invoked += (_, _) => _page.TogglePageActionsCommand.Execute(null);
         AssistantButton.Invoked += (_, _) => _page.ToggleAssistantCommand.Execute(null);
+        ContextAgentButton.Invoked += (_, _) => _page.ToggleContextAgentCommand.Execute(null);
         SettingsButton.Invoked += (_, _) => _page.ToggleSettingsCommand.Execute(null);
         ExtensionsButton.Invoked += (_, _) => _page.ToggleExtensionsCommand.Execute(null);
         LoginsButton.Invoked += (_, _) => _page.ToggleLoginsCommand.Execute(null);

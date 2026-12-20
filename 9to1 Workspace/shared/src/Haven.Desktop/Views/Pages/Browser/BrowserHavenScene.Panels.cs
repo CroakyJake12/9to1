@@ -16,6 +16,9 @@ internal sealed partial class BrowserHavenScene
     private HavenButton _utilityAction2 = null!;
     private DynamicUIRuntime _utilityRows = null!;
     private Text _utilityOutput = null!;
+    private global::Haven.UI.Components.NativeHost _contextAgentHost = null!;
+
+    public global::Haven.UI.Components.NativeHost ContextAgentHost => _contextAgentHost;
 
     private void BuildUtilityPanel(HavenDynamicUITemplateCatalog templates)
     {
@@ -57,8 +60,13 @@ internal sealed partial class BrowserHavenScene
         _utilityRows = new DynamicUIRuntime { Name = UtilityRowsLocation, Layout = HavenLayout.Vertical };
         _utilityRows.SetValue(HavenProperties.Gap, HavenLength.Px(4));
         _utilityOutput = new Text { Name = "Browser.Utility.Output", Level = TextLevel.Paragraph };
+        _contextAgentHost = new global::Haven.UI.Components.NativeHost { Name = "Browser.ContextAgentHost" };
+        _contextAgentHost.SetValue(HavenProperties.Width, HavenLength.Percent(100));
+        _contextAgentHost.SetValue(HavenProperties.MinHeight, HavenLength.Px(44));
+        _contextAgentHost.SetValue(HavenProperties.Visibility, HavenVisibility.Collapsed);
 
         _utilityPanel.Add(_utilityTitle);
+        _utilityPanel.Add(_contextAgentHost);
         _utilityPanel.Add(_utilityInput1);
         _utilityPanel.Add(_utilityInput2);
         _utilityPanel.Add(actions);
@@ -133,8 +141,16 @@ internal sealed partial class BrowserHavenScene
     {
         var open = _page.IsAnyPanelOpen;
         _utilityPanel.SetValue(HavenProperties.Visibility, open ? HavenVisibility.Visible : HavenVisibility.Collapsed);
+        _contextAgentHost.SetValue(HavenProperties.Visibility,
+            _page.IsContextAgentOpen ? HavenVisibility.Visible : HavenVisibility.Collapsed);
         _utilityRows.ClearItems();
         if (!open) return;
+        if (_page.IsContextAgentOpen)
+        {
+            ConfigureUtility("Haven contextual agent", "", "", false, false, "", "", false, false,
+                _page.ContextAgentStatus);
+            return;
+        }
         if (RefreshResearchUtilityPanel()) return;
 
         if (_page.IsBookmarksOpen)
