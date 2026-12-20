@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-20T16:01:39Z",
+  "updated_at": "2026-12-20T16:38:35Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -418,6 +418,28 @@
       "updated_by": "product-engineering",
       "surface_id": "composer.task-effects",
       "updated_at": "2026-12-20T15:50:44Z"
+    },
+    "intel.freefall-blitz": {
+      "status": "foundation_verified_product_integration_pending",
+      "owner": "product-engineering",
+      "requirements": [
+        "V10-REQ-02800",
+        "V10-REQ-02801",
+        "V10-REQ-02802",
+        "V10-REQ-02811"
+      ],
+      "workflows": [
+        "Pinned Freefall donor source/provenance verified as committed local fork; thin FreefallBlitzAdapter maps donor command grammar into canonical Blitz typed actions; consequential commands require exact approvals; partial/unsupported refused; Guardian blitz.action permission enforced at dispatch"
+      ],
+      "evidence": [
+        "docs/development/v10.1/evidence/freefall-existing-implementation/inspection.md",
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "commit": "03879d7f1",
+      "notes": "Existing Freefall implementation located/inspected/integrated through canonical Blitz interfaces; donor source not executed; product UI/platform-adapter qualification remains Product Lead/qualification work (R-0014/C-0013).",
+      "updated_by": "product-engineering",
+      "surface_id": "intel.freefall-blitz",
+      "updated_at": "2026-12-20T16:38:35Z"
     }
   },
   "defects": [
@@ -1549,7 +1571,7 @@
       ],
       "task_id": null,
       "created_at": "2026-12-20T15:51:59Z",
-      "updated_at": "2026-12-20T15:59:24Z",
+      "updated_at": "2026-12-20T16:23:15Z",
       "history": [
         {
           "at": "2026-12-20T15:51:59Z",
@@ -1561,6 +1583,12 @@
           "at": "2026-12-20T15:59:24Z",
           "status": "fixed",
           "note": "Platform fix integrated in main 4a7705e25: removed ConfigureAwait(false) from the new-empty Spaces provisioning await in SpacesBrowseAppContentSession.InitializeDriverAsync so Spaces page creation/restored-tab activation stays on Avalonia UI dispatcher after provisioning. Desktop Release 0 errors; Spaces session tests 3/3; Spaces setup tests 13/13; v10 verify 94/94. Evidence docs/development/v10.1/evidence/d0042-spaces-store-provisioning/d0043-ui-thread-continuation.md. Product Lead to re-run fresh-profile Spaces/task UI acceptance.",
+          "by": "platform-engineering"
+        },
+        {
+          "at": "2026-12-20T16:23:15Z",
+          "status": "fixed",
+          "note": "Platform fix 4a7705e25 keeps Spaces initialization on UI dispatcher after provisioning; re-tested fresh isolated profile on 069cbc283: Spaces New chat opened and a conversation was created. Remaining model route failure is separate.",
           "by": "platform-engineering"
         }
       ]
@@ -3554,6 +3582,45 @@
       "build": null,
       "message": "Owner correction 2026-12-20: implementation order is 1 Shared foundations/services; 2 Home, Spaces, Files, conversations, Settings; 3 Build, Games, Automations and developer tooling; 4 Write, Data, Present, Canvas and Boards; 5 Pictures, Motion, Wave and remaining secondary applications. (3 and 4 swapped.) Recorded in OWNER-DIRECTION-20261220-PRIORITISATION.md.",
       "read_by": []
+    },
+    {
+      "id": "N-00107",
+      "at": "2026-12-20T16:23:15Z",
+      "from": "product-engineering",
+      "to": [
+        "platform-engineering"
+      ],
+      "kind": "surface.update",
+      "surface": "haven.active-work",
+      "requirements": [
+        "V10-REQ-00507"
+      ],
+      "workflows": [],
+      "commit": "562106fe5",
+      "build": "Integrated Haven.Desktop Release build on 069cbc283: 0 errors (1 pre-existing warning)",
+      "message": "R-0006 Settings Local Active work page implemented over canonical IHavenActiveWorkService; empty state real-UI verified. Commit 562106fe5 rebased on 069cbc283, build 0 errors; ready for main integration. Also confirmed D-0043 fix opens Spaces fresh-profile New chat; sending created a conversation, though the default V100 model route failed before a task workspace.",
+      "read_by": []
+    },
+    {
+      "id": "N-00108",
+      "at": "2026-12-20T16:38:35Z",
+      "from": "platform-engineering",
+      "to": [
+        "product-engineering"
+      ],
+      "kind": "foundation-update",
+      "surface": "intel.freefall-blitz",
+      "requirements": [
+        "V10-REQ-02800",
+        "V10-REQ-02801",
+        "V10-REQ-02802",
+        "V10-REQ-02811"
+      ],
+      "workflows": [],
+      "commit": "03879d7f1",
+      "build": "v10 Release verify 95/95; Haven.Desktop Release 0 errors; donor checker local-fork digest verified over 485 files",
+      "message": "Owner prioritisation direction acknowledged and recorded (UE6 latest development revision, licensing deferral, Freefall existing implementation integration, revised implementation order). Existing Freefall implementation located/inspected/integrated: pinned MIT donor tree materialised at 9to1 OS/platform/Source/Freefall (commit a6bd2ef7, 485 files, content digest verified; donor checker LOCAL FORK: Blitz/freefall passes, prior 6 baseline issues unchanged); existing Job 11 Blitz/MIP design inspected; thin canonical IFreefallBlitzAdapter (rt.FreefallBlitz) maps Freefall command grammar into canonical Blitz typed actions with consequential exact review, partial/unsupported refusal, donor provenance retention, and Guardian blitz.action permission enforced at dispatch in BlitzSessionService. Runtime verification 95/95; register 132 foundation verified, 2835 not started; Haven.Desktop Release 0 errors. New surface intel.freefall-blitz, C-0013 and R-0014. Please fuse/consume canonical Blitz/Freefall adapter for production computer-use UI/platform qualification; no donor UI/router/authority/memory/scheduler/storage adoption. Also D-0042/D-0043 fixes integrated in main 4a34104d4/4a7705e25/19f2b1683 awaiting your fresh-profile Spaces/task UI re-run.",
+      "read_by": []
     }
   ],
   "ownership": {},
@@ -3894,7 +3961,7 @@
       "owner": "product-engineering",
       "requester": "platform-engineering",
       "priority": "high",
-      "status": "ACKNOWLEDGED",
+      "status": "READY_FOR_INTEGRATION",
       "surface": "haven.active-work",
       "requirements": [
         "V10-REQ-00507"
@@ -3905,17 +3972,18 @@
       "outstanding": [
         "Product Lead to acknowledge target Haven active-work surfaces, plan integration and record product/native acceptance evidence."
       ],
-      "commit": "3538c8b18",
+      "commit": "562106fe5",
       "worktree": "/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering",
       "branch": "product/v10.1-production",
       "evidence": [
-        "docs/development/v10.1/evidence/runtime-verification.json"
+        "docs/development/v10.1/evidence/product-settings-active-work/verification.md",
+        "docs/development/v10.1/evidence/product-settings-active-work/active-work-empty.png"
       ],
       "contract_id": "C-0006",
-      "integration_status": "foundation verified; product UI integration pending",
-      "acceptance_status": "pending",
+      "integration_status": "Rebased onto platform main 069cbc283; integrated Haven.Desktop Release build 0 errors; ready for main integration",
+      "acceptance_status": "Empty state real-UI verified on private Xvfb :98. Active row/open/return/close/interruption interaction not yet verified: D-0043 platform fix allows Spaces New chat to open and create a conversation, but the selected model route failed before a task workspace with active work was reached.",
       "created_at": "2026-12-20T12:58:00Z",
-      "updated_at": "2026-12-20T13:42:48Z",
+      "updated_at": "2026-12-20T16:23:15Z",
       "history": [
         {
           "at": "2026-12-20T12:58:00Z",
@@ -3927,6 +3995,12 @@
           "at": "2026-12-20T13:42:48Z",
           "status": "ACKNOWLEDGED",
           "note": "Acknowledged on product branch rebased to e3ffc57e5. Target surfaces and integration plan will be recorded; completing R-0002/3/4 first in priority order.",
+          "by": "product-engineering"
+        },
+        {
+          "at": "2026-12-20T16:23:15Z",
+          "status": "READY_FOR_INTEGRATION",
+          "note": "R-0006 Settings Local Active work page implemented via canonical IHavenActiveWorkService; empty state real-UI verified; active-item interactions pending a real active task workspace. D-0043 is fixed in main 4a7705e25.",
           "by": "product-engineering"
         }
       ]
@@ -4229,6 +4303,49 @@
       "history": [
         {
           "at": "2026-12-20T15:50:44Z",
+          "status": "REQUESTED",
+          "note": "created",
+          "by": "platform-engineering"
+        }
+      ]
+    },
+    {
+      "id": "R-0014",
+      "kind": "product-integration-request",
+      "title": "Integrate Blitz/Freefall adapter into production computer-use UI",
+      "description": "Existing Freefall implementation located/inspected/integrated through canonical Blitz interfaces: pinned donor source at 9to1 OS/platform/Source/Freefall, IFreefallBlitzAdapter command grammar bridge, consequential review/approval, partial/unsupported refusal, Guardian permission at dispatch and canonical Blitz receipts. Product Engineering Lead should consume rt.Blitz/rt.FreefallBlitz for production Blitz/computer-use UI and platform adapter qualification; report missing foundation capabilities.",
+      "owner": "product-engineering",
+      "requester": "platform-engineering",
+      "priority": "high",
+      "status": "REQUESTED",
+      "surface": "intel.freefall-blitz",
+      "requirements": [
+        "V10-REQ-02800",
+        "V10-REQ-02801",
+        "V10-REQ-02802",
+        "V10-REQ-02811"
+      ],
+      "depends_on": [
+        "C-0013"
+      ],
+      "outstanding": [
+        "Product Lead to rebase onto current main 03879d7f1, plan Blitz UI/platform-adapter integration (Linux X11/Wayland, Windows, macOS qualification per V10-ADD-047), and record native UI/runtime acceptance evidence."
+      ],
+      "commit": "03879d7f1",
+      "worktree": "/home/jacob/Documents/GitHub/9to1",
+      "branch": "v10.1-shared-foundations",
+      "evidence": [
+        "docs/development/v10.1/evidence/freefall-existing-implementation/inspection.md",
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "contract_id": "C-0013",
+      "integration_status": "foundation/interface verified; product integration and platform-adapter qualification pending",
+      "acceptance_status": "pending",
+      "created_at": "2026-12-20T16:38:35Z",
+      "updated_at": "2026-12-20T16:38:35Z",
+      "history": [
+        {
+          "at": "2026-12-20T16:38:35Z",
           "status": "REQUESTED",
           "note": "created",
           "by": "platform-engineering"
@@ -4622,6 +4739,38 @@
       "history": [
         {
           "at": "2026-12-20T15:50:44Z",
+          "status": "CONTRACT_READY",
+          "note": "created",
+          "by": "platform-engineering"
+        }
+      ]
+    },
+    {
+      "id": "C-0013",
+      "kind": "interface-proposal",
+      "title": "Freefall Blitz adapter through canonical Blitz interfaces",
+      "summary": "Existing Freefall donor pinned at 9to1 OS/platform/Source/Freefall (MIT, commit a6bd2ef7, 485 files, content digest verified). Thin IFreefallBlitzAdapter maps donor typed command grammar into canonical IBlitzSessionService typed actions with exact review for consequential commands, refusal of partial/unsupported commands, Guardian blitz.action permission enforcement, and canonical Blitz receipts/session sequence.",
+      "interface": "IFreefallBlitzAdapter.TranslateAsync/ExecuteAsync and FreefallDonorIdentity/FreefallBlitzTranslation in NineToOne.V10.Contracts; FreefallBlitzAdapter in NineToOne.V10.Intelligence; rt.FreefallBlitz.",
+      "provider": "platform-engineering",
+      "consumers": [
+        "product-engineering"
+      ],
+      "owner": "platform-engineering",
+      "proposer": "platform-engineering",
+      "request_id": "R-0014",
+      "breaking_change": false,
+      "migration": null,
+      "verification": [
+        "v10 verify 95/95",
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "commit": "03879d7f1",
+      "status": "CONTRACT_READY",
+      "created_at": "2026-12-20T16:38:35Z",
+      "updated_at": "2026-12-20T16:38:35Z",
+      "history": [
+        {
+          "at": "2026-12-20T16:38:35Z",
           "status": "CONTRACT_READY",
           "note": "created",
           "by": "platform-engineering"

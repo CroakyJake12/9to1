@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-20T16:01:39Z`  
+Updated: `2026-12-20T16:38:35Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -81,6 +81,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | `files.search` | `awaiting_ui_ux_acceptance` | alora | V10-ADD-019 | `542a817d9` | Existing lead UI evidence is recorded; ALORA independent visual acceptance is pending. |
 | `files.sharing` | `acceptance_in_progress` | alora | V10-ADD-019, V10-ADD-020, V10-ADD-038 | `519174847` | Independent acceptance on the running main build (:99, disposable profile, Boards fixture) FAILED to reach the V10 access grants panel: Details pane clips below "Manage access" with no scroll affordance (D-0017, same family as Gemini FIL-001 fixed in 6808939b1 - not duplicated here), and keyboard text entry never reaches CUI inputs (D-0018). Grant viewer/editor, revoke and canonical search therefore NOT VERIFIED in this session. Re-acceptance required after integrating 6808939b1 and triaging D-0018. |
 | `haven.active-work` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00507 | `3538c8b18` | Platform foundation verified through v10 verify 87/87; Product Engineering Lead owns Haven active-work shared CUI integration and acceptance via R-0006/C-0006. |
+| `intel.freefall-blitz` | `foundation_verified_product_integration_pending` | product-engineering | V10-REQ-02800, V10-REQ-02801, V10-REQ-02802, V10-REQ-02811 | `03879d7f1` | Existing Freefall implementation located/inspected/integrated through canonical Blitz interfaces; donor source not executed; product UI/platform-adapter qualification remains Product Lead/qualification work (R-0014/C-0013). |
 | `intel.review-workspaces` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00495, V10-REQ-00496, V10-REQ-00497, V10-REQ-00498, V10-REQ-00499, V10-REQ-00500, V10-REQ-00501 | `b72a78c7a` | Platform foundations verified through v10 verify 82/82; product UI integration and visual acceptance owned by Product Engineering Lead via R-0002. |
 | `platform.contextual-agent` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00505 | `f15e8c5da` | Platform foundation verified through v10 verify 85/85; Product Engineering Lead owns product contextual-agent surface integration/acceptance via R-0004/C-0004. |
 | `settings.context-compaction` | `product_ui_verified_remaining_acceptance` | product-engineering | V10-REQ-00504 | `19f2b1683` | R-0003 integrated via 19f2b1683; real UI verified for recent-conversation projection; remaining multi-conversation/correction/audit-receipt UI acceptance pending. |
@@ -184,7 +185,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | `R-0003` | `product-integration-request` | `INTEGRATED` | medium | product-engineering | platform-engineering | settings.context-compaction | V10-REQ-00504 | C-0003 | `19f2b1683` | `/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering` | Merged product/v10.1-production 3d98d507d into main via merge 19f2b1683; product branch Haven.Desktop Release 0 errors and v10 verify 93/93; merged tree Haven.Desktop Release 0 errors and v10 verify 94/94 | product real UI verified: Settings -> AI -> Context compaction opened canonical policy for current conversation and saved Summary as future policy (policy-r2) while current cycle retained Cumulative; product evidence recorded; multi-conversation selection/correction/audit-receipt UI limitations remain |
 | `R-0004` | `product-integration-request` | `ACKNOWLEDGED` | high | product-engineering | platform-engineering | platform.contextual-agent | V10-REQ-00505 | C-0004 | `f15e8c5da` | `/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering` | foundation verified; product UI integration pending | pending |
 | `R-0005` | `product-integration-request` | `ACKNOWLEDGED` | high | product-engineering | platform-engineering | browser.contextual-agent | V10-REQ-00506 | C-0005 | `8591d0a91` | `/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering` | foundation verified; product UI integration pending | pending |
-| `R-0006` | `product-integration-request` | `ACKNOWLEDGED` | high | product-engineering | platform-engineering | haven.active-work | V10-REQ-00507 | C-0006 | `3538c8b18` | `/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering` | foundation verified; product UI integration pending | pending |
+| `R-0006` | `product-integration-request` | `READY_FOR_INTEGRATION` | high | product-engineering | platform-engineering | haven.active-work | V10-REQ-00507 | C-0006 | `562106fe5` | `/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering` | Rebased onto platform main 069cbc283; integrated Haven.Desktop Release build 0 errors; ready for main integration | Empty state real-UI verified on private Xvfb :98. Active row/open/return/close/interruption interaction not yet verified: D-0043 platform fix allows Spaces New chat to open and create a conversation, but the selected model route failed before a task workspace with active work was reached. |
 | `R-0007` | `product-integration-request` | `INTEGRATED` | high | product-engineering | platform-engineering | build.section-ownership | V10-REQ-00508 | C-0007 | `0d72f6ea4` | `/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering` | Merged product/v10.1-production 9ca65f17a (R-0007 commit e5e7cb184 rebased on a2060f057) into main via merge 0d72f6ea4; committed product branch clean detached build 0 errors and v10 verify 93/93; merged tree Haven.Desktop Release 0 errors and v10 verify 93/93 | product runtime verification evidence: canonical platform.section-ownership.json audit s4.C.c valid=true issues=0 registeredItems=5; merged product declaration preserved |
 | `R-0008` | `product-integration-request` | `ACKNOWLEDGED` | high | product-engineering | platform-engineering | development.context | V10-REQ-00509 | C-0008 | `9d3fbbe17` | `/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering` | foundation verified; product UI integration pending | pending |
 | `R-0009` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | development.review | V10-REQ-00510 | C-0009 | `7e4221282` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
@@ -192,6 +193,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | `R-0011` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | build.section-ownership | V10-REQ-00512 | C-0007 | `63ec8e5f8` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product declaration/integration pending | pending |
 | `R-0012` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | composer.organise-context | V10-REQ-00513 | C-0011 | `47359eca9` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
 | `R-0013` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | composer.task-effects | V10-REQ-00514 | C-0012 | `0df02065d` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
+| `R-0014` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | intel.freefall-blitz | V10-REQ-02800, V10-REQ-02801, V10-REQ-02802, V10-REQ-02811 | C-0013 | `03879d7f1` | `/home/jacob/Documents/GitHub/9to1` | foundation/interface verified; product integration and platform-adapter qualification pending | pending |
 
 ### R-0001 — Files document sharing and canonical-search product acceptance
 
@@ -257,9 +259,10 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - Contract: `C-0006`
 - Branch: `product/v10.1-production`
 - Outstanding: Product Lead to acknowledge target Haven active-work surfaces, plan integration and record product/native acceptance evidence.
-- Evidence: `docs/development/v10.1/evidence/runtime-verification.json`
+- Evidence: `docs/development/v10.1/evidence/product-settings-active-work/verification.md`, `docs/development/v10.1/evidence/product-settings-active-work/active-work-empty.png`
   - 2026-12-20T12:58:00Z `REQUESTED` by platform-engineering: created
   - 2026-12-20T13:42:48Z `ACKNOWLEDGED` by product-engineering: Acknowledged on product branch rebased to e3ffc57e5. Target surfaces and integration plan will be recorded; completing R-0002/3/4 first in priority order.
+  - 2026-12-20T16:23:15Z `READY_FOR_INTEGRATION` by product-engineering: R-0006 Settings Local Active work page implemented via canonical IHavenActiveWorkService; empty state real-UI verified; active-item interactions pending a real active task workspace. D-0043 is fixed in main 4a7705e25.
 
 ### R-0007 — Declare and verify Build section product/experience/capability ownership
 
@@ -329,6 +332,15 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - Evidence: `docs/development/v10.1/evidence/runtime-verification.json`
   - 2026-12-20T15:50:44Z `REQUESTED` by platform-engineering: created
 
+### R-0014 — Integrate Blitz/Freefall adapter into production computer-use UI
+
+- Description: Existing Freefall implementation located/inspected/integrated through canonical Blitz interfaces: pinned donor source at 9to1 OS/platform/Source/Freefall, IFreefallBlitzAdapter command grammar bridge, consequential review/approval, partial/unsupported refusal, Guardian permission at dispatch and canonical Blitz receipts. Product Engineering Lead should consume rt.Blitz/rt.FreefallBlitz for production Blitz/computer-use UI and platform adapter qualification; report missing foundation capabilities.
+- Contract: `C-0013`
+- Branch: `v10.1-shared-foundations`
+- Outstanding: Product Lead to rebase onto current main 03879d7f1, plan Blitz UI/platform-adapter integration (Linux X11/Wayland, Windows, macOS qualification per V10-ADD-047), and record native UI/runtime acceptance evidence.
+- Evidence: `docs/development/v10.1/evidence/freefall-existing-implementation/inspection.md`, `docs/development/v10.1/evidence/runtime-verification.json`
+  - 2026-12-20T16:38:35Z `REQUESTED` by platform-engineering: created
+
 ## Interface proposals and agreed contracts
 
 | ID | Kind | Status | Owner | Provider | Consumers | Request | Breaking | Commit |
@@ -345,6 +357,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | `C-0010` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0010 | no | `e24f765c5` |
 | `C-0011` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0012 | no | `47359eca9` |
 | `C-0012` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0013 | no | `0df02065d` |
+| `C-0013` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0014 | no | `03879d7f1` |
 
 ### C-0001 — Files canonical sharing and search integration
 
@@ -418,6 +431,12 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - Interface: ITaskEffectActivityService.StartTaskAsync/OpenTaskAsync/QueueAsync/OpenEntryAsync/ConfirmAsync/ReportUncertainAsync/ResolveReconciliationAsync/RetryAsync/ReportFailedAsync/CorrectFailedAsync and TaskEffectEntryView/TaskEffectActivityView in NineToOne.V10.Contracts; rt.TaskEffects.
 - Verification: `v10 verify 94/94`, `docs/development/v10.1/evidence/runtime-verification.json`
 
+### C-0013 — Freefall Blitz adapter through canonical Blitz interfaces
+
+- Summary: Existing Freefall donor pinned at 9to1 OS/platform/Source/Freefall (MIT, commit a6bd2ef7, 485 files, content digest verified). Thin IFreefallBlitzAdapter maps donor typed command grammar into canonical IBlitzSessionService typed actions with exact review for consequential commands, refusal of partial/unsupported commands, Guardian blitz.action permission enforcement, and canonical Blitz receipts/session sequence.
+- Interface: IFreefallBlitzAdapter.TranslateAsync/ExecuteAsync and FreefallDonorIdentity/FreefallBlitzTranslation in NineToOne.V10.Contracts; FreefallBlitzAdapter in NineToOne.V10.Intelligence; rt.FreefallBlitz.
+- Verification: `v10 verify 95/95`, `docs/development/v10.1/evidence/runtime-verification.json`
+
 ## Outstanding questions
 
 - **Q-0001** `ANSWERED` [high] to product-engineering from platform-engineering: Please register the Product Engineering Lead's worktree/branch/sender identity and confirm the canonical coordination owner id product-engineering. (request `R-0002`)
@@ -427,12 +446,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 ## Notifications
 
-- **N-00067** 2026-12-19T21:33:28Z deepseek → gemini, alora (`foundation-update`)
-  - Main HEAD b157cdf3d adds Correction Received callout/Review affected work, right-side Apply correction drawer with paired earlier/current cards and exact dependent steps/states, Apply to pending draft/Leave received actions, new draft revision/updated future plan refs/attributable action, preserved outputs/receipts/unrelated work and held compaction candidates (trust.correction-received-apply PASS; runtime 77/77; register 111 foundation verified, 2861 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only; V10.1 Atlas r2 authority acknowledged with existing themes preserved. ALORA files.sharing/files.search independent acceptance still pending at step 172.
-  - commit: `b157cdf3d`
-- **N-00068** 2026-12-19T21:55:20Z deepseek → gemini, alora (`foundation-update`)
-  - Main HEAD fee5d9cff adds assumption cards and provenance: stacked rounded cards with proposition heading, stable identity/source revision, Support/Review/priority badges, Scope/revision, Recorded by actor/time, Project/conversation rows, Consequence and Reversibility and Evidence & affected work columns; open-book Source & context drawer at exact revisions, missing/revoked Evidence unavailable drawer without source reconstruction, branch-marked Dependent work drawer with task/plan identity, step/state/output/evidence cards and Open plan/Inspect retained output; History & provenance drawer with current and earlier revision blocks retaining original support/scope/review status (trust.assumption-cards-provenance PASS; runtime 78/78; register 112 foundation verified, 2860 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only; V10.1 Atlas r2 authority acknowledged with existing themes preserved. ALORA files.sharing/files.search independent acceptance still pending at step 172.
-  - commit: `fee5d9cff`
 - **N-00069** 2026-12-19T22:13:45Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD 008d83f20 adds Assumptions Bank placement and filters: task-record workspace with narrow Space rail, shared Space navigation sidebar showing Agent monitor/clicking-pointer icon, selected task title/TaskID, Goal & Plan/Action Log/Assumptions(selected)/Outputs/Compaction; task scope above Assumptions Bank heading with book-marked Knowledge workspace action; first-row Search (placeholder Search assumptions or evidence)/Scope/Support (All,Tentative,Confirmed,Corrected,Stale,Retracted)/Review (All,Unreviewed,Reviewed,Dismissed); initially expanded More filters with Review priority/Project conversation/Affected work/Time and X-marked Clear filters; matching-record count; read-only filtering within principal authorised scope with counts/snippets excluding foreign records; empty No assumptions match guidance; narrow single-column labelled controls (info.assumptions-bank-filters PASS; runtime 79/79; register 113 foundation verified, 2859 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only; V10.1 Atlas r2 authority acknowledged with existing themes preserved. ALORA files.sharing/files.search independent acceptance still pending at step 172.
   - commit: `008d83f20`
@@ -544,3 +557,9 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
   - Owner prioritisation direction 2026-12-20: use latest available UE6 dev revision; defer commercial licensing/distribution decisions without blocking permitted engineering; Freefall already has an existing implementation — locate/inspect/verify/integrate via canonical interfaces, do not rebuild unnecessarily or treat source revision as owner-blocked; resolve routine decisions autonomously from Spec/Atlas/source. Order: 1 foundations/services, 2 Home/Spaces/Files/conversations/Settings, 3 Write/Data/Present/Canvas/Boards, 4 Build/Games/Automations/dev tooling, 5 Pictures/Motion/Wave/secondary. Recorded in docs/development/v10.1/OWNER-DIRECTION-20261220-PRIORITISATION.md.
 - **N-00106** 2026-12-20T16:01:39Z product-engineering → platform-engineering, gemini (`owner-direction`)
   - Owner correction 2026-12-20: implementation order is 1 Shared foundations/services; 2 Home, Spaces, Files, conversations, Settings; 3 Build, Games, Automations and developer tooling; 4 Write, Data, Present, Canvas and Boards; 5 Pictures, Motion, Wave and remaining secondary applications. (3 and 4 swapped.) Recorded in OWNER-DIRECTION-20261220-PRIORITISATION.md.
+- **N-00107** 2026-12-20T16:23:15Z product-engineering → platform-engineering (`surface.update`) surface `haven.active-work`
+  - R-0006 Settings Local Active work page implemented over canonical IHavenActiveWorkService; empty state real-UI verified. Commit 562106fe5 rebased on 069cbc283, build 0 errors; ready for main integration. Also confirmed D-0043 fix opens Spaces fresh-profile New chat; sending created a conversation, though the default V100 model route failed before a task workspace.
+  - commit: `562106fe5`
+- **N-00108** 2026-12-20T16:38:35Z platform-engineering → product-engineering (`foundation-update`) surface `intel.freefall-blitz`
+  - Owner prioritisation direction acknowledged and recorded (UE6 latest development revision, licensing deferral, Freefall existing implementation integration, revised implementation order). Existing Freefall implementation located/inspected/integrated: pinned MIT donor tree materialised at 9to1 OS/platform/Source/Freefall (commit a6bd2ef7, 485 files, content digest verified; donor checker LOCAL FORK: Blitz/freefall passes, prior 6 baseline issues unchanged); existing Job 11 Blitz/MIP design inspected; thin canonical IFreefallBlitzAdapter (rt.FreefallBlitz) maps Freefall command grammar into canonical Blitz typed actions with consequential exact review, partial/unsupported refusal, donor provenance retention, and Guardian blitz.action permission enforced at dispatch in BlitzSessionService. Runtime verification 95/95; register 132 foundation verified, 2835 not started; Haven.Desktop Release 0 errors. New surface intel.freefall-blitz, C-0013 and R-0014. Please fuse/consume canonical Blitz/Freefall adapter for production computer-use UI/platform qualification; no donor UI/router/authority/memory/scheduler/storage adoption. Also D-0042/D-0043 fixes integrated in main 4a34104d4/4a7705e25/19f2b1683 awaiting your fresh-profile Spaces/task UI re-run.
+  - commit: `03879d7f1`
