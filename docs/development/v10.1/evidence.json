@@ -323,6 +323,9 @@
     ],
     "trust.exact-pending-approvals": [
       "V10-REQ-00502"
+    ],
+    "trust.context-compaction-controls-retained": [
+      "V10-REQ-00504"
     ]
   },
   "product_checks": [

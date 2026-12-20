@@ -707,3 +707,122 @@ public interface IOptionalMediaService
     Task<SemanticCaptureState> RecordMediaFailureAsync(string captureId, string source, string reason, RequestContext ctx, CancellationToken ct = default);
     Task<SemanticCaptureState> InspectAsync(string captureId, RequestContext ctx, CancellationToken ct = default);
 }
+
+/// <summary>Context compaction controls and retained records. Retains the
+/// Settings layout with current conversation and policy revision beneath the
+/// title. Strategy stacks three large radio rows (Cumulative with Default,
+/// Summary, Disabled), bold name/explanatory text to the right; the selected
+/// draft has accent outline and tinted background. Filled check-marked Save
+/// for next response is disabled without a pending strategy change; saving
+/// changes future policy while the current cycle retains its captured
+/// strategy. Active context &amp; candidate sits beside Records retained in
+/// every strategy; the first has rows for Current cycle strategy, Active
+/// context revision, Candidate revision, Candidate state, Source cut and Audit
+/// receipt with a stale/missing-audit explanation. The second lists goals,
+/// versioned plans, Action Log receipts, assumptions/corrections, saved
+/// outputs/sources, checkpoints and pending approvals with check icons, then
+/// Open retained work and Review assumptions. A shield-check note explains
+/// compaction changes model-facing context without removing independent
+/// records or permissions. A correction invalidates affected future context;
+/// an absent audit never appears as a completed boundary switch.</summary>
+public sealed record ContextCompactionCreateRequest(
+    string ConversationId,
+    string CurrentCycleStrategy = "Cumulative",
+    string? FuturePolicyStrategy = null,
+    string? ActiveContextRevision = null,
+    string? CandidateRevision = null,
+    string? CandidateState = null,
+    string? SourceCut = null,
+    string? AuditReceipt = null,
+    bool AuditStale = false);
+
+public sealed record ContextCompactionHeader(
+    string Title,
+    string CurrentConversationId,
+    string PolicyRevision,
+    string Subtitle,
+    string SubtitlePlacement);
+
+public sealed record CompactionStrategyOption(
+    string Name,
+    string Explanation,
+    bool IsDefault,
+    string? DefaultLabel,
+    bool SelectedDraft,
+    bool AccentOutline,
+    bool TintedBackground,
+    string RadioPosition,
+    string TextPosition,
+    string NameStyle);
+
+public sealed record CompactionStrategySection(
+    string SectionId,
+    string Heading,
+    IReadOnlyList<CompactionStrategyOption> Rows,
+    AssumptionActionView SaveForNextResponse,
+    string SavePlacement);
+
+public sealed record ContextCompactionRow(
+    string Label,
+    string Value);
+
+public sealed record CompactionRetainedRecordGroup(
+    string GroupId,
+    string Label,
+    bool Retained,
+    string Icon);
+
+public sealed record CompactionRetentionPanel(
+    string PanelId,
+    string Heading,
+    IReadOnlyList<CompactionRetainedRecordGroup> Groups,
+    IReadOnlyList<AssumptionActionView> Actions);
+
+public sealed record CompactionBoundaryNote(
+    string NoteId,
+    string Icon,
+    string Message,
+    string Placement);
+
+public sealed record ContextCompactionView(
+    string Workspace,
+    string Layout,
+    ContextCompactionHeader Header,
+    CompactionStrategySection Strategy,
+    string PanelsLayout,
+    string ActivePanelPosition,
+    string RetainedPanelPosition,
+    string ActivePanelTitle,
+    IReadOnlyList<ContextCompactionRow> ActiveContextRows,
+    string CandidateStatusExplanation,
+    CompactionRetentionPanel RetainedRecords,
+    CompactionBoundaryNote BoundaryNote,
+    string CurrentCycleStrategy,
+    string FuturePolicyStrategy,
+    string DraftStrategy,
+    bool PendingStrategyChange,
+    bool SaveAvailable,
+    string CandidateState,
+    string? AuditReceipt,
+    bool AuditStale,
+    bool BoundarySwitchCompleted,
+    bool FutureContextInvalidated,
+    string? CorrectionReason,
+    string? Message,
+    DateTimeOffset At);
+
+public interface IContextCompactionService
+{
+    Task<ContextCompactionView> CreateAsync(ContextCompactionCreateRequest request, RequestContext ctx,
+        CancellationToken ct = default);
+    Task<ContextCompactionView> OpenAsync(string conversationId, RequestContext ctx,
+        CancellationToken ct = default);
+    Task<ContextCompactionView> SelectStrategyAsync(string conversationId, string strategy,
+        RequestContext ctx, CancellationToken ct = default);
+    Task<ContextCompactionView> SaveForNextResponseAsync(string conversationId, RequestContext ctx,
+        CancellationToken ct = default);
+    Task<ContextCompactionView> RecordCorrectionAsync(string conversationId, string reason,
+        RequestContext ctx, CancellationToken ct = default);
+    Task<ContextCompactionView> RecordAuditAsync(string conversationId, string auditReceipt, bool stale,
+        RequestContext ctx, CancellationToken ct = default);
+}

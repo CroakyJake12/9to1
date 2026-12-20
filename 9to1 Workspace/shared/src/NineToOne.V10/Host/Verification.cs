@@ -109,6 +109,7 @@ public sealed class VerificationRunner
         await Add(checks, "trust.action-log-details-evidence", ActionLogDetailsEvidenceAsync).ConfigureAwait(false);
         await Add(checks, "trust.action-receipt-diff-source", ActionLogReceiptDiffSourceAsync).ConfigureAwait(false);
         await Add(checks, "trust.exact-pending-approvals", ActionLogExactPendingApprovalsAsync).ConfigureAwait(false);
+        await Add(checks, "trust.context-compaction-controls-retained", ContextCompactionRetainedRecordsAsync).ConfigureAwait(false);
         await Add(checks, "trust.useful-without-ai", UsefulWithoutAiAsync).ConfigureAwait(false);
         await Add(checks, "intel.dulche-boundary", DulcheBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "intel.memory-tools-compute-routing-residency", MemoryToolsComputeRoutingAsync).ConfigureAwait(false);
@@ -9514,6 +9515,189 @@ public sealed class VerificationRunner
             "actionlog.event_not_found", "unknown pending approval drawer").ConfigureAwait(false);
 
         return "A held operation adds a Review this exact operation callout beneath the detail pane's evidence actions with a brief held-state explanation and filled shield-check Review pending approval button; the pending-approval strip above the event list is a second route to the same record even when filters hide it; Review opens a right-side Review pending operation drawer with X Close in the header and distinct rows for Exact event, Action, Target / audience, Input revision, Scope and Current state plus an explanation that a changed target or revision needs a new review; filled check-marked Approve this operation and secondary X-marked Decline appear together and are enabled only while held; approval records admission without marking the effect Completed; decline records cancellation before execution; historical approvals remain inspectable evidence and cannot be reused for another target or revision; foreign or unknown events return neutral event-not-found";
+    }
+
+    private async Task<string> ContextCompactionRetainedRecordsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var created = await rt.ContextCompactions.CreateAsync(new ContextCompactionCreateRequest(
+            "conv-compaction", CurrentCycleStrategy: "Cumulative", FuturePolicyStrategy: "Cumulative",
+            ActiveContextRevision: "ctx-r5", CandidateRevision: "candidate-r7", CandidateState: "ready",
+            SourceCut: "cut-9", AuditReceipt: null, AuditStale: false), owner).ConfigureAwait(false);
+        Expect(created.Workspace == "settings-layout" && created.Layout == "settings-context-compaction" &&
+               created.Header.Title == "Context compaction" &&
+               created.Header.CurrentConversationId == "conv-compaction" &&
+               created.Header.PolicyRevision == "policy-r1" &&
+               created.Header.Subtitle.Contains("conv-compaction", StringComparison.Ordinal) &&
+               created.Header.Subtitle.Contains("policy-r1", StringComparison.Ordinal) &&
+               created.Header.SubtitlePlacement == "beneath-title" &&
+               created.Strategy.SectionId == "strategy" && created.Strategy.Heading == "Strategy" &&
+               created.Strategy.Rows.Count == 3 &&
+               created.Strategy.Rows.Select(row => row.Name).SequenceEqual(
+                   ["Cumulative", "Summary", "Disabled"], StringComparer.Ordinal) &&
+               created.Strategy.Rows[0].IsDefault && created.Strategy.Rows[0].DefaultLabel == "Default" &&
+               !created.Strategy.Rows[1].IsDefault && created.Strategy.Rows[1].DefaultLabel is null &&
+               !created.Strategy.Rows[2].IsDefault && created.Strategy.Rows[2].DefaultLabel is null &&
+               created.Strategy.Rows.All(row => !string.IsNullOrWhiteSpace(row.Explanation)) &&
+               created.Strategy.Rows.All(row => row.RadioPosition == "left" &&
+                   row.TextPosition == "right" && row.NameStyle == "bold") &&
+               created.Strategy.Rows[0].SelectedDraft && created.Strategy.Rows[0].AccentOutline &&
+               created.Strategy.Rows[0].TintedBackground &&
+               !created.Strategy.Rows[1].SelectedDraft && !created.Strategy.Rows[2].SelectedDraft &&
+               created.Strategy.SaveForNextResponse ==
+                   new AssumptionActionView("save-for-next-response", "Save for next response", "check", false, false) &&
+               created.Strategy.SavePlacement == "beneath-choices",
+            "compaction settings layout/header/strategy rows or disabled Save for next response did not match the required structure");
+
+        Expect(created.PanelsLayout == "beside" && created.ActivePanelPosition == "left" &&
+               created.RetainedPanelPosition == "right" &&
+               created.ActivePanelTitle == "Active context & candidate" &&
+               created.ActiveContextRows.Count == 6 &&
+               created.ActiveContextRows.Select(row => row.Label).SequenceEqual(
+                   ["Current cycle strategy", "Active context revision", "Candidate revision",
+                    "Candidate state", "Source cut", "Audit receipt"], StringComparer.Ordinal) &&
+               created.ActiveContextRows[0].Value == "Cumulative" &&
+               created.ActiveContextRows[1].Value == "ctx-r5" &&
+               created.ActiveContextRows[2].Value == "candidate-r7" &&
+               created.ActiveContextRows[3].Value == "ready" &&
+               created.ActiveContextRows[4].Value == "cut-9" &&
+               created.ActiveContextRows[5].Value == "Missing" &&
+               created.AuditReceipt is null && !created.AuditStale &&
+               !created.BoundarySwitchCompleted && !created.FutureContextInvalidated &&
+               created.CandidateStatusExplanation.Contains("missing", StringComparison.OrdinalIgnoreCase) &&
+               created.CandidateStatusExplanation.Contains("boundary switch", StringComparison.OrdinalIgnoreCase) &&
+               created.CurrentCycleStrategy == "Cumulative" &&
+               created.FuturePolicyStrategy == "Cumulative" &&
+               created.DraftStrategy == "Cumulative" &&
+               !created.PendingStrategyChange && !created.SaveAvailable,
+            "active context/candidate rows or missing-audit boundary explanation did not match the requirement");
+
+        Expect(created.RetainedRecords.PanelId == "retained-records" &&
+               created.RetainedRecords.Heading == "Records retained in every strategy" &&
+               created.RetainedRecords.Groups.Count == 7 &&
+               created.RetainedRecords.Groups.Select(group => group.Label).SequenceEqual(
+                   ["goals", "versioned plans", "Action Log receipts", "assumptions/corrections",
+                    "saved outputs/sources", "checkpoints", "pending approvals"], StringComparer.Ordinal) &&
+               created.RetainedRecords.Groups.All(group => group.Retained && group.Icon == "check") &&
+               created.RetainedRecords.Actions.Count == 2 &&
+               created.RetainedRecords.Actions[0] == new AssumptionActionView("open-retained-work", "Open retained work", "folder", true, false) &&
+               created.RetainedRecords.Actions[1] == new AssumptionActionView("review-assumptions", "Review assumptions", "book", true, true) &&
+               created.BoundaryNote.NoteId == "compaction-boundary-note" &&
+               created.BoundaryNote.Icon == "shield-check" &&
+               created.BoundaryNote.Message ==
+                   "Compaction changes model-facing context without removing independent records or permissions." &&
+               created.BoundaryNote.Placement == "beneath-both-panels",
+            "Records retained in every strategy, retained-work/Review actions or shield-check boundary note were missing or incorrect");
+
+        var sameDraft = await rt.ContextCompactions.SelectStrategyAsync("conv-compaction", "Cumulative", owner).ConfigureAwait(false);
+        Expect(!sameDraft.PendingStrategyChange && !sameDraft.SaveAvailable &&
+               !sameDraft.Strategy.SaveForNextResponse.Enabled &&
+               sameDraft.DraftStrategy == "Cumulative",
+            "selecting the already-saved strategy enabled Save for next response");
+        await ExpectV10Async(
+            () => rt.ContextCompactions.SaveForNextResponseAsync("conv-compaction", owner),
+            "compaction.no_pending_strategy_change", "saving without a pending strategy change").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ContextCompactions.SelectStrategyAsync("conv-compaction", "Mystery", owner),
+            "compaction.strategy_invalid", "selecting an unknown strategy").ConfigureAwait(false);
+
+        var drafted = await rt.ContextCompactions.SelectStrategyAsync("conv-compaction", "Summary", owner).ConfigureAwait(false);
+        Expect(drafted.DraftStrategy == "Summary" && drafted.CurrentCycleStrategy == "Cumulative" &&
+               drafted.FuturePolicyStrategy == "Cumulative" &&
+               drafted.PendingStrategyChange && drafted.SaveAvailable &&
+               drafted.Strategy.SaveForNextResponse.Enabled &&
+               drafted.Strategy.Rows[0] is { SelectedDraft: false, AccentOutline: false, TintedBackground: false } &&
+               drafted.Strategy.Rows[1] is { SelectedDraft: true, AccentOutline: true, TintedBackground: true } &&
+               drafted.Strategy.Rows[2] is { SelectedDraft: false, AccentOutline: false, TintedBackground: false },
+            "draft selection did not accent/tint only the pending draft row or enable Save for next response");
+
+        var saved = await rt.ContextCompactions.SaveForNextResponseAsync("conv-compaction", owner).ConfigureAwait(false);
+        Expect(saved.Header.PolicyRevision == "policy-r2" &&
+               saved.FuturePolicyStrategy == "Summary" && saved.DraftStrategy == "Summary" &&
+               saved.CurrentCycleStrategy == "Cumulative" &&
+               !saved.PendingStrategyChange && !saved.SaveAvailable &&
+               !saved.Strategy.SaveForNextResponse.Enabled &&
+               saved.AuditReceipt is null && !saved.BoundarySwitchCompleted &&
+               saved.CandidateStatusExplanation.Contains("missing", StringComparison.OrdinalIgnoreCase) &&
+               (saved.Message ?? string.Empty).Contains("future policy changes", StringComparison.OrdinalIgnoreCase) &&
+               (saved.Message ?? string.Empty).Contains("current cycle retains", StringComparison.OrdinalIgnoreCase),
+            "saving future policy did not retain the current cycle strategy, update the policy revision or keep an absent audit from completing the boundary switch");
+
+        var reopened = await rt.ContextCompactions.OpenAsync("conv-compaction", owner).ConfigureAwait(false);
+        Expect(reopened.Header.PolicyRevision == "policy-r2" &&
+               reopened.FuturePolicyStrategy == "Summary" &&
+               reopened.CurrentCycleStrategy == "Cumulative" &&
+               reopened.Header.PolicyRevision == "policy-r2" &&
+               !reopened.BoundarySwitchCompleted,
+            "saved compaction policy was not persisted or reopened as captured");
+
+        var staleAudit = await rt.ContextCompactions.RecordAuditAsync("conv-compaction", "audit-500", true, owner).ConfigureAwait(false);
+        Expect(staleAudit.AuditReceipt == "audit-500" && staleAudit.AuditStale &&
+               !staleAudit.BoundarySwitchCompleted &&
+               staleAudit.ActiveContextRows[5].Value == "audit-500" &&
+               staleAudit.CandidateStatusExplanation.Contains("stale", StringComparison.OrdinalIgnoreCase) &&
+               staleAudit.CandidateStatusExplanation.Contains("not completed", StringComparison.OrdinalIgnoreCase),
+            "a stale audit receipt was presented as a completed boundary switch");
+
+        var currentAudit = await rt.ContextCompactions.RecordAuditAsync("conv-compaction", "audit-501", false, owner).ConfigureAwait(false);
+        Expect(currentAudit.AuditReceipt == "audit-501" && !currentAudit.AuditStale &&
+               currentAudit.BoundarySwitchCompleted &&
+               currentAudit.CandidateStatusExplanation.Contains("current", StringComparison.OrdinalIgnoreCase) &&
+               currentAudit.RetainedRecords.Groups.All(group => group.Retained && group.Icon == "check"),
+            "a current audit receipt did not record the candidate boundary or retain independent record groups");
+
+        var corrected = await rt.ContextCompactions.RecordCorrectionAsync("conv-compaction",
+            "The report scope changed in a corrected assumption.", owner).ConfigureAwait(false);
+        Expect(corrected.FutureContextInvalidated &&
+               corrected.CorrectionReason == "The report scope changed in a corrected assumption." &&
+               corrected.CandidateState == "stale-correction" &&
+               !corrected.BoundarySwitchCompleted &&
+               corrected.CandidateStatusExplanation.Contains("correction invalidated affected future context", StringComparison.OrdinalIgnoreCase) &&
+               corrected.RetainedRecords.Groups.Count == 7 &&
+               corrected.RetainedRecords.Groups.All(group => group.Retained) &&
+               corrected.BoundaryNote.Icon == "shield-check",
+            "a correction did not invalidate affected future context while retaining independent records");
+
+        var afterCorrection = await rt.ContextCompactions.SelectStrategyAsync("conv-compaction", "Disabled", owner).ConfigureAwait(false);
+        Expect(afterCorrection.PendingStrategyChange && !afterCorrection.SaveAvailable &&
+               !afterCorrection.Strategy.SaveForNextResponse.Enabled &&
+               afterCorrection.CurrentCycleStrategy == "Cumulative" &&
+               afterCorrection.FuturePolicyStrategy == "Summary",
+            "a correction-invalidated future context allowed Save for next response or changed the captured cycles");
+        await ExpectV10Async(
+            () => rt.ContextCompactions.SaveForNextResponseAsync("conv-compaction", owner),
+            "compaction.future_context_invalidated", "saving after correction-invalidated future context").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ContextCompactions.CreateAsync(new ContextCompactionCreateRequest("conv-compaction"), owner),
+            "compaction.exists", "duplicate compaction settings").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ContextCompactions.RecordCorrectionAsync("conv-compaction", " ", owner),
+            "value.reason.required", "recording a correction without a reason").ConfigureAwait(false);
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-compaction-stranger",
+            PrincipalKind.User, "Compaction Stranger", "compaction-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ContextCompactions.OpenAsync("conv-compaction", stranger),
+            "compaction.not_found", "foreign compaction settings").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ContextCompactions.SaveForNextResponseAsync("conv-compaction", stranger),
+            "compaction.not_found", "foreign compaction save").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ContextCompactions.OpenAsync("conv-missing", owner),
+            "compaction.not_found", "unknown compaction settings").ConfigureAwait(false);
+
+        var final = await rt.ContextCompactions.OpenAsync("conv-compaction", owner).ConfigureAwait(false);
+        Expect(final.CurrentCycleStrategy == "Cumulative" &&
+               final.FuturePolicyStrategy == "Summary" &&
+               final.FutureContextInvalidated &&
+               final.CandidateState == "stale-correction" &&
+               !final.BoundarySwitchCompleted &&
+               final.RetainedRecords.Groups.Count == 7 &&
+               final.RetainedRecords.Groups.All(group => group.Retained && group.Icon == "check"),
+            "final compaction state lost captured/future strategy separation, correction invalidation or retained records");
+
+        return "Context compaction retains the Settings layout with current conversation and policy revision beneath the title; Strategy stacks Cumulative (Default), Summary and Disabled large radio rows with radio left and bold name/explanation right, selected draft accent outline/tint and filled check-marked Save for next response disabled without a pending change; saving changes future policy while the current cycle retains its captured strategy; Active context & candidate sits beside Records retained in every strategy with Current cycle strategy/Active context revision/Candidate revision/Candidate state/Source cut/Audit receipt rows and a stale/missing-audit explanation; retained goals/versioned plans/Action Log receipts/assumptions-corrections/saved outputs-sources/checkpoints/pending approvals have check icons plus Open retained work and Review assumptions; the shield-check note explains compaction changes model-facing context without removing independent records or permissions; a correction invalidates affected future context and an absent audit never appears as a completed boundary switch";
     }
 
     private async Task<string> AssumptionsBankFiltersAsync()
