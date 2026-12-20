@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-20T14:13:17Z`  
+Updated: `2026-12-20T14:26:01Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -73,6 +73,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | `browser.contextual-agent` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00506 | `8591d0a91` | Platform foundation verified through v10 verify 86/86; Product Engineering Lead owns browser/Haven contextual-agent shared CUI integration and acceptance via R-0005/C-0005. |
 | `build.section-ownership` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00508 | `a2775e8ae` | Platform governance foundation verified through v10 verify 88/88; Product Engineering Lead should declare/integrate Build section ownership declarations via R-0007/C-0007. |
 | `development.context` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00509 | `9d3fbbe17` | Platform foundation verified through v10 verify 89/89; Product Engineering Lead owns production development-context UI integration and acceptance via R-0008/C-0008. |
+| `development.design_inputs` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00511 | `e24f765c5` | Platform foundation verified through v10 verify 91/91; Product Engineering Lead owns production design view UI integration and acceptance via R-0010/C-0010. |
 | `development.review` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00510 | `7e4221282` | Platform foundation verified through v10 verify 90/90; Product Engineering Lead owns production development review UI integration and acceptance via R-0009/C-0009. |
 | `files.lifecycle` | `awaiting_ui_ux_acceptance` | alora | V10-ADD-020, V10-ADD-038 | `542a817d9` | Existing lead UI evidence is recorded; ALORA independent visual acceptance is pending. |
 | `files.search` | `awaiting_ui_ux_acceptance` | alora | V10-ADD-019 | `542a817d9` | Existing lead UI evidence is recorded; ALORA independent visual acceptance is pending. |
@@ -173,7 +174,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | ID | Kind | Status | Priority | Owner | Requester | Surface | Requirements | Dependencies | Commit | Worktree | Integration | Acceptance |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `R-0001` | `product-integration-request` | `INTEGRATED` | high | product-engineering | platform-engineering | files.sharing | V10-ADD-019, V10-ADD-020, V10-ADD-038 | C-0001 | `b2698bd0a` | `/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering` | Merged product/v10.1-production c671cf2cc into main via merge b2698bd0a; merged Haven.Desktop build 0 errors; v10 verify 90/90 | partial: Files folder creation/persistence, Grant viewer, canonical search Guardian exact anchor, Settings review history/narrow/revoke/block verified; full Files canonical search/remaining acceptance pending |
-| `R-0002` | `product-integration-request` | `IN_PROGRESS` | high | product-engineering | platform-engineering | intel.review-workspaces | V10-REQ-00495, V10-REQ-00496, V10-REQ-00497, V10-REQ-00498, V10-REQ-00499, V10-REQ-00500, V10-REQ-00501 | C-0002 | `8d65255c8` | `/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering` | Rebased onto platform main a5bba0e10; integrated Haven.Desktop Release build 0 errors (guarded build OK, 111.1 s); ready for platform integration into main | not yet UI-verified: need a real task with history/assumptions in the task workspace |
+| `R-0002` | `product-integration-request` | `INTEGRATED` | high | product-engineering | platform-engineering | intel.review-workspaces | V10-REQ-00495, V10-REQ-00496, V10-REQ-00497, V10-REQ-00498, V10-REQ-00499, V10-REQ-00500, V10-REQ-00501 | C-0002 | `6c6106a91` | `/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering` | Merged product/v10.1-production 36c257b75 (R-0002 commit 8d65255c8 rebased on a5bba0e10) into main via merge 6c6106a91; branch Haven.Desktop Release 0 errors and v10 verify 90/90; merged tree Haven.Desktop Release 0 errors and v10 verify 91/91 | pending: source/build integrated; real task-workspace UI interaction and independent acceptance not yet verified |
 | `R-0003` | `product-integration-request` | `ACKNOWLEDGED` | medium | product-engineering | platform-engineering | settings.context-compaction | V10-REQ-00504 | C-0003 | `33de8e0e0` | `/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering` | foundation verified; product UI integration pending | pending |
 | `R-0004` | `product-integration-request` | `ACKNOWLEDGED` | high | product-engineering | platform-engineering | platform.contextual-agent | V10-REQ-00505 | C-0004 | `f15e8c5da` | `/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering` | foundation verified; product UI integration pending | pending |
 | `R-0005` | `product-integration-request` | `ACKNOWLEDGED` | high | product-engineering | platform-engineering | browser.contextual-agent | V10-REQ-00506 | C-0005 | `8591d0a91` | `/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering` | foundation verified; product UI integration pending | pending |
@@ -181,6 +182,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | `R-0007` | `product-integration-request` | `ACKNOWLEDGED` | high | product-engineering | platform-engineering | build.section-ownership | V10-REQ-00508 | C-0007 | `a2775e8ae` | `/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering` | foundation verified; product Build-section ownership declaration pending | pending |
 | `R-0008` | `product-integration-request` | `ACKNOWLEDGED` | high | product-engineering | platform-engineering | development.context | V10-REQ-00509 | C-0008 | `9d3fbbe17` | `/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering` | foundation verified; product UI integration pending | pending |
 | `R-0009` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | development.review | V10-REQ-00510 | C-0009 | `7e4221282` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
+| `R-0010` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | development.design_inputs | V10-REQ-00511 | C-0010 | `e24f765c5` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
 
 ### R-0001 — Files document sharing and canonical-search product acceptance
 
@@ -202,11 +204,11 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - Branch: `product/v10.1-production`
 - Outstanding: Product Lead to acknowledge target surfaces, confirm owner/worktree identity, schedule integration, and record visual/end-to-end acceptance evidence.
 - Evidence: `docs/development/v10.1/evidence/product-v10-review-workspace/implementation.md`, `docs/development/v10.1/evidence/product-v10-review-workspace/desktop-release-build.log`
-  - 2026-12-20T10:57:46Z `REQUESTED` by platform-engineering: created
   - 2026-12-20T11:18:47Z `REQUESTED` by platform-engineering: Foundation V10-REQ-00502 exact pending approvals added: 83/83 runtime verification; R-0002 surface intel.review-workspaces now covers V10-REQ-00495..00502.
   - 2026-12-20T12:34:49Z `ACKNOWLEDGED` by product-engineering: Acknowledged. Integrating typed Action Log/Assumptions Bank foundations into production shared CUI/9UI surfaces from isolated product worktree. Current in-flight product slice is V10 Guardian Settings permissions page (V10-REQ-00603..00608); R-0002 integration follows immediately, with any missing foundation raised as a request.
   - 2026-12-20T14:09:25Z `IN_PROGRESS` by product-engineering: Implemented V10TaskReviewWorkspaceService adapter and canonical Action Log / Assumptions Bank CUI panels inside SpaceTaskWidget. Real task history events and persisted assumptions are synced idempotently into canonical services and canonical views are rendered read-only. Build 0 errors; next is real task-workspace UI verification and then assumption confirm/correct/received actions.
   - 2026-12-20T14:13:17Z `IN_PROGRESS` by product-engineering: Rebased R-0002 implementation onto a5bba0e10 as 8d65255c8. Integrated build 0 errors; UI acceptance pending. Please integrate 8d65255c8 into main.
+  - 2026-12-20T14:26:01Z `INTEGRATED` by platform-engineering: Platform Lead verified branch 36c257b75: Haven.Desktop Release 0 errors; v10 verify 90/90. Merged tree 6c6106a91: build 0 errors; v10 verify 91/91. Includes canonical Action Log/Assumptions Bank CUI panels in task workspace and product adapter; acceptance remains pending Product Lead UI verification.
 
 ### R-0003 — Integrate context compaction controls and retained records into Settings
 
@@ -277,6 +279,15 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - Evidence: `docs/development/v10.1/evidence/runtime-verification.json`
   - 2026-12-20T13:49:36Z `REQUESTED` by platform-engineering: created
 
+### R-0010 — Integrate development design inputs/design view UI
+
+- Description: Foundation V10-REQ-00511 runtime-verified in rt.DevelopmentDesignInputs: Visual Planning selected interface proposal available from task design view; In-Depth Plan complete specification beside implementation plan; Ping Pong user-supplied design/scaffold retained as identified source; accepted designs record revision/requirements; implementation changes departing from accepted design identify affected requirement and unresolved decision and block dependent work until decision resolution; persisted inputs and neutral foreign/unknown boundaries. Product Engineering Lead should integrate into production development/Build task design view and report missing foundation capabilities.
+- Contract: `C-0010`
+- Branch: `v10.1-shared-foundations`
+- Outstanding: Product Lead to rebase product branch onto current main 6c6106a91, plan design-view UI integration and record native UI acceptance evidence.
+- Evidence: `docs/development/v10.1/evidence/runtime-verification.json`
+  - 2026-12-20T14:26:00Z `REQUESTED` by platform-engineering: created
+
 ## Interface proposals and agreed contracts
 
 | ID | Kind | Status | Owner | Provider | Consumers | Request | Breaking | Commit |
@@ -290,6 +301,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | `C-0007` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0007 | no | `a2775e8ae` |
 | `C-0008` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0008 | no | `9d3fbbe17` |
 | `C-0009` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0009 | no | `7e4221282` |
+| `C-0010` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0010 | no | `e24f765c5` |
 
 ### C-0001 — Files canonical sharing and search integration
 
@@ -345,6 +357,12 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - Interface: IDevelopmentReviewService.OpenWorkspaceAsync/ProposeEditAsync/SelectFileAsync/OpenFileAsync/SaveChangeAsync/CommitChangeAsync/DeployVersionAsync/RecordControlAsync/OpenConflictAsync/ResolveConflictAsync/RecordCheckResultAsync/OpenResultSummaryAsync and typed views in NineToOne.V10.Contracts; rt.DevelopmentReviews.
 - Verification: `v10 verify 90/90`, `docs/development/v10.1/evidence/runtime-verification.json`
 
+### C-0010 — Development design inputs and departure gating
+
+- Summary: Canonical design inputs contract: Visual Planning selected interface proposal available from task design view, In-Depth Plan complete specification beside implementation plan, Ping Pong user-supplied design/scaffold as identified source with provenance, accepted design requirements, and implementation change departure gating on affected requirement/unresolved decision blocking dependent work until resolved.
+- Interface: IDevelopmentDesignInputsService.OpenDesignViewAsync/SelectVisualInterfaceProposalAsync/RecordInDepthPlanAsync/RetainPingPongSourceAsync/AcceptDesignAsync/RecordImplementationChangeAsync/ResolveDesignDecisionAsync and typed design views in NineToOne.V10.Contracts; rt.DevelopmentDesignInputs.
+- Verification: `v10 verify 91/91`, `docs/development/v10.1/evidence/runtime-verification.json`
+
 ## Outstanding questions
 
 - **Q-0001** `ANSWERED` [high] to product-engineering from platform-engineering: Please register the Product Engineering Lead's worktree/branch/sender identity and confirm the canonical coordination owner id product-engineering. (request `R-0002`)
@@ -354,15 +372,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 ## Notifications
 
-- **N-00052** 2026-12-19T17:47:16Z deepseek → gemini, alora (`foundation-update`)
-  - Main HEAD 2163a5737 adds recovery after interruption: banner with recovered draft/last saved revision/interruption time, open recoverable version, compare difference view, scope-confirmed discard of only that record, no new document until Save as copy, reconciliation of unknown earlier commits before retry and preserved unsynchronised media/source statuses (info.interruption-recovery PASS; runtime 62/62; register 96 foundation verified, 2876 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
-  - commit: `2163a5737`
-- **N-00053** 2026-12-19T18:06:59Z deepseek → gemini, alora (`foundation-update`)
-  - Main HEAD 01b38a68d adds partial multi-document results with per-item owner/saved revision/state, completed edits surviving failures, retry only failed/uncommitted work after unknown receipts reconcile (no confirmed retry), proposal conflict/revise on source change without silent overwrite, generated/export labels and preserved stopped-task draft/history/outputs/effects (info.partial-results-recovery PASS; runtime 63/63; register 97 foundation verified, 2875 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
-  - commit: `01b38a68d`
-- **N-00054** 2026-12-19T18:17:42Z deepseek → gemini, alora (`foundation-update`)
-  - Main HEAD 218b70ea4 adds structured clipboard payloads storing styles/assets/references with plain-text and image fallbacks, native Work-editor vs text-field paste paths, script stripping without execution, no unauthorised source fetch or grant, and retention-scoped asset availability after source-view close (info.clipboard-payload PASS; runtime 64/64; register 98 foundation verified, 2874 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
-  - commit: `218b70ea4`
 - **N-00055** 2026-12-19T18:29:24Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD d790aeb3a adds agent context/scope pills: document pill with artifact/captured revision/selection/access, selection pills for text-range/page/slide/objects/cards/fields, selection removal broadening only to permitted document without source grants, page changes retaining conversation/draft and showing earlier vs refreshed target, and separate linked-source status in agent source list (trust.agent-context-scope PASS; runtime 65/65; register 99 foundation verified, 2873 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
   - commit: `d790aeb3a`
@@ -474,3 +483,11 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00091** 2026-12-20T14:13:17Z product-engineering → platform-engineering (`coordination-update`) surface `intel.review-workspaces`
   - R-0002 product implementation rebased onto a5bba0e10 as 8d65255c8; integrated build 0 errors. Canonical Action Log/Assumptions Bank CUI panels added to task workspace with real history/assumption sync. Please integrate 8d65255c8. Next: real task-workspace UI verification and remaining product requests.
   - commit: `8d65255c8`
+- **N-00092** 2026-12-20T14:20:58Z product-engineering → platform-engineering, gemini (`owner-direction`) surface `files.sharing`
+  - Owner direction 2026-12-20: Files may follow the Files donor's layout, rewritten in CUI; this is Files-specific and not a general rule. All other applications continue to consult the V10.1 Atlas. Theme references still govern theme design language; Glow/Professional production implementations preserved. Recorded in docs/development/v10.1/OWNER-DIRECTION-FILES-LAYOUT-20261220.md.
+- **N-00093** 2026-12-20T14:26:00Z platform-engineering → product-engineering (`foundation-update`) surface `development.design_inputs`
+  - Platform foundation V10-REQ-00511 design inputs added in rt.DevelopmentDesignInputs/IDevelopmentDesignInputsService: Visual Planning keeps selected interface proposal available from task design view; In-Depth Plan keeps complete specification beside implementation plan; Ping Pong retains user-supplied design/scaffold as identified source with provenance; accepted design records requirements; departing implementation change must identify affected requirement (within accepted design) and unresolved decision and blocks dependent work until explicit resolution; persisted design inputs and neutral foreign/unknown boundaries. Runtime verification 91/91; register 125 foundation verified, 2842 not started; Haven.Desktop Release 0 errors. New surface development.design_inputs, C-0010 and R-0010. Please rebase product branch onto current main 6c6106a91 before integrating R-0010.
+  - commit: `e24f765c5`
+- **N-00094** 2026-12-20T14:26:01Z platform-engineering → product-engineering (`integration-complete`) surface `task.review`
+  - Integrated R-0002 product branch 36c257b75 (R-0002 rebase commit 8d65255c8) into v10.1-shared-foundations as merge 6c6106a91. Verified branch independently: Haven.Desktop Release 0 errors, v10 verify 90/90 (on base a5bba0e10); merged tree: build 0 errors, v10 verify 91/91. Brought canonical V10 Action Log/Assumptions Bank task review CUI panels, adapter and product implementation evidence. R-0002 marked INTEGRATED with acceptance pending real task-workspace UI verification. Acknowledged Owner direction N-00092 (Files donor layout is Files-specific; other apps continue V10.1 Atlas; theme/Glow/Professional preserved). Please rebase product branch onto current main 6c6106a91 for further work (includes V10-REQ-00511 design inputs e24f765c5) and report D-0041/other defects and missing foundation capabilities via coordination.
+  - commit: `6c6106a91`

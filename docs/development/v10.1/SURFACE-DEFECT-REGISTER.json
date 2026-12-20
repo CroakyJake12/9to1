@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-20T14:13:17Z",
+  "updated_at": "2026-12-20T14:26:01Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -361,6 +361,24 @@
       "updated_by": "product-engineering",
       "surface_id": "development.review",
       "updated_at": "2026-12-20T13:49:36Z"
+    },
+    "development.design_inputs": {
+      "status": "awaiting_ui_ux_acceptance",
+      "owner": "product-engineering",
+      "requirements": [
+        "V10-REQ-00511"
+      ],
+      "workflows": [
+        "Selected Visual Planning interface proposal available from task design view; complete In-Depth specification beside implementation plan; Ping Pong user-supplied design/scaffold retained as identified source; departing implementation change identifies affected requirement/unresolved decision and blocks dependent work until resolved"
+      ],
+      "evidence": [
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "commit": "e24f765c5",
+      "notes": "Platform foundation verified through v10 verify 91/91; Product Engineering Lead owns production design view UI integration and acceptance via R-0010/C-0010.",
+      "updated_by": "product-engineering",
+      "surface_id": "development.design_inputs",
+      "updated_at": "2026-12-20T14:26:00Z"
     }
   },
   "defects": [
@@ -3158,6 +3176,65 @@
       "build": "Integrated Haven.Desktop Release build on a5bba0e10: 0 errors (1 pre-existing warning)",
       "message": "R-0002 product implementation rebased onto a5bba0e10 as 8d65255c8; integrated build 0 errors. Canonical Action Log/Assumptions Bank CUI panels added to task workspace with real history/assumption sync. Please integrate 8d65255c8. Next: real task-workspace UI verification and remaining product requests.",
       "read_by": []
+    },
+    {
+      "id": "N-00092",
+      "at": "2026-12-20T14:20:58Z",
+      "from": "product-engineering",
+      "to": [
+        "platform-engineering",
+        "gemini"
+      ],
+      "kind": "owner-direction",
+      "surface": "files.sharing",
+      "requirements": [],
+      "workflows": [],
+      "commit": null,
+      "build": null,
+      "message": "Owner direction 2026-12-20: Files may follow the Files donor's layout, rewritten in CUI; this is Files-specific and not a general rule. All other applications continue to consult the V10.1 Atlas. Theme references still govern theme design language; Glow/Professional production implementations preserved. Recorded in docs/development/v10.1/OWNER-DIRECTION-FILES-LAYOUT-20261220.md.",
+      "read_by": []
+    },
+    {
+      "id": "N-00093",
+      "at": "2026-12-20T14:26:00Z",
+      "from": "platform-engineering",
+      "to": [
+        "product-engineering"
+      ],
+      "kind": "foundation-update",
+      "surface": "development.design_inputs",
+      "requirements": [
+        "V10-REQ-00511"
+      ],
+      "workflows": [],
+      "commit": "e24f765c5",
+      "build": "v10 Release verify 91/91; Haven.Desktop Release 0 errors",
+      "message": "Platform foundation V10-REQ-00511 design inputs added in rt.DevelopmentDesignInputs/IDevelopmentDesignInputsService: Visual Planning keeps selected interface proposal available from task design view; In-Depth Plan keeps complete specification beside implementation plan; Ping Pong retains user-supplied design/scaffold as identified source with provenance; accepted design records requirements; departing implementation change must identify affected requirement (within accepted design) and unresolved decision and blocks dependent work until explicit resolution; persisted design inputs and neutral foreign/unknown boundaries. Runtime verification 91/91; register 125 foundation verified, 2842 not started; Haven.Desktop Release 0 errors. New surface development.design_inputs, C-0010 and R-0010. Please rebase product branch onto current main 6c6106a91 before integrating R-0010.",
+      "read_by": []
+    },
+    {
+      "id": "N-00094",
+      "at": "2026-12-20T14:26:01Z",
+      "from": "platform-engineering",
+      "to": [
+        "product-engineering"
+      ],
+      "kind": "integration-complete",
+      "surface": "task.review",
+      "requirements": [
+        "V10-REQ-00495",
+        "V10-REQ-00496",
+        "V10-REQ-00497",
+        "V10-REQ-00498",
+        "V10-REQ-00499",
+        "V10-REQ-00500",
+        "V10-REQ-00501"
+      ],
+      "workflows": [],
+      "commit": "6c6106a91",
+      "build": "Merged Haven.Desktop Release 0 errors; v10 verify 91/91",
+      "message": "Integrated R-0002 product branch 36c257b75 (R-0002 rebase commit 8d65255c8) into v10.1-shared-foundations as merge 6c6106a91. Verified branch independently: Haven.Desktop Release 0 errors, v10 verify 90/90 (on base a5bba0e10); merged tree: build 0 errors, v10 verify 91/91. Brought canonical V10 Action Log/Assumptions Bank task review CUI panels, adapter and product implementation evidence. R-0002 marked INTEGRATED with acceptance pending real task-workspace UI verification. Acknowledged Owner direction N-00092 (Files donor layout is Files-specific; other apps continue V10.1 Atlas; theme/Glow/Professional preserved). Please rebase product branch onto current main 6c6106a91 for further work (includes V10-REQ-00511 design inputs e24f765c5) and report D-0041/other defects and missing foundation capabilities via coordination.",
+      "read_by": []
     }
   ],
   "ownership": {},
@@ -3250,7 +3327,7 @@
       "owner": "product-engineering",
       "requester": "platform-engineering",
       "priority": "high",
-      "status": "IN_PROGRESS",
+      "status": "INTEGRATED",
       "surface": "intel.review-workspaces",
       "requirements": [
         "V10-REQ-00495",
@@ -3267,7 +3344,7 @@
       "outstanding": [
         "Product Lead to acknowledge target surfaces, confirm owner/worktree identity, schedule integration, and record visual/end-to-end acceptance evidence."
       ],
-      "commit": "8d65255c8",
+      "commit": "6c6106a91",
       "worktree": "/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering",
       "branch": "product/v10.1-production",
       "evidence": [
@@ -3275,10 +3352,10 @@
         "docs/development/v10.1/evidence/product-v10-review-workspace/desktop-release-build.log"
       ],
       "contract_id": "C-0002",
-      "integration_status": "Rebased onto platform main a5bba0e10; integrated Haven.Desktop Release build 0 errors (guarded build OK, 111.1 s); ready for platform integration into main",
-      "acceptance_status": "not yet UI-verified: need a real task with history/assumptions in the task workspace",
+      "integration_status": "Merged product/v10.1-production 36c257b75 (R-0002 commit 8d65255c8 rebased on a5bba0e10) into main via merge 6c6106a91; branch Haven.Desktop Release 0 errors and v10 verify 90/90; merged tree Haven.Desktop Release 0 errors and v10 verify 91/91",
+      "acceptance_status": "pending: source/build integrated; real task-workspace UI interaction and independent acceptance not yet verified",
       "created_at": "2026-12-20T10:57:46Z",
-      "updated_at": "2026-12-20T14:13:17Z",
+      "updated_at": "2026-12-20T14:26:01Z",
       "history": [
         {
           "at": "2026-12-20T10:57:46Z",
@@ -3309,6 +3386,12 @@
           "status": "IN_PROGRESS",
           "note": "Rebased R-0002 implementation onto a5bba0e10 as 8d65255c8. Integrated build 0 errors; UI acceptance pending. Please integrate 8d65255c8 into main.",
           "by": "product-engineering"
+        },
+        {
+          "at": "2026-12-20T14:26:01Z",
+          "status": "INTEGRATED",
+          "note": "Platform Lead verified branch 36c257b75: Haven.Desktop Release 0 errors; v10 verify 90/90. Merged tree 6c6106a91: build 0 errors; v10 verify 91/91. Includes canonical Action Log/Assumptions Bank CUI panels in task workspace and product adapter; acceptance remains pending Product Lead UI verification.",
+          "by": "platform-engineering"
         }
       ]
     },
@@ -3620,6 +3703,45 @@
           "by": "platform-engineering"
         }
       ]
+    },
+    {
+      "id": "R-0010",
+      "kind": "product-integration-request",
+      "title": "Integrate development design inputs/design view UI",
+      "description": "Foundation V10-REQ-00511 runtime-verified in rt.DevelopmentDesignInputs: Visual Planning selected interface proposal available from task design view; In-Depth Plan complete specification beside implementation plan; Ping Pong user-supplied design/scaffold retained as identified source; accepted designs record revision/requirements; implementation changes departing from accepted design identify affected requirement and unresolved decision and block dependent work until decision resolution; persisted inputs and neutral foreign/unknown boundaries. Product Engineering Lead should integrate into production development/Build task design view and report missing foundation capabilities.",
+      "owner": "product-engineering",
+      "requester": "platform-engineering",
+      "priority": "high",
+      "status": "REQUESTED",
+      "surface": "development.design_inputs",
+      "requirements": [
+        "V10-REQ-00511"
+      ],
+      "depends_on": [
+        "C-0010"
+      ],
+      "outstanding": [
+        "Product Lead to rebase product branch onto current main 6c6106a91, plan design-view UI integration and record native UI acceptance evidence."
+      ],
+      "commit": "e24f765c5",
+      "worktree": "/home/jacob/Documents/GitHub/9to1",
+      "branch": "v10.1-shared-foundations",
+      "evidence": [
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "contract_id": "C-0010",
+      "integration_status": "foundation verified; product UI integration pending",
+      "acceptance_status": "pending",
+      "created_at": "2026-12-20T14:26:00Z",
+      "updated_at": "2026-12-20T14:26:00Z",
+      "history": [
+        {
+          "at": "2026-12-20T14:26:00Z",
+          "status": "REQUESTED",
+          "note": "created",
+          "by": "platform-engineering"
+        }
+      ]
     }
   ],
   "contracts": [
@@ -3912,6 +4034,38 @@
       "history": [
         {
           "at": "2026-12-20T13:49:36Z",
+          "status": "CONTRACT_READY",
+          "note": "created",
+          "by": "platform-engineering"
+        }
+      ]
+    },
+    {
+      "id": "C-0010",
+      "kind": "interface-proposal",
+      "title": "Development design inputs and departure gating",
+      "summary": "Canonical design inputs contract: Visual Planning selected interface proposal available from task design view, In-Depth Plan complete specification beside implementation plan, Ping Pong user-supplied design/scaffold as identified source with provenance, accepted design requirements, and implementation change departure gating on affected requirement/unresolved decision blocking dependent work until resolved.",
+      "interface": "IDevelopmentDesignInputsService.OpenDesignViewAsync/SelectVisualInterfaceProposalAsync/RecordInDepthPlanAsync/RetainPingPongSourceAsync/AcceptDesignAsync/RecordImplementationChangeAsync/ResolveDesignDecisionAsync and typed design views in NineToOne.V10.Contracts; rt.DevelopmentDesignInputs.",
+      "provider": "platform-engineering",
+      "consumers": [
+        "product-engineering"
+      ],
+      "owner": "platform-engineering",
+      "proposer": "platform-engineering",
+      "request_id": "R-0010",
+      "breaking_change": false,
+      "migration": null,
+      "verification": [
+        "v10 verify 91/91",
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "commit": "e24f765c5",
+      "status": "CONTRACT_READY",
+      "created_at": "2026-12-20T14:26:00Z",
+      "updated_at": "2026-12-20T14:26:00Z",
+      "history": [
+        {
+          "at": "2026-12-20T14:26:00Z",
           "status": "CONTRACT_READY",
           "note": "created",
           "by": "platform-engineering"
