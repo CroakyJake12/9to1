@@ -116,6 +116,7 @@ public sealed class VerificationRunner
         await Add(checks, "platform.build-section-ownership", BuildSectionOwnershipAsync).ConfigureAwait(false);
         await Add(checks, "info.development-context-conversation", DevelopmentContextConversationAsync).ConfigureAwait(false);
         await Add(checks, "info.development-review-verification", DevelopmentReviewVerificationAsync).ConfigureAwait(false);
+        await Add(checks, "platform.development-design-inputs", DevelopmentDesignInputsAsync).ConfigureAwait(false);
         await Add(checks, "trust.useful-without-ai", UsefulWithoutAiAsync).ConfigureAwait(false);
         await Add(checks, "intel.dulche-boundary", DulcheBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "intel.memory-tools-compute-routing-residency", MemoryToolsComputeRoutingAsync).ConfigureAwait(false);
@@ -10748,6 +10749,291 @@ public sealed class VerificationRunner
             "development-context.not_found", "foreign project development context").ConfigureAwait(false);
 
         return "Code, Sites, Stacks and the Build start surface open an agent conversation beside the active project; context pills identify the selected files, specification and current project revision with stable identities; the task header shows the requested change and completion conditions; the agent uses the project's existing instructions and configuration; proposed instruction/configuration changes stay proposed and appear in the same review queue as their affected work; foreign/unknown development contexts return neutral not-found";
+    }
+
+    private async Task<string> DevelopmentDesignInputsAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var project = await rt.Projects.CreateAsync(new ProjectCreateRequest(
+            "DesignProj", "code", "/tmp/designproj", "dev", true, ["main"]), owner).ConfigureAwait(false);
+        var projectId = project.ProjectId;
+        await rt.DevelopmentContexts.StartAsync(new DevelopmentContextStartRequest(
+            "devctx-design", projectId, "Code", "Deliver the accepted dashboard design.",
+            ["Visual proposal, specification and implementation plan remain available."],
+            [new DevelopmentContextFile("design-file-1", "src/Dashboard.cs", "r1")],
+            "Dashboard specification", "project-r1", "Existing instructions", "Existing configuration"),
+            owner).ConfigureAwait(false);
+        var empty = await rt.DevelopmentDesignInputs.OpenDesignViewAsync("devctx-design", owner).ConfigureAwait(false);
+        Expect(empty.ContextId == "devctx-design" && empty.ProjectId == projectId &&
+               empty.PrincipalId == rt.Owner.PrincipalId && empty.TaskId == "devctx-design" &&
+               empty.DesignViewId == "design-view-devctx-design" &&
+               empty.VisualPlanningView is null && empty.InDepthPlanView is null &&
+               empty.PingPongSources.Count == 0 && empty.AcceptedDesigns.Count == 0 &&
+               empty.ImplementationChanges.Count == 0 && empty.BlockedDependentWork.Count == 0 &&
+               (empty.Message ?? string.Empty).Contains("No design inputs", StringComparison.OrdinalIgnoreCase),
+            "development design view did not start empty for a fresh development task");
+
+        const string interfaceProposal =
+            "Sidebar on the left; dashboard cards in a responsive grid; primary action in the header.";
+        var visual = await rt.DevelopmentDesignInputs.SelectVisualInterfaceProposalAsync("devctx-design",
+            new DevelopmentVisualInterfaceProposalRequest("proposal-ui-1", "Dashboard layout",
+                interfaceProposal, "rev-3", "Selected in Visual Planning"), owner).ConfigureAwait(false);
+        Expect(visual.VisualPlanningView is { } visualView &&
+               visualView.Mode == "Visual Planning" &&
+               visualView.ViewId == visual.DesignViewId &&
+               visualView.SelectedProposalId == "proposal-ui-1" &&
+               visualView.Title == "Dashboard layout" &&
+               visualView.Proposal == interfaceProposal &&
+               visualView.Revision == "rev-3" &&
+               visualView.Selected && visualView.AvailableFromDesignView &&
+               visualView.Source == "visual-planning" &&
+               visualView.ChangeNote == "Selected in Visual Planning" &&
+               (visual.Message ?? string.Empty).Contains("remains available from the task design view", StringComparison.OrdinalIgnoreCase),
+            "Visual Planning did not keep the selected interface proposal available from the task design view");
+
+        const string completeSpecification =
+            "1. Dashboard scope and goals\n2. Layout, navigation and accessibility requirements\n3. Data, states and error handling\n4. Acceptance checks";
+        const string implementationPlan =
+            "1. Add layout shell\n2. Implement cards\n3. Wire data states\n4. Run verification";
+        var inDepth = await rt.DevelopmentDesignInputs.RecordInDepthPlanAsync("devctx-design",
+            new DevelopmentInDepthPlanRequest("spec-dashboard-1", "spec-r5", completeSpecification,
+                "impl-plan-1", "plan-r2", implementationPlan), owner).ConfigureAwait(false);
+        Expect(inDepth.InDepthPlanView is { } inDepthView &&
+               inDepthView.Mode == "In-Depth Plan" &&
+               inDepthView.SpecificationId == "spec-dashboard-1" &&
+               inDepthView.SpecificationRevision == "spec-r5" &&
+               inDepthView.CompleteSpecification == completeSpecification &&
+               inDepthView.ImplementationPlanId == "impl-plan-1" &&
+               inDepthView.ImplementationPlanRevision == "plan-r2" &&
+               inDepthView.ImplementationPlan == implementationPlan &&
+               inDepthView.SpecificationBesideImplementationPlan &&
+               inDepthView.CompleteSpecificationAvailable &&
+               inDepth.VisualPlanningView?.SelectedProposalId == "proposal-ui-1" &&
+               (inDepth.Message ?? string.Empty).Contains("complete specification beside the implementation plan", StringComparison.OrdinalIgnoreCase),
+            "In-Depth Plan did not keep the complete specification beside the implementation plan or lost the Visual Planning proposal");
+
+        const string suppliedDesign = "User-supplied wireframe with sidebar navigation and card grid.";
+        var pingDesign = await rt.DevelopmentDesignInputs.RetainPingPongSourceAsync("devctx-design",
+            new DevelopmentPingPongSourceRequest("source-design-1", "design", suppliedDesign, "rev-2"), owner).ConfigureAwait(false);
+        Expect(pingDesign.PingPongSources.Count == 1 &&
+               pingDesign.PingPongSources[0] is { } designSource &&
+               designSource.Mode == "Ping Pong" &&
+               designSource.SourceId == "source-design-1" &&
+               designSource.SourceKind == "design" &&
+               designSource.SourceIdentity == "ping-pong:design:source-design-1@rev-2" &&
+               designSource.Content == suppliedDesign &&
+               designSource.Revision == "rev-2" &&
+               designSource.SuppliedByPrincipalId == rt.Owner.PrincipalId &&
+               designSource.SuppliedBy == rt.Owner.PrincipalId &&
+               designSource.Origin == "user-supplied" &&
+               designSource.Retained && designSource.IdentifiedSource,
+            "Ping Pong did not retain the user's supplied design as an identified source");
+        const string suppliedScaffold = "User-supplied scaffold with project folders and starter component.";
+        var pingScaffold = await rt.DevelopmentDesignInputs.RetainPingPongSourceAsync("devctx-design",
+            new DevelopmentPingPongSourceRequest("source-scaffold-1", "scaffold", suppliedScaffold, "rev-4"), owner).ConfigureAwait(false);
+        Expect(pingScaffold.PingPongSources.Count == 2 &&
+               pingScaffold.PingPongSources[1] is { } scaffoldSource &&
+               scaffoldSource.SourceKind == "scaffold" &&
+               scaffoldSource.SourceIdentity == "ping-pong:scaffold:source-scaffold-1@rev-4" &&
+               scaffoldSource.Content == suppliedScaffold &&
+               scaffoldSource.Origin == "user-supplied" &&
+               scaffoldSource.Retained && scaffoldSource.IdentifiedSource,
+            "Ping Pong did not retain the user's supplied scaffold as an identified source");
+
+        var accepted = await rt.DevelopmentDesignInputs.AcceptDesignAsync("devctx-design",
+            new DevelopmentDesignAcceptanceRequest("design-accepted-1", "rev-3", "Accepted dashboard design",
+                ["REQ-UI-001", "REQ-UI-002"]), owner).ConfigureAwait(false);
+        Expect(accepted.AcceptedDesigns.Count == 1 &&
+               accepted.AcceptedDesigns[0] is { } acceptedDesign &&
+               acceptedDesign.DesignId == "design-accepted-1" &&
+               acceptedDesign.DesignRevision == "rev-3" &&
+               acceptedDesign.Summary == "Accepted dashboard design" &&
+               acceptedDesign.AcceptedRequirements.SequenceEqual(["REQ-UI-001", "REQ-UI-002"], StringComparer.Ordinal) &&
+               acceptedDesign.AcceptedByPrincipalId == rt.Owner.PrincipalId,
+            "accepted design did not record its revision and identified requirements");
+
+        await ExpectV10Async(
+            () => rt.DevelopmentDesignInputs.RecordImplementationChangeAsync("devctx-design",
+                new DevelopmentImplementationChangeRequest("change-bad-requirement", "Departing change",
+                    "design-accepted-1", true, null, "decision-nav-1", "Decide navigation layout",
+                    ["task-dependent-1"]), owner),
+            "development-design.affected_requirement_required",
+            "departing implementation change without affected requirement").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentDesignInputs.RecordImplementationChangeAsync("devctx-design",
+                new DevelopmentImplementationChangeRequest("change-bad-decision", "Departing change",
+                    "design-accepted-1", true, "REQ-UI-002", null, null,
+                    ["task-dependent-1"]), owner),
+            "development-design.unresolved_decision_required",
+            "departing implementation change without unresolved decision").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentDesignInputs.RecordImplementationChangeAsync("devctx-design",
+                new DevelopmentImplementationChangeRequest("change-bad-accepted-requirement", "Departing change",
+                    "design-accepted-1", true, "REQ-UI-999", "decision-nav-1", "Decide navigation layout",
+                    ["task-dependent-1"]), owner),
+            "development-design.requirement_not_accepted",
+            "departing implementation change affecting a requirement outside the accepted design").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentDesignInputs.RecordImplementationChangeAsync("devctx-design",
+                new DevelopmentImplementationChangeRequest("change-bad-design", "Departing change",
+                    "design-missing", true, "REQ-UI-002", "decision-nav-1", "Decide navigation layout",
+                    ["task-dependent-1"]), owner),
+            "development-design.accepted_design_not_found",
+            "departing implementation change against an unknown accepted design").ConfigureAwait(false);
+
+        const string unresolvedDecision =
+            "Unresolved whether top navigation satisfies the dashboard accessibility requirement.";
+        var departing = await rt.DevelopmentDesignInputs.RecordImplementationChangeAsync("devctx-design",
+            new DevelopmentImplementationChangeRequest("change-depart-1", "Replace sidebar with top navigation",
+                "design-accepted-1", true, "REQ-UI-002", "decision-nav-1", unresolvedDecision,
+                ["task-dependent-1", "task-dependent-2"]), owner).ConfigureAwait(false);
+        Expect(departing.ChangeId == "change-depart-1" &&
+               departing.Description == "Replace sidebar with top navigation" &&
+               departing.AcceptedDesignId == "design-accepted-1" &&
+               departing.AcceptedDesignRevision == "rev-3" &&
+               departing.DepartsFromAcceptedDesign &&
+               departing.AffectedRequirementId == "REQ-UI-002" &&
+               departing.UnresolvedDecisionId == "decision-nav-1" &&
+               departing.UnresolvedDecision == unresolvedDecision &&
+               departing.DependentWork.SequenceEqual(["task-dependent-1", "task-dependent-2"], StringComparer.Ordinal) &&
+               departing.DependentWorkBlocked &&
+               departing.DependentWorkState == "blocked-pending-decision" &&
+               !departing.UnresolvedDecisionResolved && departing.DecisionResolution is null &&
+               !departing.CanTreatDependentWorkComplete &&
+               departing.Message.Contains("REQ-UI-002", StringComparison.Ordinal) &&
+               departing.Message.Contains("decision-nav-1", StringComparison.Ordinal) &&
+               departing.Message.Contains("blocked", StringComparison.OrdinalIgnoreCase),
+            "departing implementation change did not identify the affected requirement and unresolved decision before dependent work could be treated as complete");
+
+        var blocked = await rt.DevelopmentDesignInputs.OpenDesignViewAsync("devctx-design", owner).ConfigureAwait(false);
+        Expect(blocked.VisualPlanningView?.SelectedProposalId == "proposal-ui-1" &&
+               blocked.VisualPlanningView?.Proposal == interfaceProposal &&
+               blocked.InDepthPlanView?.CompleteSpecification == completeSpecification &&
+               blocked.InDepthPlanView?.ImplementationPlan == implementationPlan &&
+               blocked.PingPongSources.Count == 2 &&
+               blocked.PingPongSources.Select(source => source.SourceIdentity).SequenceEqual(
+                   ["ping-pong:design:source-design-1@rev-2", "ping-pong:scaffold:source-scaffold-1@rev-4"],
+                   StringComparer.Ordinal) &&
+               blocked.AcceptedDesigns.Count == 1 &&
+               blocked.ImplementationChanges.Count == 1 &&
+               blocked.ImplementationChanges[0].DependentWorkBlocked &&
+               blocked.BlockedDependentWork.SequenceEqual(["task-dependent-1", "task-dependent-2"], StringComparer.Ordinal) &&
+               blocked.Message.Contains("blocked", StringComparison.OrdinalIgnoreCase) &&
+               blocked.Message.Contains("unresolved decision", StringComparison.OrdinalIgnoreCase),
+            "design view did not retain the Visual Planning proposal, complete In-Depth specification beside plan and Ping Pong sources, or expose dependent work blocked by the unresolved decision");
+
+        const string resolution =
+            "Decision recorded: top navigation with keyboard focus and skip links satisfies the accessibility requirement.";
+        var resolved = await rt.DevelopmentDesignInputs.ResolveDesignDecisionAsync("devctx-design",
+            "change-depart-1", resolution, owner).ConfigureAwait(false);
+        Expect(resolved.ImplementationChanges.Count == 1 &&
+               resolved.ImplementationChanges[0] is { } resolvedChange &&
+               resolvedChange.UnresolvedDecisionResolved &&
+               resolvedChange.DecisionResolution == resolution &&
+               !resolvedChange.DependentWorkBlocked &&
+               resolvedChange.DependentWorkState == "decision-resolved" &&
+               resolvedChange.CanTreatDependentWorkComplete &&
+               resolved.BlockedDependentWork.Count == 0 &&
+               resolved.VisualPlanningView?.SelectedProposalId == "proposal-ui-1" &&
+               resolved.InDepthPlanView?.CompleteSpecification == completeSpecification &&
+               resolved.PingPongSources.Count == 2,
+            "resolving the design decision did not allow dependent work to proceed while retaining the design inputs");
+
+        var reopened = await rt.DevelopmentDesignInputs.OpenDesignViewAsync("devctx-design", owner).ConfigureAwait(false);
+        Expect(reopened.ImplementationChanges.Single().UnresolvedDecisionResolved &&
+               reopened.ImplementationChanges.Single().DecisionResolution == resolution &&
+               !reopened.ImplementationChanges.Single().DependentWorkBlocked &&
+               reopened.BlockedDependentWork.Count == 0,
+            "resolved design decision or dependent-work state did not persist");
+
+        var normal = await rt.DevelopmentDesignInputs.RecordImplementationChangeAsync("devctx-design",
+            new DevelopmentImplementationChangeRequest("change-normal-1", "Implement within accepted design",
+                "design-accepted-1", false, null, null, null, ["task-normal-1"]), owner).ConfigureAwait(false);
+        Expect(!normal.DepartsFromAcceptedDesign && !normal.DependentWorkBlocked &&
+               normal.DependentWorkState == "not-blocked" && normal.CanTreatDependentWorkComplete &&
+               normal.AcceptedDesignId == "design-accepted-1" &&
+               normal.AcceptedDesignRevision == "rev-3",
+            "non-departing implementation change was incorrectly blocked or lost its accepted-design reference");
+        await ExpectV10Async(
+            () => rt.DevelopmentDesignInputs.ResolveDesignDecisionAsync("devctx-design", "change-normal-1",
+                "No decision required.", owner),
+            "development-design.decision_not_required", "resolving a decision on a non-departing change").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentDesignInputs.ResolveDesignDecisionAsync("devctx-design", "change-depart-1",
+                "Second resolution", owner),
+            "development-design.decision_already_resolved", "resolving an already resolved decision").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentDesignInputs.ResolveDesignDecisionAsync("devctx-design", "change-missing",
+                "Resolution", owner),
+            "development-design.change_not_found", "resolving an unknown implementation change").ConfigureAwait(false);
+
+        await ExpectV10Async(
+            () => rt.DevelopmentDesignInputs.SelectVisualInterfaceProposalAsync("devctx-design",
+                new DevelopmentVisualInterfaceProposalRequest("", "Layout", "Proposal", "rev-1"), owner),
+            "development-design.visual_proposal_invalid", "Visual Planning proposal without identity").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentDesignInputs.RecordInDepthPlanAsync("devctx-design",
+                new DevelopmentInDepthPlanRequest("spec-empty", "rev-1", "", "plan-empty", "rev-1", "Plan"),
+                owner),
+            "development-design.in_depth_plan_invalid", "In-Depth Plan without complete specification").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentDesignInputs.RetainPingPongSourceAsync("devctx-design",
+                new DevelopmentPingPongSourceRequest("source-bad", "image", "Content", "rev-1"), owner),
+            "development-design.ping_pong_source_kind_invalid", "Ping Pong source with invalid kind").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentDesignInputs.RetainPingPongSourceAsync("devctx-design",
+                new DevelopmentPingPongSourceRequest("source-design-1", "design", "Duplicate", "rev-9"), owner),
+            "development-design.ping_pong_source_exists", "duplicate Ping Pong source identity").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentDesignInputs.AcceptDesignAsync("devctx-design",
+                new DevelopmentDesignAcceptanceRequest("design-empty", "rev-1", "Empty", []), owner),
+            "development-design.accepted_design_invalid", "accepted design without requirements").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentDesignInputs.AcceptDesignAsync("devctx-design",
+                new DevelopmentDesignAcceptanceRequest("design-accepted-1", "rev-4", "Duplicate", ["REQ-UI-001"]), owner),
+            "development-design.accepted_design_exists", "duplicate accepted design identity").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentDesignInputs.RecordImplementationChangeAsync("devctx-design",
+                new DevelopmentImplementationChangeRequest("change-depart-1", "Duplicate", "design-accepted-1",
+                    false), owner),
+            "development-design.change_exists", "duplicate implementation change identity").ConfigureAwait(false);
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-development-design-stranger",
+            PrincipalKind.User, "Development Design Stranger", "development-design-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentDesignInputs.OpenDesignViewAsync("devctx-design", stranger),
+            "development-context.not_found", "foreign design view").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentDesignInputs.SelectVisualInterfaceProposalAsync("devctx-design",
+                new DevelopmentVisualInterfaceProposalRequest("proposal-foreign", "Foreign", "Proposal", "rev-1"),
+                stranger),
+            "development-context.not_found", "foreign Visual Planning proposal").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentDesignInputs.RecordInDepthPlanAsync("devctx-design",
+                new DevelopmentInDepthPlanRequest("spec-foreign", "rev-1", "Spec", "plan-foreign", "rev-1", "Plan"),
+                stranger),
+            "development-context.not_found", "foreign In-Depth Plan").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentDesignInputs.RetainPingPongSourceAsync("devctx-design",
+                new DevelopmentPingPongSourceRequest("source-foreign", "design", "Design", "rev-1"), stranger),
+            "development-context.not_found", "foreign Ping Pong source").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentDesignInputs.AcceptDesignAsync("devctx-design",
+                new DevelopmentDesignAcceptanceRequest("design-foreign", "rev-1", "Foreign", ["REQ-UI-001"]),
+                stranger),
+            "development-context.not_found", "foreign accepted design").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentDesignInputs.RecordImplementationChangeAsync("devctx-design",
+                new DevelopmentImplementationChangeRequest("change-foreign", "Foreign", "design-accepted-1",
+                    false), stranger),
+            "development-context.not_found", "foreign implementation change").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.DevelopmentDesignInputs.ResolveDesignDecisionAsync("devctx-design", "change-depart-1",
+                "Foreign resolution", stranger),
+            "development-context.not_found", "foreign design decision resolution").ConfigureAwait(false);
+
+        return "Visual Planning keeps the selected interface proposal available from the task design view; In-Depth Plan keeps the complete specification beside the implementation plan; Ping Pong retains the user's supplied design/scaffold as an identified source with user provenance; an implementation change departing from an accepted design identifies the affected requirement and unresolved decision and blocks dependent work until the decision is resolved; design inputs persist and neutral foreign/unknown boundaries refuse access";
     }
 
     private async Task<string> DevelopmentReviewVerificationAsync()

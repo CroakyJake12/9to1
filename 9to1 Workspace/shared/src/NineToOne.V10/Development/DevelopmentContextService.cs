@@ -9,7 +9,7 @@ namespace NineToOne.V10.Development;
 /// header shows requested change and completion conditions; the agent uses
 /// existing project instructions/configuration and proposed changes share the
 /// same review as affected work.</summary>
-public sealed class DevelopmentContextService : IDevelopmentContextService, IDevelopmentReviewService
+public sealed class DevelopmentContextService : IDevelopmentContextService, IDevelopmentReviewService, IDevelopmentDesignInputsService
 {
     private static readonly string[] EntrySurfaces = ["code", "sites", "stacks", "build-start"];
     private static readonly string[] EntryLabels = ["Code", "Sites", "Stacks", "Build start"];
@@ -587,6 +587,447 @@ public sealed class DevelopmentContextService : IDevelopmentContextService, IDev
         return BuildResultSummary(current);
     }
 
+    public async Task<DevelopmentDesignInputsView> OpenDesignViewAsync(string contextId,
+        RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(contextId, nameof(contextId));
+        var current = await ReadOwnedAsync(contextId, ctx, ct).ConfigureAwait(false);
+        return BuildDesignInputsView(current);
+    }
+
+    public async Task<DevelopmentDesignInputsView> SelectVisualInterfaceProposalAsync(string contextId,
+        DevelopmentVisualInterfaceProposalRequest request, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(contextId, nameof(contextId));
+        if (request is null || string.IsNullOrWhiteSpace(request.ProposalId) ||
+            string.IsNullOrWhiteSpace(request.Title) || string.IsNullOrWhiteSpace(request.Proposal) ||
+            string.IsNullOrWhiteSpace(request.Revision))
+        {
+            throw V10Guard.Validation("development-design.visual_proposal_invalid", "F-PLAT",
+                "A selected Visual Planning interface proposal requires proposal identity, title, proposal content and revision.");
+        }
+
+        var proposalId = request.ProposalId.Trim();
+        var updated = await MutateOwnedAsync(contextId, ctx, current =>
+        {
+            var existing = current.VisualProposals.FirstOrDefault(proposal =>
+                string.Equals(proposal.ProposalId, proposalId, StringComparison.Ordinal));
+            if (existing is null)
+            {
+                current.VisualProposals.Add(new StoredVisualProposal
+                {
+                    ProposalId = proposalId,
+                    Title = request.Title.Trim(),
+                    Proposal = request.Proposal.Trim(),
+                    Revision = request.Revision.Trim(),
+                    Source = "visual-planning",
+                    ChangeNote = request.ChangeNote?.Trim(),
+                    At = DateTimeOffset.UtcNow
+                });
+            }
+            else
+            {
+                existing.Title = request.Title.Trim();
+                existing.Proposal = request.Proposal.Trim();
+                existing.Revision = request.Revision.Trim();
+                existing.Source = "visual-planning";
+                existing.ChangeNote = request.ChangeNote?.Trim();
+                existing.At = DateTimeOffset.UtcNow;
+            }
+
+            current.SelectedVisualProposalId = proposalId;
+            current.Message =
+                $"Visual Planning selected interface proposal {proposalId}@{request.Revision.Trim()}; it remains available from the task design view.";
+            current.At = DateTimeOffset.UtcNow;
+            return current;
+        }, ct).ConfigureAwait(false);
+        await AuditAsync("development_design.visual_proposal_selected", ctx, updated, proposalId, ct).ConfigureAwait(false);
+        return BuildDesignInputsView(updated);
+    }
+
+    public async Task<DevelopmentDesignInputsView> RecordInDepthPlanAsync(string contextId,
+        DevelopmentInDepthPlanRequest request, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(contextId, nameof(contextId));
+        if (request is null || string.IsNullOrWhiteSpace(request.SpecificationId) ||
+            string.IsNullOrWhiteSpace(request.SpecificationRevision) ||
+            string.IsNullOrWhiteSpace(request.CompleteSpecification) ||
+            string.IsNullOrWhiteSpace(request.ImplementationPlanId) ||
+            string.IsNullOrWhiteSpace(request.ImplementationPlanRevision) ||
+            string.IsNullOrWhiteSpace(request.ImplementationPlan))
+        {
+            throw V10Guard.Validation("development-design.in_depth_plan_invalid", "F-PLAT",
+                "An In-Depth Plan requires the complete specification and the implementation plan with their identities and revisions.");
+        }
+
+        var updated = await MutateOwnedAsync(contextId, ctx, current =>
+        {
+            current.InDepthPlan = new StoredInDepthPlan
+            {
+                SpecificationId = request.SpecificationId.Trim(),
+                SpecificationRevision = request.SpecificationRevision.Trim(),
+                CompleteSpecification = request.CompleteSpecification.Trim(),
+                ImplementationPlanId = request.ImplementationPlanId.Trim(),
+                ImplementationPlanRevision = request.ImplementationPlanRevision.Trim(),
+                ImplementationPlan = request.ImplementationPlan.Trim(),
+                At = DateTimeOffset.UtcNow
+            };
+            current.Message =
+                "In-Depth Plan keeps the complete specification beside the implementation plan.";
+            current.At = DateTimeOffset.UtcNow;
+            return current;
+        }, ct).ConfigureAwait(false);
+        await AuditAsync("development_design.in_depth_plan_recorded", ctx, updated,
+            request.SpecificationId.Trim(), ct).ConfigureAwait(false);
+        return BuildDesignInputsView(updated);
+    }
+
+    public async Task<DevelopmentDesignInputsView> RetainPingPongSourceAsync(string contextId,
+        DevelopmentPingPongSourceRequest request, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(contextId, nameof(contextId));
+        if (request is null || string.IsNullOrWhiteSpace(request.SourceId) ||
+            string.IsNullOrWhiteSpace(request.Content) || string.IsNullOrWhiteSpace(request.Revision))
+        {
+            throw V10Guard.Validation("development-design.ping_pong_source_invalid", "F-PLAT",
+                "A Ping Pong source requires identity, content and revision.");
+        }
+
+        var kind = NormalizePingPongKind(request.SourceKind);
+        var sourceId = request.SourceId.Trim();
+        var updated = await MutateOwnedAsync(contextId, ctx, current =>
+        {
+            if (current.PingPongSources.Any(source =>
+                string.Equals(source.SourceId, sourceId, StringComparison.Ordinal)))
+            {
+                throw V10Guard.Conflict("development-design.ping_pong_source_exists", "F-PLAT",
+                    "A Ping Pong source with this identity already exists.", ctx.TraceId);
+            }
+
+            current.PingPongSources.Add(new StoredPingPongSource
+            {
+                SourceId = sourceId,
+                SourceKind = kind,
+                Content = request.Content,
+                Revision = request.Revision.Trim(),
+                SuppliedByPrincipalId = current.PrincipalId,
+                SuppliedBy = current.PrincipalId,
+                Origin = "user-supplied",
+                At = DateTimeOffset.UtcNow
+            });
+            current.Message =
+                $"Ping Pong retains the user-supplied {kind} {sourceId}@{request.Revision.Trim()} as an identified source.";
+            current.At = DateTimeOffset.UtcNow;
+            return current;
+        }, ct).ConfigureAwait(false);
+        await AuditAsync("development_design.ping_pong_source_retained", ctx, updated, sourceId, ct).ConfigureAwait(false);
+        return BuildDesignInputsView(updated);
+    }
+
+    public async Task<DevelopmentDesignInputsView> AcceptDesignAsync(string contextId,
+        DevelopmentDesignAcceptanceRequest request, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(contextId, nameof(contextId));
+        if (request is null || string.IsNullOrWhiteSpace(request.DesignId) ||
+            string.IsNullOrWhiteSpace(request.DesignRevision) || string.IsNullOrWhiteSpace(request.Summary) ||
+            request.AcceptedRequirements is null || request.AcceptedRequirements.Count == 0 ||
+            request.AcceptedRequirements.Any(string.IsNullOrWhiteSpace))
+        {
+            throw V10Guard.Validation("development-design.accepted_design_invalid", "F-PLAT",
+                "An accepted design requires identity, revision, summary and at least one accepted requirement.");
+        }
+
+        var requirements = request.AcceptedRequirements.Select(value => value.Trim())
+            .Distinct(StringComparer.Ordinal).ToArray();
+        var designId = request.DesignId.Trim();
+        var updated = await MutateOwnedAsync(contextId, ctx, current =>
+        {
+            if (current.AcceptedDesigns.Any(design =>
+                string.Equals(design.DesignId, designId, StringComparison.Ordinal)))
+            {
+                throw V10Guard.Conflict("development-design.accepted_design_exists", "F-PLAT",
+                    "An accepted design with this identity already exists.", ctx.TraceId);
+            }
+
+            current.AcceptedDesigns.Add(new StoredAcceptedDesign
+            {
+                DesignId = designId,
+                DesignRevision = request.DesignRevision.Trim(),
+                Summary = request.Summary.Trim(),
+                AcceptedRequirements = requirements.ToList(),
+                AcceptedByPrincipalId = current.PrincipalId,
+                AcceptedAt = DateTimeOffset.UtcNow
+            });
+            current.Message =
+                $"Design {designId}@{request.DesignRevision.Trim()} accepted with identified requirements.";
+            current.At = DateTimeOffset.UtcNow;
+            return current;
+        }, ct).ConfigureAwait(false);
+        await AuditAsync("development_design.design_accepted", ctx, updated, designId, ct).ConfigureAwait(false);
+        return BuildDesignInputsView(updated);
+    }
+
+    public async Task<DevelopmentImplementationChangeView> RecordImplementationChangeAsync(string contextId,
+        DevelopmentImplementationChangeRequest request, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(contextId, nameof(contextId));
+        if (request is null || string.IsNullOrWhiteSpace(request.ChangeId) ||
+            string.IsNullOrWhiteSpace(request.Description))
+        {
+            throw V10Guard.Validation("development-design.implementation_change_invalid", "F-PLAT",
+                "An implementation change requires identity and description.");
+        }
+
+        if (request.DepartsFromAcceptedDesign)
+        {
+            if (string.IsNullOrWhiteSpace(request.AcceptedDesignId))
+            {
+                throw V10Guard.Validation("development-design.accepted_design_required", "F-PLAT",
+                    "An implementation change departing from an accepted design must name that design.");
+            }
+
+            if (string.IsNullOrWhiteSpace(request.AffectedRequirementId))
+            {
+                throw V10Guard.Validation("development-design.affected_requirement_required", "F-PLAT",
+                    "An implementation change departing from an accepted design must identify the affected requirement.");
+            }
+
+            if (string.IsNullOrWhiteSpace(request.UnresolvedDecisionId) ||
+                string.IsNullOrWhiteSpace(request.UnresolvedDecision))
+            {
+                throw V10Guard.Validation("development-design.unresolved_decision_required", "F-PLAT",
+                    "An implementation change departing from an accepted design must identify the unresolved decision before dependent work can be treated as complete.");
+            }
+        }
+
+        var dependentWork = (request.DependentWork ?? [])
+            .Where(value => !string.IsNullOrWhiteSpace(value)).Select(value => value.Trim())
+            .Distinct(StringComparer.Ordinal).ToArray();
+        var changeId = request.ChangeId.Trim();
+        StoredImplementationChange? recorded = null;
+        var updated = await MutateOwnedAsync(contextId, ctx, current =>
+        {
+            if (current.ImplementationChanges.Any(change =>
+                string.Equals(change.ChangeId, changeId, StringComparison.Ordinal)))
+            {
+                throw V10Guard.Conflict("development-design.change_exists", "F-PLAT",
+                    "An implementation change with this identity already exists.", ctx.TraceId);
+            }
+
+            StoredAcceptedDesign? accepted = null;
+            if (!string.IsNullOrWhiteSpace(request.AcceptedDesignId))
+            {
+                accepted = current.AcceptedDesigns.FirstOrDefault(design =>
+                    string.Equals(design.DesignId, request.AcceptedDesignId.Trim(), StringComparison.Ordinal));
+                if (accepted is null)
+                {
+                    throw V10Guard.NotFound("development-design.accepted_design_not_found", "F-PLAT",
+                        "The accepted design does not exist for this development task.");
+                }
+
+                if (request.DepartsFromAcceptedDesign &&
+                    !accepted.AcceptedRequirements.Contains(request.AffectedRequirementId!.Trim(), StringComparer.Ordinal))
+                {
+                    throw V10Guard.Validation("development-design.requirement_not_accepted", "F-PLAT",
+                        "The affected requirement is not part of the accepted design.");
+                }
+            }
+
+            recorded = new StoredImplementationChange
+            {
+                ChangeId = changeId,
+                Description = request.Description.Trim(),
+                AcceptedDesignId = accepted?.DesignId,
+                AcceptedDesignRevision = accepted?.DesignRevision,
+                DepartsFromAcceptedDesign = request.DepartsFromAcceptedDesign,
+                AffectedRequirementId = request.DepartsFromAcceptedDesign
+                    ? request.AffectedRequirementId!.Trim()
+                    : request.AffectedRequirementId?.Trim(),
+                UnresolvedDecisionId = request.DepartsFromAcceptedDesign
+                    ? request.UnresolvedDecisionId!.Trim()
+                    : request.UnresolvedDecisionId?.Trim(),
+                UnresolvedDecision = request.DepartsFromAcceptedDesign
+                    ? request.UnresolvedDecision!.Trim()
+                    : request.UnresolvedDecision?.Trim(),
+                DependentWork = dependentWork.ToList(),
+                UnresolvedDecisionResolved = false,
+                DecisionResolution = null,
+                Message = request.DepartsFromAcceptedDesign
+                    ? $"Implementation change {changeId} departs from accepted design {accepted!.DesignId}@{accepted.DesignRevision}; affected requirement {request.AffectedRequirementId!.Trim()} and unresolved decision {request.UnresolvedDecisionId!.Trim()} are identified; dependent work remains blocked until the decision is resolved."
+                    : $"Implementation change {changeId} recorded; dependent work is not blocked.",
+                At = DateTimeOffset.UtcNow
+            };
+            current.ImplementationChanges.Add(recorded);
+            current.Message = recorded.Message;
+            current.At = DateTimeOffset.UtcNow;
+            return current;
+        }, ct).ConfigureAwait(false);
+        await AuditAsync("development_design.implementation_change_recorded", ctx, updated, changeId, ct).ConfigureAwait(false);
+        return ToImplementationChangeView(recorded!);
+    }
+
+    public async Task<DevelopmentDesignInputsView> ResolveDesignDecisionAsync(string contextId, string changeId,
+        string resolution, RequestContext ctx, CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(contextId, nameof(contextId));
+        V10Guard.Required(changeId, nameof(changeId));
+        if (string.IsNullOrWhiteSpace(resolution))
+        {
+            throw V10Guard.Validation("development-design.decision_resolution_required", "F-PLAT",
+                "Resolving a design decision requires the recorded resolution.");
+        }
+
+        var updated = await MutateOwnedAsync(contextId, ctx, current =>
+        {
+            var change = current.ImplementationChanges.FirstOrDefault(item =>
+                string.Equals(item.ChangeId, changeId.Trim(), StringComparison.Ordinal))
+                ?? throw V10Guard.NotFound("development-design.change_not_found", "F-PLAT",
+                    "The implementation change does not exist for this development task.");
+            if (!change.DepartsFromAcceptedDesign || string.IsNullOrWhiteSpace(change.UnresolvedDecisionId))
+            {
+                throw V10Guard.Validation("development-design.decision_not_required", "F-PLAT",
+                    "This implementation change has no unresolved design decision.");
+            }
+
+            if (change.UnresolvedDecisionResolved)
+            {
+                throw V10Guard.Conflict("development-design.decision_already_resolved", "F-PLAT",
+                    "The unresolved design decision was already resolved.", ctx.TraceId);
+            }
+
+            change.UnresolvedDecisionResolved = true;
+            change.DecisionResolution = resolution.Trim();
+            change.Message =
+                $"Unresolved design decision {change.UnresolvedDecisionId} resolved with '{resolution.Trim()}'; dependent work is no longer blocked.";
+            change.At = DateTimeOffset.UtcNow;
+            current.Message = change.Message;
+            current.At = DateTimeOffset.UtcNow;
+            return current;
+        }, ct).ConfigureAwait(false);
+        await AuditAsync("development_design.decision_resolved", ctx, updated, changeId.Trim(), ct).ConfigureAwait(false);
+        return BuildDesignInputsView(updated);
+    }
+
+    private static DevelopmentDesignInputsView BuildDesignInputsView(StoredDevelopmentContext current)
+    {
+        var designViewId = $"design-view-{current.ContextId}";
+        var selectedProposal = current.VisualProposals.FirstOrDefault(proposal =>
+            string.Equals(proposal.ProposalId, current.SelectedVisualProposalId, StringComparison.Ordinal));
+        var visual = selectedProposal is null
+            ? null
+            : new DevelopmentVisualPlanningView(
+                "Visual Planning",
+                designViewId,
+                selectedProposal.ProposalId,
+                selectedProposal.Title,
+                selectedProposal.Proposal,
+                selectedProposal.Revision,
+                Selected: true,
+                AvailableFromDesignView: true,
+                selectedProposal.Source,
+                selectedProposal.ChangeNote,
+                selectedProposal.At);
+        var inDepth = current.InDepthPlan is null
+            ? null
+            : new DevelopmentInDepthPlanView(
+                "In-Depth Plan",
+                current.InDepthPlan.SpecificationId,
+                current.InDepthPlan.SpecificationRevision,
+                current.InDepthPlan.CompleteSpecification,
+                current.InDepthPlan.ImplementationPlanId,
+                current.InDepthPlan.ImplementationPlanRevision,
+                current.InDepthPlan.ImplementationPlan,
+                SpecificationBesideImplementationPlan: true,
+                CompleteSpecificationAvailable: true,
+                current.InDepthPlan.At);
+        var pingPong = current.PingPongSources.Select(source => new DevelopmentPingPongSourceView(
+            "Ping Pong",
+            source.SourceId,
+            source.SourceKind,
+            $"ping-pong:{source.SourceKind}:{source.SourceId}@{source.Revision}",
+            source.Content,
+            source.Revision,
+            source.SuppliedByPrincipalId,
+            source.SuppliedBy,
+            source.Origin,
+            Retained: true,
+            IdentifiedSource: true,
+            source.At)).ToArray();
+        var accepted = current.AcceptedDesigns.Select(design => new DevelopmentAcceptedDesignView(
+            design.DesignId,
+            design.DesignRevision,
+            design.Summary,
+            design.AcceptedRequirements.ToArray(),
+            design.AcceptedByPrincipalId,
+            design.AcceptedAt)).ToArray();
+        var changes = current.ImplementationChanges.Select(ToImplementationChangeView).ToArray();
+        var blocked = changes.Where(change => change.DependentWorkBlocked)
+            .SelectMany(change => change.DependentWork).Distinct(StringComparer.Ordinal).ToArray();
+        var message = blocked.Length > 0
+            ? "Design view keeps the selected Visual Planning interface proposal available from the task design view, In-Depth Plan complete specification beside the implementation plan and Ping Pong sources; dependent work is blocked pending unresolved decision(s) for affected requirement(s)."
+            : visual is not null || inDepth is not null || pingPong.Length > 0 || accepted.Length > 0 || changes.Length > 0
+                ? "Selected Visual Planning interface proposal remains available from the task design view; In-Depth Plan keeps the complete specification beside the implementation plan; Ping Pong retains user-supplied design/scaffold as identified source(s)."
+                : "No design inputs have been recorded for this development task.";
+        return new DevelopmentDesignInputsView(
+            current.ContextId,
+            current.ProjectId,
+            current.PrincipalId,
+            current.ContextId,
+            designViewId,
+            visual,
+            inDepth,
+            pingPong,
+            accepted,
+            changes,
+            blocked,
+            message,
+            current.At);
+    }
+
+    private static DevelopmentImplementationChangeView ToImplementationChangeView(StoredImplementationChange change)
+    {
+        var blocked = change.DepartsFromAcceptedDesign && !change.UnresolvedDecisionResolved;
+        var state = change.DepartsFromAcceptedDesign
+            ? change.UnresolvedDecisionResolved ? "decision-resolved" : "blocked-pending-decision"
+            : "not-blocked";
+        return new DevelopmentImplementationChangeView(
+            change.ChangeId,
+            change.Description,
+            change.AcceptedDesignId,
+            change.AcceptedDesignRevision,
+            change.DepartsFromAcceptedDesign,
+            change.AffectedRequirementId,
+            change.UnresolvedDecisionId,
+            change.UnresolvedDecision,
+            change.DependentWork.ToArray(),
+            blocked,
+            state,
+            change.UnresolvedDecisionResolved,
+            change.DecisionResolution,
+            !blocked,
+            change.Message,
+            change.At);
+    }
+
+    private static string NormalizePingPongKind(string? kind)
+    {
+        var value = kind?.Trim().ToLowerInvariant();
+        if (value is not ("design" or "scaffold"))
+        {
+            throw V10Guard.Validation("development-design.ping_pong_source_kind_invalid", "F-PLAT",
+                "A Ping Pong source must be a user-supplied design or scaffold.");
+        }
+
+        return value;
+    }
+
     private static StoredChangedFile FindFile(StoredDevelopmentContext current, string fileId) =>
         current.ChangedFiles.FirstOrDefault(file =>
             string.Equals(file.FileId, fileId.Trim(), StringComparison.Ordinal))
@@ -908,6 +1349,12 @@ public sealed class DevelopmentContextService : IDevelopmentContextService, IDev
         public DateTimeOffset? TestAt { get; set; }
         public List<StoredConflict> Conflicts { get; set; } = [];
         public List<DevelopmentCheckSummary> Checks { get; set; } = [];
+        public List<StoredVisualProposal> VisualProposals { get; set; } = [];
+        public string? SelectedVisualProposalId { get; set; }
+        public StoredInDepthPlan? InDepthPlan { get; set; }
+        public List<StoredPingPongSource> PingPongSources { get; set; } = [];
+        public List<StoredAcceptedDesign> AcceptedDesigns { get; set; } = [];
+        public List<StoredImplementationChange> ImplementationChanges { get; set; } = [];
         public string? Message { get; set; }
         public DateTimeOffset At { get; set; }
     }
@@ -941,6 +1388,67 @@ public sealed class DevelopmentContextService : IDevelopmentContextService, IDev
         public bool ReplacementBlocked { get; set; } = true;
         public bool ReviewOpened { get; set; } = true;
         public string? Resolution { get; set; }
+        public DateTimeOffset At { get; set; }
+    }
+
+    private sealed class StoredVisualProposal
+    {
+        public string ProposalId { get; set; } = string.Empty;
+        public string Title { get; set; } = string.Empty;
+        public string Proposal { get; set; } = string.Empty;
+        public string Revision { get; set; } = string.Empty;
+        public string Source { get; set; } = "visual-planning";
+        public string? ChangeNote { get; set; }
+        public DateTimeOffset At { get; set; }
+    }
+
+    private sealed class StoredInDepthPlan
+    {
+        public string SpecificationId { get; set; } = string.Empty;
+        public string SpecificationRevision { get; set; } = string.Empty;
+        public string CompleteSpecification { get; set; } = string.Empty;
+        public string ImplementationPlanId { get; set; } = string.Empty;
+        public string ImplementationPlanRevision { get; set; } = string.Empty;
+        public string ImplementationPlan { get; set; } = string.Empty;
+        public DateTimeOffset At { get; set; }
+    }
+
+    private sealed class StoredPingPongSource
+    {
+        public string SourceId { get; set; } = string.Empty;
+        public string SourceKind { get; set; } = string.Empty;
+        public string Content { get; set; } = string.Empty;
+        public string Revision { get; set; } = string.Empty;
+        public string SuppliedByPrincipalId { get; set; } = string.Empty;
+        public string SuppliedBy { get; set; } = string.Empty;
+        public string Origin { get; set; } = "user-supplied";
+        public DateTimeOffset At { get; set; }
+    }
+
+    private sealed class StoredAcceptedDesign
+    {
+        public string DesignId { get; set; } = string.Empty;
+        public string DesignRevision { get; set; } = string.Empty;
+        public string Summary { get; set; } = string.Empty;
+        public List<string> AcceptedRequirements { get; set; } = [];
+        public string AcceptedByPrincipalId { get; set; } = string.Empty;
+        public DateTimeOffset AcceptedAt { get; set; }
+    }
+
+    private sealed class StoredImplementationChange
+    {
+        public string ChangeId { get; set; } = string.Empty;
+        public string Description { get; set; } = string.Empty;
+        public string? AcceptedDesignId { get; set; }
+        public string? AcceptedDesignRevision { get; set; }
+        public bool DepartsFromAcceptedDesign { get; set; }
+        public string? AffectedRequirementId { get; set; }
+        public string? UnresolvedDecisionId { get; set; }
+        public string? UnresolvedDecision { get; set; }
+        public List<string> DependentWork { get; set; } = [];
+        public bool UnresolvedDecisionResolved { get; set; }
+        public string? DecisionResolution { get; set; }
+        public string Message { get; set; } = string.Empty;
         public DateTimeOffset At { get; set; }
     }
 

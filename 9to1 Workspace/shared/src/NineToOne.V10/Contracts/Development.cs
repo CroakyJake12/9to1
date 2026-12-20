@@ -475,3 +475,145 @@ public interface IDevelopmentReviewService
     Task<DevelopmentResultSummaryView> OpenResultSummaryAsync(string contextId, RequestContext ctx,
         CancellationToken ct = default);
 }
+
+/// <summary>Design inputs for a development task. Visual Planning keeps the
+/// selected interface proposal available from the task's design view;
+/// In-Depth Plan keeps the complete specification beside the implementation
+/// plan; Ping Pong retains the user's supplied design or scaffold as an
+/// identified source; an implementation change departing from an accepted
+/// design identifies the affected requirement and unresolved decision before
+/// dependent work is treated as complete.</summary>
+public sealed record DevelopmentVisualInterfaceProposalRequest(
+    string ProposalId,
+    string Title,
+    string Proposal,
+    string Revision,
+    string? ChangeNote = null);
+
+public sealed record DevelopmentVisualPlanningView(
+    string Mode,
+    string ViewId,
+    string SelectedProposalId,
+    string Title,
+    string Proposal,
+    string Revision,
+    bool Selected,
+    bool AvailableFromDesignView,
+    string Source,
+    string? ChangeNote,
+    DateTimeOffset At);
+
+public sealed record DevelopmentInDepthPlanRequest(
+    string SpecificationId,
+    string SpecificationRevision,
+    string CompleteSpecification,
+    string ImplementationPlanId,
+    string ImplementationPlanRevision,
+    string ImplementationPlan);
+
+public sealed record DevelopmentInDepthPlanView(
+    string Mode,
+    string SpecificationId,
+    string SpecificationRevision,
+    string CompleteSpecification,
+    string ImplementationPlanId,
+    string ImplementationPlanRevision,
+    string ImplementationPlan,
+    bool SpecificationBesideImplementationPlan,
+    bool CompleteSpecificationAvailable,
+    DateTimeOffset At);
+
+public sealed record DevelopmentPingPongSourceRequest(
+    string SourceId,
+    string SourceKind,
+    string Content,
+    string Revision);
+
+public sealed record DevelopmentPingPongSourceView(
+    string Mode,
+    string SourceId,
+    string SourceKind,
+    string SourceIdentity,
+    string Content,
+    string Revision,
+    string SuppliedByPrincipalId,
+    string SuppliedBy,
+    string Origin,
+    bool Retained,
+    bool IdentifiedSource,
+    DateTimeOffset At);
+
+public sealed record DevelopmentDesignAcceptanceRequest(
+    string DesignId,
+    string DesignRevision,
+    string Summary,
+    IReadOnlyList<string> AcceptedRequirements);
+
+public sealed record DevelopmentAcceptedDesignView(
+    string DesignId,
+    string DesignRevision,
+    string Summary,
+    IReadOnlyList<string> AcceptedRequirements,
+    string AcceptedByPrincipalId,
+    DateTimeOffset AcceptedAt);
+
+public sealed record DevelopmentImplementationChangeRequest(
+    string ChangeId,
+    string Description,
+    string? AcceptedDesignId,
+    bool DepartsFromAcceptedDesign,
+    string? AffectedRequirementId = null,
+    string? UnresolvedDecisionId = null,
+    string? UnresolvedDecision = null,
+    IReadOnlyList<string>? DependentWork = null);
+
+public sealed record DevelopmentImplementationChangeView(
+    string ChangeId,
+    string Description,
+    string? AcceptedDesignId,
+    string? AcceptedDesignRevision,
+    bool DepartsFromAcceptedDesign,
+    string? AffectedRequirementId,
+    string? UnresolvedDecisionId,
+    string? UnresolvedDecision,
+    IReadOnlyList<string> DependentWork,
+    bool DependentWorkBlocked,
+    string DependentWorkState,
+    bool UnresolvedDecisionResolved,
+    string? DecisionResolution,
+    bool CanTreatDependentWorkComplete,
+    string Message,
+    DateTimeOffset At);
+
+public sealed record DevelopmentDesignInputsView(
+    string ContextId,
+    string ProjectId,
+    string PrincipalId,
+    string TaskId,
+    string DesignViewId,
+    DevelopmentVisualPlanningView? VisualPlanningView,
+    DevelopmentInDepthPlanView? InDepthPlanView,
+    IReadOnlyList<DevelopmentPingPongSourceView> PingPongSources,
+    IReadOnlyList<DevelopmentAcceptedDesignView> AcceptedDesigns,
+    IReadOnlyList<DevelopmentImplementationChangeView> ImplementationChanges,
+    IReadOnlyList<string> BlockedDependentWork,
+    string Message,
+    DateTimeOffset At);
+
+public interface IDevelopmentDesignInputsService
+{
+    Task<DevelopmentDesignInputsView> OpenDesignViewAsync(string contextId, RequestContext ctx,
+        CancellationToken ct = default);
+    Task<DevelopmentDesignInputsView> SelectVisualInterfaceProposalAsync(string contextId,
+        DevelopmentVisualInterfaceProposalRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<DevelopmentDesignInputsView> RecordInDepthPlanAsync(string contextId,
+        DevelopmentInDepthPlanRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<DevelopmentDesignInputsView> RetainPingPongSourceAsync(string contextId,
+        DevelopmentPingPongSourceRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<DevelopmentDesignInputsView> AcceptDesignAsync(string contextId,
+        DevelopmentDesignAcceptanceRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<DevelopmentImplementationChangeView> RecordImplementationChangeAsync(string contextId,
+        DevelopmentImplementationChangeRequest request, RequestContext ctx, CancellationToken ct = default);
+    Task<DevelopmentDesignInputsView> ResolveDesignDecisionAsync(string contextId, string changeId,
+        string resolution, RequestContext ctx, CancellationToken ct = default);
+}

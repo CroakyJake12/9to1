@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.persistent-implementation-register/1.0",
-  "generated_at": "2026-12-20T13:55:13.425398+00:00",
+  "generated_at": "2026-12-20T14:20:48.074079+00:00",
   "baseline": {
     "specification": "9to1 V10.1",
     "spec_deliverables": "/home/jacob/9to1-v10-specification/v10.1/deliverables",
@@ -11,8 +11,8 @@
   },
   "summary": {
     "requirement_statuses": {
-      "NOT_STARTED": 2843,
-      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 124,
+      "NOT_STARTED": 2842,
+      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 125,
       "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE": 11
     },
     "work_package_statuses": {
@@ -24,7 +24,7 @@
       "F-INFO": 32,
       "F-TRUST": 47,
       "F-INTEL": 6,
-      "F-PLAT": 6,
+      "F-PLAT": 7,
       "GOVERNANCE": 33
     },
     "product_host_ui_workflow_verified_requirements": [
@@ -42,9 +42,9 @@
     ],
     "product_parity_verdict": "NOT COMPLETE \u2014 foundation runtime implemented and runtime-verified; one real Haven desktop Files workflow (create/rename/persist) verified as the first product consumer; the remaining product experiences, Atlas and acceptance contracts remain",
     "runtime_verification": {
-      "passed": 90,
+      "passed": 91,
       "failed": 0,
-      "total": 90,
+      "total": 91,
       "report": "docs/development/v10.1/evidence/runtime-verification.json"
     },
     "architecture_valid": true,
@@ -251,13 +251,15 @@
         "V10-REQ-00213",
         "V10-REQ-00505",
         "V10-REQ-00507",
-        "V10-REQ-00508"
+        "V10-REQ-00508",
+        "V10-REQ-00511"
       ],
-      "remaining_requirement_count": 178,
+      "remaining_requirement_count": 177,
       "evidence_checks": [
         "plat.service-health-telemetry",
         "platform.build-section-ownership",
         "platform.contextual-agent-lifecycle",
+        "platform.development-design-inputs",
         "platform.haven-active-work-continuation"
       ],
       "note": "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
@@ -11645,9 +11647,11 @@
       "owning_capability": "CAP-PLAT-RUNTIME",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "platform.development-design-inputs"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-00512",

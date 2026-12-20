@@ -351,6 +351,9 @@
       "V10-REQ-00605",
       "V10-REQ-00607",
       "V10-REQ-00608"
+    ],
+    "platform.development-design-inputs": [
+      "V10-REQ-00511"
     ]
   },
   "product_checks": [
