@@ -119,6 +119,7 @@ public sealed class VerificationRunner
         await Add(checks, "platform.development-design-inputs", DevelopmentDesignInputsAsync).ConfigureAwait(false);
         await Add(checks, "platform.organise-section-ownership", OrganiseSectionOwnershipAsync).ConfigureAwait(false);
         await Add(checks, "info.organise-conversation-items", OrganiseConversationAsync).ConfigureAwait(false);
+        await Add(checks, "platform.task-effects-activity", TaskEffectsActivityAsync).ConfigureAwait(false);
         await Add(checks, "trust.useful-without-ai", UsefulWithoutAiAsync).ConfigureAwait(false);
         await Add(checks, "intel.dulche-boundary", DulcheBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "intel.memory-tools-compute-routing-residency", MemoryToolsComputeRoutingAsync).ConfigureAwait(false);
@@ -12415,6 +12416,283 @@ public sealed class VerificationRunner
             "organise-context.not_found", "foreign Organise search result selection").ConfigureAwait(false);
 
         return "Files, Connect, Planner and Automations attach selected account/items to embedded conversations and persist them; proposed move/rename shows original and destination without applying; calendar change shows date/time/timezone; message action opens an editable draft with recipients and updates without sending; selecting a search result opens the actual item and retains its source identity in the task; unavailable results are neutral without title/snippet leakage; invalid/duplicate inputs and foreign conversations are refused";
+    }
+
+    private async Task<string> TaskEffectsActivityAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var empty = await rt.TaskEffects.StartTaskAsync(new TaskEffectTaskStartRequest("task-effects-1"), owner).ConfigureAwait(false);
+        Expect(empty.TaskId == "task-effects-1" && empty.PrincipalId == rt.Owner.PrincipalId &&
+               empty.Items.Count == 0 && empty.AwaitingAction.Count == 0 && empty.Completed.Count == 0 &&
+               empty.Failed.Count == 0 && empty.Reconciling.Count == 0,
+            "task effect activity list did not start empty for a fresh task");
+
+        var move = await rt.TaskEffects.QueueAsync("task-effects-1", new TaskEffectRequest(
+            "effect-move-1", "move", "Move project document", "files",
+            "/Inbox/Plan.md", Destination: "/Projects/Plan.md"), owner).ConfigureAwait(false);
+        Expect(move.TaskId == "task-effects-1" && move.EffectId == "effect-move-1" &&
+               move.Kind == "move" && move.OwningService == "files" &&
+               move.OriginalItem == "/Inbox/Plan.md" && move.CurrentItem == "/Inbox/Plan.md" &&
+               move.Destination == "/Projects/Plan.md" && move.State == "awaiting-action" &&
+               move.ReceiptId is null && !move.CanUndo && move.UndoAction is null &&
+               !move.AvailableForCorrection && !move.CanRetry && move.Attempt == 1,
+            "queued move effect did not appear awaiting action with its original item and destination");
+        var calendar = await rt.TaskEffects.QueueAsync("task-effects-1", new TaskEffectRequest(
+            "effect-event-1", "event-update", "Move planning review", "planner",
+            "event-1", ScheduledFor: "2026-12-21 14:00 America/New_York"), owner).ConfigureAwait(false);
+        Expect(calendar.Kind == "event-update" && calendar.State == "awaiting-action" &&
+               calendar.ScheduledFor == "2026-12-21 14:00 America/New_York" &&
+               calendar.OriginalItem == "event-1" && calendar.CurrentItem == "event-1",
+            "queued event update effect did not appear awaiting action with its schedule detail");
+        var send = await rt.TaskEffects.QueueAsync("task-effects-1", new TaskEffectRequest(
+            "effect-send-1", "authorised-send", "Send launch reply", "connect",
+            "Draft reply body", Recipients: ["alex@example.com", "sam@example.com"]), owner).ConfigureAwait(false);
+        Expect(send.Kind == "authorised-send" && send.State == "awaiting-action" &&
+               send.Recipients.SequenceEqual(["alex@example.com", "sam@example.com"], StringComparer.Ordinal) &&
+               send.ReceiptId is null,
+            "queued authorised send effect did not appear awaiting action with its recipients");
+
+        var awaiting = await rt.TaskEffects.OpenTaskAsync("task-effects-1", owner).ConfigureAwait(false);
+        Expect(awaiting.Items.Count == 3 &&
+               awaiting.AwaitingAction.SequenceEqual(
+                   ["effect-move-1", "effect-event-1", "effect-send-1"], StringComparer.Ordinal) &&
+               awaiting.Completed.Count == 0 && awaiting.Failed.Count == 0 && awaiting.Reconciling.Count == 0,
+            "task activity list did not show all three queued effect items awaiting action");
+
+        var confirmedMove = await rt.TaskEffects.ConfirmAsync("task-effects-1", "effect-move-1",
+            new TaskEffectConfirmation("files", "/Projects/Plan.md", "receipt-move-1",
+                ServiceSupportsUndo: true, UndoLabel: "Undo move"), owner).ConfigureAwait(false);
+        Expect(confirmedMove.State == "completed" &&
+               confirmedMove.CurrentItem == "/Projects/Plan.md" &&
+               confirmedMove.ReceiptId == "receipt-move-1" &&
+               confirmedMove.CanUndo && confirmedMove.UndoAction == "Undo move" &&
+               confirmedMove.Message.Contains("receipt-move-1", StringComparison.Ordinal) &&
+               confirmedMove.Message.Contains("Undo move", StringComparison.Ordinal),
+            "owning-service confirmation did not complete the move effect with current item, receipt and supported undo action");
+        var openedCompleted = await rt.TaskEffects.OpenEntryAsync("task-effects-1", "effect-move-1", owner).ConfigureAwait(false);
+        Expect(openedCompleted.State == "completed" &&
+               openedCompleted.CurrentItem == "/Projects/Plan.md" &&
+               openedCompleted.ReceiptId == "receipt-move-1" &&
+               openedCompleted.CanUndo && openedCompleted.UndoAction == "Undo move",
+            "opening a completed entry did not reveal the current item and receipt with its undo action");
+
+        var confirmedEvent = await rt.TaskEffects.ConfirmAsync("task-effects-1", "effect-event-1",
+            new TaskEffectConfirmation("planner", "event-1 moved to 2026-12-21 14:00 America/New_York",
+                "receipt-event-1", ServiceSupportsUndo: false, UndoLabel: "Undo event"), owner).ConfigureAwait(false);
+        Expect(confirmedEvent.State == "completed" &&
+               confirmedEvent.CurrentItem == "event-1 moved to 2026-12-21 14:00 America/New_York" &&
+               confirmedEvent.ReceiptId == "receipt-event-1" &&
+               !confirmedEvent.CanUndo && confirmedEvent.UndoAction is null &&
+               confirmedEvent.Message.Contains("no undo or reversal action", StringComparison.OrdinalIgnoreCase),
+            "completed event update exposed an undo action even though its owning service does not support it");
+
+        var uncertain = await rt.TaskEffects.ReportUncertainAsync("task-effects-1", "effect-send-1",
+            new TaskEffectUncertaintyReport("connect", "Relay timed out after submission"), owner).ConfigureAwait(false);
+        Expect(uncertain.State == "reconciliation-in-progress" &&
+               uncertain.ReconciliationState == "in-progress" &&
+               !uncertain.CanRetry && uncertain.ReceiptId is null && !uncertain.CanUndo &&
+               uncertain.Message.Contains("reconciliation is in progress before retry", StringComparison.OrdinalIgnoreCase),
+            "uncertain response did not show reconciliation in progress before retry");
+        var reconciling = await rt.TaskEffects.OpenTaskAsync("task-effects-1", owner).ConfigureAwait(false);
+        Expect(reconciling.Reconciling.SequenceEqual(["effect-send-1"], StringComparer.Ordinal) &&
+               reconciling.AwaitingAction.Count == 0 &&
+               reconciling.Completed.SequenceEqual(["effect-move-1", "effect-event-1"], StringComparer.Ordinal) &&
+               reconciling.Failed.Count == 0,
+            "task activity list did not separate reconciling, completed and awaiting-action entries");
+        await ExpectV10Async(
+            () => rt.TaskEffects.RetryAsync("task-effects-1", "effect-send-1", owner),
+            "task-effects.retry_not_ready", "retrying before reconciliation completed").ConfigureAwait(false);
+        var reconciled = await rt.TaskEffects.ResolveReconciliationAsync("task-effects-1", "effect-send-1",
+            new TaskEffectReconciliationResolution("retry-required"), owner).ConfigureAwait(false);
+        Expect(reconciled.State == "ready-for-retry" && reconciled.CanRetry &&
+               reconciled.ReconciliationState == "resolved-retry" &&
+               reconciled.ReceiptId is null &&
+               reconciled.Message.Contains("retry is available", StringComparison.OrdinalIgnoreCase),
+            "reconciliation resolution did not expose retry only after reconciliation completed");
+        var retried = await rt.TaskEffects.RetryAsync("task-effects-1", "effect-send-1", owner).ConfigureAwait(false);
+        Expect(retried.State == "awaiting-action" && !retried.CanRetry && retried.Attempt == 2 &&
+               retried.ReceiptId is null &&
+               retried.Message.Contains("Retry attempt 2", StringComparison.Ordinal),
+            "retry after reconciliation did not return the effect item to awaiting owning-service confirmation");
+
+        var confirmedSend = await rt.TaskEffects.ConfirmAsync("task-effects-1", "effect-send-1",
+            new TaskEffectConfirmation("connect", "Message sent in thread-9", "receipt-send-1",
+                ServiceSupportsUndo: false), owner).ConfigureAwait(false);
+        Expect(confirmedSend.State == "completed" &&
+               confirmedSend.CurrentItem == "Message sent in thread-9" &&
+               confirmedSend.ReceiptId == "receipt-send-1" &&
+               !confirmedSend.CanUndo && confirmedSend.UndoAction is null,
+            "authorised send did not complete only after owning-service confirmation without unsupported undo action");
+
+        var failing = await rt.TaskEffects.QueueAsync("task-effects-1", new TaskEffectRequest(
+            "effect-fail-1", "move", "Move temporary document", "files",
+            "/Inbox/Temp.md", Destination: "/Archive/Temp.md"), owner).ConfigureAwait(false);
+        Expect(failing.State == "awaiting-action", "failed-effect fixture did not queue awaiting action");
+        var failed = await rt.TaskEffects.ReportFailedAsync("task-effects-1", "effect-fail-1",
+            new TaskEffectFailureReport("files", "Destination is read-only"), owner).ConfigureAwait(false);
+        Expect(failed.State == "failed" && failed.FailureReason == "Destination is read-only" &&
+               failed.AvailableForCorrection && !failed.CanRetry && failed.ReceiptId is null &&
+               failed.Message.Contains("without repeating completed items", StringComparison.OrdinalIgnoreCase),
+            "failed effect item did not remain available for correction without repeating completed items");
+        var beforeCorrection = await rt.TaskEffects.OpenTaskAsync("task-effects-1", owner).ConfigureAwait(false);
+        Expect(beforeCorrection.Failed.SequenceEqual(["effect-fail-1"], StringComparer.Ordinal) &&
+               beforeCorrection.Completed.SequenceEqual(
+                   ["effect-move-1", "effect-event-1", "effect-send-1"], StringComparer.Ordinal) &&
+               beforeCorrection.Items.Single(item => item.EffectId == "effect-move-1").ReceiptId == "receipt-move-1" &&
+               beforeCorrection.Items.Single(item => item.EffectId == "effect-event-1").ReceiptId == "receipt-event-1" &&
+               beforeCorrection.Items.Single(item => item.EffectId == "effect-send-1").ReceiptId == "receipt-send-1",
+            "failed item changed the completed items or their receipts");
+        var corrected = await rt.TaskEffects.CorrectFailedAsync("task-effects-1", "effect-fail-1",
+            new TaskEffectCorrectionRequest("Use writable destination", Destination: "/Writable/Temp.md"), owner).ConfigureAwait(false);
+        Expect(corrected.State == "awaiting-action" && corrected.Destination == "/Writable/Temp.md" &&
+               corrected.CorrectionNote == "Use writable destination" &&
+               corrected.FailureReason is null && !corrected.AvailableForCorrection &&
+               corrected.ReceiptId is null && corrected.Attempt == 2 &&
+               corrected.Message.Contains("completed items were not repeated", StringComparison.OrdinalIgnoreCase),
+            "correcting a failed item did not return it to awaiting action with its corrected details");
+        var confirmedCorrection = await rt.TaskEffects.ConfirmAsync("task-effects-1", "effect-fail-1",
+            new TaskEffectConfirmation("files", "/Writable/Temp.md", "receipt-fail-corrected", ServiceSupportsUndo: false),
+            owner).ConfigureAwait(false);
+        Expect(confirmedCorrection.State == "completed" &&
+               confirmedCorrection.CurrentItem == "/Writable/Temp.md" &&
+               confirmedCorrection.ReceiptId == "receipt-fail-corrected",
+            "corrected failed item did not complete after owning-service confirmation");
+        var finalView = await rt.TaskEffects.OpenTaskAsync("task-effects-1", owner).ConfigureAwait(false);
+        Expect(finalView.Items.Count == 4 &&
+               finalView.Completed.SequenceEqual(
+                   ["effect-move-1", "effect-event-1", "effect-send-1", "effect-fail-1"], StringComparer.Ordinal) &&
+               finalView.AwaitingAction.Count == 0 && finalView.Failed.Count == 0 &&
+               finalView.Reconciling.Count == 0 &&
+               finalView.Items.Single(item => item.EffectId == "effect-move-1").ReceiptId == "receipt-move-1" &&
+               finalView.Items.Single(item => item.EffectId == "effect-event-1").ReceiptId == "receipt-event-1" &&
+               finalView.Items.Single(item => item.EffectId == "effect-send-1").ReceiptId == "receipt-send-1" &&
+               finalView.Items.Single(item => item.EffectId == "effect-fail-1").ReceiptId == "receipt-fail-corrected",
+            "final task activity list lost completed entries/receipts or repeated completed items after correction");
+
+        await ExpectV10Async(
+            () => rt.TaskEffects.StartTaskAsync(new TaskEffectTaskStartRequest("task-effects-1"), owner),
+            "task-effects.task_exists", "duplicate task effect activity list").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.TaskEffects.StartTaskAsync(new TaskEffectTaskStartRequest(""), owner),
+            "task-effects.task_invalid", "task effect activity list without identity").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.TaskEffects.OpenTaskAsync("task-effects-missing", owner),
+            "task-effects.not_found", "unknown task effect activity list").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.TaskEffects.OpenEntryAsync("task-effects-1", "effect-missing", owner),
+            "task-effects.entry_not_found", "unknown effect activity entry").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.TaskEffects.QueueAsync("task-effects-1", new TaskEffectRequest(
+                "effect-bad-kind", "archive", "Archive item", "files", "item"), owner),
+            "task-effects.kind_invalid", "effect item with invalid kind").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.TaskEffects.QueueAsync("task-effects-1", new TaskEffectRequest(
+                "effect-move-1", "move", "Duplicate move", "files", "item", Destination: "/dest"), owner),
+            "task-effects.exists", "duplicate effect item identity").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.TaskEffects.QueueAsync("task-effects-1", new TaskEffectRequest(
+                "effect-bad-move", "move", "Move without destination", "files", "item"), owner),
+            "task-effects.destination_required", "move effect item without destination").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.TaskEffects.QueueAsync("task-effects-1", new TaskEffectRequest(
+                "effect-bad-event", "event-update", "Event without schedule", "planner", "event"), owner),
+            "task-effects.scheduled_for_required", "event update effect without schedule detail").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.TaskEffects.QueueAsync("task-effects-1", new TaskEffectRequest(
+                "effect-bad-send", "authorised-send", "Send without recipients", "connect", "body"), owner),
+            "task-effects.recipients_required", "authorised send effect without recipients").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.TaskEffects.ConfirmAsync("task-effects-1", "effect-move-1",
+                new TaskEffectConfirmation("files", "/Projects/Plan.md", "receipt-dup"), owner),
+            "task-effects.not_awaiting_action", "confirming an already completed entry").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.TaskEffects.ConfirmAsync("task-effects-1", "effect-fail-1",
+                new TaskEffectConfirmation("files", "/Writable/Temp.md", "receipt-dup"), owner),
+            "task-effects.not_awaiting_action", "confirming a completed corrected entry").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.TaskEffects.ReportUncertainAsync("task-effects-1", "effect-fail-1",
+                new TaskEffectUncertaintyReport("files", "Uncertain"), owner),
+            "task-effects.not_awaiting_action", "uncertain response for completed entry").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.TaskEffects.ResolveReconciliationAsync("task-effects-1", "effect-send-1",
+                new TaskEffectReconciliationResolution("retry-required"), owner),
+            "task-effects.not_reconciling", "resolving reconciliation for a completed entry").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.TaskEffects.ReportFailedAsync("task-effects-1", "effect-fail-1",
+                new TaskEffectFailureReport("files", "Failure"), owner),
+            "task-effects.not_awaiting_action", "failing a completed entry").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.TaskEffects.CorrectFailedAsync("task-effects-1", "effect-fail-1",
+                new TaskEffectCorrectionRequest("Correct completed"), owner),
+            "task-effects.not_failed", "correcting a completed entry").ConfigureAwait(false);
+
+        var active = await rt.TaskEffects.QueueAsync("task-effects-1", new TaskEffectRequest(
+            "effect-active-1", "authorised-send", "Send reminder", "connect", "Reminder body",
+            Recipients: ["alex@example.com"]), owner).ConfigureAwait(false);
+        Expect(active.State == "awaiting-action", "active fixture did not queue awaiting action");
+        await ExpectV10Async(
+            () => rt.TaskEffects.ConfirmAsync("task-effects-1", "effect-active-1",
+                new TaskEffectConfirmation("planner", "Wrong owner", "receipt-wrong-owner"), owner),
+            "task-effects.owning_service_mismatch", "confirming with a different owning service").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.TaskEffects.ConfirmAsync("task-effects-1", "effect-active-1",
+                new TaskEffectConfirmation("connect", "", "receipt-bad"), owner),
+            "task-effects.confirmation_invalid", "confirmation without current item").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.TaskEffects.ReportUncertainAsync("task-effects-1", "effect-active-1",
+                new TaskEffectUncertaintyReport("connect", ""), owner),
+            "task-effects.uncertainty_reason_required", "uncertain response without reason").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.TaskEffects.ReportFailedAsync("task-effects-1", "effect-active-1",
+                new TaskEffectFailureReport("connect", ""), owner),
+            "task-effects.failure_reason_required", "failure report without reason").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.TaskEffects.CorrectFailedAsync("task-effects-1", "effect-active-1",
+                new TaskEffectCorrectionRequest("Try correction"), owner),
+            "task-effects.not_failed", "correcting an awaiting-action item").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.TaskEffects.ResolveReconciliationAsync("task-effects-1", "effect-active-1",
+                new TaskEffectReconciliationResolution("maybe"), owner),
+            "task-effects.reconciliation_outcome_invalid", "invalid reconciliation outcome").ConfigureAwait(false);
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-task-effects-stranger",
+            PrincipalKind.User, "Task Effects Stranger", "task-effects-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.TaskEffects.OpenTaskAsync("task-effects-1", stranger),
+            "task-effects.not_found", "foreign task effect activity open").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.TaskEffects.OpenEntryAsync("task-effects-1", "effect-move-1", stranger),
+            "task-effects.not_found", "foreign task effect entry open").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.TaskEffects.QueueAsync("task-effects-1", new TaskEffectRequest(
+                "effect-stranger", "move", "Foreign move", "files", "item", Destination: "/dest"), stranger),
+            "task-effects.not_found", "foreign task effect queue").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.TaskEffects.ConfirmAsync("task-effects-1", "effect-active-1",
+                new TaskEffectConfirmation("connect", "Current", "receipt-stranger"), stranger),
+            "task-effects.not_found", "foreign task effect confirmation").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.TaskEffects.ReportUncertainAsync("task-effects-1", "effect-active-1",
+                new TaskEffectUncertaintyReport("connect", "Uncertain"), stranger),
+            "task-effects.not_found", "foreign task effect uncertainty").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.TaskEffects.ReportFailedAsync("task-effects-1", "effect-active-1",
+                new TaskEffectFailureReport("connect", "Failed"), stranger),
+            "task-effects.not_found", "foreign task effect failure").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.TaskEffects.CorrectFailedAsync("task-effects-1", "effect-active-1",
+                new TaskEffectCorrectionRequest("Correct"), stranger),
+            "task-effects.not_found", "foreign task effect correction").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.TaskEffects.RetryAsync("task-effects-1", "effect-active-1", stranger),
+            "task-effects.not_found", "foreign task effect retry").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.TaskEffects.ResolveReconciliationAsync("task-effects-1", "effect-active-1",
+                new TaskEffectReconciliationResolution("retry-required"), stranger),
+            "task-effects.not_found", "foreign task effect reconciliation resolution").ConfigureAwait(false);
+
+        return "Task activity list shows awaiting-action, completed, failed and reconciling items; move/event update/authorised send complete only after owning-service confirmation; completed entries reveal current item and receipt with undo action only when owning service supports it; uncertain response shows reconciliation in progress before retry and retry only after reconciliation; failed item remains available for correction without repeating completed items; persistence, validation and neutral foreign boundaries verified";
     }
 
     private async Task<string> UsefulWithoutAiAsync()

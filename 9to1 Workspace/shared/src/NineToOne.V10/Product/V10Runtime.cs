@@ -165,6 +165,7 @@ public sealed class V10Runtime
         DevelopmentReviews = (IDevelopmentReviewService)DevelopmentContexts;
         DevelopmentDesignInputs = (IDevelopmentDesignInputsService)DevelopmentContexts;
         OrganiseContexts = new OrganiseContextService(dataDirectory, Open, Audit);
+        TaskEffects = new TaskEffectActivityService(dataDirectory, Audit);
         Diagnostics = new DiagnosticsService(dataDirectory);
     }
 
@@ -285,6 +286,7 @@ public sealed class V10Runtime
     public IDevelopmentReviewService DevelopmentReviews { get; }
     public IDevelopmentDesignInputsService DevelopmentDesignInputs { get; }
     public IOrganiseContextService OrganiseContexts { get; }
+    public ITaskEffectActivityService TaskEffects { get; }
     public IDiagnosticsService Diagnostics { get; }
 
     public PrincipalRef Owner { get; private set; } = new("user:jacob", PrincipalKind.User);
