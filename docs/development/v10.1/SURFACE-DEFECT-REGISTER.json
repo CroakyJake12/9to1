@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-20T14:33:01Z",
+  "updated_at": "2026-12-20T14:57:52Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -380,6 +380,24 @@
       "updated_by": "product-engineering",
       "surface_id": "development.design_inputs",
       "updated_at": "2026-12-20T14:26:00Z"
+    },
+    "composer.organise-context": {
+      "status": "awaiting_ui_ux_acceptance",
+      "owner": "product-engineering",
+      "requirements": [
+        "V10-REQ-00513"
+      ],
+      "workflows": [
+        "Files/Connect/Planner/Automations embedded conversation selected account/items; proposed move/rename original+destination; calendar change date/time/timezone; message action editable draft with recipients; search result opens actual item retaining source identity in task"
+      ],
+      "evidence": [
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "commit": "47359eca9",
+      "notes": "Platform foundation verified through v10 verify 93/93; Product Engineering Lead owns production embedded-conversation UI integration and acceptance via R-0012/C-0011.",
+      "updated_by": "product-engineering",
+      "surface_id": "composer.organise-context",
+      "updated_at": "2026-12-20T14:57:52Z"
     }
   },
   "defects": [
@@ -1442,14 +1460,14 @@
       "summary": "Files Details V10 access summary is retained from the last grant/revoke action and not refreshed when the same item is re-selected after grants change in Settings (revoked/blocked grants remain listed until another grant action).",
       "severity": "medium",
       "owner": "product-engineering",
-      "status": "open",
+      "status": "verified",
       "evidence": [
         "docs/development/v10.1/evidence/product-haven-files-sharing/product-acceptance-20261220.md",
         "docs/development/v10.1/evidence/product-haven-files-sharing/product-files-canonical-search-guardian.png"
       ],
       "task_id": null,
       "created_at": "2026-12-20T13:35:10Z",
-      "updated_at": "2026-12-20T13:35:10Z",
+      "updated_at": "2026-12-20T14:55:27Z",
       "history": [
         {
           "at": "2026-12-20T13:35:10Z",
@@ -1462,6 +1480,36 @@
           "status": "open",
           "note": "Recorded during product acceptance; follow-up to refresh canonical grant summary on selection.",
           "by": "product-engineering"
+        },
+        {
+          "at": "2026-12-20T14:55:27Z",
+          "status": "verified",
+          "note": "Fixed: Files selection now asynchronously refreshes canonical direct grants and excludes the owner grant from direct-grant listing/latest revoke. Real UI on private Xvfb :98 showed 'V10 access grants: no active direct grants on this item.' after grants were revoked/blocked in Settings; Revoke latest no longer offered for owner grant. Evidence: docs/development/v10.1/evidence/product-haven-files-sharing/d0041-refresh-verification.md.",
+          "by": "product-engineering"
+        }
+      ]
+    },
+    {
+      "id": "D-0042",
+      "surface": "spaces.task-workspace",
+      "summary": "Fresh isolated profile cannot send a Spaces message / create a task: send fails with retained error 'Home has not verified this profile's current Space store ownership' (SPACE_POLICY_STORE_OWNERSHIP_UNAVAILABLE). Home/state.json only records home.local-store-ownership for ResourceKind files; no spaces receipt. Settings -> Permissions Spaces storage 'Inspect Spaces storage' did not visibly produce a snapshot/ownership options. Blocks R-0002 real task-workspace UI acceptance.",
+      "severity": "high",
+      "owner": "platform-engineering",
+      "status": "open",
+      "evidence": [
+        "docs/development/v10.1/evidence/product-v10-review-workspace/ui-acceptance-blocker.md",
+        "docs/development/v10.1/evidence/product-v10-review-workspace/settings-space-store-inspect.png",
+        "cbfe5a4e2"
+      ],
+      "task_id": null,
+      "created_at": "2026-12-20T14:55:27Z",
+      "updated_at": "2026-12-20T14:55:27Z",
+      "history": [
+        {
+          "at": "2026-12-20T14:55:27Z",
+          "status": "open",
+          "note": "created",
+          "by": "platform-engineering"
         }
       ]
     }
@@ -3254,6 +3302,48 @@
       "build": "v10 Release verify 92/92; Haven.Desktop Release 0 errors",
       "message": "Platform foundation V10-REQ-00512 Organise section ownership verified via existing canonical rt.SectionOwnership/SectionAuthorityDeclaration (C-0007): Organise named products (Files, Connect, Planner, Automations), experience (task activity), capability and authority resolve to existing registered owners; competing capabilities checked in canonical ownership registry; unregistered competing capability/authority invalidates section; valid/invalid audits persist and are inspectable; unknown/empty/unauthorised refused. Runtime verification 92/92; register 126 foundation verified, 2841 not started; Haven.Desktop Release 0 errors. Extends surface build.section-ownership and creates request R-0011 depending on C-0007; please include Organise declaration alongside R-0007 Build declaration and record acceptance evidence.",
       "read_by": []
+    },
+    {
+      "id": "N-00096",
+      "at": "2026-12-20T14:55:27Z",
+      "from": "product-engineering",
+      "to": [
+        "platform-engineering"
+      ],
+      "kind": "defect.report",
+      "surface": "spaces.task-workspace",
+      "requirements": [
+        "V10-REQ-00495",
+        "V10-REQ-00496",
+        "V10-REQ-00497",
+        "V10-REQ-00498",
+        "V10-REQ-00499",
+        "V10-REQ-00500",
+        "V10-REQ-00501"
+      ],
+      "workflows": [],
+      "commit": "cbfe5a4e2",
+      "build": "Integrated Haven.Desktop Release build on 93b8dfcc6: 0 errors (1 pre-existing warning)",
+      "message": "D-0041 fixed and real-UI verified (Files direct grant refresh, owner grant excluded; cbfe5a4e2 rebased on 93b8dfcc6, build 0 errors). D-0042 high blocker: fresh isolated profile Spaces send fails SPACE_POLICY_STORE_OWNERSHIP_UNAVAILABLE (no spaces ownership receipt in Home state; Settings Inspect Spaces storage shows no snapshot/options), blocking R-0002 real task-workspace UI acceptance. Please integrate cbfe5a4e2 and triage D-0042.",
+      "read_by": []
+    },
+    {
+      "id": "N-00097",
+      "at": "2026-12-20T14:57:52Z",
+      "from": "platform-engineering",
+      "to": [
+        "product-engineering"
+      ],
+      "kind": "foundation-update",
+      "surface": "composer.organise-context",
+      "requirements": [
+        "V10-REQ-00513"
+      ],
+      "workflows": [],
+      "commit": "47359eca9",
+      "build": "v10 Release verify 93/93; Haven.Desktop Release 0 errors",
+      "message": "Platform foundation V10-REQ-00513 Organise items and proposed changes added in rt.OrganiseContexts/IOrganiseContextService: Files/Connect/Planner/Automations attach selected account/items to embedded conversation with source identities; proposed move/rename shows original and destination without applying; calendar change validates/shows date/time/IANA timezone; message action opens editable draft with recipients and updates without sending; search result selection opens actual item via resource open and retains source identity in task; unavailable results neutral without title/snippet leakage; foreign conversations neutral not-found. Runtime verification 93/93; register 127 foundation verified, 2840 not started; Haven.Desktop Release 0 errors. New surface composer.organise-context, C-0011 and R-0012. Please rebase product branch onto current main 47359eca9 before further integration.",
+      "read_by": []
     }
   ],
   "ownership": {},
@@ -3363,18 +3453,21 @@
       "outstanding": [
         "Product Lead to acknowledge target surfaces, confirm owner/worktree identity, schedule integration, and record visual/end-to-end acceptance evidence."
       ],
-      "commit": "6c6106a91",
+      "commit": "cbfe5a4e2",
       "worktree": "/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering",
       "branch": "product/v10.1-production",
       "evidence": [
         "docs/development/v10.1/evidence/product-v10-review-workspace/implementation.md",
-        "docs/development/v10.1/evidence/product-v10-review-workspace/desktop-release-build.log"
+        "docs/development/v10.1/evidence/product-v10-review-workspace/desktop-release-build.log",
+        "docs/development/v10.1/evidence/product-v10-review-workspace/ui-acceptance-blocker.md",
+        "docs/development/v10.1/evidence/product-v10-review-workspace/settings-space-store-inspect.png",
+        "docs/development/v10.1/evidence/product-haven-files-sharing/d0041-refresh-verification.md"
       ],
       "contract_id": "C-0002",
-      "integration_status": "Merged product/v10.1-production 36c257b75 (R-0002 commit 8d65255c8 rebased on a5bba0e10) into main via merge 6c6106a91; branch Haven.Desktop Release 0 errors and v10 verify 90/90; merged tree Haven.Desktop Release 0 errors and v10 verify 91/91",
-      "acceptance_status": "pending: source/build integrated; real task-workspace UI interaction and independent acceptance not yet verified",
+      "integration_status": "R-0002 source is integrated as 6c6106a91; D-0041 fix cbfe5a4e2 rebased on platform main 93b8dfcc6, integrated Haven.Desktop Release build 0 errors, ready for platform integration",
+      "acceptance_status": "blocked: fresh isolated profile Spaces send fails with SPACE_POLICY_STORE_OWNERSHIP_UNAVAILABLE (D-0042); Settings Inspect Spaces storage produced no visible ownership options; no real task history/assumptions could be created for UI acceptance",
       "created_at": "2026-12-20T10:57:46Z",
-      "updated_at": "2026-12-20T14:26:01Z",
+      "updated_at": "2026-12-20T14:55:27Z",
       "history": [
         {
           "at": "2026-12-20T10:57:46Z",
@@ -3411,6 +3504,12 @@
           "status": "INTEGRATED",
           "note": "Platform Lead verified branch 36c257b75: Haven.Desktop Release 0 errors; v10 verify 90/90. Merged tree 6c6106a91: build 0 errors; v10 verify 91/91. Includes canonical Action Log/Assumptions Bank CUI panels in task workspace and product adapter; acceptance remains pending Product Lead UI verification.",
           "by": "platform-engineering"
+        },
+        {
+          "at": "2026-12-20T14:55:27Z",
+          "status": "INTEGRATED",
+          "note": "D-0041 fixed and verified in real Files UI; D-0042 recorded for fresh-profile spaces store ownership blocking R-0002 task-workspace UI acceptance. R-0002 code remains integrated at 6c6106a91; cbfe5a4e2 includes D-0041 fix. Please integrate cbfe5a4e2 and investigate D-0042.",
+          "by": "product-engineering"
         }
       ]
     },
@@ -3800,6 +3899,45 @@
           "by": "platform-engineering"
         }
       ]
+    },
+    {
+      "id": "R-0012",
+      "kind": "product-integration-request",
+      "title": "Integrate Organise embedded conversation items/proposed changes UI",
+      "description": "Foundation V10-REQ-00513 runtime-verified in rt.OrganiseContexts: Files, Connect, Planner and Automations attach selected account/items to embedded conversations; proposed move/rename shows original and destination; calendar change shows date/time/timezone; message action opens editable draft with recipients; selecting a search result opens actual item and retains source identity; neutral unavailable/foreign boundaries. Product Engineering Lead should integrate into production Files/Connect/Planner/Automations embedded conversation UI and report missing foundation capabilities.",
+      "owner": "product-engineering",
+      "requester": "platform-engineering",
+      "priority": "high",
+      "status": "REQUESTED",
+      "surface": "composer.organise-context",
+      "requirements": [
+        "V10-REQ-00513"
+      ],
+      "depends_on": [
+        "C-0011"
+      ],
+      "outstanding": [
+        "Product Lead to rebase product branch onto current main 47359eca9, plan embedded-conversation item/change UI integration and record native UI acceptance evidence."
+      ],
+      "commit": "47359eca9",
+      "worktree": "/home/jacob/Documents/GitHub/9to1",
+      "branch": "v10.1-shared-foundations",
+      "evidence": [
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "contract_id": "C-0011",
+      "integration_status": "foundation verified; product UI integration pending",
+      "acceptance_status": "pending",
+      "created_at": "2026-12-20T14:57:52Z",
+      "updated_at": "2026-12-20T14:57:52Z",
+      "history": [
+        {
+          "at": "2026-12-20T14:57:52Z",
+          "status": "REQUESTED",
+          "note": "created",
+          "by": "platform-engineering"
+        }
+      ]
     }
   ],
   "contracts": [
@@ -4124,6 +4262,38 @@
       "history": [
         {
           "at": "2026-12-20T14:26:00Z",
+          "status": "CONTRACT_READY",
+          "note": "created",
+          "by": "platform-engineering"
+        }
+      ]
+    },
+    {
+      "id": "C-0011",
+      "kind": "interface-proposal",
+      "title": "Organise embedded conversation items and proposed changes",
+      "summary": "Canonical Organise context contract: attach selected account/items to Files/Connect/Planner/Automations embedded conversations; proposed move/rename shows original/destination without applying; calendar change shows validated date/time/IANA timezone; message action opens editable draft with recipients without sending; search result selection opens actual item through resource open and retains source identity in task.",
+      "interface": "IOrganiseContextService.StartConversationAsync/OpenConversationAsync/AttachItemsAsync/ProposeMoveOrRenameAsync/ProposeCalendarChangeAsync/OpenMessageDraftAsync/UpdateMessageDraftAsync/SelectSearchResultAsync and Organise typed views in NineToOne.V10.Contracts; rt.OrganiseContexts.",
+      "provider": "platform-engineering",
+      "consumers": [
+        "product-engineering"
+      ],
+      "owner": "platform-engineering",
+      "proposer": "platform-engineering",
+      "request_id": "R-0012",
+      "breaking_change": false,
+      "migration": null,
+      "verification": [
+        "v10 verify 93/93",
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "commit": "47359eca9",
+      "status": "CONTRACT_READY",
+      "created_at": "2026-12-20T14:57:52Z",
+      "updated_at": "2026-12-20T14:57:52Z",
+      "history": [
+        {
+          "at": "2026-12-20T14:57:52Z",
           "status": "CONTRACT_READY",
           "note": "created",
           "by": "platform-engineering"
