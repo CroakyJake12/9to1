@@ -289,6 +289,132 @@ public sealed class FilesNativeBrowserSurfaceTests
         finally { Directory.Delete(root, true); }
     }
 
+    [AvaloniaFact]
+    public async Task Native_file_selection_uses_canonical_v10_sharing_through_shared_cui_panel()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var root = Path.Combine(Path.GetTempPath(), "astra-files-native-share-file-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var home = new FileHomeCoreStateStore(Path.Combine(root, "home.json"));
+            var profiles = new HomeLocalProfileIdentity(home, new OperatingSystemPrincipalSource());
+            var registrations = new ServiceCollection();
+            registrations.AddSingleton<IHomeCoreStateStore>(home);
+            registrations.AddSingleton(profiles);
+            registrations.AddSingleton<IAuthenticatedResourceActorSource>(profiles);
+            registrations.AddSingleton(new HomePermissionTrustService(home, (_, _) => null));
+            registrations.AddSingleton<IHomeLocalStoreEvidenceSource, HomeLocalStoreEvidenceRegistry>();
+            registrations.AddSingleton<HomeLocalStoreOwnership>();
+            registrations.AddSingleton<IResourceStoreOwnershipAuthority, HomeResourceStoreOwnershipAuthority>();
+            registrations.AddSingleton<ResourceAuthorizationService>();
+            registrations.AddFilesNativeHost();
+            using var graph = registrations.BuildServiceProvider();
+            var chosen = Path.Combine(root, "chosen"); Directory.CreateDirectory(chosen);
+            await graph.GetRequiredService<NativeFilesWorkspaceService>().ConfigureNewAsync(chosen,
+                graph.GetRequiredService<HomeLocalStoreOwnership>(), token);
+            var authority = graph.GetRequiredService<NativeFilesWorkspaceAuthority>();
+            var workspace = (await authority.GetCurrentAsync(token))!;
+            var actor = workspace.Actor;
+            var folder = (await workspace.Provider.GetAsync(workspace.Configuration.AppFolders["picture"], token)).Value!;
+            var directory = (await workspace.Directories.ResolveProfileAsync(Guid.Parse(actor.ProfileId), "picture", token)).Value!.DirectoryPath;
+            byte[] bytes = [82, 101, 112, 111, 114, 116];
+            await File.WriteAllBytesAsync(Path.Combine(directory, "Quarterly Report.txt"), bytes, token);
+            var file = HostedItemId.New();
+            var upload = new FilesUploadedContent(file, folder.Id, "Quarterly Report.txt", "text/plain",
+                new FilesRevisionId(Guid.NewGuid()), null, actor.ActorId, DateTimeOffset.UtcNow, bytes.Length,
+                Convert.ToHexString(SHA256.HashData(bytes)), "Quarterly Report.txt");
+            var guard = await authority.CaptureCommitAuthorityAsync(actor, workspace.Provider, () => true, token);
+            Assert.True((await workspace.Provider.CommitUploadedContentAsync(upload,
+                [new(folder.Id, folder.CurrentRevisionId)], guard, token)).IsSuccess);
+
+            var browser = graph.GetRequiredService<FilesNativeBrowserService>();
+            var sharing = new CapturedV10Sharing();
+            browser.AttachCanonicalSharing(sharing);
+            var opened = new CapturedOpen();
+            var packages = new FilesCompatibilityPackageOpenCoordinator(
+                graph.GetRequiredService<ICompatibilityPackageContentSource>(), profiles, opened);
+            using var view = new FilesNativeBrowserSurface(browser, packages, actor,
+                new OwnerReadiness(browser, actor), CancellationToken.None);
+            var window = new Window { Content = view, Width = 1000, Height = 600 }; window.Show();
+            try
+            {
+                await view.InitializeAsync(token);
+                window.UpdateLayout();
+                var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
+                var rootFolder = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == folder.Id);
+                list.SelectedItem = rootFolder;
+                await view.DispatchAsync("9to1.Files.Open", null, token);
+                var displayed = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == file);
+                list.SelectedItem = displayed;
+                window.UpdateLayout(); Avalonia.Threading.Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+                Assert.True(view.TryGetValue("CanonicalSharingVisible", out var visible));
+                Assert.Equal(true, visible);
+                var recipient = Assert.Single(view.GetVisualDescendants().OfType<TextBox>(),
+                    input => input.PlaceholderText == "Recipient email");
+                recipient.Text = "user:second@example.com";
+                Assert.True(view.IsActionAvailable("V10ShareGrantViewer"));
+                await view.DispatchAsync("V10ShareGrantViewer", null, token);
+                Assert.Equal((file.Value, "Quarterly Report.txt", folder.Id.Value,
+                    workspace.Configuration.StoreId, "document"), Assert.Single(sharing.Ensured));
+                var granted = Assert.Single(sharing.Grants);
+                Assert.Equal((file.Value, "user:second@example.com", "Viewer"), granted);
+                Assert.True(view.TryGetValue("CanonicalGrantSummary", out var summary));
+                Assert.Contains("V10 access grants (1)", Assert.IsType<string>(summary));
+                Assert.Contains("user:second@example.com · Viewer", Assert.IsType<string>(summary));
+                Assert.True(view.TryGetValue("CanonicalGrantLatest", out var latest));
+                Assert.Contains("grant-0", Assert.IsType<string>(latest));
+                Assert.True(view.IsActionAvailable("V10ShareRevokeLatest"));
+                await view.DispatchAsync("V10ShareRevokeLatest", null, token);
+                Assert.Equal("grant-0", Assert.Single(sharing.Revoked));
+                Assert.True(view.TryGetValue("CanonicalGrantSummary", out var revokedSummary));
+                Assert.Equal("V10 access grants: no active direct grants on this item.",
+                    Assert.IsType<string>(revokedSummary));
+                Assert.False(view.IsActionAvailable("V10ShareRevokeLatest"));
+            }
+            finally { window.Close(); }
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    private sealed class CapturedV10Sharing : IFilesCanonicalSharing
+    {
+        public List<(Guid ItemId, string Name, Guid? ParentId, Guid StoreId, string Kind)> Ensured { get; } = [];
+        public List<(Guid ItemId, string Recipient, string Role)> Grants { get; } = [];
+        public List<string> Revoked { get; } = [];
+        private readonly Dictionary<Guid, List<FilesCanonicalGrant>> _active = new();
+        public Task EnsureItemAsync(Guid itemId, string name, Guid? parentId, Guid storeId, string kind,
+            CancellationToken token = default)
+        {
+            token.ThrowIfCancellationRequested();
+            Ensured.Add((itemId, name, parentId, storeId, kind));
+            return Task.CompletedTask;
+        }
+        public Task<IReadOnlyList<FilesCanonicalGrant>> ListGrantsAsync(Guid itemId, CancellationToken token = default) =>
+            Task.FromResult<IReadOnlyList<FilesCanonicalGrant>>(
+                _active.TryGetValue(itemId, out var grants) ? grants.ToArray() : []);
+        public Task<FilesCanonicalGrant> GrantAsync(Guid itemId, string recipient, string role,
+            CancellationToken token = default)
+        {
+            token.ThrowIfCancellationRequested();
+            var grant = new FilesCanonicalGrant($"grant-{Grants.Count}", recipient, role,
+                role == "Editor" ? ["read", "search", "write", "use"] : ["read", "search", "use"],
+                DateTimeOffset.UtcNow, "Active");
+            Grants.Add((itemId, recipient, role));
+            if (!_active.TryGetValue(itemId, out var grants)) _active[itemId] = grants = [];
+            grants.Add(grant);
+            return Task.FromResult(grant);
+        }
+        public Task<bool> RevokeAsync(Guid itemId, string grantId, CancellationToken token = default)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!_active.TryGetValue(itemId, out var grants)) return Task.FromResult(false);
+            var removed = grants.RemoveAll(grant => grant.GrantId == grantId) > 0;
+            if (removed) Revoked.Add(grantId);
+            return Task.FromResult(removed);
+        }
+    }
+
     private sealed class CapturedOpen : ICompatibilityPackageOpenHandler
     {
         public List<CompatibilityPackageSource> Selections { get; } = [];

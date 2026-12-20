@@ -477,3 +477,11 @@ python3 tools/v10.1/build_register.py
 - A pending approval adds a shield-question attention strip above the list with `Open pending approval` at its right even when filters exclude that event; opening it exposes the held record without executing it.
 - Empty results state `No matching events`; inspection, filtering and pagination are read-only, principal-scoped and never execute an operation. Empty/foreign records and invalid filter, page and page-size values are refused or excluded.
 - Verified through the real `v10` runtime CLI: `info.action-log-discovery-filters` PASS in the 80/80 suite; register regenerated with 114 foundation-runtime-verified requirements.
+
+## Product integration slice: Files file-document sharing and canonical search (2026-12-20)
+- Extended `V10FoundationService` (`IFilesCanonicalSharing`) with `EnsureItemAsync`, which registers or updates the canonical `files:{itemId}` document/folder resource, records provenance, preserves existing metadata when a file is renamed/moved, and upserts its canonical search entry.
+- Canonical Files search now searches all canonical resource types while admitting only resources carrying Files metadata; labels distinguish `Folder`, `Document`, `File` and `Note`, and existing folder freshness/stale-anchor behaviour is unchanged.
+- `FilesNativeBrowserSurface` now exposes the authored shared-CUI `files-v10-access` panel for selected file documents as well as folders, ensures the canonical item before a direct grant, and keeps `Grant viewer`/`Revoke latest` availability tied to the selected item.
+- Functional verification: targeted `Haven.Desktop.Tests` **3/3 passed** (folder freshness, document sharing/search/revoke, and Avalonia headless shared-CUI surface workflow), `Haven.Desktop` Release build **0 errors** (1 pre-existing WebRtcVadSharp warning), and `v10 verify` **80/80**. A broader Files-filtered run had 310 passed and 6 unrelated fixture/ownership cleanup failures outside the changed paths.
+- Evidence: `docs/development/v10.1/evidence/product-haven-files-sharing/file-document-sharing-verification.md`, `dotnet-test-file-document-sharing.txt`, `desktop-release-build.txt`.
+- Native visual acceptance and ALORA independent acceptance remain pending; no native UI acceptance is claimed without actual inspection.

@@ -68,6 +68,62 @@ public sealed class FilesCanonicalSearchFreshnessTests
         }
     }
 
+    [Fact]
+    public async Task Canonical_document_items_are_indexed_and_support_direct_grants_and_revocation()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var root = Path.Combine(Path.GetTempPath(), "astra-files-canonical-document-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var service = new V10FoundationService(new Paths(root));
+            var fileId = Guid.NewGuid();
+            var parentId = Guid.NewGuid();
+            var storeId = Guid.NewGuid();
+            await service.EnsureItemAsync(fileId, "Quarterly Report.txt", parentId, storeId, "File", token);
+
+            var results = await service.SearchAsync("Quarterly", token);
+            var result = Assert.Single(results);
+            Assert.Equal("Quarterly Report.txt", result.Title);
+            Assert.Equal("Document · Quarterly Report.txt · exact anchor", result.AnchorLabel);
+            Assert.Equal(fileId, result.ItemId);
+            Assert.Equal(parentId, result.ParentId);
+            Assert.Equal(storeId, result.StoreId);
+            Assert.False(result.UpdatedSinceSearch);
+            Assert.True((await service.ResolveAnchorAsync(result.ResultId, "anchor", token)).Available);
+
+            var initial = await service.ListGrantsAsync(fileId, token);
+            Assert.Contains(initial, item => item.PrincipalId == "user:local-owner" && item.Role == "Editor");
+            var grant = await service.GrantAsync(fileId, "user:second@example.com", "Viewer", token);
+            Assert.Equal("user:second@example.com", grant.PrincipalId);
+            Assert.Equal("Viewer", grant.Role);
+            Assert.Contains("read", grant.Scopes);
+            Assert.Contains("search", grant.Scopes);
+            Assert.DoesNotContain("write", grant.Scopes);
+            var listed = await service.ListGrantsAsync(fileId, token);
+            Assert.Equal(initial.Count + 1, listed.Count);
+            Assert.Contains(listed, item => item.GrantId == grant.GrantId &&
+                item.PrincipalId == "user:second@example.com" && item.Role == "Viewer");
+
+            await service.EnsureItemAsync(fileId, "Quarterly Report.txt", parentId, storeId, "File", token);
+            Assert.Single(await service.SearchAsync("Quarterly", token));
+            Assert.True(await service.RevokeAsync(fileId, grant.GrantId, token));
+            var afterRevoke = await service.ListGrantsAsync(fileId, token);
+            Assert.DoesNotContain(afterRevoke, item => item.GrantId == grant.GrantId);
+            Assert.Contains(afterRevoke, item => item.PrincipalId == "user:local-owner" && item.Role == "Editor");
+
+            await service.EnsureItemAsync(fileId, "Annual Report.txt", parentId, storeId, "File", token);
+            var renamed = Assert.Single(await service.SearchAsync("Annual", token));
+            Assert.Equal("Annual Report.txt", renamed.Title);
+            Assert.Equal("Document · Annual Report.txt · exact anchor", renamed.AnchorLabel);
+            Assert.Empty(await service.SearchAsync("Quarterly", token));
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch (IOException) { }
+        }
+    }
+
     private sealed record Paths(string DataDirectory) : IAppPaths
     {
         public string DatabasePath => Path.Combine(DataDirectory, "unused-test-database.db");

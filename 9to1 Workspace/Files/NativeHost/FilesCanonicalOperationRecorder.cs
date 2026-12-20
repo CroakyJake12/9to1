@@ -61,6 +61,10 @@ public sealed record FilesCanonicalGrant(
 
 public interface IFilesCanonicalSharing
 {
+    /// <summary>Ensures the selected owned Files item has its canonical V10 resource
+    /// and search entry before a direct V10 grant or canonical lookup uses it.</summary>
+    Task EnsureItemAsync(Guid itemId, string name, Guid? parentId, Guid storeId, string kind,
+        CancellationToken token = default);
     Task<IReadOnlyList<FilesCanonicalGrant>> ListGrantsAsync(Guid itemId, CancellationToken token = default);
     Task<FilesCanonicalGrant> GrantAsync(Guid itemId, string recipient, string role, CancellationToken token = default);
     Task<bool> RevokeAsync(Guid itemId, string grantId, CancellationToken token = default);

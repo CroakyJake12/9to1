@@ -27,6 +27,14 @@ public sealed partial class FilesNativeBrowserService
             throw new InvalidOperationException("The Files canonical V10 sharing is already attached.");
     }
 
+    public async Task EnsureCanonicalSharingItemAsync(Guid itemId, string name, Guid? parentId, Guid storeId,
+        string kind, CancellationToken token = default)
+    {
+        token.ThrowIfCancellationRequested();
+        var sharing = _canonicalSharing ?? throw new NotSupportedException("Canonical V10 sharing is unavailable in this runtime.");
+        await sharing.EnsureItemAsync(itemId, name, parentId, storeId, kind, token).ConfigureAwait(false);
+    }
+
     public async Task<IReadOnlyList<FilesCanonicalGrant>> ListCanonicalGrantsAsync(Guid itemId, CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();

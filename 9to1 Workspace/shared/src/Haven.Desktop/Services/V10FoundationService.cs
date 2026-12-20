@@ -32,7 +32,7 @@ internal sealed class V10FoundationService : IFilesCanonicalOperationRecorder, I
         ArgumentException.ThrowIfNullOrWhiteSpace(query);
         var runtime = await GetRuntimeAsync(token).ConfigureAwait(false);
         var page = await runtime.Search.QueryAsync(
-            new SearchQuery(query.Trim(), new SearchFilter(Type: "folder"), runtime.OwnerScope, 20),
+            new SearchQuery(query.Trim(), new SearchFilter(), runtime.OwnerScope, 20),
             runtime.OwnerContext, token).ConfigureAwait(false);
         var results = new List<FilesCanonicalSearchResult>();
         foreach (var result in page.Results)
@@ -52,7 +52,8 @@ internal sealed class V10FoundationService : IFilesCanonicalOperationRecorder, I
             var anchorId = result.MatchedAnchor ?? "anchor";
             var anchorLabel = updated
                 ? "Updated since search · run Search to refresh this source"
-                : "Folder · " + record.Title + (result.MatchedAnchor is null ? " · list result" : " · exact anchor");
+                : LabelForType(record.Ref.Type) + " · " + record.Title +
+                    (result.MatchedAnchor is null ? " · list result" : " · exact anchor");
             results.Add(new FilesCanonicalSearchResult(result.ResultId, record.Title, result.Snippet, anchorId,
                 anchorLabel, parentId, itemId, storeId, true, updated, record.Ref.Revision));
         }
@@ -102,6 +103,76 @@ internal sealed class V10FoundationService : IFilesCanonicalOperationRecorder, I
         if (check.Allowed) return null;
         var reason = check.LegalHold ? "legal hold" : check.Reason ?? "retention policy";
         return $"Delete permanently is blocked by {reason}. The item remains in Trash; release the hold or retention policy before permanent deletion.";
+    }
+
+    public async Task EnsureItemAsync(Guid itemId, string name, Guid? parentId, Guid storeId, string kind,
+        CancellationToken token = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        token.ThrowIfCancellationRequested();
+        var runtime = await GetRuntimeAsync(token).ConfigureAwait(false);
+        var ctx = runtime.OwnerContext;
+        var type = string.Equals(kind, "Folder", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(kind, "folder", StringComparison.OrdinalIgnoreCase) ? "folder" : "document";
+        var resourceId = $"files:{itemId:D}";
+        var metadata = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["files.storeId"] = storeId.ToString("D"),
+            ["files.itemId"] = itemId.ToString("D"),
+            ["files.parentId"] = parentId?.ToString("D") ?? string.Empty,
+            ["files.name"] = name,
+            ["files.operation"] = "Ensure"
+        };
+        var existing = await FindExistingAsync(runtime, resourceId, token).ConfigureAwait(false);
+        if (existing is null)
+        {
+            var reference = new ResourceRef(resourceId, runtime.Owner.PrincipalId, type);
+            var provenance = await runtime.Provenance.RecordAsync(
+                new ProvenanceInput(reference, "created", null, ctx.Principal, "Haven.Files"),
+                ctx, token).ConfigureAwait(false);
+            try
+            {
+                var registered = await runtime.Resources.RegisterAsync(new RegisterResourceRequest(
+                    reference, name, type, "1.0.0", type, Classification.Private, string.Empty,
+                    provenance.Record.RecordId, metadata), ctx, token).ConfigureAwait(false);
+                await runtime.Search.UpsertAsync(SearchDocumentFor(registered), ctx, token).ConfigureAwait(false);
+                return;
+            }
+            catch (V10Exception exception) when (exception.Error.Category == ErrorCategory.Conflict)
+            {
+                existing = await FindExistingAsync(runtime, resourceId, token).ConfigureAwait(false);
+                if (existing is null) throw;
+            }
+        }
+
+        var currentMetadata = existing.Metadata is null
+            ? new Dictionary<string, string>(StringComparer.Ordinal)
+            : new Dictionary<string, string>(existing.Metadata, StringComparer.Ordinal);
+        var changed = !string.Equals(existing.Title, name, StringComparison.Ordinal);
+        foreach (var pair in metadata)
+        {
+            if (!currentMetadata.TryGetValue(pair.Key, out var currentValue) ||
+                !string.Equals(currentValue, pair.Value, StringComparison.Ordinal))
+            {
+                currentMetadata[pair.Key] = pair.Value;
+                changed = true;
+            }
+        }
+
+        if (changed)
+        {
+            await runtime.Resources.CommitAsync(existing.Ref, existing.Ref.Revision,
+                new ChangeSet("Files item metadata", null, currentMetadata, Title: name),
+                ctx, token).ConfigureAwait(false);
+        }
+
+        var resolved = await runtime.Resources.ResolveAsync(
+            new ResourceRef(resourceId, runtime.Owner.PrincipalId, existing.Ref.Type), ctx, token).ConfigureAwait(false);
+        if (resolved.Availability == ResourceAvailability.Available &&
+            resolved.Resource is { Lifecycle: "active" } current)
+        {
+            await runtime.Search.UpsertAsync(SearchDocumentFor(current), ctx, token).ConfigureAwait(false);
+        }
     }
 
     public async Task<IReadOnlyList<FilesCanonicalGrant>> ListGrantsAsync(Guid itemId, CancellationToken token = default)
@@ -156,11 +227,21 @@ internal sealed class V10FoundationService : IFilesCanonicalOperationRecorder, I
         return null;
     }
 
+    private static string LabelForType(string type) => type switch
+    {
+        "folder" => "Folder",
+        "document" => "Document",
+        "file" => "File",
+        "note" => "Note",
+        _ => "Files item"
+    };
+
     private static SearchDocument SearchDocumentFor(ResourceRecord record)
     {
         var metadata = record.Metadata ?? new Dictionary<string, string>(StringComparer.Ordinal);
         var title = record.Title;
         var content = title + " " + string.Join(' ', metadata.Values);
+        var label = LabelForType(record.Ref.Type);
         return new SearchDocument(
             record.Ref,
             record.Ref.Revision ?? "1",
@@ -169,7 +250,7 @@ internal sealed class V10FoundationService : IFilesCanonicalOperationRecorder, I
             title,
             content,
             metadata,
-            [new SearchAnchor("anchor", "Folder · " + title, 0, Math.Max(1, title.Length))]);
+            [new SearchAnchor("anchor", label + " · " + title, 0, Math.Max(1, title.Length))]);
     }
 
     public async Task<V10Runtime> GetRuntimeAsync(CancellationToken token = default)
@@ -321,12 +402,13 @@ internal sealed class V10FoundationService : IFilesCanonicalOperationRecorder, I
                 var existing = await ExistingAsync(registry, resourceId, _runtime.Owner.PrincipalId, ctx, ct).ConfigureAwait(false);
                 if (existing is not null)
                 {
-                    var metadata = new Dictionary<string, string>(StringComparer.Ordinal)
-                    {
-                        ["files.name"] = _name,
-                        ["files.operation"] = _operation.Operation,
-                        ["files.parentId"] = (_operation.DestinationParentId ?? _operation.SourceParentId)?.Value.ToString("D") ?? string.Empty
-                    };
+                    var metadata = existing.Metadata is null
+                        ? new Dictionary<string, string>(StringComparer.Ordinal)
+                        : new Dictionary<string, string>(existing.Metadata, StringComparer.Ordinal);
+                    metadata["files.name"] = _name;
+                    metadata["files.operation"] = _operation.Operation;
+                    metadata["files.parentId"] =
+                        (_operation.DestinationParentId ?? _operation.SourceParentId)?.Value.ToString("D") ?? string.Empty;
                     await registry.CommitAsync(existing.Ref, existing.Ref.Revision,
                         new ChangeSet($"Files {_operation.Operation}", null, metadata, Title: _name), ctx, ct).ConfigureAwait(false);
                     await ReindexAsync(registry, existing.Ref, ctx, ct).ConfigureAwait(false);

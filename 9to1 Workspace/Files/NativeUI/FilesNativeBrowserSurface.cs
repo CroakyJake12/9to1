@@ -334,9 +334,9 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         ThrowOriginalFailures(failures, "Original Files refresh and cleanup failed.");
     }
 
-    private Guid? SelectedFolderId => _items.SelectedItem is HostedItemMetadata item && item.Kind == HostedItemKind.Folder ? item.Id.Value : null;
+    private Guid? SelectedShareableId => _items.SelectedItem is HostedItemMetadata item ? item.Id.Value : null;
     private bool CanonicalSharingVisible => OriginalAlive() && _page is { IsTrash: false } page &&
-        _items.SelectedItem is HostedItemMetadata item && item.Kind == HostedItemKind.Folder && page.Items.Any(row => ReferenceEquals(row, item));
+        _items.SelectedItem is HostedItemMetadata item && page.Items.Any(row => ReferenceEquals(row, item));
 
     public bool TryGetValue(string path, out object? value)
     {
@@ -349,11 +349,11 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             "AccessPanelVisible" => SharingVisible || CanonicalSharingVisible,
             "CanonicalSharingVisible" => CanonicalSharingVisible,
             "CanonicalGrantSummary" => _canonicalGrantSummary,
-            "CanonicalGrantLatest" => CanonicalSharingVisible && _canonicalGrantItemId == SelectedFolderId
+            "CanonicalGrantLatest" => CanonicalSharingVisible && _canonicalGrantItemId == SelectedShareableId
                 ? (_latestCanonicalGrantId is null ? "" : $"Latest V10 grant for this item: {_latestCanonicalGrantId}")
                 : "",
             "CanGrantV10Share" => Available && _pendingMutation is null && CanonicalSharingVisible && !string.IsNullOrWhiteSpace(_v10ShareRecipient.Text),
-            "CanRevokeV10Share" => Available && _pendingMutation is null && CanonicalSharingVisible && _latestCanonicalGrantId is not null && _canonicalGrantItemId == SelectedFolderId,
+            "CanRevokeV10Share" => Available && _pendingMutation is null && CanonicalSharingVisible && _latestCanonicalGrantId is not null && _canonicalGrantItemId == SelectedShareableId,
             "CanonicalSearchVisible" => _canonicalSearchVisible,
             "CanonicalSearchSummary" => _canonicalSearchSummary,
             "CanonicalSearchResults" => _canonicalSearchResults,
@@ -456,7 +456,7 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
         "9to1.Files.OpenSidebarFolder" or "9to1.Files.Home" or "9to1.Files.Trash" or "9to1.Files.Recent" or "9to1.Files.Favourites" or "9to1.Files.Refresh" or "9to1.Files.Search" => Available && _pendingMutation is null,
         "OpenCanonicalSearchResult" => Available && _pendingMutation is null && _canonicalSearchResults.Count > 0,
         "V10ShareGrantViewer" or "V10ShareGrantEditor" => Available && _pendingMutation is null && CanonicalSharingVisible && !string.IsNullOrWhiteSpace(_v10ShareRecipient.Text),
-        "V10ShareRevokeLatest" => Available && _pendingMutation is null && CanonicalSharingVisible && _latestCanonicalGrantId is not null && _canonicalGrantItemId == SelectedFolderId,
+        "V10ShareRevokeLatest" => Available && _pendingMutation is null && CanonicalSharingVisible && _latestCanonicalGrantId is not null && _canonicalGrantItemId == SelectedShareableId,
         "9to1.Files.ToggleFavourite" => Available && _pendingMutation is null && _page is { IsTrash: false }
             && _items.SelectedItem is HostedItemMetadata favouriteRow && _page.Items.Any(item => ReferenceEquals(item, favouriteRow)),
         "9to1.Files.StashToggleReviewed" => Available && _pendingMutation is null && _browser.HasNativeMutationOwner
@@ -682,8 +682,9 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
     private async Task InvokeCanonicalShareAsync(string command, CancellationToken token)
     {
         Dispatcher.UIThread.VerifyAccess();
-        if (IsActionAvailable(command) != true || _items.SelectedItem is not HostedItemMetadata item || item.Kind != HostedItemKind.Folder)
-            throw new UnauthorizedAccessException("Select an owned Files folder before changing V10 access grants.");
+        if (IsActionAvailable(command) != true || _items.SelectedItem is not HostedItemMetadata item ||
+            _page is not { } sharePage || !sharePage.Items.Any(row => ReferenceEquals(row, item)))
+            throw new UnauthorizedAccessException("Select an owned Files item before changing V10 access grants.");
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, _lifetime.Token);
         await _operations.WaitAsync(linked.Token);
         try
@@ -700,6 +701,9 @@ public sealed partial class FilesNativeBrowserSurface : UserControl, IDisposable
             {
                 var role = command == "V10ShareGrantEditor" ? "Editor" : "Viewer";
                 var recipient = _v10ShareRecipient.Text!.Trim();
+                await _browser.EnsureCanonicalSharingItemAsync(item.Id.Value, item.Name,
+                    item.ParentId?.Value, _page.StoreID,
+                    item.Kind == HostedItemKind.Folder ? "folder" : "document", linked.Token).ConfigureAwait(false);
                 var grant = await _browser.GrantCanonicalAsync(item.Id.Value, recipient, role, linked.Token);
                 _latestCanonicalGrantId = grant.GrantId;
                 _canonicalGrantItemId = item.Id.Value;
