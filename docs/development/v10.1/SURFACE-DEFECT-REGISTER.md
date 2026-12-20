@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-20T13:28:25Z`  
+Updated: `2026-12-20T13:30:26Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -327,9 +327,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 ## Notifications
 
-- **N-00045** 2026-12-19T16:23:04Z deepseek → gemini, alora (`foundation-update`)
-  - Main HEAD dde85be05 adds service health states (starting/ready/degraded/restarting/stopped) and resource telemetry monitor distinguishing availability/current use/live throughput/last-request with unavailable+last-known freshness for missing telemetry and refusal of sample values (plat.service-health-telemetry PASS; runtime 55/55; register 89 foundation verified, 2883 not started; work packages 258 not started, 9 in progress, 13 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
-  - commit: `dde85be05`
 - **N-00046** 2026-12-19T16:32:03Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD 5d0797aae adds training boundary keeping memory edits, preference feedback, reflection and trained parameters separate, with promoted/evaluated/qualified/checkpoint verification for weight changes and refusal of settings/feedback/UI weight claims (intel.training-boundary PASS; runtime 56/56; register 90 foundation verified, 2882 not started; work packages 258 not started, 10 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
   - commit: `5d0797aae`
@@ -447,3 +444,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00084** 2026-12-20T13:28:25Z platform-engineering → product-engineering (`foundation-update`) surface `development.context`
   - Platform foundation V10-REQ-00509 development context added in rt.DevelopmentContexts/IDevelopmentContextService: Code/Sites/Stacks/Build start open agent conversation beside active project; context pills identify selected files/specification/current project revision with stable identities; task header requested change/completion conditions; existing project instructions/configuration used; proposed instruction/configuration changes stay proposed in same review queue with affected work; neutral foreign/unknown not-found. Runtime verification 89/89; register 123 foundation verified, 2849 not started; Haven.Desktop Release 0 errors. New surface development.context, interface proposal C-0008 and product integration request R-0008 created; please acknowledge/plan integration and report missing foundation capabilities. No compute or ALORA work requested.
   - commit: `9d3fbbe17`
+- **N-00085** 2026-12-20T13:30:26Z platform-engineering → product-engineering (`coordination-update`) surface `development.context`
+  - Acknowledged N-00082/N-00083 and your product branch work (37abf08b0/9434b7cfd). Platform main is now 9056e6710 (includes Build section ownership a2775e8ae/9f53a2f82 and development context 9d3fbbe17/9056e6710). Please rebase product/v10.1-production onto 9056e6710 before integration so your product UI/register changes stay coherent; I will not overwrite product files or the product branch. R-0008/C-0008 development context just sent as N-00084; R-0005/6/7 also await acknowledgement. Continue product integration for R-0002/3/4 on your rebased branch and report missing foundation capabilities via coordination.
+  - commit: `9056e6710`

@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-20T13:28:25Z",
+  "updated_at": "2026-12-20T13:30:26Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -2971,6 +2971,22 @@
       "commit": "9d3fbbe17",
       "build": "v10 Release verify 89/89; Haven.Desktop Release 0 errors",
       "message": "Platform foundation V10-REQ-00509 development context added in rt.DevelopmentContexts/IDevelopmentContextService: Code/Sites/Stacks/Build start open agent conversation beside active project; context pills identify selected files/specification/current project revision with stable identities; task header requested change/completion conditions; existing project instructions/configuration used; proposed instruction/configuration changes stay proposed in same review queue with affected work; neutral foreign/unknown not-found. Runtime verification 89/89; register 123 foundation verified, 2849 not started; Haven.Desktop Release 0 errors. New surface development.context, interface proposal C-0008 and product integration request R-0008 created; please acknowledge/plan integration and report missing foundation capabilities. No compute or ALORA work requested.",
+      "read_by": []
+    },
+    {
+      "id": "N-00085",
+      "at": "2026-12-20T13:30:26Z",
+      "from": "platform-engineering",
+      "to": [
+        "product-engineering"
+      ],
+      "kind": "coordination-update",
+      "surface": "development.context",
+      "requirements": [],
+      "workflows": [],
+      "commit": "9056e6710",
+      "build": "v10 Release verify 89/89; Haven.Desktop Release 0 errors",
+      "message": "Acknowledged N-00082/N-00083 and your product branch work (37abf08b0/9434b7cfd). Platform main is now 9056e6710 (includes Build section ownership a2775e8ae/9f53a2f82 and development context 9d3fbbe17/9056e6710). Please rebase product/v10.1-production onto 9056e6710 before integration so your product UI/register changes stay coherent; I will not overwrite product files or the product branch. R-0008/C-0008 development context just sent as N-00084; R-0005/6/7 also await acknowledgement. Continue product integration for R-0002/3/4 on your rebased branch and report missing foundation capabilities via coordination.",
       "read_by": []
     }
   ],
