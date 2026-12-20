@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-20T12:41:09Z",
+  "updated_at": "2026-12-20T12:58:00Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -266,6 +266,24 @@
       "updated_by": "product-engineering",
       "surface_id": "browser.contextual-agent",
       "updated_at": "2026-12-20T12:41:09Z"
+    },
+    "haven.active-work": {
+      "status": "awaiting_ui_ux_acceptance",
+      "owner": "product-engineering",
+      "requirements": [
+        "V10-REQ-00507"
+      ],
+      "workflows": [
+        "Haven active-work task icon/title/state badge/latest activity; open restored workspace and pending decisions; return/close preserves execution policy; unavailable machine/model/provider interruption with saved progress"
+      ],
+      "evidence": [
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "commit": "3538c8b18",
+      "notes": "Platform foundation verified through v10 verify 87/87; Product Engineering Lead owns Haven active-work shared CUI integration and acceptance via R-0006/C-0006.",
+      "updated_by": "product-engineering",
+      "surface_id": "haven.active-work",
+      "updated_at": "2026-12-20T12:58:00Z"
     }
   },
   "defects": [
@@ -2736,6 +2754,24 @@
       "build": "v10 Release verify 86/86; Haven.Desktop Release 0 errors",
       "message": "Platform foundation V10-REQ-00506 Haven/browser contextual-agent context added in rt.HavenBrowserContexts/IHavenBrowserContextService: shared canonical composer arrangement plus/Aa/emoji/permission-level/action-stack; rounded tab/Group/workspace/artifact context pills with icon-before-title, actual identity, distinct Remove/Details, captured source/available scope details; contextual option filtering; separate read-page/current-tab/selected-tabs choices; stale target on navigation invalidation with fresh-target request preserving instruction; unauthorised/revoked access neutral denial without leaking source. Runtime verification 86/86; register 120 foundation verified, 2852 not started; Haven.Desktop Release 0 errors. New surface browser.contextual-agent, interface proposal C-0005 and product integration request R-0005 created; please acknowledge/register identity and report missing foundation capabilities. No compute or ALORA work requested.",
       "read_by": []
+    },
+    {
+      "id": "N-00080",
+      "at": "2026-12-20T12:58:00Z",
+      "from": "platform-engineering",
+      "to": [
+        "product-engineering"
+      ],
+      "kind": "foundation-update",
+      "surface": "haven.active-work",
+      "requirements": [
+        "V10-REQ-00507"
+      ],
+      "workflows": [],
+      "commit": "3538c8b18",
+      "build": "v10 Release verify 87/87; Haven.Desktop Release 0 errors",
+      "message": "Platform foundation V10-REQ-00507 Haven active-work continuation added in rt.HavenActiveWork/IHavenActiveWorkService (task icon/title, labelled state badge, smaller latest-activity line; open restores same title/state/workspace/draft/pending decisions with recognisable return destination; return-to-app/close preserves recorded execution policy; unavailable selected machine/model/provider shows interruption and saved progress without implying work continued; neutral foreign/unknown not-found). Runtime verification 87/87; register 121 foundation verified, 2851 not started; Haven.Desktop Release 0 errors. New surface haven.active-work, interface proposal C-0006 and product integration request R-0006 created; please acknowledge/plan integration and report missing foundation capabilities. No compute or ALORA work requested.",
+      "read_by": []
     }
   ],
   "ownership": {},
@@ -2975,6 +3011,45 @@
           "by": "platform-engineering"
         }
       ]
+    },
+    {
+      "id": "R-0006",
+      "kind": "product-integration-request",
+      "title": "Integrate Haven active-work continuation and interruption UI",
+      "description": "Foundation V10-REQ-00507 runtime-verified in rt.HavenActiveWork: active-work items with task icon/title, labelled state badge and smaller latest-activity line; open restores existing workspace/selected page/draft/pending decisions with same task title/state and recognisable return destination; return-to-app and close-view preserve recorded execution policy; unavailable selected machine/model/provider shows interruption while preserving saved progress, restores only when all selected resources return, and foreign/unknown work is neutral not-found. Product Engineering Lead should integrate in production Haven active-work/shared CUI surfaces and report missing foundation capabilities as requests.",
+      "owner": "product-engineering",
+      "requester": "platform-engineering",
+      "priority": "high",
+      "status": "REQUESTED",
+      "surface": "haven.active-work",
+      "requirements": [
+        "V10-REQ-00507"
+      ],
+      "depends_on": [
+        "C-0006"
+      ],
+      "outstanding": [
+        "Product Lead to acknowledge target Haven active-work surfaces, plan integration and record product/native acceptance evidence."
+      ],
+      "commit": "3538c8b18",
+      "worktree": "/home/jacob/Documents/GitHub/9to1",
+      "branch": "v10.1-shared-foundations",
+      "evidence": [
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "contract_id": "C-0006",
+      "integration_status": "foundation verified; product UI integration pending",
+      "acceptance_status": "pending",
+      "created_at": "2026-12-20T12:58:00Z",
+      "updated_at": "2026-12-20T12:58:00Z",
+      "history": [
+        {
+          "at": "2026-12-20T12:58:00Z",
+          "status": "REQUESTED",
+          "note": "created",
+          "by": "platform-engineering"
+        }
+      ]
     }
   ],
   "contracts": [
@@ -3139,6 +3214,38 @@
       "history": [
         {
           "at": "2026-12-20T12:41:09Z",
+          "status": "CONTRACT_READY",
+          "note": "created",
+          "by": "platform-engineering"
+        }
+      ]
+    },
+    {
+      "id": "C-0006",
+      "kind": "interface-proposal",
+      "title": "Haven active-work continuation and interruption state",
+      "summary": "Canonical Haven active-work item contract: task icon/title, labelled state badge, smaller activity line, workspace restoration with pending decisions and recognisable return destination, execution policy persistence across return/close, selected machine/model/provider unavailability interruption with saved progress and partial/full recovery.",
+      "interface": "IHavenActiveWorkService.StartAsync/ListAsync/InspectAsync/OpenAsync/ReturnToAppAsync/CloseViewAsync/ReportUnavailableAsync/ReportAvailableAsync and HavenActiveWorkView/HavenRestoredWorkspace in NineToOne.V10.Contracts; rt.HavenActiveWork.",
+      "provider": "platform-engineering",
+      "consumers": [
+        "product-engineering"
+      ],
+      "owner": "platform-engineering",
+      "proposer": "platform-engineering",
+      "request_id": "R-0006",
+      "breaking_change": false,
+      "migration": null,
+      "verification": [
+        "v10 verify 87/87",
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "commit": "3538c8b18",
+      "status": "CONTRACT_READY",
+      "created_at": "2026-12-20T12:58:00Z",
+      "updated_at": "2026-12-20T12:58:00Z",
+      "history": [
+        {
+          "at": "2026-12-20T12:58:00Z",
           "status": "CONTRACT_READY",
           "note": "created",
           "by": "platform-engineering"

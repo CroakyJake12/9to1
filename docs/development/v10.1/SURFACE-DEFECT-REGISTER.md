@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-20T12:41:09Z`  
+Updated: `2026-12-20T12:58:00Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -74,6 +74,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | `files.lifecycle` | `awaiting_ui_ux_acceptance` | alora | V10-ADD-020, V10-ADD-038 | `542a817d9` | Existing lead UI evidence is recorded; ALORA independent visual acceptance is pending. |
 | `files.search` | `awaiting_ui_ux_acceptance` | alora | V10-ADD-019 | `542a817d9` | Existing lead UI evidence is recorded; ALORA independent visual acceptance is pending. |
 | `files.sharing` | `acceptance_in_progress` | alora | V10-ADD-019, V10-ADD-020, V10-ADD-038 | `519174847` | Independent acceptance on the running main build (:99, disposable profile, Boards fixture) FAILED to reach the V10 access grants panel: Details pane clips below "Manage access" with no scroll affordance (D-0017, same family as Gemini FIL-001 fixed in 6808939b1 - not duplicated here), and keyboard text entry never reaches CUI inputs (D-0018). Grant viewer/editor, revoke and canonical search therefore NOT VERIFIED in this session. Re-acceptance required after integrating 6808939b1 and triaging D-0018. |
+| `haven.active-work` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00507 | `3538c8b18` | Platform foundation verified through v10 verify 87/87; Product Engineering Lead owns Haven active-work shared CUI integration and acceptance via R-0006/C-0006. |
 | `intel.review-workspaces` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00495, V10-REQ-00496, V10-REQ-00497, V10-REQ-00498, V10-REQ-00499, V10-REQ-00500, V10-REQ-00501 | `b72a78c7a` | Platform foundations verified through v10 verify 82/82; product UI integration and visual acceptance owned by Product Engineering Lead via R-0002. |
 | `platform.contextual-agent` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00505 | `f15e8c5da` | Platform foundation verified through v10 verify 85/85; Product Engineering Lead owns product contextual-agent surface integration/acceptance via R-0004/C-0004. |
 | `settings.context-compaction` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00504 | `33de8e0e0` | Platform foundation verified through v10 verify 84/84; Product Engineering Lead owns product UI integration and visual acceptance via R-0003/C-0003. |
@@ -166,6 +167,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | `R-0003` | `product-integration-request` | `ACKNOWLEDGED` | medium | product-engineering | platform-engineering | settings.context-compaction | V10-REQ-00504 | C-0003 | `33de8e0e0` | `/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering` | foundation verified; product UI integration pending | pending |
 | `R-0004` | `product-integration-request` | `ACKNOWLEDGED` | high | product-engineering | platform-engineering | platform.contextual-agent | V10-REQ-00505 | C-0004 | `f15e8c5da` | `/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering` | foundation verified; product UI integration pending | pending |
 | `R-0005` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | browser.contextual-agent | V10-REQ-00506 | C-0005 | `8591d0a91` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
+| `R-0006` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | haven.active-work | V10-REQ-00507 | C-0006 | `3538c8b18` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
 
 ### R-0001 — Files document sharing and canonical-search product acceptance
 
@@ -217,6 +219,15 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - Evidence: `docs/development/v10.1/evidence/runtime-verification.json`
   - 2026-12-20T12:41:09Z `REQUESTED` by platform-engineering: created
 
+### R-0006 — Integrate Haven active-work continuation and interruption UI
+
+- Description: Foundation V10-REQ-00507 runtime-verified in rt.HavenActiveWork: active-work items with task icon/title, labelled state badge and smaller latest-activity line; open restores existing workspace/selected page/draft/pending decisions with same task title/state and recognisable return destination; return-to-app and close-view preserve recorded execution policy; unavailable selected machine/model/provider shows interruption while preserving saved progress, restores only when all selected resources return, and foreign/unknown work is neutral not-found. Product Engineering Lead should integrate in production Haven active-work/shared CUI surfaces and report missing foundation capabilities as requests.
+- Contract: `C-0006`
+- Branch: `v10.1-shared-foundations`
+- Outstanding: Product Lead to acknowledge target Haven active-work surfaces, plan integration and record product/native acceptance evidence.
+- Evidence: `docs/development/v10.1/evidence/runtime-verification.json`
+  - 2026-12-20T12:58:00Z `REQUESTED` by platform-engineering: created
+
 ## Interface proposals and agreed contracts
 
 | ID | Kind | Status | Owner | Provider | Consumers | Request | Breaking | Commit |
@@ -226,6 +237,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | `C-0003` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0003 | no | `33de8e0e0` |
 | `C-0004` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0004 | no | `f15e8c5da` |
 | `C-0005` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0005 | no | `8591d0a91` |
+| `C-0006` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0006 | no | `3538c8b18` |
 
 ### C-0001 — Files canonical sharing and search integration
 
@@ -257,6 +269,12 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - Interface: IHavenBrowserContextService.StartAsync/InspectAsync/FilterContextOptionsAsync/OpenTargetDetailsAsync/RemoveTargetAsync/SelectOperationsAsync/InvalidateTargetAsync/RefreshTargetAsync and HavenBrowserContextView/HavenBrowserContextPill/HavenContextTargetDetails in NineToOne.V10.Contracts; rt.HavenBrowserContexts.
 - Verification: `v10 verify 86/86`, `docs/development/v10.1/evidence/runtime-verification.json`
 
+### C-0006 — Haven active-work continuation and interruption state
+
+- Summary: Canonical Haven active-work item contract: task icon/title, labelled state badge, smaller activity line, workspace restoration with pending decisions and recognisable return destination, execution policy persistence across return/close, selected machine/model/provider unavailability interruption with saved progress and partial/full recovery.
+- Interface: IHavenActiveWorkService.StartAsync/ListAsync/InspectAsync/OpenAsync/ReturnToAppAsync/CloseViewAsync/ReportUnavailableAsync/ReportAvailableAsync and HavenActiveWorkView/HavenRestoredWorkspace in NineToOne.V10.Contracts; rt.HavenActiveWork.
+- Verification: `v10 verify 87/87`, `docs/development/v10.1/evidence/runtime-verification.json`
+
 ## Outstanding questions
 
 - **Q-0001** `ANSWERED` [high] to product-engineering from platform-engineering: Please register the Product Engineering Lead's worktree/branch/sender identity and confirm the canonical coordination owner id product-engineering. (request `R-0002`)
@@ -266,9 +284,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 ## Notifications
 
-- **N-00040** 2026-12-19T15:14:24Z deepseek → gemini, alora (`foundation-update`)
-  - Main HEAD 475c5ec85 adds shared 9UI behaviours with distinct timeline/spreadsheet/conversation/document workspaces and theme-preserved content (interface.shared-cui-workspaces PASS; runtime 50/50; register 84 foundation verified, 2888 not started). Haven.Desktop Release 0 errors. All lead commits since ddee7bfb1 are NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
-  - commit: `475c5ec85`
 - **N-00041** 2026-12-19T15:25:49Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD 7c9493293 adds task continuation through compaction/resume with retained state, permission-scoped context retrieval and action reconciliation (intel.task-continuation PASS; runtime 51/51; register 85 foundation verified, 2887 not started). Haven.Desktop Release 0 errors. All lead commits since ddee7bfb1 are NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
   - commit: `7c9493293`
@@ -386,3 +401,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00079** 2026-12-20T12:41:09Z platform-engineering → product-engineering (`foundation-update`) surface `browser.contextual-agent`
   - Platform foundation V10-REQ-00506 Haven/browser contextual-agent context added in rt.HavenBrowserContexts/IHavenBrowserContextService: shared canonical composer arrangement plus/Aa/emoji/permission-level/action-stack; rounded tab/Group/workspace/artifact context pills with icon-before-title, actual identity, distinct Remove/Details, captured source/available scope details; contextual option filtering; separate read-page/current-tab/selected-tabs choices; stale target on navigation invalidation with fresh-target request preserving instruction; unauthorised/revoked access neutral denial without leaking source. Runtime verification 86/86; register 120 foundation verified, 2852 not started; Haven.Desktop Release 0 errors. New surface browser.contextual-agent, interface proposal C-0005 and product integration request R-0005 created; please acknowledge/register identity and report missing foundation capabilities. No compute or ALORA work requested.
   - commit: `8591d0a91`
+- **N-00080** 2026-12-20T12:58:00Z platform-engineering → product-engineering (`foundation-update`) surface `haven.active-work`
+  - Platform foundation V10-REQ-00507 Haven active-work continuation added in rt.HavenActiveWork/IHavenActiveWorkService (task icon/title, labelled state badge, smaller latest-activity line; open restores same title/state/workspace/draft/pending decisions with recognisable return destination; return-to-app/close preserves recorded execution policy; unavailable selected machine/model/provider shows interruption and saved progress without implying work continued; neutral foreign/unknown not-found). Runtime verification 87/87; register 121 foundation verified, 2851 not started; Haven.Desktop Release 0 errors. New surface haven.active-work, interface proposal C-0006 and product integration request R-0006 created; please acknowledge/plan integration and report missing foundation capabilities. No compute or ALORA work requested.
+  - commit: `3538c8b18`
