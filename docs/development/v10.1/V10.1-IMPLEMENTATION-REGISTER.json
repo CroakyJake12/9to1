@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.persistent-implementation-register/1.0",
-  "generated_at": "2026-12-20T16:07:42.880659+00:00",
+  "generated_at": "2026-12-20T16:36:47.896652+00:00",
   "baseline": {
     "specification": "9to1 V10.1",
     "spec_deliverables": "/home/jacob/9to1-v10-specification/v10.1/deliverables",
@@ -11,8 +11,8 @@
   },
   "summary": {
     "requirement_statuses": {
-      "NOT_STARTED": 2839,
-      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 128,
+      "NOT_STARTED": 2835,
+      "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING": 132,
       "PRODUCT_UI_WORKFLOW_VERIFIED_REMAINING_ACCEPTANCE": 11
     },
     "work_package_statuses": {
@@ -23,8 +23,8 @@
     "foundation_runtime_status_requirements_by_foundation": {
       "F-INFO": 34,
       "F-TRUST": 47,
-      "F-INTEL": 6,
-      "F-PLAT": 8,
+      "F-INTEL": 9,
+      "F-PLAT": 9,
       "GOVERNANCE": 33
     },
     "product_host_ui_workflow_verified_requirements": [
@@ -42,9 +42,9 @@
     ],
     "product_parity_verdict": "NOT COMPLETE \u2014 foundation runtime implemented and runtime-verified; one real Haven desktop Files workflow (create/rename/persist) verified as the first product consumer; the remaining product experiences, Atlas and acceptance contracts remain",
     "runtime_verification": {
-      "passed": 94,
+      "passed": 95,
       "failed": 0,
-      "total": 94,
+      "total": 95,
       "report": "docs/development/v10.1/evidence/runtime-verification.json"
     },
     "architecture_valid": true,
@@ -322,11 +322,13 @@
       "status": "IN_PROGRESS",
       "covered_requirement_count": 7,
       "foundation_runtime_verified_requirements": [
+        "V10-REQ-02800",
         "V10-ADD-008",
         "V10-ADD-047"
       ],
-      "remaining_requirement_count": 5,
+      "remaining_requirement_count": 4,
       "evidence_checks": [
+        "intel.freefall-blitz-integration",
         "platform.subcomputer-admission-suspend-recovery"
       ],
       "note": "Foundation runtime workflows for the listed requirements pass; product integration/complete acceptance pending."
@@ -824,12 +826,16 @@
         "V10-REQ-00501",
         "V10-REQ-00604",
         "V10-REQ-00605",
+        "V10-REQ-02801",
+        "V10-REQ-02802",
+        "V10-REQ-02811",
         "V10-ADD-030"
       ],
-      "remaining_requirement_count": 61,
+      "remaining_requirement_count": 58,
       "evidence_checks": [
         "info.ai-proposal-review",
         "info.app-registration",
+        "intel.freefall-blitz-integration",
         "intel.memory-tools-compute-routing-residency",
         "product.haven-settings-ui.v10-permissions-grants-narrow-revoke-block",
         "trust.action-receipt-diff-source"
@@ -36856,9 +36862,11 @@
       "owning_capability": "CAP-SUBCOMPUTER",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "intel.freefall-blitz-integration"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02801",
@@ -36867,9 +36875,11 @@
       "owning_capability": "CAP-BLITZ-SESSION",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "intel.freefall-blitz-integration"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02802",
@@ -36878,9 +36888,11 @@
       "owning_capability": "CAP-BLITZ-SESSION",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "intel.freefall-blitz-integration"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02803",
@@ -36977,9 +36989,11 @@
       "owning_capability": "CAP-BLITZ-SESSION",
       "disposition": "ACTIONABLE_ENGINEERING_TASK",
       "actionable": true,
-      "status": "NOT_STARTED",
-      "evidence_checks": [],
-      "note": "No implementation evidence yet; remains in the V10.1 work-package register."
+      "status": "FOUNDATION_RUNTIME_VERIFIED_PRODUCT_INTEGRATION_PENDING",
+      "evidence_checks": [
+        "intel.freefall-blitz-integration"
+      ],
+      "note": "Foundation runtime contract workflow passed; full product UX/Atlas integration and the requirement's complete acceptance contract remain pending."
     },
     {
       "requirement_id": "V10-REQ-02812",

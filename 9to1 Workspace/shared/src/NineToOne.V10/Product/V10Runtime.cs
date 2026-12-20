@@ -151,6 +151,7 @@ public sealed class V10Runtime
         Assistants = new AssistantAvailabilityService(dataDirectory);
         Providers = new ProviderRegistry(dataDirectory);
         Blitz = new BlitzSessionService(dataDirectory, Threads, Permissions, Operations, Audit);
+        FreefallBlitz = new FreefallBlitzAdapter(Blitz);
         Training = new TrainingService(dataDirectory);
         TrainingBoundary = new TrainingBoundaryService(dataDirectory, Training, Audit);
 
@@ -273,6 +274,7 @@ public sealed class V10Runtime
     public IAssistantAvailabilityService Assistants { get; }
     public IProviderRegistry Providers { get; }
     public IBlitzSessionService Blitz { get; }
+    public IFreefallBlitzAdapter FreefallBlitz { get; }
     public ITrainingService Training { get; }
     public ITrainingBoundaryService TrainingBoundary { get; }
     public IExtensionHost Extensions { get; }

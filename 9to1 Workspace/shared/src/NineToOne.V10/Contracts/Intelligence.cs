@@ -1799,3 +1799,36 @@ public interface IHavenBrowserContextService
     Task<HavenBrowserContextView> RefreshTargetAsync(string contextId, string pillId,
         HavenContextTargetInput replacement, RequestContext ctx, CancellationToken ct = default);
 }
+
+/// <summary>Freefall donor identity and canonical Blitz command bridge. Freefall
+/// remains the upstream donor name in licence/provenance only; Blitz is the
+/// platform integration name and every computer interaction goes through a
+/// canonical Blitz session/MIP typed operation.</summary>
+public sealed record FreefallDonorIdentity(
+    string Name,
+    string Project,
+    string Repository,
+    string Commit,
+    string License,
+    string SourcePath,
+    string ArchiveSha256,
+    int FileCount,
+    string ContentDigest);
+
+public sealed record FreefallBlitzTranslation(
+    string CommandLine,
+    string Kind,
+    string PayloadDigest,
+    bool IsComplete,
+    bool RequiresReview,
+    string Capability,
+    string Message);
+
+public interface IFreefallBlitzAdapter
+{
+    FreefallDonorIdentity Donor { get; }
+    Task<FreefallBlitzTranslation> TranslateAsync(string commandLine, string expectedRevision,
+        RequestContext ctx, CancellationToken ct = default);
+    Task<ActionAck> ExecuteAsync(string sessionId, string commandLine, string? approvalRef,
+        RequestContext ctx, CancellationToken ct = default);
+}

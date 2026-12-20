@@ -37,6 +37,7 @@ REQUIRED = {
     "Wine": {"wine"},
     "WinBoat": {"winboat"},
     "Files": {"files"},
+    "Blitz": {"freefall"},
 }
 
 
@@ -184,6 +185,42 @@ def snapshot_digest(source):
         return None
 
 
+def local_fork_verification_problems(entry, record, path, source):
+    """Checks for a donor materialised as a committed local fork (loose source in the main tree)."""
+    problems = []
+    fork = entry.get("localFork") or {}
+    if not fork:
+        return [f"{entry['app']}/{entry['donor']}: local-fork binding has no localFork record"]
+    for field in ("ref", "commit", "fetched", "fileCount", "contentDigest", "archiveSha256", "reason"):
+        if fork.get(field) in (None, ""):
+            problems.append(f"localFork record is missing {field}")
+    if fork.get("commit") and record.get("commit") and fork["commit"] != record["commit"]:
+        problems.append(f"localFork commit {str(fork['commit'])[:12]} disagrees with the donor "
+                        f"registry pin {str(record['commit'])[:12]}")
+    archive = str(fork.get("archiveSha256", ""))
+    if archive and not re.fullmatch(r"[0-9a-f]{64}", archive):
+        problems.append("localFork archiveSha256 is not a SHA-256 digest")
+    if fork.get("committedToGit") is not True:
+        problems.append("localFork record does not declare committedToGit true; an uncommitted "
+                        "tree belongs to the snapshot scope, not local-fork")
+    if (Path(source) / ".git").exists():
+        problems.append("local fork tree carries a nested .git, so it is an undeclared submodule "
+                        "rather than committed loose source")
+    digest = snapshot_digest(source)
+    if digest is None:
+        problems.append("local fork source cannot be read")
+        return problems
+    if fork.get("contentDigest") and fork["contentDigest"] != digest:
+        problems.append(f"local fork content digest disagrees with the tree on disk "
+                        f"({str(fork['contentDigest'])[:12]} recorded, {digest[:12]} present) - "
+                        "a committed local fork must not be edited without re-pinning it")
+    if fork.get("fileCount") is not None:
+        counted = sum(1 for _ in Path(source).rglob("*") if _.is_file())
+        if counted != int(fork["fileCount"]):
+            problems.append(f"local fork file count disagrees: recorded {fork['fileCount']}, present {counted}")
+    return problems
+
+
 def dependency_lock_problems(entry, record, app, donor):
     """Checks for a donor consumed as a pinned build from a lock file rather than as vendored source.
 
@@ -317,6 +354,7 @@ def failures(local_only=False):
     # source, but only while the lock and the registry name the same revision, so they are reported
     # here and cross-checked rather than waved through.
     pinned_binary = []
+    local_forks = []
     # Snapshots are recorded as deliberately-not-submodules, so the gate must never claim that a fresh
     # recursive checkout can materialise them - the old summary line did exactly that.
     unconverted_snapshots = []
@@ -410,6 +448,16 @@ def failures(local_only=False):
                           snapshot_gitlink_problems(stage, (entry.get("snapshot") or {}).get("commit")))
             if not stage:
                 unconverted_snapshots.append(f"{app}/{donor} ({path})")
+        elif scope == "local-fork":
+            fork_problems = local_fork_verification_problems(entry, record, path, source)
+            errors.extend(f"{app}/{donor}: {x}" for x in fork_problems)
+            if not fork_problems:
+                counted = sum(1 for _ in source.rglob("*") if _.is_file())
+                local_forks.append(
+                    f"{app}/{donor}: committed local fork at {path} pinned "
+                    f"{record.get('commit', '')[:12]} ({record.get('license')}); content digest "
+                    f"verified over {counted} files. No submodule or gitlink is claimed; a fresh "
+                    "checkout reproduces the tree from this repository.")
         elif scope == "framework":
             # No gitlink yet, so the enforceable claim is the recorded blob-level equivalence.
             if not record.get("repository", "").startswith("https://") or not record.get("fork", "").startswith("https://github.com/CroakyJake12/"):
@@ -462,23 +510,28 @@ def failures(local_only=False):
     # rather than inventing external source obligations for them.
     if not data.get("firstPartyOrInternal"):
         errors.append("first-party/internal dependency classification missing")
-    return errors, len(bindings), aspirational, pinned_binary, unconverted_snapshots
+    return errors, len(bindings), aspirational, pinned_binary, unconverted_snapshots, local_forks
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--local-only", action="store_true", help="Inspect current materialisation; do NOT claim recursive-checkout acceptance")
     args = parser.parse_args()
-    errors, count, aspirational, pinned_binary, unconverted = failures(args.local_only)
+    errors, count, aspirational, pinned_binary, unconverted, local_forks = failures(args.local_only)
     for issue in errors:
         print("FAIL:", issue)
     for note in pinned_binary:
         print("PINNED BINARY:", note)
+    for note in local_forks:
+        print("LOCAL FORK:", note)
     for note in aspirational:
         print("ASPIRATIONAL:", note)
     if pinned_binary:
         print(f"Donors consumed as pinned builds from lock files (no vendored source): "
               f"{len(pinned_binary)}")
+    if local_forks:
+        print(f"Donors materialised as committed local forks (loose source, digest-bound): "
+              f"{len(local_forks)}")
     if aspirational:
         print(f"Recorded aspirational donors (named future work, not gate failures): {len(aspirational)}")
     if errors:

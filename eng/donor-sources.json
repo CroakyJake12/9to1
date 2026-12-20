@@ -506,7 +506,21 @@
         "crates/vf-tables/LICENSE"
       ],
       "sourcePath": "eng/dulche/vendor/volta-forever/source",
-      "pinNote": "Intentional Tesla V100 VM compatibility route; requirement s2.B.c.iv.7–11. Source pin and tested release artifact identities are separate in eng/dulche/vendor/volta-forever.lock.json."
+      "pinNote": "Intentional Tesla V100 VM compatibility route; requirement s2.B.c.iv.7\u201311. Source pin and tested release artifact identities are separate in eng/dulche/vendor/volta-forever.lock.json."
+    },
+    "freefall": {
+      "project": "Freefall (Blitz computer-use donor)",
+      "canonicalRepository": "https://github.com/walidboulanouar/freefall",
+      "repository": "https://github.com/walidboulanouar/freefall",
+      "fork": null,
+      "forkCommit": null,
+      "commit": "a6bd2ef7f8ec3f9546e16b10a73d0e1864678286",
+      "license": "MIT (Copyright (c) 2026 Freefall contributors)",
+      "licenseFiles": [
+        "LICENSE"
+      ],
+      "tag": null,
+      "pinNote": "OWNER-10: local in-tree fork materialised at the verified cleanup gate (Job 09 PASS). No remote fork exists and none was created in this queue; fork is null deliberately so no controlled-fork URL is implied. Archive identity (source.tar.gz SHA-256 02e27d7b3da6c99d9b58dac80ad32fbdb5548843294924dc59931b5646a5387e) and per-file content digest are recorded on the binding, not here, because they describe this one materialised tree."
     }
   },
   "bindings": [
@@ -1133,6 +1147,28 @@
           "digestVerification": "proven by exporting the pushed commit with `git archive` into a clean directory and recomputing snapshot_digest: it equalled the recorded 9f8d94e88ee5f5d94687d674583e304c0507298853f6900c9cf524b8749bcde4",
           "note": "Not a fork with upstream history: this is a preservation copy of the exact extracted tree 9to1 relies on as its Boards donor UI reference. The two files the donor tree's own .gitignore would skip (frontend/appflowy_flutter/assets/translations/mr-IN.json and frontend/rust-lib/flowy-sqlite/.env) are included because the recorded snapshot contains them."
         }
+      }
+    },
+    {
+      "app": "Blitz",
+      "owner": "9to1 OS/platform",
+      "donor": "freefall",
+      "path": "9to1 OS/platform/Source/Freefall",
+      "scope": "local-fork",
+      "verification": "committed-local-fork-pinned-by-digest",
+      "role": "Freefall is the upstream donor for Blitz, 9to1's shared computer-use mechanism (CAP-BLITZ, BLITZ-01/03); Python brain (src/freefall), Swift macOS client (app/) and Rust preview clients (clients/) at the pinned revision. Donor name retained in licence/provenance only; Blitz is the integration name.",
+      "consumer": "none in production at Job 10-freefall; the Blitz/MIP integration job is the planned consumer through CAP-BLITZ/PL-ACT registration (Guardian capture/input leases, Dulche orchestration, Shared Compute admission, GMP disclosure, 9UI presentation)",
+      "runtimeRequirement": "source custody only: no donor execution, UI, model router, permission authority, memory, scheduler, storage, MCP server or self-update path is adopted or built by this record; runtime integration and BLITZ-03 platform qualification are separate later work",
+      "localFork": {
+        "ref": "a6bd2ef7f8ec3f9546e16b10a73d0e1864678286",
+        "commit": "a6bd2ef7f8ec3f9546e16b10a73d0e1864678286",
+        "fetched": "2026-12-15",
+        "fileCount": 485,
+        "contentDigest": "06da0fcc423b3f146b6a0fbea01e6a62b162f9a18b26343913d1b178f955ed6c",
+        "archiveSha256": "02e27d7b3da6c99d9b58dac80ad32fbdb5548843294924dc59931b5646a5387e",
+        "committedToGit": true,
+        "reason": "OWNER-10 sequencing after the Job 09 cleanup-gate PASS: materialise one shared local copy of the pinned Freefall archive as loose committed source in the platform Source tree. Unlike the snapshot scope (whose bindings are deliberately not committed and carry a gitlink-conversion debt), this tree IS committed, so a fresh checkout reproduces it through the main repository and the digest binds every file. 9to1-added records (provenance, this registry entry) live outside the donor tree so the digest stays equal to upstream bytes. One donor file (clients/windows/src/bin/fixture.rs) is force-added past the root **/bin/ ignore pattern: bin/ is a Rust source directory there, not build output.",
+        "conversion": "Not a submodule and not presented as one. Converting this local fork into a controlled-fork submodule pin would require a remote fork, which this queue forbids creating; that conversion, if ever wanted, is a separate verified unit with its own Owner authorisation."
       }
     }
   ],

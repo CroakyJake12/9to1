@@ -363,6 +363,12 @@
     ],
     "platform.task-effects-activity": [
       "V10-REQ-00514"
+    ],
+    "intel.freefall-blitz-integration": [
+      "V10-REQ-02800",
+      "V10-REQ-02801",
+      "V10-REQ-02802",
+      "V10-REQ-02811"
     ]
   },
   "product_checks": [

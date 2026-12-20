@@ -164,6 +164,21 @@ public sealed class BlitzSessionService : IBlitzSessionService
             return new ActionAck(action.ActionId, "denied", handle.ObservationSequence, null, "The target revision is stale; observe again before acting.", DateTimeOffset.UtcNow);
         }
 
+        var permission = await _permissions.EvaluateAsync(
+            new AuthorizationRequest(ctx.Principal, ctx.SessionId, "blitz.action", V10Contract.Version,
+                new ResourceRef(handle.Target.TargetId, "F-INTEL", "blitz.target").WithRevision(handle.Target.Revision),
+                ctx.Scope, ["act"],
+                action.RequiresReview ? EffectClass.ExternalReversible : EffectClass.LocalWrite,
+                ParametersHash: action.PayloadDigest, ApprovalRef: action.ApprovalRef, Purpose: action.Kind,
+                Risk: action.RequiresReview ? RiskClass.High : RiskClass.Medium,
+                ExpectedRevision: action.TargetRevision),
+            ctx, ct).ConfigureAwait(false);
+        if (permission.Kind == PolicyDecisionKind.Deny)
+        {
+            throw V10Guard.Denied("intel.permission_required", "F-INTEL",
+                $"The principal is not authorised to dispatch this Blitz action ({permission.ReasonCode}).", ctx.TraceId);
+        }
+
         if (action.RequiresReview && string.IsNullOrWhiteSpace(action.ApprovalRef))
         {
             return new ActionAck(action.ActionId, "review_required", handle.ObservationSequence, null, "The action requires an exact approval for the target, revision and parameters.", DateTimeOffset.UtcNow);

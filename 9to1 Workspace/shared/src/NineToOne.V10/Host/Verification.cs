@@ -124,6 +124,7 @@ public sealed class VerificationRunner
         await Add(checks, "intel.dulche-boundary", DulcheBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "intel.memory-tools-compute-routing-residency", MemoryToolsComputeRoutingAsync).ConfigureAwait(false);
         await Add(checks, "intel.blitz-and-training", BlitzTrainingAsync).ConfigureAwait(false);
+        await Add(checks, "intel.freefall-blitz-integration", FreefallBlitzIntegrationAsync).ConfigureAwait(false);
         await Add(checks, "dev.extensions-projects-sources", DevelopmentExtensionsSourcesAsync).ConfigureAwait(false);
         await Add(checks, "dev.build-deploy-redaction-diagnostics", DevelopmentBuildDeployAsync).ConfigureAwait(false);
         return new VerificationReport(V10Runtime.RuntimeVersion, started, DateTimeOffset.UtcNow, _runtime.DataDirectory, checks);
@@ -12991,6 +12992,95 @@ public sealed class VerificationRunner
         var eligible = await rt.Providers.EligibleForAsync(localOnlyRequired: true, noRetentionRequired: true, rt.OwnerContext).ConfigureAwait(false);
         Expect(eligible.Count == 1 && eligible[0].ProviderId == "verify-local", "privacy/local-only eligibility did not exclude the non-conforming provider");
         return "GMP compartments/classification inheritance/permission-first search; MIP tool discovery/invoke/idempotency; compute fencing/bounds; Fluid identity invalidation; deterministic specialist/fallback/dense/no-fallback routing; residency separate from availability; provider privacy eligibility";
+    }
+
+    private async Task<string> FreefallBlitzIntegrationAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var donor = rt.FreefallBlitz.Donor;
+        Expect(donor.Name == "Freefall" &&
+               donor.Project == "Freefall (Blitz computer-use donor)" &&
+               donor.Repository == "https://github.com/walidboulanouar/freefall" &&
+               donor.Commit == "a6bd2ef7f8ec3f9546e16b10a73d0e1864678286" &&
+               donor.License.StartsWith("MIT", StringComparison.Ordinal) &&
+               donor.SourcePath == "9to1 OS/platform/Source/Freefall" &&
+               donor.FileCount == 485 &&
+               donor.ContentDigest == "06da0fcc423b3f146b6a0fbea01e6a62b162f9a18b26343913d1b178f955ed6c" &&
+               donor.ArchiveSha256 == "02e27d7b3da6c99d9b58dac80ad32fbdb5548843294924dc59931b5646a5387e",
+            "Freefall donor identity did not retain the pinned source revision, MIT licence, source path and content digest");
+        var thread = await rt.Threads.CreateThreadAsync(
+            new CreateThreadRequest("Verify Freefall Blitz", ThreadMode.Agent, "profile-1", "engine-1", "provider-1"),
+            owner).ConfigureAwait(false);
+        var target = new ComputerTarget("freefall-target", "desktop", "freefall-device", "freefall-account", "freefall-tab", "revision-1");
+        var policy = new SessionPolicy("freefall-blitz-policy", ["observe", "act"], AllowRecording: false, AllowFallback: true);
+        var session = await rt.Blitz.OpenAsync(
+            thread.ThreadId, $"{thread.ThreadId}-owner", target, policy, "freefall-model",
+            ["native-visual", "structured-ui", "screenshot"], ["native-visual", "structured-ui"],
+            "fallback", "adapter uses structured UI stream", owner).ConfigureAwait(false);
+        Expect(session.State == "active" && session.FallbackStatus == "fallback" &&
+               session.FallbackReason == "adapter uses structured UI stream",
+            "Freefall-integrated Blitz session did not disclose negotiated fallback status");
+
+        var click = await rt.FreefallBlitz.TranslateAsync("click 120 44 left x2", target.Revision, owner).ConfigureAwait(false);
+        Expect(click.Kind == "click" && click.IsComplete && click.RequiresReview &&
+               click.Capability == "blitz.action" && click.PayloadDigest.Length == 64 &&
+               click.Message.Contains("typed Blitz click", StringComparison.OrdinalIgnoreCase) &&
+               click.Message.Contains("exact review", StringComparison.OrdinalIgnoreCase),
+            "Freefall click command did not map to a complete typed Blitz action requiring review");
+        var scroll = await rt.FreefallBlitz.TranslateAsync("scroll 10 20 0 -50", target.Revision, owner).ConfigureAwait(false);
+        Expect(scroll.Kind == "scroll" && scroll.IsComplete && !scroll.RequiresReview &&
+               scroll.Capability == "blitz.action" && scroll.PayloadDigest.Length == 64,
+            "Freefall scroll command did not map to a non-review typed Blitz operation");
+        var focus = await rt.FreefallBlitz.TranslateAsync("focus #3", target.Revision, owner).ConfigureAwait(false);
+        Expect(focus.Kind == "focus" && focus.IsComplete && !focus.RequiresReview &&
+               focus.Capability == "blitz.action",
+            "Freefall focus command did not map to a typed Blitz focus operation");
+        var focusAck = await rt.FreefallBlitz.ExecuteAsync(session.SessionId, "focus #3", null, owner).ConfigureAwait(false);
+        Expect(focusAck.AckState == "acknowledged" && focusAck.ReceiptId is not null &&
+               focusAck.ObservationSequence == 1,
+            $"Freefall focus command was not acknowledged through the canonical Blitz session: {focusAck.Reason}");
+
+        var typedTranslation = await rt.FreefallBlitz.TranslateAsync("type \"hello\"", target.Revision, owner).ConfigureAwait(false);
+        Expect(typedTranslation.Kind == "type" && typedTranslation.RequiresReview,
+            "Freefall type command did not require exact review");
+        var reviewAck = await rt.FreefallBlitz.ExecuteAsync(session.SessionId, "type \"hello\"", null, owner).ConfigureAwait(false);
+        Expect(reviewAck.AckState == "review_required" && reviewAck.ReceiptId is null,
+            "Freefall type command executed without exact approval");
+        var reviewer = await rt.RegisterAndAuthenticateAsync("user:verify-freefall-blitz-reviewer",
+            PrincipalKind.User, "Freefall Blitz Reviewer", "freefall-blitz-reviewer-pass").ConfigureAwait(false);
+        var approval = await rt.Permissions.RequestApprovalAsync(
+            new ApprovalInput(rt.Owner, "blitz.action", "10.1.0",
+                [new ResourceRef(target.TargetId, "F-INTEL", "blitz.target").WithRevision(target.Revision)],
+                [target.Revision], rt.OwnerScope, "Type in Freefall Blitz", ApprovalRisk.High,
+                typedTranslation.PayloadDigest), owner).ConfigureAwait(false);
+        await rt.Permissions.DecideApprovalAsync(approval.ApprovalId, true, null, reviewer).ConfigureAwait(false);
+        var approvedAck = await rt.FreefallBlitz.ExecuteAsync(session.SessionId, "type \"hello\"",
+            approval.ApprovalId, owner).ConfigureAwait(false);
+        Expect(approvedAck.AckState == "acknowledged" && approvedAck.ReceiptId is not null,
+            $"approved Freefall type command was not acknowledged through Blitz: {approvedAck.Reason}");
+
+        await ExpectV10Async(
+            () => rt.FreefallBlitz.TranslateAsync("type \"unterminated", target.Revision, owner),
+            "intel.freefall_command_incomplete", "partial Freefall command").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.FreefallBlitz.TranslateAsync("click 120", target.Revision, owner),
+            "intel.freefall_command_incomplete", "Freefall click without Y coordinate").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.FreefallBlitz.TranslateAsync("click abc def", target.Revision, owner),
+            "intel.freefall_command_invalid", "Freefall click with non-integer coordinates").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.FreefallBlitz.TranslateAsync("delete-everything now", target.Revision, owner),
+            "intel.freefall_command_unsupported", "unsupported Freefall donor command").ConfigureAwait(false);
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-freefall-blitz-stranger",
+            PrincipalKind.User, "Freefall Blitz Stranger", "freefall-blitz-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.FreefallBlitz.ExecuteAsync(session.SessionId, "focus #3", null, stranger),
+            "intel.permission_required", "unapproved principal dispatching a Freefall Blitz action").ConfigureAwait(false);
+
+        var closed = await rt.Blitz.CloseAsync(session.SessionId, "complete", owner).ConfigureAwait(false);
+        Expect(closed.State == "closed", "Freefall-integrated Blitz session did not close");
+        return "Existing Freefall donor located/pinned with MIT licence/provenance/content digest; thin canonical Blitz adapter maps Freefall command grammar (click/double/drag/scroll/type/press/open/focus/move/wait/say/done/point/hold/release/inspect) into typed Blitz session actions; partial/unsupported commands refused; consequential commands require exact approvals; acknowledged commands use canonical Blitz receipts and session sequence; donor UI/router/authority/memory/scheduler/storage not adopted";
     }
 
     private async Task<string> BlitzTrainingAsync()
