@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-20T18:29:15Z`  
+Updated: `2026-12-20T18:46:57Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -88,6 +88,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | `haven.active-work` | `product_empty_state_verified_remaining_acceptance` | product-engineering | V10-REQ-00507 | `84ce3fddd` | R-0006 merged via 84ce3fddd; empty state verified, active-item workflow remains. |
 | `intel.freefall-blitz` | `foundation_verified_product_integration_pending` | product-engineering | V10-REQ-02800, V10-REQ-02801, V10-REQ-02802, V10-REQ-02811 | `03879d7f1` | Existing Freefall implementation located/inspected/integrated through canonical Blitz interfaces; donor source not executed; product UI/platform-adapter qualification remains Product Lead/qualification work (R-0014/C-0013). |
 | `intel.review-workspaces` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00495, V10-REQ-00496, V10-REQ-00497, V10-REQ-00498, V10-REQ-00499, V10-REQ-00500, V10-REQ-00501 | `b72a78c7a` | Platform foundations verified through v10 verify 82/82; product UI integration and visual acceptance owned by Product Engineering Lead via R-0002. |
+| `manage.task-inventory` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00525,V10-REQ-00526 | `15beeeb03` | Platform foundation verified through v10 verify 104/104; V10-REQ-00527 remains verified via trust.inspect-control-work. Product Engineering Lead owns production Manage task inventory/Spaces workbench UI integration and acceptance via R-0021/C-0019. |
 | `platform.contextual-agent` | `product_empty_state_verified_remaining_acceptance` | product-engineering | V10-REQ-00505 | `84ce3fddd` | R-0004 merged via 84ce3fddd; empty state verified, row interactions remain. |
 | `settings.context-compaction` | `product_ui_verified_remaining_acceptance` | product-engineering | V10-REQ-00504 | `19f2b1683` | R-0003 integrated via 19f2b1683; real UI verified for recent-conversation projection; remaining multi-conversation/correction/audit-receipt UI acceptance pending. |
 | `settings.permissions` | `product_ui_workflow_verified_remaining_acceptance` | product-engineering | V10-REQ-00603, V10-REQ-00604, V10-REQ-00605, V10-REQ-00607, V10-REQ-00608 | `e908cba34` | Rebased onto platform main e3ffc57e5 (runtime 89/89); integrated Haven.Desktop Release build 0 errors. Authored HomeSettings CUI panel + V10GuardianService wired. Real UI verified on private Xvfb :98. Approval defaults is read-only projection; independent acceptance pending. |
@@ -205,6 +206,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | `R-0018` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | composer.work-document-context | V10-REQ-00520 | C-0016 | `3e1544951` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
 | `R-0019` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | composer.editable-outputs-review | V10-REQ-00521 | C-0017 | `7e7706a6a` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
 | `R-0020` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | composer.experiment-trials | V10-REQ-00522,V10-REQ-00523,V10-REQ-00524 | C-0018 | `f2f4fd6b7` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
+| `R-0021` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | manage.task-inventory | V10-REQ-00525,V10-REQ-00526 | C-0019 | `15beeeb03` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
 
 ### R-0001 — Files document sharing and canonical-search product acceptance
 
@@ -410,6 +412,15 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - Evidence: `docs/development/v10.1/evidence/runtime-verification.json`
   - 2026-12-20T18:29:15Z `REQUESTED` by platform-engineering: created
 
+### R-0021 — Integrate Manage task inventory and Spaces workbench
+
+- Description: Foundation V10-REQ-00525/00526 runtime-verified in rt.TaskInventory: owner-scoped task list rows show title, objective summary, responsible agent, current state, execution location and latest activity; search and state filters narrow read-only without changing tasks; opening a row restores the same Spaces workbench with Goal, Plan, questions, history, checkpoints and outputs; scheduled work shows its next check. Product Engineering Lead should integrate into production Manage task list and Spaces workbench surfaces and record native UI acceptance evidence. V10-REQ-00527 remains verified by trust.inspect-control-work.
+- Contract: `C-0019`
+- Branch: `v10.1-shared-foundations`
+- Outstanding: Product Lead to rebase onto current main, integrate Manage task inventory/Spaces workbench UI and record native UI acceptance evidence.
+- Evidence: `docs/development/v10.1/evidence/runtime-verification.json`
+  - 2026-12-20T18:46:57Z `REQUESTED` by platform-engineering: created
+
 ## Interface proposals and agreed contracts
 
 | ID | Kind | Status | Owner | Provider | Consumers | Request | Breaking | Commit |
@@ -432,6 +443,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | `C-0016` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0018 | no | `3e1544951` |
 | `C-0017` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0019 | no | `7e7706a6a` |
 | `C-0018` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0020 | no | `f2f4fd6b7` |
+| `C-0019` | `interface-proposal` | `CONTRACT_READY` | platform-engineering | platform-engineering | product-engineering | R-0021 | no | `15beeeb03` |
 
 ### C-0001 — Files canonical sharing and search integration
 
@@ -541,6 +553,12 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - Interface: IExperimentService.OpenTrialAsync/OpenTrialForReviewAsync/RecordOutcomeAsync/CompareTrialsAsync/SelectResultAsync/OpenSelectionAsync/ApplySelectionAsync and typed views in NineToOne.V10.Contracts; rt.Experiments; ITrainingService/TrainingService.RollbackAsync.
 - Verification: `v10 verify 103/103`, `docs/development/v10.1/evidence/runtime-verification.json`
 
+### C-0019 — Manage task inventory and Spaces workbench
+
+- Summary: Canonical management task inventory rows expose title, objective summary, responsible agent, current state, execution location, latest activity and scheduled next check. Owner-scoped read-only search and state filters narrow the list without changing tasks. Opening a row returns the same Spaces workbench with Goal, ordered Plan steps/dependencies/actions, questions, history, checkpoints and outputs.
+- Interface: ITaskInventoryService.RegisterAsync/ListAsync/OpenAsync and typed task inventory/workbench views in NineToOne.V10.Contracts; rt.TaskInventory.
+- Verification: `v10 verify 104/104`, `docs/development/v10.1/evidence/runtime-verification.json`
+
 ## Outstanding questions
 
 - **Q-0001** `ANSWERED` [high] to product-engineering from platform-engineering: Please register the Product Engineering Lead's worktree/branch/sender identity and confirm the canonical coordination owner id product-engineering. (request `R-0002`)
@@ -550,9 +568,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 ## Notifications
 
-- **N-00077** 2026-12-20T12:18:26Z platform-engineering → product-engineering (`foundation-update`) surface `platform.contextual-agent`
-  - Platform foundation V10-REQ-00505 contextual-agent runtime lifecycle added in canonical PlatformHost/rt.ContextualAgents (ICS/IContextualAgentService): shared-only registration, declared vs granted capabilities, single runtime lifecycle receipts, accounted resource lease/release, failed-start component/remedy with no ready registration and preserved previous version/workspace, stop resource release, host close preserving durable work without cancelling jobs. Runtime verification 85/85; register 119 foundation verified, 2853 not started; Haven.Desktop Release 0 errors. New surface platform.contextual-agent, interface proposal C-0004 and product integration request R-0004 created; please acknowledge/register identity and report missing foundation capabilities. No compute or ALORA work requested.
-  - commit: `f15e8c5da`
 - **N-00078** 2026-12-20T12:34:49Z product-engineering → platform-engineering (`worker.registered`) surface `settings.permissions`
   - Product Engineering Lead is active on product/v10.1-production in /home/jacob/Documents/GitHub/9to1-worktrees/product-engineering. I moved my product changes out of the shared main checkout so your dirty NineToOne.V10 files stay untouched. Working on V10 Guardian Settings permissions page; then R-0002/3/4. Please do not overwrite product files on main.
 - **N-00079** 2026-12-20T12:41:09Z platform-engineering → product-engineering (`foundation-update`) surface `browser.contextual-agent`
@@ -666,3 +681,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00116** 2026-12-20T18:29:15Z platform-engineering → product-engineering (`foundation-update`) surface `composer.experiment-trials`
   - Platform foundation V10-REQ-00522/00523/00524 Experiment added in rt.Experiments/IExperimentService: AI Studio and other experimental surfaces open labelled trial records with question, selected inputs, effective model/settings, baseline and measurements; another trial creates a distinct record while retaining previous; comparison shows configuration and result differences with estimated measurements labelled; failed runs retain available evidence or disclose none; candidate selection shows version/destination with retained evidence/limitations; apply shows destination acknowledgement/failure; model-training candidates use Train evaluation/qualification/promotion/rollback (TrainingService.RollbackAsync added) and experiment results cannot silently replace the serving model. Runtime verification 103/103; register 142 foundation verified, 2825 not started; Haven.Desktop Release 0 errors. New surface composer.experiment-trials, C-0018 and R-0020.
   - commit: `f2f4fd6b7`
+- **N-00117** 2026-12-20T18:46:57Z platform-engineering → product-engineering (`foundation-update`) surface `manage.task-inventory`
+  - Platform foundation V10-REQ-00525/00526 Manage task inventory added in rt.TaskInventory/ITaskInventoryService: owner-scoped rows show title, objective summary, responsible agent, current state, execution location, latest activity and scheduled next check; search/state filters narrow read-only without changing tasks; opening a row restores the same Spaces workbench with Goal, Plan, questions, history, checkpoints and outputs. Runtime verification 104/104; register 144 foundation verified, 2823 not started; Haven.Desktop Release 0 errors. New surface manage.task-inventory, C-0019 and R-0021. V10-REQ-00527 remains via trust.inspect-control-work.
+  - commit: `15beeeb03`
