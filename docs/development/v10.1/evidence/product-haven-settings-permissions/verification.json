@@ -11,8 +11,8 @@
     "warning_count": 1,
     "warning": "pre-existing WebRtcVadSharp AnyCPU/native warning",
     "log": "docs/development/v10.1/evidence/product-haven-settings-permissions/desktop-release-build.log",
-    "seconds": 113.2,
-    "integratedBase": "9f53a2f82"
+    "seconds": 111.7,
+    "integratedBase": "e3ffc57e5"
   },
   "workflow": [
     "Opened Settings -> Security & Privacy -> Permissions. The V10 Guardian panel rendered Permissions & trust / Access permissions with Review history, Refresh and the Granted access / Blocked callers / Approval defaults tabs from canonical Guardian state.",
@@ -136,5 +136,5 @@
     "No complete product parity claim; independent or owner acceptance remains pending for the wider requirements.",
     "Action Log / Assumptions Bank integration (R-0002/R-0003/R-0004) is separate product work."
   ],
-  "candidate": "product/v10.1-production rebased onto platform main 9f53a2f82 (coherent integrated build)"
+  "candidate": "product/v10.1-production rebased onto platform main e3ffc57e5 (coherent integrated build, runtime 89/89)"
 }

@@ -1,8 +1,8 @@
 # Haven Desktop — V10 Guardian Settings permissions product verification
 
 **Verified:** 2026-12-20 (UTC)
-**Candidate:** isolated product worktree `/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering`, branch `product/v10.1-production`, rebased onto coherent platform main `9f53a2f82`
-**Build:** `Haven.Desktop` Release, net10.0 — **0 errors**, 1 pre-existing `WebRtcVadSharp` warning (guarded build result `OK`, 113.2 s; log `desktop-release-build.log`)
+**Candidate:** isolated product worktree `/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering`, branch `product/v10.1-production`, rebased onto coherent platform main `e3ffc57e5`
+**Build:** `Haven.Desktop` Release, net10.0 — **0 errors**, 1 pre-existing `WebRtcVadSharp` warning (guarded build result `OK`, 111.7 s; log `desktop-release-build.log`)
 **Environment:** private Xvfb `:98` at `1440×920×24` with Openbox; disposable `HOME=/tmp/opencode/haven-home` and `HAVEN_DATA_DIR=/tmp/opencode/haven-guardian-profile`; isolated Files workspace under `/tmp/opencode/haven-home/Documents/9to1`. Shared desktop `:0` untouched.
 
 ## Actual UI workflow and observed results
