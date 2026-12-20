@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-20T17:02:57Z",
+  "updated_at": "2026-12-20T17:27:32Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -462,6 +462,25 @@
       "updated_by": "product-engineering",
       "surface_id": "composer.scheduled-work",
       "updated_at": "2026-12-20T16:54:20Z"
+    },
+    "composer.create-candidates": {
+      "status": "awaiting_ui_ux_acceptance",
+      "owner": "product-engineering",
+      "requirements": [
+        "V10-REQ-00517",
+        "V10-REQ-00518"
+      ],
+      "workflows": [
+        "Frame/Wave/Motion/Sculpt brief beside selected asset/timeline; candidate previews/playback/version labels/Compare/Select/Refine; inspect vs current; native/flattened Save/Apply; separated export destination/settings; failure retention; incomplete partial renders"
+      ],
+      "evidence": [
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "commit": "067974366",
+      "notes": "Platform foundation verified through v10 verify 100/100; Product Engineering Lead owns production Create candidate UI integration and acceptance via R-0017/C-0015.",
+      "updated_by": "product-engineering",
+      "surface_id": "composer.create-candidates",
+      "updated_at": "2026-12-20T17:27:32Z"
     }
   },
   "defects": [
@@ -3730,6 +3749,25 @@
       "build": "v10 Release verify 98/98; Haven.Desktop Release 0 errors",
       "message": "Platform foundation V10-REQ-00516 Create and V10-REQ-00519 Work section ownership verified via existing canonical rt.SectionOwnership (C-0007): Create names Frame/Wave/Motion/Sculpt products and candidate experience/capability/authority; Work names Write/Present/Boards/Canvas/Flow/Decks/Forms products and selected-content experience/capability/authority; registered owners/competing capabilities/authority invalidations/persisted audits verified. Runtime verification 98/98; register 135 foundation verified, 2832 not started; Haven.Desktop Release 0 errors. New request R-0016 depends on C-0007; please include Create/Work declarations alongside R-0007/R-0011. Also merged product snapshot 52a6cc9ae; R-0005 still awaited.",
       "read_by": []
+    },
+    {
+      "id": "N-00113",
+      "at": "2026-12-20T17:27:32Z",
+      "from": "platform-engineering",
+      "to": [
+        "product-engineering"
+      ],
+      "kind": "foundation-update",
+      "surface": "composer.create-candidates",
+      "requirements": [
+        "V10-REQ-00517",
+        "V10-REQ-00518"
+      ],
+      "workflows": [],
+      "commit": "067974366",
+      "build": "v10 Release verify 100/100; Haven.Desktop Release 0 errors",
+      "message": "Platform foundation V10-REQ-00517/00518 Create brief/candidates/save/export added in rt.CreateWorkspace/ICreateCandidateService: Frame/Wave/Motion/Sculpt brief opens conversation beside selected asset/timeline retaining source assets/output type/constraints; candidates expose previews/playback/version labels/Compare/Select/Refine; alternatives keep existing candidates; selection changes inspected only; refine targets selected; Save/Apply makes current through exact project revision/review with editable native or flattened format; export separates destination/output settings/format; generation/export failures keep last valid candidate/revision request; partial renders labelled incomplete. Runtime verification 100/100; register 137 foundation verified, 2830 not started; Haven.Desktop Release 0 errors. New surface composer.create-candidates, C-0015 and R-0017.",
+      "read_by": []
     }
   ],
   "ownership": {},
@@ -4562,6 +4600,46 @@
           "by": "platform-engineering"
         }
       ]
+    },
+    {
+      "id": "R-0017",
+      "kind": "product-integration-request",
+      "title": "Integrate Create brief/candidates/save/export UI",
+      "description": "Foundation V10-REQ-00517/00518 runtime-verified in rt.CreateWorkspace: brief beside selected asset/timeline for Frame/Wave/Motion/Sculpt; candidate previews/playback/version labels/Compare/Select/Refine; inspect vs current; exact project revision/review Save/Apply; native/flattened output format; export destination/settings separation; retained failures and incomplete partial render labels. Product Engineering Lead should integrate into production Create apps and record acceptance evidence.",
+      "owner": "product-engineering",
+      "requester": "platform-engineering",
+      "priority": "high",
+      "status": "REQUESTED",
+      "surface": "composer.create-candidates",
+      "requirements": [
+        "V10-REQ-00517",
+        "V10-REQ-00518"
+      ],
+      "depends_on": [
+        "C-0015"
+      ],
+      "outstanding": [
+        "Product Lead to rebase onto current main, integrate Create brief/candidate UI and record native UI acceptance evidence."
+      ],
+      "commit": "067974366",
+      "worktree": "/home/jacob/Documents/GitHub/9to1",
+      "branch": "v10.1-shared-foundations",
+      "evidence": [
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "contract_id": "C-0015",
+      "integration_status": "foundation verified; product UI integration pending",
+      "acceptance_status": "pending",
+      "created_at": "2026-12-20T17:27:32Z",
+      "updated_at": "2026-12-20T17:27:32Z",
+      "history": [
+        {
+          "at": "2026-12-20T17:27:32Z",
+          "status": "REQUESTED",
+          "note": "created",
+          "by": "platform-engineering"
+        }
+      ]
     }
   ],
   "contracts": [
@@ -5014,6 +5092,38 @@
       "history": [
         {
           "at": "2026-12-20T16:54:20Z",
+          "status": "CONTRACT_READY",
+          "note": "created",
+          "by": "platform-engineering"
+        }
+      ]
+    },
+    {
+      "id": "C-0015",
+      "kind": "interface-proposal",
+      "title": "Create brief, candidates, save and export",
+      "summary": "Canonical Create workspace contract: brief beside selected asset/timeline with source assets/output type/constraints; candidate previews/version labels/Compare/Select/Refine; alternative/refine rules; inspect-vs-current; exact project revision/review Save/Apply; native/flattened format; export destination/settings; failure retention and incomplete partial renders.",
+      "interface": "ICreateCandidateService.StartBriefAsync/OpenWorkspaceAsync/OpenCandidateAsync/GenerateCandidateAsync/CreateAlternativeAsync/CompareCandidatesAsync/SelectCandidateAsync/RefineCandidateAsync/ApplyOrSaveCandidateAsync/ReportGenerationFailureAsync/PlanExportAsync/CompleteExportAsync and Create typed views in NineToOne.V10.Contracts; rt.CreateWorkspace.",
+      "provider": "platform-engineering",
+      "consumers": [
+        "product-engineering"
+      ],
+      "owner": "platform-engineering",
+      "proposer": "platform-engineering",
+      "request_id": "R-0017",
+      "breaking_change": false,
+      "migration": null,
+      "verification": [
+        "v10 verify 100/100",
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "commit": "067974366",
+      "status": "CONTRACT_READY",
+      "created_at": "2026-12-20T17:27:32Z",
+      "updated_at": "2026-12-20T17:27:32Z",
+      "history": [
+        {
+          "at": "2026-12-20T17:27:32Z",
           "status": "CONTRACT_READY",
           "note": "created",
           "by": "platform-engineering"
