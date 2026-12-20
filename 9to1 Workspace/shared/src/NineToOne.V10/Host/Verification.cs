@@ -111,6 +111,7 @@ public sealed class VerificationRunner
         await Add(checks, "trust.exact-pending-approvals", ActionLogExactPendingApprovalsAsync).ConfigureAwait(false);
         await Add(checks, "trust.context-compaction-controls-retained", ContextCompactionRetainedRecordsAsync).ConfigureAwait(false);
         await Add(checks, "platform.contextual-agent-lifecycle", ContextualAgentLifecycleAsync).ConfigureAwait(false);
+        await Add(checks, "trust.haven-browser-context", HavenBrowserContextAsync).ConfigureAwait(false);
         await Add(checks, "trust.useful-without-ai", UsefulWithoutAiAsync).ConfigureAwait(false);
         await Add(checks, "intel.dulche-boundary", DulcheBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "intel.memory-tools-compute-routing-residency", MemoryToolsComputeRoutingAsync).ConfigureAwait(false);
@@ -9942,6 +9943,254 @@ public sealed class VerificationRunner
             "contextual-agent list did not persist lifecycle states and durable work references");
 
         return "Contextual agents use one runtime identity and lifecycle receipt per agent; registration rejects private runtimes and starts installed with declared capabilities not yet granted; activation uses Guardian-granted capabilities (denied without the grant, allowed after grant), creates one running runtime and resource lease; stop releases the lease and marks stopped; failed starts name the component and remedy, leave no ready registration and preserve the previous version/workspace; host close stops running agents, releases resources and preserves durable work references without cancelling durable jobs; foreign/unknown agents return neutral not-found";
+    }
+
+    private async Task<string> HavenBrowserContextAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var resource = new ResourceRef("haven-doc-1", rt.Owner.PrincipalId, "document");
+        _ = await rt.Resources.RegisterAsync(new RegisterResourceRequest(
+            resource, "Quarterly Report", "document", "1.0.0", "document", Classification.Private,
+            "Captured report body", null, null), owner).ConfigureAwait(false);
+        var instruction = "Summarise the open report and keep the current selection.";
+        var started = await rt.HavenBrowserContexts.StartAsync(new HavenBrowserContextStartRequest(
+            "ctx-browser-1", "conv-browser-1", "draft-browser-1", instruction,
+            [
+                new HavenContextTargetInput("tab", "tab-7", "Quarterly Report tab", resource,
+                    "source-r4", "Captured report tab text."),
+                new HavenContextTargetInput("group", "group-3", "Research group", null,
+                    "group-r2", "Captured group summary."),
+                new HavenContextTargetInput("workspace", "ws-5", "Finance workspace", null,
+                    "ws-r1", "Captured workspace."),
+                new HavenContextTargetInput("artifact", "art-9", "Budget artifact", resource,
+                    "artifact-r6", "Captured artifact excerpt.")
+            ], PermissionLevel: "ask", ReadPage: true, ControlCurrentTab: false,
+            OperateSelectedTabs: false), owner).ConfigureAwait(false);
+        Expect(started.ContextId == "ctx-browser-1" && started.PrincipalId == rt.Owner.PrincipalId &&
+               started.ConversationId == "conv-browser-1" && started.DraftId == "draft-browser-1" &&
+               started.DraftInstruction == instruction &&
+               started.Entry == "haven-contextual-agent" &&
+               started.ComposerImplementation == "shared-canonical-composer" &&
+               started.ComposerArrangement == "same-as-spaces" &&
+               started.ContextualOptionFiltering == "s4.B.a.i.3.a:contextual" &&
+               started.PermissionLevel == "ask" &&
+               started.ComposerControls.Count == 5 &&
+               started.ComposerControls.Select(control => control.ControlId).SequenceEqual(
+                   ["plus", "Aa", "emoji", "permission-level", "action-stack"], StringComparer.Ordinal) &&
+               started.ComposerControls.Select(control => control.Kind).SequenceEqual(
+                   ["button", "toggle", "button", "select", "stack"], StringComparer.Ordinal) &&
+               started.ComposerControls.Select(control => control.Placement).SequenceEqual(
+                   ["leading", "leading", "leading", "trailing", "trailing"], StringComparer.Ordinal) &&
+               started.ReadPage && !started.ControlCurrentTab && !started.OperateSelectedTabs,
+            "Haven contextual entry did not open the shared composer with plus/Aa/emoji/permission-level/action-stack arrangement and contextual filtering");
+
+        Expect(started.Pills.Count == 4 &&
+               started.Pills.Select(pill => pill.Kind).SequenceEqual(
+                   ["tab", "group", "workspace", "artifact"], StringComparer.Ordinal) &&
+               started.Pills.Select(pill => pill.Title).SequenceEqual(
+                   ["Quarterly Report tab", "Research group", "Finance workspace", "Budget artifact"], StringComparer.Ordinal) &&
+               started.Pills.Select(pill => pill.Icon).SequenceEqual(
+                   ["browser-tab", "group", "workspace", "artifact"], StringComparer.Ordinal) &&
+               started.Pills.All(pill => pill.Rounded && pill.IconBeforeTitle &&
+                   pill.RemovalDistinctFromDetails && !pill.GrantsSourceAccess &&
+                   pill.RemoveAction == new AssumptionActionView("remove-context", "Remove", "x", true, true) &&
+                   pill.OpenDetailsAction == new AssumptionActionView("open-context-details", "Details", "info", true, false)) &&
+               started.Pills.Select(pill => pill.ItemIdentity).SequenceEqual(
+                   ["tab:tab-7", "group:group-3", "workspace:ws-5", "artifact:art-9"], StringComparer.Ordinal) &&
+               started.Pills[0].CapturedRevision == "source-r4" &&
+               started.Pills[0].CapturedSource == "Captured report tab text." &&
+               started.Pills[0].AvailableScope == "available" && started.Pills[0].ScopeState == "available" &&
+               started.Pills[1].AvailableScope == "target-only" && started.Pills[1].ScopeState == "available" &&
+               started.Pills.All(pill => !pill.Stale && !pill.NeedsFreshTarget) &&
+               !started.FreshTargetRequested && started.StaleMessage is null,
+            "Haven browser context did not render explicit rounded tab/Group/workspace/artifact pills with icon before title, actual identity, distinct removal/details, captured source and available scope");
+        Expect(started.OperationChoices.Count == 3 &&
+               started.OperationChoices.Select(choice => choice.ChoiceId).SequenceEqual(
+                   ["read-page", "control-current-tab", "operate-selected-tabs"], StringComparer.Ordinal) &&
+               started.OperationChoices.Select(choice => choice.Label).SequenceEqual(
+                   ["Read the page", "Control the current tab", "Operate selected tabs"], StringComparer.Ordinal) &&
+               started.OperationChoices.Select(choice => choice.Selected).SequenceEqual(
+                   [true, false, false]) &&
+               started.OperationChoices.All(choice => !string.IsNullOrWhiteSpace(choice.Description)),
+            "browser operations were not presented as the three separate choices for reading, current tab and selected tabs");
+
+        var tabDetails = await rt.HavenBrowserContexts.OpenTargetDetailsAsync("ctx-browser-1", "tab:tab-7", owner).ConfigureAwait(false);
+        Expect(tabDetails.ContextId == "ctx-browser-1" && tabDetails.PillId == "tab:tab-7" &&
+               tabDetails.Kind == "tab" && tabDetails.ItemId == "tab-7" &&
+               tabDetails.Title == "Quarterly Report tab" &&
+               tabDetails.CapturedSource == "Captured report tab text." &&
+               tabDetails.CapturedRevision == "source-r4" &&
+               tabDetails.AvailableScope == "available" && tabDetails.ScopeState == "available" &&
+               !tabDetails.GrantsSourceAccess && !tabDetails.Stale && !tabDetails.NeedsFreshTarget &&
+               tabDetails.PermittedOperations.SequenceEqual(["Read the page"], StringComparer.Ordinal),
+            "opening a context pill did not reveal the captured source and available scope for the actual item");
+        var groupDetails = await rt.HavenBrowserContexts.OpenTargetDetailsAsync("ctx-browser-1", "group:group-3", owner).ConfigureAwait(false);
+        Expect(groupDetails.CapturedSource == "Captured group summary." &&
+               groupDetails.CapturedRevision == "group-r2" &&
+               groupDetails.AvailableScope == "target-only" &&
+               groupDetails.PermittedOperations.SequenceEqual(["Read the page"], StringComparer.Ordinal),
+            "Group pill details did not identify its captured revision/source and available scope");
+
+        var candidates = new[]
+        {
+            new HavenBrowserContextCandidate("tab", "tab-7", "Quarterly Report tab"),
+            new HavenBrowserContextCandidate("group", "group-3", "Research group"),
+            new HavenBrowserContextCandidate("workspace", "ws-5", "Finance workspace"),
+            new HavenBrowserContextCandidate("artifact", "art-9", "Budget artifact"),
+            new HavenBrowserContextCandidate("document", "doc-1", "Document is not a browser pill kind"),
+            new HavenBrowserContextCandidate("tab", "tab-7", "Duplicate tab")
+        };
+        var reportOptions = await rt.HavenBrowserContexts.FilterContextOptionsAsync(
+            "ctx-browser-1", candidates, "report", owner).ConfigureAwait(false);
+        Expect(reportOptions.Count == 1 && reportOptions[0].Kind == "tab" &&
+               reportOptions[0].ItemId == "tab-7" && reportOptions[0].Title == "Quarterly Report tab",
+            "contextual option filtering did not match the report tab candidate");
+        var allOptions = await rt.HavenBrowserContexts.FilterContextOptionsAsync(
+            "ctx-browser-1", candidates, null, owner).ConfigureAwait(false);
+        Expect(allOptions.Count == 4 &&
+               allOptions.Select(option => option.Kind).SequenceEqual(
+                   ["tab", "group", "workspace", "artifact"], StringComparer.Ordinal),
+            "contextual option filtering did not exclude invalid kinds or duplicate candidates");
+        var artifactOptions = await rt.HavenBrowserContexts.FilterContextOptionsAsync(
+            "ctx-browser-1", candidates, "budget", owner).ConfigureAwait(false);
+        Expect(artifactOptions.Count == 1 && artifactOptions[0].Kind == "artifact" &&
+               artifactOptions[0].ItemId == "art-9",
+            "contextual option filtering did not match the artifact candidate");
+
+        var operationsChanged = await rt.HavenBrowserContexts.SelectOperationsAsync(
+            "ctx-browser-1", readPage: false, controlCurrentTab: true, operateSelectedTabs: true,
+            owner).ConfigureAwait(false);
+        Expect(!operationsChanged.ReadPage && operationsChanged.ControlCurrentTab &&
+               operationsChanged.OperateSelectedTabs &&
+               operationsChanged.OperationChoices.Select(choice => choice.Selected).SequenceEqual([false, true, true]) &&
+               operationsChanged.DraftInstruction == instruction &&
+               operationsChanged.Pills.Count == 4,
+            "separate browser operation choices were not independently selectable or changed the instruction");
+        var changedDetails = await rt.HavenBrowserContexts.OpenTargetDetailsAsync(
+            "ctx-browser-1", "tab:tab-7", owner).ConfigureAwait(false);
+        Expect(changedDetails.PermittedOperations.SequenceEqual(
+                   ["Control the current tab", "Operate selected tabs"], StringComparer.Ordinal),
+            "target details did not reflect the separately selected browser operations");
+
+        var stale = await rt.HavenBrowserContexts.InvalidateTargetAsync("ctx-browser-1", "tab:tab-7",
+            "The tab navigated to a different report.", owner).ConfigureAwait(false);
+        var stalePill = stale.Pills.Single(pill => pill.PillId == "tab:tab-7");
+        Expect(stale.FreshTargetRequested && stale.InstructionPreserved &&
+               stale.DraftInstruction == instruction &&
+               (stale.StaleMessage ?? string.Empty).Contains("stale", StringComparison.OrdinalIgnoreCase) &&
+               (stale.StaleMessage ?? string.Empty).Contains("fresh target", StringComparison.OrdinalIgnoreCase) &&
+               (stale.StaleMessage ?? string.Empty).Contains("instruction is preserved", StringComparison.OrdinalIgnoreCase) &&
+               stalePill.Stale && stalePill.NeedsFreshTarget &&
+               (stalePill.StaleExplanation ?? string.Empty).Contains("Navigation invalidated tab target", StringComparison.Ordinal) &&
+               (stalePill.StaleExplanation ?? string.Empty).Contains("fresh target", StringComparison.OrdinalIgnoreCase) &&
+               (stalePill.StaleExplanation ?? string.Empty).Contains("instruction is preserved", StringComparison.OrdinalIgnoreCase) &&
+               stale.Pills.Count(pill => pill.Stale) == 1,
+            "navigation invalidation did not show the target as stale, request a fresh target and preserve the user's instruction");
+        var staleDetails = await rt.HavenBrowserContexts.OpenTargetDetailsAsync("ctx-browser-1", "tab:tab-7", owner).ConfigureAwait(false);
+        Expect(staleDetails.Stale && staleDetails.NeedsFreshTarget &&
+               !string.IsNullOrWhiteSpace(staleDetails.StaleExplanation) &&
+               staleDetails.CapturedSource == "Captured report tab text.",
+            "stale target details lost their captured evidence or stale explanation");
+
+        var refreshed = await rt.HavenBrowserContexts.RefreshTargetAsync("ctx-browser-1", "tab:tab-7",
+            new HavenContextTargetInput("tab", "tab-8", "Updated Report tab", resource,
+                "source-r5", "Captured updated report tab text."), owner).ConfigureAwait(false);
+        var freshPill = refreshed.Pills.Single(pill => pill.PillId == "tab:tab-8");
+        Expect(refreshed.Pills.Count == 4 &&
+               refreshed.DraftInstruction == instruction && refreshed.InstructionPreserved &&
+               !refreshed.FreshTargetRequested && refreshed.StaleMessage is null &&
+               !freshPill.Stale && !freshPill.NeedsFreshTarget &&
+               freshPill.Icon == "browser-tab" && freshPill.CapturedRevision == "source-r5" &&
+               freshPill.CapturedSource == "Captured updated report tab text." &&
+               freshPill.AvailableScope == "available" &&
+               refreshed.Pills.All(pill => pill.PillId != "tab:tab-7"),
+            "fresh target selection did not replace the stale pill or preserve the instruction");
+
+        var removed = await rt.HavenBrowserContexts.RemoveTargetAsync("ctx-browser-1", "group:group-3", owner).ConfigureAwait(false);
+        Expect(removed.Pills.Count == 3 && removed.Pills.All(pill => pill.Kind != "group") &&
+               removed.DraftInstruction == instruction && removed.InstructionPreserved &&
+               removed.Pills.Any(pill => pill.PillId == "tab:tab-8"),
+            "removing a context pill did not act distinctly from details or preserve other targets/instruction");
+        await ExpectV10Async(
+            () => rt.HavenBrowserContexts.RemoveTargetAsync("ctx-browser-1", "group:group-3", owner),
+            "haven-context.target_not_found", "removing an unknown context pill").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.HavenBrowserContexts.OpenTargetDetailsAsync("ctx-browser-1", "unknown:pill", owner),
+            "haven-context.target_not_found", "opening details of an unknown context pill").ConfigureAwait(false);
+
+        await ExpectV10Async(
+            () => rt.HavenBrowserContexts.StartAsync(new HavenBrowserContextStartRequest(
+                "ctx-browser-1", "conv-browser-1", "draft-browser-1", instruction,
+                [new HavenContextTargetInput("tab", "tab-1", "Tab")]), owner),
+            "haven-context.exists", "duplicate Haven browser context").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.HavenBrowserContexts.StartAsync(new HavenBrowserContextStartRequest(
+                "ctx-browser-invalid", "conv-browser-1", "draft-browser-1", instruction,
+                [new HavenContextTargetInput("document", "doc-1", "Document")]), owner),
+            "haven-context.target_kind_invalid", "invalid browser context pill kind").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.HavenBrowserContexts.StartAsync(new HavenBrowserContextStartRequest(
+                "ctx-browser-invalid-perm", "conv-browser-1", "draft-browser-1", instruction,
+                [new HavenContextTargetInput("tab", "tab-1", "Tab")], PermissionLevel: "always"), owner),
+            "haven-context.permission_level_invalid", "invalid composer permission level").ConfigureAwait(false);
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-browser-context-stranger",
+            PrincipalKind.User, "Browser Context Stranger", "browser-context-stranger-pass").ConfigureAwait(false);
+        var strangerTargetResource = resource;
+        var secretSource = "Secret source must not leak without a grant.";
+        var strangerContext = await rt.HavenBrowserContexts.StartAsync(new HavenBrowserContextStartRequest(
+            "ctx-browser-stranger", "conv-stranger", "draft-stranger", "Keep this instruction.",
+            [new HavenContextTargetInput("artifact", "art-secret", "Secret artifact", strangerTargetResource,
+                "artifact-r1", secretSource)]), stranger).ConfigureAwait(false);
+        Expect(strangerContext.Pills.Count == 1 &&
+               strangerContext.Pills[0].AvailableScope == "denied" &&
+               strangerContext.Pills[0].ScopeState == "denied" &&
+               strangerContext.Pills[0].CapturedSource is null &&
+               !strangerContext.Pills[0].GrantsSourceAccess,
+            "unauthorised browser target did not show a neutral denied scope or hid the denied principal's secret source");
+        var strangerDetails = await rt.HavenBrowserContexts.OpenTargetDetailsAsync(
+            "ctx-browser-stranger", "artifact:art-secret", stranger).ConfigureAwait(false);
+        Expect(strangerDetails.AvailableScope == "denied" && strangerDetails.ScopeState == "denied" &&
+               strangerDetails.CapturedSource is null && !strangerDetails.GrantsSourceAccess,
+            "opening an unauthorised target details leaked captured source or granted access");
+        var grant = await rt.Permissions.IssueGrantAsync(new GrantInput(
+            stranger.Principal.PrincipalId, "resource.read",
+            $"{rt.Owner.PrincipalId}/document/{resource.ResourceId}", ["read"]), owner).ConfigureAwait(false);
+        var grantedContext = await rt.HavenBrowserContexts.InspectAsync("ctx-browser-stranger", stranger).ConfigureAwait(false);
+        Expect(grantedContext.Pills[0].AvailableScope == "available" &&
+               grantedContext.Pills[0].ScopeState == "available" &&
+               grantedContext.Pills[0].CapturedSource == secretSource &&
+               !grantedContext.Pills[0].GrantsSourceAccess,
+            "a Guardian grant did not make the captured browser source available to the authorised principal");
+        _ = await rt.Permissions.RevokeGrantAsync(grant.GrantId, "Verification revoke", owner).ConfigureAwait(false);
+        var revokedContext = await rt.HavenBrowserContexts.InspectAsync("ctx-browser-stranger", stranger).ConfigureAwait(false);
+        var revokedDetails = await rt.HavenBrowserContexts.OpenTargetDetailsAsync(
+            "ctx-browser-stranger", "artifact:art-secret", stranger).ConfigureAwait(false);
+        Expect(revokedContext.Pills[0].AvailableScope == "denied" &&
+               revokedContext.Pills[0].CapturedSource is null &&
+               revokedDetails.AvailableScope == "denied" &&
+               revokedDetails.CapturedSource is null &&
+               !revokedDetails.GrantsSourceAccess,
+            "revoked Guardian grant did not hide captured browser source or return neutral denied scope");
+        await ExpectV10Async(
+            () => rt.HavenBrowserContexts.InspectAsync("ctx-browser-1", stranger),
+            "haven-context.not_found", "foreign Haven browser context inspect").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.HavenBrowserContexts.InvalidateTargetAsync("ctx-browser-1", "tab:tab-8", "foreign", stranger),
+            "haven-context.not_found", "foreign Haven browser context invalidate").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.HavenBrowserContexts.FilterContextOptionsAsync("ctx-browser-1", candidates, "x", stranger),
+            "haven-context.not_found", "foreign contextual option filtering").ConfigureAwait(false);
+
+        var reopened = await rt.HavenBrowserContexts.InspectAsync("ctx-browser-1", owner).ConfigureAwait(false);
+        Expect(reopened.DraftInstruction == instruction && reopened.Pills.Count == 3 &&
+               reopened.Pills.Any(pill => pill.PillId == "tab:tab-8" && pill.CapturedSource == "Captured updated report tab text.") &&
+               reopened.ComposerImplementation == "shared-canonical-composer" &&
+               !reopened.ReadPage && reopened.ControlCurrentTab && reopened.OperateSelectedTabs,
+            "reopened Haven browser context lost its instruction, refreshed pill or composer state");
+
+        return "Haven's contextual agent entry opens the single shared composer with explicit rounded tab/Group/workspace/artifact context pills placing item-type icons before titles and separating Remove from Details; the composer retains plus/Aa/emoji/permission-level/action-stack arrangement and contextual option filtering; pills identify actual items, opening details shows captured source and available permission scope, and reading the page/controlling the current tab/operating selected tabs remain separate choices; navigation invalidation marks the target stale and requests a fresh target while preserving the instruction; unauthorised/revoked source access is denied neutrally without leaking source content and foreign contexts return not-found";
     }
 
     private async Task<string> AssumptionsBankFiltersAsync()

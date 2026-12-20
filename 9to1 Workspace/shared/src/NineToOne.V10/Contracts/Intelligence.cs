@@ -1667,3 +1667,135 @@ public interface IAssumptionReviewService
     Task<RetainedOutputInspection> InspectRetainedOutputAsync(string assumptionId, string outputId, RequestContext ctx, CancellationToken ct = default);
     Task<AssumptionHistoryDrawer> OpenHistoryProvenanceAsync(string assumptionId, RequestContext ctx, CancellationToken ct = default);
 }
+
+/// <summary>Haven and browser contextual-agent context. Haven's entry opens the
+/// shared composer with explicit rounded context pills for the selected tab,
+/// Group, workspace or artifact; each pill puts its item-type icon before its
+/// title and keeps removal distinct from opening details. The composer retains
+/// the plus, Aa, emoji, permission-level control and action-stack arrangement
+/// used in Spaces; target pills indicate the browser content being addressed
+/// and identify the actual item rather than title alone. Opening a pill reveals
+/// captured source and available scope. Reading a page, controlling the current
+/// tab and operating selected tabs remain separate choices. Navigation that
+/// invalidates a target marks it stale and requests a fresh target while
+/// preserving the user's instruction. Uses the single unified composer and
+/// contextual option filtering.</summary>
+public sealed record HavenContextTargetInput(
+    string Kind,
+    string ItemId,
+    string Title,
+    ResourceRef? Resource = null,
+    string? CapturedRevision = null,
+    string? CapturedSource = null);
+
+public sealed record HavenBrowserContextStartRequest(
+    string ContextId,
+    string ConversationId,
+    string DraftId,
+    string DraftInstruction,
+    IReadOnlyList<HavenContextTargetInput> Targets,
+    string PermissionLevel = "ask",
+    bool ReadPage = true,
+    bool ControlCurrentTab = false,
+    bool OperateSelectedTabs = false,
+    string Entry = "haven-contextual-agent");
+
+public sealed record HavenComposerControl(
+    string ControlId,
+    string Label,
+    string Kind,
+    string Placement);
+
+public sealed record HavenBrowserOperationChoice(
+    string ChoiceId,
+    string Label,
+    bool Selected,
+    string Description);
+
+public sealed record HavenBrowserContextCandidate(
+    string Kind,
+    string ItemId,
+    string Title);
+
+public sealed record HavenBrowserContextPill(
+    string PillId,
+    string Kind,
+    string ItemId,
+    string Title,
+    string Icon,
+    bool IconBeforeTitle,
+    bool Rounded,
+    string ItemIdentity,
+    AssumptionActionView RemoveAction,
+    AssumptionActionView OpenDetailsAction,
+    bool RemovalDistinctFromDetails,
+    bool Stale,
+    bool NeedsFreshTarget,
+    string? StaleExplanation,
+    string CapturedRevision,
+    string? CapturedSource,
+    string AvailableScope,
+    string ScopeState,
+    bool GrantsSourceAccess,
+    DateTimeOffset At);
+
+public sealed record HavenContextTargetDetails(
+    string ContextId,
+    string PillId,
+    string Kind,
+    string ItemId,
+    string Title,
+    string? CapturedSource,
+    string CapturedRevision,
+    string AvailableScope,
+    string ScopeState,
+    bool GrantsSourceAccess,
+    bool Stale,
+    bool NeedsFreshTarget,
+    string? StaleExplanation,
+    IReadOnlyList<string> PermittedOperations,
+    DateTimeOffset At);
+
+public sealed record HavenBrowserContextView(
+    string ContextId,
+    string PrincipalId,
+    string ConversationId,
+    string DraftId,
+    string DraftInstruction,
+    string Entry,
+    string ComposerImplementation,
+    string ComposerArrangement,
+    IReadOnlyList<HavenComposerControl> ComposerControls,
+    string PermissionLevel,
+    string ContextualOptionFiltering,
+    IReadOnlyList<HavenBrowserContextPill> Pills,
+    IReadOnlyList<HavenBrowserOperationChoice> OperationChoices,
+    bool ReadPage,
+    bool ControlCurrentTab,
+    bool OperateSelectedTabs,
+    bool FreshTargetRequested,
+    bool InstructionPreserved,
+    string? StaleMessage,
+    string? Message,
+    DateTimeOffset At);
+
+public interface IHavenBrowserContextService
+{
+    Task<HavenBrowserContextView> StartAsync(HavenBrowserContextStartRequest request, RequestContext ctx,
+        CancellationToken ct = default);
+    Task<HavenBrowserContextView> InspectAsync(string contextId, RequestContext ctx,
+        CancellationToken ct = default);
+    Task<IReadOnlyList<HavenBrowserContextCandidate>> FilterContextOptionsAsync(string contextId,
+        IReadOnlyList<HavenBrowserContextCandidate> candidates, string? query, RequestContext ctx,
+        CancellationToken ct = default);
+    Task<HavenContextTargetDetails> OpenTargetDetailsAsync(string contextId, string pillId,
+        RequestContext ctx, CancellationToken ct = default);
+    Task<HavenBrowserContextView> RemoveTargetAsync(string contextId, string pillId,
+        RequestContext ctx, CancellationToken ct = default);
+    Task<HavenBrowserContextView> SelectOperationsAsync(string contextId, bool readPage,
+        bool controlCurrentTab, bool operateSelectedTabs, RequestContext ctx, CancellationToken ct = default);
+    Task<HavenBrowserContextView> InvalidateTargetAsync(string contextId, string pillId, string reason,
+        RequestContext ctx, CancellationToken ct = default);
+    Task<HavenBrowserContextView> RefreshTargetAsync(string contextId, string pillId,
+        HavenContextTargetInput replacement, RequestContext ctx, CancellationToken ct = default);
+}

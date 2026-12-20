@@ -96,6 +96,7 @@ public sealed class V10Runtime
         PartialResults = new PartialResultsService(dataDirectory, Operations, Audit);
         ClipboardPayloads = new ClipboardPayloadService(dataDirectory, Permissions, Audit);
         AgentContextScopes = new AgentContextScopeService(dataDirectory, Resources, Permissions, Audit);
+        HavenBrowserContexts = new HavenBrowserContextService(dataDirectory, Resources, Permissions, Audit);
         CrossInterfaceOperations = new CrossInterfaceOperationService(TypedOperations, Audit);
         EditTransactions = new EditTransactionService(dataDirectory, Audit);
         DocumentModes = new DocumentModeService(dataDirectory, Permissions, Audit);
@@ -212,6 +213,7 @@ public sealed class V10Runtime
     public IPartialResultsService PartialResults { get; }
     public IClipboardPayloadService ClipboardPayloads { get; }
     public IAgentContextScopeService AgentContextScopes { get; }
+    public IHavenBrowserContextService HavenBrowserContexts { get; }
     public ICrossInterfaceOperationService CrossInterfaceOperations { get; }
     public IEditTransactionService EditTransactions { get; }
     public IDocumentModeService DocumentModes { get; }

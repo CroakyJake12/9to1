@@ -329,6 +329,9 @@
     ],
     "platform.contextual-agent-lifecycle": [
       "V10-REQ-00505"
+    ],
+    "trust.haven-browser-context": [
+      "V10-REQ-00506"
     ]
   },
   "product_checks": [
