@@ -106,6 +106,7 @@ public sealed class VerificationRunner
         await Add(checks, "trust.assumption-cards-provenance", AssumptionCardsProvenanceAsync).ConfigureAwait(false);
         await Add(checks, "info.assumptions-bank-filters", AssumptionsBankFiltersAsync).ConfigureAwait(false);
         await Add(checks, "info.action-log-discovery-filters", ActionLogDiscoveryFiltersAsync).ConfigureAwait(false);
+        await Add(checks, "trust.action-log-details-evidence", ActionLogDetailsEvidenceAsync).ConfigureAwait(false);
         await Add(checks, "trust.useful-without-ai", UsefulWithoutAiAsync).ConfigureAwait(false);
         await Add(checks, "intel.dulche-boundary", DulcheBoundaryAsync).ConfigureAwait(false);
         await Add(checks, "intel.memory-tools-compute-routing-residency", MemoryToolsComputeRoutingAsync).ConfigureAwait(false);
@@ -8839,6 +8840,220 @@ public sealed class VerificationRunner
             "inspection/filtering changed the recorded events, executed an operation or leaked foreign records");
 
         return "Action Log opens in the selected task-record workspace and from conversation activity with heading and task scope above Search (placeholder Action, actor, target or receipt), Task, Run and Attempt filters; initially expanded Event filters & grouping holds Actor / worker, Tool / app, Outcome and Time selectors, Group related events checkbox and X-marked Clear filters; the narrower event list sits left of the selected event detail pane with bold action, smaller actor/time/attempt line, right-hand state badge and tinted selected row; grouped operations show group name, event count and right/down chevron with indented visible children when expanded; Previous/Next chevrons flank page count at the bottom; a shield-question pending approval strip with Open pending approval at its right stays above the list even when filters exclude that event and opens the held record without executing it; empty results state No matching events; inspection and filtering are read-only, principal-scoped and never execute an operation";
+    }
+
+    private async Task<string> ActionLogDetailsEvidenceAsync()
+    {
+        var rt = _runtime;
+        var owner = rt.OwnerContext;
+        var now = DateTimeOffset.UtcNow;
+        async Task<ActionLogView> RecordDetail(string eventId, string eventState, string outcome, string stateBadge,
+            bool pendingApproval = false, bool reconciliationRequired = false, string? action = null,
+            string input = "Input value", string output = "Output value", string expected = "expected-r1",
+            string resulting = "resulting-r2", string requestId = "request-77", string planStep = "plan-step-3",
+            string? detailText = null, string? publicExplanation = null, string? calloutMessage = null,
+            string? calloutAction = null, string? calloutIcon = null)
+        {
+            return await rt.ActionLogs.RecordAsync(new ActionLogEventRequest(
+                eventId, "task-log-details", "conv-log-details", action ?? "files." + eventState,
+                "actor-maya", "Files", outcome, "run-11", "attempt-1", "doc-11",
+                "receipt-50" + eventId[^1], StateBadge: stateBadge, At: now,
+                PendingApproval: pendingApproval, DetailText: detailText ?? $"Detail for {eventId}.",
+                EventState: eventState, Input: input, Output: output, ExpectedRevision: expected,
+                ResultingRevision: resulting, RequestId: requestId, PlanStep: planStep,
+                PublicEvidenceExplanation: publicExplanation ?? "Public execution evidence for " + eventId + ".",
+                ReconciliationRequired: reconciliationRequired,
+                ApprovalOrReconciliationCallout: calloutMessage,
+                CalloutActionLabel: calloutAction, CalloutActionIcon: calloutIcon), owner).ConfigureAwait(false);
+        }
+
+        _ = await RecordDetail("det-1", "completed", "succeeded", "Completed", action: "files.write",
+            input: "draft input", output: "written output", expected: "rev-1", resulting: "rev-2",
+            detailText: "Detailed public event evidence for files.write.",
+            publicExplanation: "Public evidence explanation for the completed write.").ConfigureAwait(false);
+        _ = await RecordDetail("det-2", "planned", "planned", "Planned",
+            input: "", output: "", expected: "", resulting: "").ConfigureAwait(false);
+        _ = await RecordDetail("det-3", "admitted", "admitted", "Admitted").ConfigureAwait(false);
+        _ = await RecordDetail("det-4", "running", "running", "Running").ConfigureAwait(false);
+        _ = await RecordDetail("det-5", "held", "pending", "Held", pendingApproval: true).ConfigureAwait(false);
+        _ = await RecordDetail("det-6", "failed", "failed", "Failed").ConfigureAwait(false);
+        _ = await RecordDetail("det-7", "cancelled", "cancelled", "Cancelled").ConfigureAwait(false);
+        _ = await RecordDetail("det-8", "uncertain", "uncertain", "Uncertain",
+            reconciliationRequired: true).ConfigureAwait(false);
+
+        static void ExpectMarkers(ActionLogDetailPane pane, bool intentRecorded, string admissionLabel,
+            bool admissionRecorded, string effectLabel, bool effectRecorded)
+        {
+            Expect(pane.EvidenceMarkers is not null && pane.EvidenceMarkers.Count == 3 &&
+                   pane.EvidenceMarkers[0].MarkerId == "submitted-intent" &&
+                   pane.EvidenceMarkers[0].Label == "Submitted intent" &&
+                   pane.EvidenceMarkers[0].Recorded == intentRecorded &&
+                   pane.EvidenceMarkers[0].Icon == (intentRecorded ? "check" : "circle-outline") &&
+                   pane.EvidenceMarkers[0].Treatment == (intentRecorded ? "accent" : "muted") &&
+                   pane.EvidenceMarkers[1].MarkerId == "admission" &&
+                   pane.EvidenceMarkers[1].Label == admissionLabel &&
+                   pane.EvidenceMarkers[1].Recorded == admissionRecorded &&
+                   pane.EvidenceMarkers[1].Icon == (admissionRecorded ? "check" : "circle-outline") &&
+                   pane.EvidenceMarkers[1].Treatment == (admissionRecorded ? "accent" : "muted") &&
+                   pane.EvidenceMarkers[2].MarkerId == "effect" &&
+                   pane.EvidenceMarkers[2].Label == effectLabel &&
+                   pane.EvidenceMarkers[2].Recorded == effectRecorded &&
+                   pane.EvidenceMarkers[2].Icon == (effectRecorded ? "check" : "circle-outline") &&
+                   pane.EvidenceMarkers[2].Treatment == (effectRecorded ? "accent" : "muted"),
+                "detail evidence markers did not expose the required recorded/pending labels, icons and non-colour treatment");
+        }
+
+        var log = await rt.ActionLogs.OpenAsync(new ActionLogOpenRequest(
+            "task-log-details", SelectedEventId: "det-1", PageSize: 20), owner).ConfigureAwait(false);
+        var detail = log.DetailPane;
+        Expect(log.Pagination.TotalEventCount == 8 && detail.Position == "right-of-event-list" &&
+               detail.Title == "Event details" && detail.SelectedEventId == "det-1" &&
+               detail.Placeholder is null && detail.CardLayout == "wider-rounded-card" &&
+               detail.ActionHeading == "files.write" && detail.ActionHeadingStyle == "heading" &&
+               detail.PublicEvidenceExplanation == "Public evidence explanation for the completed write." &&
+               detail.StateBadge == "Completed" && detail.Timestamp == now &&
+               detail.EventIdentity == "det-1" &&
+               detail.StateBadgePosition == "alongside-timestamp-and-event-identity" &&
+               detail.DetailText == "Detailed public event evidence for files.write." &&
+               detail.EventState == "completed" && detail.EventStateLabel == "Completed" &&
+               detail.PropertyRowsLayout == "aligned-label-value" &&
+               detail.ExposesPublicExecutionEvidence && !detail.IncludesPrivateModelReasoning &&
+               !log.InspectionExecutedOperation && !log.FilteringExecutedOperation,
+            "selected event detail card did not expose the wider rounded heading/explanation/state/timestamp/identity or public-only evidence boundary");
+        ExpectMarkers(detail, intentRecorded: true, "Admission recorded", admissionRecorded: true,
+            "Effect confirmed", effectRecorded: true);
+        Expect(detail.PropertyRows is not null && detail.PropertyRows.Count == 9 &&
+               detail.PropertyRows.Select(row => row.Label).SequenceEqual(
+                   ["Task / run", "Actor / tool", "Target / range", "Input", "Output",
+                    "Expected revision", "Resulting revision", "Request / plan step", "Receipt"],
+                   StringComparer.Ordinal) &&
+               detail.PropertyRows[0].Value == "task-log-details / run-11" &&
+               detail.PropertyRows[1].Value == "actor-maya / Files" &&
+               detail.PropertyRows[2].Value == "doc-11" &&
+               detail.PropertyRows[3].Value == "draft input" &&
+               detail.PropertyRows[4].Value == "written output" &&
+               detail.PropertyRows[5].Value == "rev-1" &&
+               detail.PropertyRows[6].Value == "rev-2" &&
+               detail.PropertyRows[7].Value == "request-77 / plan-step-3" &&
+               detail.PropertyRows[8].Value == "receipt-501",
+            "aligned property rows did not identify Task/run, Actor/tool, Target/range, Input, Output, Expected/Resulting revision, Request/plan step and Receipt");
+        Expect(detail.EvidenceInspectionActions is not null && detail.EvidenceInspectionActions.Count == 4 &&
+               detail.EvidenceInspectionActions.Select(action => action.Label).SequenceEqual(
+                   ["Inspect receipt", "Inspect revision diff", "Source & verification", "Open plan"],
+                   StringComparer.Ordinal) &&
+               detail.EvidenceInspectionActions.Select(action => action.Icon).SequenceEqual(
+                   ["file", "comparison-arrows", "open-book", "list-checks"], StringComparer.Ordinal) &&
+               detail.EvidenceInspectionActions.All(action => action.Enabled) &&
+               detail.Callout is null,
+            "evidence-inspection actions did not follow the property list or a non-pending event showed a callout");
+
+        var planned = await rt.ActionLogs.OpenEventDetailsAsync("det-2", owner).ConfigureAwait(false);
+        Expect(planned.SelectedEventId == "det-2" && planned.EventState == "planned" &&
+               planned.EventStateLabel == "Planned" && planned.Callout is null &&
+               planned.PropertyRows is not null && planned.PropertyRows[3].Value == "Not recorded" &&
+               planned.PublicEvidenceExplanation == "Public execution evidence for det-2." &&
+               !planned.IncludesPrivateModelReasoning,
+            "planned event detail did not retain its distinct state, public-only boundary or unrecorded properties");
+        ExpectMarkers(planned, intentRecorded: false, "Not admitted", admissionRecorded: false,
+            "No confirmed effect", effectRecorded: false);
+
+        var admitted = await rt.ActionLogs.OpenEventDetailsAsync("det-3", owner).ConfigureAwait(false);
+        Expect(admitted.EventState == "admitted" && admitted.EventStateLabel == "Admitted",
+            "admitted event state was not distinct");
+        ExpectMarkers(admitted, intentRecorded: true, "Admission recorded", admissionRecorded: true,
+            "No confirmed effect", effectRecorded: false);
+
+        var running = await rt.ActionLogs.OpenEventDetailsAsync("det-4", owner).ConfigureAwait(false);
+        Expect(running.EventState == "running" && running.EventStateLabel == "Running" &&
+               running.Callout is null,
+            "running event state was not distinct");
+        ExpectMarkers(running, intentRecorded: true, "Admission recorded", admissionRecorded: true,
+            "No confirmed effect", effectRecorded: false);
+
+        var held = await rt.ActionLogs.OpenEventDetailsAsync("det-5", owner).ConfigureAwait(false);
+        Expect(held.EventState == "held" && held.EventStateLabel == "Held" &&
+               held.Callout is not null && held.Callout.CalloutId == "approval-callout" &&
+               held.Callout.Kind == "approval" &&
+               held.Callout.Placement == "beneath-evidence-actions" &&
+               held.Callout.Message.Contains("held for exact approval", StringComparison.OrdinalIgnoreCase) &&
+               held.Callout.Message.Contains("does not execute it", StringComparison.OrdinalIgnoreCase) &&
+               held.Callout.ActionLabel == "Review this exact operation" &&
+               held.Callout.ActionIcon == "shield-check" && !held.Callout.ExecutesOperation &&
+               held.EvidenceInspectionActions is not null &&
+               held.EvidenceInspectionActions.Count == 4,
+            "held event did not place its approval callout beneath the evidence actions without executing");
+        ExpectMarkers(held, intentRecorded: true, "Admission recorded", admissionRecorded: true,
+            "No confirmed effect", effectRecorded: false);
+
+        var failed = await rt.ActionLogs.OpenEventDetailsAsync("det-6", owner).ConfigureAwait(false);
+        Expect(failed.EventState == "failed" && failed.EventStateLabel == "Failed",
+            "failed event state was not distinct");
+        ExpectMarkers(failed, intentRecorded: true, "Admission recorded", admissionRecorded: true,
+            "Effect confirmed", effectRecorded: true);
+
+        var cancelled = await rt.ActionLogs.OpenEventDetailsAsync("det-7", owner).ConfigureAwait(false);
+        Expect(cancelled.EventState == "cancelled" && cancelled.EventStateLabel == "Cancelled",
+            "cancelled event state was not distinct");
+        ExpectMarkers(cancelled, intentRecorded: true, "Not admitted", admissionRecorded: false,
+            "No confirmed effect", effectRecorded: false);
+
+        var uncertain = await rt.ActionLogs.OpenEventDetailsAsync("det-8", owner).ConfigureAwait(false);
+        Expect(uncertain.EventState == "uncertain" && uncertain.EventStateLabel == "Uncertain" &&
+               uncertain.Callout is not null && uncertain.Callout.CalloutId == "reconciliation-callout" &&
+               uncertain.Callout.Kind == "reconciliation" &&
+               uncertain.Callout.Placement == "beneath-evidence-actions" &&
+               uncertain.Callout.Message.Contains("uncertain", StringComparison.OrdinalIgnoreCase) &&
+               uncertain.Callout.Message.Contains("reconcile", StringComparison.OrdinalIgnoreCase) &&
+               uncertain.Callout.ActionLabel == "Reconcile before retry" &&
+               uncertain.Callout.ActionIcon == "refresh" && !uncertain.Callout.ExecutesOperation,
+            "uncertain event did not place its reconciliation callout beneath the evidence actions");
+        ExpectMarkers(uncertain, intentRecorded: true, "Admission recorded", admissionRecorded: true,
+            "Effect unknown", effectRecorded: false);
+
+        var distinctStates = new[] { "completed", "planned", "admitted", "running", "held", "failed", "cancelled", "uncertain" };
+        var distinctLabels = new[] { "Completed", "Planned", "Admitted", "Running", "Held", "Failed", "Cancelled", "Uncertain" };
+        for (var i = 0; i < distinctStates.Length; i++)
+        {
+            var stateDetail = await rt.ActionLogs.OpenEventDetailsAsync($"det-{i + 1}", owner).ConfigureAwait(false);
+            Expect(stateDetail.EventState == distinctStates[i] &&
+                   stateDetail.EventStateLabel == distinctLabels[i] &&
+                   distinctStates.Distinct(StringComparer.Ordinal).Count() == 8 &&
+                   distinctLabels.Distinct(StringComparer.Ordinal).Count() == 8,
+                $"event state {distinctStates[i]} did not remain distinct in the detail pane");
+        }
+
+        var noSelection = await rt.ActionLogs.OpenAsync(new ActionLogOpenRequest(
+            "task-log-details", Search: "no-such-detail-event", PageSize: 20), owner).ConfigureAwait(false);
+        Expect(noSelection.Empty && noSelection.DetailPane.SelectedEventId is null &&
+               noSelection.DetailPane.Title == "Event details" &&
+               noSelection.DetailPane.Placeholder == "Select an event from the filtered list." &&
+               noSelection.DetailPane.CardLayout == "wider-rounded-card" &&
+               noSelection.DetailPane.ActionHeading is null &&
+               noSelection.DetailPane.PropertyRows is null &&
+               noSelection.DetailPane.ExposesPublicExecutionEvidence &&
+               !noSelection.DetailPane.IncludesPrivateModelReasoning,
+            "no selected record did not ask the user to select an event from the filtered list");
+
+        var afterDetails = await rt.ActionLogs.OpenAsync(new ActionLogOpenRequest(
+            "task-log-details", PageSize: 20), owner).ConfigureAwait(false);
+        Expect(afterDetails.Pagination.TotalEventCount == 8 &&
+               !afterDetails.InspectionExecutedOperation && !afterDetails.FilteringExecutedOperation &&
+               afterDetails.DetailPane.Callout is null,
+            "inspection of event details changed the event count or executed an operation");
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-action-detail-stranger",
+            PrincipalKind.User, "Action Detail Stranger", "action-detail-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ActionLogs.OpenEventDetailsAsync("det-1", stranger),
+            "actionlog.event_not_found", "foreign event detail").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.ActionLogs.OpenEventDetailsAsync("det-missing", owner),
+            "actionlog.event_not_found", "unknown event detail").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => RecordDetail("det-invalid", "mystery", "succeeded", "Mystery"),
+            "actionlog.event_state_invalid", "invalid event state").ConfigureAwait(false);
+
+        return "The selected log event appears in a wider rounded Event details card beside the event list with action heading, smaller public-evidence explanation and state badge alongside timestamp and event identity; event detail text precedes three compact non-colour-only evidence markers for Submitted intent, Admission recorded/Not admitted and Effect confirmed/Effect unknown/No confirmed effect using checkmarks/accent for recorded stages and outlined-circle/muted icons for pending stages; aligned property rows identify Task/run, Actor/tool, Target/range, Input, Output, Expected revision, Resulting revision, Request/plan step and Receipt; Planned, admitted, running, held, completed, failed, cancelled and uncertain effects remain distinct; evidence-inspection actions follow the property list and approval or reconciliation callouts appear beneath those actions without executing; with no selected record Event details asks the user to select an event from the filtered list; the pane exposes only public execution evidence separately from private model reasoning";
     }
 
     private async Task<string> AssumptionsBankFiltersAsync()

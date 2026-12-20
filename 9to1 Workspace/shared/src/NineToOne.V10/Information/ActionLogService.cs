@@ -55,7 +55,22 @@ public sealed class ActionLogService : IActionLogService
             GroupName = string.IsNullOrWhiteSpace(request.GroupName) ? null : request.GroupName.Trim(),
             PendingApproval = request.PendingApproval,
             ApprovalState = request.PendingApproval ? "pending" : "none",
-            DetailText = string.IsNullOrWhiteSpace(request.DetailText) ? request.Action : request.DetailText
+            DetailText = string.IsNullOrWhiteSpace(request.DetailText) ? request.Action : request.DetailText,
+            EventState = NormalizeEventState(request.EventState, request.Outcome, request.PendingApproval),
+            Input = request.Input ?? string.Empty,
+            Output = request.Output ?? string.Empty,
+            ExpectedRevision = request.ExpectedRevision ?? string.Empty,
+            ResultingRevision = request.ResultingRevision ?? string.Empty,
+            RequestId = string.IsNullOrWhiteSpace(request.RequestId)
+                ? $"request-{request.EventId}"
+                : request.RequestId.Trim(),
+            PlanStep = string.IsNullOrWhiteSpace(request.PlanStep) ? "not-planned" : request.PlanStep.Trim(),
+            PublicEvidenceExplanation = request.PublicEvidenceExplanation ??
+                "Public execution evidence recorded for this action; private model reasoning is not included.",
+            ReconciliationRequired = request.ReconciliationRequired,
+            ApprovalOrReconciliationCallout = request.ApprovalOrReconciliationCallout,
+            CalloutActionLabel = request.CalloutActionLabel,
+            CalloutActionIcon = request.CalloutActionIcon
         };
         var key = Key(stored.PrincipalId, stored.EventId);
         await _gate.WaitAsync(ct).ConfigureAwait(false);
@@ -348,12 +363,10 @@ public sealed class ActionLogService : IActionLogService
             new AssumptionActionView("clear-filters", "Clear filters", "x", active, true),
             active);
         var empty = matched.Count == 0;
-        var detailPane = new ActionLogDetailPane(
-            "right-of-event-list",
-            "Event details",
-            selectedEventId,
-            selectedEventId is null ? "Select an event from the filtered list." : null,
-            DateTimeOffset.UtcNow);
+        var selectedEvent = selectedEventId is null
+            ? null
+            : matched.First(item => string.Equals(item.EventId, selectedEventId, StringComparison.Ordinal));
+        var detailPane = BuildDetailPane(selectedEvent, DateTimeOffset.UtcNow);
         return new ActionLogView(
             "task-record-workspace",
             UsesTaskRecordWorkspace: true,
@@ -379,6 +392,23 @@ public sealed class ActionLogService : IActionLogService
             InspectionExecutedOperation: false,
             FilteringExecutedOperation: false,
             DateTimeOffset.UtcNow);
+    }
+
+    public async Task<ActionLogDetailPane> OpenEventDetailsAsync(string eventId, RequestContext ctx,
+        CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.Required(eventId, nameof(eventId));
+        var key = Key(ctx.Principal.PrincipalId, eventId);
+        var item = await _state.ReadAsync(persisted =>
+            persisted.Events.TryGetValue(key, out var found) ? found : null, ct).ConfigureAwait(false);
+        if (item is null)
+        {
+            throw V10Guard.NotFound("actionlog.event_not_found", "F-INFO",
+                "The action-log event does not exist for this principal.");
+        }
+
+        return BuildDetailPane(item, DateTimeOffset.UtcNow);
     }
 
     public async Task<ActionLogPendingApprovalView> OpenPendingApprovalAsync(string taskId,
@@ -412,6 +442,175 @@ public sealed class ActionLogService : IActionLogService
             ExecutedOperation: false,
             DateTimeOffset.UtcNow);
     }
+
+    private static ActionLogDetailPane BuildDetailPane(StoredActionEvent? item, DateTimeOffset at)
+    {
+        if (item is null)
+        {
+            return new ActionLogDetailPane(
+                "right-of-event-list",
+                "Event details",
+                null,
+                "Select an event from the filtered list.",
+                at,
+                CardLayout: "wider-rounded-card",
+                ExposesPublicExecutionEvidence: true,
+                IncludesPrivateModelReasoning: false);
+        }
+
+        return new ActionLogDetailPane(
+            "right-of-event-list",
+            "Event details",
+            item.EventId,
+            null,
+            at,
+            CardLayout: "wider-rounded-card",
+            ActionHeading: item.Action,
+            ActionHeadingStyle: "heading",
+            PublicEvidenceExplanation: item.PublicEvidenceExplanation,
+            StateBadge: item.StateBadge,
+            Timestamp: item.At,
+            EventIdentity: item.EventId,
+            StateBadgePosition: "alongside-timestamp-and-event-identity",
+            DetailText: item.DetailText,
+            EvidenceMarkers: BuildEvidenceMarkers(item),
+            PropertyRowsLayout: "aligned-label-value",
+            PropertyRows: BuildPropertyRows(item),
+            EvidenceInspectionActions: BuildEvidenceInspectionActions(),
+            Callout: BuildCallout(item),
+            EventState: item.EventState,
+            EventStateLabel: EventStateLabel(item.EventState),
+            ExposesPublicExecutionEvidence: true,
+            IncludesPrivateModelReasoning: false);
+    }
+
+    private static IReadOnlyList<ActionLogEvidenceMarker> BuildEvidenceMarkers(StoredActionEvent item)
+    {
+        var state = item.EventState;
+        var intentRecorded = state != "planned";
+        var admissionRecorded = state is "admitted" or "running" or "held" or "completed" or "failed" or "uncertain";
+        var effectLabel = state switch
+        {
+            "completed" or "failed" => "Effect confirmed",
+            "uncertain" => "Effect unknown",
+            _ => "No confirmed effect"
+        };
+        var effectRecorded = state is "completed" or "failed";
+        return
+        [
+            new ActionLogEvidenceMarker("submitted-intent", "Submitted intent", intentRecorded,
+                intentRecorded ? "check" : "circle-outline",
+                intentRecorded ? "accent" : "muted"),
+            new ActionLogEvidenceMarker("admission",
+                admissionRecorded ? "Admission recorded" : "Not admitted",
+                admissionRecorded,
+                admissionRecorded ? "check" : "circle-outline",
+                admissionRecorded ? "accent" : "muted"),
+            new ActionLogEvidenceMarker("effect", effectLabel, effectRecorded,
+                effectRecorded ? "check" : "circle-outline",
+                effectRecorded ? "accent" : "muted")
+        ];
+    }
+
+    private static IReadOnlyList<ActionLogPropertyRow> BuildPropertyRows(StoredActionEvent item) =>
+    [
+        new ActionLogPropertyRow("Task / run", $"{item.TaskId} / {item.RunId}"),
+        new ActionLogPropertyRow("Actor / tool", $"{item.Actor} / {item.Tool}"),
+        new ActionLogPropertyRow("Target / range", item.Target),
+        new ActionLogPropertyRow("Input", RecordedValue(item.Input)),
+        new ActionLogPropertyRow("Output", RecordedValue(item.Output)),
+        new ActionLogPropertyRow("Expected revision", RecordedValue(item.ExpectedRevision)),
+        new ActionLogPropertyRow("Resulting revision", RecordedValue(item.ResultingRevision)),
+        new ActionLogPropertyRow("Request / plan step", $"{item.RequestId} / {item.PlanStep}"),
+        new ActionLogPropertyRow("Receipt", item.Receipt)
+    ];
+
+    private static string RecordedValue(string value) =>
+        string.IsNullOrWhiteSpace(value) ? "Not recorded" : value;
+
+    private static IReadOnlyList<AssumptionActionView> BuildEvidenceInspectionActions() =>
+    [
+        new AssumptionActionView("inspect-receipt", "Inspect receipt", "file", true, false),
+        new AssumptionActionView("inspect-revision-diff", "Inspect revision diff", "comparison-arrows", true, false),
+        new AssumptionActionView("source-verification", "Source & verification", "open-book", true, false),
+        new AssumptionActionView("open-plan", "Open plan", "list-checks", true, true)
+    ];
+
+    private static ActionLogCalloutView? BuildCallout(StoredActionEvent item)
+    {
+        if (item.PendingApproval && string.Equals(item.ApprovalState, "pending", StringComparison.Ordinal))
+        {
+            return new ActionLogCalloutView(
+                "approval-callout",
+                "approval",
+                "beneath-evidence-actions",
+                item.ApprovalOrReconciliationCallout ??
+                    "This operation is held for exact approval; inspecting the log does not execute it.",
+                item.CalloutActionLabel ?? "Review this exact operation",
+                item.CalloutActionIcon ?? "shield-check",
+                ExecutesOperation: false);
+        }
+
+        if (item.ReconciliationRequired)
+        {
+            return new ActionLogCalloutView(
+                "reconciliation-callout",
+                "reconciliation",
+                "beneath-evidence-actions",
+                item.ApprovalOrReconciliationCallout ??
+                    "The effect is uncertain; reconcile the recorded outcome before any retry.",
+                item.CalloutActionLabel ?? "Reconcile before retry",
+                item.CalloutActionIcon ?? "refresh",
+                ExecutesOperation: false);
+        }
+
+        return null;
+    }
+
+    private static string NormalizeEventState(string? requested, string outcome, bool pendingApproval)
+    {
+        if (!string.IsNullOrWhiteSpace(requested))
+        {
+            var normalized = requested.Trim().ToLowerInvariant();
+            if (normalized is "planned" or "admitted" or "running" or "held" or "completed" or "failed" or "cancelled" or "uncertain")
+            {
+                return normalized;
+            }
+
+            throw V10Guard.Validation("actionlog.event_state_invalid", "F-INFO",
+                "Event state must be planned, admitted, running, held, completed, failed, cancelled or uncertain.");
+        }
+
+        if (pendingApproval)
+        {
+            return "held";
+        }
+
+        return outcome.Trim().ToLowerInvariant() switch
+        {
+            "succeeded" or "completed" or "success" => "completed",
+            "failed" or "failure" or "error" => "failed",
+            "pending" or "held" or "waiting" => "held",
+            "cancelled" or "canceled" => "cancelled",
+            "uncertain" or "unknown" => "uncertain",
+            "running" or "started" => "running",
+            "admitted" or "approved" => "admitted",
+            _ => "planned"
+        };
+    }
+
+    private static string EventStateLabel(string state) => state switch
+    {
+        "planned" => "Planned",
+        "admitted" => "Admitted",
+        "running" => "Running",
+        "held" => "Held",
+        "completed" => "Completed",
+        "failed" => "Failed",
+        "cancelled" => "Cancelled",
+        "uncertain" => "Uncertain",
+        _ => state
+    };
 
     private static ActionLogEventRow ToRow(StoredActionEvent item, bool selected, bool indented, bool visible) =>
         new(
@@ -503,5 +702,17 @@ public sealed class ActionLogService : IActionLogService
         public bool PendingApproval { get; set; }
         public string ApprovalState { get; set; } = "none";
         public string DetailText { get; set; } = string.Empty;
+        public string EventState { get; set; } = "planned";
+        public string Input { get; set; } = string.Empty;
+        public string Output { get; set; } = string.Empty;
+        public string ExpectedRevision { get; set; } = string.Empty;
+        public string ResultingRevision { get; set; } = string.Empty;
+        public string RequestId { get; set; } = string.Empty;
+        public string PlanStep { get; set; } = string.Empty;
+        public string PublicEvidenceExplanation { get; set; } = string.Empty;
+        public bool ReconciliationRequired { get; set; }
+        public string? ApprovalOrReconciliationCallout { get; set; }
+        public string? CalloutActionLabel { get; set; }
+        public string? CalloutActionIcon { get; set; }
     }
 }

@@ -314,6 +314,9 @@
     ],
     "info.action-log-discovery-filters": [
       "V10-REQ-00499"
+    ],
+    "trust.action-log-details-evidence": [
+      "V10-REQ-00500"
     ]
   },
   "product_checks": [

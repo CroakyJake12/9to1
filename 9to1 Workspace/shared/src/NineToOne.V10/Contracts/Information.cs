@@ -2598,7 +2598,19 @@ public sealed record ActionLogEventRequest(
     string? GroupId = null,
     string? GroupName = null,
     bool PendingApproval = false,
-    string? DetailText = null);
+    string? DetailText = null,
+    string? EventState = null,
+    string? Input = null,
+    string? Output = null,
+    string? ExpectedRevision = null,
+    string? ResultingRevision = null,
+    string? RequestId = null,
+    string? PlanStep = null,
+    string? PublicEvidenceExplanation = null,
+    bool ReconciliationRequired = false,
+    string? ApprovalOrReconciliationCallout = null,
+    string? CalloutActionLabel = null,
+    string? CalloutActionIcon = null);
 
 public sealed record ActionLogOpenRequest(
     string TaskId,
@@ -2688,12 +2700,50 @@ public sealed record ActionLogPagination(
     AssumptionActionView Next,
     DateTimeOffset At);
 
+public sealed record ActionLogEvidenceMarker(
+    string MarkerId,
+    string Label,
+    bool Recorded,
+    string Icon,
+    string Treatment);
+
+public sealed record ActionLogPropertyRow(
+    string Label,
+    string Value);
+
+public sealed record ActionLogCalloutView(
+    string CalloutId,
+    string Kind,
+    string Placement,
+    string Message,
+    string ActionLabel,
+    string ActionIcon,
+    bool ExecutesOperation);
+
 public sealed record ActionLogDetailPane(
     string Position,
     string Title,
     string? SelectedEventId,
     string? Placeholder,
-    DateTimeOffset At);
+    DateTimeOffset At,
+    string? CardLayout = null,
+    string? ActionHeading = null,
+    string? ActionHeadingStyle = null,
+    string? PublicEvidenceExplanation = null,
+    string? StateBadge = null,
+    DateTimeOffset? Timestamp = null,
+    string? EventIdentity = null,
+    string? StateBadgePosition = null,
+    string? DetailText = null,
+    IReadOnlyList<ActionLogEvidenceMarker>? EvidenceMarkers = null,
+    string? PropertyRowsLayout = null,
+    IReadOnlyList<ActionLogPropertyRow>? PropertyRows = null,
+    IReadOnlyList<AssumptionActionView>? EvidenceInspectionActions = null,
+    ActionLogCalloutView? Callout = null,
+    string? EventState = null,
+    string? EventStateLabel = null,
+    bool ExposesPublicExecutionEvidence = true,
+    bool IncludesPrivateModelReasoning = false);
 
 public sealed record ActionLogPendingApprovalStrip(
     bool Visible,
@@ -2745,4 +2795,5 @@ public interface IActionLogService
     Task<ActionLogView> RecordAsync(ActionLogEventRequest request, RequestContext ctx, CancellationToken ct = default);
     Task<ActionLogView> OpenAsync(ActionLogOpenRequest request, RequestContext ctx, CancellationToken ct = default);
     Task<ActionLogPendingApprovalView> OpenPendingApprovalAsync(string taskId, RequestContext ctx, CancellationToken ct = default);
+    Task<ActionLogDetailPane> OpenEventDetailsAsync(string eventId, RequestContext ctx, CancellationToken ct = default);
 }
