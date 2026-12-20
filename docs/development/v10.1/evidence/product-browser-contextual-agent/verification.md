@@ -92,4 +92,4 @@ Release binary.
   `IHavenBrowserContextService` has no `AddTargetAsync` (adding a new explicit
   target after start) or canonical draft-instruction update. The browser composer
   therefore honestly withholds the `+`/Attach control (`HasAdd=false`) rather than
-  showing a dead control. Filed as R-0008 for platform foundation.
+  showing a dead control. Filed as R-0024 for platform foundation.
