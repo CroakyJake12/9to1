@@ -236,7 +236,7 @@ internal sealed partial class SpacesBrowseAppContentSession : IBrowseNativeAppCo
             }
             _historyOriginalActor = actor;
             if (_services.GetService<SpacesOriginalStoreSetupBackend>() is { } spacesStoreSetup)
-                _ = await spacesStoreSetup.EnsureOriginalNewEmptyStoreAsync(token).ConfigureAwait(false);
+                _ = await spacesStoreSetup.EnsureOriginalNewEmptyStoreAsync(token);
             var registry = _services.GetRequiredService<SpaceRegistry>();
             var navigationHost = new HavenSpacesActionHost(this);
             var page = new SpacesHomePage(registry, navigationHost, SpacesHomePage.ImmediateReadinessInstance,
