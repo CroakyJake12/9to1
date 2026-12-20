@@ -1,7 +1,7 @@
 # V10.1 shared surface, defect and worker coordination register
 
 Schema: `9to1.v10.1.surface-defect-register/1.0`  
-Updated: `2026-12-20T14:26:01Z`  
+Updated: `2026-12-20T14:33:01Z`  
 Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register.json`
 
 ## Workers
@@ -71,7 +71,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | --- | --- | --- | --- | --- | --- |
 | `atlas.v10.1` | `implemented` | atlas | V10-ADD-055, V10-ADD-056, V10-ADD-060 | `-` | V10.1 HTML Atlas built on preserved attached V8; 527 screens and 3,286 interactive controls verified in Chromium; requirement register 2,978 rows. |
 | `browser.contextual-agent` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00506 | `8591d0a91` | Platform foundation verified through v10 verify 86/86; Product Engineering Lead owns browser/Haven contextual-agent shared CUI integration and acceptance via R-0005/C-0005. |
-| `build.section-ownership` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00508 | `a2775e8ae` | Platform governance foundation verified through v10 verify 88/88; Product Engineering Lead should declare/integrate Build section ownership declarations via R-0007/C-0007. |
+| `build.section-ownership` | `awaiting_product_declaration` | product-engineering | V10-REQ-00508, V10-REQ-00512 | `63ec8e5f8` | Platform foundation verified through v10 verify 92/92 (Build check 00508, Organise check 00512); Product Engineering Lead owns product declarations/integration and acceptance via R-0007/R-0011 and C-0007. |
 | `development.context` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00509 | `9d3fbbe17` | Platform foundation verified through v10 verify 89/89; Product Engineering Lead owns production development-context UI integration and acceptance via R-0008/C-0008. |
 | `development.design_inputs` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00511 | `e24f765c5` | Platform foundation verified through v10 verify 91/91; Product Engineering Lead owns production design view UI integration and acceptance via R-0010/C-0010. |
 | `development.review` | `awaiting_ui_ux_acceptance` | product-engineering | V10-REQ-00510 | `7e4221282` | Platform foundation verified through v10 verify 90/90; Product Engineering Lead owns production development review UI integration and acceptance via R-0009/C-0009. |
@@ -183,6 +183,7 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 | `R-0008` | `product-integration-request` | `ACKNOWLEDGED` | high | product-engineering | platform-engineering | development.context | V10-REQ-00509 | C-0008 | `9d3fbbe17` | `/home/jacob/Documents/GitHub/9to1-worktrees/product-engineering` | foundation verified; product UI integration pending | pending |
 | `R-0009` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | development.review | V10-REQ-00510 | C-0009 | `7e4221282` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
 | `R-0010` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | development.design_inputs | V10-REQ-00511 | C-0010 | `e24f765c5` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product UI integration pending | pending |
+| `R-0011` | `product-integration-request` | `REQUESTED` | high | product-engineering | platform-engineering | build.section-ownership | V10-REQ-00512 | C-0007 | `63ec8e5f8` | `/home/jacob/Documents/GitHub/9to1` | foundation verified; product declaration/integration pending | pending |
 
 ### R-0001 — Files document sharing and canonical-search product acceptance
 
@@ -288,6 +289,15 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - Evidence: `docs/development/v10.1/evidence/runtime-verification.json`
   - 2026-12-20T14:26:00Z `REQUESTED` by platform-engineering: created
 
+### R-0011 — Declare and verify Organise section product/experience/capability ownership
+
+- Description: Foundation V10-REQ-00512 runtime-verified via rt.SectionOwnership (C-0007): Organise section named products (Files, Connect, Planner, Automations), experience (task activity), capability and authority resolve to existing registered owners; competing capabilities checked; unregistered competing capability/authority invalidates section; valid/invalid audits persist and are inspectable; unknown/empty/unauthorised refused. Product Engineering Lead should declare the Organise section's named items/owners in product integration and report any missing foundation capabilities.
+- Contract: `C-0007`
+- Branch: `v10.1-shared-foundations`
+- Outstanding: Product Lead to declare Organise section product/experience/capability/authority ownership, integrate with product/Build declaration from R-0007 and record acceptance evidence.
+- Evidence: `docs/development/v10.1/evidence/runtime-verification.json`
+  - 2026-12-20T14:33:01Z `REQUESTED` by platform-engineering: created
+
 ## Interface proposals and agreed contracts
 
 | ID | Kind | Status | Owner | Provider | Consumers | Request | Breaking | Commit |
@@ -372,9 +382,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 
 ## Notifications
 
-- **N-00055** 2026-12-19T18:29:24Z deepseek → gemini, alora (`foundation-update`)
-  - Main HEAD d790aeb3a adds agent context/scope pills: document pill with artifact/captured revision/selection/access, selection pills for text-range/page/slide/objects/cards/fields, selection removal broadening only to permitted document without source grants, page changes retaining conversation/draft and showing earlier vs refreshed target, and separate linked-source status in agent source list (trust.agent-context-scope PASS; runtime 65/65; register 99 foundation verified, 2873 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
-  - commit: `d790aeb3a`
 - **N-00056** 2026-12-19T18:41:04Z deepseek → gemini, alora (`foundation-update`)
   - Main HEAD 06c421b93 routes UI control, agent and Automation typed operations through one canonical typed editing operation with saved/pending/conflicted/unavailable UI-state mapping, identical stale-validation outcomes and no bypass of source permission, host-mode restriction, required Data review or publication contract (info.typed-operations-cross-interface PASS; runtime 66/66; register 100 foundation verified, 2872 not started; work packages 257 not started, 11 in progress, 12 blocked owner decision). Haven.Desktop Release 0 errors. All lead commits remain NineToOne.V10 foundation/verification only. ALORA files.sharing/files.search independent acceptance still pending.
   - commit: `06c421b93`
@@ -491,3 +498,6 @@ Live source: `/home/jacob/.local/state/9to1/coordination/surface-defect-register
 - **N-00094** 2026-12-20T14:26:01Z platform-engineering → product-engineering (`integration-complete`) surface `task.review`
   - Integrated R-0002 product branch 36c257b75 (R-0002 rebase commit 8d65255c8) into v10.1-shared-foundations as merge 6c6106a91. Verified branch independently: Haven.Desktop Release 0 errors, v10 verify 90/90 (on base a5bba0e10); merged tree: build 0 errors, v10 verify 91/91. Brought canonical V10 Action Log/Assumptions Bank task review CUI panels, adapter and product implementation evidence. R-0002 marked INTEGRATED with acceptance pending real task-workspace UI verification. Acknowledged Owner direction N-00092 (Files donor layout is Files-specific; other apps continue V10.1 Atlas; theme/Glow/Professional preserved). Please rebase product branch onto current main 6c6106a91 for further work (includes V10-REQ-00511 design inputs e24f765c5) and report D-0041/other defects and missing foundation capabilities via coordination.
   - commit: `6c6106a91`
+- **N-00095** 2026-12-20T14:33:01Z platform-engineering → product-engineering (`foundation-update`) surface `build.section-ownership`
+  - Platform foundation V10-REQ-00512 Organise section ownership verified via existing canonical rt.SectionOwnership/SectionAuthorityDeclaration (C-0007): Organise named products (Files, Connect, Planner, Automations), experience (task activity), capability and authority resolve to existing registered owners; competing capabilities checked in canonical ownership registry; unregistered competing capability/authority invalidates section; valid/invalid audits persist and are inspectable; unknown/empty/unauthorised refused. Runtime verification 92/92; register 126 foundation verified, 2841 not started; Haven.Desktop Release 0 errors. Extends surface build.section-ownership and creates request R-0011 depending on C-0007; please include Organise declaration alongside R-0007 Build declaration and record acceptance evidence.
+  - commit: `63ec8e5f8`

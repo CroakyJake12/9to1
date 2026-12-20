@@ -1,6 +1,6 @@
 {
   "schema": "9to1.v10.1.surface-defect-register/1.0",
-  "updated_at": "2026-12-20T14:26:01Z",
+  "updated_at": "2026-12-20T14:33:01Z",
   "workers": {
     "deepseek": {
       "role": "Platform Engineering Lead (operator session alias: deepseek)",
@@ -286,22 +286,23 @@
       "updated_at": "2026-12-20T12:58:00Z"
     },
     "build.section-ownership": {
-      "status": "awaiting_ui_ux_acceptance",
+      "status": "awaiting_product_declaration",
       "owner": "product-engineering",
       "requirements": [
-        "V10-REQ-00508"
+        "V10-REQ-00508",
+        "V10-REQ-00512"
       ],
       "workflows": [
-        "Declare Build section products/experiences/capabilities/authorities; audit existing registered owners; refuse unregistered competing capability/authority"
+        "Build section named products/experiences/capabilities/authorities resolve to registered owners with no unregistered competing capability/authority; Organise section (Files/Connect/Planner/Automations, task activity, capabilities and authority) audited with valid/invalid persistence and neutral unknown/unauthorised boundaries"
       ],
       "evidence": [
         "docs/development/v10.1/evidence/runtime-verification.json"
       ],
-      "commit": "a2775e8ae",
-      "notes": "Platform governance foundation verified through v10 verify 88/88; Product Engineering Lead should declare/integrate Build section ownership declarations via R-0007/C-0007.",
+      "commit": "63ec8e5f8",
+      "notes": "Platform foundation verified through v10 verify 92/92 (Build check 00508, Organise check 00512); Product Engineering Lead owns product declarations/integration and acceptance via R-0007/R-0011 and C-0007.",
       "updated_by": "product-engineering",
       "surface_id": "build.section-ownership",
-      "updated_at": "2026-12-20T13:14:03Z"
+      "updated_at": "2026-12-20T14:33:01Z"
     },
     "settings.permissions": {
       "status": "product_ui_workflow_verified_remaining_acceptance",
@@ -3235,6 +3236,24 @@
       "build": "Merged Haven.Desktop Release 0 errors; v10 verify 91/91",
       "message": "Integrated R-0002 product branch 36c257b75 (R-0002 rebase commit 8d65255c8) into v10.1-shared-foundations as merge 6c6106a91. Verified branch independently: Haven.Desktop Release 0 errors, v10 verify 90/90 (on base a5bba0e10); merged tree: build 0 errors, v10 verify 91/91. Brought canonical V10 Action Log/Assumptions Bank task review CUI panels, adapter and product implementation evidence. R-0002 marked INTEGRATED with acceptance pending real task-workspace UI verification. Acknowledged Owner direction N-00092 (Files donor layout is Files-specific; other apps continue V10.1 Atlas; theme/Glow/Professional preserved). Please rebase product branch onto current main 6c6106a91 for further work (includes V10-REQ-00511 design inputs e24f765c5) and report D-0041/other defects and missing foundation capabilities via coordination.",
       "read_by": []
+    },
+    {
+      "id": "N-00095",
+      "at": "2026-12-20T14:33:01Z",
+      "from": "platform-engineering",
+      "to": [
+        "product-engineering"
+      ],
+      "kind": "foundation-update",
+      "surface": "build.section-ownership",
+      "requirements": [
+        "V10-REQ-00512"
+      ],
+      "workflows": [],
+      "commit": "63ec8e5f8",
+      "build": "v10 Release verify 92/92; Haven.Desktop Release 0 errors",
+      "message": "Platform foundation V10-REQ-00512 Organise section ownership verified via existing canonical rt.SectionOwnership/SectionAuthorityDeclaration (C-0007): Organise named products (Files, Connect, Planner, Automations), experience (task activity), capability and authority resolve to existing registered owners; competing capabilities checked in canonical ownership registry; unregistered competing capability/authority invalidates section; valid/invalid audits persist and are inspectable; unknown/empty/unauthorised refused. Runtime verification 92/92; register 126 foundation verified, 2841 not started; Haven.Desktop Release 0 errors. Extends surface build.section-ownership and creates request R-0011 depending on C-0007; please include Organise declaration alongside R-0007 Build declaration and record acceptance evidence.",
+      "read_by": []
     }
   ],
   "ownership": {},
@@ -3737,6 +3756,45 @@
       "history": [
         {
           "at": "2026-12-20T14:26:00Z",
+          "status": "REQUESTED",
+          "note": "created",
+          "by": "platform-engineering"
+        }
+      ]
+    },
+    {
+      "id": "R-0011",
+      "kind": "product-integration-request",
+      "title": "Declare and verify Organise section product/experience/capability ownership",
+      "description": "Foundation V10-REQ-00512 runtime-verified via rt.SectionOwnership (C-0007): Organise section named products (Files, Connect, Planner, Automations), experience (task activity), capability and authority resolve to existing registered owners; competing capabilities checked; unregistered competing capability/authority invalidates section; valid/invalid audits persist and are inspectable; unknown/empty/unauthorised refused. Product Engineering Lead should declare the Organise section's named items/owners in product integration and report any missing foundation capabilities.",
+      "owner": "product-engineering",
+      "requester": "platform-engineering",
+      "priority": "high",
+      "status": "REQUESTED",
+      "surface": "build.section-ownership",
+      "requirements": [
+        "V10-REQ-00512"
+      ],
+      "depends_on": [
+        "C-0007"
+      ],
+      "outstanding": [
+        "Product Lead to declare Organise section product/experience/capability/authority ownership, integrate with product/Build declaration from R-0007 and record acceptance evidence."
+      ],
+      "commit": "63ec8e5f8",
+      "worktree": "/home/jacob/Documents/GitHub/9to1",
+      "branch": "v10.1-shared-foundations",
+      "evidence": [
+        "docs/development/v10.1/evidence/runtime-verification.json"
+      ],
+      "contract_id": "C-0007",
+      "integration_status": "foundation verified; product declaration/integration pending",
+      "acceptance_status": "pending",
+      "created_at": "2026-12-20T14:33:01Z",
+      "updated_at": "2026-12-20T14:33:01Z",
+      "history": [
+        {
+          "at": "2026-12-20T14:33:01Z",
           "status": "REQUESTED",
           "note": "created",
           "by": "platform-engineering"
